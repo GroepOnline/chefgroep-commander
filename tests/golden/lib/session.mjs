@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { createRunResult, newId } from '../../../packages/protocol/src/index.js';
 
 export function cleanEnv(overlay = {}) {
   const allow = [
@@ -25,18 +26,28 @@ export function cleanEnv(overlay = {}) {
 }
 
 export class IsolatedSession extends EventEmitter {
-  constructor({ cwd, envOverlay = {}, shell = process.env.SHELL || '/bin/sh' } = {}) {
+  constructor({
+    cwd,
+    envOverlay = {},
+    shell = process.env.SHELL || '/bin/sh',
+    device_id,
+    session_id,
+    host = 'test',
+  } = {}) {
     super();
     this.cwd = cwd;
     this.env = cleanEnv(envOverlay);
     this.shell = shell;
     this.jobs = new Map();
     this.nextJob = 1;
+    this.device_id = device_id || newId('dev');
+    this.session_id = session_id || newId('ses');
+    this.host = host;
   }
 
   run(command, { timeoutMs = 10_000, wait = 'exit' } = {}) {
     return new Promise((resolve, reject) => {
-      const jobId = String(this.nextJob++);
+      const jobId = `job_${this.nextJob++}`;
       const child = spawn(this.shell, ['-lc', command], {
         cwd: this.cwd,
         env: this.env,
@@ -72,17 +83,25 @@ export class IsolatedSession extends EventEmitter {
       child.on('close', (code, signal) => {
         clearTimeout(timer);
         if (wait === 'exit' || wait === 'timeout') {
-          resolve({
-            status: signal ? 'signaled' : 'exited',
-            exit_code: code,
-            signal,
-            stdout: job.stdout,
-            stderr: job.stderr,
-            duration_ms: Date.now() - job.started,
-            cwd: this.cwd,
-            job_id: jobId,
-            pid: job.pid,
-          });
+          resolve(
+            createRunResult({
+              status: signal ? 'signaled' : 'exited',
+              exit_code: code,
+              signal,
+              stdout: job.stdout,
+              stderr: job.stderr,
+              duration_ms: Date.now() - job.started,
+              cwd: this.cwd,
+              host: this.host,
+              device_id: this.device_id,
+              session_id: this.session_id,
+              job_id: jobId,
+              pid: job.pid,
+              files_changed: [],
+              snapshot_id: null,
+              audit_id: null,
+            }),
+          );
         }
       });
     });

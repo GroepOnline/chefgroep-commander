@@ -15,13 +15,15 @@ import {
 } from '../tools/schemas.js';
 
 import { ServerResult } from '../types.js';
+import { wrapStartProcess } from '../protocol-adapter.js';
 
 /**
  * Handle start_process command (improved execute_command)
  */
 export async function handleStartProcess(args: unknown): Promise<ServerResult> {
     const parsed = StartProcessArgsSchema.parse(args);
-    return startProcess(parsed);
+    const raw = await startProcess(parsed);
+    return wrapStartProcess(raw, { command: parsed.command, cwd: parsed.cwd });
 }
 
 /**

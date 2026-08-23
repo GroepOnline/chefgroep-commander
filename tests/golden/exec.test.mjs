@@ -26,6 +26,10 @@ test('one-shot exec returns exit 0 and stdout', async () => {
     assert.equal(r.stdout, 'hello');
     assert.equal(typeof r.job_id, 'string');
     assert.equal(typeof r.pid, 'number');
+    assert.equal(typeof r.device_id, 'string');
+    assert.equal(typeof r.session_id, 'string');
+    assert.equal(r.snapshot_id, null);
+    assert.equal(r.audit_id, null);
   });
 });
 
