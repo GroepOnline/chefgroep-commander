@@ -1,5 +1,12 @@
-/** Commander address: device_id/session_id/job_id. PID is never a route key. */
+import {
+  AddressError,
+  formatAddress,
+  isPidOnlyRoute,
+  makeAddress,
+  newId,
+} from '../../protocol/src/index.js';
 
+/** Tool-arg gate: device_id required; PID is never a route key. */
 export function requireDeviceAddress(params = {}) {
   const deviceId = typeof params.device_id === 'string' ? params.device_id.trim() : '';
   const sessionId = typeof params.session_id === 'string' ? params.session_id.trim() : '';
@@ -8,7 +15,7 @@ export function requireDeviceAddress(params = {}) {
 
   if (!deviceId) {
     const err = new Error(
-      pid
+      pid || isPidOnlyRoute(pid)
         ? 'PID_ONLY_ROUTING_FORBIDDEN: pid is a local attribute; device_id is required'
         : 'device_id is required',
     );
@@ -16,24 +23,19 @@ export function requireDeviceAddress(params = {}) {
     throw err;
   }
 
-  return {
-    device_id: deviceId,
-    session_id: sessionId || 'default',
-    job_id: jobId || null,
-    address: jobId
-      ? `${deviceId}/${sessionId || 'default'}/${jobId}`
-      : `${deviceId}/${sessionId || 'default'}`,
-  };
-}
-
-export function boundWindow(text, max = 8192) {
-  const value = text ?? '';
-  if (value.length <= max) {
-    return { text: value, truncated: false, cursor: value.length };
+  try {
+    const address = makeAddress({
+      device_id: deviceId,
+      session_id: sessionId || 'ses_default',
+      job_id: jobId || newId('job'),
+    });
+    return { ...address, address: formatAddress(address) };
+  } catch (err) {
+    if (err instanceof AddressError) {
+      const wrapped = new Error(err.message);
+      wrapped.code = 'INVALID_ADDRESS';
+      throw wrapped;
+    }
+    throw err;
   }
-  return {
-    text: value.slice(value.length - max),
-    truncated: true,
-    cursor: value.length,
-  };
 }

@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { requireDeviceAddress, boundWindow } from './address.mjs';
+import { createRunResult } from '../../protocol/src/index.js';
+import { requireDeviceAddress } from './address.mjs';
 import { runCommand } from './exec.mjs';
 
 const PROTOCOL_VERSION = '2025-06-18';
@@ -82,7 +83,6 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
-  let nextJob = 1;
 
   async function handleRpc(msg, session) {
     const { id, method, params } = msg;
@@ -125,34 +125,28 @@ export function createGateway(options) {
       if (!command) {
         return jsonRpcError(id, -32602, 'command is required');
       }
-      const jobId = String(nextJob++);
       const exec = await runCommand({
         command,
         cwd,
         timeoutMs: Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000,
       });
-      const stdout = boundWindow(exec.stdout);
-      const stderr = boundWindow(exec.stderr);
-      const envelope = {
+      const envelope = createRunResult({
         status: exec.status,
         exit_code: exec.exit_code,
-        stdout: stdout.text,
-        stderr: stderr.text,
-        stdout_cursor: stdout.cursor,
-        stderr_cursor: stderr.cursor,
-        stdout_truncated: stdout.truncated,
-        stderr_truncated: stderr.truncated,
+        signal: exec.signal,
+        stdout: exec.stdout,
+        stderr: exec.stderr,
         duration_ms: exec.duration_ms,
         cwd: exec.cwd,
+        host: deviceId,
         device_id: addr.device_id,
         session_id: addr.session_id,
-        job_id: jobId,
+        job_id: addr.job_id,
         pid: exec.pid,
         files_changed: [],
         snapshot_id: null,
         audit_id: null,
-        mcp_session_id: session,
-      };
+      });
       return jsonRpcResult(id, {
         content: [{ type: 'text', text: JSON.stringify(envelope) }],
         structuredContent: envelope,

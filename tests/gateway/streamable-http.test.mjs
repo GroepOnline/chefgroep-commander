@@ -35,6 +35,7 @@ test('PID-only addressing is rejected before HTTP', () => {
   );
   const addr = requireDeviceAddress({ device_id: 'dev-a', session_id: 's1', job_id: 'j1' });
   assert.equal(addr.address, 'dev-a/s1/j1');
+  assert.equal(addr.job_id, 'j1');
 });
 
 test('createGateway refuses non-loopback bind', () => {
@@ -134,7 +135,8 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(env.stdout, 'ok:');
     assert.equal(env.device_id, 'dev-loopback');
     assert.equal(env.session_id, 'chat-1');
-    assert.ok(env.job_id);
+    assert.equal(env.protocol, 'chefgroep.commander.protocol.v1');
+    assert.match(env.job_id, /^job_[0-9a-f]{32}$/);
     assert.equal(typeof env.pid, 'number');
     assert.equal(env.address, undefined);
   } finally {

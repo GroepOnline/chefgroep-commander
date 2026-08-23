@@ -46,3 +46,7 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/files/*.test.mjs
+      - name: Gateway Streamable HTTP (loopback)
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/gateway/*.test.mjs
