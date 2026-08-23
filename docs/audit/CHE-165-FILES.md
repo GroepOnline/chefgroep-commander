@@ -2,7 +2,7 @@
 
 Issue: [CHE-165](https://linear.app/chefgroepp/issue/CHE-165/commander-m1-transactional-file-engine-embedded-search-and)
 
-Stacked on CHE-163 (`b13a42e`, draft PR #4). Does not replace live Desktop Commander. No process/PTY rewrite (CHE-164). No gateway (CHE-167). No `cargo`/`rustc` on laptop `joep`. Isolated HOME/tmp only.
+Stacked on CHE-164 (`8b59632`, draft PR #5), which is stacked on CHE-163 (`b13a42e`, draft PR #4). Does not replace live Desktop Commander. No gateway (CHE-167). No `cargo`/`rustc` on laptop `joep`. Isolated HOME/tmp only.
 
 ## Landed
 
