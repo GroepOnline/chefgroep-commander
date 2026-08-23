@@ -33,15 +33,16 @@ Exit: tests pass; egress test proves no unexpected destinations.
 
 ## Phase 2 — Protocol and audit foundation
 
-- define versioned internal protocol independent of MCP;
-- structured result envelope;
-- explicit `device_id/session_id/job_id` addressing;
-- SQLite audit/event schema + FTS5 safe index;
-- hash-chained audit records;
-- output cursors and bounded buffers;
-- snapshot IDs and content hashes.
+Landed in CHE-163 (this branch):
 
-Exit: MCP compatibility adapter uses the protocol rather than direct implementation calls.
+- versioned internal protocol independent of MCP (`packages/protocol`, `docs/protocol/v1.md`);
+- structured result envelope with bounded windows, cursors, blob refs, `snapshot_id` / `audit_id`;
+- explicit `device_id/session_id/job_id` addressing (PID is local only);
+- SQLite audit/event schema + FTS5 over redacted metadata;
+- application-level append-only semantics + hash-chained records + checkpoint verify;
+- mcp-compat `write_file` / `start_process` return protocol `RunResult` structured content.
+
+Exit: MCP compatibility adapter uses the protocol rather than returning only raw strings.
 
 ## Phase 3 — Process subsystem rewrite
 

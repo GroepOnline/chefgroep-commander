@@ -23,7 +23,7 @@ Target properties:
 
 ## Repository status
 
-CHE-161 baseline is in progress on `joep12/che-161-commander-m0-audit-donor-pin-0247-and-build-golden-baseline`.
+CHE-161 baseline and CHE-162 strip live on stacked branches. CHE-163 (this branch) adds the versioned protocol, structured results, and tamper-evident audit store. See `docs/protocol/v1.md`.
 
 Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test`.
 
@@ -55,6 +55,7 @@ External MCP edge -> Cloudflare Access/Tunnel
 ## Initial documents
 
 - `docs/ARCHITECTURE.md` — target system design and boundaries.
+- `docs/protocol/v1.md` — versioned types, addressing, audit chain, FTS redaction.
 - `docs/SECURITY.md` — threat model and security invariants.
 - `docs/ROADMAP.md` — staged migration/rewrite plan.
 - `docs/UPSTREAM-BASELINE.md` — rules for importing and stripping Desktop Commander.
