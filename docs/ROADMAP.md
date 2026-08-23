@@ -1,0 +1,132 @@
+# Roadmap
+
+## Phase 0 — Freeze and evidence
+
+Goal: understand exactly what is being retained/replaced before destructive cleanup.
+
+- pin upstream DesktopCommanderMCP `0.2.47` as the behavioral reference;
+- record upstream commit/tag and MIT license;
+- inspect privacy fork only as a research/diff source;
+- inventory telemetry, onboarding, hosted remote, PDF/Excel/UI, search, process, file and config modules;
+- capture golden behavior tests for command execution, PTY interaction, file read/write/edit, search and configuration;
+- map every external network call and install-time binary download;
+- do not touch current production installs.
+
+Exit: baseline report + test suite + removal manifest.
+
+## Phase 1 — Strip the donor
+
+Goal: minimal compatibility shell without vendor callbacks/bloat.
+
+Remove or disable:
+
+- capture/usage/analytics/AB/feedback/onboarding callbacks;
+- hosted remote/Supabase coupling;
+- browser/promotional flows;
+- PDF/Excel/image/UI widget stack from headless core;
+- external ripgrep binary/install logic;
+- auto-update behavior that can silently reintroduce upstream code.
+
+Add a temporary native-JS search fallback only to preserve basic behavior until the Rust search engine lands.
+
+Exit: tests pass; egress test proves no unexpected destinations.
+
+## Phase 2 — Protocol and audit foundation
+
+- define versioned internal protocol independent of MCP;
+- structured result envelope;
+- explicit `device_id/session_id/job_id` addressing;
+- SQLite audit/event schema + FTS5 safe index;
+- hash-chained audit records;
+- output cursors and bounded buffers;
+- snapshot IDs and content hashes.
+
+Exit: MCP compatibility adapter uses the protocol rather than direct implementation calls.
+
+## Phase 3 — Process subsystem rewrite
+
+- persistent PTY sessions;
+- durable cwd/env overlays;
+- process-group supervision;
+- background jobs + stable IDs;
+- poll/cancel/timeout/auto-kill;
+- streaming output;
+- child cleanup/no-zombie tests;
+- per-session/device affinity hard requirement.
+
+Start extracting the subsystem into Rust `commanderd`.
+
+Exit: long-lived canary daemon survives reconnects/restarts according to defined persistence semantics.
+
+## Phase 4 — Files, search and snapshots
+
+- optimistic concurrency with `expected_hash`;
+- dry-run for mutations;
+- unique occurrence validation;
+- atomic temp+fsync+rename writes;
+- content-addressed pre-image backup;
+- selective/full revert;
+- embedded Rust recursive regex/ignore-aware search;
+- files_changed manifest generation.
+
+Exit: mutation crash/revert tests green.
+
+## Phase 5 — Policy and isolation
+
+- strict `allowedDirectories` with no fallback;
+- principal/capability model;
+- per-tool/per-principal rate limits;
+- bounded execution budgets;
+- clean child environment + secret broker hooks;
+- Linux service user/cgroups/namespaces/seccomp/Landlock exploration;
+- regex blocked commands retained only as UX guard.
+
+Exit: threat-model test matrix green on canary.
+
+## Phase 6 — Gateway and remote transport
+
+- stateless `commander-gateway`;
+- Cloudflare Access/Tunnel external MCP path;
+- Tailscale private gateway-to-device path;
+- device keypairs/authenticated channels;
+- no public daemon ports;
+- reconnect-safe routing and health inventory.
+
+Exit: two-host remote execution with stable device routing and no Supabase/vendor dependency.
+
+## Phase 7 — One-call task execution
+
+- `machine.run` wait policies and progress streaming;
+- `machine.task` bounded autonomous worker loop;
+- completion conditions;
+- step/time/resource/path budgets;
+- task evidence bundle and summary.
+
+Exit: a caller can request a bounded fix/test task without repeated external terminal polling calls.
+
+## Phase 8 — ChefGroep integration
+
+- Kater adapter/chain integration without gateway tool explosion;
+- ChefShare snapshot/evidence backend;
+- Brain semantic event references;
+- Herdr/CI service identities;
+- fleet observability view: uptime, sessions, jobs, recent calls, errors.
+
+Exit: Commander is usable as ChefGroep's first-party execution substrate.
+
+## Phase 9 — Migration
+
+- canary host;
+- side-by-side run with upstream Desktop Commander;
+- behavioral comparison;
+- rollback drill;
+- staged device migration;
+- only then retire upstream remote service process.
+
+## Explicitly deferred
+
+- broad Windows parity before Linux core is stable;
+- rich document processing inside the daemon;
+- fuzzy/indexed code search unrelated to basic execution needs;
+- public multi-tenant SaaS behavior;
+- automatic upstream merges.
