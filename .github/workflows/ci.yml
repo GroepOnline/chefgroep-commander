@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'joep12/**']
+  pull_request:
+
+jobs:
+  baseline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Provenance + license pin
+        run: node --test tests/provenance/*.test.mjs
+      - name: Static unexpected-egress scan
+        run: node --test tests/egress/*.test.mjs
+      - name: Golden behavior (isolated HOME)
+        env:
+          DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/golden/*.test.mjs

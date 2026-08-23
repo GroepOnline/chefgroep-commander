@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.log
+.DS_Store
+.tmp/
+.home-isolated/
+vendor/upstream-desktop-commander/node_modules/
+vendor/upstream-desktop-commander/dist/
