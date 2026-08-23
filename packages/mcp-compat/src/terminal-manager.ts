@@ -4,6 +4,11 @@ import { TerminalSession, CommandExecutionResult, ActiveSession, TimingInfo, Out
 import { DEFAULT_COMMAND_TIMEOUT } from './config.js';
 import { configManager } from './config-manager.js';
 import { analyzeProcessState } from './utils/process-detection.js';
+import {
+  buildChildEnv as jobsBuildChildEnv,
+  getSharedSupervisor,
+  killProcessGroup,
+} from '../../jobs/src/index.js';
 
 /**
  * Standard Windows PATHEXT value, used to repair a corrupted PATHEXT before
@@ -25,19 +30,9 @@ const STANDARD_PATHEXT = '.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC'
  * - Otherwise       -> leave the inherited value untouched.
  */
 
-/** Commander invariant: allowlisted child env only (CHE-162). */
-function buildChildEnv(overlay: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const allow = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TERM', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ'];
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of allow) {
-    if (process.env[key]) env[key] = process.env[key];
-  }
-  Object.assign(env, overlay);
-  env.TERM = env.TERM || 'xterm-256color';
-  if (process.platform === 'win32') {
-    env.PATHEXT = getRepairedPathExt();
-  }
-  return env;
+/** Commander invariant: allowlisted child env only (CHE-162 / CHE-164). */
+export function buildChildEnv(overlay: Record<string, string> = {}): NodeJS.ProcessEnv {
+  return jobsBuildChildEnv(overlay);
 }
 
 function getRepairedPathExt(): string {
@@ -189,7 +184,13 @@ export class TerminalManager {
     }
   }
   
-  async executeCommand(command: string, timeoutMs: number = DEFAULT_COMMAND_TIMEOUT, shell?: string, collectTiming: boolean = false): Promise<CommandExecutionResult> {
+  async executeCommand(
+    command: string,
+    timeoutMs: number = DEFAULT_COMMAND_TIMEOUT,
+    shell?: string,
+    collectTiming: boolean = false,
+    address: { device_id?: string; session_id?: string; cwd?: string } = {},
+  ): Promise<CommandExecutionResult> {
     // Get the shell from config if not specified
     let shellToUse: string | boolean | undefined = shell;
     if (!shellToUse) {
@@ -221,6 +222,7 @@ export class TerminalManager {
       spawnConfig = getShellSpawnArgs(shellToUse, enhancedCommand);
       spawnOptions = {
         env: buildChildEnv(),
+        detached: process.platform !== 'win32',
         windowsHide: true  // Prevent visible console windows on Windows
       };
 
@@ -238,6 +240,7 @@ export class TerminalManager {
       spawnOptions = {
         shell: shellToUse,
         env: buildChildEnv(),
+        detached: process.platform !== 'win32',
         windowsHide: true  // Prevent visible console windows on Windows
       };
     }
@@ -275,7 +278,7 @@ export class TerminalManager {
       };
     }
 
-    const session: TerminalSession = {
+    const session: TerminalSession & { job_id?: string; device_id?: string; session_id?: string } = {
       pid: childProcess.pid,
       process: childProcess,
       outputLines: [],           // Line-based buffer
@@ -286,6 +289,24 @@ export class TerminalManager {
       evictedLines: 0,
       evictedChars: 0
     };
+
+    const supervisor = getSharedSupervisor();
+    const opened = supervisor.openSession({
+      device_id: address.device_id,
+      session_id: address.session_id || supervisor.defaultSession?.session_id,
+      cwd: address.cwd,
+    });
+    const job = supervisor.adopt({
+      child: childProcess,
+      device_id: opened.device_id,
+      session_id: opened.session_id,
+      command,
+      cwd: address.cwd || opened.cwd,
+      timeoutMs,
+    });
+    session.job_id = job.job_id;
+    session.device_id = job.device_id;
+    session.session_id = job.session_id;
 
     this.sessions.set(childProcess.pid, session);
 
@@ -323,7 +344,12 @@ export class TerminalManager {
           };
         }
 
-        resolve(result);
+        resolve({
+          ...result,
+          job_id: session.job_id,
+          device_id: session.device_id,
+          session_id: session.session_id,
+        } as CommandExecutionResult);
       };
 
       childProcess.stdout.on('data', (data: any) => {
@@ -715,30 +741,55 @@ export class TerminalManager {
   }
 
     /**
-   * Get a session by PID
-   * @param pid Process ID
-   * @returns The session or undefined if not found
+   * Get a session by PID (local attribute only). Prefer resolveHandle for
+   * job_id / device affinity.
    */
   getSession(pid: number): TerminalSession | undefined {
     return this.sessions.get(pid);
   }
 
+  /**
+   * Resolve a donor pid or a protocol job_id. PID is looked up only on this
+   * device (and session when given). A foreign device_id never matches.
+   */
+  resolveHandle(args: { pid?: number; job_id?: string; device_id?: string; session_id?: string } = {}) {
+    const supervisor = getSharedSupervisor();
+    const job = supervisor.resolveHandle(args);
+    if (job) {
+      const session = this.sessions.get(job.pid as number);
+      return { job, session, pid: job.pid as number, job_id: job.job_id };
+    }
+    if (Number.isInteger(args.pid) && !args.job_id && !args.device_id) {
+      const session = this.sessions.get(args.pid as number);
+      if (session) return { job: null, session, pid: args.pid as number, job_id: (session as { job_id?: string }).job_id };
+    }
+    return null;
+  }
+
   forceTerminate(pid: number): boolean {
     const session = this.sessions.get(pid);
+    const supervisor = getSharedSupervisor();
+    const job = supervisor.lookupPid(pid, { device_id: supervisor.device_id });
+    if (job) {
+      return supervisor.cancel({
+        device_id: job.device_id,
+        session_id: job.session_id,
+        job_id: job.job_id,
+      });
+    }
     if (!session) {
       return false;
     }
 
     try {
-        session.process.kill('SIGINT');
+        killProcessGroup(session.pid, 'SIGTERM');
         setTimeout(() => {
           if (this.sessions.has(pid)) {
-            session.process.kill('SIGKILL');
+            killProcessGroup(session.pid, 'SIGKILL');
           }
         }, 1000);
         return true;
       } catch (error) {
-        // Convert error to string, handling both Error objects and other types
         const errorMessage = error instanceof Error ? error.message : String(error);
         return false;
       }

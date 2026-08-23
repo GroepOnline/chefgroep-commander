@@ -1,4 +1,4 @@
-import { terminalManager, MAX_BUFFERED_OUTPUT_CHARS } from '../terminal-manager.js';
+import { terminalManager, MAX_BUFFERED_OUTPUT_CHARS, buildChildEnv } from '../terminal-manager.js';
 import { commandManager } from '../command-manager.js';
 import { StartProcessArgsSchema, ReadProcessOutputArgsSchema, InteractWithProcessArgsSchema, ForceTerminateArgsSchema, ListSessionsArgsSchema } from './schemas.js';
 import { ServerResult } from '../types.js';
@@ -9,15 +9,28 @@ import { spawn } from 'child_process';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getSharedSupervisor, pickAddress } from '../../../jobs/src/index.js';
 
 // Get the directory where the MCP is installed (for ES module imports)
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const mcpRoot = path.resolve(__dirname, '..', '..');
 
-// Track virtual Node sessions (PIDs that are actually Node fallback sessions)
-const virtualNodeSessions = new Map<number, { timeout_ms: number }>();
-let virtualPidCounter = -1000; // Use negative PIDs for virtual sessions
+function withResolvedPid(args: unknown) {
+  const address = pickAddress(args);
+  if (address.job_id && typeof (args as { pid?: number })?.pid !== 'number') {
+    const handle = terminalManager.resolveHandle(address);
+    if (!handle) return { args, error: `No session found for job_id ${address.job_id}` };
+    return { args: { ...(args as object), pid: handle.pid } };
+  }
+  if (address.device_id && Number.isInteger(address.pid)) {
+    const handle = terminalManager.resolveHandle(address);
+    if (!handle) {
+      return { args, error: `PID ${address.pid} is not a local job on this device/session` };
+    }
+  }
+  return { args };
+}
 
 /**
  * Execute Node.js code via temp file (fallback when Python unavailable)
@@ -33,7 +46,8 @@ async function executeNodeCode(code: string, timeout_ms: number = 30000): Promis
       const proc = spawn(process.execPath, [tempFile], {
         cwd: mcpRoot,
         timeout: timeout_ms,
-        windowsHide: true  // Prevent visible console windows on Windows
+        windowsHide: true,  // Prevent visible console windows on Windows
+        env: buildChildEnv(),
       });
 
       let stdout = '';
@@ -95,6 +109,7 @@ async function executeNodeCode(code: string, timeout_ms: number = 30000): Promis
  * Includes early detection of process waiting for input
  */
 export async function startProcess(args: unknown): Promise<ServerResult> {
+  const address = pickAddress(args);
   const parsed = StartProcessArgsSchema.safeParse(args);
   if (!parsed.success) {
     return {
@@ -163,7 +178,8 @@ export async function startProcess(args: unknown): Promise<ServerResult> {
     commandToRun,
     parsed.data.timeout_ms,
     shellUsed,
-    parsed.data.verbose_timing || false
+    parsed.data.verbose_timing || false,
+    address,
   );
 
   if (result.pid === -1) {
@@ -191,11 +207,24 @@ export async function startProcess(args: unknown): Promise<ServerResult> {
     timingMessage = formatTimingInfo(result.timingInfo);
   }
 
+  const jobId = (result as { job_id?: string }).job_id;
+  const deviceId = (result as { device_id?: string }).device_id;
+  const sessionId = (result as { session_id?: string }).session_id;
+  const addressLine = jobId
+    ? `job_id ${jobId} (local PID ${result.pid})`
+    : `PID ${result.pid}`;
+
   return {
     content: [{
       type: "text",
-      text: `Process started with PID ${result.pid} (shell: ${shellUsed})\nInitial output:\n${result.output}${statusMessage}${timingMessage}`
+      text: `Process started with ${addressLine} (shell: ${shellUsed})\nInitial output:\n${result.output}${statusMessage}${timingMessage}`
     }],
+    _meta: {
+      pid: result.pid,
+      job_id: jobId,
+      device_id: deviceId,
+      session_id: sessionId,
+    },
   };
 }
 
@@ -231,7 +260,14 @@ function formatTimingInfo(timing: any): string {
  * Supports offset/length parameters for controlled reading
  */
 export async function readProcessOutput(args: unknown): Promise<ServerResult> {
-  const parsed = ReadProcessOutputArgsSchema.safeParse(args);
+  const resolved = withResolvedPid(args);
+  if (resolved.error) {
+    return {
+      content: [{ type: "text", text: resolved.error }],
+      isError: true,
+    };
+  }
+  const parsed = ReadProcessOutputArgsSchema.safeParse(resolved.args);
   if (!parsed.success) {
     return {
       content: [{ type: "text", text: `Error: Invalid arguments for read_process_output: ${parsed.error}` }],
@@ -377,7 +413,14 @@ export async function readProcessOutput(args: unknown): Promise<ServerResult> {
  * Automatically detects when process is ready and returns output
  */
 export async function interactWithProcess(args: unknown): Promise<ServerResult> {
-  const parsed = InteractWithProcessArgsSchema.safeParse(args);
+  const resolved = withResolvedPid(args);
+  if (resolved.error) {
+    return {
+      content: [{ type: "text", text: `Error: ${resolved.error}` }],
+      isError: true,
+    };
+  }
+  const parsed = InteractWithProcessArgsSchema.safeParse(resolved.args);
   if (!parsed.success) {
     return {
       content: [{ type: "text", text: `Error: Invalid arguments for interact_with_process: ${parsed.error}` }],
@@ -634,7 +677,14 @@ export async function interactWithProcess(args: unknown): Promise<ServerResult> 
  * Force terminate a process
  */
 export async function forceTerminate(args: unknown): Promise<ServerResult> {
-  const parsed = ForceTerminateArgsSchema.safeParse(args);
+  const resolved = withResolvedPid(args);
+  if (resolved.error) {
+    return {
+      content: [{ type: "text", text: resolved.error }],
+      isError: true,
+    };
+  }
+  const parsed = ForceTerminateArgsSchema.safeParse(resolved.args);
   if (!parsed.success) {
     return {
       content: [{ type: "text", text: `Error: Invalid arguments for force_terminate: ${parsed.error}` }],
@@ -671,17 +721,21 @@ export async function forceTerminate(args: unknown): Promise<ServerResult> {
  */
 export async function listSessions(): Promise<ServerResult> {
   const sessions = terminalManager.listActiveSessions();
+  const supervisor = getSharedSupervisor();
+  const jobs = supervisor.listJobs({ device_id: supervisor.device_id });
+  const jobByPid = new Map(jobs.map((j) => [j.pid, j]));
 
-  // Include virtual Node.js sessions
   const virtualSessions = Array.from(virtualNodeSessions.entries()).map(([pid, session]) => ({
     pid,
     type: 'node:local',
     timeout_ms: session.timeout_ms
   }));
 
-  const realSessionsText = sessions.map(s =>
-    `PID: ${s.pid}, Blocked: ${s.isBlocked}, Runtime: ${Math.round(s.runtime / 1000)}s`
-  );
+  const realSessionsText = sessions.map(s => {
+    const job = jobByPid.get(s.pid);
+    const jobBit = job ? `, job_id: ${job.job_id}` : '';
+    return `PID: ${s.pid}${jobBit}, Blocked: ${s.isBlocked}, Runtime: ${Math.round(s.runtime / 1000)}s`;
+  });
 
   const virtualSessionsText = virtualSessions.map(s =>
     `PID: ${s.pid} (node:local), Timeout: ${s.timeout_ms}ms`
