@@ -9,6 +9,7 @@ import { isBinaryFile } from 'isbinaryfile';
 import { withTimeout, runWithAbortableTimeout } from '../utils/withTimeout.js';
 import { configManager } from '../config-manager.js';
 import type { FileResult, MultiFileResult, ReadOptions } from '../utils/file-types.js';
+import { FileEngine } from '../../../files/src/index.js';
 
 export type { FileResult, MultiFileResult, ReadOptions } from '../utils/file-types.js';
 
@@ -35,6 +36,39 @@ async function getAllowedDirs(): Promise<string[]> {
     return config.allowedDirectories;
   }
   return [];
+}
+
+let fileEngine: FileEngine | null = null;
+
+export function resetFileEngineForTests(): void {
+  fileEngine = null;
+}
+
+export function peekMutationFlags(args: unknown): { expectedHash?: string; dryRun: boolean } {
+  const raw = args && typeof args === 'object' ? (args as Record<string, unknown>) : {};
+  const options =
+    raw.options && typeof raw.options === 'object'
+      ? (raw.options as Record<string, unknown>)
+      : {};
+  const expectedHash = [raw.expected_hash, raw.expectedHash, options.expected_hash, options.expectedHash].find(
+    (value) => typeof value === 'string',
+  ) as string | undefined;
+  const dryRun =
+    raw.dry_run === true || raw.dryRun === true || options.dry_run === true || options.dryRun === true;
+  return { expectedHash, dryRun };
+}
+
+export async function getFileEngine(): Promise<FileEngine> {
+  const allowedDirectories = await getAllowedDirs();
+  const snapshotDir =
+    process.env.COMMANDER_SNAPSHOT_DIR
+    ?? path.join(os.tmpdir(), 'chefgroep-commander-snapshots', String(process.pid));
+  if (!fileEngine) {
+    fileEngine = new FileEngine({ allowedDirectories, snapshotDir });
+  } else {
+    fileEngine.setAllowedDirectories(allowedDirectories);
+  }
+  return fileEngine;
 }
 
 async function isPathAllowed(pathToCheck: string): Promise<boolean> {
@@ -166,15 +200,32 @@ export async function writeFile(
   filePath: string,
   content: string,
   mode: 'rewrite' | 'append' = 'rewrite',
-): Promise<void> {
+  options: { expectedHash?: string; dryRun?: boolean } = {},
+) {
   const validPath = await validatePath(filePath);
-  const dir = path.dirname(validPath);
-  await fs.mkdir(dir, { recursive: true });
-  if (mode === 'append') {
-    await fs.appendFile(validPath, content, 'utf8');
-  } else {
-    await fs.writeFile(validPath, content, 'utf8');
-  }
+  const engine = await getFileEngine();
+  return engine.write(validPath, content, {
+    mode: mode === 'append' ? 'append' : 'rewrite',
+    expectedHash: options.expectedHash,
+    dryRun: options.dryRun,
+  });
+}
+
+export async function editFile(
+  filePath: string,
+  oldString: string,
+  newString: string,
+  options: { expectedCount?: number; expectedHash?: string; dryRun?: boolean } = {},
+) {
+  const validPath = await validatePath(filePath);
+  const engine = await getFileEngine();
+  return engine.edit(validPath, {
+    oldString,
+    newString,
+    expectedCount: options.expectedCount ?? 1,
+    expectedHash: options.expectedHash,
+    dryRun: options.dryRun,
+  });
 }
 
 export async function readMultipleFiles(paths: string[]): Promise<MultiFileResult[]> {
