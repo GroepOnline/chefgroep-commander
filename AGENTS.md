@@ -1,0 +1,63 @@
+# AGENTS.md
+
+## Mission
+
+Build ChefGroep Commander into a first-party distributed execution substrate. Desktop Commander MCP is a donor/reference, not the target architecture.
+
+## Operating mode
+
+Work autonomously. Inspect before changing. Prefer small reviewable commits grouped by architectural concern. Keep evidence in the repository. Do not stop for minor implementation choices when the docs already define the direction.
+
+## Hard boundaries
+
+- Do not modify or restart the currently installed Desktop Commander service on any fleet machine during bootstrap.
+- Do not add external telemetry, analytics, hosted feature flags, onboarding callbacks or vendor remote dependencies.
+- Do not copy service secrets into child process environments by default.
+- Do not treat `blockedCommands`/regex matching as a security boundary.
+- Do not expose device daemons on public interfaces.
+- Do not auto-merge upstream Desktop Commander changes.
+- Preserve upstream MIT notices/provenance for copied or substantially derived code.
+- Do not put raw secrets, full env dumps or large terminal blobs into audit FTS, Linear or Brain.
+- Do not turn every Commander capability into a new top-level Kater tool.
+
+## Source of truth
+
+Read in this order:
+
+1. `README.md`
+2. `docs/ARCHITECTURE.md`
+3. `docs/SECURITY.md`
+4. `docs/ROADMAP.md`
+5. `docs/UPSTREAM-BASELINE.md`
+6. Linear project `ChefGroep Commander`, starting at CHE-161.
+
+When implementation choices conflict with these documents, update an ADR first rather than silently changing architecture.
+
+## Engineering priorities
+
+1. Evidence and compatibility baseline.
+2. Remove telemetry/vendor remote/headless bloat.
+3. Stable versioned protocol and structured results.
+4. Durable PTY/job supervision.
+5. Transactional filesystem/search/snapshots.
+6. Capabilities, secret isolation and Linux hardening.
+7. Stateless gateway + private device routing.
+8. One-call bounded task execution and ChefGroep integrations.
+
+## Quality gate
+
+Every lane should leave:
+
+- tests for changed behavior;
+- an explicit security/egress assessment when relevant;
+- no unexplained external network calls;
+- no zombie/orphan processes for process changes;
+- no silent last-writer-wins file corruption for mutation changes;
+- updated docs/ADR when a design decision changes;
+- a concise PR summary with evidence and remaining risks.
+
+## Branch/PR behavior
+
+Use the matching Linear issue in branch/PR titles where possible. Keep main deployable/documented. Open a draft PR early for large lanes, then mark ready only when its acceptance criteria are evidenced.
+
+Do not perform a fleet migration from a feature PR.
