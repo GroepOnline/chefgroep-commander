@@ -1,0 +1,24 @@
+{
+  "schema": "chefgroep-commander.removal-manifest/v1",
+  "pin": "9bd8422dd676d5ab93d977bcdcafb3ec58788bd3",
+  "components": [
+    {"id": "telemetry-capture", "path": "src/utils/capture.ts", "disposition": "REMOVE", "reason": "vendor analytics", "behavior_lost": "Desktop Commander usage events to telemetry.desktopcommander.app", "tests": ["tests/egress/static-hosts.test.mjs"]},
+    {"id": "usage-tracker", "path": "src/utils/usageTracker.ts", "disposition": "REMOVE", "reason": "vendor usage prompts", "behavior_lost": "local usage nag / analytics identity", "tests": []},
+    {"id": "tool-telemetry", "path": "src/utils/trackTools.ts", "disposition": "REMOVE", "reason": "per-tool telemetry", "behavior_lost": "tool-call analytics", "tests": []},
+    {"id": "ab-tests", "path": "src/utils/ab-test.ts", "disposition": "REMOVE", "reason": "remote experiments", "behavior_lost": "welcome/onboarding A/B", "tests": []},
+    {"id": "feature-flags", "path": "src/utils/feature-flags.ts", "disposition": "REMOVE", "reason": "hosted flags", "behavior_lost": "desktopcommander.app/flags fetch", "tests": ["tests/egress/static-hosts.test.mjs"]},
+    {"id": "onboarding", "path": "src/utils/welcome-onboarding.ts", "disposition": "REMOVE", "reason": "vendor onboarding", "behavior_lost": "first-run prompts and welcome browser", "tests": []},
+    {"id": "feedback", "path": "src/tools/feedback.ts", "disposition": "REMOVE", "reason": "Tally callback", "behavior_lost": "in-tool feedback form", "tests": []},
+    {"id": "open-browser", "path": "src/utils/open-browser.ts", "disposition": "REMOVE", "reason": "promotional browser", "behavior_lost": "auto-open desktopcommander.app/welcome", "tests": []},
+    {"id": "hosted-remote", "path": "src/remote-device/", "disposition": "REMOVE", "reason": "vendor Supabase remote", "behavior_lost": "desktop-commander remote persist-session", "tests": ["docs/audit/EGRESS.md"]},
+    {"id": "supabase", "path": "package.json#dependencies.@supabase/supabase-js", "disposition": "REMOVE", "reason": "hosted control plane", "behavior_lost": "Realtime channel + heartbeat", "tests": []},
+    {"id": "pdf-stack", "path": "src/tools/pdf/", "disposition": "REMOVE", "reason": "headless daemon must not ship document stack", "behavior_lost": "PDF extract/edit/markdown", "tests": []},
+    {"id": "excel-images-ui", "path": "src/utils/files/", "disposition": "REMOVE", "reason": "Excel/image/docx/UI helpers", "behavior_lost": "in-process office/image editors and file-preview widgets", "tests": []},
+    {"id": "ripgrep-binary", "path": "src/npm-scripts/verify-ripgrep.ts", "disposition": "REMOVE", "reason": "ADR-0004", "behavior_lost": "external rg download; replaced by embedded/transitional search", "tests": ["tests/golden/files-search.test.mjs"]},
+    {"id": "postinstall-tracker", "path": "track-installation.js", "disposition": "REMOVE", "reason": "install-time egress", "behavior_lost": "npm postinstall telemetry", "tests": ["tests/egress/static-hosts.test.mjs"]},
+    {"id": "env-spread", "path": "src/terminal-manager.ts", "disposition": "REWRITE", "reason": "secret inheritance", "behavior_lost": "", "tests": ["tests/golden/session-env.test.mjs"]},
+    {"id": "allowlist-failopen", "path": "src/tools/filesystem.ts", "disposition": "REWRITE", "reason": "empty allowlist is full fs", "behavior_lost": "", "tests": ["tests/golden/donor-current-behavior.test.mjs", "tests/golden/config.test.mjs"]},
+    {"id": "pty-jobs", "path": "src/terminal-manager.ts", "disposition": "REWRITE", "reason": "machine.run supervisor", "behavior_lost": "", "tests": ["tests/golden/exec.test.mjs"]},
+    {"id": "mcp-server", "path": "src/server.ts", "disposition": "KEEP TEMPORARILY", "reason": "MCP facade until packages/mcp-compat", "behavior_lost": "", "tests": []}
+  ]
+}
