@@ -7,6 +7,7 @@ import test from 'node:test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const VENDOR = path.join(ROOT, 'vendor/upstream-desktop-commander');
+const MCP = path.join(ROOT, 'packages/mcp-compat/src');
 const KNOWN = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'tests/egress/known-runtime-destinations.json'), 'utf8'),
 );
@@ -38,10 +39,28 @@ function hostOf(raw) {
   }
 }
 
-function isAllowedHost(host) {
+function isAllowedHost(host, knownHosts) {
   if (!host) return false;
   if (host === 'localhost' || host === '127.0.0.1') return true;
-  return KNOWN.hosts.some((h) => host === h || host.endsWith('.' + h));
+  return knownHosts.some((h) => host === h || host.endsWith('.' + h));
+}
+
+function scanUnexpected(root, knownHosts) {
+  const unexpected = [];
+  for (const file of walk(root)) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const m of text.matchAll(URL_RE)) {
+      const url = m[0].replace(/[.,;]+$/, '');
+      if (url.includes('${') || url.includes('example.com') || url.includes('www.w3.org')) continue;
+      if (url.includes('www.google.com/chrome')) continue;
+      const host = hostOf(url);
+      if (!host) continue;
+      if (isAllowedHost(host, knownHosts)) continue;
+      if (host.endsWith('.org') && url.includes('schemas.openxmlformats')) continue;
+      unexpected.push({ file: path.relative(root, file), url, host });
+    }
+  }
+  return unexpected;
 }
 
 test('static scan script produces egress-scan.json', () => {
@@ -53,23 +72,42 @@ test('static scan script produces egress-scan.json', () => {
   assert.equal(fs.existsSync(path.join(ROOT, 'docs/audit/egress-scan.json')), true);
 });
 
-test('runtime TypeScript/JavaScript URL hosts are documented or local', () => {
-  const unexpected = [];
-  for (const file of walk(VENDOR)) {
+test('vendor runtime URL hosts are documented or local (baseline)', () => {
+  const unexpected = scanUnexpected(VENDOR, KNOWN.vendor.hosts);
+  assert.deepEqual(unexpected, [], JSON.stringify(unexpected, null, 2));
+});
+
+test('mcp-compat runtime has zero unexpected egress hosts (CHE-162 strict)', () => {
+  const unexpected = scanUnexpected(MCP, KNOWN.mcp_compat.hosts);
+  assert.deepEqual(unexpected, [], JSON.stringify(unexpected, null, 2));
+});
+
+test('mcp-compat src does not contain vendor telemetry or remote host strings', () => {
+  const forbidden = KNOWN.mcp_compat.forbidden_substrings;
+  for (const file of walk(MCP)) {
     const text = fs.readFileSync(file, 'utf8');
-    for (const m of text.matchAll(URL_RE)) {
-      const url = m[0].replace(/[.,;]+$/, '');
-      if (url.includes('${') || url.includes('example.com') || url.includes('www.w3.org')) continue;
-      if (url.includes('www.google.com/chrome')) continue;
-      const host = hostOf(url);
-      if (!host) continue;
-      if (isAllowedHost(host)) continue;
-      // docs-only / schema / xml namespaces in comments still slip through
-      if (host.endsWith('.org') && url.includes('schemas.openxmlformats')) continue;
-      unexpected.push({ file: path.relative(VENDOR, file), url, host });
+    for (const needle of forbidden) {
+      assert.doesNotMatch(
+        text,
+        new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+        `${needle} found in ${path.relative(MCP, file)}`,
+      );
     }
   }
-  assert.deepEqual(unexpected, [], JSON.stringify(unexpected, null, 2));
+});
+
+test('mcp-compat enforces fail-closed allowedDirectories', () => {
+  const fsSrc = fs.readFileSync(path.join(MCP, 'tools/filesystem.ts'), 'utf8');
+  assert.match(fsSrc, /allowedDirectories\.length === 0/);
+  assert.match(fsSrc, /if \(allowedDirectories\.length === 0\)[\s\S]*return false/);
+  assert.doesNotMatch(fsSrc, /allowedDirectories = \[\s*os\.homedir\(\)/);
+});
+
+test('mcp-compat child env uses allowlist not process.env spread', () => {
+  const tm = fs.readFileSync(path.join(MCP, 'terminal-manager.ts'), 'utf8');
+  assert.match(tm, /function buildChildEnv/);
+  assert.match(tm, /env: buildChildEnv\(\)/);
+  assert.doesNotMatch(tm, /env:\s*\{[^}]*\.\.\.process\.env/s);
 });
 
 test('donor runtime still contains the known telemetry and remote endpoints (baseline, not a pass)', () => {
@@ -85,4 +123,13 @@ test('donor runtime still contains the known telemetry and remote endpoints (bas
   assert.equal('supabase-js' in Object.fromEntries(
     Object.keys(pkg.dependencies).map((k) => [k.replace('@supabase/', ''), true]),
   ) || Boolean(pkg.dependencies['@supabase/supabase-js']), true);
+});
+
+test('mcp-compat search-manager is transitional without ripgrep', () => {
+  const sm = fs.readFileSync(path.join(MCP, 'search-manager.ts'), 'utf8');
+  assert.match(sm, /TRANSITIONAL/);
+  assert.doesNotMatch(sm, /ripgrep|@vscode\/ripgrep|getRipgrepPath/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages/mcp-compat/package.json'), 'utf8'));
+  assert.equal(pkg.dependencies['@vscode/ripgrep'], undefined);
+  assert.match(pkg.scripts.postinstall, /process\.exit\(0\)/);
 });

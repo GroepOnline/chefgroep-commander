@@ -13,6 +13,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const KNOWN = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'tests/egress/known-runtime-destinations.json'), 'utf8'),
 );
+const HOSTS = KNOWN.vendor?.hosts ?? KNOWN.hosts ?? [];
 
 export const seen = [];
 
@@ -20,7 +21,7 @@ function allowed(host) {
   if (!host) return false;
   const h = String(host).replace(/^\[|\]$/g, '');
   if (h === 'localhost' || h === '127.0.0.1' || h === '::1') return true;
-  return KNOWN.hosts.some((k) => h === k || h.endsWith('.' + k));
+  return HOSTS.some((k) => h === k || h.endsWith('.' + k));
 }
 
 function record(kind, host, extra) {
