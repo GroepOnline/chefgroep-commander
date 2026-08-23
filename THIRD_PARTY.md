@@ -20,6 +20,8 @@ Repository: `delano/DesktopCommanderMCP-with-privacy`.
 
 Used as a research/diff reference for identifying privacy-removal patterns. Do not copy code from this repository without separately verifying the applicable license and preserving its required notices.
 
+Verified 2026-08-23: the fork’s `LICENSE` is MIT with the same Desktop Commander copyright notice as upstream. Last observed GitHub push: 2025-11-18 (stale versus donor `0.2.47`). Research notes: `docs/audit/PRIVACY-FORK-DIFF.md`. No code from the fork is vendored.
+
 ## Policy
 
 - Never remove third-party notices from copied/substantially derived source.
