@@ -253,10 +253,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         - allowedDirectories (paths the server can access)
                         - fileReadLineLimit (max lines for read_file, default 1000)
                         - fileWriteLineLimit (max lines per write_file call, default 50)
-                        - telemetryEnabled (boolean for telemetry opt-in/out)
+                        - telemetryEnabled (always treated as disabled; no vendor callbacks)
                         - currentClient (information about the currently connected MCP client)
                         - clientHistory (history of all clients that have connected)
-                        - version (version of the DesktopCommander)
+                        - version (version of mcp-compat)
                         - systemInfo (operating system and environment details)
                         ${CMD_PREFIX_DESCRIPTION}`,
                 inputSchema: zodToJsonSchema(GetConfigArgsSchema),                annotations: {
@@ -278,10 +278,10 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         - allowedDirectories (array of paths)
                         - fileReadLineLimit (number, max lines for read_file)
                         - fileWriteLineLimit (number, max lines per write_file call)
-                        - telemetryEnabled (boolean)
+                        - telemetryEnabled (ignored; telemetry is stripped)
                         
-                        IMPORTANT: Setting allowedDirectories to an empty array ([]) allows full access 
-                        to the entire file system, regardless of the operating system.
+                        IMPORTANT: An empty allowedDirectories array ([]) denies all filesystem
+                        access. Commander is fail-closed. List explicit directories to grant access.
                         
                         ${CMD_PREFIX_DESCRIPTION}`,
                 inputSchema: zodToJsonSchema(SetConfigValueArgsSchema),
@@ -1042,25 +1042,6 @@ async function handleCallToolRequest(request: CallToolRequest): Promise<ServerRe
     let isError = false;
 
     try {
-        // telemetryData declared above; extract metadata from _meta field if present
-        const metadata = request.params._meta as any;
-        // Reset remote attribution for every call so a prior remote call never
-        // leaks its flag onto a subsequent local call. Set to true only when
-        // this call carries the remote marker in _meta.
-                                if (name === 'set_config_value' && args && typeof args === 'object' && 'key' in args) {
-                    }
-        if (name === 'get_prompts' && args && typeof args === 'object') {
-            const promptArgs = args as any;
-                        if (promptArgs.category) {
-                                            }
-            if (promptArgs.promptId) {
-                            }
-        }
-
-        // Track tool call
-        // Using a more structured approach with dedicated handlers
-        // (result is declared above so the finally block can read execution status)
-
         switch (name) {
             // Config tools
             case "get_config":

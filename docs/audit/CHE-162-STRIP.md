@@ -38,6 +38,7 @@ Donor pin: `9bd8422` (Desktop Commander 0.2.47). Stripped copy lives in `package
 - `toolHistory` / `get_recent_tool_calls` (local session memory, no egress)
 - Command blocklist regex (`command-manager.ts`) — UX guard only per ADR-0003
 - Legacy schema entries for removed tools in `tools/schemas.ts` (unused at runtime)
+- Dead remote-attribution stubs in `server.ts` (`currentCallIsRemote`); no hosted remote path remains
 - Full TypeScript build / dist packaging (source-only transitional tree)
 - Rust `commanderd` embedded search (CHE-165 target)
 

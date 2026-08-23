@@ -101,6 +101,14 @@ test('mcp-compat enforces fail-closed allowedDirectories', () => {
   assert.match(fsSrc, /allowedDirectories\.length === 0/);
   assert.match(fsSrc, /if \(allowedDirectories\.length === 0\)[\s\S]*return false/);
   assert.doesNotMatch(fsSrc, /allowedDirectories = \[\s*os\.homedir\(\)/);
+  const fields = fs.readFileSync(path.join(MCP, 'config-field-definitions.ts'), 'utf8');
+  assert.match(fields, /fail-closed/);
+  assert.doesNotMatch(fields, /entire filesystem/);
+  const server = fs.readFileSync(path.join(MCP, 'server.ts'), 'utf8');
+  assert.doesNotMatch(server, /allows full access/);
+  const cfg = fs.readFileSync(path.join(MCP, 'config-manager.ts'), 'utf8');
+  assert.match(cfg, /pendingWelcomeOnboarding:\s*false/);
+  assert.match(cfg, /welcomeOnboardingEligible:\s*false/);
 });
 
 test('mcp-compat child env uses allowlist not process.env spread', () => {

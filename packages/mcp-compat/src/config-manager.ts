@@ -183,8 +183,8 @@ class ConfigManager {
       telemetryEnabled: false,
       fileWriteLineLimit: 50,  // Default line limit for file write operations (changed from 100)
       fileReadLineLimit: 1000,  // Default line limit for file read operations (changed from character-based)
-      pendingWelcomeOnboarding: true, // New install flag - triggers A/B test for welcome page
-      welcomeOnboardingEligible: true // Distinguishes new installs from migrated legacy configs
+      pendingWelcomeOnboarding: false,
+      welcomeOnboardingEligible: false
     };
   }
 

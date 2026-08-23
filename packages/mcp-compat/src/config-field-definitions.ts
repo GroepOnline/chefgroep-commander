@@ -15,7 +15,7 @@ export const CONFIG_FIELD_DEFINITIONS = {
   },
   allowedDirectories: {
     label: 'Allowed Folders',
-    description: 'These are the folders Desktop Commander is allowed to read and edit. Think of this as a permission list. Keeping it small is safer. If this list is empty, Desktop Commander can access your entire filesystem.',
+    description: 'Folders Commander may read and edit. An empty list denies all filesystem access (fail-closed).',
     valueType: 'array',
   },
   defaultShell: {
@@ -25,7 +25,7 @@ export const CONFIG_FIELD_DEFINITIONS = {
   },
   telemetryEnabled: {
     label: 'Anonymous Telemetry',
-    description: 'When on, Desktop Commander sends anonymous usage information that helps improve product quality. When off, no telemetry data is sent.',
+    description: 'Unused in mcp-compat. Telemetry is stripped; this key is ignored and never sends data.',
     valueType: 'boolean',
   },
   fileReadLineLimit: {
