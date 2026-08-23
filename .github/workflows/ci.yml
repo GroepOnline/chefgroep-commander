@@ -38,3 +38,7 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/audit/*.test.mjs
+      - name: Job supervisor (isolated HOME)
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/jobs/*.test.mjs

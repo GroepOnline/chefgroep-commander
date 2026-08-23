@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import test from 'node:test';
+import { AffinityError, JobSupervisor, SessionStore, buildChildEnv } from '../../packages/jobs/src/index.js';
+import { newId } from '../../packages/protocol/src/index.js';
+
+test('child env is allowlisted; overlay is explicit', () => {
+  process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
+  try {
+    const env = buildChildEnv({ MARKER: 'ok' });
+    assert.equal(env.MARKER, 'ok');
+    assert.equal(env.CHEF_FAKE_SERVICE_TOKEN, undefined);
+    assert.ok(env.PATH);
+  } finally {
+    delete process.env.CHEF_FAKE_SERVICE_TOKEN;
+  }
+});
+
+test('spawned job does not inherit unrelated secrets', async () => {
+  process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-env-'));
+  const device_id = newId('dev');
+  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  try {
+    const session = supervisor.openSession({
+      device_id,
+      cwd,
+      envOverlay: { MARKER: 'ok' },
+    });
+    const { result } = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      command: 'printf %s "$MARKER:$CHEF_FAKE_SERVICE_TOKEN"',
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    assert.equal(result.status, 'exited');
+    assert.equal(result.stdout, 'ok:');
+  } finally {
+    supervisor.dispose();
+    delete process.env.CHEF_FAKE_SERVICE_TOKEN;
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('session cwd persists across commands on the same session', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-cwd-'));
+  const nested = path.join(root, 'nested');
+  await fs.mkdir(nested);
+  const device_id = newId('dev');
+  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  try {
+    const session = supervisor.openSession({ device_id, cwd: root });
+    const marker = '__CG_CWD__';
+    const { result } = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      command: `cd ${nested}; pwd | sed "s|^|${marker}|"`,
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    const pwdLine = result.stdout
+      .trim()
+      .split('\n')
+      .reverse()
+      .find((l) => l.startsWith(marker));
+    supervisor.sessionStore.touchCwd(session.session_id, pwdLine.slice(marker.length));
+    const second = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      command: 'pwd',
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    assert.equal(path.resolve(second.result.stdout.trim()), path.resolve(nested));
+  } finally {
+    supervisor.dispose();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('session cannot be opened on another device_id', () => {
+  const device_id = newId('dev');
+  const other = newId('dev');
+  const store = new SessionStore({ device_id, host: 'test' });
+  const session = store.open({ device_id, cwd: os.tmpdir() });
+  assert.throws(
+    () => store.open({ device_id: other, session_id: session.session_id, cwd: os.tmpdir() }),
+    AffinityError,
+  );
+  assert.throws(
+    () => store.get({ device_id: other, session_id: session.session_id }),
+    AffinityError,
+  );
+});
