@@ -1,21 +1,47 @@
-# Privacy fork research — `delano/DesktopCommanderMCP-with-privacy`
+# Privacy fork diff — `delano/DesktopCommanderMCP-with-privacy`
 
-Research only. **No code from this fork is vendored.**
+Research only. **Do not copy fork code into Commander vendor.**
 
-## Provenance
+## Compared
 
-| Field | Value |
-| --- | --- |
-| Repo | https://github.com/delano/DesktopCommanderMCP-with-privacy |
-| License | MIT (`LICENSE` SHA observed `cc6ce4fa…`, same Eduard Ruzga / Desktop Commander Contributors notice as upstream) |
-| Copy legally? | Attribution would satisfy MIT. Policy still forbids blind copy. |
-| Last push observed | 2025-11-18T14:43:13Z |
-| vs donor 0.2.47 | Stale (around Desktop Commander 0.2.22 era). Not a 0.2.47 equivalent. |
+| Repo | Ref | Role |
+| --- | --- | --- |
+| `wonderwhy-er/DesktopCommanderMCP` | tag `v0.2.47`, commit `9bd8422dd676d5ab93d977bcdcafb3ec58788bd3` | Primary donor (`vendor/upstream-desktop-commander/`) |
+| `delano/DesktopCommanderMCP-with-privacy` | `main` HEAD `ae0cb827c2e71b6295b3a920a5486d81850d67d9` | Privacy research reference only |
 
-## How to use it
+Machine-readable pin: `upstream.lock.json`.
 
-Diff against `vendor/upstream-desktop-commander` (SHA `9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) to *spot* privacy-related files (capture, flags, supabase, open-browser). Then strip **0.2.47** in CHE-162. Do not cherry-pick the fork: it will miss later telemetry/remote paths added between 0.2.22 and 0.2.47 (hosted flags v2, Cloud Run telemetry fallback, remote-device Realtime, postinstall tracker).
+## License and provenance
 
-## Do not copy
+Both MIT, same copyright: Copyright (c) 2024-2025 Eduard Ruzga and Desktop Commander Contributors.
 
-CHE-161/CHE-162 source of truth is the pinned donor SHA, not this fork.
+| Field | Donor (0.2.47) | Privacy fork |
+| --- | --- | --- |
+| npm | `@wonderwhy-er/desktop-commander@0.2.47` | `desktop-commander-with-privacy@0.2.6` |
+| Commit date | 2026-08-04 | 2026-07-21 (HEAD merge) |
+
+MIT would allow a copy with attribution. Policy still forbids a blind merge: stale baseline, missing 0.2.47 subsystems, no provenance chain to our pin.
+
+Repo `pushed_at` was observed as 2025-11-18; GitHub commits on `main` go through 2026-07-21. Treat the November timestamp as metadata only. The **version gap** is the pin: fork **0.2.6** vs donor **0.2.47**.
+
+## What the fork stubs or deletes
+
+Useful as a *checklist*, not as source:
+
+- `capture.ts` no-op (keeps `sanitizeError`)
+- no `track-installation.js` / Claude setup-uninstall scripts
+- no `feature-flags.ts`, `open-browser.ts`, `welcome-onboarding.ts`, `dockerPrompt.ts`
+- feedback is GitHub-issue text, not Tally
+- `usageTracker` feedback/onboarding prompts disabled
+
+The fork **never had** `src/remote-device/**`, `@supabase/supabase-js`, or `mcp.desktopcommander.app`. CHE-162 must strip those from **0.2.47**, not from the fork.
+
+Fork `usageTracker.ts` still calls no-op `capture()` on errors — incomplete even as a pattern. Do not vendor it.
+
+## What 0.2.47 still has (strip from donor)
+
+Telemetry proxy, flags CDN, Tally, welcome browser, onboarding injection, install-time `postinstall` tracker, UI A/B, **Supabase remote-device**. PostHog/Sentry are comments/fixtures only in 0.2.47, not runtime SDK deps.
+
+## Conclusion
+
+CHE-162 strips the pinned donor SHA. The fork validates categories (no telemetry, no flags, no Tally, no welcome browser). It is not a 0.2.47 equivalent and must not be merged.

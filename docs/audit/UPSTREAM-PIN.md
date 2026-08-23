@@ -55,7 +55,7 @@ Those omissions are not a license strip. Full provenance remains the commit SHA 
 | Last push observed | 2025-11-18T14:43:13Z |
 | Role | research/diff only |
 
-The fork is MIT, so copying would be legally possible with attribution. Policy still forbids blind merges. It is also **stale versus 0.2.47** (last push around the 0.2.22 era). Use it to spot privacy-removal patterns, then re-verify each pattern against the pinned donor SHA.
+The fork is MIT, so copying would be legally possible with attribution. Policy still forbids blind merges. It is **0.2.6** (`ae0cb827`, 2026-07-21) versus donor **0.2.47**. Use it as a privacy-removal checklist, then strip the pinned donor. Details: `docs/audit/PRIVACY-FORK-DIFF.md`.
 
 ## Attribution
 

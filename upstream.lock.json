@@ -36,8 +36,12 @@
     "license_spdx": "MIT",
     "copyright": "Copyright (c) 2024-2025 Eduard Ruzga and Desktop Commander Contributors",
     "default_branch": "main",
-    "last_push_observed": "2025-11-18T14:43:13Z",
+    "npm_package": "desktop-commander-with-privacy",
+    "npm_version": "0.2.6",
+    "head_commit": "ae0cb827c2e71b6295b3a920a5486d81850d67d9",
+    "head_commit_date": "2026-07-21",
+    "github_pushed_at_observed": "2025-11-18T14:43:13Z",
     "copy_policy": "Do not copy code from this fork into Commander without a separate provenance note. Use it only to identify privacy-related diffs versus the 0.2.47 donor.",
-    "staleness": "Last observed push is 2025-11-18, around the Desktop Commander 0.2.22 era. It is not a 0.2.47 equivalent and must not be treated as the behavioral baseline."
+    "staleness": "Fork package is 0.2.6 (HEAD ae0cb827, 2026-07-21). Donor is 0.2.47. Not a 0.2.47 equivalent; remote-device/Supabase never existed in the fork."
   }
 }

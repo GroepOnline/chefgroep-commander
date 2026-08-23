@@ -38,7 +38,8 @@ test('vendor LICENSE is the donor MIT text', () => {
 test('privacy fork is documented as research-only and stale vs 0.2.47', () => {
   const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'upstream.lock.json'), 'utf8'));
   assert.equal(lock.privacy_research_reference.role, 'research-diff-only');
-  assert.match(lock.privacy_research_reference.staleness, /0\.2\.22/);
+  assert.match(lock.privacy_research_reference.staleness, /0\.2\.6/);
+  assert.equal(lock.privacy_research_reference.head_commit, 'ae0cb827c2e71b6295b3a920a5486d81850d67d9');
 });
 
 test('check-provenance script exits 0', () => {

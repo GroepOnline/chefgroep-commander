@@ -2,6 +2,16 @@
 
 Pin: `9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`. Dispositions are for Commander, not a privacy-fork clone.
 
+File-level machine list: `docs/audit/REMOVAL-MANIFEST.json` (**88** rows: KEEP TEMPORARILY 11, REWRITE 20, REMOVE 41, INVESTIGATE 16).
+
+Extra vs the grouped table below:
+
+- `src/server.ts` registers **24** MCP tools plus UI resources; `src/index.ts` also handles `setup` / `remove` / `remote`.
+- No in-process auto-updater in 0.2.47. Closest binary fetch: Puppeteer Chrome for PDF (`src/tools/pdf/markdown.ts`, `ensureChromeAvailable` at startup).
+- `getAllowedDirs()` writes **home** into config when `allowedDirectories` is *missing*; empty array is a different fail-open (full FS).
+- `trackTools` / `toolHistory` are INVESTIGATE (possible local audit seed), not automatic REMOVE.
+- UI widgets and PDF/Excel/image/DOCX stay INVESTIGATE for M0 strip vs defer; Chrome PDF path is REMOVE.
+
 | Disposition | Meaning |
 | --- | --- |
 | KEEP TEMPORARILY | useful client-facing behavior until protocol/`commanderd` exists |
@@ -106,8 +116,6 @@ Replacement is CHE-167 (stateless gateway + Tailscale), not a vendor clone.
 | `clientId` in config | REMOVE analytics identity |
 | `~/.desktop-commander-device/device.json` | REMOVE vendor token store |
 
-## Counts (this document)
+## Counts
 
-Approximate: REMOVE ~25 component groups, REWRITE ~10, KEEP TEMPORARILY ~12, INVESTIGATE ~4.
-
-Explorer lane may add file-level rows in `REMOVAL-MANIFEST.json`.
+Grouped sections above are the narrative. File-level SSOT is `REMOVAL-MANIFEST.json`: KEEP TEMPORARILY 11, REWRITE 20, REMOVE 41, INVESTIGATE 16 (88 total).
