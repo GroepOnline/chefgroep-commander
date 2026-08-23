@@ -26,3 +26,10 @@ AuditStore.checkpoint() -> { seq, event_seq, event_hash }
 ```
 
 Events are hash-chained at the application layer. SQLite is not append-only. FTS5 is redacted metadata only. No daemon bind or cargo build in this lane.
+
+## CHE-165 files / search (source stubs)
+
+`src/search.rs` and `src/snapshot.rs` name the future native APIs.
+
+- **Search** stays TRANSITIONAL in-process Node (`packages/mcp-compat/src/search-manager.ts`) until platform/CI builds this crate. No `@vscode/ripgrep`, no `rg` binary. Do not delete the JS fallback.
+- **Snapshots / atomic writes** currently run in `packages/files/` (Node). This crate will take them over with the same protocol fields (`snapshot_id`, `files_changed`).

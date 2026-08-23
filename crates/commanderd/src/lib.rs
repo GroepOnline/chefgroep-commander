@@ -1,9 +1,14 @@
-//! Device-local PTY/job supervisor stubs (CHE-164).
+//! Device-local daemon stubs (CHE-164 PTY + CHE-165 files/search).
 //!
 //! Source-only. Do not `cargo build` on laptop `joep`.
-//! Node bootstrap: `packages/jobs/`.
+//! Node bootstrap: `packages/jobs/` and `packages/files/`.
+//! Search stays TRANSITIONAL Node (`packages/mcp-compat/src/search-manager.ts`)
+//! until platform/CI builds this crate.
 
 #![allow(dead_code)]
+
+pub mod search;
+pub mod snapshot;
 
 pub const DEFAULT_RING_BYTES: usize = 1024 * 1024;
 
