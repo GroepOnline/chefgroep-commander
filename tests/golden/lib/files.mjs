@@ -1,22 +1,16 @@
+import {
+  applyExactReplace,
+  atomicWriteFile,
+  hashContent,
+  readText,
+} from '../../../packages/files/src/index.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import crypto from 'node:crypto';
 
-export function hashContent(text) {
-  return crypto.createHash('sha256').update(text).digest('hex');
-}
-
-export async function readText(file) {
-  const content = await fs.readFile(file, 'utf8');
-  return { content, hash: hashContent(content) };
-}
+export { hashContent, readText };
 
 export async function writeText(file, content) {
-  const dir = path.dirname(file);
-  await fs.mkdir(dir, { recursive: true });
-  const tmp = `${file}.commander-tmp-${process.pid}`;
-  await fs.writeFile(tmp, content, 'utf8');
-  await fs.rename(tmp, file);
+  await atomicWriteFile(file, content);
   return { hash: hashContent(content) };
 }
 
@@ -27,15 +21,7 @@ export async function exactReplace(file, search, replace, { expectedHash, expect
     err.code = 'STALE_HASH';
     throw err;
   }
-  const parts = current.content.split(search);
-  const count = parts.length - 1;
-  if (count !== expectedCount) {
-    const err = new Error(`occurrence count ${count} != ${expectedCount}`);
-    err.code = 'OCCURRENCE';
-    err.count = count;
-    throw err;
-  }
-  const next = parts.join(replace);
+  const { next } = applyExactReplace(current.content, search, replace, expectedCount);
   return writeText(file, next);
 }
 
