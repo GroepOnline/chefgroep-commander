@@ -99,6 +99,16 @@ external agent
 
 Internal Kater/Herdr/CI callers may use the private gateway directly. Cloudflare is edge/auth, not the execution backend. Device daemons should not require public inbound ports.
 
+### Client transports (ADR-0006)
+
+| Client | Transport | Notes |
+| --- | --- | --- |
+| ChatGPT (Developer Mode connector) | Streamable HTTP `POST /mcp` | Cloud client; **cannot** spawn stdio. Public URL is Cloudflare edge later, never vendor `mcp.desktopcommander.app`. |
+| Cursor / Codex (laptop) | stdio `mcp-compat` **or** the same HTTP gateway | Stdio is local-only compatibility. |
+| Kater / Herdr / CI | HTTP MCP to gateway (private) | Compact adapter; no 30 native tools. |
+
+Every `tools/call` includes `device_id`. PID is not a cross-device route key. Gateway bootstrap bind is loopback-only.
+
 ## File mutation model
 
 Mutations use optimistic concurrency and transactional write semantics:

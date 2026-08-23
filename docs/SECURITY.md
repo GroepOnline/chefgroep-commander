@@ -79,7 +79,7 @@ Periodically sign/checkpoint the chain so deletion or mutation becomes detectabl
 
 ## Transport
 
-External clients authenticate at Cloudflare Access/OAuth where appropriate. Gateway-to-device routing uses the private network (Tailscale). Device identity should evolve toward per-device keypairs/mTLS-equivalent authenticated channels rather than shared bearer secrets.
+External clients (including ChatGPT) authenticate at Cloudflare Access/OAuth where appropriate and speak Streamable HTTP MCP to the gateway (ADR-0006). Loopback gateway binds are unauthenticated test-only. Gateway-to-device routing uses the private network (Tailscale). Device identity should evolve toward per-device keypairs/mTLS-equivalent authenticated channels rather than shared bearer secrets. Do not reintroduce Desktop Commander hosted remote or Supabase.
 
 ## Required security tests
 
