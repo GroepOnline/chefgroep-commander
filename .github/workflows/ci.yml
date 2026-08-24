@@ -5,9 +5,18 @@ on:
     branches: [main, 'joep12/**']
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   baseline:
-    runs-on: ubuntu-latest
+    # GitHub-hosted ubuntu-latest never starts on this org (spending limit /
+    # failed payments). Same company-control labels as chefgroep-share.
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
