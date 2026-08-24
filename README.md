@@ -23,7 +23,7 @@ Target properties:
 
 ## Repository status
 
-CHE-161 baseline and CHE-162 strip live on stacked branches. CHE-163 (this branch) adds the versioned protocol, structured results, and tamper-evident audit store. See `docs/protocol/v1.md`.
+Stacked drafts: CHE-161 audit, CHE-162 strip, CHE-163 protocol (`docs/protocol/v1.md`), CHE-167 ChatGPT Streamable HTTP loopback gateway. Do not treat any of these as a live Desktop Commander replacement yet.
 
 Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test`.
 

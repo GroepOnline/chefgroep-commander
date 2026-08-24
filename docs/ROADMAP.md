@@ -87,13 +87,14 @@ Exit: threat-model test matrix green on canary.
 ## Phase 6 — Gateway and remote transport
 
 - stateless `commander-gateway`;
+- Streamable HTTP MCP so **ChatGPT** (and other cloud agents) can call Commander without vendor remote/Supabase;
 - Cloudflare Access/Tunnel external MCP path;
 - Tailscale private gateway-to-device path;
 - device keypairs/authenticated channels;
 - no public daemon ports;
 - reconnect-safe routing and health inventory.
 
-Exit: two-host remote execution with stable device routing and no Supabase/vendor dependency.
+Exit: ChatGPT Developer Mode connector + two-host remote execution with stable device routing and no Supabase/vendor dependency.
 
 ## Phase 7 — One-call task execution
 
