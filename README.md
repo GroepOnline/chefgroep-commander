@@ -23,7 +23,11 @@ Target properties:
 
 ## Repository status
 
-Bootstrap/design phase. Do **not** deploy over the current Desktop Commander installation yet. The first implementation lane must establish an upstream baseline and behavioral tests before deleting or replacing code.
+CHE-161 baseline is in progress on `joep12/che-161-commander-m0-audit-donor-pin-0247-and-build-golden-baseline`.
+
+Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test`.
+
+Do **not** deploy over the current Desktop Commander installation yet. The first implementation lane must establish an upstream baseline and behavioral tests before deleting or replacing code.
 
 ## Architecture
 

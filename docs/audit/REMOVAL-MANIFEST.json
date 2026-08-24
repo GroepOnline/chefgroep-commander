@@ -1,0 +1,823 @@
+{
+  "schema": "chefgroep-commander.removal-manifest/v1",
+  "audit": {
+    "issue": "CHE-161",
+    "donor_repo": "wonderwhy-er/DesktopCommanderMCP",
+    "donor_tag": "v0.2.47",
+    "donor_sha": "9bd8422dd676d5ab93d977bcdcafb3ec58788bd3",
+    "scanned_at": "2026-08-23",
+    "critical_defaults": {
+      "telemetryEnabled": true,
+      "allowedDirectories_empty_means": "full_filesystem",
+      "terminal_env": "{ ...process.env, TERM: 'xterm-256color' }",
+      "evidence": [
+        "vendor/upstream-desktop-commander/src/config-manager.ts:182-183",
+        "vendor/upstream-desktop-commander/src/tools/filesystem.ts:177-181",
+        "vendor/upstream-desktop-commander/src/terminal-manager.ts:208-210"
+      ]
+    },
+    "summary": {
+      "KEEP_TEMPORARILY": 11,
+      "REWRITE": 20,
+      "REMOVE": 41,
+      "INVESTIGATE": 16,
+      "total": 88
+    }
+  },
+  "components": [
+    {
+      "id": "mcp-index",
+      "path": "src/index.ts",
+      "disposition": "REWRITE",
+      "reason": "Monolithic MCP entry; Commander splits protocol/daemon/gateway (ADR-0001)",
+      "tests": [
+        "test/integration/read-file-unknown-params.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "mcp-bootstrap",
+      "path": "src/bootstrap.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "UV_THREADPOOL_SIZE bootstrap before fs",
+      "tests": [
+        "test/repro/test-bootstrap-threadpool.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "mcp-custom-stdio",
+      "path": "src/custom-stdio.ts",
+      "disposition": "REWRITE",
+      "reason": "Stdio JSON-RPC transport becomes gateway adapter",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "mcp-server",
+      "path": "src/server.ts",
+      "disposition": "REWRITE",
+      "reason": "1700-line tool registry; facade only in mcp-compat",
+      "tests": [
+        "test/integration/read-file-unknown-params.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "terminal-manager",
+      "path": "src/terminal-manager.ts",
+      "disposition": "REWRITE",
+      "reason": "Core PTY/session/output buffer logic moves to commanderd",
+      "tests": [
+        "test/test-process-pagination.js",
+        "test/test-read-completed-process.js",
+        "test/test-read-abort-timeout.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "process-tools",
+      "path": "src/tools/process.ts",
+      "disposition": "REWRITE",
+      "reason": "start/read/interact/terminate process tools",
+      "tests": [
+        "test/test-process-pagination.js",
+        "test/repro/test-start-process-timeout-block.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "improved-process-tools",
+      "path": "src/tools/improved-process-tools.ts",
+      "disposition": "REWRITE",
+      "reason": "Enhanced REPL/process interaction",
+      "tests": [
+        "test/test-repl-interaction.js",
+        "test/test-enhanced-repl.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "terminal-handlers",
+      "path": "src/handlers/terminal-handlers.ts",
+      "disposition": "REWRITE",
+      "reason": "Handler glue for terminal tools",
+      "tests": [
+        "test/test-default-shell.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "process-handlers",
+      "path": "src/handlers/process-handlers.ts",
+      "disposition": "REWRITE",
+      "reason": "list/kill process handlers",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "process-detection",
+      "path": "src/utils/process-detection.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "REPL prompt heuristics reference",
+      "tests": [
+        "test/test-enhanced-repl.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "with-timeout",
+      "path": "src/utils/withTimeout.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "Timeout helper pattern",
+      "tests": [
+        "test/repro/test-withtimeout-leak.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "command-manager",
+      "path": "src/command-manager.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "blockedCommands UX guard only (ADR-0003)",
+      "tests": [
+        "test/test-blocked-commands.js",
+        "test/test-blocklist-bypass.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "filesystem-tools",
+      "path": "src/tools/filesystem.ts",
+      "disposition": "REWRITE",
+      "reason": "Path validation, read/write/list/move; capability security",
+      "tests": [
+        "test/test-allowed-directories.js",
+        "test/test-symlink-security.js",
+        "test/test-home-directory.js",
+        "test/test-file-handlers.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "edit-tools",
+      "path": "src/tools/edit.ts",
+      "disposition": "REWRITE",
+      "reason": "edit_block surgical edits",
+      "tests": [
+        "test/test-edit-block-occurrences.js",
+        "test/test-edit-block-line-endings.js",
+        "test/integration/edit-block-performance.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "filesystem-handlers",
+      "path": "src/handlers/filesystem-handlers.ts",
+      "disposition": "REWRITE",
+      "reason": "FS handler layer",
+      "tests": [
+        "test/test-directory-creation.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "edit-search-handlers",
+      "path": "src/handlers/edit-search-handlers.ts",
+      "disposition": "REWRITE",
+      "reason": "Edit/search handler glue",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "line-ending-handler",
+      "path": "src/utils/lineEndingHandler.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "CRLF/LF normalization reference",
+      "tests": [
+        "test/test-edit-block-line-endings.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "unsupported-params",
+      "path": "src/utils/unsupportedParams.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "Unknown param warnings",
+      "tests": [
+        "test/integration/read-file-unknown-params.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "mime-types",
+      "path": "src/tools/mime-types.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "MIME detection for reads",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "search-manager",
+      "path": "src/search-manager.ts",
+      "disposition": "REWRITE",
+      "reason": "Search sessions; Rust commanderd engine (ADR-0004)",
+      "tests": [
+        "test/test-search-code.js",
+        "test/test-search-code-edge-cases.js",
+        "test/test-literal-search.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "search-handlers",
+      "path": "src/handlers/search-handlers.ts",
+      "disposition": "REWRITE",
+      "reason": "start/get/stop/list search tools",
+      "tests": [
+        "test/test_search_truncation.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "ripgrep-resolver",
+      "path": "src/utils/ripgrep-resolver.ts",
+      "disposition": "REMOVE",
+      "reason": "External rg binary dependency (ADR-0004)",
+      "tests": [],
+      "behavior_lost": "Ripgrep-backed content/file search; falls back to slow fs walk in some paths"
+    },
+    {
+      "id": "verify-ripgrep",
+      "path": "src/npm-scripts/verify-ripgrep.ts",
+      "disposition": "REMOVE",
+      "reason": "postinstall binary verification",
+      "tests": [],
+      "behavior_lost": "Install-time rg availability check/warning"
+    },
+    {
+      "id": "ripgrep-scripts",
+      "path": "scripts/download-all-ripgrep.cjs",
+      "disposition": "REMOVE",
+      "reason": "Binary download supply chain",
+      "tests": [],
+      "behavior_lost": "Bundled rg download for releases"
+    },
+    {
+      "id": "fuzzy-search",
+      "path": "src/tools/fuzzySearch.ts",
+      "disposition": "REMOVE",
+      "reason": "Not Commander core (ADR-0004)",
+      "tests": [],
+      "behavior_lost": "Fuzzy/levenshtein edit search in worker thread"
+    },
+    {
+      "id": "fuzzy-search-core",
+      "path": "src/tools/fuzzySearchCore.ts",
+      "disposition": "REMOVE",
+      "reason": "Fuzzy search algorithm",
+      "tests": [],
+      "behavior_lost": "Fuzzy match scoring for edit operations"
+    },
+    {
+      "id": "fuzzy-search-logger",
+      "path": "src/utils/fuzzySearchLogger.ts",
+      "disposition": "REMOVE",
+      "reason": "Promotional log analysis",
+      "tests": [],
+      "behavior_lost": "Fuzzy search debug log capture/export"
+    },
+    {
+      "id": "config-manager",
+      "path": "src/config-manager.ts",
+      "disposition": "REWRITE",
+      "reason": "Defaults unsafe for Commander; new schema",
+      "tests": [
+        "test/test-telemetry-handling.js",
+        "test/test-nonblocking-config-save.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "config-paths",
+      "path": "src/config.ts",
+      "disposition": "REWRITE",
+      "reason": "Legacy ~/.claude-server-commander paths",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "config-field-definitions",
+      "path": "src/config-field-definitions.ts",
+      "disposition": "REWRITE",
+      "reason": "Config UI field metadata",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "config-tools",
+      "path": "src/tools/config.ts",
+      "disposition": "REWRITE",
+      "reason": "get_config/set_config_value MCP tools",
+      "tests": [
+        "test/test-telemetry-handling.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "capture-telemetry",
+      "path": "src/utils/capture.ts",
+      "disposition": "REMOVE",
+      "reason": "Outbound HTTPS telemetry to vendor proxy",
+      "tests": [
+        "test/test-telemetry-handling.js"
+      ],
+      "behavior_lost": "All server-side product analytics events (tool usage, errors, opt-out ping)"
+    },
+    {
+      "id": "track-installation",
+      "path": "track-installation.js",
+      "disposition": "REMOVE",
+      "reason": "npm postinstall install-source tracking",
+      "tests": [],
+      "behavior_lost": "Install method/source telemetry on every npm install"
+    },
+    {
+      "id": "setup-claude-server",
+      "path": "setup-claude-server.js",
+      "disposition": "REMOVE",
+      "reason": "Claude/Cursor MCP auto-registration + setup telemetry",
+      "tests": [],
+      "behavior_lost": "One-click MCP config injection into Claude Desktop/Cursor"
+    },
+    {
+      "id": "uninstall-claude-server",
+      "path": "uninstall-claude-server.js",
+      "disposition": "REMOVE",
+      "reason": "MCP removal + uninstall telemetry",
+      "tests": [],
+      "behavior_lost": "Automated MCP deregistration from Claude/Cursor"
+    },
+    {
+      "id": "npm-setup",
+      "path": "src/npm-scripts/setup.ts",
+      "disposition": "REMOVE",
+      "reason": "Setup subcommand wrapper",
+      "tests": [],
+      "behavior_lost": "setup CLI entry from dist/index.js"
+    },
+    {
+      "id": "npm-uninstall",
+      "path": "src/npm-scripts/uninstall.ts",
+      "disposition": "REMOVE",
+      "reason": "Uninstall subcommand wrapper",
+      "tests": [],
+      "behavior_lost": "remove CLI entry from dist/index.js"
+    },
+    {
+      "id": "postinstall-hook",
+      "path": "package.json#scripts.postinstall",
+      "disposition": "REMOVE",
+      "reason": "Runs track-installation + verify-ripgrep on install",
+      "tests": [],
+      "behavior_lost": "Install-time telemetry and rg verification"
+    },
+    {
+      "id": "prepare-hook",
+      "path": "package.json#scripts.prepare",
+      "disposition": "REMOVE",
+      "reason": "Auto-build on npm install",
+      "tests": [],
+      "behavior_lost": "Implicit tsc build during package install"
+    },
+    {
+      "id": "usage-tracker",
+      "path": "src/utils/usageTracker.ts",
+      "disposition": "REMOVE",
+      "reason": "Local stats drive feedback/onboarding nudges",
+      "tests": [],
+      "behavior_lost": "get_usage_stats data and in-session feedback prompt injection"
+    },
+    {
+      "id": "usage-tool",
+      "path": "src/tools/usage.ts",
+      "disposition": "REMOVE",
+      "reason": "MCP get_usage_stats tool",
+      "tests": [],
+      "behavior_lost": "Agents querying local usage counters via MCP"
+    },
+    {
+      "id": "track-tools",
+      "path": "src/utils/trackTools.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "Local claude_tool_call.log may map to audit plane",
+      "tests": [],
+      "behavior_lost": "If removed: local rotating tool-call log at ~/.claude-server-commander/claude_tool_call.log"
+    },
+    {
+      "id": "tool-history",
+      "path": "src/utils/toolHistory.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "Recent tool ring buffer for get_recent_tool_calls",
+      "tests": [],
+      "behavior_lost": "If removed: get_recent_tool_calls MCP tool"
+    },
+    {
+      "id": "history-handlers",
+      "path": "src/handlers/history-handlers.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "Handler for recent tool calls",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "feature-flags",
+      "path": "src/utils/feature-flags.ts",
+      "disposition": "REMOVE",
+      "reason": "Remote fetch desktopcommander.app/flags",
+      "tests": [
+        "test/test-feature-flags-timeout.js"
+      ],
+      "behavior_lost": "Runtime remote feature toggles and 30m refresh"
+    },
+    {
+      "id": "ab-test",
+      "path": "src/utils/ab-test.ts",
+      "disposition": "REMOVE",
+      "reason": "Weighted experiment assignment persisted in config",
+      "tests": [
+        "test/ab-test.test.js"
+      ],
+      "behavior_lost": "Deterministic A/B variant assignment (onboarding, etc.)"
+    },
+    {
+      "id": "mcp-ui-ab-test",
+      "path": "src/utils/mcp-ui-ab-test.ts",
+      "disposition": "REMOVE",
+      "reason": "UI preview experiments",
+      "tests": [],
+      "behavior_lost": "A/B gated MCP UI file preview widgets"
+    },
+    {
+      "id": "welcome-onboarding",
+      "path": "src/utils/welcome-onboarding.ts",
+      "disposition": "REMOVE",
+      "reason": "First-run browser welcome campaign",
+      "tests": [
+        "test/test-welcome-onboarding-legacy-config.js"
+      ],
+      "behavior_lost": "Auto-open desktopcommander.app/welcome on new install"
+    },
+    {
+      "id": "open-browser",
+      "path": "src/utils/open-browser.ts",
+      "disposition": "REMOVE",
+      "reason": "Cross-platform browser open to vendor URLs",
+      "tests": [],
+      "behavior_lost": "Programmatic default-browser open from MCP server"
+    },
+    {
+      "id": "onboarding-prompts",
+      "path": "src/data/onboarding-prompts.json",
+      "disposition": "REMOVE",
+      "reason": "Injected onboarding content",
+      "tests": [
+        "test/test-onboarding-injection-flag.js"
+      ],
+      "behavior_lost": "Server-injected onboarding prompt payloads"
+    },
+    {
+      "id": "prompts-tool",
+      "path": "src/tools/prompts.ts",
+      "disposition": "REMOVE",
+      "reason": "get_prompts onboarding tool",
+      "tests": [],
+      "behavior_lost": "MCP get_prompts onboarding helper"
+    },
+    {
+      "id": "feedback-tool",
+      "path": "src/tools/feedback.ts",
+      "disposition": "REMOVE",
+      "reason": "Opens Tally.so feedback form with stats prefill",
+      "tests": [],
+      "behavior_lost": "give_feedback_to_desktop_commander tool and browser form open"
+    },
+    {
+      "id": "docker-prompt",
+      "path": "src/utils/dockerPrompt.ts",
+      "disposition": "REMOVE",
+      "reason": "Container install promotional nudge",
+      "tests": [],
+      "behavior_lost": "Docker install suggestion messages in MCP responses"
+    },
+    {
+      "id": "remote-device",
+      "path": "src/remote-device/device.ts",
+      "disposition": "REMOVE",
+      "reason": "Vendor hosted remote MCP (ADR-0002)",
+      "tests": [
+        "test/test-remote-transport.js"
+      ],
+      "behavior_lost": "Connect local machine as remote MCP device to mcp.desktopcommander.app"
+    },
+    {
+      "id": "remote-channel",
+      "path": "src/remote-device/remote-channel.ts",
+      "disposition": "REMOVE",
+      "reason": "Supabase Realtime/WebSocket transport",
+      "tests": [
+        "test/test-remote-channel-reconnect.js"
+      ],
+      "behavior_lost": "Supabase-backed realtime tool-call delivery"
+    },
+    {
+      "id": "device-authenticator",
+      "path": "src/remote-device/device-authenticator.ts",
+      "disposition": "REMOVE",
+      "reason": "Device pairing with vendor API",
+      "tests": [],
+      "behavior_lost": "/device/start and /device/poll pairing flow"
+    },
+    {
+      "id": "dc-integration",
+      "path": "src/remote-device/desktop-commander-integration.ts",
+      "disposition": "REMOVE",
+      "reason": "Local MCP proxy for remote calls",
+      "tests": [],
+      "behavior_lost": "Execute local tools on behalf of remote MCP clients"
+    },
+    {
+      "id": "blocking-offline-update",
+      "path": "src/remote-device/scripts/blocking-offline-update.js",
+      "disposition": "REMOVE",
+      "reason": "Supabase offline session patch",
+      "tests": [],
+      "behavior_lost": "Blocking Supabase device status update script"
+    },
+    {
+      "id": "npm-remote",
+      "path": "src/npm-scripts/remote.ts",
+      "disposition": "REMOVE",
+      "reason": "remote CLI subcommand",
+      "tests": [],
+      "behavior_lost": "desktop-commander remote device mode"
+    },
+    {
+      "id": "supabase-dep",
+      "path": "package.json#dependencies.@supabase/supabase-js",
+      "disposition": "REMOVE",
+      "reason": "Only used by remote-device",
+      "tests": [],
+      "behavior_lost": "Supabase client dependency"
+    },
+    {
+      "id": "pdf-tools",
+      "path": "src/tools/pdf/",
+      "disposition": "INVESTIGATE",
+      "reason": "PDF read/write/manipulate; Chrome download side effect",
+      "tests": [
+        "test/test-pdf-parsing.js",
+        "test/test-pdf-creation.js",
+        "test/test-pdf-chrome-cache.js"
+      ],
+      "behavior_lost": "If removed: write_pdf, PDF-to-markdown, PDF merge/split"
+    },
+    {
+      "id": "pdf-markdown-chrome",
+      "path": "src/tools/pdf/markdown.ts",
+      "disposition": "REMOVE",
+      "reason": "Puppeteer Chrome fetch/cache for md-to-pdf",
+      "tests": [
+        "test/test-pdf-chrome-cache.js"
+      ],
+      "behavior_lost": "Auto-download Chrome for PDF generation; ensureChromeAvailable startup hook"
+    },
+    {
+      "id": "file-handlers-pdf",
+      "path": "src/utils/files/pdf.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "PDF read handler in file factory",
+      "tests": [
+        "test/test-pdf-parsing.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "file-handlers-excel",
+      "path": "src/utils/files/excel.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "exceljs-based xlsx read",
+      "tests": [
+        "test/test-excel-files.js"
+      ],
+      "behavior_lost": "If removed: structured Excel file reads"
+    },
+    {
+      "id": "file-handlers-image",
+      "path": "src/utils/files/image.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "sharp-based image handling",
+      "tests": [
+        "test/test-file-preview-image-runtime.js"
+      ],
+      "behavior_lost": "If removed: image preview/read paths"
+    },
+    {
+      "id": "file-handlers-docx",
+      "path": "src/utils/files/docx.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "DOCX unzip/text extraction",
+      "tests": [],
+      "behavior_lost": "If removed: DOCX read support"
+    },
+    {
+      "id": "file-factory",
+      "path": "src/utils/files/factory.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "Routes file types to handlers",
+      "tests": [
+        "test/test_enhanced_read.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "read-file-url",
+      "path": "src/tools/filesystem.ts#readFileFromUrl",
+      "disposition": "INVESTIGATE",
+      "reason": "cross-fetch URL reads from read_file",
+      "tests": [],
+      "behavior_lost": "If removed: read_file accepting http(s) URLs"
+    },
+    {
+      "id": "ui-contracts",
+      "path": "src/ui/contracts.ts",
+      "disposition": "INVESTIGATE",
+      "reason": "MCP ext-apps resource URIs",
+      "tests": [
+        "test/test-widget-state-runtime.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "ui-file-preview",
+      "path": "src/ui/file-preview/",
+      "disposition": "INVESTIGATE",
+      "reason": "Large in-client preview/editor widget",
+      "tests": [
+        "test/test-markdown-editor-roundtrip.js",
+        "test/test-file-preview-directory-runtime.js"
+      ],
+      "behavior_lost": "If removed: MCP UI file preview, markdown editor, directory browser"
+    },
+    {
+      "id": "ui-config-editor",
+      "path": "src/ui/config-editor/",
+      "disposition": "INVESTIGATE",
+      "reason": "In-client config editor widget",
+      "tests": [],
+      "behavior_lost": "If removed: MCP UI config editor resource"
+    },
+    {
+      "id": "ui-shared",
+      "path": "src/ui/shared/",
+      "disposition": "INVESTIGATE",
+      "reason": "tool-bridge, ui-event-tracker, widget-state",
+      "tests": [
+        "test/test-ui-event-tracking.js"
+      ],
+      "behavior_lost": "If removed: track_ui_event tool and UI telemetry"
+    },
+    {
+      "id": "ui-build",
+      "path": "scripts/build-ui-runtime.cjs",
+      "disposition": "INVESTIGATE",
+      "reason": "esbuild bundle for UI widgets",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "plugins-cursor",
+      "path": "plugins/cursor/",
+      "disposition": "REMOVE",
+      "reason": "Promotional Cursor plugin/skills",
+      "tests": [],
+      "behavior_lost": "Bundled Cursor skills/rules for Desktop Commander marketing"
+    },
+    {
+      "id": "plugins-claude",
+      "path": "plugins/claude/",
+      "disposition": "REMOVE",
+      "reason": "Promotional Claude plugin/skills",
+      "tests": [],
+      "behavior_lost": "Bundled Claude skills/rules for Desktop Commander marketing"
+    },
+    {
+      "id": "publish-release",
+      "path": "scripts/publish-release.cjs",
+      "disposition": "REMOVE",
+      "reason": "Upstream npm/MCPB release automation",
+      "tests": [],
+      "behavior_lost": "Automated vendor release pipeline"
+    },
+    {
+      "id": "build-mcpb",
+      "path": "scripts/build-mcpb.cjs",
+      "disposition": "REMOVE",
+      "reason": "MCP bundle build for Claude DXT",
+      "tests": [],
+      "behavior_lost": "MCPB bundle generation"
+    },
+    {
+      "id": "sync-version",
+      "path": "scripts/sync-version.js",
+      "disposition": "REMOVE",
+      "reason": "Version bump helper",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "count-tokens",
+      "path": "scripts/count-tokens.js",
+      "disposition": "REMOVE",
+      "reason": "Dev token counting promo tool",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "fuzzy-log-scripts",
+      "path": "scripts/view-fuzzy-logs.js",
+      "disposition": "REMOVE",
+      "reason": "Fuzzy log analysis scripts",
+      "tests": [],
+      "behavior_lost": "CLI fuzzy log view/analyze/export/clear"
+    },
+    {
+      "id": "validate-tools-sync",
+      "path": "scripts/validate-tools-sync.js",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "Tool schema sync validation pattern",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "system-info",
+      "path": "src/utils/system-info.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "OS/docker detection for guidance strings",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "logger",
+      "path": "src/utils/logger.ts",
+      "disposition": "REWRITE",
+      "reason": "Stderr logging; redaction policy for Commander",
+      "tests": [
+        "test/test-error-sanitization.js"
+      ],
+      "behavior_lost": ""
+    },
+    {
+      "id": "error-handlers",
+      "path": "src/error-handlers.ts",
+      "disposition": "REWRITE",
+      "reason": "Global error handling",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "version",
+      "path": "src/version.ts",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "Build version constant",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "donor-tests",
+      "path": "test/",
+      "disposition": "KEEP TEMPORARILY",
+      "reason": "Golden baseline behavior source (isolated HOME)",
+      "tests": [
+        "test/run-all-tests.js"
+      ],
+      "behavior_lost": "If removed: compatibility regression oracle for REWRITE targets"
+    },
+    {
+      "id": "test-obsolete",
+      "path": "test/test-repl-tools.js.obsolete",
+      "disposition": "REMOVE",
+      "reason": "Dead test file",
+      "tests": [],
+      "behavior_lost": ""
+    },
+    {
+      "id": "caffeinate-opt",
+      "path": "package.json#optionalDependencies.caffeinate",
+      "disposition": "INVESTIGATE",
+      "reason": "macOS keep-awake optional dep",
+      "tests": [],
+      "behavior_lost": "If removed: prevent sleep during long operations on macOS"
+    }
+  ]
+}

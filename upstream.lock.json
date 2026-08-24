@@ -1,0 +1,47 @@
+{
+  "schema": "chefgroep-commander.upstream.lock/v1",
+  "pinned_at": "2026-08-23T14:30:00Z",
+  "primary_donor": {
+    "role": "behavioral-reference",
+    "repository": "https://github.com/wonderwhy-er/DesktopCommanderMCP",
+    "owner": "wonderwhy-er",
+    "name": "DesktopCommanderMCP",
+    "tag": "v0.2.47",
+    "release": "v0.2.47",
+    "commit": "9bd8422dd676d5ab93d977bcdcafb3ec58788bd3",
+    "commit_date": "2026-08-04T07:30:34Z",
+    "commit_message": "Release v0.2.47",
+    "commit_url": "https://github.com/wonderwhy-er/DesktopCommanderMCP/commit/9bd8422dd676d5ab93d977bcdcafb3ec58788bd3",
+    "npm_package": "@wonderwhy-er/desktop-commander",
+    "npm_version": "0.2.47",
+    "npm_git_head": "9bd8422dd676d5ab93d977bcdcafb3ec58788bd3",
+    "npm_published_at": "2026-08-04T07:31:24.678Z",
+    "license": "MIT",
+    "license_spdx": "MIT",
+    "copyright": "Copyright (c) 2024-2025 Eduard Ruzga and Desktop Commander Contributors",
+    "license_file_in_repo": "LICENSES/DesktopCommanderMCP-MIT.txt",
+    "vendor_path": "vendor/upstream-desktop-commander/",
+    "notes": [
+      "GitHub git ref refs/tags/v0.2.47 is a lightweight tag pointing at the same commit as npm gitHead.",
+      "GitHub Releases API listing as of 2026-08-23 did not include a Release object for v0.2.47 in the first page; the git tag and npm package are the reproducible pin.",
+      "Laptop production install at ~/.local/lib/node_modules/@wonderwhy-er/desktop-commander reports version 0.2.47. That install is out of scope and must not be modified by this bootstrap."
+    ]
+  },
+  "privacy_research_reference": {
+    "role": "research-diff-only",
+    "repository": "https://github.com/delano/DesktopCommanderMCP-with-privacy",
+    "owner": "delano",
+    "name": "DesktopCommanderMCP-with-privacy",
+    "license": "MIT",
+    "license_spdx": "MIT",
+    "copyright": "Copyright (c) 2024-2025 Eduard Ruzga and Desktop Commander Contributors",
+    "default_branch": "main",
+    "npm_package": "desktop-commander-with-privacy",
+    "npm_version": "0.2.6",
+    "head_commit": "ae0cb827c2e71b6295b3a920a5486d81850d67d9",
+    "head_commit_date": "2026-07-21",
+    "github_pushed_at_observed": "2025-11-18T14:43:13Z",
+    "copy_policy": "Do not copy code from this fork into Commander without a separate provenance note. Use it only to identify privacy-related diffs versus the 0.2.47 donor.",
+    "staleness": "Fork package is 0.2.6 (HEAD ae0cb827, 2026-07-21). Donor is 0.2.47. Not a 0.2.47 equivalent; remote-device/Supabase never existed in the fork."
+  }
+}

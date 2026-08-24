@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'joep12/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  baseline:
+    # GitHub-hosted ubuntu-latest never starts on this org (spending limit /
+    # failed payments). Same company-control labels as chefgroep-share.
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Provenance + license pin
+        run: node --test tests/provenance/*.test.mjs
+      - name: Static unexpected-egress scan
+        run: node --test tests/egress/*.test.mjs
+      - name: Golden behavior (isolated HOME)
+        env:
+          DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/golden/*.test.mjs
