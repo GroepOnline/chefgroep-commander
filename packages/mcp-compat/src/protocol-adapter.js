@@ -87,7 +87,19 @@ function appendAudit(store, { type, action, status, address, redacted_summary, f
   });
 }
 
-export function wrapFileWrite({ path: filePath, mode = 'rewrite', cwd, host } = {}) {
+function wrapFileMutation({
+  type,
+  action,
+  path: filePath,
+  op,
+  cwd,
+  host,
+  snapshot_id = null,
+  hash,
+  files_changed,
+  text,
+  redacted_summary,
+} = {}) {
   const id = getCompatIdentity();
   const job_id = newId('job');
   const address = {
@@ -95,33 +107,107 @@ export function wrapFileWrite({ path: filePath, mode = 'rewrite', cwd, host } = 
     session_id: id.session_id,
     job_id,
   };
-  const files_changed = [{ path: filePath, op: mode === 'append' ? 'append' : 'write' }];
+  const files = files_changed ?? [
+    hash ? { path: filePath, op, hash } : { path: filePath, op },
+  ];
   const store = getCompatAuditStore();
   const recorded = appendAudit(store, {
-    type: 'file.write',
-    action: 'write',
+    type,
+    action,
     status: 'ok',
     address,
-    redacted_summary: `wrote ${filePath}`,
-    files_changed,
+    redacted_summary: redacted_summary ?? `${action} ${filePath}`,
+    files_changed: files,
+    snapshot_id,
   });
-  const text = `Successfully wrote to ${filePath}`;
+  const outText = text ?? `Successfully wrote to ${filePath}`;
   const result = createRunResult({
     ...address,
     status: 'exited',
     exit_code: 0,
-    stdout: text,
+    stdout: outText,
     stderr: '',
     duration_ms: 0,
     cwd: cwd ?? id.cwd,
     host: host ?? id.host,
     pid: null,
-    files_changed,
-    snapshot_id: null,
+    files_changed: files,
+    snapshot_id: snapshot_id ?? null,
     audit_id: recorded.audit_id,
   });
   createJob({ ...address, pid: null, state: 'exited' });
-  return mcpFromRunResult(result, { text });
+  return mcpFromRunResult(result, { text: outText });
+}
+
+export function wrapFileWrite({
+  path: filePath,
+  mode = 'rewrite',
+  cwd,
+  host,
+  snapshot_id = null,
+  hash,
+  files_changed,
+  text,
+} = {}) {
+  const op = mode === 'append' ? 'append' : mode === 'edit' ? 'edit' : 'write';
+  return wrapFileMutation({
+    type: 'file.write',
+    action: 'write',
+    path: filePath,
+    op,
+    cwd,
+    host,
+    snapshot_id,
+    hash,
+    files_changed,
+    text: text ?? `Successfully wrote to ${filePath}`,
+    redacted_summary: `wrote ${filePath}`,
+  });
+}
+
+export function wrapFileEdit({
+  path: filePath,
+  cwd,
+  host,
+  snapshot_id = null,
+  hash,
+  files_changed,
+  text,
+} = {}) {
+  return wrapFileMutation({
+    type: 'file.edit',
+    action: 'edit',
+    path: filePath,
+    op: 'edit',
+    cwd,
+    host,
+    snapshot_id,
+    hash,
+    files_changed,
+    text: text ?? `Successfully replaced occurrence(s) in ${filePath}`,
+    redacted_summary: `edited ${filePath}`,
+  });
+}
+
+export function wrapSnapshotRevert({
+  snapshot_id,
+  files_changed = [],
+  cwd,
+  host,
+  text,
+} = {}) {
+  return wrapFileMutation({
+    type: 'file.revert',
+    action: 'revert',
+    path: files_changed[0]?.path ?? 'snapshot',
+    op: 'restore',
+    cwd,
+    host,
+    snapshot_id,
+    files_changed,
+    text: text ?? `Reverted snapshot ${snapshot_id}`,
+    redacted_summary: `reverted ${snapshot_id}`,
+  });
 }
 
 export function wrapStartProcess(raw, { command, cwd } = {}) {

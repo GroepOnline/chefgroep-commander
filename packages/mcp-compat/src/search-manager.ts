@@ -1,10 +1,17 @@
 /**
- * TRANSITIONAL in-process Node search (CHE-162 / ADR-0004).
- * Replaced by embedded Rust search in commanderd. No external rg binary.
+ * TRANSITIONAL in-process Node search (CHE-162 / ADR-0004 / CHE-165 remainder).
+ *
+ * Embedded ignore-aware regex search in commanderd is source-stub only until
+ * platform/CI builds the daemon. Do not delete this JS fallback. No vscode
+ * search helper package, no external `rg` binary, no cargo/rustc on laptop joep.
  */
 import fs from 'fs/promises';
 import path from 'path';
 import { validatePath } from './tools/filesystem.js';
+
+export const SEARCH_BACKEND = 'node-transitional' as const;
+export const SEARCH_RUST_REMAINDER =
+  'CHE-165 remainder: embedded ignore-aware regex search in commanderd waits for platform/CI builds. Keep this Node fallback.';
 
 export interface SearchResult {
   file: string;

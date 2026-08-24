@@ -2,6 +2,7 @@ import {
   readFile,
   readMultipleFiles,
   writeFile,
+  peekMutationFlags,
   createDirectory,
   listDirectory,
   moveFile,
@@ -70,8 +71,19 @@ export async function handleReadMultipleFiles(args: unknown): Promise<ServerResu
 export async function handleWriteFile(args: unknown): Promise<ServerResult> {
   const parsed = WriteFileArgsSchema.parse(args);
   try {
-    await writeFile(parsed.path, parsed.content, parsed.mode ?? 'rewrite');
-    return wrapFileWrite({ path: parsed.path, mode: parsed.mode ?? 'rewrite' });
+    const flags = peekMutationFlags(args);
+    const mutation = await writeFile(parsed.path, parsed.content, parsed.mode ?? 'rewrite', flags);
+    const text = mutation.dryRun
+      ? (mutation.diff || `Dry-run write to ${parsed.path}`)
+      : `Successfully wrote to ${parsed.path}`;
+    return wrapFileWrite({
+      path: parsed.path,
+      mode: parsed.mode ?? 'rewrite',
+      snapshot_id: mutation.snapshot_id,
+      hash: mutation.hash,
+      files_changed: mutation.files_changed,
+      text,
+    });
   } catch (error) {
     return createErrorResponse(error instanceof Error ? error.message : String(error));
   }

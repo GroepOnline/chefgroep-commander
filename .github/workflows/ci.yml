@@ -42,3 +42,7 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/jobs/*.test.mjs
+      - name: Transactional file engine (isolated tmp)
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/files/*.test.mjs

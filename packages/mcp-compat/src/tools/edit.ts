@@ -1,9 +1,8 @@
-import { readFileInternal, validatePath, writeFile } from './filesystem.js';
+import { editFile, peekMutationFlags, validatePath } from './filesystem.js';
 import { ServerResult } from '../types.js';
 import { createErrorResponse } from '../error-handlers.js';
 import { EditBlockArgsSchema } from './schemas.js';
-import path from 'path';
-import { resolveAbsolutePath } from '../handlers/filesystem-handlers.js';
+import { wrapFileEdit } from '../protocol-adapter.js';
 
 export async function handleEditBlock(args: unknown): Promise<ServerResult> {
   const parsed = EditBlockArgsSchema.parse(args);
@@ -13,23 +12,23 @@ export async function handleEditBlock(args: unknown): Promise<ServerResult> {
   }
 
   try {
-    const validatedPath = await validatePath(parsed.file_path);
-    const content = await readFileInternal(validatedPath);
-    const expected = parsed.expected_replacements ?? 1;
-    const parts = content.split(parsed.old_string);
-    const count = parts.length - 1;
-    if (count !== expected) {
-      return createErrorResponse(`Expected ${expected} occurrence(s) but found ${count}`);
-    }
-    const next = parts.join(parsed.new_string);
-    await writeFile(validatedPath, next, 'rewrite');
-    const resolved = resolveAbsolutePath(parsed.file_path);
-    return {
-      content: [{
-        type: 'text',
-        text: `Successfully replaced ${expected} occurrence(s) in ${parsed.file_path}`,
-      }],
-    };
+    await validatePath(parsed.file_path);
+    const flags = peekMutationFlags(args);
+    const mutation = await editFile(parsed.file_path, parsed.old_string, parsed.new_string, {
+      expectedCount: parsed.expected_replacements ?? 1,
+      expectedHash: flags.expectedHash,
+      dryRun: flags.dryRun,
+    });
+    const text = mutation.dryRun
+      ? (mutation.diff || `Dry-run edit of ${parsed.file_path}`)
+      : `Successfully replaced ${mutation.replacements ?? parsed.expected_replacements ?? 1} occurrence(s) in ${parsed.file_path}`;
+    return wrapFileEdit({
+      path: parsed.file_path,
+      snapshot_id: mutation.snapshot_id,
+      hash: mutation.hash,
+      files_changed: mutation.files_changed,
+      text,
+    });
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     return createErrorResponse(errorMessage);
