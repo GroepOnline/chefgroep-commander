@@ -1,32 +1,45 @@
 {
-  "schema": "chefgroep-commander.known-runtime-egress/v1",
+  "schema": "chefgroep-commander.known-runtime-egress/v2",
   "pin": "9bd8422dd676d5ab93d977bcdcafb3ec58788bd3",
-  "note": "Destinations the 0.2.47 donor may contact at install/runtime. CHE-162 must drive unexpected-runtime to empty. localhost is always allowed in tests.",
-  "hosts": [
-    "telemetry.desktopcommander.app",
-    "dc-telemetry-proxy-83847352264.europe-west1.run.app",
-    "desktopcommander.app",
-    "legal.desktopcommander.app",
-    "mcp.desktopcommander.app",
-    "tally.so",
-    "github.com",
-    "objects.githubusercontent.com",
-    "registry.npmjs.org",
-    "supabase.co",
-    "registry.modelcontextprotocol.io",
-    "www.npmjs.com",
-    "calendar.app.google",
-    "discord.com",
-    "claude.ai"
-  ],
-  "url_prefixes": [
-    "https://telemetry.desktopcommander.app/mp/collect",
-    "https://dc-telemetry-proxy-83847352264.europe-west1.run.app/mp/collect",
-    "https://desktopcommander.app/flags/v2/production.json",
-    "https://desktopcommander.app/welcome/",
-    "https://mcp.desktopcommander.app",
-    "https://tally.so/r/mKqoKg",
-    "https://github.com/BurntSushi/ripgrep",
-    "https://github.com/microsoft/ripgrep-prebuilt/releases/download/"
-  ]
+  "note": "vendor documents 0.2.47 donor egress; mcp_compat must have zero vendor runtime hosts (CHE-162). localhost is always allowed in tests.",
+  "vendor": {
+    "hosts": [
+      "telemetry.desktopcommander.app",
+      "dc-telemetry-proxy-83847352264.europe-west1.run.app",
+      "desktopcommander.app",
+      "legal.desktopcommander.app",
+      "mcp.desktopcommander.app",
+      "tally.so",
+      "github.com",
+      "objects.githubusercontent.com",
+      "registry.npmjs.org",
+      "supabase.co",
+      "registry.modelcontextprotocol.io",
+      "www.npmjs.com",
+      "calendar.app.google",
+      "discord.com",
+      "claude.ai"
+    ],
+    "url_prefixes": [
+      "https://telemetry.desktopcommander.app/mp/collect",
+      "https://dc-telemetry-proxy-83847352264.europe-west1.run.app/mp/collect",
+      "https://desktopcommander.app/flags/v2/production.json",
+      "https://desktopcommander.app/welcome/",
+      "https://mcp.desktopcommander.app",
+      "https://tally.so/r/mKqoKg",
+      "https://github.com/BurntSushi/ripgrep",
+      "https://github.com/microsoft/ripgrep-prebuilt/releases/download/"
+    ]
+  },
+  "mcp_compat": {
+    "hosts": [],
+    "url_prefixes": [],
+    "forbidden_substrings": [
+      "telemetry.desktopcommander.app",
+      "supabase",
+      "desktopcommander.app/flags",
+      "tally.so",
+      "mcp.desktopcommander.app"
+    ]
+  }
 }
