@@ -32,3 +32,9 @@ jobs:
           DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/golden/*.test.mjs
+      - name: Protocol types
+        run: node --test tests/protocol/*.test.mjs
+      - name: Audit store (isolated tmp)
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/audit/*.test.mjs

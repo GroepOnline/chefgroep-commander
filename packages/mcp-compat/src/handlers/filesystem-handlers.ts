@@ -23,6 +23,7 @@ import {
 } from '../tools/schemas.js';
 import path from 'path';
 import os from 'os';
+import { wrapFileWrite } from '../protocol-adapter.js';
 
 function expandHome(filePath: string): string {
   if (filePath === '~' || filePath.startsWith('~/') || filePath.startsWith(`~${path.sep}`)) {
@@ -70,7 +71,7 @@ export async function handleWriteFile(args: unknown): Promise<ServerResult> {
   const parsed = WriteFileArgsSchema.parse(args);
   try {
     await writeFile(parsed.path, parsed.content, parsed.mode ?? 'rewrite');
-    return { content: [{ type: 'text', text: `Successfully wrote to ${parsed.path}` }] };
+    return wrapFileWrite({ path: parsed.path, mode: parsed.mode ?? 'rewrite' });
   } catch (error) {
     return createErrorResponse(error instanceof Error ? error.message : String(error));
   }

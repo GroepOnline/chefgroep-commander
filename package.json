@@ -5,16 +5,18 @@
   "description": "ChefGroep first-party execution substrate. Desktop Commander is a pinned donor, not the architecture.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs",
+    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs",
     "test:golden": "node --test --test-reporter spec tests/golden/*.test.mjs",
     "test:egress": "node --test --test-reporter spec tests/egress/*.test.mjs",
     "test:provenance": "node --test --test-reporter spec tests/provenance/*.test.mjs",
+    "test:protocol": "node --test --test-reporter spec tests/protocol/*.test.mjs",
+    "test:audit": "node --test --test-reporter spec tests/audit/*.test.mjs",
     "audit:egress-scan": "node scripts/scan-donor-egress.mjs",
     "import:upstream": "bash scripts/import-upstream.sh",
-    "lint": "node --check scripts/scan-donor-egress.mjs && node --check scripts/check-provenance.mjs",
-    "typecheck": "node -e \"console.log('no first-party TS yet; donor typecheck is vendor-local and optional')\""
+    "lint": "node --check scripts/scan-donor-egress.mjs && node --check scripts/check-provenance.mjs && node --check packages/protocol/src/index.js && node --check packages/audit/src/index.js && node --check packages/mcp-compat/src/protocol-adapter.js",
+    "typecheck": "node -e \"console.log('protocol+audit are JS ESM; mcp-compat TS remains source-only until commanderd')\""
   }
 }

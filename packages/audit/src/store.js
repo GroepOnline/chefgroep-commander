@@ -1,0 +1,276 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DatabaseSync } from 'node:sqlite';
+import {
+  GENESIS_HASH,
+  canonicalize,
+  chainHash,
+  makeAddress,
+  sha256hex,
+} from '../../protocol/src/index.js';
+import { assertNoForbiddenKeys, redact } from './redact.js';
+
+const SCHEMA_SQL = fs.readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema.sql'),
+  'utf8',
+);
+
+const BANNED_HOME_DIRS = ['.claude-server-commander', '.desktop-commander-device'];
+
+export class TamperError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'TamperError';
+  }
+}
+
+export class AuditPathError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'AuditPathError';
+  }
+}
+
+export function assertIsolatedAuditPath(dbPath) {
+  if (!dbPath || dbPath === ':memory:') return;
+  const resolved = path.resolve(dbPath);
+  const home = os.homedir();
+  for (const name of BANNED_HOME_DIRS) {
+    const banned = path.join(home, name);
+    if (resolved === banned || resolved.startsWith(banned + path.sep)) {
+      throw new AuditPathError(
+        `refusing to write audit DB under ${banned}; pass an isolated tmp path`,
+      );
+    }
+  }
+}
+
+function row(stmt, ...params) {
+  const got = stmt.get(...params);
+  return got ?? null;
+}
+
+/**
+ * Local SQLite audit log.
+ *
+ * SQLite itself is NOT append-only. This store:
+ * - refuses UPDATE/DELETE via triggers;
+ * - hash-chains events: sha256(previous_hash + "\\n" + canonical_event);
+ * - indexes FTS5 over redacted metadata/summaries only.
+ */
+export class AuditStore {
+  /**
+   * @param {{ path?: string, dir?: string }} [opts]
+   *   `path` = sqlite file or ':memory:'. `dir` = isolated directory for `audit.sqlite`.
+   */
+  constructor({ path: dbPath, dir } = {}) {
+    if (dir) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      dbPath = path.join(dir, 'audit.sqlite');
+    }
+    if (!dbPath) dbPath = ':memory:';
+    assertIsolatedAuditPath(dbPath);
+    this.path = dbPath;
+    this.db = new DatabaseSync(dbPath);
+    this.db.exec('PRAGMA foreign_keys = ON');
+    this.db.exec(SCHEMA_SQL);
+  }
+
+  head() {
+    return row(this.db.prepare('SELECT * FROM events ORDER BY seq DESC LIMIT 1'));
+  }
+
+  append(input) {
+    if (!input || typeof input !== 'object') {
+      throw new Error('audit event is required');
+    }
+    assertNoForbiddenKeys(input);
+    const address = makeAddress({
+      device_id: input.device_id,
+      session_id: input.session_id,
+      job_id: input.job_id,
+    });
+    const previous = this.head();
+    const seq = previous ? Number(previous.seq) + 1 : 1;
+    const previous_hash = previous ? previous.event_hash : GENESIS_HASH;
+    const ts = input.ts ?? new Date().toISOString();
+    const redacted_summary = redact(input.redacted_summary ?? input.type ?? 'event');
+    const canonicalEvent = {
+      schema_version: 1,
+      seq,
+      ts,
+      type: input.type,
+      action: input.action ?? null,
+      status: input.status ?? null,
+      ...address,
+      principal: input.principal ?? null,
+      snapshot_id: input.snapshot_id ?? null,
+      redacted_summary,
+      files_changed: input.files_changed ?? [],
+      blob_refs: input.blob_refs ?? [],
+    };
+    if (!canonicalEvent.type) throw new Error('audit event type is required');
+    assertNoForbiddenKeys(canonicalEvent);
+    const canonical_json = canonicalize(canonicalEvent);
+    const event_hash = chainHash(previous_hash, canonical_json);
+    const audit_id = `aud_${event_hash.slice(0, 32)}`;
+    this.db
+      .prepare(
+        `INSERT INTO events (
+          seq, ts, type, action, status, audit_id,
+          device_id, session_id, job_id, principal, snapshot_id,
+          redacted_summary, canonical_json, previous_hash, event_hash
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        seq,
+        ts,
+        canonicalEvent.type,
+        canonicalEvent.action,
+        canonicalEvent.status,
+        audit_id,
+        address.device_id,
+        address.session_id,
+        address.job_id,
+        canonicalEvent.principal,
+        canonicalEvent.snapshot_id,
+        redacted_summary,
+        canonical_json,
+        previous_hash,
+        event_hash,
+      );
+    return { seq, audit_id, event_hash, previous_hash, ts };
+  }
+
+  putBlob(content) {
+    const buf = Buffer.isBuffer(content) ? content : Buffer.from(content ?? '', 'utf8');
+    const sha256 = sha256hex(buf);
+    const id = `sha256:${sha256}`;
+    const existing = row(this.db.prepare('SELECT id, bytes FROM blobs WHERE id = ?'), id);
+    if (!existing) {
+      this.db.prepare('INSERT INTO blobs (id, sha256, bytes, content) VALUES (?, ?, ?, ?)').run(
+        id,
+        sha256,
+        buf.length,
+        buf,
+      );
+    }
+    return { id, sha256, bytes: buf.length };
+  }
+
+  getBlob(id) {
+    const got = row(this.db.prepare('SELECT id, sha256, bytes, content FROM blobs WHERE id = ?'), id);
+    if (!got) return null;
+    return {
+      id: got.id,
+      sha256: got.sha256,
+      bytes: Number(got.bytes),
+      content: Buffer.from(got.content),
+    };
+  }
+
+  /**
+   * Recompute the chain. Detects bit-flips of canonical_json or event_hash.
+   */
+  verifyChain() {
+    const rows = this.db.prepare('SELECT * FROM events ORDER BY seq ASC').all();
+    let previous_hash = GENESIS_HASH;
+    let expectedSeq = 1;
+    for (const event of rows) {
+      if (Number(event.seq) !== expectedSeq) {
+        throw new TamperError(`gap at seq ${expectedSeq} (found ${event.seq})`);
+      }
+      if (event.previous_hash !== previous_hash) {
+        throw new TamperError(`previous_hash mismatch at seq ${event.seq}`);
+      }
+      const recomputed = chainHash(event.previous_hash, event.canonical_json);
+      if (recomputed !== event.event_hash) {
+        throw new TamperError(`event_hash mismatch at seq ${event.seq}`);
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(event.canonical_json);
+      } catch {
+        throw new TamperError(`canonical_json is not JSON at seq ${event.seq}`);
+      }
+      if (canonicalize(parsed) !== event.canonical_json) {
+        throw new TamperError(`canonical_json is not canonical at seq ${event.seq}`);
+      }
+      previous_hash = event.event_hash;
+      expectedSeq += 1;
+    }
+    return {
+      ok: true,
+      count: rows.length,
+      head_hash: rows.length ? rows[rows.length - 1].event_hash : GENESIS_HASH,
+    };
+  }
+
+  checkpoint() {
+    const verified = this.verifyChain();
+    const head = this.head();
+    if (!head) {
+      throw new Error('cannot checkpoint an empty audit log');
+    }
+    const created_at = new Date().toISOString();
+    const result = this.db
+      .prepare(
+        'INSERT INTO checkpoints (event_seq, event_hash, created_at) VALUES (?, ?, ?)',
+      )
+      .run(head.seq, head.event_hash, created_at);
+    return {
+      seq: Number(result.lastInsertRowid),
+      event_seq: Number(head.seq),
+      event_hash: head.event_hash,
+      created_at,
+      verified_count: verified.count,
+    };
+  }
+
+  verifyCheckpoint(checkpointSeq) {
+    const cp = row(
+      this.db.prepare('SELECT * FROM checkpoints WHERE seq = ?'),
+      checkpointSeq,
+    );
+    if (!cp) throw new TamperError(`checkpoint ${checkpointSeq} not found`);
+    const verified = this.verifyChain();
+    const event = row(this.db.prepare('SELECT * FROM events WHERE seq = ?'), cp.event_seq);
+    if (!event) throw new TamperError(`checkpoint ${checkpointSeq} points at missing event`);
+    if (event.event_hash !== cp.event_hash) {
+      throw new TamperError(`checkpoint ${checkpointSeq} event_hash does not match chain`);
+    }
+    return { ok: true, checkpoint: cp, head_hash: verified.head_hash };
+  }
+
+  searchFts(query) {
+    return this.db
+      .prepare(
+        'SELECT audit_id, type, redacted_summary FROM events_fts WHERE events_fts MATCH ?',
+      )
+      .all(query);
+  }
+
+  /**
+   * Test/repair helper: drop append-only triggers so a caller can mutate a row.
+   * Production commanderd must not call this.
+   */
+  _dropAppendTriggersForTest() {
+    this.db.exec('DROP TRIGGER IF EXISTS events_no_update');
+    this.db.exec('DROP TRIGGER IF EXISTS events_no_delete');
+  }
+
+  close() {
+    this.db.close();
+  }
+}
+
+export function verifyAuditFile(dbPath) {
+  const store = new AuditStore({ path: dbPath });
+  try {
+    return store.verifyChain();
+  } finally {
+    store.close();
+  }
+}
