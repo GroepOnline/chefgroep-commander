@@ -1,31 +1,18 @@
-import { spawn } from 'node:child_process';
-import { EventEmitter } from 'node:events';
-import { createRunResult, newId } from '../../../packages/protocol/src/index.js';
+import { newId } from '../../../packages/protocol/src/index.js';
+import {
+  JobSupervisor,
+  buildChildEnv,
+  evaluateWait,
+} from '../../../packages/jobs/src/index.js';
 
+/** Shared with packages/jobs. Explicit overlay; never `{...process.env}`. */
 export function cleanEnv(overlay = {}) {
-  const allow = [
-    'PATH',
-    'HOME',
-    'USER',
-    'LOGNAME',
-    'SHELL',
-    'TMPDIR',
-    'TERM',
-    'LANG',
-    'LC_ALL',
-    'LC_CTYPE',
-    'TZ',
-  ];
-  const env = {};
-  for (const key of allow) {
-    if (process.env[key]) env[key] = process.env[key];
-  }
-  Object.assign(env, overlay);
-  env.TERM = env.TERM || 'xterm';
-  return env;
+  return buildChildEnv(overlay);
 }
 
-export class IsolatedSession extends EventEmitter {
+export { evaluateWait };
+
+export class IsolatedSession {
   constructor({
     cwd,
     envOverlay = {},
@@ -34,76 +21,45 @@ export class IsolatedSession extends EventEmitter {
     session_id,
     host = 'test',
   } = {}) {
-    super();
-    this.cwd = cwd;
-    this.env = cleanEnv(envOverlay);
+    this.envOverlay = envOverlay;
     this.shell = shell;
     this.jobs = new Map();
-    this.nextJob = 1;
     this.device_id = device_id || newId('dev');
     this.session_id = session_id || newId('ses');
     this.host = host;
+    this.supervisor = new JobSupervisor({
+      device_id: this.device_id,
+      host,
+    });
+    const session = this.supervisor.openSession({
+      device_id: this.device_id,
+      session_id: this.session_id,
+      cwd,
+      envOverlay,
+    });
+    this.cwd = session.cwd;
+    this.env = this.supervisor.sessionStore.childEnv(this.session_id);
   }
 
-  run(command, { timeoutMs = 10_000, wait = 'exit' } = {}) {
-    return new Promise((resolve, reject) => {
-      const jobId = `job_${this.nextJob++}`;
-      const child = spawn(this.shell, ['-lc', command], {
-        cwd: this.cwd,
-        env: this.env,
-        detached: true,
-      });
-      const job = {
-        jobId,
-        pid: child.pid,
-        pgid: child.pid,
-        stdout: '',
-        stderr: '',
-        started: Date.now(),
-      };
-      this.jobs.set(jobId, job);
-      const timer = setTimeout(() => {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-        } catch {
-          child.kill('SIGKILL');
-        }
-        reject(Object.assign(new Error('timeout'), { jobId, status: 'timeout' }));
-      }, timeoutMs);
-      child.stdout.on('data', (buf) => {
-        job.stdout += buf.toString();
-      });
-      child.stderr.on('data', (buf) => {
-        job.stderr += buf.toString();
-      });
-      child.on('error', (err) => {
-        clearTimeout(timer);
-        reject(err);
-      });
-      child.on('close', (code, signal) => {
-        clearTimeout(timer);
-        if (wait === 'exit' || wait === 'timeout') {
-          resolve(
-            createRunResult({
-              status: signal ? 'signaled' : 'exited',
-              exit_code: code,
-              signal,
-              stdout: job.stdout,
-              stderr: job.stderr,
-              duration_ms: Date.now() - job.started,
-              cwd: this.cwd,
-              host: this.host,
-              device_id: this.device_id,
-              session_id: this.session_id,
-              job_id: jobId,
-              pid: job.pid,
-              files_changed: [],
-              snapshot_id: null,
-              audit_id: null,
-            }),
-          );
-        }
-      });
+  run(command, { timeoutMs = 10_000, wait = 'exit', regex, idleMs } = {}) {
+    const job = this.supervisor.spawnSync({
+      device_id: this.device_id,
+      session_id: this.session_id,
+      command,
+      shell: this.shell,
+      cwd: this.cwd,
+      envOverlay: this.envOverlay,
+      timeoutMs,
+      wait,
+      regex,
+      idleMs,
+    });
+    this.jobs.set(job.job_id, { jobId: job.job_id, pid: job.pid, pgid: job.pgid });
+    return this.supervisor.waitFor(job, { wait, regex, idleMs, timeoutMs }).then((result) => {
+      if (wait === 'exit' && result.status === 'timeout') {
+        throw Object.assign(new Error('timeout'), { jobId: job.job_id, status: 'timeout' });
+      }
+      return result;
     });
   }
 
@@ -112,22 +68,20 @@ export class IsolatedSession extends EventEmitter {
     const result = await this.run(`${command}; pwd | sed "s|^|${marker}|"`);
     const lines = result.stdout.trim().split('\n');
     const pwdLine = [...lines].reverse().find((l) => l.startsWith(marker));
-    if (pwdLine) this.cwd = pwdLine.slice(marker.length);
+    if (pwdLine) {
+      this.cwd = pwdLine.slice(marker.length);
+      this.supervisor.sessionStore.touchCwd(this.session_id, this.cwd);
+    }
     return result;
   }
 
   cancel(jobId) {
     const job = this.jobs.get(jobId);
     if (!job) return false;
-    try {
-      process.kill(-job.pgid, 'SIGTERM');
-    } catch {
-      try {
-        process.kill(job.pid, 'SIGTERM');
-      } catch {
-        return false;
-      }
-    }
-    return true;
+    return this.supervisor.cancel({
+      device_id: this.device_id,
+      session_id: this.session_id,
+      job_id: jobId,
+    });
   }
 }

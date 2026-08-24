@@ -1,0 +1,47 @@
+//! Device-local PTY/job supervisor stubs (CHE-164).
+//!
+//! Source-only. Do not `cargo build` on laptop `joep`.
+//! Node bootstrap: `packages/jobs/`.
+
+#![allow(dead_code)]
+
+pub const DEFAULT_RING_BYTES: usize = 1024 * 1024;
+
+/// Wait policy for `machine.run`. Timeout here is "return now", not always kill.
+pub enum WaitPolicy {
+    Exit,
+    Regex,
+    Idle,
+    Timeout,
+}
+
+/// Canonical job identity. `pid` is a local attribute, never a route key.
+pub struct PtyJob {
+    pub device_id: String,
+    pub session_id: String,
+    pub job_id: String,
+    pub pid: Option<i32>,
+    pub pgid: Option<i32>,
+    pub state: String,
+}
+
+/// Byte ring. Cursor is the absolute end offset of the full stream.
+pub struct OutputRing {
+    pub stdout_cursor: u64,
+    pub stderr_cursor: u64,
+    pub cap: usize,
+}
+
+pub struct SessionOverlay {
+    pub device_id: String,
+    pub session_id: String,
+    pub cwd: String,
+    /// Key names only at the protocol edge. Values stay device-local.
+    pub env_keys: Vec<String>,
+}
+
+impl PtyJob {
+    pub fn address(&self) -> String {
+        format!("{}/{}/{}", self.device_id, self.session_id, self.job_id)
+    }
+}
