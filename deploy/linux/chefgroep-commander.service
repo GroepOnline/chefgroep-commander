@@ -1,0 +1,24 @@
+[Unit]
+Description=ChefGroep Commander first-party gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/chefgroep-commander/current
+EnvironmentFile=-%h/.config/chefgroep-commander/env
+ExecStart=/usr/bin/env node %h/.local/share/chefgroep-commander/current/packages/gateway/src/cli.mjs
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+KillMode=mixed
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+UMask=0077
+
+[Install]
+WantedBy=default.target
