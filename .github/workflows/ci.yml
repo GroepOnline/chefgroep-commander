@@ -60,3 +60,7 @@ jobs:
         run: |
           node --test tests/tasks/*.test.mjs
           node scripts/convergence-contract.mjs
+      - name: Linux service packaging
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/deploy/*.test.mjs

@@ -6,7 +6,7 @@
   "type": "module",
   "engines": { "node": ">=22.13.0" },
   "scripts": {
-    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs && npm run check:convergence",
+    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/deploy/*.test.mjs && npm run check:convergence",
     "test:golden": "node --test --test-reporter spec tests/golden/*.test.mjs",
     "test:files": "node --test --test-reporter spec tests/files/*.test.mjs",
     "test:egress": "node --test --test-reporter spec tests/egress/*.test.mjs",
@@ -17,6 +17,7 @@
     "test:gateway": "node --test --test-reporter spec tests/gateway/*.test.mjs",
     "test:policy": "node --test --test-reporter spec tests/policy/*.test.mjs",
     "test:tasks": "node --test --test-reporter spec tests/tasks/*.test.mjs",
+    "test:deploy": "node --test --test-reporter spec tests/deploy/*.test.mjs",
     "check:convergence": "node scripts/convergence-contract.mjs",
     "audit:egress-scan": "node scripts/scan-donor-egress.mjs",
     "import:upstream": "bash scripts/import-upstream.sh",
