@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { requireDeviceAddress } from './address.mjs';
+import { bearerAuthorized } from './auth.mjs';
 import { TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -120,6 +121,7 @@ export function createGateway(options) {
     options.taskRunner ||
     new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} });
   const remoteRouter = options.remoteRouter || null;
+  const bearerToken = options.bearerToken || null;
 
   const mcpSessions = new Map();
 
@@ -258,6 +260,7 @@ export function createGateway(options) {
         device_id: deviceId,
         protocol_version: PROTOCOL_VERSION,
         remote_routes: remoteRouter?.size || 0,
+        auth_required: Boolean(bearerToken),
       }));
       return;
     }
@@ -265,6 +268,16 @@ export function createGateway(options) {
     if (url.pathname !== '/mcp') {
       res.writeHead(404, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'not found' }));
+      return;
+    }
+
+    if (bearerToken && !bearerAuthorized(req.headers.authorization, bearerToken)) {
+      res.writeHead(401, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'WWW-Authenticate': 'Bearer',
+      });
+      res.end(JSON.stringify({ error: 'unauthorized' }));
       return;
     }
 
