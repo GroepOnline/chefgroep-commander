@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { assertSegment } from './address.js';
 
-const PREFIXES = new Set(['dev', 'ses', 'job', 'aud', 'snap', 'blob']);
+const PREFIXES = new Set(['dev', 'ses', 'job', 'task', 'aud', 'snap', 'blob']);
 
 /**
  * Stable-looking random id: prefix_ + 32 hex chars. Never numeric-only.
