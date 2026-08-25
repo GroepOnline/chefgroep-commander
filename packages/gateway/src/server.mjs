@@ -74,18 +74,19 @@ function toolsList() {
       {
         name: 'machine.task',
         description:
-          'Run one bounded Cursor, Codex, or Cline task through the first-party Commander task/job/policy runtime.',
+          'Run or control one bounded Cursor, Codex, or Cline task through the first-party Commander task/job/policy runtime.',
         inputSchema: {
           type: 'object',
           properties: {
             device_id: { type: 'string' },
+            action: { type: 'string', enum: ['run', 'start', 'status', 'cancel'], default: 'run' },
             task_id: { type: 'string' },
             agent_type: { type: 'string', enum: ['cursor', 'codex', 'cline'] },
             prompt: { type: 'string', maxLength: 20000 },
             cwd: { type: 'string' },
             timeout_ms: { type: 'integer', minimum: 1 },
           },
-          required: ['device_id', 'agent_type', 'prompt'],
+          required: ['device_id'],
         },
       },
     ],
@@ -173,32 +174,44 @@ export function createGateway(options) {
       }
 
       if (name === 'machine.task') {
-        const taskCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd : cwd;
-        if (!taskCwd) return jsonRpcError(id, -32602, 'cwd is required');
-        try {
-          taskPolicy.assertFs('read', taskCwd);
-        } catch (err) {
-          if (err instanceof PolicyDeniedError) {
-            return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
-          }
-          throw err;
+        const action = typeof args.action === 'string' ? args.action : 'run';
+        if (!['run', 'start', 'status', 'cancel'].includes(action)) {
+          return jsonRpcError(id, -32602, `invalid machine.task action: ${action}`);
         }
         let task;
         try {
-          task = await taskRunner.run({
-            task_id: args.task_id,
-            agent_type: args.agent_type,
-            prompt: args.prompt,
-            cwd: taskCwd,
-            timeout_ms: args.timeout_ms,
-          });
+          if (action === 'status' || action === 'cancel') {
+            if (typeof args.task_id !== 'string' || !args.task_id) {
+              return jsonRpcError(id, -32602, 'task_id is required for status/cancel');
+            }
+            task = action === 'status' ? taskRunner.status(args.task_id) : taskRunner.cancel(args.task_id);
+            if (!task) {
+              return jsonRpcError(id, -32004, `unknown task_id: ${args.task_id}`, { code: 'UNKNOWN_TASK' });
+            }
+          } else {
+            const taskCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd : cwd;
+            if (!taskCwd) return jsonRpcError(id, -32602, 'cwd is required');
+            try {
+              taskPolicy.assertFs('read', taskCwd);
+            } catch (err) {
+              if (err instanceof PolicyDeniedError) {
+                return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+              }
+              throw err;
+            }
+            const input = {
+              task_id: args.task_id, agent_type: args.agent_type, prompt: args.prompt,
+              cwd: taskCwd, timeout_ms: args.timeout_ms,
+            };
+            task = action === 'start' ? taskRunner.start(input) : await taskRunner.run(input);
+          }
         } catch (err) {
           return jsonRpcError(id, -32602, err instanceof Error ? err.message : String(err));
         }
         return jsonRpcResult(id, {
           content: [{ type: 'text', text: JSON.stringify(task) }],
           structuredContent: task,
-          isError: task.status !== 'done',
+          isError: task.status === 'failed',
         });
       }
 

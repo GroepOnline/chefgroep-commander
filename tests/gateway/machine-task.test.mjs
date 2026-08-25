@@ -71,3 +71,50 @@ test('machine.task runs through TaskRunner, JobSupervisor and MCP policy', async
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+
+test('machine.task start/status/cancel preserves legacy queue semantics without a queue', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-task-life-gw-'));
+  const fakeAgent = path.join(cwd, 'fake-agent');
+  await fs.writeFile(fakeAgent, '#!/bin/sh\nsleep 0.2\nprintf async-ok\n', { mode: 0o700 });
+  const gw = createGateway({ deviceId: 'dev-life', cwd, allowedDirectories: [cwd], agentBinaries: { cursor: fakeAgent } });
+  const { url } = await gw.listen();
+  try {
+    const init = await rpc(url, null, 10, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    const sid = init.sessionId;
+    const start = await rpc(url, sid, 11, 'tools/call', { name: 'machine.task', arguments: {
+      device_id: 'dev-life', action: 'start', task_id: 'task_async', agent_type: 'cursor', prompt: 'go', cwd,
+    } });
+    assert.equal(start.body.result.structuredContent.status, 'running');
+    assert.match(start.body.result.structuredContent.evidence.job_id, /^job_/);
+
+    const running = await rpc(url, sid, 12, 'tools/call', { name: 'machine.task', arguments: {
+      device_id: 'dev-life', action: 'status', task_id: 'task_async',
+    } });
+    assert.equal(running.body.result.structuredContent.status, 'running');
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    const done = await rpc(url, sid, 13, 'tools/call', { name: 'machine.task', arguments: {
+      device_id: 'dev-life', action: 'status', task_id: 'task_async',
+    } });
+    assert.equal(done.body.result.structuredContent.status, 'done');
+    assert.equal(done.body.result.structuredContent.result.stdout, 'async-ok');
+
+    await fs.writeFile(fakeAgent, '#!/bin/sh\nsleep 5\n', { mode: 0o700 });
+    const startCancel = await rpc(url, sid, 14, 'tools/call', { name: 'machine.task', arguments: {
+      device_id: 'dev-life', action: 'start', task_id: 'task_cancel', agent_type: 'cursor', prompt: 'stop me', cwd,
+    } });
+    assert.equal(startCancel.body.result.structuredContent.status, 'running');
+    const cancelled = await rpc(url, sid, 15, 'tools/call', { name: 'machine.task', arguments: {
+      device_id: 'dev-life', action: 'cancel', task_id: 'task_cancel',
+    } });
+    assert.equal(cancelled.body.result.structuredContent.status, 'rejected');
+
+    const missing = await rpc(url, sid, 16, 'tools/call', { name: 'machine.task', arguments: {
+      device_id: 'dev-life', action: 'status', task_id: 'task_missing',
+    } });
+    assert.equal(missing.body.error.data.code, 'UNKNOWN_TASK');
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
