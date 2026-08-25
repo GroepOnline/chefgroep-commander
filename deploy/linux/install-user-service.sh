@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+SHA="$(git -C "$ROOT" rev-parse HEAD)"
+INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$HOME/.local/share/chefgroep-commander}"
+CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
+UNIT_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+RELEASE="$INSTALL_ROOT/releases/$SHA"
+
+mkdir -p "$RELEASE" "$CONFIG_ROOT" "$UNIT_ROOT"
+if [[ ! -f "$RELEASE/package.json" ]]; then
+  git -C "$ROOT" archive "$SHA" | tar -x -C "$RELEASE"
+fi
+ln -sfn "$RELEASE" "$INSTALL_ROOT/current"
+install -m 0644 "$ROOT/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
+
+if [[ ! -f "$CONFIG_ROOT/env" ]]; then
+  cat >"$CONFIG_ROOT/env" <<EOF
+COMMANDER_HOST=127.0.0.1
+COMMANDER_PORT=18791
+COMMANDER_CWD=$HOME/Documents/Github
+COMMANDER_ALLOWED_DIRS=$HOME/Documents/Github:$HOME/.herdr/worktrees
+EOF
+  chmod 0600 "$CONFIG_ROOT/env"
+fi
+
+systemctl --user daemon-reload
+case "${1:-}" in
+  --start) systemctl --user enable --now chefgroep-commander.service ;;
+  --restart) systemctl --user enable chefgroep-commander.service; systemctl --user restart chefgroep-commander.service ;;
+  "") ;;
+  *) echo "usage: $0 [--start|--restart]" >&2; exit 2 ;;
+esac
+
+printf 'installed_sha=%s\ncurrent=%s\nunit=chefgroep-commander.service\nvendor_desktop_commander=untouched\n' \
+  "$SHA" "$(readlink -f "$INSTALL_ROOT/current")"
