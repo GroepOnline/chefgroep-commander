@@ -95,6 +95,7 @@ export function createGateway(options) {
   const deviceId = options.deviceId;
   const cwd = options.cwd;
   const host = options.host || '127.0.0.1';
+  const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
   if (!deviceId) throw new Error('createGateway requires deviceId');
   if (!isLoopback(host)) {
     throw new Error(`gateway bind refused: ${host} is not loopback (ADR-0006)`);
@@ -239,6 +240,17 @@ export function createGateway(options) {
       return;
     }
 
+    if (url.pathname === '/healthz' && req.method === 'GET') {
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        service: 'chefgroep-commander-gateway',
+        device_id: deviceId,
+        protocol_version: PROTOCOL_VERSION,
+      }));
+      return;
+    }
+
     if (url.pathname !== '/mcp') {
       res.writeHead(404, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'not found' }));
@@ -325,9 +337,14 @@ export function createGateway(options) {
     deviceId,
     listen() {
       return new Promise((resolve) => {
-        server.listen(0, host, () => {
+        server.listen(port, host, () => {
           const addr = server.address();
-          resolve({ host: addr.address, port: addr.port, url: `http://${addr.address}:${addr.port}/mcp` });
+          resolve({
+            host: addr.address,
+            port: addr.port,
+            url: `http://${addr.address}:${addr.port}/mcp`,
+            healthUrl: `http://${addr.address}:${addr.port}/healthz`,
+          });
         });
       });
     },
