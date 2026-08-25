@@ -1,8 +1,6 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createRunResult } from '../../protocol/src/index.js';
 import { requireDeviceAddress } from './address.mjs';
-import { runCommand } from './exec.mjs';
 import { TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -195,33 +193,33 @@ export function createGateway(options) {
       if (!command) {
         return jsonRpcError(id, -32602, 'command is required');
       }
-      const exec = await runCommand({
-        command,
-        cwd,
-        timeoutMs: Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000,
-      });
-      const envelope = createRunResult({
-        status: exec.status,
-        exit_code: exec.exit_code,
-        signal: exec.signal,
-        stdout: exec.stdout,
-        stderr: exec.stderr,
-        duration_ms: exec.duration_ms,
-        cwd: exec.cwd,
-        host: deviceId,
-        device_id: addr.device_id,
-        session_id: addr.session_id,
-        job_id: addr.job_id,
-        pid: exec.pid,
-        files_changed: [],
-        snapshot_id: null,
-        audit_id: null,
-      });
-      return jsonRpcResult(id, {
-        content: [{ type: 'text', text: JSON.stringify(envelope) }],
-        structuredContent: envelope,
-        isError: exec.status !== 'exited' || exec.exit_code !== 0,
-      });
+      if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
+      try {
+        taskPolicy.assertFs('read', cwd);
+        const runSession = taskSupervisor.openSession({
+          session_id: addr.session_id,
+          cwd,
+          owner: 'machine.run',
+        });
+        const { result: envelope } = await taskSupervisor.run({
+          session_id: runSession.session_id,
+          job_id: addr.job_id,
+          command,
+          cwd,
+          wait: 'exit',
+          timeoutMs: Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000,
+        });
+        return jsonRpcResult(id, {
+          content: [{ type: 'text', text: JSON.stringify(envelope) }],
+          structuredContent: envelope,
+          isError: envelope.status !== 'exited' || envelope.exit_code !== 0,
+        });
+      } catch (err) {
+        if (err instanceof PolicyDeniedError) {
+          return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+        }
+        throw err;
+      }
     }
     if (id === undefined) return { notification: true };
     return jsonRpcError(id, -32601, `Method not found: ${method}`);
