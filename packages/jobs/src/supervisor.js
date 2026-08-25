@@ -393,6 +393,12 @@ export class JobSupervisor {
     return null;
   }
 
+  snapshot(args) {
+    const job = this.resolveHandle(args);
+    if (!job) return null;
+    return this._result(job, { reason: 'snapshot', kill: false });
+  }
+
   readWindow(args, { stream = 'stdout', maxBytes } = {}) {
     const job = this.resolveHandle(args);
     if (!job) return null;
