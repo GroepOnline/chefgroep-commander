@@ -47,8 +47,23 @@ if [[ -S "/run/user/$uid/bus" ]]; then
 fi
 printf 'service_active=%s\nservice_enabled=%s\n' "$active" "$enabled"
 printf 'tmux_canary='; tmux has-session -t commander-canary 2>/dev/null && echo active || echo inactive
-printf 'health='; curl --fail --silent --show-error --max-time 3 "http://127.0.0.1:$PORT/healthz"
+
+health="$(curl --fail --silent --show-error --max-time 3 "http://127.0.0.1:$PORT/healthz")"
+printf 'health=%s\n' "$health"
+printf 'device_id='; printf '%s' "$health" | node -e '
+let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>process.stdout.write(JSON.parse(d).device_id||""));'
 printf '\nlisten='; ss -ltn "( sport = :$PORT )" | tail -n +2 || true
+
+if command -v tailscale >/dev/null 2>&1; then
+  printf 'tailscale_dns='; tailscale status --json | node -e '
+let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>{
+ const j=JSON.parse(d); process.stdout.write((j.Self?.DNSName||"").replace(/\.$/,""));
+});'
+  printf '\ntailscale_serve='; tailscale serve status 2>/dev/null | tr '\n' ' ' || true
+  printf '\n'
+else
+  printf 'tailscale_dns=unavailable\ntailscale_serve=unavailable\n'
+fi
 printf 'vendor_desktop_commander='; pgrep -af 'desktop-commander/dist/index.js' || true
 EOF
 )
