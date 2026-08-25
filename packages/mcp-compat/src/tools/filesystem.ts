@@ -9,7 +9,8 @@ import { isBinaryFile } from 'isbinaryfile';
 import { withTimeout, runWithAbortableTimeout } from '../utils/withTimeout.js';
 import { configManager } from '../config-manager.js';
 import type { FileResult, MultiFileResult, ReadOptions } from '../utils/file-types.js';
-import { FileEngine } from '../../../files/src/index.js';
+import { FileEngine, isPathAllowed as filesIsPathAllowed } from '../../../files/src/index.js';
+import { Policy } from '../../../policy/src/index.js';
 
 export type { FileResult, MultiFileResult, ReadOptions } from '../utils/file-types.js';
 
@@ -64,7 +65,14 @@ export async function getFileEngine(): Promise<FileEngine> {
     process.env.COMMANDER_SNAPSHOT_DIR
     ?? path.join(os.tmpdir(), 'chefgroep-commander-snapshots', String(process.pid));
   if (!fileEngine) {
-    fileEngine = new FileEngine({ allowedDirectories, snapshotDir });
+    fileEngine = new FileEngine({
+      allowedDirectories,
+      snapshotDir,
+      policy: Policy.forMcp({
+        allowedDirectories,
+        principal: { id: 'mcp', kind: 'chatgpt' },
+      }),
+    });
   } else {
     fileEngine.setAllowedDirectories(allowedDirectories);
   }
@@ -76,23 +84,8 @@ async function isPathAllowed(pathToCheck: string): Promise<boolean> {
   if (allowedDirectories.length === 0) {
     return false;
   }
-  if (allowedDirectories.includes('/')) {
-    return true;
-  }
-
-  let normalizedPathToCheck = normalizePath(pathToCheck);
-  if (normalizedPathToCheck.endsWith(path.sep)) {
-    normalizedPathToCheck = normalizedPathToCheck.slice(0, -1);
-  }
-
-  return allowedDirectories.some((allowedDir) => {
-    let normalizedAllowedDir = normalizePath(allowedDir);
-    if (normalizedAllowedDir.endsWith(path.sep)) {
-      normalizedAllowedDir = normalizedAllowedDir.slice(0, -1);
-    }
-    if (normalizedPathToCheck === normalizedAllowedDir) return true;
-    return normalizedPathToCheck.startsWith(normalizedAllowedDir + path.sep);
-  });
+  const allowRoot = fileEngine?.policy?.worldOpen('read') === true;
+  return filesIsPathAllowed(pathToCheck, allowedDirectories, { allowRoot });
 }
 
 async function validateParentDirectories(directoryPath: string): Promise<boolean> {

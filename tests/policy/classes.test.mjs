@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  POLICY_CLASSES,
+  Policy,
+  PolicyDeniedError,
+  parseCapability,
+} from '../../packages/policy/src/index.js';
+
+test('MCP default is sandboxed: no egress, no secrets, exec sandboxed', () => {
+  const policy = Policy.forMcp({
+    allowedDirectories: ['/tmp/work'],
+    principal: { id: 'chatgpt', kind: 'chatgpt' },
+  });
+  assert.equal(policy.class, 'sandboxed');
+  assert.ok(POLICY_CLASSES.includes(policy.class));
+  assert.equal(policy.principal.kind, 'chatgpt');
+  policy.assertExec();
+  policy.assertNetwork('none');
+  assert.throws(() => policy.assertNetwork('restricted'), PolicyDeniedError);
+  assert.throws(() => policy.assertSecret('github'), PolicyDeniedError);
+  assert.throws(() => policy.assertService('restart:chef-foo'), PolicyDeniedError);
+  assert.equal(policy.worldOpen('read'), false);
+  assert.equal(policy.worldOpen('write'), false);
+});
+
+test('trusted class is distinct and may grant secrets, restricted egress, services', () => {
+  const policy = Policy.trusted({
+    principal: { id: 'host-admin', kind: 'human' },
+    allowedDirectories: ['/tmp/work'],
+    capabilities: ['secrets.use:demo', 'system.service:restart:chef-*'],
+  });
+  assert.equal(policy.class, 'trusted');
+  policy.assertExec();
+  policy.assertNetwork('restricted');
+  policy.assertSecret('demo');
+  policy.assertService('restart:chef-bar');
+  assert.throws(
+    () => Policy.sandboxed({ capabilities: ['secrets.use:demo'] }),
+    PolicyDeniedError,
+  );
+});
+
+test('capability parser accepts ADR-0003 forms', () => {
+  const cap = parseCapability('fs.read:/srv/foo/**');
+  assert.equal(cap.kind, 'fs.read');
+  assert.equal(cap.qualifier, '/srv/foo/**');
+  assert.equal(parseCapability('process.exec:sandboxed').qualifier, 'sandboxed');
+  assert.equal(parseCapability('network.egress:none').qualifier, 'none');
+});

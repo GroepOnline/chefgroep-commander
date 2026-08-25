@@ -1,6 +1,9 @@
 import path from 'path';
 import {configManager} from './config-manager.js';
 class CommandManager {
+    // blockedCommands is UX-only (ADR-0003). JobSupervisor/FileEngine never
+    // call validateCommand as an authorization gate.
+
 
     getBaseCommand(command: string) {
         return command.split(' ')[0].toLowerCase().trim();

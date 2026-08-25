@@ -8,6 +8,7 @@ import { atomicWriteFile, readTextIfExists } from './atomic-write.js';
 import { applyExactReplace } from './edit.js';
 import { textDiff } from './diff.js';
 import { SnapshotStore } from './snapshot.js';
+import { Policy } from '../../policy/src/index.js';
 
 function mapWriteOp(mode, existed) {
   if (mode === 'append') return 'append';
@@ -21,6 +22,7 @@ export class FileEngine {
    *   snapshotDir: string,
    *   cwd?: string,
    *   home?: string,
+   *   policy?: import('../../policy/src/index.js').Policy,
    * }} opts
    */
   constructor(opts) {
@@ -32,15 +34,23 @@ export class FileEngine {
     this.allowedDirectories = Array.isArray(opts.allowedDirectories) ? opts.allowedDirectories : [];
     this.cwd = opts.cwd ?? process.cwd();
     this.snapshots = new SnapshotStore(opts.snapshotDir, { home: this.home });
+    this.policy =
+      opts.policy ??
+      Policy.sandboxed({
+        principal: { id: 'files', kind: 'local' },
+        allowedDirectories: this.allowedDirectories,
+      });
   }
 
   setAllowedDirectories(dirs) {
     this.allowedDirectories = Array.isArray(dirs) ? dirs : [];
+    this.policy = this.policy.withAllowedDirectories(this.allowedDirectories);
   }
 
-  resolve(filePath) {
+  resolve(filePath, action = 'write') {
     const abs = resolvePath(filePath, { cwd: this.cwd, home: this.home });
-    assertAllowed(abs, this.allowedDirectories);
+    assertAllowed(abs, this.allowedDirectories, { allowRoot: this.policy.worldOpen(action) });
+    this.policy.assertFs(action, abs);
     return abs;
   }
 
@@ -93,7 +103,8 @@ export class FileEngine {
     const files = snap.files.filter((f) => !wanted || wanted.has(path.resolve(f.path)));
     const mutations = [];
     for (const file of files) {
-      assertAllowed(file.path, this.allowedDirectories);
+      assertAllowed(file.path, this.allowedDirectories, { allowRoot: this.policy.worldOpen('write') });
+      this.policy.assertFs('write', file.path);
       const current = await readTextIfExists(file.path);
       if (file.existed) {
         const blob = await this.snapshots.getBlob(file.blob_id);
