@@ -119,6 +119,7 @@ export function createGateway(options) {
   const taskRunner =
     options.taskRunner ||
     new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} });
+  const remoteRouter = options.remoteRouter || null;
 
   const mcpSessions = new Map();
 
@@ -155,9 +156,18 @@ export function createGateway(options) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
       }
       if (addr.device_id !== deviceId) {
-        return jsonRpcError(id, -32001, `unknown device_id: ${addr.device_id}`, {
-          code: 'UNKNOWN_DEVICE',
-        });
+        if (!remoteRouter?.has?.(addr.device_id)) {
+          return jsonRpcError(id, -32001, `unknown device_id: ${addr.device_id}`, {
+            code: 'UNKNOWN_DEVICE',
+          });
+        }
+        try {
+          return await remoteRouter.forward(addr.device_id, msg);
+        } catch (err) {
+          return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {
+            code: err?.code || 'REMOTE_DEVICE_UNAVAILABLE',
+          });
+        }
       }
 
       if (name === 'machine.task') {
@@ -247,6 +257,7 @@ export function createGateway(options) {
         service: 'chefgroep-commander-gateway',
         device_id: deviceId,
         protocol_version: PROTOCOL_VERSION,
+        remote_routes: remoteRouter?.size || 0,
       }));
       return;
     }

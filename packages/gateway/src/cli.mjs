@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import path from 'node:path';
 import { createGateway } from './server.mjs';
+import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 
 function positivePort(raw, fallback = 18791) {
@@ -21,10 +22,24 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .map((value) => value.trim())
   .filter(Boolean)
   .map((value) => path.resolve(value));
+const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
+const remoteRouter = new RemoteDeviceRouter({ routes: deviceRoutes });
 
-const gateway = createGateway({ deviceId, cwd, host, port, allowedDirectories });
+const gateway = createGateway({
+  deviceId,
+  cwd,
+  host,
+  port,
+  allowedDirectories,
+  remoteRouter,
+});
 const listening = await gateway.listen();
-console.log(JSON.stringify({ event: 'commander.gateway.ready', device_id: deviceId, ...listening }));
+console.log(JSON.stringify({
+  event: 'commander.gateway.ready',
+  device_id: deviceId,
+  remote_routes: remoteRouter.size,
+  ...listening,
+}));
 
 let closing = false;
 async function shutdown(signal) {
