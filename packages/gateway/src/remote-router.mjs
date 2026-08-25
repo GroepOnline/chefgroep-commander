@@ -46,11 +46,18 @@ export function parseDeviceRoutes(raw) {
 }
 
 export class RemoteDeviceRouter {
-  constructor({ routes = {}, fetchImpl = globalThis.fetch, protocolVersion = DEFAULT_PROTOCOL_VERSION, timeoutMs = 15_000 } = {}) {
+  constructor({
+    routes = {},
+    fetchImpl = globalThis.fetch,
+    protocolVersion = DEFAULT_PROTOCOL_VERSION,
+    timeoutMs = 15_000,
+    bearerToken = null,
+  } = {}) {
     if (typeof fetchImpl !== 'function') throw new TypeError('RemoteDeviceRouter requires fetch');
     this.fetchImpl = fetchImpl;
     this.protocolVersion = protocolVersion;
     this.timeoutMs = timeoutMs;
+    this.bearerToken = bearerToken || null;
     this.routes = new Map();
     this.sessions = new Map();
     for (const [deviceId, route] of Object.entries(routes)) {
@@ -122,6 +129,7 @@ export class RemoteDeviceRouter {
       'mcp-protocol-version': this.protocolVersion,
     };
     if (sessionId) headers['mcp-session-id'] = sessionId;
+    if (this.bearerToken) headers.authorization = `Bearer ${this.bearerToken}`;
     return this.fetchImpl(`${baseUrl}/mcp`, {
       method: 'POST',
       headers,

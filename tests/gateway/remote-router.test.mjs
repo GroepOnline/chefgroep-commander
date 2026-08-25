@@ -53,6 +53,7 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
   const router = new RemoteDeviceRouter({
     routes: { dev_remote: 'https://remote.tailnet.example' },
     fetchImpl: fakeFetch,
+    bearerToken: 'route-token-0123456789abcdef',
   });
 
   const request = {
@@ -69,6 +70,8 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
   assert.equal(calls.length, 3);
   assert.equal(calls[0].body.method, 'initialize');
   assert.equal(calls[1].body.id, 42);
+  assert.equal(calls[0].headers.authorization, 'Bearer route-token-0123456789abcdef');
+  assert.equal(calls[1].headers.authorization, 'Bearer route-token-0123456789abcdef');
   assert.equal(calls[1].headers['mcp-session-id'], 'remote-session-1');
   assert.equal(calls[2].headers['mcp-session-id'], 'remote-session-1');
   assert.equal(calls[1].url, 'https://remote.tailnet.example/mcp');
