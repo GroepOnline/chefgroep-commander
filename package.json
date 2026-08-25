@@ -4,11 +4,9 @@
   "version": "0.0.0",
   "description": "ChefGroep first-party execution substrate. Desktop Commander is a pinned donor, not the architecture.",
   "type": "module",
-  "engines": {
-    "node": ">=22.13.0"
-  },
+  "engines": { "node": ">=22.13.0" },
   "scripts": {
-    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs",
+    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs && npm run check:convergence",
     "test:golden": "node --test --test-reporter spec tests/golden/*.test.mjs",
     "test:files": "node --test --test-reporter spec tests/files/*.test.mjs",
     "test:egress": "node --test --test-reporter spec tests/egress/*.test.mjs",
@@ -16,10 +14,13 @@
     "test:protocol": "node --test --test-reporter spec tests/protocol/*.test.mjs",
     "test:audit": "node --test --test-reporter spec tests/audit/*.test.mjs",
     "test:jobs": "node --test --test-reporter spec tests/jobs/*.test.mjs",
-    "test:gateway": "node --test --test-reporter spec tests/gateway/*.test.mjs tests/policy/*.test.mjs",
+    "test:gateway": "node --test --test-reporter spec tests/gateway/*.test.mjs",
+    "test:policy": "node --test --test-reporter spec tests/policy/*.test.mjs",
+    "test:tasks": "node --test --test-reporter spec tests/tasks/*.test.mjs",
+    "check:convergence": "node scripts/convergence-contract.mjs",
     "audit:egress-scan": "node scripts/scan-donor-egress.mjs",
     "import:upstream": "bash scripts/import-upstream.sh",
-    "lint": "node --check scripts/scan-donor-egress.mjs && node --check scripts/check-provenance.mjs && node --check packages/protocol/src/index.js && node --check packages/audit/src/index.js && node --check packages/mcp-compat/src/protocol-adapter.js && node --check packages/files/src/index.js && node --check packages/files/src/engine.js && node --check packages/files/src/snapshot.js && node --check packages/files/src/atomic-write.js && node --check packages/gateway/src/server.mjs && node --check packages/policy/src/index.js && node --check packages/policy/src/policy.js && node --check packages/jobs/src/supervisor.js",
+    "lint": "node --check scripts/scan-donor-egress.mjs && node --check scripts/check-provenance.mjs && node --check scripts/convergence-contract.mjs && node --check packages/protocol/src/index.js && node --check packages/audit/src/index.js && node --check packages/mcp-compat/src/protocol-adapter.js && node --check packages/files/src/index.js && node --check packages/files/src/engine.js && node --check packages/files/src/snapshot.js && node --check packages/files/src/atomic-write.js && node --check packages/gateway/src/server.mjs && node --check packages/policy/src/index.js && node --check packages/policy/src/policy.js && node --check packages/jobs/src/supervisor.js && node --check packages/tasks/src/index.js && node --check packages/tasks/src/adapters.js && node --check packages/tasks/src/task.js && node --check packages/tasks/src/runner.js",
     "typecheck": "node -e \"console.log('protocol+audit are JS ESM; mcp-compat TS remains source-only until commanderd')\""
   }
 }

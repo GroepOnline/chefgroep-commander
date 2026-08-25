@@ -1,0 +1,18 @@
+{
+  "source_repository": "GroepOnline/chefgroep-vault",
+  "source_commit": "ef1b2e2c2207eb710c43cb0548298600d5f434d1",
+  "agent_types": ["cursor", "codex", "cline"],
+  "task_states": ["queued", "running", "done", "failed", "rejected"],
+  "prompt_max_chars": 20000,
+  "default_timeout_ms": 900000,
+  "capabilities": {
+    "agent_invocation": "migrated:packages/tasks",
+    "stable_task_identity": "migrated:packages/tasks",
+    "bounded_output": "owned:packages/jobs",
+    "process_group_cancel": "owned:packages/jobs",
+    "cwd_allowlist": "stacked:CHE-166-policy",
+    "task_signing_hmac": "temporary:chefgroep-vault-adapter",
+    "task_api": "pending:adapter-migration",
+    "task_dashboard": "temporary:chefgroep-vault-ui"
+  }
+}

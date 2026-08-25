@@ -1,8 +1,9 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { createRunResult } from '../../protocol/src/index.js';
 import { requireDeviceAddress } from './address.mjs';
-import { runCommand } from './exec.mjs';
+import { TaskRunner } from '../../tasks/src/index.js';
+import { JobSupervisor } from '../../jobs/src/supervisor.js';
+import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
@@ -69,6 +70,23 @@ function toolsList() {
           required: ['device_id', 'command'],
         },
       },
+      {
+        name: 'machine.task',
+        description:
+          'Run one bounded Cursor, Codex, or Cline task through the first-party Commander task/job/policy runtime.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            task_id: { type: 'string' },
+            agent_type: { type: 'string', enum: ['cursor', 'codex', 'cline'] },
+            prompt: { type: 'string', maxLength: 20000 },
+            cwd: { type: 'string' },
+            timeout_ms: { type: 'integer', minimum: 1 },
+          },
+          required: ['device_id', 'agent_type', 'prompt'],
+        },
+      },
     ],
   };
 }
@@ -77,10 +95,30 @@ export function createGateway(options) {
   const deviceId = options.deviceId;
   const cwd = options.cwd;
   const host = options.host || '127.0.0.1';
+  const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
   if (!deviceId) throw new Error('createGateway requires deviceId');
   if (!isLoopback(host)) {
     throw new Error(`gateway bind refused: ${host} is not loopback (ADR-0006)`);
   }
+
+  const taskAllowedDirectories = Array.isArray(options.allowedDirectories)
+    ? [...options.allowedDirectories]
+    : cwd
+      ? [cwd]
+      : [];
+  const taskPolicy =
+    options.taskPolicy ||
+    Policy.forMcp({
+      principal: { id: 'gateway-machine-task', kind: 'chatgpt' },
+      allowedDirectories: taskAllowedDirectories,
+      budgets: options.taskBudgets,
+    });
+  const taskSupervisor =
+    options.taskSupervisor ||
+    new JobSupervisor({ device_id: deviceId, host: deviceId, policy: taskPolicy });
+  const taskRunner =
+    options.taskRunner ||
+    new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} });
 
   const mcpSessions = new Map();
 
@@ -92,7 +130,7 @@ export function createGateway(options) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Pass device_id on every machine.run and machine.task. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -107,7 +145,7 @@ export function createGateway(options) {
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
-      if (name !== 'machine.run') {
+      if (name !== 'machine.run' && name !== 'machine.task') {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
       let addr;
@@ -121,37 +159,68 @@ export function createGateway(options) {
           code: 'UNKNOWN_DEVICE',
         });
       }
+
+      if (name === 'machine.task') {
+        const taskCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd : cwd;
+        if (!taskCwd) return jsonRpcError(id, -32602, 'cwd is required');
+        try {
+          taskPolicy.assertFs('read', taskCwd);
+        } catch (err) {
+          if (err instanceof PolicyDeniedError) {
+            return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+          }
+          throw err;
+        }
+        let task;
+        try {
+          task = await taskRunner.run({
+            task_id: args.task_id,
+            agent_type: args.agent_type,
+            prompt: args.prompt,
+            cwd: taskCwd,
+            timeout_ms: args.timeout_ms,
+          });
+        } catch (err) {
+          return jsonRpcError(id, -32602, err instanceof Error ? err.message : String(err));
+        }
+        return jsonRpcResult(id, {
+          content: [{ type: 'text', text: JSON.stringify(task) }],
+          structuredContent: task,
+          isError: task.status !== 'done',
+        });
+      }
+
       const command = typeof args.command === 'string' ? args.command : '';
       if (!command) {
         return jsonRpcError(id, -32602, 'command is required');
       }
-      const exec = await runCommand({
-        command,
-        cwd,
-        timeoutMs: Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000,
-      });
-      const envelope = createRunResult({
-        status: exec.status,
-        exit_code: exec.exit_code,
-        signal: exec.signal,
-        stdout: exec.stdout,
-        stderr: exec.stderr,
-        duration_ms: exec.duration_ms,
-        cwd: exec.cwd,
-        host: deviceId,
-        device_id: addr.device_id,
-        session_id: addr.session_id,
-        job_id: addr.job_id,
-        pid: exec.pid,
-        files_changed: [],
-        snapshot_id: null,
-        audit_id: null,
-      });
-      return jsonRpcResult(id, {
-        content: [{ type: 'text', text: JSON.stringify(envelope) }],
-        structuredContent: envelope,
-        isError: exec.status !== 'exited' || exec.exit_code !== 0,
-      });
+      if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
+      try {
+        taskPolicy.assertFs('read', cwd);
+        const runSession = taskSupervisor.openSession({
+          session_id: addr.session_id,
+          cwd,
+          owner: 'machine.run',
+        });
+        const { result: envelope } = await taskSupervisor.run({
+          session_id: runSession.session_id,
+          job_id: addr.job_id,
+          command,
+          cwd,
+          wait: 'exit',
+          timeoutMs: Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000,
+        });
+        return jsonRpcResult(id, {
+          content: [{ type: 'text', text: JSON.stringify(envelope) }],
+          structuredContent: envelope,
+          isError: envelope.status !== 'exited' || envelope.exit_code !== 0,
+        });
+      } catch (err) {
+        if (err instanceof PolicyDeniedError) {
+          return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+        }
+        throw err;
+      }
     }
     if (id === undefined) return { notification: true };
     return jsonRpcError(id, -32601, `Method not found: ${method}`);
@@ -168,6 +237,17 @@ export function createGateway(options) {
     if (req.method === 'OPTIONS') {
       res.writeHead(204, headers);
       res.end();
+      return;
+    }
+
+    if (url.pathname === '/healthz' && req.method === 'GET') {
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        service: 'chefgroep-commander-gateway',
+        device_id: deviceId,
+        protocol_version: PROTOCOL_VERSION,
+      }));
       return;
     }
 
@@ -257,9 +337,14 @@ export function createGateway(options) {
     deviceId,
     listen() {
       return new Promise((resolve) => {
-        server.listen(0, host, () => {
+        server.listen(port, host, () => {
           const addr = server.address();
-          resolve({ host: addr.address, port: addr.port, url: `http://${addr.address}:${addr.port}/mcp` });
+          resolve({
+            host: addr.address,
+            port: addr.port,
+            url: `http://${addr.address}:${addr.port}/mcp`,
+            healthUrl: `http://${addr.address}:${addr.port}/healthz`,
+          });
         });
       });
     },

@@ -54,3 +54,9 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/policy/*.test.mjs
+      - name: Agent tasks + convergence contract
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: |
+          node --test tests/tasks/*.test.mjs
+          node scripts/convergence-contract.mjs
