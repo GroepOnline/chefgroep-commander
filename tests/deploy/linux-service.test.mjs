@@ -1,0 +1,30 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+
+const unit = fs.readFileSync('deploy/linux/chefgroep-commander.service', 'utf8');
+const install = fs.readFileSync('deploy/linux/install-user-service.sh', 'utf8');
+const doctor = fs.readFileSync('deploy/linux/doctor.sh', 'utf8');
+
+test('first-party unit is side-by-side and hardened', () => {
+  assert.match(unit, /chefgroep-commander\/current\/packages\/gateway\/src\/cli\.mjs/);
+  assert.match(unit, /NoNewPrivileges=true/);
+  assert.match(unit, /Restart=on-failure/);
+  assert.doesNotMatch(unit, /mcp\.desktopcommander\.app|@wonderwhy-er/);
+});
+
+test('installer defaults to loopback canary and never manipulates vendor service', () => {
+  assert.match(install, /COMMANDER_HOST=127\.0\.0\.1/);
+  assert.match(install, /COMMANDER_PORT=18791/);
+  assert.match(install, /vendor_desktop_commander=untouched/);
+  assert.doesNotMatch(install, /systemctl[^\n]*desktop-commander/);
+});
+
+test('linux deploy scripts parse with bash', () => {
+  for (const script of ['deploy/linux/install-user-service.sh', 'deploy/linux/doctor.sh']) {
+    const result = spawnSync('bash', ['-n', script], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.match(doctor, /\/healthz/);
+});
