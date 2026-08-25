@@ -1,0 +1,132 @@
+const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
+
+export class RemoteRouteError extends Error {
+  constructor(message, code = 'REMOTE_ROUTE_ERROR') {
+    super(message);
+    this.name = 'RemoteRouteError';
+    this.code = code;
+  }
+}
+
+function normalizeBaseUrl(raw) {
+  const url = new URL(String(raw));
+  if (url.username || url.password) {
+    throw new RemoteRouteError('device route URL must not contain credentials', 'INVALID_ROUTE');
+  }
+  const loopback = ['127.0.0.1', '::1', 'localhost'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
+    throw new RemoteRouteError('device route must use HTTPS (HTTP only allowed on loopback)', 'INVALID_ROUTE');
+  }
+  if (url.search || url.hash) {
+    throw new RemoteRouteError('device route URL must not contain query or fragment', 'INVALID_ROUTE');
+  }
+  url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+  return url.toString().replace(/\/$/, '');
+}
+
+export function parseDeviceRoutes(raw) {
+  if (!raw || !String(raw).trim()) return {};
+  let parsed;
+  try {
+    parsed = JSON.parse(String(raw));
+  } catch (err) {
+    throw new RemoteRouteError(`COMMANDER_DEVICE_ROUTES must be JSON: ${err.message}`, 'INVALID_ROUTE_CONFIG');
+  }
+  if (!parsed || Array.isArray(parsed) || typeof parsed !== 'object') {
+    throw new RemoteRouteError('COMMANDER_DEVICE_ROUTES must be an object', 'INVALID_ROUTE_CONFIG');
+  }
+  const out = {};
+  for (const [deviceId, route] of Object.entries(parsed)) {
+    if (!/^dev_[A-Za-z0-9_-]+$/.test(deviceId)) {
+      throw new RemoteRouteError(`invalid device route key: ${deviceId}`, 'INVALID_ROUTE_CONFIG');
+    }
+    out[deviceId] = normalizeBaseUrl(route);
+  }
+  return out;
+}
+
+export class RemoteDeviceRouter {
+  constructor({ routes = {}, fetchImpl = globalThis.fetch, protocolVersion = DEFAULT_PROTOCOL_VERSION, timeoutMs = 15_000 } = {}) {
+    if (typeof fetchImpl !== 'function') throw new TypeError('RemoteDeviceRouter requires fetch');
+    this.fetchImpl = fetchImpl;
+    this.protocolVersion = protocolVersion;
+    this.timeoutMs = timeoutMs;
+    this.routes = new Map();
+    this.sessions = new Map();
+    for (const [deviceId, route] of Object.entries(routes)) {
+      this.routes.set(deviceId, normalizeBaseUrl(route));
+    }
+  }
+
+  get size() {
+    return this.routes.size;
+  }
+
+  has(deviceId) {
+    return this.routes.has(deviceId);
+  }
+
+  routeFor(deviceId) {
+    return this.routes.get(deviceId) || null;
+  }
+
+  async forward(deviceId, request) {
+    const baseUrl = this.routeFor(deviceId);
+    if (!baseUrl) throw new RemoteRouteError(`unknown remote device: ${deviceId}`, 'UNKNOWN_DEVICE');
+
+    let sessionId = this.sessions.get(deviceId) || null;
+    if (!sessionId) sessionId = await this.#initialize(deviceId, baseUrl);
+
+    let response = await this.#post(baseUrl, request, sessionId);
+    if (response.status === 404) {
+      this.sessions.delete(deviceId);
+      sessionId = await this.#initialize(deviceId, baseUrl);
+      response = await this.#post(baseUrl, request, sessionId);
+    }
+    if (!response.ok) {
+      throw new RemoteRouteError(`remote device ${deviceId} returned HTTP ${response.status}`, 'REMOTE_DEVICE_UNAVAILABLE');
+    }
+    return response.json();
+  }
+
+  async #initialize(deviceId, baseUrl) {
+    const init = {
+      jsonrpc: '2.0',
+      id: `route-init-${deviceId}`,
+      method: 'initialize',
+      params: {
+        protocolVersion: this.protocolVersion,
+        capabilities: {},
+        clientInfo: { name: 'chefgroep-commander-router', version: '0.0.0' },
+      },
+    };
+    const response = await this.#post(baseUrl, init, null);
+    if (!response.ok) {
+      throw new RemoteRouteError(`cannot initialize remote device ${deviceId}: HTTP ${response.status}`, 'REMOTE_DEVICE_UNAVAILABLE');
+    }
+    const sessionId = response.headers.get('mcp-session-id');
+    if (!sessionId) {
+      throw new RemoteRouteError(`remote device ${deviceId} did not return Mcp-Session-Id`, 'REMOTE_PROTOCOL_ERROR');
+    }
+    await response.json();
+    this.sessions.set(deviceId, sessionId);
+    return sessionId;
+  }
+
+  #post(baseUrl, body, sessionId) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': this.protocolVersion,
+    };
+    if (sessionId) headers['mcp-session-id'] = sessionId;
+    return this.fetchImpl(`${baseUrl}/mcp`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+  }
+}
