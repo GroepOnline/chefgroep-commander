@@ -6,6 +6,7 @@ import { getLocalIdentity } from './identity.js';
 import { OutputRing } from './ring.js';
 import { SessionStore } from './session.js';
 import { evaluateWait } from './wait.js';
+import { Policy } from '../../policy/src/index.js';
 
 export function killProcessGroup(pgid, signal = 'SIGTERM') {
   if (pgid == null) return false;
@@ -47,6 +48,7 @@ export class JobSupervisor {
     persistDir = null,
     sessionStore = null,
     ringBytes,
+    policy = null,
   } = {}) {
     const id = device_id || getLocalIdentity().device_id;
     this.device_id = id;
@@ -57,6 +59,11 @@ export class JobSupervisor {
       throw new AffinityError('session store device_id does not match supervisor');
     }
     this.ringBytes = ringBytes;
+    this.policy =
+      policy ??
+      Policy.sandboxed({
+        principal: { id: 'jobs', kind: 'mcp' },
+      });
     /** @type {Map<string, object>} */
     this.jobs = new Map();
     /** Running jobs only: pid -> job_id. Never a cross-device route. */
@@ -94,13 +101,16 @@ export class JobSupervisor {
     regex = null,
     idleMs = 200,
     onData = null,
+    secrets = [],
   } = {}) {
     assertDeviceAffinity(device_id || this.device_id, this.device_id);
     if (!session_id) throw new AffinityError('session_id is required to spawn a job');
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
 
-    const childEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
+    this.policy.assertExec();
+    const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
+    const childEnv = this.policy.sealEnvSync(rawEnv, secrets);
     const workdir = cwd || session.cwd;
     const shellPath = shell || defaultShell();
     const spawnExecutable = executable || shellPath;
@@ -244,6 +254,7 @@ export class JobSupervisor {
     const regex = opts.regex ?? job.regex;
     const idleMs = opts.idleMs ?? job.idleMs ?? 200;
     const timeoutMs = opts.timeoutMs ?? job.timeoutMs;
+    const budgetMs = this.policy.remainingWallTimeMs();
 
     return new Promise((resolve, reject) => {
       let settled = false;
@@ -271,6 +282,7 @@ export class JobSupervisor {
             regex,
             idleMs,
             timeoutMs,
+            budgetMs,
             started: job.started,
             lastOutputAt: job.ring.lastOutputAt,
             output: job.ring.combinedString(),

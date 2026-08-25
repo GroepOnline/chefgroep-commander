@@ -1,0 +1,19 @@
+export { PolicyDeniedError } from './errors.js';
+export {
+  POLICY_CLASSES,
+  CAPABILITY_KINDS,
+  parseCapability,
+  pathCoveredBy,
+  capabilitiesFromAllowlist,
+  rejectTrustedOnlyForClass,
+} from './capabilities.js';
+export { Policy } from './policy.js';
+export { RateLimiter } from './rate-limit.js';
+export {
+  SecretBroker,
+  looksLikeSecretKey,
+  stripUngrantedSecrets,
+  redactSecrets,
+} from './secrets.js';
+export { uxCommandBlocked } from './ux-blocked.js';
+export { detectLinuxIsolation, tryApplyLinuxSandbox } from './linux.js';

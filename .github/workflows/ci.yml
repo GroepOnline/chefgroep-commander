@@ -50,3 +50,7 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/gateway/*.test.mjs
+      - name: Capability policy (isolated tmp)
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/policy/*.test.mjs

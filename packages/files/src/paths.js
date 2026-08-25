@@ -28,27 +28,35 @@ function normalizeDir(p) {
 
 /**
  * Fail-closed: empty allowedDirectories denies every path.
- * A single "/" allows all (explicit world-open).
+ * A single "/" is NOT donor world-open. It only matches when `allowRoot` is true
+ * (trusted class + fs.read:/ or fs.write:/).
  */
-export function isPathAllowed(targetPath, allowedDirectories) {
+export function isPathAllowed(targetPath, allowedDirectories, { allowRoot = false } = {}) {
   const dirs = Array.isArray(allowedDirectories) ? allowedDirectories : [];
   if (dirs.length === 0) return false;
-  if (dirs.includes('/')) return true;
   const normalizedTarget = normalizeDir(targetPath);
   return dirs.some((dir) => {
+    if (dir === '/' || dir === path.sep) return allowRoot === true;
     const allowed = normalizeDir(expandHome(dir));
+    if (!allowed) return false;
     return normalizedTarget === allowed || normalizedTarget.startsWith(allowed + path.sep);
   });
 }
 
-export function assertAllowed(targetPath, allowedDirectories) {
+export function assertAllowed(targetPath, allowedDirectories, { allowRoot = false } = {}) {
   const dirs = Array.isArray(allowedDirectories) ? allowedDirectories : [];
   if (dirs.length === 0) {
     throw new AllowlistError(
       'Access denied: allowedDirectories is empty. Commander requires explicit directory allowlisting (fail-closed).',
     );
   }
-  if (!isPathAllowed(targetPath, dirs)) {
+  if (!isPathAllowed(targetPath, dirs, { allowRoot })) {
+    const onlyRoot = dirs.every((d) => d === '/' || d === path.sep);
+    if (onlyRoot && !allowRoot) {
+      throw new AllowlistError(
+        'Access denied: allowedDirectories "/" is fail-closed without trusted class and fs.read:/ (or fs.write:/).',
+      );
+    }
     throw new AllowlistError(`Access denied: path outside allowedDirectories: ${targetPath}`);
   }
 }

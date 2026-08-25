@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { JobSupervisor } from '../../packages/jobs/src/index.js';
+import { newId } from '../../packages/protocol/src/index.js';
+import {
+  Policy,
+  PolicyDeniedError,
+  SecretBroker,
+  redactSecrets,
+} from '../../packages/policy/src/index.js';
+
+async function withJob(fn, policy) {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'che-166-sec-'));
+  const device_id = newId('dev');
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy });
+  const session = supervisor.openSession({ device_id, cwd });
+  try {
+    return await fn({ supervisor, session, device_id, cwd });
+  } finally {
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+}
+
+test('CHEF_FAKE_SERVICE_TOKEN in process.env never reaches children', async () => {
+  process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
+  try {
+    await withJob(async ({ supervisor, session, device_id }) => {
+      const { result } = await supervisor.run({
+        device_id,
+        session_id: session.session_id,
+        command: 'printf %s "${CHEF_FAKE_SERVICE_TOKEN-ABSENT}"',
+        wait: 'exit',
+        timeoutMs: 5000,
+      });
+      assert.equal(result.status, 'exited');
+      assert.equal(result.stdout, 'ABSENT');
+    });
+  } finally {
+    delete process.env.CHEF_FAKE_SERVICE_TOKEN;
+  }
+});
+
+test('overlay cannot sneak CHEF_FAKE_SERVICE_TOKEN without secrets.use', async () => {
+  await withJob(async ({ supervisor, session, device_id }) => {
+    const { result } = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      command: 'printf %s "${CHEF_FAKE_SERVICE_TOKEN-ABSENT}"',
+      envOverlay: { CHEF_FAKE_SERVICE_TOKEN: 'sneak' },
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    assert.equal(result.stdout, 'ABSENT');
+  });
+});
+
+test('named secret injects only with capability, TTL, and redacts in helper', async () => {
+  let now = 1_000_000;
+  const broker = new SecretBroker({
+    now: () => now,
+    resolve: (name) => {
+      if (name !== 'demo') return null;
+      if (now >= 1_000_050) return null;
+      return { value: 'ttl-secret-value', envKey: 'DEMO_TOKEN', ttlMs: 50 };
+    },
+  });
+  const policy = Policy.trusted({
+    principal: { id: 'admin', kind: 'human' },
+    capabilities: ['secrets.use:demo'],
+    broker,
+    now: () => now,
+  });
+  await withJob(async ({ supervisor, session, device_id }) => {
+    const { result } = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      command: 'printf %s "$DEMO_TOKEN"',
+      secrets: ['demo'],
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    assert.equal(result.stdout, 'ttl-secret-value');
+    assert.equal(redactSecrets('token=ttl-secret-value', ['ttl-secret-value']), 'token=[REDACTED]');
+  }, policy);
+
+  now = 1_000_100;
+  await withJob(async ({ supervisor, session, device_id }) => {
+    assert.throws(
+      () =>
+        supervisor.spawnSync({
+          device_id,
+          session_id: session.session_id,
+          command: 'printf %s "$DEMO_TOKEN"',
+          secrets: ['demo'],
+        }),
+      PolicyDeniedError,
+    );
+  }, policy);
+});
+
+test('sandboxed policy cannot inject secrets even with a broker', async () => {
+  const broker = new SecretBroker({
+    resolve: () => ({ value: 'nope', envKey: 'DEMO_TOKEN', ttlMs: 60_000 }),
+  });
+  const policy = Policy.sandboxed({
+    principal: { id: 'mcp', kind: 'chatgpt' },
+    broker,
+  });
+  await withJob(async ({ supervisor, session, device_id }) => {
+    assert.throws(
+      () =>
+        supervisor.spawnSync({
+          device_id,
+          session_id: session.session_id,
+          command: 'true',
+          secrets: ['demo'],
+        }),
+      PolicyDeniedError,
+    );
+  }, policy);
+});
