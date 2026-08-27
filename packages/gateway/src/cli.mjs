@@ -33,6 +33,7 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE');
 const routeBearerToken = loadTokenFile('COMMANDER_ROUTE_BEARER_TOKEN_FILE');
+const persistDir = process.env.COMMANDER_JOBS_DIR ? path.resolve(process.env.COMMANDER_JOBS_DIR) : null;
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,
@@ -46,6 +47,7 @@ const gateway = createGateway({
   allowedDirectories,
   remoteRouter,
   bearerToken: incomingBearerToken,
+  persistDir,
 });
 const listening = await gateway.listen();
 console.log(JSON.stringify({

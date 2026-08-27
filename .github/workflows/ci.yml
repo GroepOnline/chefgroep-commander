@@ -34,6 +34,10 @@ jobs:
         run: node --test tests/golden/*.test.mjs
       - name: Protocol types
         run: node --test tests/protocol/*.test.mjs
+      - name: Native commanderd runtime
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo test --workspace --locked
       - name: Audit store (isolated tmp)
         env:
           COMMANDER_TEST_ISOLATED: '1'

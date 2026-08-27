@@ -2,11 +2,11 @@
 
 Device-local execution daemon. Introduced after M0.
 
-Do not compile this crate on laptop `joep` during bootstrap. No production port bind. No `node-pty`.
+CHE-201 turns this into a real Cargo crate. The `joep` laptop keeps its local Cargo guard; compile/test runs on approved Rust-capable fleet/CI runners. No production port bind. No `node-pty`.
 
 ## CHE-164 — PTY / job supervisor (Node bootstrap)
 
-Live implementation: `packages/jobs/` (`child_process` + process groups). These Rust names are stubs for the later daemon.
+Live process ownership is still `packages/jobs/` (`child_process` + process groups), but native runtime state/reconciliation now starts here. CHE-197 completes process/search ownership.
 
 ```text
 PtyJob { device_id, session_id, job_id, pid?, pgid? }
@@ -25,9 +25,9 @@ AuditStore.verify_chain()
 AuditStore.checkpoint() -> { seq, event_seq, event_hash }
 ```
 
-Events are hash-chained at the application layer. SQLite is not append-only. FTS5 is redacted metadata only. No daemon bind or cargo build in this lane.
+Events are hash-chained at the application layer. SQLite is not append-only. FTS5 is redacted metadata only. No daemon public bind in this lane.
 
-## CHE-165 files / search (source stubs)
+## CHE-165 files / search (transitional seams)
 
 `src/search.rs` and `src/snapshot.rs` name the future native APIs.
 

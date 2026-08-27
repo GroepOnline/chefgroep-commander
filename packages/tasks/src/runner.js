@@ -11,6 +11,10 @@ export class TaskRunner {
   }
 
   _emit(event) {
+    if (event?.task_id && event?.type?.startsWith('task.')) {
+      const status = event.status || (event.type === 'task.started' ? 'running' : 'failed');
+      this.supervisor.runtimeLedger?.recordTask({ ...event, status });
+    }
     this.onEvent?.(event);
   }
 

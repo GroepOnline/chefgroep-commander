@@ -1,6 +1,6 @@
 //! Commander protocol v1 type stubs.
 //!
-//! Source-only. Do not `cargo build` on laptop `joep` (CHE-163).
+//! Compiled as part of the native workspace from CHE-201 onward.
 //! Canonical schema: packages/protocol/schema/v1.json
 
 #![allow(dead_code)]

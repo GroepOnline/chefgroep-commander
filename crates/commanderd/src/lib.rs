@@ -1,12 +1,12 @@
-//! Device-local daemon stubs (CHE-164 PTY + CHE-165 files/search).
+//! Device-local Commander daemon core.
 //!
-//! Source-only. Do not `cargo build` on laptop `joep`.
-//! Node bootstrap: `packages/jobs/` and `packages/files/`.
-//! Search stays TRANSITIONAL Node (`packages/mcp-compat/src/search-manager.ts`)
-//! until platform/CI builds this crate.
+//! CHE-201 establishes the first compiled native runtime/reconciliation lane.
+//! Node jobs/files remain transitional adapters until CHE-197 fully converges
+//! process and search ownership into `commanderd`.
 
 #![allow(dead_code)]
 
+pub mod runtime;
 pub mod search;
 pub mod snapshot;
 

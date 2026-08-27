@@ -1,7 +1,7 @@
-//! Embedded ignore-aware recursive regex search — source stub.
+//! Embedded ignore-aware recursive regex search — transitional implementation seam.
 //!
-//! CHE-165 remainder: do not cargo build on laptop `joep`. Until platform/CI
-//! builds commanderd, mcp-compat keeps TRANSITIONAL Node recursive regex search
+//! CHE-201 makes `commanderd` compile/test as a real crate. Search itself remains
+//! TRANSITIONAL Node in mcp-compat until native parity lands
 //! (`packages/mcp-compat/src/search-manager.ts`). No `@vscode/ripgrep`, no `rg`
 //! binary. Do not delete the JS fallback pretending this module is green.
 

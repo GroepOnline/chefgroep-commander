@@ -2,7 +2,7 @@
 
 Issue: [CHE-164](https://linear.app/chefgroepp/issue/CHE-164/commander-m1-rewrite-process-management-as-durable-ptyjob-supervisor)
 
-Stacked on CHE-163 (`b13a42e`, draft PR https://github.com/GroepOnline/chefgroep-commander/pull/4). Does not replace live Desktop Commander. No `node-pty`, no cargo/rustc on laptop `joep`, no writes under `~/.claude-server-commander` or `~/.desktop-commander-device`.
+Stacked on CHE-163 (`b13a42e`, draft PR https://github.com/GroepOnline/chefgroep-commander/pull/4). Does not replace live Desktop Commander. No `node-pty`, and no writes under `~/.claude-server-commander` or `~/.desktop-commander-device`.
 
 ## Landed
 
@@ -15,7 +15,7 @@ Stacked on CHE-163 (`b13a42e`, draft PR https://github.com/GroepOnline/chefgroep
 | mcp-compat `start_process` / read / interact | `packages/mcp-compat/src/tools/improved-process-tools.ts`, `terminal-manager.ts` |
 | Local-only PID kill | `packages/mcp-compat/src/tools/process.ts` |
 | `node:local` spawn env allowlist (CHE-162 leftover) | `improved-process-tools.ts` `env: buildChildEnv()` |
-| Rust name stubs (no cargo on `joep`) | `crates/commanderd/src/lib.rs` |
+| Rust bootstrap names (later made buildable by CHE-201) | `crates/commanderd/src/lib.rs` |
 | Wait-policy contract | `docs/protocol/v1.md` |
 | Tests | `tests/jobs/` (wired into `npm test` and CI) |
 

@@ -20,12 +20,14 @@ test('search stays TRANSITIONAL Node; no @vscode/ripgrep or rg spawn', () => {
   assert.match(manager, /node-transitional/);
 });
 
-test('commanderd search/snapshot stubs document the Node remainder (no cargo on joep)', () => {
+test('commanderd builds natively while search/snapshot remain transitional', () => {
   const search = read('crates/commanderd/src/search.rs');
   const snap = read('crates/commanderd/src/snapshot.rs');
   const lib = read('crates/commanderd/src/lib.rs');
+  const cargo = read('crates/commanderd/Cargo.toml');
   assert.match(search, /TRANSITIONAL Node/);
-  assert.match(search, /do not cargo build on laptop `joep`/i);
-  assert.match(snap, /content-addressed/);
-  assert.match(lib, /CHE-165/);
+  assert.match(search, /CHE-201/);
+  assert.match(snap, /native snapshot ownership is still pending/i);
+  assert.match(lib, /CHE-201/);
+  assert.match(cargo, /name = "commanderd"/);
 });

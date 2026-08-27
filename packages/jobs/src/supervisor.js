@@ -7,6 +7,7 @@ import { OutputRing } from './ring.js';
 import { SessionStore } from './session.js';
 import { evaluateWait } from './wait.js';
 import { Policy } from '../../policy/src/index.js';
+import { RuntimeLedgerAdapter } from './runtime-ledger.js';
 
 export function killProcessGroup(pgid, signal = 'SIGTERM') {
   if (pgid == null) return false;
@@ -49,6 +50,7 @@ export class JobSupervisor {
     sessionStore = null,
     ringBytes,
     policy = null,
+    runtimeLedger = null,
   } = {}) {
     const id = device_id || getLocalIdentity().device_id;
     this.device_id = id;
@@ -58,6 +60,7 @@ export class JobSupervisor {
     if (this.sessionStore.device_id !== this.device_id) {
       throw new AffinityError('session store device_id does not match supervisor');
     }
+    this.runtimeLedger = runtimeLedger || new RuntimeLedgerAdapter({ device_id: id, persistDir });
     this.ringBytes = ringBytes;
     this.policy =
       policy ??
@@ -72,13 +75,15 @@ export class JobSupervisor {
   }
 
   openSession(opts = {}) {
-    return this.sessionStore.open({
+    const session = this.sessionStore.open({
       device_id: opts.device_id || this.device_id,
       session_id: opts.session_id,
       cwd: opts.cwd,
       envOverlay: opts.envOverlay,
       owner: opts.owner,
     });
+    this.runtimeLedger?.recordSession(session);
+    return session;
   }
 
   /**
@@ -160,6 +165,7 @@ export class JobSupervisor {
 
     this.jobs.set(jid, job);
     if (pid != null) this.pidIndex.set(pid, jid);
+    this.runtimeLedger?.recordJob(job);
     this._attachChild(job);
     return job;
   }
@@ -216,6 +222,7 @@ export class JobSupervisor {
     };
     this.jobs.set(jid, job);
     if (pid != null) this.pidIndex.set(pid, jid);
+    this.runtimeLedger?.recordJob(job);
     this._attachChild(job);
     return job;
   }
@@ -229,9 +236,10 @@ export class JobSupervisor {
     };
     child.stdout?.on('data', onChunk('stdout'));
     child.stderr?.on('data', onChunk('stderr'));
-    child.on('error', () => {
+    child.on('error', (error) => {
       job.exited = true;
       job.state = 'failed';
+      this.runtimeLedger?.recordJob(job, error instanceof Error ? error.message : 'child_error');
     });
     child.on('close', (code, signal) => {
       job.exited = true;
@@ -241,6 +249,7 @@ export class JobSupervisor {
       if (pid != null && this.pidIndex.get(pid) === jid) {
         this.pidIndex.delete(pid);
       }
+      this.runtimeLedger?.recordJob(job);
     });
   }
 
@@ -441,7 +450,11 @@ export class JobSupervisor {
   forgetLiveJobs({ kill = true } = {}) {
     if (kill) {
       for (const job of this.jobs.values()) {
-        if (!job.exited) killProcessGroup(job.pgid, 'SIGKILL');
+        if (!job.exited) {
+          job.state = 'cancelled';
+          this.runtimeLedger?.recordJob(job, 'supervisor_dispose');
+          killProcessGroup(job.pgid, 'SIGKILL');
+        }
       }
     }
     this.jobs.clear();
