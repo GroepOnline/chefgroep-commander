@@ -9,7 +9,7 @@ const DEFAULT_LOCK = path.resolve(
 );
 
 export function loadTunnelClientLock(lockPath = DEFAULT_LOCK) {
-  const resolved = path.resolve(lockPath);
+  const resolved = path.resolve(lockPath || DEFAULT_LOCK);
   let parsed;
   try {
     parsed = JSON.parse(fs.readFileSync(resolved, 'utf8'));

@@ -11,21 +11,8 @@ import { translateIngressPrincipal } from './principal.mjs';
 import { buildProcessPlan, computeBackoff } from './process-plan.mjs';
 import { redactAdapterError, redactAdapterText } from './redact.mjs';
 
-function sleep(ms, signal) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => resolve(), ms);
-    if (signal) {
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(Object.assign(new Error('aborted'), { code: 'ABORTED' }));
-      };
-      if (signal.aborted) {
-        onAbort();
-        return;
-      }
-      signal.addEventListener('abort', onAbort, { once: true });
-    }
-  });
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 async function probe(url) {
@@ -45,6 +32,7 @@ export class OpenAiTunnelRuntime {
     this.now = options.now || (() => new Date().toISOString());
     this._child = null;
     this._stopping = false;
+    this._epoch = 0;
     this._reconnects = 0;
     this._startedAt = null;
     this._state = 'stopped';
@@ -70,7 +58,7 @@ export class OpenAiTunnelRuntime {
     if (!adapter) {
       throw Object.assign(new Error('no enabled openai-secure-mcp-tunnel adapter'), { code: 'ADAPTER_DISABLED' });
     }
-    const lock = loadTunnelClientLock(lockPath || adapter.lock_path);
+    const lock = loadTunnelClientLock(lockPath || adapter.lock_path || undefined);
     const verified = verifyPinnedBinary({
       binaryPath: adapter.binary_path,
       lock,
@@ -104,9 +92,7 @@ export class OpenAiTunnelRuntime {
   }
 
   snapshot() {
-    const healthUrl = this._adapter
-      ? `http://${this._adapter.health_listen_addr}/healthz`
-      : null;
+    const healthUrl = this._adapter ? `http://${this._adapter.health_listen_addr}/healthz` : null;
     const readyUrl = this._adapter ? `http://${this._adapter.health_listen_addr}/readyz` : null;
     return {
       ...createAdapterStatus({
@@ -140,6 +126,7 @@ export class OpenAiTunnelRuntime {
 
   async start() {
     if (!this._plan) throw Object.assign(new Error('runtime not loaded'), { code: 'NOT_LOADED' });
+    const epoch = ++this._epoch;
     this._stopping = false;
     this._state = 'starting';
     this.persistStatus();
@@ -148,18 +135,20 @@ export class OpenAiTunnelRuntime {
         await this.#connectManaged();
       } else {
         await this.#spawnForeground();
-        this.#watch();
+        this.#watch(epoch);
       }
-      await this.#waitReady();
+      await this.#waitReady(epoch);
+      if (this._epoch !== epoch || this._stopping) return this.snapshot();
       this._state = 'running';
-      this._lastErrorClass = null;
       this._startedAt = this._startedAt || this.now();
       this.persistStatus();
       return this.snapshot();
     } catch (err) {
+      if (this._epoch !== epoch || this._stopping) return this.snapshot();
       this._state = 'failed';
       this._lastErrorClass = err.code || 'spawn';
       this.persistStatus();
+      this._epoch += 1;
       await this.#killChild();
       throw redactAdapterError(err, secretValuesFrom(this._secrets || {}));
     }
@@ -167,11 +156,12 @@ export class OpenAiTunnelRuntime {
 
   async stop() {
     this._stopping = true;
+    this._epoch += 1;
     if (this._monitor) {
       clearTimeout(this._monitor);
       this._monitor = null;
     }
-    if (this._useManaged && this._adapter) {
+    if (this._useManaged && this._adapter && this._plan) {
       this.spawnSyncImpl(this._verified.path, ['runtimes', 'stop', this._adapter.alias], {
         encoding: 'utf8',
         timeout: 8000,
@@ -220,21 +210,20 @@ export class OpenAiTunnelRuntime {
     });
     this._child = child;
     const secrets = secretValuesFrom(this._secrets);
-    const sink = () => {};
-    child.stdout?.on('data', (chunk) => sink(redactAdapterText(chunk.toString(), secrets)));
-    child.stderr?.on('data', (chunk) => sink(redactAdapterText(chunk.toString(), secrets)));
+    child.stdout?.on('data', (chunk) => redactAdapterText(chunk.toString(), secrets));
+    child.stderr?.on('data', (chunk) => redactAdapterText(chunk.toString(), secrets));
     child.once('error', (err) => {
       this._lastErrorClass = 'spawn';
       this._lastError = redactAdapterError(err, secrets);
     });
   }
 
-  #watch() {
+  #watch(epoch) {
     const child = this._child;
     if (!child) return;
     child.once('exit', () => {
-      this._child = null;
-      if (this._stopping) return;
+      if (this._child === child) this._child = null;
+      if (this._epoch !== epoch || this._stopping) return;
       this._state = 'reconnecting';
       this._lastErrorClass = 'reconnect';
       this._reconnects += 1;
@@ -242,16 +231,19 @@ export class OpenAiTunnelRuntime {
       const delay = computeBackoff(this._reconnects - 1, this._adapter.backoff);
       this._monitor = setTimeout(() => {
         this._monitor = null;
-        if (this._stopping) return;
+        if (this._epoch !== epoch || this._stopping) return;
         void this.start().catch(() => {});
       }, delay);
     });
   }
 
-  async #waitReady(timeoutMs = 4000) {
+  async #waitReady(epoch, timeoutMs = 4000) {
     const deadline = Date.now() + timeoutMs;
     let last = 'health';
     while (Date.now() < deadline) {
+      if (this._epoch !== epoch || this._stopping) {
+        throw Object.assign(new Error('adapter start aborted'), { code: 'ABORTED' });
+      }
       const healthy = await probe(`http://${this._adapter.health_listen_addr}/healthz`);
       const ready = await probe(`http://${this._adapter.health_listen_addr}/readyz`);
       if (healthy && ready) return;
@@ -263,7 +255,7 @@ export class OpenAiTunnelRuntime {
 
   async #killChild() {
     const child = this._child;
-    if (!child || child.killed) {
+    if (!child || child.exitCode != null || child.signalCode) {
       this._child = null;
       return;
     }
