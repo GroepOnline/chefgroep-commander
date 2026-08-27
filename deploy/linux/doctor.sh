@@ -24,3 +24,36 @@ HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/hea
 printf 'service_active=%s\nservice_enabled=%s\nhealth=%s\n' "$ACTIVE" "$ENABLED" "$HEALTH"
 printf 'listen='; ss -ltn "( sport = :$PORT )" | tail -n +2 || true
 printf 'vendor_desktop_commander='; pgrep -af 'desktop-commander/dist/index.js' || true
+
+ADAPTER_STATUS="${COMMANDER_INGRESS_STATUS_FILE:-}"
+if [[ -z "$ADAPTER_STATUS" ]]; then
+  ADAPTER_STATUS="${XDG_STATE_HOME:-$HOME/.local/state}/chefgroep-commander/ingress-status.json"
+fi
+if [[ -f "$ADAPTER_STATUS" ]]; then
+  printf 'adapter_status_file=%s\n' "$ADAPTER_STATUS"
+  node --input-type=module - "$ADAPTER_STATUS" <<'JS' || true
+import fs from 'node:fs';
+const file = process.argv[2];
+try {
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const fields = [
+    ['adapter_id', data.adapter_id ?? ''],
+    ['adapter_type', data.type ?? ''],
+    ['adapter_state', data.state ?? ''],
+    ['adapter_healthy', data.healthy ?? ''],
+    ['adapter_ready', data.ready ?? ''],
+    ['adapter_connections', data.connections ?? ''],
+    ['adapter_reconnect_count', data.reconnect_count ?? ''],
+    ['adapter_last_error_class', data.last_error_class ?? ''],
+    ['adapter_started_at', data.started_at ?? ''],
+    ['adapter_version', data.version ?? ''],
+  ];
+  for (const [key, value] of fields) process.stdout.write(`${key}=${value}\n`);
+  process.stdout.write('adapter_health_is_not_commander_health=true\n');
+} catch (err) {
+  process.stdout.write(`adapter_status_unreadable=${err instanceof Error ? err.message : String(err)}\n`);
+}
+JS
+else
+  printf 'adapter_id=\nadapter_type=\nadapter_state=absent\nadapter_healthy=false\nadapter_ready=false\nadapter_health_is_not_commander_health=true\n'
+fi

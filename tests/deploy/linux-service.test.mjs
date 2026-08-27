@@ -28,3 +28,12 @@ test('linux deploy scripts parse with bash', () => {
   }
   assert.match(doctor, /\/healthz/);
 });
+
+test('optional openai ingress unit is not the Commander gateway and is not installed by default', () => {
+  const ingressUnit = fs.readFileSync('deploy/linux/chefgroep-commander-ingress-openai.service', 'utf8');
+  assert.match(ingressUnit, /ingress-openai-tunnel\/src\/cli\.mjs start/);
+  assert.doesNotMatch(ingressUnit, /0\.0\.0\.0/);
+  assert.doesNotMatch(install, /chefgroep-commander-ingress-openai/);
+  assert.match(doctor, /adapter_health_is_not_commander_health/);
+  assert.doesNotMatch(unit, /ingress-openai-tunnel/);
+});
