@@ -88,6 +88,7 @@ function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 }
       }
       resolve(stdout);
     });
+    child.stdin.on('error', () => {});
     if (input !== null) child.stdin.end(input);
     else child.stdin.end();
   });
