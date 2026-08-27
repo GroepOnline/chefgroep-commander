@@ -153,21 +153,26 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
 
     const lease = await this.#leaseGitCredential(request, workspace);
+    let cloneError = null;
     try {
       const git = lease?.git;
       await sandbox.git.clone(
         workspace.repo_url, workspace.path, workspace.branch ?? undefined, undefined,
         git?.username, git?.password, false, workspace.depth,
       );
-    } finally {
-      if (lease) {
-        try {
-          await this.grantBroker.release(lease.lease_id);
-        } catch {
-          throw new TargetPolicyError('workload grant release failed');
-        }
+    } catch (error) {
+      cloneError = error;
+    }
+    let releaseError = null;
+    if (lease) {
+      try {
+        await this.grantBroker.release(lease.lease_id);
+      } catch (error) {
+        releaseError = error;
       }
     }
+    if (cloneError) throw cloneError;
+    if (releaseError) throw new TargetPolicyError('workload grant release failed');
     return Object.freeze({
       path: workspace.path, mode: workspace.mode, prepared: true, action: 'repo-cloned',
       repository: workspace.repo_url, branch: workspace.branch,
