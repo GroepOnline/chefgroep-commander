@@ -38,3 +38,9 @@ systemctl --user disable --now chefgroep-commander.service
 ```
 
 To roll back a first-party release, repoint `~/.local/share/chefgroep-commander/current` to the previous reviewed release and restart `chefgroep-commander.service`. The vendor Desktop Commander service is not part of this rollback procedure.
+
+## Immutable artifact path
+
+Fleet migration must prefer the content-addressed runtime artifact over copying a working tree. `scripts/build-release-artifact.sh` produces a deterministic tarball plus SHA-256 for an exact Git commit. `deploy/linux/install-artifact.sh` verifies both the outer checksum and the internal file manifest, stages without cutover by default, and requires explicit `--activate` before `current` moves.
+
+Portable config/durable state migration is documented in [`MIGRATION.md`](MIGRATION.md). Device identity is never cloned implicitly to another host.

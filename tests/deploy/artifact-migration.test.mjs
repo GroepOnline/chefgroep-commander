@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+
+const root = process.cwd();
+const scripts = [
+  'scripts/build-release-artifact.sh',
+  'deploy/linux/install-artifact.sh',
+  'deploy/linux/rollback.sh',
+  'deploy/linux/export-state.sh',
+  'deploy/linux/import-state.sh',
+];
+function run(command, args, env = {}) {
+  return spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
+}
+
+test('migration shell entrypoints parse with bash', () => {
+  for (const script of scripts) {
+    const result = run('bash', ['-n', script]);
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});
+
+test('artifact installer requires checksum and explicit activation', () => {
+  const source = fs.readFileSync('deploy/linux/install-artifact.sh', 'utf8');
+  assert.match(source, /artifact sha256 mismatch/);
+  assert.match(source, /APPLY=0; ACTIVATE=0/);
+  assert.match(source, /--start\/--restart requires --activate/);
+  assert.match(source, /vendor_desktop_commander=untouched/);
+  assert.doesNotMatch(source, /desktop-commander.*(stop|restart|disable|uninstall)/i);
+});
+
+test('state import defaults to replacement identity and strips cloned ids', () => {
+  const source = fs.readFileSync('deploy/linux/import-state.sh', 'utf8');
+  assert.match(source, /MODE="replacement-device"/);
+  assert.match(source, /COMMANDER_DEVICE_ID=/);
+  assert.match(source, /COMMANDER_SESSION_ID=/);
+  assert.match(source, /same-device/);
+});
+
+test('runtime artifact is reproducible and tamper-evident', () => {
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-art-a-'));
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-art-b-'));
+  try {
+    let result = run('bash', ['scripts/build-release-artifact.sh', sha, a]);
+    assert.equal(result.status, 0, result.stderr);
+    result = run('bash', ['scripts/build-release-artifact.sh', sha, b]);
+    assert.equal(result.status, 0, result.stderr);
+    const artifactA = fs.readdirSync(a).find((name) => name.endsWith('.tar.gz'));
+    const artifactB = fs.readdirSync(b).find((name) => name.endsWith('.tar.gz'));
+    const hashA = fs.readFileSync(path.join(a, `${artifactA}.sha256`), 'utf8').split(/\s+/)[0];
+    const hashB = fs.readFileSync(path.join(b, `${artifactB}.sha256`), 'utf8').split(/\s+/)[0];
+    assert.equal(hashA, hashB);
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-install-'));
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${path.join(a, artifactA)}`, `--sha256=${hashA}`, `--expected-sha=${sha}`], {
+      HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'), COMMANDER_INSTALL_ROOT: path.join(home, 'install'),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    fs.appendFileSync(path.join(a, artifactA), 'tamper');
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${path.join(a, artifactA)}`, `--sha256=${hashA}`], { HOME: home });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /sha256 mismatch/);
+  } finally { fs.rmSync(a, { recursive: true, force: true }); fs.rmSync(b, { recursive: true, force: true }); }
+});
