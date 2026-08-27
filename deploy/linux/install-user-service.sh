@@ -21,6 +21,7 @@ COMMANDER_HOST=127.0.0.1
 COMMANDER_PORT=18791
 COMMANDER_CWD=$HOME/Documents/Github
 COMMANDER_ALLOWED_DIRS=$HOME/Documents/Github:$HOME/.herdr/worktrees
+COMMANDER_JOBS_DIR=$HOME/.local/state/chefgroep-commander/jobs
 EOF
   chmod 0600 "$CONFIG_ROOT/env"
 fi

@@ -117,7 +117,7 @@ export function createGateway(options) {
     });
   const taskSupervisor =
     options.taskSupervisor ||
-    new JobSupervisor({ device_id: deviceId, host: deviceId, policy: taskPolicy });
+    new JobSupervisor({ device_id: deviceId, host: deviceId, policy: taskPolicy, persistDir: options.persistDir });
   const taskRunner =
     options.taskRunner ||
     new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} });
