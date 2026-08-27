@@ -128,7 +128,7 @@ Conflicting writes fail instead of silently winning.
 
 ## Search
 
-No external ripgrep binary in the final daemon. The Rust implementation should use embedded native crates/primitives for recursive ignore-aware regex search. During bootstrap a minimal Node fallback is acceptable only as a compatibility bridge.
+No external ripgrep binary. CHE-213 implements embedded native recursive file/content regex search in `commanderd`. The policy/MCP layer canonicalizes and authorizes the root first, then delegates to `commanderd search-json`. The in-process Node walker exists only as a compatibility fallback when native Commander is not configured; a configured native backend fails closed rather than silently falling back on native errors.
 
 ## Snapshot and memory integration
 

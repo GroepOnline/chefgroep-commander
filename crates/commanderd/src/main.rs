@@ -50,12 +50,22 @@ fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("reconcile") => reconcile(&args[1..]),
+        Some("search-json") => search_json(),
         #[cfg(unix)]
         Some("run-json") => run_json(),
         #[cfg(unix)]
         Some("supervise-json") => supervise_json(&args[1..]),
         _ => Err(usage().into()),
     }
+}
+
+fn search_json() -> Result<(), Box<dyn Error>> {
+    let mut raw = String::new();
+    io::stdin().read_to_string(&mut raw)?;
+    let input: commanderd::search::SearchRequest = serde_json::from_str(&raw)?;
+    let output = commanderd::search::NativeSearchEngine::search(&input)?;
+    println!("{}", serde_json::to_string(&output)?);
+    Ok(())
 }
 
 fn reconcile(args: &[String]) -> Result<(), Box<dyn Error>> {
@@ -128,5 +138,5 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
 }
 
 fn usage() -> String {
-    "usage: commanderd reconcile --state <runtime.json> --device <device_id> | commanderd run-json < request.json | commanderd supervise-json --state <runtime.json> --device <device_id>".to_string()
+    "usage: commanderd search-json < request.json | commanderd reconcile --state <runtime.json> --device <device_id> | commanderd run-json < request.json | commanderd supervise-json --state <runtime.json> --device <device_id>".to_string()
 }

@@ -29,9 +29,8 @@ AuditStore.checkpoint() -> { seq, event_seq, event_hash }
 
 Events are hash-chained at the application layer. SQLite is not append-only. FTS5 is redacted metadata only. No daemon public bind in this lane.
 
-## CHE-165 files / search (transitional seams)
+## Files, search and snapshot seams
 
-`src/search.rs` and `src/snapshot.rs` name the future native APIs.
+`src/search.rs` is the embedded first-party search engine from CHE-213. `commanderd search-json` executes recursive file/content search without an external `rg` binary. The mcp-compat `SearchManager` validates the root against `allowedDirectories` before delegating to native search when `COMMANDER_COMMANDERD_BIN` is configured; its Node walker is compatibility fallback only.
 
-- **Search** stays TRANSITIONAL in-process Node (`packages/mcp-compat/src/search-manager.ts`) until platform/CI builds this crate. No `@vscode/ripgrep`, no `rg` binary. Do not delete the JS fallback.
-- **Snapshots / atomic writes** currently run in `packages/files/` (Node). This crate will take them over with the same protocol fields (`snapshot_id`, `files_changed`).
+`src/snapshot.rs` remains a native ownership seam. Snapshots / atomic writes currently run in `packages/files/` (Node) with the same protocol fields (`snapshot_id`, `files_changed`).

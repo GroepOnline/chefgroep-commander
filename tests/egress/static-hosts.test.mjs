@@ -133,10 +133,12 @@ test('donor runtime still contains the known telemetry and remote endpoints (bas
   ) || Boolean(pkg.dependencies['@supabase/supabase-js']), true);
 });
 
-test('mcp-compat search-manager is transitional without ripgrep', () => {
+test('mcp-compat search-manager prefers native commanderd without ripgrep', () => {
   const sm = fs.readFileSync(path.join(MCP, 'search-manager.ts'), 'utf8');
-  assert.match(sm, /TRANSITIONAL/);
-  assert.doesNotMatch(sm, /ripgrep|@vscode\/ripgrep|getRipgrepPath/);
+  assert.match(sm, /commanderd-native-preferred/);
+  assert.match(sm, /COMMANDER_COMMANDERD_BIN/);
+  assert.match(sm, /searchWithCommanderd/);
+  assert.doesNotMatch(sm, /@vscode\/ripgrep|getRipgrepPath|spawn\(.*\brg\b/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages/mcp-compat/package.json'), 'utf8'));
   assert.equal(pkg.dependencies['@vscode/ripgrep'], undefined);
   assert.match(pkg.scripts.postinstall, /process\.exit\(0\)/);

@@ -1,17 +1,16 @@
 /**
- * TRANSITIONAL in-process Node search (CHE-162 / ADR-0004 / CHE-165 remainder).
- *
- * Embedded ignore-aware regex search in commanderd is source-stub only until
- * platform/CI builds the daemon. Do not delete this JS fallback. No vscode
- * search helper package, no external `rg` binary, no cargo/rustc on laptop joep.
+ * Commander search facade. Native `commanderd search-json` is authoritative when
+ * COMMANDER_COMMANDERD_BIN is configured. The in-process Node walker remains a
+ * local compatibility fallback only when native Commander is not configured.
+ * No vscode search helper package and no external `rg` binary.
  */
 import fs from 'fs/promises';
 import path from 'path';
+import { searchWithCommanderd } from '../../jobs/src/native-search.js';
 import { validatePath } from './tools/filesystem.js';
 
-export const SEARCH_BACKEND = 'node-transitional' as const;
-export const SEARCH_RUST_REMAINDER =
-  'CHE-165 remainder: embedded ignore-aware regex search in commanderd waits for platform/CI builds. Keep this Node fallback.';
+export const SEARCH_BACKEND = 'commanderd-native-preferred' as const;
+export const SEARCH_COMPAT_FALLBACK = 'node-in-process';
 
 export interface SearchResult {
   file: string;
@@ -94,6 +93,39 @@ export class SearchManager {
       cancelled: false,
     };
     this.sessions.set(sessionId, session);
+
+    const commanderdPath = process.env.COMMANDER_COMMANDERD_BIN;
+    if (commanderdPath) {
+      try {
+        const native = await searchWithCommanderd({
+          commanderdPath,
+          timeoutMs: options.timeout ?? 30_000,
+          request: { ...options, rootPath: validPath },
+        });
+        session.results = native.results;
+        session.totalMatches = native.totalResults;
+        session.isComplete = true;
+        return {
+          sessionId,
+          isComplete: true,
+          isError: false,
+          results: session.results.slice(0, maxResults),
+          totalResults: session.totalMatches,
+          runtime: native.runtime,
+          backend: native.backend,
+          truncated: Boolean(native.truncated),
+          timedOut: Boolean(native.timedOut),
+        };
+      } catch (err) {
+        session.isError = true;
+        session.error = err instanceof Error ? err.message : String(err);
+        session.isComplete = true;
+        return {
+          sessionId, isComplete: true, isError: true, results: [], totalResults: 0,
+          runtime: Date.now() - session.startTime, backend: 'commanderd-native', error: session.error,
+        };
+      }
+    }
 
     const deadline = options.timeout ? Date.now() + options.timeout : null;
     const fileRe = options.filePattern ? globToRegExp(options.filePattern) : null;
@@ -178,6 +210,7 @@ export class SearchManager {
       results: session.results.slice(0, maxResults),
       totalResults: session.totalMatches,
       runtime: Date.now() - session.startTime,
+      backend: SEARCH_COMPAT_FALLBACK,
     };
   }
 

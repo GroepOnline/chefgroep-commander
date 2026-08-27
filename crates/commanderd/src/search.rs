@@ -1,17 +1,374 @@
-//! Embedded ignore-aware recursive regex search — transitional implementation seam.
+//! Embedded first-party Commander search engine (CHE-213).
 //!
-//! CHE-201 makes `commanderd` compile/test as a real crate. Search itself remains
-//! TRANSITIONAL Node in mcp-compat until native parity lands
-//! (`packages/mcp-compat/src/search-manager.ts`). No `@vscode/ripgrep`, no `rg`
-//! binary. Do not delete the JS fallback pretending this module is green.
+//! The caller owns capability/path authorization. This module receives an already
+//! authorized canonical root and never shells out to ripgrep or donor tooling.
 
-#![allow(dead_code)]
+use regex::{Regex, RegexBuilder};
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::{Duration, Instant};
 
-/// Placeholder for the future native search engine.
+const DEFAULT_MAX_RESULTS: usize = 500;
+const SKIP_DIRS: &[&str] = &["node_modules", ".git"];
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchType {
+    Files,
+    Content,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchRequest {
+    pub root_path: String,
+    pub pattern: String,
+    pub search_type: SearchType,
+    pub file_pattern: Option<String>,
+    pub ignore_case: Option<bool>,
+    pub max_results: Option<usize>,
+    pub include_hidden: Option<bool>,
+    pub timeout: Option<u64>,
+    pub early_termination: Option<bool>,
+    pub literal_search: Option<bool>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct SearchResult {
+    pub file: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line: Option<usize>,
+    #[serde(rename = "match", skip_serializing_if = "Option::is_none")]
+    pub match_text: Option<String>,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchOutput {
+    pub results: Vec<SearchResult>,
+    pub total_results: usize,
+    pub runtime: u64,
+    pub truncated: bool,
+    pub timed_out: bool,
+    pub backend: &'static str,
+}
+
 pub struct NativeSearchEngine;
 
+struct SearchState {
+    results: Vec<SearchResult>,
+    total: usize,
+    max: usize,
+    deadline: Option<Instant>,
+    timed_out: bool,
+    early_terminated: bool,
+}
+
 impl NativeSearchEngine {
-    pub fn not_built_on_joep() -> &'static str {
-        "TRANSITIONAL Node search remains until CI/platform builds commanderd"
+    pub fn search(request: &SearchRequest) -> io::Result<SearchOutput> {
+        let started = Instant::now();
+        let root = fs::canonicalize(&request.root_path)?;
+        if !root.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "search root must be a directory",
+            ));
+        }
+        let ignore_case = request.ignore_case.unwrap_or(true);
+        let file_regex = request
+            .file_pattern
+            .as_deref()
+            .map(|pattern| glob_regex(pattern))
+            .transpose()?;
+        let content_regex = if request.search_type == SearchType::Content {
+            Some(content_regex(
+                &request.pattern,
+                ignore_case,
+                request.literal_search.unwrap_or(false),
+            )?)
+        } else {
+            None
+        };
+        let mut state = SearchState {
+            results: Vec::new(),
+            total: 0,
+            max: request.max_results.unwrap_or(DEFAULT_MAX_RESULTS).max(1),
+            deadline: request
+                .timeout
+                .map(|ms| Instant::now() + Duration::from_millis(ms)),
+            timed_out: false,
+            early_terminated: false,
+        };
+        walk(
+            &root,
+            request,
+            ignore_case,
+            file_regex.as_ref(),
+            content_regex.as_ref(),
+            &mut state,
+        )?;
+        let truncated = state.results.len() >= state.max && !state.early_terminated;
+        Ok(SearchOutput {
+            results: state.results,
+            total_results: state.total,
+            runtime: started.elapsed().as_millis() as u64,
+            truncated,
+            timed_out: state.timed_out,
+            backend: "commanderd-native",
+        })
+    }
+}
+
+fn walk(
+    dir: &Path,
+    request: &SearchRequest,
+    ignore_case: bool,
+    file_regex: Option<&Regex>,
+    content_regex: Option<&Regex>,
+    state: &mut SearchState,
+) -> io::Result<()> {
+    if stop(state) {
+        return Ok(());
+    }
+    let mut entries: Vec<_> = match fs::read_dir(dir) {
+        Ok(entries) => entries.filter_map(Result::ok).collect(),
+        Err(_) => return Ok(()),
+    };
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        if stop(state) {
+            break;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !request.include_hidden.unwrap_or(false) && name.starts_with('.') {
+            continue;
+        }
+        if SKIP_DIRS.contains(&name.as_str()) {
+            continue;
+        }
+        let file_type = match entry.file_type() {
+            Ok(kind) => kind,
+            Err(_) => continue,
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let path = entry.path();
+        if file_type.is_dir() {
+            walk(
+                &path,
+                request,
+                ignore_case,
+                file_regex,
+                content_regex,
+                state,
+            )?;
+            continue;
+        }
+        if !file_type.is_file() || file_regex.is_some_and(|regex| !regex.is_match(&name)) {
+            continue;
+        }
+        match request.search_type {
+            SearchType::Files => search_file_name(&path, &name, request, ignore_case, state),
+            SearchType::Content => {
+                search_content(&path, content_regex.expect("content regex"), state)
+            }
+        }
+    }
+    Ok(())
+}
+
+fn search_file_name(
+    path: &Path,
+    name: &str,
+    request: &SearchRequest,
+    ignore_case: bool,
+    state: &mut SearchState,
+) {
+    let hay = if ignore_case {
+        name.to_lowercase()
+    } else {
+        name.to_string()
+    };
+    let needle = if ignore_case {
+        request.pattern.to_lowercase()
+    } else {
+        request.pattern.clone()
+    };
+    if !hay.contains(&needle) {
+        return;
+    }
+    state.results.push(SearchResult {
+        file: path.to_string_lossy().into_owned(),
+        line: None,
+        match_text: None,
+        kind: "file".to_string(),
+    });
+    state.total += 1;
+    if request.early_termination.unwrap_or(false) && hay == needle {
+        state.early_terminated = true;
+    }
+}
+
+fn search_content(path: &Path, regex: &Regex, state: &mut SearchState) {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(_) => return,
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    for (index, line) in text.lines().enumerate() {
+        if stop(state) {
+            break;
+        }
+        if regex.is_match(line) {
+            state.results.push(SearchResult {
+                file: path.to_string_lossy().into_owned(),
+                line: Some(index + 1),
+                match_text: Some(line.chars().take(200).collect()),
+                kind: "content".to_string(),
+            });
+            state.total += 1;
+        }
+    }
+}
+
+fn stop(state: &mut SearchState) -> bool {
+    if state.early_terminated || state.results.len() >= state.max {
+        return true;
+    }
+    if state
+        .deadline
+        .is_some_and(|deadline| Instant::now() > deadline)
+    {
+        state.timed_out = true;
+        return true;
+    }
+    false
+}
+
+fn content_regex(pattern: &str, ignore_case: bool, literal: bool) -> io::Result<Regex> {
+    let source = if literal {
+        regex::escape(pattern)
+    } else {
+        pattern.to_string()
+    };
+    match RegexBuilder::new(&source)
+        .case_insensitive(ignore_case)
+        .build()
+    {
+        Ok(regex) => Ok(regex),
+        Err(_) if !literal => RegexBuilder::new(&regex::escape(pattern))
+            .case_insensitive(ignore_case)
+            .build()
+            .map_err(regex_error),
+        Err(error) => Err(regex_error(error)),
+    }
+}
+
+fn glob_regex(pattern: &str) -> io::Result<Regex> {
+    let mut source = String::from("^");
+    for ch in pattern.chars() {
+        match ch {
+            '*' => source.push_str(".*"),
+            '?' => source.push('.'),
+            other => source.push_str(&regex::escape(&other.to_string())),
+        }
+    }
+    source.push('$');
+    RegexBuilder::new(&source)
+        .case_insensitive(true)
+        .build()
+        .map_err(regex_error)
+}
+
+fn regex_error(error: regex::Error) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn fixture(name: &str) -> PathBuf {
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "commanderd-search-{name}-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        fs::create_dir_all(root.join(".git")).unwrap();
+        fs::write(root.join("README.md"), "Alpha needle\nsecond NEEDLE\n").unwrap();
+        fs::write(root.join("src/app.rs"), "fn main() { /* needle */ }\n").unwrap();
+        fs::write(root.join("node_modules/pkg/hidden.js"), "needle\n").unwrap();
+        fs::write(root.join(".git/config"), "needle\n").unwrap();
+        root
+    }
+
+    fn request(root: &Path, search_type: SearchType, pattern: &str) -> SearchRequest {
+        SearchRequest {
+            root_path: root.to_string_lossy().into_owned(),
+            pattern: pattern.to_string(),
+            search_type,
+            file_pattern: None,
+            ignore_case: None,
+            max_results: None,
+            include_hidden: None,
+            timeout: None,
+            early_termination: None,
+            literal_search: None,
+        }
+    }
+
+    #[test]
+    fn content_search_is_deterministic_and_skips_vendor_trees() {
+        let root = fixture("content");
+        let output =
+            NativeSearchEngine::search(&request(&root, SearchType::Content, "needle")).unwrap();
+        assert_eq!(output.results.len(), 3);
+        assert!(
+            output
+                .results
+                .iter()
+                .all(|result| !result.file.contains("node_modules")
+                    && !result.file.contains("/.git/"))
+        );
+        assert!(output.results[0].file.ends_with("README.md"));
+        assert!(output.results[2].file.ends_with("src/app.rs"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn file_search_supports_glob_case_and_early_exact_match() {
+        let root = fixture("files");
+        let mut req = request(&root, SearchType::Files, "README.md");
+        req.file_pattern = Some("*.md".to_string());
+        req.early_termination = Some(true);
+        let output = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(output.results.len(), 1);
+        assert!(output.results[0].file.ends_with("README.md"));
+        assert!(!output.truncated);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn invalid_regex_falls_back_to_literal_and_result_limit_is_bounded() {
+        let root = fixture("bounded");
+        fs::write(root.join("literal.txt"), "[broken\n[broken\n").unwrap();
+        let mut req = request(&root, SearchType::Content, "[broken");
+        req.max_results = Some(1);
+        let output = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(output.results.len(), 1);
+        assert!(output.truncated);
+        let _ = fs::remove_dir_all(root);
     }
 }

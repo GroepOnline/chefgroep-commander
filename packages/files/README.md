@@ -16,7 +16,7 @@ Successful applied mutations return a non-null `snapshot_id` and a `files_change
 
 ## Search
 
-Search is **not** implemented here. mcp-compat keeps the TRANSITIONAL in-process Node walker (ADR-0004). Embedded Rust search in `commanderd` is a CHE-165 remainder until platform/CI builds the daemon. Do not delete the JS fallback.
+Search is **not** implemented in this package. CHE-213 makes embedded Rust search in `commanderd` authoritative whenever native Commander is configured. mcp-compat validates the requested root against `allowedDirectories` and then delegates to `commanderd search-json`; the in-process Node walker remains an explicit compatibility fallback only when native Commander is not configured. No `@vscode/ripgrep` or external `rg` binary.
 
 ## Laptop `joep`
 
