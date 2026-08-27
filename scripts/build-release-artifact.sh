@@ -3,9 +3,70 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 SHA="${1:-$(git -C "$ROOT" rev-parse HEAD)}"
 OUT_DIR="${2:-$ROOT/dist}"
+NATIVE_BINARY="${COMMANDER_NATIVE_BINARY:-}"
+NATIVE_TARGET="${COMMANDER_NATIVE_TARGET:-}"
+RUSTC_VERSION="${COMMANDER_RUSTC_VERSION:-}"
+CARGO_VERSION="${COMMANDER_CARGO_VERSION:-}"
+
 git -C "$ROOT" cat-file -e "$SHA^{commit}"
 TREE="$(git -C "$ROOT" rev-parse "$SHA^{tree}")"
 EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")"
-SOURCE="$(mktemp -d)"; trap 'rm -rf "$SOURCE"' EXIT
-git -C "$ROOT" archive "$SHA" -- package.json Cargo.toml Cargo.lock packages crates deploy/linux | tar -x -C "$SOURCE"
-exec "$ROOT/scripts/build-runtime-from-source.sh" "$SOURCE" "$SHA" "$TREE" "$EPOCH" "$OUT_DIR"
+SHORT="$(git -C "$ROOT" rev-parse --short=12 "$SHA")"
+PROFILE="source"
+NAME="chefgroep-commander-${SHORT}.tar.gz"
+if [[ -n "$NATIVE_BINARY" || -n "$NATIVE_TARGET" ]]; then
+  [[ -f "$NATIVE_BINARY" && -x "$NATIVE_BINARY" && -n "$NATIVE_TARGET" ]] || {
+    echo "native artifact requires executable COMMANDER_NATIVE_BINARY and COMMANDER_NATIVE_TARGET" >&2
+    exit 2
+  }
+  [[ "$NATIVE_TARGET" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid native target" >&2; exit 2; }
+  PROFILE="native"
+  NAME="chefgroep-commander-${SHORT}-${NATIVE_TARGET}.tar.gz"
+fi
+
+if [[ "$PROFILE" != native ]]; then
+  SOURCE="$(mktemp -d)"; trap 'rm -rf "$SOURCE"' EXIT
+  git -C "$ROOT" archive "$SHA" -- package.json Cargo.toml Cargo.lock packages crates deploy/linux | tar -x -C "$SOURCE"
+  exec "$ROOT/scripts/build-runtime-from-source.sh" "$SOURCE" "$SHA" "$TREE" "$EPOCH" "$OUT_DIR"
+fi
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+mkdir -p "$STAGE/release" "$OUT_DIR"
+git -C "$ROOT" archive "$SHA" -- \
+  package.json Cargo.toml Cargo.lock packages crates deploy/linux \
+  | tar -x -C "$STAGE/release"
+
+mkdir -p "$STAGE/release/bin"
+install -m 0755 "$NATIVE_BINARY" "$STAGE/release/bin/commanderd"
+BINARY_HASH="$(sha256sum "$STAGE/release/bin/commanderd" | awk '{print $1}')"
+node - "$STAGE/release/release-manifest.json" "$SHA" "$TREE" "$EPOCH" "$NATIVE_TARGET" "$BINARY_HASH" "$RUSTC_VERSION" "$CARGO_VERSION" <<'NODE'
+const fs = require('node:fs');
+const [file, gitSha, gitTree, epoch, target, binarySha, rustc, cargo] = process.argv.slice(2);
+fs.writeFileSync(file, `${JSON.stringify({
+  schema_version: 2,
+  product: 'chefgroep-commander',
+  git_sha: gitSha,
+  git_tree: gitTree,
+  source_date_epoch: Number(epoch),
+  node_min: '22.13.0',
+  artifact_format: 'runtime-native-tar-gzip-v2',
+  native_target: target,
+  commanderd_path: 'bin/commanderd',
+  commanderd_sha256: binarySha,
+  rustc_version: rustc || null,
+  cargo_version: cargo || null,
+}, null, 2)}\n`);
+NODE
+
+(
+  cd "$STAGE/release"
+  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+)
+tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
+  -C "$STAGE/release" -cf - . | gzip -n > "$OUT_DIR/$NAME"
+HASH="$(sha256sum "$OUT_DIR/$NAME" | awk '{print $1}')"
+printf '%s  %s\n' "$HASH" "$NAME" > "$OUT_DIR/$NAME.sha256"
+printf 'artifact=%s\nsha256=%s\ngit_sha=%s\ngit_tree=%s\nprofile=%s\n' \
+  "$OUT_DIR/$NAME" "$HASH" "$SHA" "$TREE" "$PROFILE"
+printf 'native_target=%s\ncommanderd_sha256=%s\n' "$NATIVE_TARGET" "$BINARY_HASH"

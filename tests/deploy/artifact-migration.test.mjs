@@ -9,6 +9,7 @@ const root = process.cwd();
 const scripts = [
   'scripts/build-release-artifact.sh',
   'scripts/build-runtime-from-source.sh',
+  'scripts/build-native-release-artifact.sh',
   'deploy/linux/install-artifact.sh',
   'deploy/linux/rollback.sh',
   'deploy/linux/export-state.sh',

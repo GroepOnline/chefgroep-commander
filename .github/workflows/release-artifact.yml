@@ -27,15 +27,22 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
-      - name: Build deterministic runtime artifact twice
+      - name: Build exact-head native runtime artifact twice
         shell: bash
         run: |
           set -euo pipefail
-          scripts/build-release-artifact.sh "$SOURCE_SHA" dist-a
-          scripts/build-release-artifact.sh "$SOURCE_SHA" dist-b
+          export PATH="$HOME/.cargo/bin:$PATH"
+          scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-a
+          scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-b
           diff -u dist-a/*.sha256 dist-b/*.sha256
           mkdir -p dist
           cp dist-a/* dist/
+          artifact="$(find dist -name '*.tar.gz' -print -quit)"
+          tar -xOf "$artifact" ./release-manifest.json | node -e '
+            let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>{
+              const m=JSON.parse(d);
+              if(m.schema_version!==2||m.artifact_format!=="runtime-native-tar-gzip-v2"||!m.commanderd_sha256||!m.native_target) process.exit(1);
+            });'
       - name: Verify artifact installer dry-run
         shell: bash
         run: |
@@ -45,7 +52,7 @@ jobs:
           HOME="$RUNNER_TEMP/commander-artifact-home" \
             COMMANDER_INSTALL_ROOT="$RUNNER_TEMP/commander-artifact-install" \
             XDG_CONFIG_HOME="$RUNNER_TEMP/commander-artifact-config" \
-            deploy/linux/install-artifact.sh --artifact="$artifact" --sha256="$hash" --expected-sha="$SOURCE_SHA"
+            deploy/linux/install-artifact.sh --artifact="$artifact" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}
