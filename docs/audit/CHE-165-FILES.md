@@ -2,7 +2,7 @@
 
 Issue: [CHE-165](https://linear.app/chefgroepp/issue/CHE-165/commander-m1-transactional-file-engine-embedded-search-and)
 
-Stacked on CHE-164 (`8b59632`, draft PR #5), which is stacked on CHE-163 (`b13a42e`, draft PR #4). Does not replace live Desktop Commander. No gateway (CHE-167). No `cargo`/`rustc` on laptop `joep`. Isolated HOME/tmp only.
+Stacked on CHE-164 (`8b59632`, draft PR #5), which is stacked on CHE-163 (`b13a42e`, draft PR #4). Does not replace live Desktop Commander. No gateway (CHE-167). Native compilation was not part of this historical lane. Isolated HOME/tmp only.
 
 ## Landed
 
@@ -30,4 +30,4 @@ Stacked on CHE-164 (`8b59632`, draft PR #5), which is stacked on CHE-163 (`b13a4
 
 ## Explicit remainder
 
-Embedded ignore-aware Rust search in `commanderd` is **not** green on `joep`. Keep the Node fallback until platform/CI builds the daemon. Do not delete JS search pretending Rust is shipping.
+Embedded ignore-aware Rust search in `commanderd` is **not implemented yet**. CHE-201 makes the crate buildable, but the Node fallback remains until native search parity is green. Do not delete JS search pretending Rust is shipping.

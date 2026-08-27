@@ -243,7 +243,7 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     };
     match File::open(parent) {
         Ok(dir) => dir.sync_all(),
-        Err(err) if cfg!(windows) => Ok(()),
+        Err(_err) if cfg!(windows) => Ok(()),
         Err(err) => Err(err),
     }
 }

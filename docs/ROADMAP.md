@@ -1,5 +1,16 @@
 # Roadmap
 
+## Current execution order — M4 before M5
+
+The original phases below describe architectural buildup. Production replacement is now governed by Linear M4 gates:
+
+1. CHE-197 native durability/reconciliation, CHE-198 immutable releases and CHE-195 direct ChatGPT access;
+2. CHE-199 real vendor-off canary plus rollback proof;
+3. CHE-200 staged fleet rollout, drift detection and vendor retirement;
+4. only then M5 target fabric, sandboxes, placement, ChefShare/Brain productization and ChefApp expansion.
+
+A completed bootstrap phase is not evidence that vendor Desktop Commander can be retired. CHE-196 is the retirement authority.
+
 ## Phase 0 — Freeze and evidence
 
 Goal: understand exactly what is being retained/replaced before destructive cleanup.

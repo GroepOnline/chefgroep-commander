@@ -23,11 +23,13 @@ Target properties:
 
 ## Repository status
 
-Stacked drafts: CHE-161 audit, CHE-162 strip, CHE-163 protocol (`docs/protocol/v1.md`), CHE-167 ChatGPT Streamable HTTP loopback gateway. Do not treat any of these as a live Desktop Commander replacement yet.
+The compatibility/security foundation through `machine.run`, `machine.task`, Linux service packaging, Tailscale routing and edge auth is merged on `main`. The active replacement-critical lane is **CHE-196 / M4 — Production Cutover & Vendor Independence**.
 
-Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test`.
+CHE-201 starts the compiled native `commanderd` runtime/reconciliation path. Node jobs/files/search are still transitional adapters until CHE-197 completes native ownership. Vendor Desktop Commander remains the production rollback path until the M4 vendor-off canary, rollback drill and staged fleet gates are green.
 
-Do **not** deploy over the current Desktop Commander installation yet. The first implementation lane must establish an upstream baseline and behavioral tests before deleting or replacing code.
+Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
+
+Do **not** retire or overwrite the current vendor installation before CHE-199 proves the complete first-party contract with vendor stopped on a canary.
 
 ## Architecture
 
