@@ -13,6 +13,9 @@ export class DaytonaRuntimeConfigError extends Error {
 }
 
 function runtimeConfig(env) {
+  if (String(env.COMMANDER_DAYTONA_TARGETS || '').trim() !== '1') {
+    throw new DaytonaRuntimeConfigError('COMMANDER_DAYTONA_TARGETS=1 is required to enable Daytona targets');
+  }
   const apiKey = String(env.DAYTONA_API_KEY || '').trim();
   if (!DAYTONA_KEY.test(apiKey)) {
     throw new DaytonaRuntimeConfigError('DAYTONA_API_KEY missing or invalid in Commander service environment');

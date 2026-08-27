@@ -63,9 +63,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
   #result(sandbox, request, action, workspace = null, bootstrap = null) {
     const profile = sandboxProfile(request.profile);
     const resources = {
-      cpu: sandbox.cpu ?? profile.resources?.cpu ?? null,
-      memory: sandbox.memory ?? profile.resources?.memory ?? null,
-      disk: sandbox.disk ?? profile.resources?.disk ?? null,
+      cpu: sandbox.cpu ?? null,
+      memory: sandbox.memory ?? null,
+      disk: sandbox.disk ?? null,
     };
     const desiredResources = profile.resources ? { ...profile.resources } : null;
     const profileMatch = desiredResources === null || Object.entries(desiredResources)
@@ -374,6 +374,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
   }
 
   async destroy(target) {
+    if (target?.disposable !== true) {
+      throw new TargetPolicyError('destroy requires a disposable target');
+    }
     const sandbox = await this.#get(target.provider_ref);
     if (typeof sandbox.delete === 'function') await sandbox.delete(60, true);
     else if (typeof this.client.delete === 'function') await this.client.delete(sandbox, 60, true);

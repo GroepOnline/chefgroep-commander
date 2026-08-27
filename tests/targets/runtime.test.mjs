@@ -47,6 +47,7 @@ test('runtime composition reads Daytona credentials only from service env', asyn
   const seen = {};
   const fabric = await createDaytonaTargetFabric({
     env: {
+      COMMANDER_DAYTONA_TARGETS: '1',
       DAYTONA_API_KEY: KEY,
       DAYTONA_API_URL: 'https://app.daytona.io/api',
       DAYTONA_TARGET: 'eu',
@@ -71,11 +72,23 @@ test('runtime composition reads Daytona credentials only from service env', asyn
   assert.equal(target.evidence.profile_match, true);
   assert.equal(JSON.stringify(target).includes(KEY), false);
 });
+test('runtime composition is disabled unless Commander Daytona targets are explicitly enabled', async () => {
+  let loaded = false;
+  await assert.rejects(
+    createDaytonaTargetFabric({
+      env: { DAYTONA_API_KEY: KEY, DAYTONA_TARGET: 'eu' },
+      loadSdk: async () => { loaded = true; return fakeSdk({}); },
+    }),
+    /COMMANDER_DAYTONA_TARGETS=1/,
+  );
+  assert.equal(loaded, false);
+});
+
 test('runtime composition fails before SDK load when service credential is missing', async () => {
   let loaded = false;
   await assert.rejects(
     createDaytonaTargetFabric({
-      env: { DAYTONA_TARGET: 'eu' },
+      env: { COMMANDER_DAYTONA_TARGETS: '1', DAYTONA_TARGET: 'eu' },
       loadSdk: async () => {
         loaded = true;
         return fakeSdk({});
@@ -89,7 +102,7 @@ test('runtime composition fails before SDK load when service credential is missi
 test('runtime composition rejects non-EU Daytona target', async () => {
   await assert.rejects(
     createDaytonaTargetFabric({
-      env: { DAYTONA_API_KEY: KEY, DAYTONA_TARGET: 'us' },
+      env: { COMMANDER_DAYTONA_TARGETS: '1', DAYTONA_API_KEY: KEY, DAYTONA_TARGET: 'us' },
       loadSdk: async () => fakeSdk({}),
     }),
     /DAYTONA_TARGET must be eu/,
@@ -99,7 +112,7 @@ test('SDK initialization failures never echo provider credentials', async () => 
   let message = '';
   try {
     await createDaytonaTargetFabric({
-      env: { DAYTONA_API_KEY: KEY, DAYTONA_TARGET: 'eu' },
+      env: { COMMANDER_DAYTONA_TARGETS: '1', DAYTONA_API_KEY: KEY, DAYTONA_TARGET: 'eu' },
       loadSdk: async () => fakeSdk({}, { constructorError: new Error(`bad credential ${KEY}`) }),
     });
   } catch (error) {

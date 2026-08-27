@@ -97,6 +97,15 @@ test('target.prepare reuses and starts a named stopped Daytona sandbox', async (
   assert.equal(box.calls.some((call) => Array.isArray(call) && call[0] === 'ttl'), false);
 });
 
+test('missing observed Daytona resources never masquerade as a profile match', async () => {
+  const box = new FakeSandbox({ id: 'unknown-resources', name: 'ci-req-1', state: 'started' });
+  delete box.cpu; delete box.memory; delete box.disk;
+  const target = await fabric(new FakeDaytona([box])).prepare(request);
+  assert.deepEqual(target.resources, { cpu: null, memory: null, disk: null });
+  assert.deepEqual(target.desired_resources, { cpu: 2, memory: 4, disk: 8 });
+  assert.equal(target.evidence.profile_match, false);
+});
+
 test('raw provider credentials are rejected before provider dispatch', async () => {
   const client = new FakeDaytona();
   await assert.rejects(
@@ -112,6 +121,19 @@ test('destroy is fail-closed for non-disposable named targets', async () => {
   const f = fabric(new FakeDaytona([box]));
   const target = await f.prepare(request);
   await assert.rejects(f.destroy(target), /disposable target/);
+  assert.equal(box.calls.includes('delete'), false);
+});
+
+test('direct Daytona provider destroy also fails closed for named targets', async () => {
+  const box = new FakeSandbox({ id: 'direct-named', name: 'direct-named', state: 'started' });
+  const provider = new DaytonaSandboxProvider({
+    client: new FakeDaytona([box]),
+    imageFactory: (image) => ({ base: image }),
+  });
+  await assert.rejects(
+    provider.destroy({ provider_ref: { id: 'direct-named' }, disposable: false }),
+    TargetPolicyError,
+  );
   assert.equal(box.calls.includes('delete'), false);
 });
 
