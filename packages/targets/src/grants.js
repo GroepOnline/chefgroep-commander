@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
 const MAX_LEASE_MS = 15 * 60 * 1000;
 
 export class WorkloadGrantError extends Error {
@@ -41,4 +44,107 @@ export function requireGrantBroker(broker) {
     throw new WorkloadGrantError('private repository materialization requires a workload grant broker');
   }
   return broker;
+}
+
+
+function repoIdentity(repoUrl) {
+  const normalized = String(repoUrl || '').replace(/\.git$/, '');
+  const match = /^https:\/\/github\.com\/(GroepOnline\/[A-Za-z0-9._-]+)$/.exec(normalized);
+  if (!match) throw new WorkloadGrantError('grant repository must be a GroepOnline GitHub HTTPS URL');
+  return match[1];
+}
+
+function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      shell: false,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: {
+        PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        ...env,
+      },
+    });
+    let stdout = '';
+    let stderr = '';
+    const limit = 64 * 1024;
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+      if (stdout.length > limit) child.kill('SIGKILL');
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+      if (stderr.length > limit) child.kill('SIGKILL');
+    });
+    child.once('error', () => {
+      clearTimeout(timer);
+      reject(new WorkloadGrantError('workload grant helper could not start'));
+    });
+    child.once('close', (code, signal) => {
+      clearTimeout(timer);
+      if (code !== 0) {
+        reject(new WorkloadGrantError(`workload grant helper failed (${signal || `exit-${code}`})`));
+        return;
+      }
+      resolve(stdout);
+    });
+    if (input !== null) child.stdin.end(input);
+    else child.stdin.end();
+  });
+}
+
+export class CommandWorkloadGrantBroker {
+  #leases = new Map();
+
+  constructor({ command, env = {}, ttlSeconds = 600, timeoutMs = 10_000 } = {}) {
+    if (typeof command !== 'string' || !path.isAbsolute(command)) {
+      throw new WorkloadGrantError('workload grant helper command must be an absolute path');
+    }
+    if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 900) {
+      throw new WorkloadGrantError('workload grant ttl must be between 60 and 900 seconds');
+    }
+    this.command = command;
+    this.env = { ...env };
+    this.ttlSeconds = ttlSeconds;
+    this.timeoutMs = timeoutMs;
+  }
+
+  async lease(refs, context) {
+    if (!Array.isArray(refs) || refs.length !== 1 || refs[0] !== 'grant://github/read-only') {
+      throw new WorkloadGrantError('unsupported workload grant reference');
+    }
+    const repository = repoIdentity(context?.repository);
+    let parsed;
+    try {
+      const raw = await runHelper(this.command, [
+        'lease', '--repository', repository, '--ttl-seconds', String(this.ttlSeconds),
+      ], { env: this.env, timeoutMs: this.timeoutMs });
+      parsed = JSON.parse(raw);
+    } catch (error) {
+      if (error instanceof WorkloadGrantError) throw error;
+      throw new WorkloadGrantError('workload grant helper returned invalid JSON');
+    }
+    const lease = validateGitGrant(parsed);
+    if (parsed.repository !== repository || parsed.permissions?.contents !== 'read') {
+      try {
+        await runHelper(this.command, ['release'], {
+          input: JSON.stringify({ token: lease.git.password }), env: this.env, timeoutMs: this.timeoutMs,
+        });
+      } catch {
+        throw new WorkloadGrantError('mis-scoped workload grant could not be revoked');
+      }
+      throw new WorkloadGrantError('workload grant helper returned a mis-scoped credential');
+    }
+    this.#leases.set(lease.lease_id, lease.git.password);
+    return parsed;
+  }
+
+  async release(leaseId) {
+    const token = this.#leases.get(leaseId);
+    if (!token) throw new WorkloadGrantError('unknown workload grant lease');
+    await runHelper(this.command, ['release'], {
+      input: JSON.stringify({ token }), env: this.env, timeoutMs: this.timeoutMs,
+    });
+    this.#leases.delete(leaseId);
+  }
 }

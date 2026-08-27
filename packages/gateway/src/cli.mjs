@@ -7,7 +7,7 @@ import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
-import { createDaytonaTargetFabric } from '../../targets/src/index.js';
+import { CommandWorkloadGrantBroker, createDaytonaTargetFabric } from '../../targets/src/index.js';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
 const SCREEN_CAPTURE_MAX_BYTES = 256 * 1024 * 1024;
@@ -76,7 +76,17 @@ const screenPolicy = screenCaptureEnabled
     })
   : null;
 const daytonaTargetsEnabled = process.env.COMMANDER_DAYTONA_TARGETS === '1';
-const targetFabric = daytonaTargetsEnabled ? await createDaytonaTargetFabric() : null;
+const grantHelper = process.env.COMMANDER_GITHUB_GRANT_HELPER || '';
+const grantBroker = grantHelper ? new CommandWorkloadGrantBroker({
+  command: grantHelper,
+  env: {
+    ...(process.env.CHEF_GITHUB_APP_ENV ? { CHEF_GITHUB_APP_ENV: process.env.CHEF_GITHUB_APP_ENV } : {}),
+    ...(process.env.CHEF_GITHUB_APP_PRIVATE_KEY
+      ? { CHEF_GITHUB_APP_PRIVATE_KEY: process.env.CHEF_GITHUB_APP_PRIVATE_KEY } : {}),
+  },
+  ttlSeconds: Number(process.env.COMMANDER_GITHUB_GRANT_TTL_SECONDS || 600),
+}) : null;
+const targetFabric = daytonaTargetsEnabled ? await createDaytonaTargetFabric({ grantBroker }) : null;
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,

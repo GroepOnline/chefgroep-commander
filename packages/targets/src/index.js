@@ -9,4 +9,4 @@ export {
   normalizePrepareRequest,
 } from './provider.js';
 export { SANDBOX_PROFILES, SANDBOX_PROFILE_NAMES, sandboxProfile } from './profiles.js';
-export { WorkloadGrantError, requireGrantBroker, validateGitGrant } from './grants.js';
+export { CommandWorkloadGrantBroker, WorkloadGrantError, requireGrantBroker, validateGitGrant } from './grants.js';
