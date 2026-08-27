@@ -1,5 +1,6 @@
 export { TargetFabric } from './fabric.js';
 export { DaytonaSandboxProvider } from './daytona.js';
+export { createDaytonaTargetFabric, DaytonaRuntimeConfigError } from './runtime.js';
 export {
   SandboxProvider,
   TargetPolicyError,

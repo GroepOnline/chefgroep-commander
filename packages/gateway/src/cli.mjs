@@ -7,6 +7,7 @@ import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
+import { createDaytonaTargetFabric } from '../../targets/src/index.js';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
 const SCREEN_CAPTURE_MAX_BYTES = 256 * 1024 * 1024;
@@ -74,6 +75,8 @@ const screenPolicy = screenCaptureEnabled
       budgets: { captureFiles: SCREEN_CAPTURE_MAX_FILES, captureBytes: SCREEN_CAPTURE_MAX_BYTES },
     })
   : null;
+const daytonaTargetsEnabled = process.env.COMMANDER_DAYTONA_TARGETS === '1';
+const targetFabric = daytonaTargetsEnabled ? await createDaytonaTargetFabric() : null;
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,
@@ -91,6 +94,7 @@ const gateway = createGateway({
   screenPolicy,
   screenOutputDir,
   screenRetentionMs: screenRetention,
+  targetFabric,
 });
 const listening = await gateway.listen();
 console.log(JSON.stringify({
@@ -100,6 +104,7 @@ console.log(JSON.stringify({
   auth_required: Boolean(incomingBearerToken),
   screen_capture_enabled: screenCaptureEnabled,
   screen_retention_ms: screenRetention,
+  target_providers: targetFabric ? ['daytona'] : [],
   ...listening,
 }));
 

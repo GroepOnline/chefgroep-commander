@@ -12,7 +12,7 @@ Daytona is the first managed sandbox provider. ChefGroep's own provider follows 
 
 ## Decision
 
-Add a dependency-free `@chefgroep/commander-targets` package with:
+Add `@chefgroep/commander-targets` with a small provider-neutral core and an exact-pinned Daytona runtime dependency:
 
 - `TargetFabric.prepare()` as the provider-neutral `target.prepare` primitive;
 - a `SandboxProvider` lifecycle contract;
@@ -26,7 +26,7 @@ The `ci` profile starts at 2 vCPU / 4 GiB / 8 GiB. Other profiles may intentiona
 
 ## Non-goals of this slice
 
-- no gateway/MCP exposure yet;
+- no implicit gateway/MCP exposure: `target.prepare` appears only when a `targetFabric` is explicitly injected;
 - no fleet migration or daemon restart;
 - no warm-pool activation;
 - no secret injection implementation beyond opaque `secret_refs` contract;
@@ -35,6 +35,6 @@ The `ci` profile starts at 2 vCPU / 4 GiB / 8 GiB. Other profiles may intentiona
 
 ## Consequences
 
-The provider SDK can change without changing callers. Runtime composition can instantiate the official `@daytona/sdk` client and inject it into `DaytonaSandboxProvider`; tests use a fake SDK-compatible client and make no network calls.
+The provider SDK can change without changing callers. `@daytona/sdk` is exact-pinned at `0.207.0`; `createDaytonaTargetFabric()` reads credentials only from the Commander service environment, forces EU + HTTPS, disables SDK OTel, and injects the SDK client into `DaytonaSandboxProvider`. The gateway exposes `target.prepare` only when that fabric is explicitly configured; CLI composition requires `COMMANDER_DAYTONA_TARGETS=1`. Tests use a fake SDK-compatible client plus an import check for the pinned official module.
 
-A later CHE-190 slice wires `target.prepare` into the gateway/control API, adds workload-identity/secret grants, workspace preparation/Commander bootstrap, idempotent cleanup and the ChefGroep provider. CHE-192 owns placement/pool selection above this contract.
+A live read-only composition probe on 2026-08-27 resolved `chef-ci-burst` through the official SDK as `stopped` without lifecycle mutation. Remaining CHE-190 work is workload-identity/secret grants, workspace preparation/Commander bootstrap, idempotent partial-failure cleanup and the ChefGroep provider. CHE-192 owns placement/pool selection above this contract.
