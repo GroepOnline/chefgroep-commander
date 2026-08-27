@@ -7,6 +7,7 @@ import { bearerAuthorized } from './auth.mjs';
 import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
+import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -632,14 +633,21 @@ export function createGateway(options) {
     }
 
     if (url.pathname === '/healthz' && req.method === 'GET') {
+      const runtime = runtimeHealthSnapshot({
+        deviceId,
+        persistDir: options.persistDir || null,
+        nativeCommanderdPath,
+      });
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
-        ok: true,
+        ok: runtime.ok,
+        status: runtime.status,
         service: 'chefgroep-commander-gateway',
         device_id: deviceId,
         protocol_version: PROTOCOL_VERSION,
         remote_routes: remoteRouter?.size || 0,
         auth_required: Boolean(bearerToken),
+        runtime,
       }));
       return;
     }

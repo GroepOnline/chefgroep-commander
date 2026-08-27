@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+REQUIRE_NATIVE=0
+ALLOW_LOST=0
+usage(){ echo "usage: $0 [--require-native] [--allow-lost]" >&2; }
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --require-native) REQUIRE_NATIVE=1 ;;
+    --allow-lost) ALLOW_LOST=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; exit 2 ;;
+  esac
+  shift
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$HOME/.local/share/chefgroep-commander}"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
 if [[ -f "$CONFIG_ROOT/env" ]]; then
   set -a
@@ -20,8 +35,13 @@ fi
 ACTIVE="$(systemctl --user is-active chefgroep-commander.service 2>/dev/null || true)"
 ENABLED="$(systemctl --user is-enabled chefgroep-commander.service 2>/dev/null || true)"
 HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/healthz")"
+CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || echo missing)"
 
-printf 'service_active=%s\nservice_enabled=%s\nhealth=%s\n' "$ACTIVE" "$ENABLED" "$HEALTH"
+printf 'service_active=%s\nservice_enabled=%s\ncurrent=%s\nhealth=%s\n' "$ACTIVE" "$ENABLED" "$CURRENT" "$HEALTH"
+DOCTOR_ARGS=()
+(( REQUIRE_NATIVE == 1 )) && DOCTOR_ARGS+=(--require-native)
+(( ALLOW_LOST == 1 )) && DOCTOR_ARGS+=(--allow-lost)
+printf '%s' "$HEALTH" | node "$SCRIPT_DIR/doctor-health.mjs" "${DOCTOR_ARGS[@]}"
 printf 'listen='; ss -ltn "( sport = :$PORT )" | tail -n +2 || true
 printf 'vendor_desktop_commander='; pgrep -af 'desktop-commander/dist/index.js' || true
 

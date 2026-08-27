@@ -6,7 +6,7 @@ Derived from Desktop Commander MCP **0.2.47** at upstream commit `9bd8422dd676d5
 
 ## Purpose
 
-First-party runtime without vendor telemetry, hosted remote, or headless document/UI bloat. Keeps exec, file, and search behavior needed for golden compatibility tests until `commanderd` replaces this layer.
+First-party compatibility facade without vendor telemetry, hosted remote, or headless document/UI bloat. It preserves donor-facing tool shapes while provider-neutral Commander policy/protocol and configured native `commanderd` own process/task/search execution paths.
 
 ## Intentional removals
 
@@ -18,7 +18,7 @@ See `docs/audit/CHE-162-STRIP.md`.
 |-----------|------------|--------------|
 | `allowedDirectories: []` | **Fail closed** (deny all paths) | Fail open (home dir / full fs) |
 | Child process env | Allowlist (`PATH`, `HOME`, `USER`, `TERM`, `LANG`, `TZ`, `TMPDIR`, `SHELL`) | Spreads full `process.env` |
-| Search | TRANSITIONAL in-process Node regex walker (ADR-0004) | External `@vscode/ripgrep` binary |
+| Search | Native `commanderd` preferred; in-process Node only when native is not configured | External `@vscode/ripgrep` binary |
 | Network egress | Zero vendor hosts at runtime | Telemetry, flags, remote, install hooks |
 
 ## Protocol seam (CHE-163)

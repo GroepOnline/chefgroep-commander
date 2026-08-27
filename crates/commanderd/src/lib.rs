@@ -1,8 +1,9 @@
 //! Device-local Commander daemon core.
 //!
-//! CHE-201 establishes the first compiled native runtime/reconciliation lane.
-//! Node jobs/files remain transitional adapters until CHE-197 fully converges
-//! process and search ownership into `commanderd`.
+//! CHE-201 established the native runtime ledger. CHE-203 moved configured
+//! process/task ownership into `commanderd`; CHE-213 moved configured search
+//! ownership native. Node remains compatibility glue/fallback while snapshot
+//! and audit ownership converge separately.
 //! CHE-165 remains the search/files convergence contract for the transitional seam.
 
 #![allow(dead_code)]

@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { runtimeHealthSnapshot } from '../../packages/jobs/src/runtime-health.js';
+
+async function fixture() {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-health-'));
+  const binary = path.join(dir, 'commanderd-secret-name');
+  await fs.writeFile(binary, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  return { dir, binary };
+}
+
+function ledger(device_id, overrides = {}) {
+  return { schema_version: 1, device_id, sessions: [], jobs: [], tasks: [], ...overrides };
+}
+
+test('compatibility mode is visible but remains service-healthy', () => {
+  const health = runtimeHealthSnapshot({ deviceId: 'dev-health' });
+  assert.equal(health.status, 'degraded');
+  assert.equal(health.ok, true);
+  assert.equal(health.execution_mode, 'compatibility');
+  assert.deepEqual(health.degraded_reasons, ['native_execution_not_configured', 'runtime_persistence_disabled']);
+});
+
+test('native executable plus valid persistence is healthy and path-free', async () => {
+  const { dir, binary } = await fixture();
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health')));
+    const health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'healthy');
+    assert.equal(health.execution_mode, 'native');
+    assert.equal(health.native.available, true);
+    assert.equal(JSON.stringify(health).includes(binary), false);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('lost native runtime records make health degraded', async () => {
+  const { dir, binary } = await fixture();
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health', {
+      jobs: [{ job_id: 'j', state: 'lost' }], tasks: [{ task_id: 't', state: 'lost' }],
+    })));
+    const health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.runtime.jobs_lost, 1);
+    assert.equal(health.runtime.tasks_lost, 1);
+    assert.ok(health.degraded_reasons.includes('lost_runtime_records'));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('corrupt or wrong-device ledgers fail health closed', async () => {
+  const { dir, binary } = await fixture();
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), '{broken');
+    let health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.persistence.runtime_ledger, 'corrupt');
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-other')));
+    health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.persistence.runtime_ledger, 'wrong_device');
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

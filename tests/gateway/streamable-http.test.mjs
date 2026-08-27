@@ -251,6 +251,13 @@ test('machine.run can use the native commanderd seam without changing MCP shape'
     assert.equal(result.device_id, 'dev-native-gw');
     assert.equal(result.session_id, 'native-chat');
     assert.match(result.job_id, /^job_[0-9a-f]{32}$/);
+    const healthResponse = await fetch(url.replace(/\/mcp$/, '/healthz'));
+    const health = await healthResponse.json();
+    assert.equal(health.status, 'healthy');
+    assert.equal(health.runtime.execution_mode, 'native');
+    assert.equal(health.runtime.native.configured, true);
+    assert.equal(health.runtime.native.available, true);
+    assert.equal(JSON.stringify(health).includes(binary), false);
   } finally {
     await gw.close();
     await fs.rm(cwd, { recursive: true, force: true });

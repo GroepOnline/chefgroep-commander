@@ -35,6 +35,9 @@ test('remote doctor checks first-party health and reports vendor presence', () =
   assert.match(doctor, /chefgroep-commander\.service/);
   assert.match(doctor, /commander-canary/);
   assert.match(doctor, /desktop-commander\/dist\/index\.js/);
+  assert.match(doctor, /--require-native/);
+  assert.match(doctor, /runtime_status/);
+  assert.match(doctor, /execution_mode/);
 });
 
 test('fleet scripts parse with bash', () => {
