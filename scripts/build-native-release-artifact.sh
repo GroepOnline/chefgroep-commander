@@ -22,7 +22,14 @@ CARGO_TARGET_DIR="$BUILD/target" \
 cargo build --manifest-path "$BUILD/src/Cargo.toml" --release --locked -p commanderd
 BINARY="$BUILD/target/release/commanderd"
 [[ -x "$BINARY" ]] || { echo "commanderd binary missing after build" >&2; exit 1; }
-"$BINARY" 2>&1 | grep -q 'usage: commanderd' || { echo "commanderd smoke failed" >&2; exit 1; }
+set +e
+SMOKE_OUTPUT="$("$BINARY" 2>&1)"
+SMOKE_STATUS=$?
+set -e
+[[ $SMOKE_STATUS -eq 2 && "$SMOKE_OUTPUT" == *"usage: commanderd"* ]] || {
+  echo "commanderd smoke failed (status=$SMOKE_STATUS)" >&2
+  exit 1
+}
 COMMANDER_NATIVE_BINARY="$BINARY" \
 COMMANDER_NATIVE_TARGET="$TARGET" \
 COMMANDER_RUSTC_VERSION="$RUSTC_VERSION" \
