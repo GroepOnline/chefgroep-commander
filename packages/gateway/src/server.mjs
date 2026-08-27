@@ -1,4 +1,5 @@
 import http from 'node:http';
+import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
@@ -8,9 +9,11 @@ import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
+import { captureScreen, ScreenCaptureError } from '../../screen/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
+const MAX_SCREEN_IMAGE_BYTES = 8 * 1024 * 1024;
 const CHATGPT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com'];
 
 function isLoopback(host) {
@@ -72,6 +75,20 @@ function toolsList() {
             timeout_ms: { type: 'number' },
           },
           required: ['device_id', 'command'],
+        },
+      },
+      {
+        name: 'machine.screenshot',
+        description:
+          'Capture the active desktop on an explicit Commander device. Requires trusted screen.capture capability and returns structured PNG metadata plus a content-addressed blob reference.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            interactive: { type: 'boolean', default: false },
+            include_image: { type: 'boolean', default: true },
+          },
+          required: ['device_id'],
         },
       },
       {
@@ -145,6 +162,9 @@ export function createGateway(options) {
       : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
   const remoteRouter = options.remoteRouter || null;
   const bearerToken = options.bearerToken || null;
+  const screenCapture = options.screenCapture || captureScreen;
+  const screenPolicy = options.screenPolicy || null;
+  const screenOutputDir = options.screenOutputDir || null;
 
   const mcpSessions = new Map();
 
@@ -171,7 +191,7 @@ export function createGateway(options) {
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
-      if (name !== 'machine.run' && name !== 'machine.task') {
+      if (!['machine.run', 'machine.task', 'machine.screenshot'].includes(name)) {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
       let addr;
@@ -192,6 +212,64 @@ export function createGateway(options) {
           return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {
             code: err?.code || 'REMOTE_DEVICE_UNAVAILABLE',
           });
+        }
+      }
+
+      if (name === 'machine.screenshot') {
+        if (!screenPolicy) {
+          return jsonRpcError(id, -32005, 'screen capture is disabled on this device', {
+            code: 'SCREEN_CAPTURE_DISABLED',
+          });
+        }
+        try {
+          screenPolicy.assertScreenCapture();
+        } catch (err) {
+          if (err instanceof PolicyDeniedError) {
+            return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+          }
+          throw err;
+        }
+        try {
+          const shot = await screenCapture({
+            outputDir: screenOutputDir || undefined,
+            interactive: Boolean(args.interactive),
+          });
+          const result = {
+            device_id: deviceId,
+            mime_type: shot.mime_type,
+            bytes: shot.bytes,
+            sha256: shot.sha256,
+            backend: shot.backend,
+            captured_at: shot.captured_at,
+            file_ref: { kind: 'local-path', path: shot.path },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${shot.sha256}`,
+              sha256: shot.sha256,
+              bytes: shot.bytes,
+            },
+          };
+          const content = [{ type: 'text', text: JSON.stringify(result) }];
+          result.image_included = false;
+          if (args.include_image !== false && shot.bytes <= MAX_SCREEN_IMAGE_BYTES) {
+            try {
+              const bytes = await fs.readFile(shot.path);
+              content.push({ type: 'image', data: bytes.toString('base64'), mimeType: shot.mime_type });
+              result.image_included = true;
+            } catch {
+              // The file/blob references remain authoritative if image embedding fails.
+            }
+          }
+          content[0].text = JSON.stringify(result);
+          return jsonRpcResult(id, { content, structuredContent: result, isError: false });
+        } catch (err) {
+          if (err instanceof ScreenCaptureError) {
+            return jsonRpcError(id, -32006, err.message, {
+              code: err.code,
+              details: err.details,
+            });
+          }
+          throw err;
         }
       }
 

@@ -115,6 +115,7 @@ Exit: ChatGPT Developer Mode connector + two-host remote execution with stable d
 - completion conditions;
 - step/time/resource/path budgets;
 - task evidence bundle and summary.
+- trusted `machine.screenshot` / `screen.capture` path using desktop authority (ADR-0007);
 
 Exit: a caller can request a bounded fix/test task without repeated external terminal polling calls.
 
