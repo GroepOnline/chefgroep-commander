@@ -171,3 +171,21 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(builder, /cargo build[^\n]*--release --locked -p commanderd/);
   assert.match(builder, /--remap-path-prefix/);
 });
+
+test('artifact builder normalizes symbolic refs to immutable git SHA', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symbolic-art-'));
+  const unpack = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symbolic-unpack-'));
+  try {
+    const result = run('bash', ['scripts/build-release-artifact.sh', 'HEAD', out]);
+    assert.equal(result.status, 0, result.stderr);
+    const info = artifactInfo(out);
+    const extract = run('tar', ['-xzf', info.artifact, '-C', unpack]);
+    assert.equal(extract.status, 0, extract.stderr);
+    const manifest = JSON.parse(fs.readFileSync(path.join(unpack, 'release-manifest.json'), 'utf8'));
+    assert.match(manifest.git_sha, /^[0-9a-f]{40}$/);
+    assert.equal(manifest.git_sha, run('git', ['rev-parse', 'HEAD']).stdout.trim());
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+    fs.rmSync(unpack, { recursive: true, force: true });
+  }
+});

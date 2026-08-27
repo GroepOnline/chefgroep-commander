@@ -9,6 +9,7 @@ RUSTC_VERSION="${COMMANDER_RUSTC_VERSION:-}"
 CARGO_VERSION="${COMMANDER_CARGO_VERSION:-}"
 
 git -C "$ROOT" cat-file -e "$SHA^{commit}"
+SHA="$(git -C "$ROOT" rev-parse "$SHA^{commit}")"
 TREE="$(git -C "$ROOT" rev-parse "$SHA^{tree}")"
 EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")"
 SHORT="$(git -C "$ROOT" rev-parse --short=12 "$SHA")"
