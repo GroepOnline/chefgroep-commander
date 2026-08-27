@@ -3,6 +3,7 @@ name: Immutable runtime artifact
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -14,6 +15,8 @@ concurrency:
 
 jobs:
   build:
+    env:
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: [self-hosted, Linux, X64, heavy]
     timeout-minutes: 15
     steps:
@@ -28,8 +31,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          scripts/build-release-artifact.sh "$GITHUB_SHA" dist-a
-          scripts/build-release-artifact.sh "$GITHUB_SHA" dist-b
+          scripts/build-release-artifact.sh "$SOURCE_SHA" dist-a
+          scripts/build-release-artifact.sh "$SOURCE_SHA" dist-b
           diff -u dist-a/*.sha256 dist-b/*.sha256
           mkdir -p dist
           cp dist-a/* dist/
@@ -42,10 +45,10 @@ jobs:
           HOME="$RUNNER_TEMP/commander-artifact-home" \
             COMMANDER_INSTALL_ROOT="$RUNNER_TEMP/commander-artifact-install" \
             XDG_CONFIG_HOME="$RUNNER_TEMP/commander-artifact-config" \
-            deploy/linux/install-artifact.sh --artifact="$artifact" --sha256="$hash" --expected-sha="$GITHUB_SHA"
+            deploy/linux/install-artifact.sh --artifact="$artifact" --sha256="$hash" --expected-sha="$SOURCE_SHA"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: chefgroep-commander-${{ github.sha }}
+          name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}
           path: dist/*
           if-no-files-found: error
           retention-days: 90
