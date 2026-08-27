@@ -6,6 +6,8 @@
 
 #![allow(dead_code)]
 
+#[cfg(unix)]
+pub mod process;
 pub mod runtime;
 pub mod search;
 pub mod snapshot;
