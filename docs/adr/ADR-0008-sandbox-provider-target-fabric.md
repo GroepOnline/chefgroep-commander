@@ -20,7 +20,9 @@ Add `@chefgroep/commander-targets` with a small provider-neutral core and an exa
 - a Daytona adapter shaped around the official SDK (`get`, `create`, sandbox lifecycle methods);
 - raw provider-secret rejection before provider dispatch;
 - provider references/evidence in results, never provider credentials;
-- fail-closed destroy: only targets explicitly marked disposable may be deleted.
+- fail-closed destroy: only targets explicitly marked disposable may be deleted;
+- idempotent partial-failure cleanup: disposable new targets are deleted, named targets are preserved and best-effort stopped;
+- native Daytona filesystem workspace preparation for validated relative paths, without shell execution.
 
 The `ci` profile starts at 2 vCPU / 4 GiB / 8 GiB. Other profiles may intentionally leave resources provider-default until measured. Profile selection belongs to Commander placement, not callers speaking Daytona.
 
@@ -37,4 +39,4 @@ The `ci` profile starts at 2 vCPU / 4 GiB / 8 GiB. Other profiles may intentiona
 
 The provider SDK can change without changing callers. `@daytona/sdk` is exact-pinned at `0.207.0`; `createDaytonaTargetFabric()` reads credentials only from the Commander service environment, forces EU + HTTPS, disables SDK OTel, and injects the SDK client into `DaytonaSandboxProvider`. The gateway exposes `target.prepare` only when that fabric is explicitly configured; CLI composition requires `COMMANDER_DAYTONA_TARGETS=1`. Tests use a fake SDK-compatible client plus an import check for the pinned official module.
 
-A live read-only composition probe on 2026-08-27 resolved `chef-ci-burst` through the official SDK as `stopped` without lifecycle mutation. Remaining CHE-190 work is workload-identity/secret grants, workspace preparation/Commander bootstrap, idempotent partial-failure cleanup and the ChefGroep provider. CHE-192 owns placement/pool selection above this contract.
+A live read-only composition probe on 2026-08-27 resolved `chef-ci-burst` through the official SDK as `stopped` without lifecycle mutation. Remaining CHE-190 work is workload-identity/secret grants, private-repo materialization, Commander bootstrap from an immutable M4-produced artifact, and the ChefGroep provider. Workspace directory preparation and partial-failure cleanup are implemented. Commander bootstrap must not compile or fetch an unpinned daemon inside the sandbox. CHE-192 owns placement/pool selection above this contract.

@@ -1,4 +1,4 @@
-import { SandboxProvider, TargetPolicyError } from './provider.js';
+import { SandboxProvider, TargetPolicyError, TargetProvisionError } from './provider.js';
 import { sandboxProfile } from './profiles.js';
 
 const CAPABILITIES = Object.freeze([
@@ -55,7 +55,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
   }
 
-  #result(sandbox, request, action) {
+  #result(sandbox, request, action, workspace = null) {
     const profile = sandboxProfile(request.profile);
     const resources = {
       cpu: sandbox.cpu ?? profile.resources?.cpu ?? null,
@@ -70,6 +70,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       state: stateOf(sandbox),
       resources,
       desired_resources: desiredResources,
+      workspace,
       capabilities: CAPABILITIES,
       provider_ref: providerRef(sandbox),
       evidence: {
@@ -82,38 +83,108 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     };
   }
 
+  async #prepareWorkspace(sandbox, workspace) {
+    if (!workspace) return null;
+    if (!sandbox.fs || typeof sandbox.fs.createFolder !== 'function') {
+      throw new TypeError('Daytona sandbox does not expose fs.createFolder()');
+    }
+    let exists = false;
+    if (typeof sandbox.fs.getFileDetails === 'function') {
+      try {
+        await sandbox.fs.getFileDetails(workspace.path);
+        exists = true;
+      } catch (error) {
+        if (!notFound(error)) throw error;
+      }
+    }
+    if (!exists) await sandbox.fs.createFolder(workspace.path, workspace.mode);
+    return Object.freeze({
+      path: workspace.path,
+      mode: workspace.mode,
+      prepared: true,
+      action: exists ? 'reused' : 'created',
+    });
+  }
+
+  async #cleanupPartial(sandbox, { createdHere, disposable, attemptedStart }) {
+    if (!sandbox) return 'none';
+    if (createdHere && disposable) {
+      try {
+        if (typeof sandbox.delete === 'function') await sandbox.delete(60, true);
+        else if (typeof this.client.delete === 'function') await this.client.delete(sandbox, 60, true);
+        else return 'delete_unsupported';
+        return 'deleted_disposable';
+      } catch (error) {
+        return notFound(error) ? 'already_deleted' : 'delete_failed';
+      }
+    }
+    if (attemptedStart && typeof sandbox.stop === 'function') {
+      try {
+        await sandbox.stop();
+        return createdHere ? 'stopped_preserved_named' : 'restored_existing_stopped';
+      } catch {
+        return createdHere ? 'preserved_named_stop_failed' : 'restore_existing_stop_failed';
+      }
+    }
+    return createdHere ? 'preserved_named' : 'preserved_existing';
+  }
+
   async prepare(request) {
     const profile = sandboxProfile(request.profile);
-    let sandbox = await this.#getByName(request.name);
+    let sandbox = null;
+    let createdHere = false;
+    let attemptedStart = false;
     let action = 'reused';
-    if (!sandbox) {
-      const params = {
-        name: request.name,
-        image: this.imageFactory(this.image),
-        labels: {
-          ...request.labels,
-          'chef.lifecycle': 'ephemeral',
-          'chef.profile': request.profile,
-          'chef.request_id': request.request_id,
-        },
-        autoStopInterval: Math.min(request.ttl_minutes, 60),
-        autoDeleteInterval: -1,
-      };
-      if (profile.resources) params.resources = { ...profile.resources };
-      sandbox = await this.client.create(params);
-      action = 'created';
+    let stage = 'lookup';
+    try {
+      sandbox = await this.#getByName(request.name);
+      if (!sandbox) {
+        stage = 'create';
+        const params = {
+          name: request.name,
+          image: this.imageFactory(this.image),
+          labels: {
+            ...request.labels,
+            'chef.lifecycle': 'ephemeral',
+            'chef.profile': request.profile,
+            'chef.request_id': request.request_id,
+          },
+          autoStopInterval: Math.min(request.ttl_minutes, 60),
+          autoDeleteInterval: -1,
+        };
+        if (profile.resources) params.resources = { ...profile.resources };
+        sandbox = await this.client.create(params);
+        createdHere = true;
+        action = 'created';
+      }
+      const state = stateOf(sandbox);
+      if (!['started', 'running', 'creating'].includes(state)) {
+        stage = 'start';
+        if (typeof sandbox.start !== 'function') throw new TypeError('Daytona sandbox does not expose start()');
+        attemptedStart = true;
+        await sandbox.start();
+        if (typeof sandbox.refreshData === 'function') await sandbox.refreshData();
+        action = `${action}+started`;
+      }
+      if (request.disposable && typeof sandbox.setTtl === 'function') {
+        stage = 'ttl';
+        await sandbox.setTtl(request.ttl_minutes);
+      }
+      let workspace = null;
+      if (request.workspace) {
+        stage = 'workspace';
+        workspace = await this.#prepareWorkspace(sandbox, request.workspace);
+        action = `${action}+workspace-${workspace.action}`;
+      }
+      return this.#result(sandbox, request, action, workspace);
+    } catch {
+      const cleanup = await this.#cleanupPartial(sandbox, {
+        createdHere,
+        disposable: request.disposable,
+        attemptedStart: attemptedStart || createdHere,
+      });
+      throw new TargetProvisionError({ provider: 'daytona', stage, cleanup });
     }
-    const state = stateOf(sandbox);
-    if (!['started', 'running', 'creating'].includes(state)) {
-      if (typeof sandbox.start !== 'function') throw new TypeError('Daytona sandbox does not expose start()');
-      await sandbox.start();
-      if (typeof sandbox.refreshData === 'function') await sandbox.refreshData();
-      action = `${action}+started`;
-    }
-    if (request.disposable && typeof sandbox.setTtl === 'function') {
-      await sandbox.setTtl(request.ttl_minutes);
-    }
-    return this.#result(sandbox, request, action);
   }
 
   async status(target) {

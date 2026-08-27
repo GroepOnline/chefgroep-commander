@@ -4,6 +4,7 @@ export { createDaytonaTargetFabric, DaytonaRuntimeConfigError } from './runtime.
 export {
   SandboxProvider,
   TargetPolicyError,
+  TargetProvisionError,
   UnsupportedTargetProviderError,
   normalizePrepareRequest,
 } from './provider.js';

@@ -16,11 +16,40 @@ export class UnsupportedTargetProviderError extends Error {
   }
 }
 
+export class TargetProvisionError extends Error {
+  constructor({ provider, stage, cleanup }) {
+    super(`target provisioning failed: provider=${provider} stage=${stage} cleanup=${cleanup}`);
+    this.name = 'TargetProvisionError';
+    this.provider = provider;
+    this.stage = stage;
+    this.cleanup = cleanup;
+  }
+}
+
 function requiredText(value, name) {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new TypeError(`${name} must be a non-empty string`);
   }
   return value.trim();
+}
+
+function normalizeWorkspace(value) {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('workspace must be an object');
+  }
+  const workspacePath = requiredText(value.path, 'workspace.path');
+  if (workspacePath.startsWith('/') || workspacePath.split('/').includes('..')) {
+    throw new TargetPolicyError('workspace.path must stay relative to the sandbox workspace root');
+  }
+  if (!/^[A-Za-z0-9._/-]+$/.test(workspacePath)) {
+    throw new TargetPolicyError('workspace.path contains unsupported characters');
+  }
+  const mode = value.mode == null ? '755' : String(value.mode);
+  if (!['700', '750', '755'].includes(mode)) {
+    throw new TargetPolicyError('workspace.mode must be 700, 750, or 755');
+  }
+  return Object.freeze({ path: workspacePath, mode });
 }
 
 function rejectRawSecrets(value, path = 'request') {
@@ -63,7 +92,7 @@ export function normalizePrepareRequest(request) {
     ttl_minutes: ttlMinutes,
     disposable: request.disposable === true,
     labels: { ...(request.labels ?? {}) },
-    workspace: request.workspace ? { ...request.workspace } : null,
+    workspace: normalizeWorkspace(request.workspace),
     secret_refs: secretRefs.map((ref) => ref.trim()),
   });
 }

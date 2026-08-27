@@ -4,6 +4,7 @@ import {
   DaytonaSandboxProvider,
   TargetFabric,
   TargetPolicyError,
+  TargetProvisionError,
 } from '../../packages/targets/src/index.js';
 
 class FakeSandbox {
@@ -101,6 +102,7 @@ test('raw provider credentials are rejected before provider dispatch', async () 
   await assert.rejects(
     fabric(client).prepare({ ...request, api_key: `dtn_${'a'.repeat(64)}` }),
     TargetPolicyError,
+  TargetProvisionError,
   );
   assert.equal(client.created.length, 0);
 });
@@ -121,4 +123,108 @@ test('explicit disposable targets can be destroyed through provider contract', a
   const result = await f.destroy(target);
   assert.equal(result.state, 'destroyed');
   assert.ok(box.calls.includes('delete'));
+});
+
+test('partial provisioning deletes a newly-created disposable target on TTL failure', async () => {
+  const client = new FakeDaytona();
+  const originalCreate = client.create.bind(client);
+  client.create = async (params) => {
+    const box = await originalCreate(params);
+    box.setTtl = async () => {
+      box.calls.push('ttl-fail');
+      throw new Error('ttl failed');
+    };
+    return box;
+  };
+
+  let failure;
+  try {
+    await fabric(client).prepare({ ...request, name: 'temp-partial', disposable: true });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetProvisionError);
+  assert.equal(failure.stage, 'ttl');
+  assert.equal(failure.cleanup, 'deleted_disposable');
+  const box = client.boxes.get('temp-partial');
+  assert.ok(box.calls.includes('delete'));
+  assert.equal(box.state, 'destroyed');
+});
+
+test('partial start failure never deletes a named existing target', async () => {
+  const box = new FakeSandbox({ id: 'existing-partial', name: 'ci-req-1', state: 'stopped' });
+  box.start = async () => {
+    box.calls.push('start-fail-after-state-change');
+    box.state = 'started';
+    throw new Error('start failed');
+  };
+  const client = new FakeDaytona([box]);
+
+  let failure;
+  try {
+    await fabric(client).prepare(request);
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetProvisionError);
+  assert.equal(failure.stage, 'start');
+  assert.equal(failure.cleanup, 'restored_existing_stopped');
+  assert.equal(box.calls.includes('delete'), false);
+  assert.ok(box.calls.includes('stop'));
+  assert.equal(box.state, 'stopped');
+});
+
+test('workspace preparation uses Daytona fs without shell execution', async () => {
+  const box = new FakeSandbox({ id: 'workspace-box', name: 'ci-req-1', state: 'started', cpu: 2, memory: 4, disk: 8 });
+  const fsCalls = [];
+  box.fs = {
+    async getFileDetails(path) {
+      fsCalls.push(['details', path]);
+      const error = new Error('missing');
+      error.status = 404;
+      throw error;
+    },
+    async createFolder(path, mode) {
+      fsCalls.push(['mkdir', path, mode]);
+    },
+  };
+  const target = await fabric(new FakeDaytona([box])).prepare({
+    ...request,
+    workspace: { path: 'workspace/repo', mode: '750' },
+  });
+  assert.deepEqual(target.workspace, {
+    path: 'workspace/repo',
+    mode: '750',
+    prepared: true,
+    action: 'created',
+  });
+  assert.deepEqual(fsCalls, [
+    ['details', 'workspace/repo'],
+    ['mkdir', 'workspace/repo', '750'],
+  ]);
+});
+
+test('workspace path traversal is rejected before provider dispatch', async () => {
+  const client = new FakeDaytona();
+  await assert.rejects(
+    fabric(client).prepare({ ...request, workspace: { path: '../outside' } }),
+    TargetPolicyError,
+  );
+  assert.equal(client.created.length, 0);
+});
+test('workspace failure stops but preserves a newly-created named target', async () => {
+  const client = new FakeDaytona();
+  let failure;
+  try {
+    await fabric(client).prepare({ ...request, workspace: { path: 'workspace/repo' } });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetProvisionError);
+  assert.equal(failure.stage, 'workspace');
+  assert.equal(failure.cleanup, 'stopped_preserved_named');
+  const box = client.boxes.get('ci-req-1');
+  assert.equal(box.calls.includes('delete'), false);
+  assert.ok(box.calls.includes('stop'));
+  assert.equal(box.state, 'stopped');
 });
