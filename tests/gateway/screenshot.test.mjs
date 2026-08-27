@@ -138,3 +138,39 @@ test('machine.screenshot fails closed when capture is enabled without gateway be
     await gw.close();
   }
 });
+
+test('machine.screenshot routes an explicit remote device before local screen policy checks', async () => {
+  let forwarded = null;
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-remote'; },
+    async forward(deviceId, message) {
+      forwarded = { deviceId, message };
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [{ type: 'text', text: '{"remote":true}' }],
+          structuredContent: { device_id: deviceId, remote: true },
+          isError: false,
+        },
+      };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local', cwd: os.tmpdir(), host: '127.0.0.1', remoteRouter,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 5, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
+    });
+    assert.equal(shot.json.result.structuredContent.remote, true);
+    assert.equal(forwarded.deviceId, 'dev-screen-remote');
+    assert.equal(forwarded.message.params.name, 'machine.screenshot');
+  } finally {
+    await gw.close();
+  }
+});
