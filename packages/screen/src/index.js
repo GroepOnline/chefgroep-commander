@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,14 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const HELPER = fileURLToPath(new URL('./xdg-portal.mjs', import.meta.url));
+const MAX_CAPTURE_FILE_BYTES = 64 * 1024 * 1024;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const SCREEN_ENV_KEYS = Object.freeze([
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TEMP', 'TMP', 'TERM',
+  'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
+  'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_SESSION_TYPE', 'XDG_CURRENT_DESKTOP',
+  'DESKTOP_SESSION', 'GDK_BACKEND',
+]);
 
 export class ScreenCaptureError extends Error {
   constructor(message, code = 'SCREEN_CAPTURE_FAILED', details = {}) {
@@ -43,27 +52,86 @@ function runProcess(command, args, { env, timeoutMs = 25_000 } = {}) {
   });
 }
 
-function screenEnv(env = process.env) {
+export function buildScreenEnv(env = process.env) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   const runtime = env.XDG_RUNTIME_DIR || (uid == null ? null : `/run/user/${uid}`);
-  return {
-    ...env,
-    ...(runtime ? { XDG_RUNTIME_DIR: runtime } : {}),
-    ...(env.DBUS_SESSION_BUS_ADDRESS || !runtime
-      ? {}
-      : { DBUS_SESSION_BUS_ADDRESS: `unix:path=${runtime}/bus` }),
-  };
+  const out = {};
+  for (const key of SCREEN_ENV_KEYS) {
+    if (env[key] != null && env[key] !== '') out[key] = String(env[key]);
+  }
+  if (!out.PATH) out.PATH = process.env.PATH || '/usr/bin:/bin';
+  if (runtime) out.XDG_RUNTIME_DIR = runtime;
+  if (!out.DBUS_SESSION_BUS_ADDRESS && runtime) {
+    out.DBUS_SESSION_BUS_ADDRESS = `unix:path=${runtime}/bus`;
+  }
+  return out;
 }
+
+
+async function ensurePrivateOutputDir(outputDir) {
+  await fs.mkdir(outputDir, { recursive: true, mode: 0o700 });
+  const stat = await fs.lstat(outputDir);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
+    throw new ScreenCaptureError('screenshot output path must be a real directory', 'INVALID_OUTPUT_DIR');
+  }
+  if (process.platform !== 'win32') {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+    if ((uid != null && stat.uid !== uid) || (stat.mode & 0o077) !== 0) {
+      throw new ScreenCaptureError(
+        'screenshot output directory must be owned by the service user and mode 0700',
+        'INSECURE_OUTPUT_DIR',
+        { mode: stat.mode & 0o777, uid: stat.uid },
+      );
+    }
+  }
+}
+
+async function assertOutputAbsent(outputPath) {
+  try {
+    await fs.lstat(outputPath);
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    throw error;
+  }
+  throw new ScreenCaptureError('refusing to overwrite an existing screenshot path', 'OUTPUT_EXISTS');
+}
+
+async function sha256File(filePath) {
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
 async function metadataFor(filePath, backend) {
-  const bytes = await fs.readFile(filePath);
-  const stat = await fs.stat(filePath);
+  const stat = await fs.lstat(filePath);
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    throw new ScreenCaptureError('screen helper did not produce a regular file', 'INVALID_CAPTURE_FILE');
+  }
+  if (stat.size < PNG_SIGNATURE.length || stat.size > MAX_CAPTURE_FILE_BYTES) {
+    throw new ScreenCaptureError(
+      `captured image size ${stat.size} is outside the allowed range`,
+      'INVALID_CAPTURE_SIZE',
+      { bytes: stat.size, max_bytes: MAX_CAPTURE_FILE_BYTES },
+    );
+  }
+  const handle = await fs.open(filePath, 'r');
+  try {
+    const signature = Buffer.alloc(PNG_SIGNATURE.length);
+    await handle.read(signature, 0, signature.length, 0);
+    if (!signature.equals(PNG_SIGNATURE)) {
+      throw new ScreenCaptureError('screen helper output is not a PNG', 'INVALID_CAPTURE_FORMAT');
+    }
+  } finally {
+    await handle.close();
+  }
+  if (process.platform !== 'win32') await fs.chmod(filePath, 0o600);
   return {
     ok: true,
     backend,
     mime_type: 'image/png',
     path: filePath,
     bytes: stat.size,
-    sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    sha256: await sha256File(filePath),
     captured_at: new Date().toISOString(),
   };
 }
@@ -72,7 +140,7 @@ async function capturePortal(outputPath, options = {}) {
   const result = await runProcess(
     options.gjsBinary || 'gjs',
     ['-m', HELPER, outputPath, options.interactive ? '1' : '0'],
-    { env: screenEnv(options.env), timeoutMs: options.timeoutMs },
+    { env: buildScreenEnv(options.env), timeoutMs: options.timeoutMs },
   );
   let parsed;
   try {
@@ -90,7 +158,7 @@ async function capturePortal(outputPath, options = {}) {
   return metadataFor(outputPath, parsed.backend || 'xdg-desktop-portal');
 }
 async function captureX11(outputPath, options = {}) {
-  const env = screenEnv(options.env);
+  const env = buildScreenEnv(options.env);
   if (!env.DISPLAY) {
     throw new ScreenCaptureError('no X11 DISPLAY is available', 'NO_X11_DISPLAY');
   }
@@ -113,12 +181,13 @@ export async function captureScreen(options = {}) {
   const outputDir = path.resolve(
     options.outputDir || path.join(os.tmpdir(), 'chefgroep-commander', 'screens'),
   );
-  await fs.mkdir(outputDir, { recursive: true, mode: 0o700 });
+  await ensurePrivateOutputDir(outputDir);
   const name = options.filename || `screen-${Date.now()}-${crypto.randomUUID()}.png`;
   if (path.basename(name) !== name || !name.endsWith('.png')) {
     throw new ScreenCaptureError('screenshot filename must be a plain .png name', 'INVALID_FILENAME');
   }
   const outputPath = path.join(outputDir, name);
+  await assertOutputAbsent(outputPath);
   const backend = options.backend || 'auto';
   if (backend === 'portal') return capturePortal(outputPath, options);
   if (backend === 'x11') return captureX11(outputPath, options);

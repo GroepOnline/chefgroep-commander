@@ -176,7 +176,7 @@ export function createGateway(options) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run and machine.task. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -252,13 +252,17 @@ export function createGateway(options) {
           const content = [{ type: 'text', text: JSON.stringify(result) }];
           result.image_included = false;
           if (args.include_image !== false && shot.bytes <= MAX_SCREEN_IMAGE_BYTES) {
-            try {
-              const bytes = await fs.readFile(shot.path);
-              content.push({ type: 'image', data: bytes.toString('base64'), mimeType: shot.mime_type });
-              result.image_included = true;
-            } catch {
-              // The file/blob references remain authoritative if image embedding fails.
+            const stat = await fs.stat(shot.path);
+            if (stat.size !== shot.bytes || stat.size > MAX_SCREEN_IMAGE_BYTES) {
+              throw new ScreenCaptureError('captured image changed before MCP embedding', 'SCREEN_CAPTURE_INTEGRITY_FAILED');
             }
+            const bytes = await fs.readFile(shot.path);
+            const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+            if (digest !== shot.sha256) {
+              throw new ScreenCaptureError('captured image hash changed before MCP embedding', 'SCREEN_CAPTURE_INTEGRITY_FAILED');
+            }
+            content.push({ type: 'image', data: bytes.toString('base64'), mimeType: shot.mime_type });
+            result.image_included = true;
           }
           content[0].text = JSON.stringify(result);
           return jsonRpcResult(id, { content, structuredContent: result, isError: false });
