@@ -122,7 +122,14 @@ test('source fallback removes native env and rollback to native restores current
   const nativeTarget = target();
   if (!nativeTarget) return;
   const nativeSha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
-  const sourceSha = run('git', ['rev-parse', 'HEAD^']).stdout.trim();
+  const tree = run('git', ['rev-parse', 'HEAD^{tree}']).stdout.trim();
+  const synthetic = run('git', ['commit-tree', tree, '-p', nativeSha, '-m', 'source fallback fixture'], {
+    GIT_AUTHOR_NAME: 'Commander Test', GIT_AUTHOR_EMAIL: 'commander-test@example.invalid',
+    GIT_COMMITTER_NAME: 'Commander Test', GIT_COMMITTER_EMAIL: 'commander-test@example.invalid',
+    GIT_AUTHOR_DATE: '2000-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
+  });
+  assert.equal(synthetic.status, 0, synthetic.stderr);
+  const sourceSha = synthetic.stdout.trim();
   const nativeOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-rollback-native-'));
   const sourceOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-rollback-source-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-rollback-home-'));
