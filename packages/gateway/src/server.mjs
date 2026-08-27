@@ -4,6 +4,7 @@ import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
 import { TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
+import { runWithCommanderd } from '../../jobs/src/native-runner.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
@@ -122,6 +123,7 @@ export function createGateway(options) {
     options.taskRunner ||
     new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} });
   const remoteRouter = options.remoteRouter || null;
+  const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
   const bearerToken = options.bearerToken || null;
 
   const mcpSessions = new Map();
@@ -227,14 +229,37 @@ export function createGateway(options) {
           cwd,
           owner: 'machine.run',
         });
-        const { result: envelope } = await taskSupervisor.run({
-          session_id: runSession.session_id,
-          job_id: addr.job_id,
-          command,
-          cwd,
-          wait: 'exit',
-          timeoutMs: Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000,
-        });
+        const timeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
+        let envelope;
+        if (nativeCommanderdPath) {
+          const statePath = taskSupervisor.runtimeLedger?.file || null;
+          const prepared = taskSupervisor.prepareRun({
+            session_id: runSession.session_id,
+            job_id: addr.job_id,
+            command,
+            cwd,
+          });
+          try {
+            envelope = await runWithCommanderd({
+              commanderdPath: nativeCommanderdPath,
+              statePath,
+              prepared,
+              timeoutMs,
+              host: deviceId,
+            });
+          } finally {
+            taskSupervisor.runtimeLedger?.reload();
+          }
+        } else {
+          ({ result: envelope } = await taskSupervisor.run({
+            session_id: runSession.session_id,
+            job_id: addr.job_id,
+            command,
+            cwd,
+            wait: 'exit',
+            timeoutMs,
+          }));
+        }
         return jsonRpcResult(id, {
           content: [{ type: 'text', text: JSON.stringify(envelope) }],
           structuredContent: envelope,

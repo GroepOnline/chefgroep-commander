@@ -1,0 +1,91 @@
+import { spawn } from 'node:child_process';
+import { createRunResult } from '../../protocol/src/index.js';
+import { buildChildEnv } from './env.js';
+
+function nativeStatus(snapshot, waitReason) {
+  if (waitReason === 'timeout' || snapshot.state === 'cancelled' || snapshot.state === 'timeout') {
+    return 'timeout';
+  }
+  if (snapshot.state === 'exited') return 'exited';
+  if (snapshot.state === 'signaled') return 'signaled';
+  if (snapshot.state === 'running') return 'running';
+  return 'failed';
+}
+
+export function runWithCommanderd({
+  commanderdPath,
+  statePath,
+  prepared,
+  timeoutMs = 10_000,
+  host = 'local',
+} = {}) {
+  if (!commanderdPath) throw new Error('commanderdPath is required');
+  if (!statePath) throw new Error('native commanderd run requires persistent runtime state');
+  if (!prepared?.command) throw new Error('prepared command is required');
+
+  return new Promise((resolve, reject) => {
+    const child = spawn(commanderdPath, ['run-json'], {
+      env: buildChildEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    const killTimer = setTimeout(() => {
+      if (settled) return;
+      child.kill('SIGKILL');
+    }, Math.max(1, Number(timeoutMs) + 2_000));
+    child.stdout.on('data', (buf) => { stdout += buf.toString(); });
+    child.stderr.on('data', (buf) => { stderr += buf.toString(); });
+    child.on('error', (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      reject(error);
+    });
+    child.on('close', (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(killTimer);
+      if (code !== 0) {
+        reject(new Error(`commanderd run-json failed (${code ?? signal ?? 'unknown'}): ${stderr.trim()}`));
+        return;
+      }
+      try {
+        const native = JSON.parse(stdout);
+        const snapshot = native.snapshot;
+        resolve(createRunResult({
+          status: nativeStatus(snapshot, native.wait_reason),
+          exit_code: snapshot.exit_code,
+          signal: snapshot.signal,
+          stdout: snapshot.stdout,
+          stderr: snapshot.stderr,
+          duration_ms: native.duration_ms,
+          cwd: prepared.cwd,
+          host,
+          device_id: snapshot.device_id,
+          session_id: snapshot.session_id,
+          job_id: snapshot.job_id,
+          pid: snapshot.pid,
+          files_changed: [],
+          snapshot_id: null,
+          audit_id: null,
+        }));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    child.stdin.end(JSON.stringify({
+      state_path: statePath,
+      device_id: prepared.device_id,
+      session_id: prepared.session_id,
+      job_id: prepared.job_id,
+      command: prepared.command,
+      cwd: prepared.cwd,
+      env: prepared.env,
+      timeout_ms: timeoutMs,
+      wait: 'exit',
+    }));
+  });
+}

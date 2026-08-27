@@ -86,6 +86,33 @@ export class JobSupervisor {
     return session;
   }
 
+  prepareRun({
+    device_id,
+    session_id,
+    job_id,
+    command,
+    cwd,
+    env,
+    envOverlay = {},
+    secrets = [],
+  } = {}) {
+    assertDeviceAffinity(device_id || this.device_id, this.device_id);
+    if (!session_id) throw new AffinityError('session_id is required to spawn a job');
+    const session = this.sessionStore.get({ device_id: this.device_id, session_id });
+    if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
+    this.policy.assertExec();
+    const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
+    const childEnv = this.policy.sealEnvSync(rawEnv, secrets);
+    return {
+      device_id: this.device_id,
+      session_id,
+      job_id: job_id || newId('job'),
+      command,
+      cwd: cwd || session.cwd,
+      env: childEnv,
+    };
+  }
+
   /**
    * Spawn a process group and register a stable job_id. Returns the job
    * record immediately; use waitFor() for wait policies.

@@ -56,6 +56,11 @@ export class RuntimeLedgerAdapter {
     };
   }
 
+  reload() {
+    this.state = this._load();
+    return this.state;
+  }
+
   _upsert(collection, key, value) {
     const index = collection.findIndex((entry) => entry[key] === value[key]);
     if (index === -1) collection.push(value);

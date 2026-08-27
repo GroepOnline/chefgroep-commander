@@ -145,3 +145,51 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+
+test('machine.run can use the native commanderd seam without changing MCP shape', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-gw-'));
+  const persistDir = path.join(cwd, 'state');
+  await fs.mkdir(persistDir, { recursive: true });
+  const binary = path.join(cwd, 'fake-commanderd');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+let raw = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { raw += chunk; });
+process.stdin.on('end', () => {
+  const input = JSON.parse(raw);
+  process.stdout.write(JSON.stringify({ snapshot: {
+    device_id: input.device_id, session_id: input.session_id, job_id: input.job_id,
+    pid: process.pid, pgid: process.pid, state: 'exited', exit_code: 0, signal: null,
+    stdout: 'native-gateway', stderr: '', stdout_cursor: 14, stderr_cursor: 0
+  }, wait_reason: 'exit', duration_ms: 5 }));
+});
+`, { mode: 0o700 });
+  const gw = createGateway({
+    deviceId: 'dev-native-gw', cwd, persistDir, nativeCommanderdPath: binary,
+    allowedDirectories: [cwd],
+  });
+  const { url } = await gw.listen();
+  try {
+    const init = await mcp(url, { body: {
+      jsonrpc: '2.0', id: 20, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' },
+      },
+    } });
+    const run = await mcp(url, { sessionId: init.sessionId, body: {
+      jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'machine.run', arguments: {
+        device_id: 'dev-native-gw', session_id: 'native-chat', command: 'printf ignored-by-fake',
+      } },
+    } });
+    assert.equal(run.res.status, 200);
+    const result = run.json.result.structuredContent;
+    assert.equal(result.protocol, 'chefgroep.commander.protocol.v1');
+    assert.equal(result.stdout, 'native-gateway');
+    assert.equal(result.device_id, 'dev-native-gw');
+    assert.equal(result.session_id, 'native-chat');
+    assert.match(result.job_id, /^job_[0-9a-f]{32}$/);
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
