@@ -44,6 +44,8 @@ Idle mode must be cheap. No Electron/browser runtime and no document-processing 
 
 `machine.task` is bounded autonomous execution. It may perform multiple internal run/read/edit/test iterations and returns when an explicit completion condition is reached. It must have policy limits: maximum wall time, steps, CPU/memory budget, affected paths and allowed capabilities.
 
+`machine.screenshot` is a narrow trusted device capability for active-desktop capture. Linux uses XDG Desktop Portal as the primary authority, with an X11 fallback only for a real desktop session. Responses return PNG metadata and references, plus an optional typed MCP image only below a hard 8 MiB cap, rather than unbounded image bytes in terminal output. See ADR-0007.
+
 ### 4. Session model
 
 A session is bound to exactly one device for its lifetime and contains shell/PTy state, cwd, env overlay, owner, creation time and TTL.

@@ -84,7 +84,7 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(listed.res.status, 200);
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.task'],
+      ['machine.run', 'machine.screenshot', 'machine.task'],
     );
 
     const noDevice = await mcp(url, {
@@ -111,6 +111,20 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
       },
     });
     assert.equal(wrongDevice.json.error.data.code, 'UNKNOWN_DEVICE');
+
+    const disabledShot = await mcp(url, {
+      sessionId: init.sessionId,
+      body: {
+        jsonrpc: '2.0',
+        id: 55,
+        method: 'tools/call',
+        params: {
+          name: 'machine.screenshot',
+          arguments: { device_id: 'dev-loopback' },
+        },
+      },
+    });
+    assert.equal(disabledShot.json.error.data.code, 'SCREEN_CAPTURE_DISABLED');
 
     const run = await mcp(url, {
       sessionId: init.sessionId,

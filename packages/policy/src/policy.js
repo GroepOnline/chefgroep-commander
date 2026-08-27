@@ -206,6 +206,17 @@ export class Policy {
     return true;
   }
 
+  assertScreenCapture() {
+    if (this.class !== 'trusted' || !this.has('screen.capture')) {
+      throw new PolicyDeniedError('denied screen.capture', {
+        capability: 'screen.capture',
+        principal: this.principal.id,
+        action: 'screen.capture',
+      });
+    }
+    return true;
+  }
+
   assertService(spec) {
     if (this.class !== 'trusted') {
       throw new PolicyDeniedError('sandboxed class cannot use system.service', {

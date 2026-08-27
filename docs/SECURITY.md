@@ -29,6 +29,7 @@ network.egress:none
 network.egress:restricted
 secrets.use:github-prod
 system.service:restart:chef-*
+screen.capture
 ```
 
 A regex/command denylist may remain as a UX guard, but it is not authorization.
@@ -64,6 +65,8 @@ Linux first:
 - explicit network namespace/egress policy for sandboxed jobs.
 
 Trusted host-admin execution remains possible, but only through an explicit capability and separate policy class.
+
+Screen capture is also trusted-only. `screen.capture` must be granted explicitly and does not authorize bypassing Wayland/XDG Desktop Portal consent or desktop-session security. Capture artifacts remain device-local unless another explicitly authorized evidence/export path moves them.
 
 ## Audit integrity
 

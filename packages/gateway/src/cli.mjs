@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { createGateway } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
 import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
+import { Policy } from '../../policy/src/index.js';
 
 function positivePort(raw, fallback = 18791) {
   const value = Number(raw ?? fallback);
@@ -12,6 +14,11 @@ function positivePort(raw, fallback = 18791) {
     throw new Error('COMMANDER_PORT must be an integer between 1 and 65535');
   }
   return value;
+}
+
+
+function enabled(raw) {
+  return ['1', 'true', 'yes', 'on'].includes(String(raw ?? '').trim().toLowerCase());
 }
 
 function loadTokenFile(envName) {
@@ -34,6 +41,16 @@ const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE');
 const routeBearerToken = loadTokenFile('COMMANDER_ROUTE_BEARER_TOKEN_FILE');
 const persistDir = process.env.COMMANDER_JOBS_DIR ? path.resolve(process.env.COMMANDER_JOBS_DIR) : null;
+const screenCaptureEnabled = enabled(process.env.COMMANDER_SCREEN_CAPTURE);
+const screenOutputDir = path.resolve(
+  process.env.COMMANDER_SCREEN_DIR || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'chefgroep-commander', 'screens'),
+);
+const screenPolicy = screenCaptureEnabled
+  ? Policy.trusted({
+      principal: { id: 'gateway-screen', kind: 'chatgpt' },
+      capabilities: ['screen.capture'],
+    })
+  : null;
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,
@@ -48,6 +65,8 @@ const gateway = createGateway({
   remoteRouter,
   bearerToken: incomingBearerToken,
   persistDir,
+  screenPolicy,
+  screenOutputDir,
 });
 const listening = await gateway.listen();
 console.log(JSON.stringify({
@@ -55,6 +74,7 @@ console.log(JSON.stringify({
   device_id: deviceId,
   remote_routes: remoteRouter.size,
   auth_required: Boolean(incomingBearerToken),
+  screen_capture_enabled: screenCaptureEnabled,
   ...listening,
 }));
 

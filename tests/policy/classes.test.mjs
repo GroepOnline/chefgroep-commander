@@ -48,3 +48,18 @@ test('capability parser accepts ADR-0003 forms', () => {
   assert.equal(parseCapability('process.exec:sandboxed').qualifier, 'sandboxed');
   assert.equal(parseCapability('network.egress:none').qualifier, 'none');
 });
+
+test('screen.capture is trusted-only and must be explicitly granted', () => {
+  assert.throws(
+    () => Policy.sandboxed({ capabilities: ['screen.capture'] }),
+    PolicyDeniedError,
+  );
+  const plainTrusted = Policy.trusted({ principal: { id: 'admin', kind: 'human' } });
+  assert.throws(() => plainTrusted.assertScreenCapture(), PolicyDeniedError);
+  const captureTrusted = Policy.trusted({
+    principal: { id: 'screen-admin', kind: 'human' },
+    capabilities: ['screen.capture'],
+  });
+  assert.equal(captureTrusted.assertScreenCapture(), true);
+  assert.equal(parseCapability('screen.capture').kind, 'screen.capture');
+});
