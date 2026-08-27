@@ -81,8 +81,8 @@ const grantBroker = grantHelper ? new CommandWorkloadGrantBroker({
   command: grantHelper,
   env: {
     ...(process.env.CHEF_GITHUB_APP_ENV ? { CHEF_GITHUB_APP_ENV: process.env.CHEF_GITHUB_APP_ENV } : {}),
-    ...(process.env.CHEF_GITHUB_APP_PRIVATE_KEY
-      ? { CHEF_GITHUB_APP_PRIVATE_KEY: process.env.CHEF_GITHUB_APP_PRIVATE_KEY } : {}),
+    ...(process.env.CHEF_GITHUB_APP_PRIVATE_KEY_FILE
+      ? { CHEF_GITHUB_APP_PRIVATE_KEY_FILE: process.env.CHEF_GITHUB_APP_PRIVATE_KEY_FILE } : {}),
   },
   ttlSeconds: Number(process.env.COMMANDER_GITHUB_GRANT_TTL_SECONDS || 600),
 }) : null;
