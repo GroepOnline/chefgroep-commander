@@ -8,6 +8,7 @@ import test from 'node:test';
 const root = process.cwd();
 const scripts = [
   'scripts/build-release-artifact.sh',
+  'scripts/build-runtime-from-source.sh',
   'deploy/linux/install-artifact.sh',
   'deploy/linux/rollback.sh',
   'deploy/linux/export-state.sh',
@@ -39,6 +40,31 @@ test('state import defaults to replacement identity and strips cloned ids', () =
   assert.match(source, /COMMANDER_DEVICE_ID=/);
   assert.match(source, /COMMANDER_SESSION_ID=/);
   assert.match(source, /same-device/);
+});
+
+
+test('source-tree builder reproduces the git builder byte-for-byte', () => {
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const tree = run('git', ['rev-parse', `${sha}^{tree}`]).stdout.trim();
+  const epoch = run('git', ['show', '-s', '--format=%ct', sha]).stdout.trim();
+  const source = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-source-'));
+  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-git-a-'));
+  const b = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-source-b-'));
+  try {
+    let result = spawnSync('bash', ['-lc', `git archive ${sha} | tar -x -C ${JSON.stringify(source)}`], { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    result = run('bash', ['scripts/build-release-artifact.sh', sha, a]);
+    assert.equal(result.status, 0, result.stderr);
+    result = run('bash', ['scripts/build-runtime-from-source.sh', source, sha, tree, epoch, b]);
+    assert.equal(result.status, 0, result.stderr);
+    const artifactA = fs.readdirSync(a).find((name) => name.endsWith('.tar.gz'));
+    const artifactB = fs.readdirSync(b).find((name) => name.endsWith('.tar.gz'));
+    assert.deepEqual(fs.readFileSync(path.join(a, artifactA)), fs.readFileSync(path.join(b, artifactB)));
+  } finally {
+    fs.rmSync(source, { recursive: true, force: true });
+    fs.rmSync(a, { recursive: true, force: true });
+    fs.rmSync(b, { recursive: true, force: true });
+  }
 });
 
 test('runtime artifact is reproducible and tamper-evident', () => {
