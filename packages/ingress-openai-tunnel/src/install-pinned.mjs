@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadTunnelClientLock, selectArtifact, hostPlatformArch } from './lock.mjs';
+
+/**
+ * Download the exact pinned archive from the lockfile. Never uses /latest/.
+ * Operators must pass --apply; the default is a dry-run of URL + sha256.
+ */
+export function planPinnedInstall({ lock, platform, arch, flavor } = {}) {
+  const resolved = lock || loadTunnelClientLock();
+  const artifact = selectArtifact(resolved, {
+    platform: platform || process.platform,
+    arch: arch || process.arch,
+    flavor,
+  });
+  if (artifact.url.includes('/latest/')) {
+    throw new Error('refusing unpinned download URL');
+  }
+  return {
+    tag: resolved.tag,
+    version: resolved.version,
+    host: hostPlatformArch(platform || process.platform, arch || process.arch),
+    artifact,
+  };
+}
+
+export function verifyBufferSha256(buffer, expected) {
+  const actual = crypto.createHash('sha256').update(buffer).digest('hex');
+  if (actual !== expected) {
+    const err = new Error('archive checksum mismatch');
+    err.code = 'CHECKSUM_MISMATCH';
+    throw err;
+  }
+  return actual;
+}
+
+export async function installPinned({ destDir, apply = false, fetchImpl = fetch, ...rest } = {}) {
+  const plan = planPinnedInstall(rest);
+  if (!apply) return { ...plan, applied: false };
+  const dest = destDir || path.join(os.homedir(), '.local/share/chefgroep-commander/libexec');
+  fs.mkdirSync(dest, { recursive: true });
+  const zipPath = path.join(dest, plan.artifact.name);
+  const response = await fetchImpl(plan.artifact.url);
+  if (!response.ok) {
+    throw Object.assign(new Error(`download failed: HTTP ${response.status}`), { code: 'DOWNLOAD_FAILED' });
+  }
+  const buffer = Buffer.from(await response.arrayBuffer());
+  verifyBufferSha256(buffer, plan.artifact.sha256);
+  fs.writeFileSync(zipPath, buffer, { mode: 0o600 });
+  return { ...plan, applied: true, archive: zipPath };
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const apply = process.argv.includes('--apply');
+  const plan = await installPinned({ apply });
+  process.stdout.write(`${JSON.stringify(plan)}\n`);
+}

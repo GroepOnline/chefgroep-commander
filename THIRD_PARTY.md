@@ -22,6 +22,16 @@ Used as a research/diff reference for identifying privacy-removal patterns. Do n
 
 Verified 2026-08-23: the fork’s `LICENSE` is MIT with the same Desktop Commander copyright notice as upstream. Package version is **0.2.6** (`ae0cb827`, 2026-07-21), not a 0.2.47 equivalent. Research notes: `docs/audit/PRIVACY-FORK-DIFF.md`. No code from the fork is vendored.
 
+## OpenAI tunnel-client
+
+Optional ingress binary only, consumed by `packages/ingress-openai-tunnel`.
+
+- Repository: `https://github.com/openai/tunnel-client`
+- License: Apache License 2.0
+- Pin: exact tag `v0.0.13` in `packages/ingress-openai-tunnel/tunnel-client.lock.json`
+- Not vendored into Commander core. `commanderd`, protocol types, and `packages/gateway` do not import it.
+- Never download `latest`. Verify sha256 before extract.
+
 ## Policy
 
 - Never remove third-party notices from copied/substantially derived source.

@@ -1,0 +1,96 @@
+{
+  "schema": "chefgroep-commander.tunnel-client.lock/v1",
+  "role": "optional-ingress-binary-pin",
+  "repository": "https://github.com/openai/tunnel-client",
+  "license": "Apache-2.0",
+  "tag": "v0.0.13",
+  "version": "0.0.13",
+  "pinned_at": "2026-08-27T00:00:00Z",
+  "never_follow": ["latest", "v0.0", "master"],
+  "preferred_flavor": "runtime",
+  "notes": [
+    "Exact GitHub release pin. Never download latest. Verify sha256 before extract.",
+    "runtime flavor exposes run/--help/--version only (no admin key surface).",
+    "full flavor is optional when using tunnel-client runtimes connect.",
+    "Do not vendor cloudflared on every fleet host; Tailscale remains gateway-to-device."
+  ],
+  "checksums_manifest": {
+    "name": "SHA256SUMS.txt",
+    "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/SHA256SUMS.txt",
+    "sha256": "e6495395e8f5d952b0edc34a0b552426e38472973a7602f94b3868fbcd9aceb4"
+  },
+  "artifacts": {
+    "runtime-linux-amd64": {
+      "flavor": "runtime",
+      "platform": "linux",
+      "arch": "amd64",
+      "fleet": true,
+      "name": "tunnel-client-runtime-v0.0.13-linux-amd64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-amd64.zip",
+      "sha256": "06886920f19537b77b8087bd4f534f0126e6c139f1ab452428ab8db2bf6a2769"
+    },
+    "runtime-linux-arm64": {
+      "flavor": "runtime",
+      "platform": "linux",
+      "arch": "arm64",
+      "fleet": true,
+      "name": "tunnel-client-runtime-v0.0.13-linux-arm64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-arm64.zip",
+      "sha256": "33c5ca6f5e310162e8e2c3351408a363b6080978e584a5e47dfafe044173f07e"
+    },
+    "runtime-darwin-amd64": {
+      "flavor": "runtime",
+      "platform": "darwin",
+      "arch": "amd64",
+      "fleet": false,
+      "name": "tunnel-client-runtime-v0.0.13-darwin-amd64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-darwin-amd64.zip",
+      "sha256": "c2d4b4183e5b4dcf507a8e0bac2c1c32f19bdaf51dd967daaeb22130bd46d039"
+    },
+    "runtime-darwin-arm64": {
+      "flavor": "runtime",
+      "platform": "darwin",
+      "arch": "arm64",
+      "fleet": false,
+      "name": "tunnel-client-runtime-v0.0.13-darwin-arm64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-darwin-arm64.zip",
+      "sha256": "98ce4dc6e03d9d5dc6de1d080dbc768a7ecd79bfb11aaa01da5bbc1e332b111b"
+    },
+    "full-linux-amd64": {
+      "flavor": "full",
+      "platform": "linux",
+      "arch": "amd64",
+      "fleet": true,
+      "name": "tunnel-client-v0.0.13-linux-amd64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-v0.0.13-linux-amd64.zip",
+      "sha256": "e71f37b424126513173d5e3590687c0b5ccf6e8ef3fba900104d1f8c60dad906"
+    },
+    "full-linux-arm64": {
+      "flavor": "full",
+      "platform": "linux",
+      "arch": "arm64",
+      "fleet": true,
+      "name": "tunnel-client-v0.0.13-linux-arm64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-v0.0.13-linux-arm64.zip",
+      "sha256": "9d214a805bec213a3a156dc2a4460a6dfe2f35b0c00ba20609d002bf5e6469f8"
+    },
+    "full-darwin-amd64": {
+      "flavor": "full",
+      "platform": "darwin",
+      "arch": "amd64",
+      "fleet": false,
+      "name": "tunnel-client-v0.0.13-darwin-amd64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-v0.0.13-darwin-amd64.zip",
+      "sha256": "c683e15d84fb997f5af1cc7c4cb55008e19a555a9ed2ec0f89a5ff426d85f85c"
+    },
+    "full-darwin-arm64": {
+      "flavor": "full",
+      "platform": "darwin",
+      "arch": "arm64",
+      "fleet": false,
+      "name": "tunnel-client-v0.0.13-darwin-arm64.zip",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-v0.0.13-darwin-arm64.zip",
+      "sha256": "15abf165f06050af642c948ba6bd6c905191dc5420a9422dadde2b49d892e2c6"
+    }
+  }
+}
