@@ -88,6 +88,7 @@ export class RuntimeLedgerAdapter {
       state: cleanState(job.state || 'running'),
       exit_code: Number.isInteger(job.exitCode) ? job.exitCode : null,
       signal: job.signal || null,
+      runtime_owner: job.runtime_owner || 'node',
       reason,
       updated_at_ms: nowMs(),
     });

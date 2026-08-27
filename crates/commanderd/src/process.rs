@@ -366,6 +366,7 @@ impl NativeProcessSupervisor {
             state: job.state.clone(),
             exit_code: job.exit_code,
             signal: job.signal.clone(),
+            runtime_owner: Some("commanderd".to_string()),
             reason: reason.map(str::to_string),
             updated_at_ms: now_ms(),
         };
