@@ -62,10 +62,14 @@ export function verifyPinnedBinary({
   if (!st.isFile()) {
     throw new IngressConfigError('tunnel-client binary_path is not a file', 'BINARY_INVALID');
   }
-  const artifact = selectArtifact(lock, { platform, arch, flavor: flavor || lock.preferred_flavor });
+  const artifact = selectArtifact(lock, {
+    platform,
+    arch,
+    flavor: flavor || lock.preferred_flavor || lock.fleet?.chosen_flavor,
+  });
   verifyChecksum(resolved, binarySha256);
   const version = readVersion(resolved, spawnImpl);
-  const expected = String(lock.version || '').replace(/^v/, '');
+  const expected = String(lock.version || lock.release?.version || '').replace(/^v/, '');
   if (version !== expected) {
     throw new IngressConfigError(
       `tunnel-client version mismatch: got ${version} want ${expected}`,

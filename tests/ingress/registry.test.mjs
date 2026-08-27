@@ -40,6 +40,7 @@ test('openai adapter validator is injected and duplicate ids fail', () => {
     { validators: { 'openai-secure-mcp-tunnel': validateOpenAiTunnelAdapter } },
   );
   assert.equal(loaded.byId.get('chatgpt-secure-mcp').mcp_url, 'http://127.0.0.1:18791/mcp');
+  assert.equal(loaded.byId.get('chatgpt-secure-mcp').flavor, 'tunnel-client-runtime');
   assert.throws(
     () =>
       loadIngressConfig({

@@ -20,8 +20,9 @@ export function planPinnedInstall({ lock, platform, arch, flavor } = {}) {
     throw new Error('refusing unpinned download URL');
   }
   return {
-    tag: resolved.tag,
-    version: resolved.version,
+    tag: resolved.tag || resolved.release?.tag,
+    version: resolved.version || resolved.release?.version,
+    source_commit: resolved.release?.source_commit || null,
     host: hostPlatformArch(platform || process.platform, arch || process.arch),
     artifact,
   };

@@ -25,11 +25,15 @@ only this adapter.
 
 ## Pin
 
-Exact `tunnel-client` **v0.0.13** in `tunnel-client.lock.json`. Never download `latest`.
-Verify sha256 before extract. Fleet arches: Linux amd64/arm64 (fail closed on mismatch).
+Exact `openai/tunnel-client` **v0.0.13** (`4b5267f823be0b046bb883aacb51603cfde3a0ea`) in
+`third_party/openai-tunnel-client.lock.json`. Never download `latest`.
+Verify sha256 before extract. Fleet arches: Linux amd64/arm64 (fail closed on Darwin/Windows
+and on checksum/version mismatch).
 
 Preferred binary flavor: `tunnel-client-runtime` (`run` only, no admin-key CLI).
-If the full client is present, `runtimes connect/status/stop` may be used as the managed supervisor. Do not use `nohup`/`disown`.
+Do not pin the full client or `tunnel-client-runtime-cloudflared` as the fleet artifact.
+If a full client is already installed locally, `runtimes connect/status/stop` may be used as
+the managed supervisor. Do not use `nohup`/`disown`.
 
 ## Config
 

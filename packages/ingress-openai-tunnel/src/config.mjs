@@ -1,4 +1,5 @@
 import { IngressConfigError } from '../../ingress/src/errors.mjs';
+import { normalizeFlavor } from './lock.mjs';
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
@@ -93,7 +94,7 @@ export function validateOpenAiTunnelAdapter(raw) {
     mcp_url: mcpUrl,
     binary_path: String(raw.binary_path),
     binary_sha256: String(raw.binary_sha256),
-    flavor: raw.flavor === 'full' ? 'full' : 'runtime',
+    flavor: normalizeFlavor(raw.flavor),
     health_listen_addr: health.addr,
     health_host: health.host,
     health_port: health.port,

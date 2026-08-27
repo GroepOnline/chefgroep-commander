@@ -58,7 +58,7 @@ export async function makeAdapterHarness(overrides = {}) {
     binary_sha256: overrides.binary_sha256 || sha256File(FAKE_BIN),
     health_listen_addr: overrides.health_listen_addr || `127.0.0.1:${healthPort}`,
     supervision: overrides.supervision || 'foreground',
-    flavor: overrides.flavor || 'runtime',
+    flavor: overrides.flavor || 'tunnel-client-runtime',
     backoff: { initial_ms: 50, max_ms: 200, multiplier: 2 },
     status_file: statusFile,
     secrets: {

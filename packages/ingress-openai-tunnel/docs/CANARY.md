@@ -12,7 +12,7 @@ Commander.
 
 ## ChatGPT path (second)
 
-1. Install the **exact** pin from `tunnel-client.lock.json` (v0.0.13). Verify zip sha256. Do not download `latest`.
+1. Install the **exact** pin from `third_party/openai-tunnel-client.lock.json` (v0.0.13, commit `4b5267f823be0b046bb883aacb51603cfde3a0ea`, flavor `tunnel-client-runtime`, linux amd64/arm64). Verify zip sha256. Do not download `latest`.
 2. Create a restricted OpenAI API key with **Tunnels: Read** and **Tunnels: Use** only. Store tunnel id and key in `0600` files. Never commit them.
 3. Enable one adapter in `COMMANDER_INGRESS_CONFIG` pointing at `http://127.0.0.1:18791/mcp`.
 4. Start only this adapter (`packages/ingress-openai-tunnel/src/cli.mjs start` or the optional unit). Bind health on `127.0.0.1`.

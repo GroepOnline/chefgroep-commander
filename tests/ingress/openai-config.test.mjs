@@ -8,6 +8,10 @@ import {
   loadTunnelClientLock,
   selectArtifact,
   hostPlatformArch,
+  DEFAULT_LOCK,
+  FLEET_FLAVOR,
+  PINNED_TAG,
+  PINNED_SOURCE_COMMIT,
 } from '../../packages/ingress-openai-tunnel/src/lock.mjs';
 import {
   verifyPinnedBinary,
@@ -25,18 +29,50 @@ import { FAKE_BIN, makeAdapterHarness, sha256File as harnessHash, tunnelId } fro
 
 test('lockfile pins exact v0.0.13 and never latest', () => {
   const lock = loadTunnelClientLock();
+  assert.equal(lock.path, DEFAULT_LOCK);
+  assert.equal(lock.schema, 'chefgroep-commander.openai-tunnel-client.lock/v1');
+  assert.equal(lock.release.tag, PINNED_TAG);
+  assert.equal(lock.release.version, '0.0.13');
+  assert.equal(lock.release.source_commit, PINNED_SOURCE_COMMIT);
   assert.equal(lock.tag, 'v0.0.13');
   assert.equal(lock.version, '0.0.13');
-  for (const artifact of Object.values(lock.artifacts)) {
+  assert.equal(lock.fleet.chosen_flavor, FLEET_FLAVOR);
+  assert.deepEqual([...lock.fleet.required_triples].sort(), ['linux-amd64', 'linux-arm64']);
+  assert.equal(lock.artifacts.checksum_manifest.sha256, 'e6495395e8f5d952b0edc34a0b552426e38472973a7602f94b3868fbcd9aceb4');
+  assert.equal(fs.existsSync(path.resolve('packages/ingress-openai-tunnel/tunnel-client.lock.json')), false);
+  for (const artifact of lock.artifacts.fleet_runtime) {
     assert.match(artifact.sha256, /^[0-9a-f]{64}$/);
     assert.doesNotMatch(artifact.url, /\/latest\//);
     assert.match(artifact.url, /\/v0\.0\.13\//);
+    assert.equal(artifact.flavor, 'tunnel-client-runtime');
+    assert.equal(artifact.os, 'linux');
   }
   const linuxAmd64 = selectArtifact(lock, { platform: 'linux', arch: 'x64', flavor: 'runtime' });
   assert.equal(linuxAmd64.sha256, '06886920f19537b77b8087bd4f534f0126e6c139f1ab452428ab8db2bf6a2769');
+  assert.equal(linuxAmd64.flavor, 'tunnel-client-runtime');
+  const linuxArm64 = selectArtifact(lock, { platform: 'linux', arch: 'arm64' });
+  assert.equal(linuxArm64.sha256, '33c5ca6f5e310162e8e2c3351408a363b6080978e584a5e47dfafe044173f07e');
   assert.equal(hostPlatformArch('linux', 'arm64').id, 'linux-arm64');
   const plan = planPinnedInstall({ lock, platform: 'linux', arch: 'x64' });
+  assert.equal(plan.tag, 'v0.0.13');
+  assert.equal(plan.source_commit, PINNED_SOURCE_COMMIT);
   assert.equal(plan.artifact.url.includes('/latest/'), false);
+  assert.throws(
+    () => selectArtifact(lock, { platform: 'darwin', arch: 'arm64' }),
+    (err) => err.code === 'ARCH_UNSUPPORTED',
+  );
+  assert.throws(
+    () => selectArtifact(lock, { platform: 'win32', arch: 'x64' }),
+    (err) => err.code === 'ARCH_UNSUPPORTED',
+  );
+  assert.throws(
+    () => selectArtifact(lock, { platform: 'linux', arch: 'x64', flavor: 'full' }),
+    (err) => err.code === 'FLAVOR_REJECTED',
+  );
+  assert.throws(
+    () => selectArtifact(lock, { platform: 'linux', arch: 'x64', flavor: 'tunnel-client-runtime-cloudflared' }),
+    (err) => err.code === 'FLAVOR_REJECTED',
+  );
 });
 
 test('missing/wrong binary, checksum, version and arch fail closed', () => {
@@ -123,6 +159,17 @@ test('mcp url and health bind refuse public interfaces', () => {
         secrets: { tunnel_id_file: '/tmp/a', api_key_file: '/tmp/b' },
       }),
     /PARALLEL_MCP_FORBIDDEN|second catalog/,
+  );
+  assert.throws(
+    () =>
+      validateOpenAiTunnelAdapter({
+        mcp_url: 'http://127.0.0.1:18791/mcp',
+        binary_path: FAKE_BIN,
+        binary_sha256: 'a'.repeat(64),
+        flavor: 'full',
+        secrets: { tunnel_id_file: '/tmp/a', api_key_file: '/tmp/b' },
+      }),
+    (err) => err.code === 'FLAVOR_REJECTED',
   );
 });
 
