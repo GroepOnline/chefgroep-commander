@@ -1,5 +1,6 @@
 import { SandboxProvider, TargetPolicyError, TargetProvisionError } from './provider.js';
 import { sandboxProfile } from './profiles.js';
+import { requireGrantBroker, validateGitGrant } from './grants.js';
 
 const CAPABILITIES = Object.freeze([
   'process.exec',
@@ -28,7 +29,7 @@ function providerRef(sandbox) {
 }
 
 export class DaytonaSandboxProvider extends SandboxProvider {
-  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04' } = {}) {
+  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, now = () => Date.now() } = {}) {
     super('daytona');
     if (!client || typeof client.create !== 'function' || typeof client.get !== 'function') {
       throw new TypeError('Daytona provider requires an SDK-compatible client with get() and create()');
@@ -40,6 +41,8 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     this.target = target;
     this.imageFactory = imageFactory;
     this.image = image;
+    this.grantBroker = grantBroker;
+    this.now = now;
   }
 
   async #get(ref) {
@@ -83,8 +86,97 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     };
   }
 
-  async #prepareWorkspace(sandbox, workspace) {
+  async #leaseGitCredential(request, workspace) {
+    if (!request.secret_refs.length) return null;
+    if (request.secret_refs.length !== 1) {
+      throw new TargetPolicyError('repository materialization accepts exactly one workload grant reference');
+    }
+    const broker = requireGrantBroker(this.grantBroker);
+    const rawLease = await broker.lease(request.secret_refs, {
+      provider: 'daytona',
+      request_id: request.request_id,
+      repository: workspace.repo_url,
+      purpose: 'git.clone',
+    });
+    try {
+      return validateGitGrant(rawLease, { now: this.now() });
+    } catch (error) {
+      if (rawLease?.lease_id) {
+        try {
+          await broker.release(rawLease.lease_id);
+        } catch {
+          throw new TargetPolicyError('invalid workload grant could not be released');
+        }
+      }
+      throw error;
+    }
+  }
+
+  async #prepareRepository(sandbox, workspace, request) {
+    if (!sandbox.git || typeof sandbox.git.clone !== 'function') {
+      throw new TypeError('Daytona sandbox does not expose git.clone()');
+    }
+    let exists = false;
+    if (sandbox.fs && typeof sandbox.fs.getFileDetails === 'function') {
+      try {
+        await sandbox.fs.getFileDetails(workspace.path);
+        exists = true;
+      } catch (error) {
+        if (!notFound(error)) throw error;
+      }
+    }
+    if (exists) {
+      if (typeof sandbox.git.remoteGet !== 'function') {
+        throw new TargetPolicyError('existing workspace repository cannot be verified');
+      }
+      const remote = await sandbox.git.remoteGet(workspace.path, 'origin');
+      const remoteUrl = String(remote?.url ?? remote?.fetchUrl ?? remote?.fetch_url ?? '').replace(/\.git$/, '');
+      const expectedUrl = workspace.repo_url.replace(/\.git$/, '');
+      if (remoteUrl !== expectedUrl) throw new TargetPolicyError('existing workspace origin does not match requested repository');
+      if (workspace.branch) {
+        if (typeof sandbox.git.status !== 'function') {
+          throw new TargetPolicyError('existing workspace branch cannot be verified');
+        }
+        const status = await sandbox.git.status(workspace.path);
+        const currentBranch = String(status?.currentBranch ?? status?.current_branch ?? '');
+        if (currentBranch !== workspace.branch) {
+          throw new TargetPolicyError('existing workspace branch does not match requested branch');
+        }
+      }
+      return Object.freeze({
+        path: workspace.path, mode: workspace.mode, prepared: true, action: 'repo-reused',
+        repository: workspace.repo_url, branch: workspace.branch,
+      });
+    }
+
+    const lease = await this.#leaseGitCredential(request, workspace);
+    try {
+      const git = lease?.git;
+      await sandbox.git.clone(
+        workspace.repo_url, workspace.path, workspace.branch ?? undefined, undefined,
+        git?.username, git?.password, false, workspace.depth,
+      );
+    } finally {
+      if (lease) {
+        try {
+          await this.grantBroker.release(lease.lease_id);
+        } catch {
+          throw new TargetPolicyError('workload grant release failed');
+        }
+      }
+    }
+    return Object.freeze({
+      path: workspace.path, mode: workspace.mode, prepared: true, action: 'repo-cloned',
+      repository: workspace.repo_url, branch: workspace.branch,
+    });
+  }
+
+  async #prepareWorkspace(sandbox, workspace, request) {
     if (!workspace) return null;
+    if (workspace.repo_url) return this.#prepareRepository(sandbox, workspace, request);
+    if (request.secret_refs.length) {
+      throw new TargetPolicyError('secret_refs require repository materialization in this slice');
+    }
     if (!sandbox.fs || typeof sandbox.fs.createFolder !== 'function') {
       throw new TypeError('Daytona sandbox does not expose fs.createFolder()');
     }
@@ -99,10 +191,8 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
     if (!exists) await sandbox.fs.createFolder(workspace.path, workspace.mode);
     return Object.freeze({
-      path: workspace.path,
-      mode: workspace.mode,
-      prepared: true,
-      action: exists ? 'reused' : 'created',
+      path: workspace.path, mode: workspace.mode, prepared: true,
+      action: exists ? 'reused' : 'created', repository: null, branch: null,
     });
   }
 
@@ -130,6 +220,12 @@ export class DaytonaSandboxProvider extends SandboxProvider {
   }
 
   async prepare(request) {
+    if (request.secret_refs.length) {
+      if (!request.workspace?.repo_url) {
+        throw new TargetPolicyError('secret_refs require repository materialization in this slice');
+      }
+      requireGrantBroker(this.grantBroker);
+    }
     const profile = sandboxProfile(request.profile);
     let sandbox = null;
     let createdHere = false;
@@ -173,7 +269,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       let workspace = null;
       if (request.workspace) {
         stage = 'workspace';
-        workspace = await this.#prepareWorkspace(sandbox, request.workspace);
+        workspace = await this.#prepareWorkspace(sandbox, request.workspace, request);
         action = `${action}+workspace-${workspace.action}`;
       }
       return this.#result(sandbox, request, action, workspace);

@@ -32,6 +32,8 @@ export async function createDaytonaTargetFabric({
   env = process.env,
   loadSdk = () => import('@daytona/sdk'),
   image = 'ubuntu:24.04',
+  grantBroker = null,
+  now = () => Date.now(),
 } = {}) {
   const config = runtimeConfig(env);
   const sdk = await loadSdk();
@@ -51,6 +53,8 @@ export async function createDaytonaTargetFabric({
     target: config.target,
     image,
     imageFactory: (ref) => sdk.Image.base(ref),
+    grantBroker,
+    now,
   });
   return new TargetFabric({ providers: [provider] });
 }

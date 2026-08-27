@@ -60,7 +60,7 @@ test('runtime composition reads Daytona credentials only from service env', asyn
     profile: 'ci',
     name: 'ci-runtime-1',
     ttl_minutes: 30,
-    secret_refs: ['grant://github/read-only'],
+    secret_refs: [],
   });
 
   assert.equal(seen.config.apiKey, KEY);

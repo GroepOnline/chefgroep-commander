@@ -223,9 +223,8 @@ function readBody(req) {
   });
 }
 
-function toolsList() {
-  return {
-    tools: [
+function toolsList({ targetFabric = null } = {}) {
+  const tools = [
       {
         name: 'machine.run',
         description:
@@ -273,8 +272,40 @@ function toolsList() {
           required: ['device_id'],
         },
       },
-    ],
-  };
+  ];
+  if (targetFabric) {
+    tools.push({
+      name: 'target.prepare',
+      description:
+        'Prepare an ephemeral Commander target through a provider-neutral fabric. Provider credentials are not accepted; pass only opaque secret_refs.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          request_id: { type: 'string' },
+          provider: { type: 'string' },
+          profile: { type: 'string' },
+          name: { type: 'string' },
+          ttl_minutes: { type: 'integer', minimum: 1, maximum: 1440 },
+          disposable: { type: 'boolean' },
+          labels: { type: 'object', additionalProperties: { type: 'string' } },
+          workspace: {
+            type: 'object',
+            properties: {
+              path: { type: 'string' },
+              mode: { type: 'string', enum: ['700', '750', '755'] },
+              repo_url: { type: 'string' },
+              branch: { type: 'string' },
+              depth: { type: 'integer', minimum: 1, maximum: 100 },
+            },
+            required: ['path'],
+          },
+          secret_refs: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['request_id', 'provider', 'profile', 'name'],
+      },
+    });
+  }
+  return { tools };
 }
 
 export function createGateway(options) {
@@ -412,7 +443,7 @@ export function createGateway(options) {
       return jsonRpcResult(id, {});
     }
     if (method === 'tools/list') {
-      return jsonRpcResult(id, toolsList());
+      return jsonRpcResult(id, toolsList({ targetFabric }));
     }
     if (method === 'tools/call') {
       const name = params?.name;

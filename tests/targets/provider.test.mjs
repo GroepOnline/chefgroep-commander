@@ -64,7 +64,7 @@ const request = {
   name: 'ci-req-1',
   ttl_minutes: 30,
   labels: { repo: 'GroepOnline/example' },
-  secret_refs: ['grant://github/read-only'],
+  secret_refs: [],
 };
 
 test('target.prepare creates Daytona CI profile without caller-side Daytona credentials', async () => {
@@ -197,6 +197,8 @@ test('workspace preparation uses Daytona fs without shell execution', async () =
     mode: '750',
     prepared: true,
     action: 'created',
+    repository: null,
+    branch: null,
   });
   assert.deepEqual(fsCalls, [
     ['details', 'workspace/repo'],

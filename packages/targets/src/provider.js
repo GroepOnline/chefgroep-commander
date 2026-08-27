@@ -49,7 +49,33 @@ function normalizeWorkspace(value) {
   if (!['700', '750', '755'].includes(mode)) {
     throw new TargetPolicyError('workspace.mode must be 700, 750, or 755');
   }
-  return Object.freeze({ path: workspacePath, mode });
+  let repoUrl = null;
+  if (value.repo_url != null) {
+    const rawRepoUrl = requiredText(value.repo_url, 'workspace.repo_url');
+    let parsed;
+    try {
+      parsed = new URL(rawRepoUrl);
+    } catch {
+      throw new TargetPolicyError('workspace.repo_url must be a valid HTTPS URL');
+    }
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'github.com' || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new TargetPolicyError('workspace.repo_url must be credential-free https://github.com/GroepOnline/...');
+    }
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    if (segments.length !== 2 || segments[0] !== 'GroepOnline' || !/^[A-Za-z0-9._-]+(?:\.git)?$/.test(segments[1])) {
+      throw new TargetPolicyError('workspace.repo_url must target one GroepOnline GitHub repository');
+    }
+    repoUrl = `https://github.com/GroepOnline/${segments[1]}`;
+  }
+  const branch = value.branch == null ? null : requiredText(value.branch, 'workspace.branch');
+  if (branch && !/^[A-Za-z0-9._/-]+$/.test(branch)) {
+    throw new TargetPolicyError('workspace.branch contains unsupported characters');
+  }
+  const depth = value.depth == null ? 1 : Number(value.depth);
+  if (!Number.isInteger(depth) || depth < 1 || depth > 100) {
+    throw new TargetPolicyError('workspace.depth must be an integer between 1 and 100');
+  }
+  return Object.freeze({ path: workspacePath, mode, repo_url: repoUrl, branch, depth });
 }
 
 function rejectRawSecrets(value, path = 'request') {
