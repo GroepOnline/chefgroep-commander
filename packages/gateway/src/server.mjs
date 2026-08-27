@@ -349,6 +349,7 @@ export function createGateway(options) {
     requireAuth: screenRequireAuth,
     bearerConfigured: Boolean(bearerToken),
   });
+  const targetFabric = options.targetFabric || null;
   const screenCapture = options.screenCapture || captureScreen;
   const measureScreenshots = options.measureScreenshots || measureManagedScreenshots;
   const screenPolicy = options.screenPolicy || null;
@@ -416,6 +417,25 @@ export function createGateway(options) {
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
+      if (name === 'target.prepare') {
+        if (!targetFabric) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        try {
+          const target = await targetFabric.prepare(args);
+          return jsonRpcResult(id, {
+            content: [{ type: 'text', text: JSON.stringify(target) }],
+            structuredContent: target,
+            isError: false,
+          });
+        } catch (err) {
+          const policyDenied = err?.name === 'TargetPolicyError';
+          return jsonRpcError(
+            id,
+            policyDenied ? -32003 : -32602,
+            err instanceof Error ? err.message : String(err),
+            policyDenied ? { code: 'POLICY_DENIED' } : undefined,
+          );
+        }
+      }
       if (!['machine.run', 'machine.task', 'machine.screenshot'].includes(name)) {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
