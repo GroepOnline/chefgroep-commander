@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildScreenEnv, captureScreen, ScreenCaptureError } from '../../packages/screen/src/index.js';
+import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, ScreenCaptureError } from '../../packages/screen/src/index.js';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -108,6 +108,53 @@ test('capture rejects non-PNG output, existing files and insecure output dirs', 
         await fs.rm(openDir, { recursive: true, force: true });
       }
     }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('Wayland portal denial never falls back to X11', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-consent-'));
+  try {
+    const portal = await executable(dir, 'fake-gjs', `printf '%s\n' '{"ok":false,"code":"CANCELLED","message":"user cancelled"}'`);
+    const marker = path.join(dir, 'x11-called');
+    const x11 = await executable(dir, 'fake-x11', `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`);
+    await assert.rejects(
+      captureScreen({
+        outputDir: dir,
+        filename: 'consent.png',
+        backend: 'auto',
+        gjsBinary: portal,
+        x11Binary: x11,
+        env: { ...process.env, XDG_SESSION_TYPE: 'wayland', DISPLAY: ':99', WAYLAND_DISPLAY: 'wayland-0' },
+      }),
+      (error) => error instanceof ScreenCaptureError && error.code === 'CANCELLED',
+    );
+    await assert.rejects(fs.stat(marker), (error) => error?.code === 'ENOENT');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('cleanup removes only expired Commander-managed screenshot files', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-retention-'));
+  try {
+    const oldManaged = path.join(dir, 'screen-1000-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
+    const freshManaged = path.join(dir, 'screen-2000-11111111-2222-3333-4444-555555555555.png');
+    const unrelated = path.join(dir, 'keep-me.png');
+    await fs.writeFile(oldManaged, PNG);
+    await fs.writeFile(freshManaged, PNG);
+    await fs.writeFile(unrelated, PNG);
+    const now = Date.now();
+    await fs.utimes(oldManaged, new Date(now - 120_000), new Date(now - 120_000));
+    await fs.utimes(freshManaged, new Date(now - 10_000), new Date(now - 10_000));
+    const result = await cleanupExpiredScreenshots(dir, { olderThanMs: 60_000, now });
+    assert.equal(result.checked, 2);
+    assert.equal(result.removed, 1);
+    await assert.rejects(fs.stat(oldManaged), (error) => error?.code === 'ENOENT');
+    assert.ok((await fs.stat(freshManaged)).isFile());
+    assert.ok((await fs.stat(unrelated)).isFile());
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

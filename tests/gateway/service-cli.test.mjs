@@ -71,3 +71,36 @@ test('gateway CLI runs as a fixed-port side-by-side service with health', async 
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('gateway CLI refuses enabled screen capture without bearer authentication', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-service-screen-auth-'));
+  const port = await reservePort();
+  const child = spawn(process.execPath, ['packages/gateway/src/cli.mjs'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      COMMANDER_DEVICE_ID: 'dev-screen-noauth-cli',
+      COMMANDER_CWD: cwd,
+      COMMANDER_ALLOWED_DIRS: cwd,
+      COMMANDER_HOST: '127.0.0.1',
+      COMMANDER_PORT: String(port),
+      COMMANDER_SCREEN_CAPTURE: '1',
+      COMMANDER_BEARER_TOKEN_FILE: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('gateway CLI did not fail closed')), 4000);
+      child.once('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode); });
+      child.once('error', (error) => { clearTimeout(timer); reject(error); });
+    });
+    assert.notEqual(code, 0);
+    assert.match(stderr, /COMMANDER_SCREEN_CAPTURE requires COMMANDER_BEARER_TOKEN_FILE/);
+  } finally {
+    if (!child.killed) child.kill('SIGTERM');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

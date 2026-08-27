@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 const HELPER = fileURLToPath(new URL('./xdg-portal.mjs', import.meta.url));
 const MAX_CAPTURE_FILE_BYTES = 64 * 1024 * 1024;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MANAGED_SCREEN_RE = /^screen-\d+-[0-9a-f-]+\.png$/i;
 const SCREEN_ENV_KEYS = Object.freeze([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TEMP', 'TMP', 'TERM',
   'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
@@ -177,6 +178,28 @@ async function captureX11(outputPath, options = {}) {
   return metadataFor(outputPath, 'x11');
 }
 
+export async function cleanupExpiredScreenshots(outputDir, { olderThanMs = 15 * 60_000, now = Date.now() } = {}) {
+  if (!Number.isFinite(olderThanMs) || olderThanMs < 0) {
+    throw new ScreenCaptureError('invalid screenshot retention window', 'INVALID_RETENTION');
+  }
+  const root = path.resolve(outputDir);
+  await ensurePrivateOutputDir(root);
+  const entries = await fs.readdir(root, { withFileTypes: true });
+  let checked = 0;
+  let removed = 0;
+  for (const entry of entries) {
+    if (!entry.isFile() || !MANAGED_SCREEN_RE.test(entry.name)) continue;
+    checked += 1;
+    const filePath = path.join(root, entry.name);
+    const stat = await fs.lstat(filePath);
+    if (!stat.isFile() || stat.isSymbolicLink()) continue;
+    if (now - stat.mtimeMs < olderThanMs) continue;
+    await fs.unlink(filePath);
+    removed += 1;
+  }
+  return { checked, removed };
+}
+
 export async function captureScreen(options = {}) {
   const outputDir = path.resolve(
     options.outputDir || path.join(os.tmpdir(), 'chefgroep-commander', 'screens'),
@@ -191,23 +214,25 @@ export async function captureScreen(options = {}) {
   const backend = options.backend || 'auto';
   if (backend === 'portal') return capturePortal(outputPath, options);
   if (backend === 'x11') return captureX11(outputPath, options);
-
-  let portalError = null;
-  try {
-    return await capturePortal(outputPath, options);
-  } catch (error) {
-    portalError = error;
+  if (backend !== 'auto') {
+    throw new ScreenCaptureError(`unknown screen-capture backend ${backend}`, 'INVALID_BACKEND');
   }
+
+  const env = buildScreenEnv(options.env);
+  const sessionType = String(env.XDG_SESSION_TYPE || '').toLowerCase();
+  if (sessionType === 'x11') {
+    return captureX11(outputPath, { ...options, env });
+  }
+
+  // Wayland/unknown sessions stay under desktop-portal authority. A portal
+  // denial, cancellation or timeout must never be converted into an X11 bypass.
   try {
-    return await captureX11(outputPath, options);
-  } catch (x11Error) {
+    return await capturePortal(outputPath, { ...options, env });
+  } catch (error) {
+    if (error instanceof ScreenCaptureError) throw error;
     throw new ScreenCaptureError(
-      'no supported screen-capture backend succeeded',
-      'SCREEN_CAPTURE_UNAVAILABLE',
-      {
-        portal: { code: portalError?.code, message: portalError?.message },
-        x11: { code: x11Error?.code, message: x11Error?.message },
-      },
+      error?.message || 'XDG portal screenshot failed',
+      error?.code || 'PORTAL_CAPTURE_FAILED',
     );
   }
 }

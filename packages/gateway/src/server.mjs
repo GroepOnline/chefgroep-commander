@@ -11,10 +11,20 @@ import { captureScreen, ScreenCaptureError } from '../../screen/src/index.js';
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
 const MAX_SCREEN_IMAGE_BYTES = 8 * 1024 * 1024;
+const DEFAULT_SCREEN_RETENTION_MS = 15 * 60_000;
+const MAX_SCREEN_RETENTION_MS = 24 * 60 * 60_000;
 const CHATGPT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com'];
 
 function isLoopback(host) {
   return host === '127.0.0.1' || host === '::1' || host === 'localhost';
+}
+
+function normalizeScreenRetentionMs(raw) {
+  const value = raw == null ? DEFAULT_SCREEN_RETENTION_MS : Number(raw);
+  if (!Number.isInteger(value) || value < 60_000 || value > MAX_SCREEN_RETENTION_MS) {
+    throw new Error('screenRetentionMs must be between 60000 and 86400000');
+  }
+  return value;
 }
 
 function jsonRpcResult(id, result) {
@@ -143,6 +153,8 @@ export function createGateway(options) {
   const screenCapture = options.screenCapture || captureScreen;
   const screenPolicy = options.screenPolicy || null;
   const screenOutputDir = options.screenOutputDir || null;
+  const screenRequireAuth = options.screenRequireAuth !== false;
+  const screenRetentionMs = normalizeScreenRetentionMs(options.screenRetentionMs);
 
   const mcpSessions = new Map();
 
@@ -199,6 +211,11 @@ export function createGateway(options) {
             code: 'SCREEN_CAPTURE_DISABLED',
           });
         }
+        if (screenRequireAuth && !bearerToken) {
+          return jsonRpcError(id, -32007, 'screen capture requires gateway bearer authentication', {
+            code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
+          });
+        }
         try {
           screenPolicy.assertScreenCapture();
         } catch (err) {
@@ -212,6 +229,7 @@ export function createGateway(options) {
             outputDir: screenOutputDir || undefined,
             interactive: Boolean(args.interactive),
           });
+          const expiresAt = new Date(Date.now() + screenRetentionMs).toISOString();
           const result = {
             device_id: deviceId,
             mime_type: shot.mime_type,
@@ -219,7 +237,8 @@ export function createGateway(options) {
             sha256: shot.sha256,
             backend: shot.backend,
             captured_at: shot.captured_at,
-            file_ref: { kind: 'local-path', path: shot.path },
+            expires_at: expiresAt,
+            file_ref: { kind: 'local-path', path: shot.path, expires_at: expiresAt },
             blob_ref: {
               kind: 'sha256',
               id: `sha256:${shot.sha256}`,
@@ -243,6 +262,10 @@ export function createGateway(options) {
             result.image_included = true;
           }
           content[0].text = JSON.stringify(result);
+          const cleanupTimer = setTimeout(() => {
+            fs.unlink(shot.path).catch(() => {});
+          }, screenRetentionMs);
+          cleanupTimer.unref?.();
           return jsonRpcResult(id, { content, structuredContent: result, isError: false });
         } catch (err) {
           if (err instanceof ScreenCaptureError) {
