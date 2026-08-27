@@ -46,7 +46,17 @@ Idle mode must be cheap. No Electron/browser runtime and no document-processing 
 
 `machine.screenshot` is a narrow trusted, bearer-authenticated device capability for active-desktop capture. Wayland stays under XDG Desktop Portal authority and never falls back to X11 after denial/cancellation; X11 capture is selected only for an explicitly reported X11 session. Responses return verified PNG metadata/references plus an optional typed MCP image whose base64 `data` is at most 8 MiB characters. Managed local files use private permissions, bounded retention with restart TTL re-arm, and a capture rate limit plus live disk budget. See ADR-0008.
 
-### 4. Session model
+### 4. Target fabric and sandbox providers
+
+Commander resolves execution destinations as targets rather than exposing SSH, Daytona, Docker or other provider details to callers. Persistent fleet devices remain the current production path; M5 adds ephemeral targets through `@chefgroep/commander-targets`.
+
+`target.prepare` accepts a provider-neutral request (`provider`, profile, name, TTL, workspace metadata and opaque secret references). `TargetFabric` selects a `SandboxProvider` and returns normalized target identity, lifecycle state, capabilities, resources and provider evidence. Raw provider credentials are rejected before dispatch.
+
+The first adapter is Daytona. It consumes an injected official-SDK-compatible client so Daytona authentication stays in runtime composition, outside task/model context. Named boxes are not disposable by default. Destruction is fail-closed unless the target was explicitly prepared as disposable.
+
+Local self-hosted GitHub runners remain CI/merge-gate authority. Daytona is isolated execution/staging capacity and must not inherit GitHub runner labels. M4 cutover is independent of this M5 package. See ADR-0008.
+
+### 5. Session model
 
 A session is bound to exactly one device for its lifetime and contains shell/PTy state, cwd, env overlay, owner, creation time and TTL.
 
@@ -60,7 +70,7 @@ Canonical identity:
 
 No PID-only routing across devices.
 
-### 5. Result envelope
+### 6. Result envelope
 
 Every execution result should be structured:
 

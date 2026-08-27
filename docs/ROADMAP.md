@@ -145,3 +145,13 @@ Exit: Commander is usable as ChefGroep's first-party execution substrate.
 - fuzzy/indexed code search unrelated to basic execution needs;
 - public multi-tenant SaaS behavior;
 - automatic upstream merges.
+
+## M5 — Target fabric (parallel, non-blocking for M4)
+
+- provider-neutral `target.prepare` and `SandboxProvider` contract (CHE-190);
+- Daytona first adapter, ChefGroep provider second;
+- provisioning profiles and governed secret/workload identity;
+- placement/pools and capability-aware routing (CHE-192);
+- warm pools only after reset/isolation proof.
+
+M5 must not delay the M4 vendor-off canary or move GitHub merge authority away from the existing local self-hosted runner fleet.

@@ -1,0 +1,8 @@
+{
+  "name": "@chefgroep/commander-targets",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  }
+}
