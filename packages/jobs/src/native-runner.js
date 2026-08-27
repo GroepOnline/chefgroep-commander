@@ -2,14 +2,34 @@ import { spawn } from 'node:child_process';
 import { createRunResult } from '../../protocol/src/index.js';
 import { buildChildEnv } from './env.js';
 
-function nativeStatus(snapshot, waitReason) {
-  if (waitReason === 'timeout' || snapshot.state === 'cancelled' || snapshot.state === 'timeout') {
-    return 'timeout';
-  }
+export function nativeStatus(snapshot, waitReason) {
+  if (waitReason === 'timeout' || snapshot.state === 'timeout') return 'timeout';
+  if (snapshot.state === 'cancelled') return 'signaled';
   if (snapshot.state === 'exited') return 'exited';
   if (snapshot.state === 'signaled') return 'signaled';
   if (snapshot.state === 'running') return 'running';
   return 'failed';
+}
+
+
+export function runResultFromNative(snapshot, { waitReason = 'snapshot', durationMs = 0, cwd = '', host = '' } = {}) {
+  return createRunResult({
+    status: nativeStatus(snapshot, waitReason),
+    exit_code: snapshot.exit_code,
+    signal: snapshot.signal,
+    stdout: snapshot.stdout,
+    stderr: snapshot.stderr,
+    duration_ms: durationMs,
+    cwd,
+    host,
+    device_id: snapshot.device_id,
+    session_id: snapshot.session_id,
+    job_id: snapshot.job_id,
+    pid: snapshot.pid,
+    files_changed: [],
+    snapshot_id: null,
+    audit_id: null,
+  });
 }
 
 export function runWithCommanderd({
@@ -55,22 +75,11 @@ export function runWithCommanderd({
       try {
         const native = JSON.parse(stdout);
         const snapshot = native.snapshot;
-        resolve(createRunResult({
-          status: nativeStatus(snapshot, native.wait_reason),
-          exit_code: snapshot.exit_code,
-          signal: snapshot.signal,
-          stdout: snapshot.stdout,
-          stderr: snapshot.stderr,
-          duration_ms: native.duration_ms,
+        resolve(runResultFromNative(snapshot, {
+          waitReason: native.wait_reason,
+          durationMs: native.duration_ms,
           cwd: prepared.cwd,
           host,
-          device_id: snapshot.device_id,
-          session_id: snapshot.session_id,
-          job_id: snapshot.job_id,
-          pid: snapshot.pid,
-          files_changed: [],
-          snapshot_id: null,
-          audit_id: null,
         }));
       } catch (error) {
         reject(error);

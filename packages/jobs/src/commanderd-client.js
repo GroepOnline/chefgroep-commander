@@ -1,0 +1,141 @@
+import { spawn } from 'node:child_process';
+import readline from 'node:readline';
+import { buildChildEnv } from './env.js';
+
+export class CommanderdClient {
+  constructor({ commanderdPath, statePath, deviceId } = {}) {
+    if (!commanderdPath) throw new Error('commanderdPath is required');
+    if (!statePath) throw new Error('statePath is required');
+    if (!deviceId) throw new Error('deviceId is required');
+    this.commanderdPath = commanderdPath;
+    this.statePath = statePath;
+    this.deviceId = deviceId;
+    this.child = null;
+    this.ready = null;
+    this.readyInfo = null;
+    this.pending = new Map();
+    this.nextId = 1;
+    this.stderr = '';
+    this.closing = false;
+  }
+
+  async start() {
+    if (this.child && this.child.exitCode == null && this.ready) return this.ready;
+    this.closing = false;
+    const child = spawn(this.commanderdPath, [
+      'supervise-json', '--state', this.statePath, '--device', this.deviceId,
+    ], {
+      env: buildChildEnv(),
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    this.child = child;
+    this.stderr = '';
+    this.ready = new Promise((resolve, reject) => {
+      this._resolveReady = resolve;
+      this._rejectReady = reject;
+    });
+    const lines = readline.createInterface({ input: child.stdout });
+    lines.on('line', (line) => this._onLine(line));
+    child.stderr.on('data', (buf) => {
+      this.stderr = `${this.stderr}${buf.toString()}`.slice(-8192);
+    });
+    child.on('error', (error) => this._onClose(error));
+    child.on('close', (code, signal) => {
+      const error = this.closing
+        ? null
+        : new Error(`commanderd supervisor exited (${code ?? signal ?? 'unknown'}): ${this.stderr.trim()}`);
+      this._onClose(error);
+    });
+    return this.ready;
+  }
+
+  _onLine(line) {
+    let message;
+    try {
+      message = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (message.event === 'ready') {
+      this.readyInfo = message;
+      this._resolveReady?.(message);
+      this._resolveReady = null;
+      this._rejectReady = null;
+      return;
+    }
+    const key = String(message.id);
+    const pending = this.pending.get(key);
+    if (!pending) return;
+    this.pending.delete(key);
+    if (message.ok) pending.resolve(message);
+    else pending.reject(new Error(message.error || 'commanderd request failed'));
+  }
+
+  _onClose(error) {
+    if (error) this._rejectReady?.(error);
+    this._resolveReady = null;
+    this._rejectReady = null;
+    for (const pending of this.pending.values()) {
+      pending.reject(error || new Error('commanderd supervisor closed'));
+    }
+    this.pending.clear();
+    this.child = null;
+    this.ready = null;
+  }
+
+  async request(action, payload = {}) {
+    await this.start();
+    const child = this.child;
+    if (!child?.stdin || child.stdin.destroyed) throw new Error('commanderd supervisor stdin unavailable');
+    const id = String(this.nextId++);
+    const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    child.stdin.write(`${JSON.stringify({ id, action, ...payload })}\n`);
+    return promise;
+  }
+
+  async spawn(prepared) {
+    const response = await this.request('spawn', prepared);
+    return response.snapshot;
+  }
+
+  async snapshot(jobId) {
+    const response = await this.request('snapshot', { job_id: jobId });
+    return response.snapshot;
+  }
+
+  async cancel(jobId) {
+    const response = await this.request('cancel', { job_id: jobId });
+    return response.snapshot;
+  }
+
+  async writeStdin(jobId, input) {
+    const response = await this.request('stdin', { job_id: jobId, input });
+    return response.snapshot;
+  }
+
+  async recordTask(task) {
+    await this.request('task', task);
+  }
+
+  async runtime() {
+    const response = await this.request('runtime');
+    return response.runtime;
+  }
+
+  async close() {
+    if (!this.child) return;
+    this.closing = true;
+    try {
+      await this.request('shutdown');
+    } catch {
+      // Process may already be gone; startup reconciliation covers native orphans.
+    }
+    const child = this.child;
+    if (child?.stdin && !child.stdin.destroyed) child.stdin.end();
+  }
+
+  killForTest(signal = 'SIGKILL') {
+    this.child?.kill(signal);
+  }
+}

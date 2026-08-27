@@ -54,6 +54,10 @@ pub struct TaskRecord {
     pub task_id: String,
     pub session_id: String,
     pub job_id: Option<String>,
+    #[serde(default)]
+    pub agent_type: Option<String>,
+    #[serde(default)]
+    pub cwd: Option<String>,
     pub state: RuntimeState,
     pub reason: Option<String>,
     pub updated_at_ms: u64,
@@ -374,6 +378,8 @@ mod tests {
             task_id: "task_stale".to_string(),
             session_id: "ses_test".to_string(),
             job_id: Some("job_stale".to_string()),
+            agent_type: None,
+            cwd: None,
             state: RuntimeState::Running,
             reason: None,
             updated_at_ms: now_ms(),
@@ -423,6 +429,8 @@ mod tests {
             task_id: "task_native_orphan".to_string(),
             session_id: "ses_test".to_string(),
             job_id: Some("job_native_orphan".to_string()),
+            agent_type: Some("cursor".to_string()),
+            cwd: Some("/tmp".to_string()),
             state: RuntimeState::Running,
             reason: None,
             updated_at_ms: now_ms(),

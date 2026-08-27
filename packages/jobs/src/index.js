@@ -7,6 +7,7 @@ export { WAIT_POLICIES, WaitError, assertWaitPolicy, evaluateWait } from './wait
 export { SessionStore } from './session.js';
 export { RuntimeLedgerAdapter } from './runtime-ledger.js';
 export { runWithCommanderd } from './native-runner.js';
+export { CommanderdClient } from './commanderd-client.js';
 export {
   JobSupervisor,
   getSharedSupervisor,

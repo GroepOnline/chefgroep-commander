@@ -27,6 +27,8 @@ pub struct SpawnRequest {
     pub session_id: String,
     pub job_id: String,
     pub command: String,
+    pub executable: Option<String>,
+    pub args: Vec<String>,
     pub cwd: String,
     pub env: HashMap<String, String>,
 }
@@ -124,10 +126,16 @@ impl NativeProcessSupervisor {
                 "job_id already exists",
             ));
         }
-        let mut command = Command::new("/bin/sh");
+        let mut command = if let Some(executable) = request.executable.as_deref() {
+            let mut command = Command::new(executable);
+            command.args(&request.args);
+            command
+        } else {
+            let mut command = Command::new("/bin/sh");
+            command.arg("-lc").arg(&request.command);
+            command
+        };
         command
-            .arg("-lc")
-            .arg(&request.command)
             .current_dir(&request.cwd)
             .env_clear()
             .envs(&request.env)
@@ -353,6 +361,75 @@ impl NativeProcessSupervisor {
         ))
     }
 
+    pub fn shutdown_all(&mut self) -> usize {
+        let ids: Vec<String> = self
+            .jobs
+            .iter()
+            .filter(|(_, job)| job.state == RuntimeState::Running)
+            .map(|(job_id, _)| job_id.clone())
+            .collect();
+        let linked: std::collections::HashSet<String> = ids.iter().cloned().collect();
+        let mut cancelled = 0;
+        for job_id in &ids {
+            if self.cancel(job_id).is_ok() {
+                cancelled += 1;
+            }
+        }
+        let now = now_ms();
+        let mut task_changed = false;
+        for task in &mut self.ledger.snapshot_mut().tasks {
+            if task.state == RuntimeState::Running
+                && task
+                    .job_id
+                    .as_ref()
+                    .map(|id| linked.contains(id))
+                    .unwrap_or(false)
+            {
+                task.state = RuntimeState::Cancelled;
+                task.reason = Some("native_supervisor_shutdown".to_string());
+                task.updated_at_ms = now;
+                task_changed = true;
+            }
+        }
+        if task_changed {
+            let _ = self.ledger.persist();
+        }
+        cancelled
+    }
+
+    pub fn record_task(
+        &mut self,
+        task_id: &str,
+        session_id: &str,
+        job_id: Option<&str>,
+        agent_type: Option<&str>,
+        cwd: Option<&str>,
+        state: RuntimeState,
+        reason: Option<&str>,
+    ) -> io::Result<()> {
+        let record = crate::runtime::TaskRecord {
+            task_id: task_id.to_string(),
+            session_id: session_id.to_string(),
+            job_id: job_id.map(str::to_string),
+            agent_type: agent_type.map(str::to_string),
+            cwd: cwd.map(str::to_string),
+            state,
+            reason: reason.map(str::to_string),
+            updated_at_ms: now_ms(),
+        };
+        let tasks = &mut self.ledger.snapshot_mut().tasks;
+        if let Some(index) = tasks.iter().position(|item| item.task_id == record.task_id) {
+            tasks[index] = record;
+        } else {
+            tasks.push(record);
+        }
+        self.ledger.persist()
+    }
+
+    pub fn runtime_snapshot(&self) -> &crate::runtime::RuntimeSnapshot {
+        self.ledger.snapshot()
+    }
+
     fn persist_job(&mut self, job_id: &str, reason: Option<&str>) -> io::Result<()> {
         let job = self
             .jobs
@@ -485,6 +562,8 @@ mod tests {
             session_id: "ses_native".into(),
             job_id: job_id.into(),
             command: command.into(),
+            executable: None,
+            args: Vec::new(),
             cwd: "/tmp".into(),
             env: HashMap::new(),
         }

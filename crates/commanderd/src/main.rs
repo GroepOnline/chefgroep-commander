@@ -52,6 +52,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         Some("reconcile") => reconcile(&args[1..]),
         #[cfg(unix)]
         Some("run-json") => run_json(),
+        #[cfg(unix)]
+        Some("supervise-json") => supervise_json(&args[1..]),
         _ => Err(usage().into()),
     }
 }
@@ -90,6 +92,8 @@ fn run_json() -> Result<(), Box<dyn Error>> {
         session_id: input.session_id,
         job_id: input.job_id.clone(),
         command: input.command,
+        executable: None,
+        args: Vec::new(),
         cwd: input.cwd,
         env: input.env,
     })?;
@@ -109,6 +113,14 @@ fn run_json() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn supervise_json(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let state = flag_value(args, "--state").ok_or_else(usage)?;
+    let device_id = flag_value(args, "--device").ok_or_else(usage)?;
+    commanderd::supervise::run_stdio(PathBuf::from(state), device_id)?;
+    Ok(())
+}
+
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     args.windows(2)
         .find(|pair| pair[0] == flag)
@@ -116,5 +128,5 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
 }
 
 fn usage() -> String {
-    "usage: commanderd reconcile --state <runtime.json> --device <device_id> | commanderd run-json < request.json".to_string()
+    "usage: commanderd reconcile --state <runtime.json> --device <device_id> | commanderd run-json < request.json | commanderd supervise-json --state <runtime.json> --device <device_id>".to_string()
 }

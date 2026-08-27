@@ -18,14 +18,30 @@ Issue: [CHE-203](https://linear.app/chefgroepp/issue/CHE-203/commander-m41b-nati
 
 Platform build host: `chef-platform-aws-01`.
 
-- `cargo test --workspace`: 9 native tests green;
+- `cargo test --workspace`: 10 native tests green;
 - release build of `commanderd`: green;
-- full Node suite: 146 tests green plus convergence contract;
+- full Node suite: 153 tests green plus convergence contract;
 - lint and `git diff --check`: green;
 - real release-binary smoke through `runWithCommanderd` returned protocol v1 `exited`, exit code 0;
 - smoke target PID `519006` reported shell parent PID `519005`, proving an intermediate native `commanderd` parent rather than direct Node ownership;
 - persisted native ledger recorded `job-platform` with PID/PGID `519006` and terminal state `exited`.
 
-## Boundary still open
+## Remaining CHE-197 boundary
 
-This slice moves synchronous `machine.run` onto the native path when explicitly enabled. Async `machine.task` start/status/cancel remains on the Node supervisor until a persistent native lifecycle/RPC seam can preserve its nonblocking contract without regressing restart/cancel semantics. Search remains transitional under CHE-197.
+Synchronous `machine.run` plus `machine.task` `run/start/status/cancel` now have native execution paths when `commanderd` is explicitly enabled. The Node supervisor remains a compatibility fallback when native execution is not configured. Native search ownership remains transitional under CHE-197 and is the next convergence slice.
+
+## Persistent native task lifecycle slice
+
+- `commanderd supervise-json` keeps native child handles/process groups alive behind a newline-delimited local control channel; commands/prompts remain on stdin, not argv.
+- `NativeTaskRunner` preserves `machine.task` `run/start/status/cancel` while the target agent process is spawned by `commanderd`, not Node.
+- Gateway regression proves `machine.task` selects the persistent native runner automatically when `nativeCommanderdPath` plus persistent state are configured.
+- Native task state uses its own runtime ledger to avoid concurrent Node/Rust writers during the transitional period.
+- On `commanderd` restart, only records marked `runtime_owner=commanderd` are eligible for orphan cleanup; transitional Node jobs are never killed by native reconciliation.
+- A native job that survived a daemon crash is not falsely considered resumable: its PGID is killed and linked running tasks become `lost`.
+
+Platform E2E on `chef-platform-aws-01`:
+
+- normal async task: `DONE done`, native target PID `539912`;
+- cancel: `CANCEL rejected`, target PID `539927` confirmed gone;
+- forced `SIGKILL` of the persistent `commanderd`: restart reported exactly `jobs_checked=1`, `process_groups_killed=1`, `jobs_lost=1`, `tasks_lost=1`; target PID `539932` confirmed gone;
+- current release binary SHA-256 after lifecycle hardening: `bacbca09845ce1fc117a48f03c4dd7a9f0cd8a7acc80ee7047b33111526d113b`.

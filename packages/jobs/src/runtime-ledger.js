@@ -102,6 +102,8 @@ export class RuntimeLedgerAdapter {
       task_id: task.task_id,
       session_id: task.evidence?.session_id || task.session_id || null,
       job_id: task.evidence?.job_id || task.job_id || null,
+      agent_type: task.agent_type || null,
+      cwd: task.cwd || null,
       state: status,
       reason: task.error || null,
       updated_at_ms: nowMs(),

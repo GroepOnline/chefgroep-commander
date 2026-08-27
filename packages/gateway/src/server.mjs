@@ -1,8 +1,9 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
-import { TaskRunner } from '../../tasks/src/index.js';
+import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { runWithCommanderd } from '../../jobs/src/native-runner.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -119,11 +120,19 @@ export function createGateway(options) {
   const taskSupervisor =
     options.taskSupervisor ||
     new JobSupervisor({ device_id: deviceId, host: deviceId, policy: taskPolicy, persistDir: options.persistDir });
-  const taskRunner =
-    options.taskRunner ||
-    new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} });
-  const remoteRouter = options.remoteRouter || null;
   const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
+  const nativeTaskStatePath = options.nativeTaskStatePath ||
+    (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
+  const taskRunner = options.taskRunner ||
+    (nativeCommanderdPath && nativeTaskStatePath
+      ? new NativeTaskRunner({
+          supervisor: taskSupervisor,
+          binaries: options.agentBinaries || {},
+          commanderdPath: nativeCommanderdPath,
+          statePath: nativeTaskStatePath,
+        })
+      : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
+  const remoteRouter = options.remoteRouter || null;
   const bearerToken = options.bearerToken || null;
 
   const mcpSessions = new Map();
@@ -186,7 +195,7 @@ export function createGateway(options) {
             if (typeof args.task_id !== 'string' || !args.task_id) {
               return jsonRpcError(id, -32602, 'task_id is required for status/cancel');
             }
-            task = action === 'status' ? taskRunner.status(args.task_id) : taskRunner.cancel(args.task_id);
+            task = action === 'status' ? await taskRunner.status(args.task_id) : await taskRunner.cancel(args.task_id);
             if (!task) {
               return jsonRpcError(id, -32004, `unknown task_id: ${args.task_id}`, { code: 'UNKNOWN_TASK' });
             }
@@ -205,7 +214,7 @@ export function createGateway(options) {
               task_id: args.task_id, agent_type: args.agent_type, prompt: args.prompt,
               cwd: taskCwd, timeout_ms: args.timeout_ms,
             };
-            task = action === 'start' ? taskRunner.start(input) : await taskRunner.run(input);
+            task = action === 'start' ? await taskRunner.start(input) : await taskRunner.run(input);
           }
         } catch (err) {
           return jsonRpcError(id, -32602, err instanceof Error ? err.message : String(err));
@@ -410,10 +419,11 @@ export function createGateway(options) {
         });
       });
     },
-    close() {
-      return new Promise((resolve, reject) => {
+    async close() {
+      await new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
+      await taskRunner.dispose?.();
     },
   };
 }
