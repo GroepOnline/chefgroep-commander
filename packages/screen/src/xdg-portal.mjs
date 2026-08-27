@@ -55,7 +55,7 @@ function run() {
     try {
       const source = Gio.File.new_for_uri(uri);
       const target = Gio.File.new_for_path(outputPath);
-      source.copy(target, Gio.FileCopyFlags.OVERWRITE, null, null);
+      source.copy(target, Gio.FileCopyFlags.NONE, null, null);
       const sourcePath = source.get_path();
       if (sourcePath && sourcePath !== outputPath) {
         try { source.delete(null); } catch { /* best-effort portal temp cleanup */ }

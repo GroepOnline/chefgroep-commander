@@ -20,15 +20,19 @@ Expose one MCP operation:
 
 The operation always requires `device_id`. It is routable through the existing private device router and is disabled unless the target device explicitly enables screen capture.
 
-On Linux, the device-local implementation uses XDG Desktop Portal first. The portal remains the authority for permission and interactive consent. X11 may use a local desktop screenshot helper when a real `DISPLAY` is present.
-The MCP response contains structured metadata, a local file reference and a content-addressed SHA-256 blob reference. Screenshot bytes are not emitted as an unbounded terminal/base64 dump. A typed MCP image payload is allowed only below the 8 MiB response cap; references remain authoritative.
+On Linux, Wayland and unknown desktop sessions use XDG Desktop Portal and keep the portal authoritative for permission and interactive consent. A portal denial, cancellation or timeout is returned directly and **never** falls back to X11. Native X11 capture is selected only when the active session explicitly reports `XDG_SESSION_TYPE=x11` and has a real `DISPLAY`.
+
+The MCP response contains structured metadata, a local file reference and a content-addressed SHA-256 blob reference. Screenshot bytes are not emitted as an unbounded terminal dump. A typed MCP image payload is allowed only below the 8 MiB response cap. The gateway verifies file size and SHA-256 again immediately before embedding.
 
 ## Security consequences
 
 - `screen.capture` is rejected for the sandboxed policy class.
 - Trusted policies must grant it explicitly; trusted execution alone is insufficient.
 - Desktop portal denial/cancellation is returned as a structured failure and is never bypassed.
-- Capture artifacts stay device-local by default and use the Commander state directory.
+- Enabling screen capture requires gateway bearer authentication; `COMMANDER_SCREEN_CAPTURE=1` without `COMMANDER_BEARER_TOKEN_FILE` fails startup.
+- The helper receives an allowlisted desktop environment, not the service's complete environment or unrelated secrets.
+- Capture artifacts stay device-local in an owner-only directory (`0700`) and are normalized to `0600` files.
+- Managed screenshots have bounded retention: 15 minutes by default, configurable from 1 minute to 24 hours; per-capture timers delete files and startup cleanup reconciles leftovers after a crash/restart.
 - No external telemetry, hosted screenshot service or vendor remote transport is introduced.
 - Enabling this capability is a device-level operational decision via `COMMANDER_SCREEN_CAPTURE=1`.
 

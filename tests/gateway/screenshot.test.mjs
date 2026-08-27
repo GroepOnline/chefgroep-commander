@@ -7,12 +7,13 @@ import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
 
-async function post(url, sessionId, body) {
+async function post(url, sessionId, body, bearerToken = null) {
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
   };
   if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
   const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
   return {
     response,
@@ -21,16 +22,16 @@ async function post(url, sessionId, body) {
   };
 }
 
-async function init(url) {
+async function init(url, bearerToken = null) {
   return post(url, null, {
     jsonrpc: '2.0',
     id: 1,
     method: 'initialize',
     params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test' } },
-  });
+  }, bearerToken);
 }
 
-test('machine.screenshot requires trusted screen.capture and returns blob metadata', async () => {
+test('machine.screenshot requires trusted screen.capture and authenticated gateway access', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-'));
   const imagePath = path.join(dir, 'shot.png');
   const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('gateway')]);
@@ -48,16 +49,19 @@ test('machine.screenshot requires trusted screen.capture and returns blob metada
     backend: 'xdg-desktop-portal',
     captured_at: '2026-08-27T10:00:00.000Z',
   });
+  const bearerToken = 'screen-test-token-1234567890';
   const gw = createGateway({
     deviceId: 'dev-screen',
     cwd: os.tmpdir(),
     host: '127.0.0.1',
     screenPolicy,
     screenCapture: fakeCapture,
+    bearerToken,
+    screenRetentionMs: 60_000,
   });
   const { url } = await gw.listen();
   try {
-    const initialized = await init(url);
+    const initialized = await init(url, bearerToken);
     const shot = await post(url, initialized.sessionId, {
       jsonrpc: '2.0',
       id: 2,
@@ -66,7 +70,7 @@ test('machine.screenshot requires trusted screen.capture and returns blob metada
         name: 'machine.screenshot',
         arguments: { device_id: 'dev-screen' },
       },
-    });
+    }, bearerToken);
     const result = shot.json.result.structuredContent;
     assert.equal(result.device_id, 'dev-screen');
     assert.equal(result.backend, 'xdg-desktop-portal');
@@ -97,17 +101,40 @@ test('machine.screenshot fails closed when captured file integrity changes befor
     backend: 'xdg-desktop-portal',
     captured_at: '2026-08-27T10:00:00.000Z',
   });
-  const gw = createGateway({ deviceId: 'dev-screen-integrity', cwd: os.tmpdir(), host: '127.0.0.1', screenPolicy, screenCapture: fakeCapture });
+  const bearerToken = 'screen-integrity-token-123456';
+  const gw = createGateway({ deviceId: 'dev-screen-integrity', cwd: os.tmpdir(), host: '127.0.0.1', screenPolicy, screenCapture: fakeCapture, bearerToken, screenRetentionMs: 60_000 });
   const { url } = await gw.listen();
   try {
-    const initialized = await init(url);
+    const initialized = await init(url, bearerToken);
     const shot = await post(url, initialized.sessionId, {
       jsonrpc: '2.0', id: 3, method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-integrity' } },
-    });
+    }, bearerToken);
     assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_INTEGRITY_FAILED');
   } finally {
     await gw.close();
     await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('machine.screenshot fails closed when capture is enabled without gateway bearer auth', async () => {
+  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  let called = false;
+  const gw = createGateway({
+    deviceId: 'dev-screen-noauth', cwd: os.tmpdir(), host: '127.0.0.1', screenPolicy,
+    screenCapture: async () => { called = true; throw new Error('must not run'); },
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 4, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-noauth' } },
+    });
+    assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_AUTH_REQUIRED');
+    assert.equal(called, false);
+  } finally {
+    await gw.close();
   }
 });
