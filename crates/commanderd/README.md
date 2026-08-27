@@ -2,7 +2,7 @@
 
 Device-local execution daemon. Introduced after M0.
 
-CHE-201 turns this into a real Cargo crate. The `joep` laptop keeps its local Cargo guard; compile/test runs on approved Rust-capable fleet/CI runners. No production port bind. No `node-pty`.
+CHE-201 turns this into a real Cargo crate. The `joep` laptop keeps its local Cargo guard; compile/test runs on approved Rust-capable fleet/CI runners. No production port bind. No `node-pty`. This crate has no OpenAI dependency and must not grow one: OpenAI Secure MCP Tunnel is an optional ingress adapter in front of `commander-gateway` (ADR-0007), never a `commanderd` library or public inbound port.
 
 ## CHE-164 — PTY / job supervisor (Node bootstrap)
 

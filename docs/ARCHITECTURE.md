@@ -36,7 +36,7 @@ Responsibilities:
 - audit event persistence;
 - health/metrics endpoint.
 
-Idle mode must be cheap. No Electron/browser runtime and no document-processing stack in the daemon.
+Idle mode must be cheap. No Electron/browser runtime and no document-processing stack in the daemon. `commanderd` has no OpenAI dependency.
 
 ### 3. Execution primitives
 
@@ -87,23 +87,33 @@ Large output is retained in bounded local storage/blob storage and referenced by
 
 ## Transport
 
-Preferred path:
+MCP contract (ADR-0006): remote agents speak Streamable HTTP to `commander-gateway`. How that HTTP is reached is an **ingress adapter** (ADR-0007). Commander stays provider-neutral.
 
 ```text
-external agent
-  -> Cloudflare Access/Tunnel
-  -> commander-gateway
-  -> Tailscale/private routing
-  -> commanderd
+ChatGPT / Cursor / Codex / Kater
+        |            |              |
+ OpenAI Secure    Cloudflare     Direct Streamable HTTP
+ MCP Tunnel       Access/Tunnel  or stdio (laptop)
+ (optional)       (alt/fallback)
+        \            |              /
+          commander-gateway
+                    |
+            Tailscale / private fleet
+                    |
+               commanderd
 ```
 
-Internal Kater/Herdr/CI callers may use the private gateway directly. Cloudflare is edge/auth, not the execution backend. Device daemons should not require public inbound ports.
+Internal Kater/Herdr/CI callers may use the private gateway directly. Cloudflare is one edge/auth adapter, not the execution backend. OpenAI Secure MCP Tunnel is one optional OpenAI-specific private ingress: a pinned `tunnel-client-runtime` long-polls OpenAI outbound and forwards to loopback `commander-gateway`. Direct Streamable HTTP remains valid. Future adapters are allowed if they terminate on the same gateway contract.
 
-### Client transports (ADR-0006)
+Tailscale is gateway-to-device / private fleet, never ChatGPT-to-`commanderd`.
 
-| Client | Transport | Notes |
+`commanderd` has no OpenAI dependency and gets no public inbound port from the OpenAI adapter (or any other ingress adapter). Disabling the OpenAI adapter must not fail Commander health. Pin: `third_party/openai-tunnel-client.lock.json`. This is not a replacement for `commander-gateway`, Tailscale, or the MCP catalog.
+
+### Client transports (ADR-0006 / ADR-0007)
+
+| Client | MCP transport | Ingress |
 | --- | --- | --- |
-| ChatGPT (Developer Mode connector) | Streamable HTTP `POST /mcp` | Cloud client; **cannot** spawn stdio. Public URL is Cloudflare edge later, never vendor `mcp.desktopcommander.app`. |
+| ChatGPT (Developer Mode connector) | Streamable HTTP `POST /mcp` on the gateway | Optional OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel, or direct HTTPS. Never vendor `mcp.desktopcommander.app`. |
 | Cursor / Codex (laptop) | stdio `mcp-compat` **or** the same HTTP gateway | Stdio is local-only compatibility. |
 | Kater / Herdr / CI | HTTP MCP to gateway (private) | Compact adapter; no 30 native tools. |
 
