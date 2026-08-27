@@ -33,6 +33,7 @@ export async function createDaytonaTargetFabric({
   loadSdk = () => import('@daytona/sdk'),
   image = 'ubuntu:24.04',
   grantBroker = null,
+  artifactResolver = null,
   now = () => Date.now(),
 } = {}) {
   const config = runtimeConfig(env);
@@ -54,6 +55,7 @@ export async function createDaytonaTargetFabric({
     image,
     imageFactory: (ref) => sdk.Image.base(ref),
     grantBroker,
+    artifactResolver,
     now,
   });
   return new TargetFabric({ providers: [provider] });

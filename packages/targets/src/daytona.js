@@ -1,6 +1,7 @@
 import { SandboxProvider, TargetPolicyError, TargetProvisionError } from './provider.js';
 import { sandboxProfile } from './profiles.js';
 import { requireGrantBroker, validateGitGrant } from './grants.js';
+import { resolveCommanderdArtifact, sha256Buffer } from './artifacts.js';
 
 const CAPABILITIES = Object.freeze([
   'process.exec',
@@ -29,7 +30,7 @@ function providerRef(sandbox) {
 }
 
 export class DaytonaSandboxProvider extends SandboxProvider {
-  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, now = () => Date.now() } = {}) {
+  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
     super('daytona');
     if (!client || typeof client.create !== 'function' || typeof client.get !== 'function') {
       throw new TypeError('Daytona provider requires an SDK-compatible client with get() and create()');
@@ -42,6 +43,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     this.imageFactory = imageFactory;
     this.image = image;
     this.grantBroker = grantBroker;
+    this.artifactResolver = artifactResolver;
     this.now = now;
   }
 
@@ -58,7 +60,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
   }
 
-  #result(sandbox, request, action, workspace = null) {
+  #result(sandbox, request, action, workspace = null, bootstrap = null) {
     const profile = sandboxProfile(request.profile);
     const resources = {
       cpu: sandbox.cpu ?? profile.resources?.cpu ?? null,
@@ -74,6 +76,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       resources,
       desired_resources: desiredResources,
       workspace,
+      bootstrap,
       capabilities: CAPABILITIES,
       provider_ref: providerRef(sandbox),
       evidence: {
@@ -196,6 +199,50 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     });
   }
 
+  async #prepareCommanderd(sandbox, artifact) {
+    const fs = sandbox?.fs;
+    if (!fs || typeof fs.uploadFile !== 'function' || typeof fs.downloadFile !== 'function'
+      || typeof fs.setFilePermissions !== 'function' || typeof fs.createFolder !== 'function') {
+      throw new TypeError('Daytona sandbox does not expose required commanderd bootstrap filesystem APIs');
+    }
+    const binDir = '.chef/bin';
+    const remotePath = '.chef/bin/commanderd';
+    let binDirExists = false;
+    if (typeof fs.getFileDetails === 'function') {
+      try {
+        await fs.getFileDetails(binDir);
+        binDirExists = true;
+      } catch (error) {
+        if (!notFound(error)) throw error;
+      }
+    }
+    if (!binDirExists) await fs.createFolder(binDir, '755');
+
+    let action = 'uploaded';
+    let needsUpload = true;
+    try {
+      const existing = await fs.downloadFile(remotePath);
+      if (Buffer.isBuffer(existing) && sha256Buffer(existing) === artifact.sha256) {
+        needsUpload = false;
+        action = 'reused';
+      }
+    } catch (error) {
+      if (!notFound(error)) throw error;
+    }
+    if (needsUpload) await fs.uploadFile(artifact.bytes, remotePath);
+    await fs.setFilePermissions(remotePath, { mode: '755' });
+    const remoteBytes = await fs.downloadFile(remotePath);
+    if (!Buffer.isBuffer(remoteBytes) || remoteBytes.length !== artifact.size
+      || sha256Buffer(remoteBytes) !== artifact.sha256) {
+      throw new Error('remote commanderd artifact digest verification failed');
+    }
+    return Object.freeze({
+      kind: 'commanderd', version: artifact.version, source_sha: artifact.source_sha,
+      sha256: artifact.sha256, provenance_verified: artifact.provenance_verified,
+      bytes: artifact.size, remote_path: remotePath, verified: true, action,
+    });
+  }
+
   async #cleanupPartial(sandbox, { createdHere, disposable, attemptedStart }) {
     if (!sandbox) return 'none';
     if (createdHere && disposable) {
@@ -228,11 +275,19 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
     const profile = sandboxProfile(request.profile);
     let sandbox = null;
+    let artifact = null;
     let createdHere = false;
     let attemptedStart = false;
     let action = 'reused';
     let stage = 'lookup';
     try {
+      if (request.bootstrap) {
+        stage = 'artifact';
+        artifact = await resolveCommanderdArtifact(this.artifactResolver, request.bootstrap, {
+          provider: 'daytona', request_id: request.request_id, profile: request.profile,
+        });
+      }
+      stage = 'lookup';
       sandbox = await this.#getByName(request.name);
       if (!sandbox) {
         stage = 'create';
@@ -272,7 +327,13 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         workspace = await this.#prepareWorkspace(sandbox, request.workspace, request);
         action = `${action}+workspace-${workspace.action}`;
       }
-      return this.#result(sandbox, request, action, workspace);
+      let bootstrap = null;
+      if (artifact) {
+        stage = 'bootstrap';
+        bootstrap = await this.#prepareCommanderd(sandbox, artifact);
+        action = `${action}+commanderd-${bootstrap.action}`;
+      }
+      return this.#result(sandbox, request, action, workspace, bootstrap);
     } catch {
       const cleanup = await this.#cleanupPartial(sandbox, {
         createdHere,

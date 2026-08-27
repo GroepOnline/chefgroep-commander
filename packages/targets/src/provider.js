@@ -1,3 +1,5 @@
+import { parseCommanderdArtifactRef } from './artifacts.js';
+
 const RAW_SECRET_KEY = /(?:api.?key|password|credential|secret|token)/i;
 const SECRET_REFERENCE_KEY = /(?:_ref|Refs?|references)$/i;
 const RAW_DAYTONA_KEY = /^dtn_[A-Za-z0-9]+$/;
@@ -78,6 +80,19 @@ function normalizeWorkspace(value) {
   return Object.freeze({ path: workspacePath, mode, repo_url: repoUrl, branch, depth });
 }
 
+function normalizeBootstrap(value) {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('bootstrap must be an object');
+  }
+  const keys = Object.keys(value);
+  if (keys.length !== 1 || keys[0] !== 'artifact_ref') {
+    throw new TargetPolicyError('bootstrap accepts only artifact_ref');
+  }
+  const parsed = parseCommanderdArtifactRef(value.artifact_ref);
+  return Object.freeze({ kind: 'commanderd', ...parsed });
+}
+
 function rejectRawSecrets(value, path = 'request') {
   if (typeof value === 'string' && RAW_DAYTONA_KEY.test(value)) {
     throw new TargetPolicyError(`${path} contains raw provider credentials`);
@@ -119,6 +134,7 @@ export function normalizePrepareRequest(request) {
     disposable: request.disposable === true,
     labels: { ...(request.labels ?? {}) },
     workspace: normalizeWorkspace(request.workspace),
+    bootstrap: normalizeBootstrap(request.bootstrap),
     secret_refs: secretRefs.map((ref) => ref.trim()),
   });
 }

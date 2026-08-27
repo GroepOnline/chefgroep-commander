@@ -24,6 +24,7 @@ Add `@chefgroep/commander-targets` with a small provider-neutral core and an exa
 - idempotent partial-failure cleanup: disposable new targets are deleted, named targets are preserved and best-effort stopped;
 - native Daytona filesystem workspace preparation for validated relative paths, without shell execution;
 - bounded GroepOnline GitHub materialization via Daytona `git.clone`; private clones require one opaque short-lived grant reference and an injected service-side grant broker.
+- immutable `commanderd` bootstrap from an opaque source-SHA + SHA-256 artifact reference. The service-side resolver must prove semver + provenance before any provider lookup; Daytona upload and a download-back digest check are fixed-path and shell-free.
 
 The `ci` profile starts at 2 vCPU / 4 GiB / 8 GiB. Other profiles may intentionally leave resources provider-default until measured. Profile selection belongs to Commander placement, not callers speaking Daytona.
 
@@ -42,4 +43,4 @@ The provider SDK can change without changing callers. `@daytona/sdk` is exact-pi
 
 A live read-only composition probe on 2026-08-27 resolved `chef-ci-burst` through the official SDK as `stopped` without lifecycle mutation. The grant seam has a concrete local broker path: `CommandWorkloadGrantBroker` invokes ChefFactory `company-control-github-grant` without a shell. Public GroepOnline repositories may clone directly; private clones fail closed unless that helper is explicitly configured. A lease must expire within 15 minutes, is used only as `git.clone` credentials, and is always released; Commander never calls Daytona `dangerouslyAuthenticate` or persists clone credentials. Existing repositories are reused only after origin and requested branch verification.
 
-Remaining CHE-190 work is Commander bootstrap from an immutable M4-produced artifact and the ChefGroep provider. The GitHub App issuer path is implemented but not deployed by this feature PR. Workspace preparation, private-clone broker contract and partial-failure cleanup are implemented. Commander bootstrap must not compile or fetch an unpinned daemon inside the sandbox. CHE-192 owns placement/pool selection above this contract.
+Remaining CHE-190 work is the ChefGroep provider plus wiring the real CHE-198 release resolver once M4 emits its immutable manifest/artifact. The bootstrap transport and verification contract are implemented, but no M5 code invents the M4 manifest or activates an unverified artifact. The GitHub App issuer path is implemented but not deployed by this feature PR. CHE-192 owns placement/pool selection above this contract.

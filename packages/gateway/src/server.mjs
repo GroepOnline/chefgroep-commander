@@ -299,6 +299,12 @@ function toolsList({ targetFabric = null } = {}) {
             },
             required: ['path'],
           },
+          bootstrap: {
+            type: 'object',
+            properties: { artifact_ref: { type: 'string' } },
+            required: ['artifact_ref'],
+            additionalProperties: false,
+          },
           secret_refs: { type: 'array', items: { type: 'string' } },
         },
         required: ['request_id', 'provider', 'profile', 'name'],
