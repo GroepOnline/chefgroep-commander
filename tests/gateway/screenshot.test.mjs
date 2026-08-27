@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,7 +33,9 @@ async function init(url) {
 test('machine.screenshot requires trusted screen.capture and returns blob metadata', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-'));
   const imagePath = path.join(dir, 'shot.png');
-  await fs.writeFile(imagePath, 'fake-image');
+  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('gateway')]);
+  await fs.writeFile(imagePath, image);
+  const sha256 = crypto.createHash('sha256').update(image).digest('hex');
   const screenPolicy = Policy.trusted({
     principal: { id: 'test-screen', kind: 'test' },
     capabilities: ['screen.capture'],
@@ -40,8 +43,8 @@ test('machine.screenshot requires trusted screen.capture and returns blob metada
   const fakeCapture = async () => ({
     path: imagePath,
     mime_type: 'image/png',
-    bytes: 10,
-    sha256: 'a'.repeat(64),
+    bytes: image.length,
+    sha256,
     backend: 'xdg-desktop-portal',
     captured_at: '2026-08-27T10:00:00.000Z',
   });
@@ -68,11 +71,41 @@ test('machine.screenshot requires trusted screen.capture and returns blob metada
     assert.equal(result.device_id, 'dev-screen');
     assert.equal(result.backend, 'xdg-desktop-portal');
     assert.equal(result.file_ref.path, imagePath);
-    assert.equal(result.blob_ref.id, `sha256:${'a'.repeat(64)}`);
-    assert.equal(result.bytes, 10);
+    assert.equal(result.blob_ref.id, `sha256:${sha256}`);
+    assert.equal(result.bytes, image.length);
     assert.equal(result.image_included, true);
     assert.equal(shot.json.result.content[1].type, 'image');
-    assert.equal(shot.json.result.content[1].data, Buffer.from('fake-image').toString('base64'));
+    assert.equal(shot.json.result.content[1].data, image.toString('base64'));
+  } finally {
+    await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('machine.screenshot fails closed when captured file integrity changes before embedding', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-integrity-'));
+  const imagePath = path.join(dir, 'shot.png');
+  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('payload')]);
+  await fs.writeFile(imagePath, image);
+  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  const fakeCapture = async () => ({
+    path: imagePath,
+    mime_type: 'image/png',
+    bytes: image.length,
+    sha256: '0'.repeat(64),
+    backend: 'xdg-desktop-portal',
+    captured_at: '2026-08-27T10:00:00.000Z',
+  });
+  const gw = createGateway({ deviceId: 'dev-screen-integrity', cwd: os.tmpdir(), host: '127.0.0.1', screenPolicy, screenCapture: fakeCapture });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 3, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-integrity' } },
+    });
+    assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_INTEGRITY_FAILED');
   } finally {
     await gw.close();
     await fs.rm(dir, { recursive: true, force: true });
