@@ -305,6 +305,10 @@ export class DaytonaSandboxProvider extends SandboxProvider {
             'chef.profile': request.profile,
             'chef.request_id': request.request_id,
           },
+          // Cost cap: auto-stop after at most 60 minutes of inactivity even for
+          // longer-lived (non-disposable) targets. Disposable targets set an
+          // explicit TTL via setTtl below; non-disposable targets are never
+          // auto-deleted (autoDeleteInterval: -1) and can be restarted on reuse.
           autoStopInterval: Math.min(request.ttl_minutes, 60),
           autoDeleteInterval: -1,
         };
