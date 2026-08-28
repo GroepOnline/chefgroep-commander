@@ -128,23 +128,62 @@ test('capture rejects non-PNG output, existing files and insecure output dirs', 
 
 
 test('Wayland portal denial never falls back to X11', async () => {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-consent-'));
+  for (const code of ['CANCELLED', 'TIMEOUT', 'PORTAL_DENIED']) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-consent-'));
+    try {
+      const secret = `leak-${code}-not-for-rpc`;
+      const portal = await executable(
+        dir,
+        'fake-gjs',
+        `printf '%s\\n' '{"ok":false,"code":"${code}","message":"${secret}","uri":"file:///${secret}","outputPath":"/${secret}"}'; printf '${secret}' >&2`,
+      );
+      const marker = path.join(dir, 'x11-called');
+      const x11 = await executable(dir, 'fake-x11', `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`);
+      await assert.rejects(
+        captureScreen({
+          outputDir: dir,
+          filename: 'consent.png',
+          backend: 'auto',
+          gjsBinary: portal,
+          x11Binary: x11,
+          env: { ...process.env, XDG_SESSION_TYPE: 'wayland', DISPLAY: ':99', WAYLAND_DISPLAY: 'wayland-0' },
+        }),
+        (error) => {
+          assert.equal(error instanceof ScreenCaptureError, true);
+          assert.equal(error.code, code);
+          const dump = JSON.stringify({ message: error.message, details: error.details });
+          assert.equal(dump.includes(secret), false);
+          assert.equal(dump.includes(marker), false);
+          return true;
+        },
+      );
+      await assert.rejects(fs.stat(marker), (error) => error?.code === 'ENOENT');
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('invalid portal helper stdout does not leak helper pipes', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-invalid-helper-'));
   try {
-    const portal = await executable(dir, 'fake-gjs', `printf '%s\n' '{"ok":false,"code":"CANCELLED","message":"user cancelled"}'`);
-    const marker = path.join(dir, 'x11-called');
-    const x11 = await executable(dir, 'fake-x11', `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`);
+    const secret = 'leak-invalid-helper-stdout';
+    const portal = await executable(dir, 'fake-gjs', `printf '%s\\n' '${secret}'`);
     await assert.rejects(
       captureScreen({
         outputDir: dir,
-        filename: 'consent.png',
-        backend: 'auto',
+        filename: 'bad.json.png',
+        backend: 'portal',
         gjsBinary: portal,
-        x11Binary: x11,
-        env: { ...process.env, XDG_SESSION_TYPE: 'wayland', DISPLAY: ':99', WAYLAND_DISPLAY: 'wayland-0' },
+        env: { ...process.env, XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' },
       }),
-      (error) => error instanceof ScreenCaptureError && error.code === 'CANCELLED',
+      (error) => {
+        assert.equal(error instanceof ScreenCaptureError, true);
+        assert.equal(error.code, 'INVALID_HELPER_RESULT');
+        assert.equal(JSON.stringify({ message: error.message, details: error.details }).includes(secret), false);
+        return true;
+      },
     );
-    await assert.rejects(fs.stat(marker), (error) => error?.code === 'ENOENT');
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

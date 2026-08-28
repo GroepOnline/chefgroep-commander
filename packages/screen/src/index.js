@@ -12,6 +12,7 @@ export const DEFAULT_CAPTURE_TIMEOUT_MS = 25_000;
 const CAPTURE_WATCHDOG_SLACK_MS = 2_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MANAGED_SCREEN_RE = /^screen-\d+-[0-9a-f-]+\.png$/i;
+const TYPED_CAPTURE_CODE_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const SCREEN_ENV_KEYS = Object.freeze([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TEMP', 'TMP', 'TERM',
   'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
@@ -52,7 +53,7 @@ function runProcess(command, args, { env, timeoutMs = DEFAULT_CAPTURE_TIMEOUT_MS
       finish(
         reject,
         new ScreenCaptureError(
-          missing ? `screen helper not found: ${command}` : error?.message || 'screen helper failed to start',
+          missing ? 'screen capture helper is not installed' : 'screen helper failed to start',
           missing ? 'HELPER_NOT_FOUND' : 'HELPER_SPAWN_FAILED',
           { command, errno: error?.code },
         ),
@@ -169,21 +170,20 @@ async function capturePortal(outputPath, options = {}) {
   try {
     parsed = result.stdout ? JSON.parse(result.stdout.split('\n').at(-1)) : null;
   } catch {
-    throw new ScreenCaptureError('invalid XDG portal helper response', 'INVALID_HELPER_RESULT', result);
+    throw new ScreenCaptureError('invalid XDG portal helper response', 'INVALID_HELPER_RESULT', {
+      backend: 'portal',
+    });
   }
   if (!parsed?.ok) {
-    throw new ScreenCaptureError(
-      parsed?.message || result.stderr || 'XDG portal screenshot failed',
-      parsed?.code || 'PORTAL_CAPTURE_FAILED',
-      parsed || result,
-    );
+    const code = TYPED_CAPTURE_CODE_RE.test(parsed?.code) ? parsed.code : 'PORTAL_CAPTURE_FAILED';
+    throw new ScreenCaptureError('XDG portal screenshot failed', code, { backend: 'portal' });
   }
   return metadataFor(outputPath, parsed.backend || 'xdg-desktop-portal');
 }
 async function captureX11(outputPath, options = {}) {
   const env = buildScreenEnv(options.env);
   if (!env.DISPLAY) {
-    throw new ScreenCaptureError('no X11 DISPLAY is available', 'NO_X11_DISPLAY');
+    throw new ScreenCaptureError('no X11 DISPLAY is available', 'NO_X11_DISPLAY', { backend: 'x11' });
   }
   const helperTimeoutMs = options.timeoutMs ?? DEFAULT_CAPTURE_TIMEOUT_MS;
   const result = await runProcess(
@@ -192,11 +192,7 @@ async function captureX11(outputPath, options = {}) {
     { env, timeoutMs: helperTimeoutMs + CAPTURE_WATCHDOG_SLACK_MS },
   );
   if (result.code !== 0) {
-    throw new ScreenCaptureError(
-      result.stderr || `X11 screenshot helper exited ${result.code}`,
-      'X11_CAPTURE_FAILED',
-      result,
-    );
+    throw new ScreenCaptureError('X11 screenshot failed', 'X11_CAPTURE_FAILED', { backend: 'x11' });
   }
   return metadataFor(outputPath, 'x11');
 }
@@ -299,8 +295,9 @@ async function runCapture(outputPath, options) {
   } catch (error) {
     if (error instanceof ScreenCaptureError) throw error;
     throw new ScreenCaptureError(
-      error?.message || 'XDG portal screenshot failed',
-      error?.code || 'PORTAL_CAPTURE_FAILED',
+      'XDG portal screenshot failed',
+      TYPED_CAPTURE_CODE_RE.test(error?.code) ? error.code : 'PORTAL_CAPTURE_FAILED',
+      { backend: 'portal' },
     );
   }
 }
@@ -320,9 +317,8 @@ export async function captureScreen(options = {}) {
     await fs.unlink(outputPath).catch(() => {});
     if (error instanceof ScreenCaptureError) throw error;
     throw new ScreenCaptureError(
-      error?.message || 'screen capture failed',
+      'screen capture failed',
       error?.code === 'ENOENT' ? 'INVALID_CAPTURE_FILE' : 'SCREEN_CAPTURE_FAILED',
-      { cause_code: error?.code },
     );
   }
 }
