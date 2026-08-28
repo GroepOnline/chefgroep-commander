@@ -163,11 +163,21 @@ async function captureX11(outputPath, options = {}) {
   if (!env.DISPLAY) {
     throw new ScreenCaptureError('no X11 DISPLAY is available', 'NO_X11_DISPLAY');
   }
-  const result = await runProcess(
-    options.x11Binary || 'gnome-screenshot',
-    ['-f', outputPath],
-    { env, timeoutMs: options.timeoutMs },
-  );
+  let result;
+  try {
+    result = await runProcess(
+      options.x11Binary || 'gnome-screenshot',
+      ['-f', outputPath],
+      { env, timeoutMs: options.timeoutMs },
+    );
+  } catch (error) {
+    if (error instanceof ScreenCaptureError) throw error;
+    throw new ScreenCaptureError(
+      error?.message || 'X11 screenshot helper failed to start',
+      'X11_CAPTURE_FAILED',
+      { cause: error?.code },
+    );
+  }
   if (result.code !== 0) {
     throw new ScreenCaptureError(
       result.stderr || `X11 screenshot helper exited ${result.code}`,
