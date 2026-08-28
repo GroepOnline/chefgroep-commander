@@ -63,3 +63,14 @@ test('screen.capture is trusted-only and must be explicitly granted', () => {
   assert.equal(captureTrusted.assertScreenCapture(), true);
   assert.equal(parseCapability('screen.capture').kind, 'screen.capture');
 });
+
+test('screen.capture is rate limited when screenPerMinute is configured', () => {
+  const policy = Policy.trusted({
+    principal: { id: 'screen-admin', kind: 'human' },
+    capabilities: ['screen.capture'],
+    rateLimits: { screenPerMinute: 2 },
+  });
+  assert.equal(policy.assertScreenCapture(), true);
+  assert.equal(policy.assertScreenCapture(), true);
+  assert.throws(() => policy.assertScreenCapture(), PolicyDeniedError);
+});
