@@ -191,20 +191,188 @@ test('machine.screenshot routes an explicit remote device before local screen po
       };
     },
   };
+  const bearerToken = 'screen-remote-route-token-123456';
   const gw = createGateway({
-    deviceId: 'dev-screen-local', cwd: os.tmpdir(), host: '127.0.0.1', remoteRouter,
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    bearerToken,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 5, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
+    }, bearerToken);
+    assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote');
+    assert.equal(shot.json.result.structuredContent.protocol, PROTOCOL_ID);
+    assert.equal(forwarded.deviceId, 'dev-screen-remote');
+    assert.equal(forwarded.message.params.name, 'machine.screenshot');
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot rejects unauthenticated remote forward when capture auth is required (AE2)', async () => {
+  let forwardCalled = false;
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-remote-noauth'; },
+    async forward(deviceId, message) {
+      forwardCalled = true;
+      return { jsonrpc: '2.0', id: message.id, result: { content: [], isError: false } };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
   });
   const { url } = await gw.listen();
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 5, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
+      jsonrpc: '2.0', id: 50, method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-remote-noauth' },
+      },
     });
-    assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote');
-    assert.equal(shot.json.result.structuredContent.protocol, PROTOCOL_ID);
-    assert.equal(forwarded.deviceId, 'dev-screen-remote');
+    assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_AUTH_REQUIRED');
+    assert.equal(forwardCalled, false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot forwards remote device with bearer and no local screenPolicy (AE3)', async () => {
+  let forwarded = null;
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-remote-bearer'; },
+    async forward(deviceId, message) {
+      forwarded = { deviceId, message };
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [{ type: 'text', text: '{}' }],
+          structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
+            device_id: deviceId,
+            mime_type: 'image/png',
+            bytes: 0,
+            sha256: 'b'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T08:00:00.000Z',
+            expires_at: '2026-08-28T08:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: '/remote/bearer.png',
+              expires_at: '2026-08-28T08:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'b'.repeat(64)}`,
+              sha256: 'b'.repeat(64),
+              bytes: 0,
+            },
+            image_included: false,
+          },
+          isError: false,
+        },
+      };
+    },
+  };
+  const bearerToken = 'screen-remote-bearer-token-123456';
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    bearerToken,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 51, method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-remote-bearer' },
+      },
+    }, bearerToken);
+    assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote-bearer');
+    assert.equal(forwarded.deviceId, 'dev-screen-remote-bearer');
     assert.equal(forwarded.message.params.name, 'machine.screenshot');
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot forwards remote device without bearer when screenRequireAuth is false', async () => {
+  let forwarded = null;
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-remote-open'; },
+    async forward(deviceId, message) {
+      forwarded = { deviceId, message };
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [{ type: 'text', text: '{}' }],
+          structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
+            device_id: deviceId,
+            mime_type: 'image/png',
+            bytes: 0,
+            sha256: 'c'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T09:00:00.000Z',
+            expires_at: '2026-08-28T09:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: '/remote/open.png',
+              expires_at: '2026-08-28T09:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'c'.repeat(64)}`,
+              sha256: 'c'.repeat(64),
+              bytes: 0,
+            },
+            image_included: false,
+          },
+          isError: false,
+        },
+      };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenRequireAuth: false,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 52, method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-remote-open' },
+      },
+    });
+    assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote-open');
+    assert.equal(forwarded.deviceId, 'dev-screen-remote-open');
   } finally {
     await gw.close();
   }
@@ -805,7 +973,11 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
     },
   };
   const gw = createGateway({
-    deviceId: 'dev-screen-local', cwd: os.tmpdir(), host: '127.0.0.1', remoteRouter,
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenRequireAuth: false,
   });
   const { url } = await gw.listen();
   try {

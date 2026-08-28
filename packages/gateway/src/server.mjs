@@ -405,6 +405,11 @@ export function createGateway(options) {
             code: 'UNKNOWN_DEVICE',
           });
         }
+        if (name === 'machine.screenshot' && screenRequireAuth && !bearerToken) {
+          return jsonRpcError(id, -32007, screenshotErrorMessage('SCREEN_CAPTURE_AUTH_REQUIRED'), {
+            code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
+          });
+        }
         const sanitizeForwarded = FORWARD_SANITIZERS[name];
         try {
           const forwarded = await remoteRouter.forward(addr.device_id, msg);
