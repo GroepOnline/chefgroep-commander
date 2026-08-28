@@ -84,7 +84,7 @@ test('forward abort uses constructor timeoutMs by default', async () => {
   }
 });
 
-test('forward accepts per-call timeoutMs override for tool posts', async () => {
+test('forward accepts per-call timeoutMs override for screenshot tool posts', async () => {
   const { delays, restore } = trackSetTimeoutDelays();
   try {
     let call = 0;
@@ -108,9 +108,9 @@ test('forward accepts per-call timeoutMs override for tool posts', async () => {
         method: 'tools/call',
         params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
       },
-      { timeoutMs: 30_000 },
+      { timeoutMs: 40_000 },
     );
-    assert.deepEqual(delays, [15_000, 30_000]);
+    assert.deepEqual(delays, [15_000, 40_000]);
   } finally {
     restore();
   }
@@ -130,15 +130,52 @@ test('initialize hop keeps constructor timeout when forward override is set', as
     const router = new RemoteDeviceRouter({
       routes: { dev_remote: 'https://remote.tailnet.example' },
       fetchImpl: fakeFetch,
-      timeoutMs: 12_345,
+      timeoutMs: 15_000,
     });
     await router.forward(
       'dev_remote',
       { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'machine.screenshot', arguments: {} } },
-      { timeoutMs: 30_000 },
+      { timeoutMs: 40_000 },
     );
-    assert.equal(delays[0], 12_345);
-    assert.equal(delays[1], 30_000);
+    assert.deepEqual(delays, [15_000, 40_000]);
+  } finally {
+    restore();
+  }
+});
+
+test('404 retry tools/call post keeps per-call timeoutMs and re-initialize stays constructor', async () => {
+  const { delays, restore } = trackSetTimeoutDelays();
+  try {
+    let call = 0;
+    const fakeFetch = async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'stale-session' });
+      }
+      if (call === 2) {
+        return jsonResponse({ jsonrpc: '2.0', id: 7, error: { code: -32001, message: 'gone' } }, { status: 404 });
+      }
+      if (call === 3) {
+        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'fresh-session' });
+      }
+      return jsonResponse({ jsonrpc: '2.0', id: 7, result: { routed: true } });
+    };
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: fakeFetch,
+      timeoutMs: 15_000,
+    });
+    await router.forward(
+      'dev_remote',
+      {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
+      },
+      { timeoutMs: 40_000 },
+    );
+    assert.deepEqual(delays, [15_000, 40_000, 15_000, 40_000]);
   } finally {
     restore();
   }
