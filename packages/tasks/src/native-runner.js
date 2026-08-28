@@ -96,12 +96,16 @@ export class NativeTaskRunner {
     this.tasks.set(request.task_id, meta);
     try {
       await this.client.spawn(prepared);
-      await this._record(meta, 'running');
-      meta.waiter = this._watch(meta);
     } catch (error) {
       meta.error = error instanceof Error ? error.message : String(error);
       try { await this._record(meta, 'failed', meta.error); } catch {}
+      return this._snapshot(meta);
     }
+    // The child is now owned by the supervisor. Poll it regardless of whether
+    // the running-state ledger write succeeds; otherwise a throwing _record
+    // would leave a live agent process with nobody watching it to completion.
+    try { await this._record(meta, 'running'); } catch {}
+    meta.waiter = this._watch(meta);
     return this._snapshot(meta);
   }
 
