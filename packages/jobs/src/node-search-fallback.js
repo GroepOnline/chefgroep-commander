@@ -51,7 +51,7 @@ export async function searchInProcess({
   let totalMatches = 0;
   let timedOut = false;
   let earlyTerminated = false;
-  const deadline = timeout ? Date.now() + timeout : null;
+  const deadline = timeout === undefined || timeout === null ? null : Date.now() + timeout;
   const fileRe = filePattern ? globToRegExp(filePattern) : null;
   const nameNeedle = ignoreCase === false ? pattern : pattern.toLowerCase();
   const contentRe = searchType === 'content' ? buildContentRegex(pattern, { ignoreCase, literalSearch }) : null;

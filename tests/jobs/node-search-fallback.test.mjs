@@ -87,3 +87,17 @@ test('fallback clamps maxResults=0 to the native minimum of one', async () => {
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('timeout=0 fails closed immediately like native search', async () => {
+  const cwd = await fixture();
+  try {
+    const out = await searchInProcess({
+      rootPath: cwd, pattern: 'needle', searchType: 'content', timeout: 0, maxResults: 20,
+    });
+    assert.equal(out.results.length, 0);
+    assert.equal(out.timedOut, true);
+    assert.equal(out.truncated, false);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
