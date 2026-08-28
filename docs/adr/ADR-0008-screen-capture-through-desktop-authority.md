@@ -22,7 +22,7 @@ The operation always requires `device_id`. It is routable through the existing p
 
 On Linux, Wayland and unknown desktop sessions use XDG Desktop Portal and keep the portal authoritative for permission and interactive consent. A portal denial, cancellation or timeout is returned directly and **never** falls back to X11. Native X11 capture is selected only when the active session explicitly reports `XDG_SESSION_TYPE=x11` and has a real `DISPLAY`.
 
-The MCP response contains structured metadata, a local file reference and a content-addressed SHA-256 blob reference. Screenshot bytes are not emitted as an unbounded terminal dump. A typed MCP image payload is allowed only below the 8 MiB response cap. The gateway verifies file size and SHA-256 again immediately before embedding.
+The MCP response contains structured metadata, a local file reference and a content-addressed SHA-256 blob reference. Screenshot bytes are not emitted as an unbounded terminal dump. A typed MCP image payload is allowed only when its base64 `data` string is at most 8 MiB (`8 * 1024 * 1024` characters). Raw PNG size is not the wire cap: a just-under-8-MiB PNG can encode larger than 8 MiB and is then omitted with `image_omit_reason: encoded_size_cap`. `include_image: false` omits with `caller_declined` and does not measure encoded size. The gateway verifies file size and SHA-256 again immediately before embedding. `file_ref.path` stays a device-local path, not a ChatGPT fetch URL.
 
 ## Security consequences
 

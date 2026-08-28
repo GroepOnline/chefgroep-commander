@@ -4,8 +4,10 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { createGateway, mcpImageFits, MAX_MCP_IMAGE_DATA_CHARS } from '../../packages/gateway/src/server.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
+import { captureScreen } from '../../packages/screen/src/index.js';
+import { PROTOCOL_ID, SCHEMA_VERSION } from '../../packages/protocol/src/index.js';
 
 async function post(url, sessionId, body, bearerToken = null) {
   const headers = {
@@ -73,13 +75,17 @@ test('machine.screenshot requires trusted screen.capture and authenticated gatew
     }, bearerToken);
     const result = shot.json.result.structuredContent;
     assert.equal(result.device_id, 'dev-screen');
+    assert.equal(result.protocol, PROTOCOL_ID);
+    assert.equal(result.schema_version, SCHEMA_VERSION);
     assert.equal(result.backend, 'xdg-desktop-portal');
     assert.equal(result.file_ref.path, imagePath);
     assert.equal(result.blob_ref.id, `sha256:${sha256}`);
     assert.equal(result.bytes, image.length);
     assert.equal(result.image_included, true);
+    assert.equal(result.image_omit_reason, undefined);
     assert.equal(shot.json.result.content[1].type, 'image');
     assert.equal(shot.json.result.content[1].data, image.toString('base64'));
+    assert.equal(shot.json.result.content[0].text, JSON.stringify(result));
   } finally {
     await gw.close();
     await fs.rm(dir, { recursive: true, force: true });
@@ -366,6 +372,344 @@ test('gateway listen still serves healthz when screenshot retention reconcile fa
     const health = await fetch(healthUrl);
     assert.equal(health.status, 200);
     assert.equal((await health.json()).ok, true);
+  } finally {
+    await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+function trustedPolicy(id) {
+  return Policy.trusted({ principal: { id, kind: 'test' }, capabilities: ['screen.capture'] });
+}
+
+async function executable(dir, name, body) {
+  const file = path.join(dir, name);
+  await fs.writeFile(file, `#!/bin/sh\nset -eu\n${body}\n`, { mode: 0o755 });
+  return file;
+}
+
+test('mcpImageFits uses encoded base64 length, not raw PNG bytes', () => {
+  assert.equal(mcpImageFits(6_291_456), true);
+  assert.equal(mcpImageFits(6_291_457), false);
+  assert.equal(6_291_457 < MAX_MCP_IMAGE_DATA_CHARS, true);
+  assert.equal(4 * Math.ceil(6_291_457 / 3) > MAX_MCP_IMAGE_DATA_CHARS, true);
+});
+
+test('machine.screenshot omits image when encoded size exceeds 8 MiB', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-cap-'));
+  if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
+  const imagePath = path.join(dir, 'shot.png');
+  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('small')]);
+  await fs.writeFile(imagePath, image);
+  const sha256 = crypto.createHash('sha256').update(image).digest('hex');
+  const claimedBytes = 6_291_457;
+  const bearerToken = 'screen-encoded-cap-token-123456';
+  const gw = createGateway({
+    deviceId: 'dev-screen-cap',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: trustedPolicy('test-screen-cap'),
+    screenCapture: async () => ({
+      path: imagePath,
+      mime_type: 'image/png',
+      bytes: claimedBytes,
+      sha256,
+      backend: 'xdg-desktop-portal',
+      captured_at: '2026-08-28T10:00:00.000Z',
+    }),
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 20, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-cap' } },
+    }, bearerToken);
+    const result = shot.json.result.structuredContent;
+    assert.equal(result.image_included, false);
+    assert.equal(result.image_omit_reason, 'encoded_size_cap');
+    assert.equal(result.file_ref.path, imagePath);
+    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+    assert.equal(shot.json.result.content[0].text, JSON.stringify(result));
+    assert.equal((await fs.stat(imagePath)).isFile(), true);
+  } finally {
+    await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('machine.screenshot include_image false omits without measuring size', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-declined-'));
+  const imagePath = path.join(dir, 'shot.png');
+  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('declined')]);
+  await fs.writeFile(imagePath, image);
+  const sha256 = crypto.createHash('sha256').update(image).digest('hex');
+  const bearerToken = 'screen-declined-token-123456';
+  const gw = createGateway({
+    deviceId: 'dev-screen-declined',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: trustedPolicy('test-screen-declined'),
+    screenCapture: async () => ({
+      path: imagePath,
+      mime_type: 'image/png',
+      bytes: image.length,
+      sha256,
+      backend: 'xdg-desktop-portal',
+      captured_at: '2026-08-28T10:00:00.000Z',
+    }),
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 21, method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-declined', include_image: false },
+      },
+    }, bearerToken);
+    const result = shot.json.result.structuredContent;
+    assert.equal(result.image_included, false);
+    assert.equal(result.image_omit_reason, 'caller_declined');
+    assert.equal(result.file_ref.path, imagePath);
+    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+  } finally {
+    await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('machine.screenshot RPC errors never include helper secrets or fs paths', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-secret-'));
+  if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
+  const secret = 'leak-token-CHE202-portal-secret';
+  const portal = await executable(
+    dir,
+    'fake-gjs',
+    `printf '%s\\n' '{"ok":false,"code":"PORTAL_DENIED","message":"${secret}","uri":"file:///${secret}","outputPath":"/${secret}"}'; printf '${secret}' >&2`,
+  );
+  const marker = path.join(dir, 'x11-called');
+  const x11 = await executable(dir, 'fake-x11', `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`);
+  const bearerToken = 'screen-secret-token-1234567890';
+  const gw = createGateway({
+    deviceId: 'dev-screen-secret',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: trustedPolicy('test-screen-secret'),
+    screenOutputDir: dir,
+    screenCapture: (opts) => captureScreen({
+      ...opts,
+      filename: 'consent.png',
+      backend: 'auto',
+      gjsBinary: portal,
+      x11Binary: x11,
+      env: { ...process.env, XDG_SESSION_TYPE: 'wayland', DISPLAY: ':99', WAYLAND_DISPLAY: 'wayland-0' },
+    }),
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 22, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-secret' } },
+    }, bearerToken);
+    const body = JSON.stringify(shot.json);
+    assert.equal(shot.json.error.code, -32006);
+    assert.equal(shot.json.error.data.code, 'PORTAL_DENIED');
+    assert.equal(body.includes(secret), false);
+    await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
+  } finally {
+    await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('machine.screenshot maps missing capture path to -32006 without leaking it', async () => {
+  const secretPath = '/home/secret-user-CHE202/missing-shot.png';
+  const bearerToken = 'screen-missing-token-123456';
+  const gw = createGateway({
+    deviceId: 'dev-screen-missing',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: trustedPolicy('test-screen-missing'),
+    screenCapture: async () => ({
+      path: secretPath,
+      mime_type: 'image/png',
+      bytes: 32,
+      sha256: 'd'.repeat(64),
+      backend: 'xdg-desktop-portal',
+      captured_at: '2026-08-28T10:00:00.000Z',
+    }),
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 23, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-missing' } },
+    }, bearerToken);
+    assert.equal(shot.json.error.code, -32006);
+    assert.notEqual(shot.json.error.code, -32603);
+    assert.equal(JSON.stringify(shot.json).includes(secretPath), false);
+    assert.equal(JSON.stringify(shot.json).includes('secret-user-CHE202'), false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot maps measure failures to -32006 without Node err.message', async () => {
+  const secretPath = '/var/secret-measure-CHE202/screens';
+  const bearerToken = 'screen-measure-token-123456';
+  const gw = createGateway({
+    deviceId: 'dev-screen-measure',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: trustedPolicy('test-screen-measure'),
+    screenOutputDir: '/tmp',
+    measureScreenshots: async () => {
+      throw new Error(`ENOENT: no such file or directory, scandir '${secretPath}'`);
+    },
+    screenCapture: async () => {
+      throw new Error('must not capture');
+    },
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 24, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-measure' } },
+    }, bearerToken);
+    assert.equal(shot.json.error.code, -32006);
+    assert.equal(JSON.stringify(shot.json).includes(secretPath), false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images', async () => {
+  const secret = 'leak-forwarded-CHE202-secret';
+  const oversize = 'A'.repeat(MAX_MCP_IMAGE_DATA_CHARS + 1);
+  const remotePath = '/var/lib/chefgroep-commander/screens/kept.png';
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-remote'; },
+    async forward(_deviceId, message) {
+      const mode = message.params?.arguments?.mode;
+      if (mode === 'rpc-32603') {
+        return {
+          jsonrpc: '2.0',
+          id: message.id,
+          error: {
+            code: -32603,
+            message: `fs.stat ${secret}`,
+            data: { details: { stderr: secret, outputPath: secret } },
+          },
+        };
+      }
+      if (mode === 'rpc-32006') {
+        return {
+          jsonrpc: '2.0',
+          id: message.id,
+          error: {
+            code: -32006,
+            message: secret,
+            data: { code: 'PORTAL_DENIED', details: { outputPath: secret, uri: secret, backend: 'portal' } },
+          },
+        };
+      }
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [
+            { type: 'text', text: '{}' },
+            { type: 'image', mimeType: 'image/png', data: oversize },
+          ],
+          structuredContent: {
+            device_id: 'dev-screen-remote',
+            file_ref: { kind: 'local-path', path: remotePath },
+            blob_ref: { kind: 'sha256', id: `sha256:${'e'.repeat(64)}` },
+            image_included: true,
+          },
+          isError: false,
+        },
+      };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local', cwd: os.tmpdir(), host: '127.0.0.1', remoteRouter,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const dumped = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 25, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'rpc-32603' } },
+    });
+    assert.equal(dumped.json.error.code, -32006);
+    assert.equal(JSON.stringify(dumped.json).includes(secret), false);
+
+    const portal = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 26, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'rpc-32006' } },
+    });
+    assert.equal(portal.json.error.code, -32006);
+    assert.equal(portal.json.error.data.code, 'PORTAL_DENIED');
+    assert.equal(portal.json.error.data.details.backend, 'portal');
+    assert.equal(JSON.stringify(portal.json).includes(secret), false);
+    assert.equal(portal.json.error.data.details.outputPath, undefined);
+
+    const oversized = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 27, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
+    });
+    const result = oversized.json.result.structuredContent;
+    assert.equal(result.image_included, false);
+    assert.equal(result.image_omit_reason, 'encoded_size_cap');
+    assert.equal(result.file_ref.path, remotePath);
+    assert.equal(oversized.json.result.content.some((item) => item.type === 'image'), false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('gateway listen re-arm unlinks a managed screenshot when remaining TTL elapses', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-timer-'));
+  if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('ttl')]);
+  const live = path.join(dir, 'screen-9-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
+  await fs.writeFile(live, png);
+  const now = Date.now();
+  const remainingMs = 250;
+  await fs.utimes(live, new Date(now - (60_000 - remainingMs)), new Date(now - (60_000 - remainingMs)));
+  const gw = createGateway({
+    deviceId: 'dev-screen-timer',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: trustedPolicy('test-screen-timer'),
+    screenOutputDir: dir,
+    screenCapture: async () => {
+      throw new Error('listen re-arm must not capture');
+    },
+    bearerToken: 'screen-timer-token-1234567890',
+    screenRetentionMs: 60_000,
+  });
+  try {
+    await gw.listen();
+    await new Promise((resolve) => setTimeout(resolve, remainingMs + 500));
+    await assert.rejects(fs.stat(live), { code: 'ENOENT' });
   } finally {
     await gw.close();
     await fs.rm(dir, { recursive: true, force: true });
