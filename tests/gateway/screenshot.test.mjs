@@ -4,7 +4,12 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { createGateway, mcpImageFits, MAX_MCP_IMAGE_DATA_CHARS } from '../../packages/gateway/src/server.mjs';
+import {
+  createGateway,
+  mcpImageFits,
+  mcpImagePayloadFits,
+  MAX_MCP_IMAGE_DATA_CHARS,
+} from '../../packages/gateway/src/server.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
 import { captureScreen } from '../../packages/screen/src/index.js';
 import { PROTOCOL_ID, SCHEMA_VERSION } from '../../packages/protocol/src/index.js';
@@ -418,6 +423,36 @@ test('mcpImageFits uses encoded base64 length, not raw PNG bytes', () => {
   assert.equal(4 * Math.ceil(6_291_457 / 3) > MAX_MCP_IMAGE_DATA_CHARS, true);
 });
 
+test('mcpImagePayloadFits sums UTF-8 bytes across image blocks', () => {
+  const halfPlus = Math.floor(MAX_MCP_IMAGE_DATA_CHARS / 2) + 1;
+  const underEach = 'A'.repeat(halfPlus);
+  assert.equal(underEach.length < MAX_MCP_IMAGE_DATA_CHARS, true);
+  assert.equal(
+    mcpImagePayloadFits([
+      { type: 'text', text: '{}' },
+      { type: 'image', mimeType: 'image/png', data: underEach },
+    ]),
+    true,
+  );
+  assert.equal(
+    mcpImagePayloadFits([
+      { type: 'image', mimeType: 'image/png', data: underEach },
+      { type: 'image', mimeType: 'image/png', data: underEach },
+    ]),
+    false,
+  );
+  const fourByteChar = '😀';
+  const utf8Heavy = fourByteChar.repeat(2_097_153);
+  assert.equal(utf8Heavy.length < MAX_MCP_IMAGE_DATA_CHARS, true);
+  assert.equal(Buffer.byteLength(utf8Heavy, 'utf8') > MAX_MCP_IMAGE_DATA_CHARS, true);
+  assert.equal(
+    mcpImagePayloadFits([{ type: 'image', mimeType: 'image/png', data: utf8Heavy }]),
+    false,
+  );
+  assert.equal(mcpImagePayloadFits([]), true);
+  assert.equal(mcpImagePayloadFits(null), true);
+});
+
 test('machine.screenshot omits image when encoded size exceeds 8 MiB', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-cap-'));
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
@@ -616,6 +651,76 @@ test('machine.screenshot maps measure failures to -32006 without Node err.messag
     }, bearerToken);
     assert.equal(shot.json.error.code, -32006);
     assert.equal(JSON.stringify(shot.json).includes(secretPath), false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot omits when summed image UTF-8 payload exceeds cap', async () => {
+  const halfPlus = Math.floor(MAX_MCP_IMAGE_DATA_CHARS / 2) + 1;
+  const block = 'B'.repeat(halfPlus);
+  assert.equal(block.length < MAX_MCP_IMAGE_DATA_CHARS, true);
+  const remotePath = '/var/lib/chefgroep-commander/screens/summed.png';
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-summed'; },
+    async forward(deviceId, message) {
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [
+            { type: 'text', text: '{}' },
+            { type: 'image', mimeType: 'image/png', data: block },
+            { type: 'image', mimeType: 'image/png', data: block },
+          ],
+          structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
+            device_id: deviceId,
+            mime_type: 'image/png',
+            bytes: 1024,
+            sha256: 'f'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T08:00:00.000Z',
+            expires_at: '2026-08-28T08:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: remotePath,
+              expires_at: '2026-08-28T08:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'f'.repeat(64)}`,
+              sha256: 'f'.repeat(64),
+              bytes: 1024,
+            },
+            image_included: true,
+          },
+          isError: false,
+        },
+      };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenRequireAuth: false,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 29, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-summed' } },
+    });
+    const result = shot.json.result.structuredContent;
+    assert.equal(result.image_included, false);
+    assert.equal(result.image_omit_reason, 'encoded_size_cap');
+    assert.equal(result.file_ref.path, remotePath);
+    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
   } finally {
     await gw.close();
   }

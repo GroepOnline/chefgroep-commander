@@ -69,6 +69,18 @@ export function mcpImageFits(byteLength) {
   return 4 * Math.ceil(byteLength / 3) <= MAX_MCP_IMAGE_DATA_CHARS;
 }
 
+export function mcpImagePayloadFits(content) {
+  if (!Array.isArray(content)) return true;
+  let sum = 0;
+  for (const item of content) {
+    if (item?.type === 'image' && typeof item.data === 'string') {
+      sum += Buffer.byteLength(item.data, 'utf8');
+      if (sum > MAX_MCP_IMAGE_DATA_CHARS) return false;
+    }
+  }
+  return true;
+}
+
 function screenshotErrorMessage(code) {
   return SCREENSHOT_ERROR_MESSAGES[code] || SCREENSHOT_ERROR_MESSAGES.SCREEN_CAPTURE_FAILED;
 }
@@ -121,14 +133,12 @@ function applyScreenshotImageCap(result, wantImage) {
     return omitScreenshotImage(result, SCREENSHOT_OMIT_REASON.caller_declined);
   }
   const content = Array.isArray(result.content) ? result.content : [];
-  const oversize = content.some(
-    (item) => item?.type === 'image' && typeof item.data === 'string' && item.data.length > MAX_MCP_IMAGE_DATA_CHARS,
-  );
+  const payloadOversize = !mcpImagePayloadFits(content);
   const structured = result.structuredContent && typeof result.structuredContent === 'object'
     ? result.structuredContent
     : {};
   const claimedOversize = Number.isInteger(structured.bytes) && !mcpImageFits(structured.bytes);
-  if (oversize || (claimedOversize && content.some((item) => item?.type === 'image'))) {
+  if (payloadOversize || (claimedOversize && content.some((item) => item?.type === 'image'))) {
     if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.encoded_size_cap)) return result;
     return omitScreenshotImage(result, SCREENSHOT_OMIT_REASON.encoded_size_cap);
   }
