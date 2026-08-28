@@ -32,7 +32,8 @@ The MCP response contains structured metadata, a local file reference and a cont
 - Enabling screen capture requires gateway bearer authentication; `COMMANDER_SCREEN_CAPTURE=1` without `COMMANDER_BEARER_TOKEN_FILE` fails startup.
 - The helper receives an allowlisted desktop environment, not the service's complete environment or unrelated secrets.
 - Capture artifacts stay device-local in an owner-only directory (`0700`) and are normalized to `0600` files.
-- Managed screenshots have bounded retention: 15 minutes by default, configurable from 1 minute to 24 hours; per-capture timers delete files and startup cleanup reconciles leftovers after a crash/restart.
+- Managed screenshots have bounded retention: 15 minutes by default, configurable from 1 minute to 24 hours; per-capture timers delete files and startup reconciliation both removes already-expired leftovers and reschedules deletion timers for not-yet-expired captures, so files never outlive retention across a crash/restart.
+- Captures are rate limited (12 per minute by default, `COMMANDER_SCREEN_PER_MINUTE`, 1–600) so a trusted caller cannot issue unbounded captures and exhaust disk.
 - No external telemetry, hosted screenshot service or vendor remote transport is introduced.
 - Enabling this capability is a device-level operational decision via `COMMANDER_SCREEN_CAPTURE=1`.
 
