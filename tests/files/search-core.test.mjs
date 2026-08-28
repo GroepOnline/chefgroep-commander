@@ -82,6 +82,52 @@ test('symlink pointing outside allowed root is skipped', async () => {
   });
 });
 
+test('directory symlink pointing outside allowed root is skipped', async () => {
+  await withCorpus(async (root) => {
+    const outside = await fs.mkdtemp(path.join(tmpRoot(), 'search-core-out-'));
+    try {
+      await fs.writeFile(path.join(outside, 'secret.txt'), 'CHE_NEEDLE\n');
+      await fs.writeFile(path.join(root, 'inside.txt'), 'CHE_NEEDLE\n');
+      await fs.symlink(outside, path.join(root, 'escape-dir'));
+
+      const { results, totalMatches } = await walkSearch({
+        rootPath: root,
+        pattern: 'CHE_NEEDLE',
+        searchType: 'content',
+        ignoreCase: true,
+        maxResults: 50,
+        validatePath: makeValidate(root),
+      });
+
+      assert.equal(totalMatches, 1);
+      assert.equal(results[0].file, await fs.realpath(path.join(root, 'inside.txt')));
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+test('directory symlink inside the root still searches its children', async () => {
+  await withCorpus(async (root) => {
+    await fs.mkdir(path.join(root, 'realdir'));
+    await fs.writeFile(path.join(root, 'realdir', 'nested.txt'), 'CHE_NEEDLE\n');
+    await fs.symlink(path.join(root, 'realdir'), path.join(root, 'linkdir'));
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      ignoreCase: true,
+      maxResults: 50,
+      validatePath: makeValidate(root),
+    });
+
+    assert.ok(totalMatches >= 1);
+    assert.ok(results.every((r) => r.file.startsWith(root)));
+    assert.ok(results.every((r) => r.file.endsWith(`${path.sep}nested.txt`)));
+  });
+});
+
 test('literalSearch still reports line hits after includes() prefilter', async () => {
   await withCorpus(async (root) => {
     await fs.writeFile(path.join(root, 'a.txt'), 'nope\n');
