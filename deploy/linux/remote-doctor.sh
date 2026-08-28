@@ -71,16 +71,16 @@ set -e
 GATE=0
 if [[ "$curl_status" -eq 0 && -n "${health:-}" && -f "$DOCTOR_JS" ]]; then
   printf 'health=%s\n' "$health"
-  set +e
+  set +eu
   printf '%s' "$health" | node "$DOCTOR_JS" "${DOCTOR_ARGS[@]}"
   GATE=$?
-  set -e
+  set -eu
 else
   printf 'health=unavailable\n'
   if [[ -f "$DOCTOR_JS" ]]; then
-    set +e
+    set +eu
     node "$DOCTOR_JS" --offline "${DOCTOR_ARGS[@]}"
-    set -e
+    set -eu
   fi
   GATE=1
 fi
