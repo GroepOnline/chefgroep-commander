@@ -64,6 +64,17 @@ test('corrupt or wrong-device ledgers fail health closed', async () => {
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
+test('a ledger file containing JSON null fails health closed instead of crashing', async () => {
+  const { dir, binary } = await fixture();
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), 'null');
+    const health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.persistence.runtime_ledger, 'invalid');
+    assert.ok(health.degraded_reasons.includes('runtime_ledger_invalid'));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
 test('native run ledger contributes lost records and invalid state fails closed', async () => {
   const { dir, binary } = await fixture();
   try {

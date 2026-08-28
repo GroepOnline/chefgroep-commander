@@ -16,6 +16,9 @@ function summarizeLedger(file, deviceId) {
   } catch {
     return { status: 'corrupt', present: true, counts };
   }
+  if (value === null || typeof value !== 'object') {
+    return { status: 'invalid', present: true, counts };
+  }
   if (value.device_id && value.device_id !== deviceId) {
     return { status: 'wrong_device', present: true, counts };
   }
