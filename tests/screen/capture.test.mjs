@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, ScreenCaptureError } from '../../packages/screen/src/index.js';
+import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, rescheduleScreenshotRetention, ScreenCaptureError } from '../../packages/screen/src/index.js';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -155,6 +155,27 @@ test('cleanup removes only expired Commander-managed screenshot files', async ()
     await assert.rejects(fs.stat(oldManaged), (error) => error?.code === 'ENOENT');
     assert.ok((await fs.stat(freshManaged)).isFile());
     assert.ok((await fs.stat(unrelated)).isFile());
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('reschedule reports surviving managed files and reschedules their deletion', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-resched-'));
+  try {
+    const oldManaged = path.join(dir, 'screen-1000-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
+    const freshManaged = path.join(dir, 'screen-2000-11111111-2222-3333-4444-555555555555.png');
+    await fs.writeFile(oldManaged, PNG);
+    await fs.writeFile(freshManaged, PNG);
+    const now = Date.now();
+    await fs.utimes(oldManaged, new Date(now - 120_000), new Date(now - 120_000));
+    await fs.utimes(freshManaged, new Date(now - 10_000), new Date(now - 10_000));
+    const timers = await rescheduleScreenshotRetention(dir, { olderThanMs: 60_000, now });
+    // Expired file is removed on startup; the fresh one survives with a timer.
+    await assert.rejects(fs.stat(oldManaged), (error) => error?.code === 'ENOENT');
+    assert.ok((await fs.stat(freshManaged)).isFile());
+    assert.equal(timers.length, 1);
+    for (const timer of timers) clearTimeout(timer);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
