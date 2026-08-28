@@ -511,7 +511,7 @@ where
                 Err(_) => break,
             }
         }
-    });
+    })
 }
 
 fn apply_exit_status(job: &mut NativeJob, status: ExitStatus) {
