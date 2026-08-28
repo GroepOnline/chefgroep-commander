@@ -4,7 +4,16 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, defaultScreenOutputDir, reconcileScreenshotRetention, rescheduleScreenshotRetention, ScreenCaptureError } from '../../packages/screen/src/index.js';
+import {
+  buildScreenEnv,
+  captureScreen,
+  cleanupExpiredScreenshots,
+  defaultScreenOutputDir,
+  HELPER_STDIO_MAX_BYTES,
+  reconcileScreenshotRetention,
+  rescheduleScreenshotRetention,
+  ScreenCaptureError,
+} from '../../packages/screen/src/index.js';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -277,6 +286,72 @@ test('startup retention returns remaining TTL for live managed files', async () 
     assert.equal(result.live[0].path, live);
     assert.ok(result.live[0].remainingMs >= 49_000 && result.live[0].remainingMs <= 51_000);
     await assert.rejects(fs.stat(expired), (error) => error?.code === 'ENOENT');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('watchdog timeout bounds helper stdio and returns typed TIMEOUT without flood', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-stdio-cap-'));
+  try {
+    const marker = 'CHE223-STDIO-FLOOD-MUST-NOT-LEAK';
+    const floodBytes = HELPER_STDIO_MAX_BYTES + 64 * 1024;
+    const portal = await executable(
+      dir,
+      'fake-gjs',
+      `head -c ${floodBytes} /dev/zero | tr '\\0' 'x' >&2
+printf '%s' '${marker}' >&2
+while true; do sleep 1; done`,
+    );
+    await assert.rejects(
+      captureScreen({
+        outputDir: dir,
+        filename: 'stdio-cap.png',
+        backend: 'portal',
+        gjsBinary: portal,
+        timeoutMs: 50,
+        env: { ...process.env, XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' },
+      }),
+      (error) => {
+        assert.equal(error instanceof ScreenCaptureError, true);
+        assert.equal(error.code, 'TIMEOUT');
+        const dump = JSON.stringify({ message: error.message, details: error.details });
+        assert.equal(dump.includes(marker), false);
+        assert.equal(error.details?.stdout, undefined);
+        assert.equal(error.details?.stderr, undefined);
+        return true;
+      },
+    );
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('watchdog SIGKILLs helper that ignores SIGTERM', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-sigkill-'));
+  try {
+    const portal = await executable(
+      dir,
+      'fake-gjs',
+      `trap '' TERM
+echo $$ > "$3.pid"
+while true; do sleep 0.05; done`,
+    );
+    await assert.rejects(
+      captureScreen({
+        outputDir: dir,
+        filename: 'sigkill.png',
+        backend: 'portal',
+        gjsBinary: portal,
+        timeoutMs: 50,
+        env: { ...process.env, XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' },
+      }),
+      (error) => error instanceof ScreenCaptureError && error.code === 'TIMEOUT',
+    );
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    const pid = Number(await fs.readFile(path.join(dir, 'sigkill.png.pid'), 'utf8'));
+    assert.ok(Number.isInteger(pid) && pid > 1);
+    assert.throws(() => process.kill(pid, 0), (error) => error?.code === 'ESRCH');
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
