@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ARTIFACT=""; EXPECTED_HASH=""; EXPECTED_SHA=""; APPLY=0; ACTIVATE=0; START_MODE="none"; REQUIRE_NATIVE=0
-INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$HOME/.local/share/chefgroep-commander}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UNIT_INSTALL_ROOT="$HOME/.local/share/chefgroep-commander"
+INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$UNIT_INSTALL_ROOT}"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
 UNIT_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 usage(){ echo "usage: $0 --artifact=FILE --sha256=HEX [--expected-sha=SHA] [--require-native] [--apply] [--activate] [--start|--restart]" >&2; }
@@ -31,16 +33,33 @@ tar -xzf "$ARTIFACT" -C "$STAGE"
 [[ -f "$STAGE/release-manifest.json" && -f "$STAGE/SHA256SUMS" ]] || { echo "release manifest missing" >&2; exit 1; }
 (cd "$STAGE" && sha256sum -c SHA256SUMS >/dev/null)
 
-readarray -t META < <(node - "$STAGE/release-manifest.json" <<'NODE'
-const m=require(process.argv[2]);
-if(m.product!=='chefgroep-commander'||![1,2].includes(m.schema_version))process.exit(2);
-if(m.schema_version===2&&m.artifact_format!=='runtime-native-tar-gzip-v2')process.exit(2);
-console.log(m.schema_version); console.log(m.git_sha||''); console.log(m.artifact_format||'');
-console.log(m.native_target||''); console.log(m.commanderd_path||''); console.log(m.commanderd_sha256||'');
-NODE
-)
-[[ ${#META[@]} -eq 6 ]] || { echo "release manifest invalid" >&2; exit 1; }
-SCHEMA="${META[0]}"; SHA="${META[1]}"; FORMAT="${META[2]}"; NATIVE_TARGET="${META[3]}"; COMMANDERD_PATH="${META[4]}"; COMMANDERD_HASH="${META[5]}"
+canonical_path() {
+  node -e 'process.stdout.write(require("node:path").resolve(process.argv[1]))' "$1"
+}
+assert_unit_install_root() {
+  local expected actual
+  expected="$(canonical_path "$UNIT_INSTALL_ROOT")"
+  actual="$(canonical_path "$INSTALL_ROOT")"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "COMMANDER_INSTALL_ROOT=$INSTALL_ROOT diverges from unit path $UNIT_INSTALL_ROOT; refusing to write a binary the unit will not exec" >&2
+    exit 1
+  fi
+}
+
+SCHEMA=""; SHA=""; FORMAT=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; PROFILE=""
+while IFS= read -r line; do
+  [[ "$line" == *=* ]] || continue
+  case "${line%%=*}" in
+    schema_version) SCHEMA="${line#schema_version=}";;
+    git_sha) SHA="${line#git_sha=}";;
+    artifact_format) FORMAT="${line#artifact_format=}";;
+    native_target) NATIVE_TARGET="${line#native_target=}";;
+    commanderd_path) COMMANDERD_PATH="${line#commanderd_path=}";;
+    commanderd_sha256) COMMANDERD_HASH="${line#commanderd_sha256=}";;
+    profile) PROFILE="${line#profile=}";;
+  esac
+done < <(node "$SCRIPT_DIR/read-release-manifest.mjs" "$STAGE/release-manifest.json")
+[[ -n "$SCHEMA" && -n "$PROFILE" ]] || { echo "release manifest invalid" >&2; exit 1; }
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "release git sha invalid" >&2; exit 1; }
 [[ -z "$EXPECTED_SHA" || "$SHA" == "$EXPECTED_SHA" ]] || { echo "release git sha mismatch" >&2; exit 1; }
 
@@ -63,6 +82,7 @@ NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null 
 (( NODE_MAJOR >= 22 )) || { echo "node>=22 required (got $NODE_MAJOR)" >&2; exit 1; }
 printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$APPLY" "$ACTIVATE" "$START_MODE"
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
+assert_unit_install_root
 
 mkdir -p "$INSTALL_ROOT/releases" "$CONFIG_ROOT" "$UNIT_ROOT"
 RELEASE="$INSTALL_ROOT/releases/$SHA"
@@ -88,14 +108,7 @@ fi
 
 set_native_config() {
   local mode="$1" file="$CONFIG_ROOT/env" value="$INSTALL_ROOT/current/bin/commanderd"
-  node - "$file" "$mode" "$value" <<'NODE'
-const fs=require('node:fs'); const [file,mode,value]=process.argv.slice(2);
-let lines=fs.readFileSync(file,'utf8').split(/\r?\n/).filter(Boolean);
-lines=lines.filter((line)=>!line.startsWith('COMMANDER_COMMANDERD_BIN='));
-if(mode==='native') lines.push(`COMMANDER_COMMANDERD_BIN=${value}`);
-fs.writeFileSync(file,`${lines.join('\n')}\n`,{mode:0o600});
-NODE
-  chmod 0600 "$file"
+  node "$SCRIPT_DIR/rewrite-commander-env.mjs" "$file" "$mode" "$value"
 }
 
 if (( ACTIVATE == 1 )); then

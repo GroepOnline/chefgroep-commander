@@ -24,6 +24,8 @@ test('migration shell entrypoints parse with bash', () => {
     const result = run('bash', ['-n', script]);
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
+  const sourceBuilder = fs.readFileSync('scripts/build-runtime-from-source.sh', 'utf8');
+  assert.match(sourceBuilder, /cp -a "\$SOURCE_DIR\/\$path" "\$STAGE\/release\/\$path"/);
 });
 
 test('artifact installer requires checksum and explicit activation', () => {

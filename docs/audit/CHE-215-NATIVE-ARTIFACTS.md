@@ -12,7 +12,7 @@ Issue: CHE-215. Stacked after CHE-214 runtime health diagnostics.
 
 The installer rejects missing/non-executable binaries, manifest/binary digest mismatches, wrong host targets and source-only artifacts when `--require-native` is requested. It does not build Rust code on the target host.
 
-Activation preserves unrelated config and normalizes `COMMANDER_COMMANDERD_BIN` to `$COMMANDER_INSTALL_ROOT/current/bin/commanderd`. This path follows the atomic `current` symlink. Native rollback therefore changes the runtime binary without rewriting a release-specific path. Explicit rollback to a source-only compatibility release removes the native setting instead of leaving a broken path.
+Activation preserves unrelated config, including blank lines, via temp+fsync+rename env rewrite. `COMMANDER_COMMANDERD_BIN` is normalized to `$HOME/.local/share/chefgroep-commander/current/bin/commanderd`, matching the hardcoded unit `ExecStart`. A diverging `COMMANDER_INSTALL_ROOT` fail-closes on `--apply` instead of writing a binary path the unit will not exec. Manifest parsing uses named `key=value` fields so extra stdout cannot silently shift validation.
 
 ## CI contract
 
