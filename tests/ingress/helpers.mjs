@@ -67,6 +67,7 @@ export async function makeAdapterHarness(overrides = {}) {
     },
   };
   if (overrides.adapter) Object.assign(adapter, overrides.adapter);
+  if (overrides.omitStatusFile) delete adapter.status_file;
   const config = { adapters: [adapter] };
   const configPath = path.join(root, 'ingress.json');
   fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
