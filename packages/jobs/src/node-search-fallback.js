@@ -45,6 +45,15 @@ export async function searchInProcess({
   isCancelled = () => false,
 } = {}) {
   assertSearchPattern(pattern);
+  if (timeout === 0) {
+    return {
+      results: [],
+      totalMatches: 0,
+      truncated: false,
+      timedOut: true,
+      runtime: 0,
+    };
+  }
   const started = Date.now();
   const limit = Number.isFinite(maxResults) ? Math.max(1, Math.trunc(maxResults)) : DEFAULT_MAX;
   const results = [];
