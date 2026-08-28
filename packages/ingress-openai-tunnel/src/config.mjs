@@ -71,6 +71,9 @@ export function validateOpenAiTunnelAdapter(raw) {
   }
   const mcpUrl = parseMcpUrl(raw.mcp_url);
   const health = parseListenAddr(raw.health_listen_addr || '127.0.0.1:18792');
+  if (health.port === 0) {
+    throw new IngressConfigError('health.listen_addr port 0 is not valid (bind an explicit port)', 'INVALID_LISTEN');
+  }
   const supervision = raw.supervision || 'auto';
   if (!SUPERVISION.includes(supervision)) {
     throw new IngressConfigError(`unknown supervision: ${supervision}`, 'INVALID_SUPERVISION');

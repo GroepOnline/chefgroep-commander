@@ -157,6 +157,15 @@ export class OpenAiTunnelRuntime {
       if (this._epoch !== epoch || this._stopping) return this.snapshot();
       await this.#killChild();
       if (this._useManaged) {
+        // A failed readiness wait must not leave the managed runtime running:
+        // 'runtimes connect' is not tracked as this child, so #killChild no-ops.
+        if (this._adapter && this._plan) {
+          try {
+            this.spawnSyncImpl(this._verified.path, ['runtimes', 'stop', this._adapter.alias], {
+              encoding: 'utf8', timeout: 8000, env: this._plan.env,
+            });
+          } catch { /* best-effort cleanup of the managed runtime */ }
+        }
         this._state = 'failed';
         this._lastErrorClass = err.code || 'spawn';
         this.persistStatus();

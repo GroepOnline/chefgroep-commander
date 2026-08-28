@@ -39,7 +39,7 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
   }
 
   if (useManagedRuntime) {
-    env.CONTROL_PLANE_API_KEY = secrets.api_key;
+    env.CONTROL_PLANE_API_KEY = 'file:' + secrets.api_key_file;
     if (secrets.gateway_bearer) {
       env.MCP_EXTRA_HEADERS = `Authorization: file:${secrets.gateway_bearer_file}`;
     }

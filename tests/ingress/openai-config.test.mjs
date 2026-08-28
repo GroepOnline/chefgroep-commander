@@ -173,6 +173,22 @@ test('mcp url and health bind refuse public interfaces', () => {
   );
 });
 
+test('health listen port 0 is rejected instead of never becoming ready', () => {
+  assert.throws(
+    () =>
+      validateOpenAiTunnelAdapter({
+        id: 'chatgpt-secure-mcp',
+        type: 'openai-secure-mcp-tunnel',
+        mcp_url: 'http://127.0.0.1:18791/mcp',
+        binary_path: FAKE_BIN,
+        binary_sha256: 'a'.repeat(64),
+        health_listen_addr: '127.0.0.1:0',
+        secrets: { tunnel_id_file: '/tmp/a', api_key_file: '/tmp/b' },
+      }),
+    (err) => err.code === 'INVALID_LISTEN',
+  );
+});
+
 test('secrets load from files, reject admin key, and redact errors', async () => {
   const harness = await makeAdapterHarness();
   const secrets = loadAdapterSecrets(harness.adapter.secrets);
@@ -211,5 +227,21 @@ test('process plan keeps secrets out of argv and maps principal at the edge', as
   assert.equal(principal.id.includes('tunnel_'), false);
   assert.equal(computeBackoff(0, { initial_ms: 50, max_ms: 400, multiplier: 2 }), 50);
   assert.equal(computeBackoff(3, { initial_ms: 50, max_ms: 400, multiplier: 2 }), 400);
+  await fs.promises.rm(harness.root, { recursive: true, force: true });
+});
+
+test('managed runtime plan passes the api key by file reference, never raw env', async () => {
+  const harness = await makeAdapterHarness();
+  const secrets = loadAdapterSecrets(harness.adapter.secrets);
+  const plan = buildProcessPlan({
+    adapter: harness.adapter,
+    secrets,
+    useManagedRuntime: true,
+    binaryPath: FAKE_BIN,
+  });
+  assert.equal(plan.argv[1], 'runtimes');
+  assert.equal(plan.env.CONTROL_PLANE_API_KEY, `file:${secrets.api_key_file}`);
+  assert.equal(JSON.stringify(plan.env).includes(harness.apiKey), false);
+  assert.equal(JSON.stringify(plan.argv).includes(harness.apiKey), false);
   await fs.promises.rm(harness.root, { recursive: true, force: true });
 });
