@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { OpenAiTunnelRuntime } from '../../packages/ingress-openai-tunnel/src/runtime.mjs';
-import { makeAdapterHarness, reservePort } from './helpers.mjs';
+import { makeAdapterHarness } from './helpers.mjs';
 
 // Bug 3: readiness deadline must match the child startup wait, not a fixed 4s.
 test('readiness timeout defaults to 60s and is configurable', () => {
@@ -39,11 +39,12 @@ test('foreground start that never becomes ready schedules a reconnect instead of
 
 // Bug 1: reconnect must survive a slow/failed retry and keep trying.
 test('reconnect keeps retrying after a failed attempt (epoch is not bumped on failure)', async () => {
-  const deadPort = await reservePort();
-  const harness = await makeAdapterHarness({ health_listen_addr: `127.0.0.1:${deadPort}` });
+  const harness = await makeAdapterHarness();
   const runtime = new OpenAiTunnelRuntime({ readyTimeoutMs: 100 });
   await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
   runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+  // Child stays up but never serves health, so every attempt times out.
+  runtime._plan.env.FAKE_TUNNEL_NO_HEALTH = '1';
   try {
     await runtime.start();
     const firstCount = runtime.snapshot().reconnect_count;
