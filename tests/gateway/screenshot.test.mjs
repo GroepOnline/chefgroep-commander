@@ -175,3 +175,129 @@ test('machine.screenshot routes an explicit remote device before local screen po
     await gw.close();
   }
 });
+
+test('machine.screenshot consumes capture rate limit and live file budget', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-budget-'));
+  if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
+  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('budget')]);
+  const imagePath = path.join(dir, 'shot.png');
+  await fs.writeFile(imagePath, image);
+  const sha256 = crypto.createHash('sha256').update(image).digest('hex');
+  const bearerToken = 'screen-budget-token-1234567890';
+  const ratePolicy = Policy.trusted({
+    principal: { id: 'test-screen-rate', kind: 'test' },
+    capabilities: ['screen.capture'],
+    rateLimits: { screenPerMinute: 1 },
+  });
+  const rateGw = createGateway({
+    deviceId: 'dev-screen-rate',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: ratePolicy,
+    screenCapture: async () => ({
+      path: imagePath,
+      mime_type: 'image/png',
+      bytes: image.length,
+      sha256,
+      backend: 'xdg-desktop-portal',
+      captured_at: '2026-08-27T10:00:00.000Z',
+    }),
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
+  const rateUrl = (await rateGw.listen()).url;
+  try {
+    const initialized = await init(rateUrl, bearerToken);
+    const first = await post(rateUrl, initialized.sessionId, {
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-rate', include_image: false } },
+    }, bearerToken);
+    assert.equal(first.json.result.structuredContent.device_id, 'dev-screen-rate');
+    const second = await post(rateUrl, initialized.sessionId, {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-rate' } },
+    }, bearerToken);
+    assert.equal(second.json.error.data.code, 'POLICY_DENIED');
+    assert.match(second.json.error.message, /screen capture rate limit/);
+  } finally {
+    await rateGw.close();
+  }
+
+  const full = path.join(dir, 'screen-1-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
+  await fs.writeFile(full, image);
+  let captureCalled = false;
+  const diskPolicy = Policy.trusted({
+    principal: { id: 'test-screen-disk', kind: 'test' },
+    capabilities: ['screen.capture'],
+    budgets: { captureFiles: 1 },
+  });
+  const diskGw = createGateway({
+    deviceId: 'dev-screen-disk',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: diskPolicy,
+    screenOutputDir: dir,
+    screenCapture: async () => {
+      captureCalled = true;
+      throw new Error('must not capture when file budget is exhausted');
+    },
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
+  const diskUrl = (await diskGw.listen()).url;
+  try {
+    const initialized = await init(diskUrl, bearerToken);
+    const denied = await post(diskUrl, initialized.sessionId, {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-disk' } },
+    }, bearerToken);
+    assert.equal(denied.json.error.data.code, 'POLICY_DENIED');
+    assert.match(denied.json.error.message, /capture file budget/);
+    assert.equal(captureCalled, false);
+  } finally {
+    await diskGw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('gateway listen deletes expired screenshots and keeps live ones for TTL re-arm', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-rearm-'));
+  if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('rearm')]);
+  const expired = path.join(dir, 'screen-1-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
+  const live = path.join(dir, 'screen-2-11111111-2222-3333-4444-555555555555.png');
+  await fs.writeFile(expired, png);
+  await fs.writeFile(live, png);
+  const now = Date.now();
+  await fs.utimes(expired, new Date(now - 120_000), new Date(now - 120_000));
+  await fs.utimes(live, new Date(now - 10_000), new Date(now - 10_000));
+  const gw = createGateway({
+    deviceId: 'dev-screen-rearm',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: Policy.trusted({
+      principal: { id: 'test-screen-rearm', kind: 'test' },
+      capabilities: ['screen.capture'],
+    }),
+    screenOutputDir: dir,
+    screenCapture: async () => {
+      throw new Error('listen reconcile must not capture');
+    },
+    bearerToken: 'screen-rearm-token-1234567890',
+    screenRetentionMs: 60_000,
+  });
+  try {
+    await gw.listen();
+    await assert.rejects(fs.stat(expired), { code: 'ENOENT' });
+    assert.equal((await fs.stat(live)).isFile(), true);
+  } finally {
+    await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

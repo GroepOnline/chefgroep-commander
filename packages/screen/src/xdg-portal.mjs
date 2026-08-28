@@ -11,6 +11,8 @@ const ScreenshotProxy = Gio.DBusProxy.makeProxyWrapper(screenshotXml);
 const RequestProxy = Gio.DBusProxy.makeProxyWrapper(requestXml);
 const outputPath = ARGV[0];
 const interactive = ARGV[1] === '1';
+const parsedTimeout = Number(ARGV[2]);
+const portalTimeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : 25_000;
 
 function emit(value) {
   print(JSON.stringify(value));
@@ -81,7 +83,7 @@ function run() {
     },
   );
 
-  GLib.timeout_add(GLib.PRIORITY_DEFAULT, 20_000, () => {
+  GLib.timeout_add(GLib.PRIORITY_DEFAULT, portalTimeoutMs, () => {
     finish({ ok: false, code: 'TIMEOUT', message: 'desktop portal screenshot timed out' });
     return GLib.SOURCE_REMOVE;
   });

@@ -14,3 +14,5 @@ Empty `allowedDirectories` is fail-closed. `'/'` is not donor world-open.
 ## Wiring
 
 `FileEngine` and `JobSupervisor` take a `policy`. Missing policy defaults to sandboxed so existing local tests still run `process.exec:sandboxed` with an allowlisted child env.
+
+Trusted `screen.capture` consumes `rateLimits.screenPerMinute` (alias `capturePerMinute`) and live `budgets.captureFiles` / `captureBytes`. The gateway CLI default is 12 captures/min (`COMMANDER_SCREEN_PER_MINUTE`), 32 live files and 256 MiB.

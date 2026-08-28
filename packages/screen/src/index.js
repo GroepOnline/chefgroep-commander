@@ -8,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 
 const HELPER = fileURLToPath(new URL('./xdg-portal.mjs', import.meta.url));
 const MAX_CAPTURE_FILE_BYTES = 64 * 1024 * 1024;
+export const DEFAULT_CAPTURE_TIMEOUT_MS = 25_000;
+const CAPTURE_WATCHDOG_SLACK_MS = 2_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MANAGED_SCREEN_RE = /^screen-\d+-[0-9a-f-]+\.png$/i;
 const SCREEN_ENV_KEYS = Object.freeze([
@@ -26,24 +28,38 @@ export class ScreenCaptureError extends Error {
   }
 }
 
-function runProcess(command, args, { env, timeoutMs = 25_000 } = {}) {
+function runProcess(command, args, { env, timeoutMs = DEFAULT_CAPTURE_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let timer;
     const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
     const stdout = [];
     const stderr = [];
-    const timer = setTimeout(() => {
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      fn(value);
+    };
+    timer = setTimeout(() => {
       child.kill('SIGTERM');
-      reject(new ScreenCaptureError('screen helper timed out', 'TIMEOUT'));
+      finish(reject, new ScreenCaptureError('screen helper timed out', 'TIMEOUT'));
     }, timeoutMs);
     child.stdout.on('data', (chunk) => stdout.push(chunk));
     child.stderr.on('data', (chunk) => stderr.push(chunk));
     child.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
+      const missing = error?.code === 'ENOENT';
+      finish(
+        reject,
+        new ScreenCaptureError(
+          missing ? `screen helper not found: ${command}` : error?.message || 'screen helper failed to start',
+          missing ? 'HELPER_NOT_FOUND' : 'HELPER_SPAWN_FAILED',
+          { command, errno: error?.code },
+        ),
+      );
     });
     child.once('exit', (code, signal) => {
-      clearTimeout(timer);
-      resolve({
+      finish(resolve, {
         code,
         signal,
         stdout: Buffer.concat(stdout).toString('utf8').trim(),
@@ -138,10 +154,11 @@ async function metadataFor(filePath, backend) {
 }
 
 async function capturePortal(outputPath, options = {}) {
+  const helperTimeoutMs = options.timeoutMs ?? DEFAULT_CAPTURE_TIMEOUT_MS;
   const result = await runProcess(
     options.gjsBinary || 'gjs',
-    ['-m', HELPER, outputPath, options.interactive ? '1' : '0'],
-    { env: buildScreenEnv(options.env), timeoutMs: options.timeoutMs },
+    ['-m', HELPER, outputPath, options.interactive ? '1' : '0', String(helperTimeoutMs)],
+    { env: buildScreenEnv(options.env), timeoutMs: helperTimeoutMs + CAPTURE_WATCHDOG_SLACK_MS },
   );
   let parsed;
   try {
@@ -163,21 +180,12 @@ async function captureX11(outputPath, options = {}) {
   if (!env.DISPLAY) {
     throw new ScreenCaptureError('no X11 DISPLAY is available', 'NO_X11_DISPLAY');
   }
-  let result;
-  try {
-    result = await runProcess(
-      options.x11Binary || 'gnome-screenshot',
-      ['-f', outputPath],
-      { env, timeoutMs: options.timeoutMs },
-    );
-  } catch (error) {
-    if (error instanceof ScreenCaptureError) throw error;
-    throw new ScreenCaptureError(
-      error?.message || 'X11 screenshot helper failed to start',
-      'X11_CAPTURE_FAILED',
-      { cause: error?.code },
-    );
-  }
+  const helperTimeoutMs = options.timeoutMs ?? DEFAULT_CAPTURE_TIMEOUT_MS;
+  const result = await runProcess(
+    options.x11Binary || 'gnome-screenshot',
+    ['-f', outputPath],
+    { env, timeoutMs: helperTimeoutMs + CAPTURE_WATCHDOG_SLACK_MS },
+  );
   if (result.code !== 0) {
     throw new ScreenCaptureError(
       result.stderr || `X11 screenshot helper exited ${result.code}`,
@@ -229,17 +237,43 @@ export async function rescheduleScreenshotRetention(outputDir, { olderThanMs = 1
   return timers;
 }
 
-export async function captureScreen(options = {}) {
-  const outputDir = path.resolve(
-    options.outputDir || path.join(os.tmpdir(), 'chefgroep-commander', 'screens'),
-  );
-  await ensurePrivateOutputDir(outputDir);
-  const name = options.filename || `screen-${Date.now()}-${crypto.randomUUID()}.png`;
-  if (path.basename(name) !== name || !name.endsWith('.png')) {
-    throw new ScreenCaptureError('screenshot filename must be a plain .png name', 'INVALID_FILENAME');
+async function listManagedScreenshots(outputDir) {
+  const root = path.resolve(outputDir);
+  const live = [];
+  let entries;
+  try {
+    entries = await fs.readdir(root, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === 'ENOENT') return live;
+    throw error;
   }
-  const outputPath = path.join(outputDir, name);
-  await assertOutputAbsent(outputPath);
+  for (const entry of entries) {
+    if (!entry.isFile() || !MANAGED_SCREEN_RE.test(entry.name)) continue;
+    const filePath = path.join(root, entry.name);
+    const stat = await fs.lstat(filePath);
+    if (!stat.isFile() || stat.isSymbolicLink()) continue;
+    live.push({ path: filePath, bytes: stat.size, mtimeMs: stat.mtimeMs });
+  }
+  return live;
+}
+
+export async function measureManagedScreenshots(outputDir) {
+  const live = await listManagedScreenshots(outputDir);
+  return {
+    files: live.length,
+    bytes: live.reduce((sum, item) => sum + item.bytes, 0),
+  };
+}
+
+export async function reconcileScreenshotRetention(outputDir, { olderThanMs = 15 * 60_000, now = Date.now() } = {}) {
+  const cleaned = await cleanupExpiredScreenshots(outputDir, { olderThanMs, now });
+  return {
+    ...cleaned,
+    live: (cleaned.surviving || []).map((item) => ({ path: item.path, remainingMs: item.expiresInMs })),
+  };
+}
+
+async function runCapture(outputPath, options) {
   const backend = options.backend || 'auto';
   if (backend === 'portal') return capturePortal(outputPath, options);
   if (backend === 'x11') return captureX11(outputPath, options);
@@ -262,6 +296,30 @@ export async function captureScreen(options = {}) {
     throw new ScreenCaptureError(
       error?.message || 'XDG portal screenshot failed',
       error?.code || 'PORTAL_CAPTURE_FAILED',
+    );
+  }
+}
+
+export async function captureScreen(options = {}) {
+  const outputDir = path.resolve(
+    options.outputDir || path.join(os.tmpdir(), 'chefgroep-commander', 'screens'),
+  );
+  await ensurePrivateOutputDir(outputDir);
+  const name = options.filename || `screen-${Date.now()}-${crypto.randomUUID()}.png`;
+  if (path.basename(name) !== name || !name.endsWith('.png')) {
+    throw new ScreenCaptureError('screenshot filename must be a plain .png name', 'INVALID_FILENAME');
+  }
+  const outputPath = path.join(outputDir, name);
+  await assertOutputAbsent(outputPath);
+  try {
+    return await runCapture(outputPath, options);
+  } catch (error) {
+    await fs.unlink(outputPath).catch(() => {});
+    if (error instanceof ScreenCaptureError) throw error;
+    throw new ScreenCaptureError(
+      error?.message || 'screen capture failed',
+      error?.code === 'ENOENT' ? 'INVALID_CAPTURE_FILE' : 'SCREEN_CAPTURE_FAILED',
+      { cause_code: error?.code },
     );
   }
 }

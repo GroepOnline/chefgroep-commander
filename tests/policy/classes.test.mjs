@@ -61,6 +61,30 @@ test('screen.capture is trusted-only and must be explicitly granted', () => {
     capabilities: ['screen.capture'],
   });
   assert.equal(captureTrusted.assertScreenCapture(), true);
+  const limited = Policy.trusted({
+    principal: { id: 'screen-limited', kind: 'human' },
+    capabilities: ['screen.capture'],
+    rateLimits: { screenPerMinute: 1 },
+    budgets: { captureFiles: 2, captureBytes: 100 },
+  });
+  assert.equal(limited.assertScreenCapture({ files: 0, bytes: 0 }), true);
+  assert.throws(
+    () => limited.assertScreenCapture({ files: 0, bytes: 0 }),
+    (err) => err instanceof PolicyDeniedError && /screen capture rate limit/.test(err.message),
+  );
+  const diskLimited = Policy.trusted({
+    principal: { id: 'screen-disk', kind: 'human' },
+    capabilities: ['screen.capture'],
+    budgets: { captureFiles: 1, captureBytes: 50 },
+  });
+  assert.throws(
+    () => diskLimited.assertScreenCapture({ files: 1, bytes: 0 }),
+    (err) => err instanceof PolicyDeniedError && /capture file budget/.test(err.message),
+  );
+  assert.throws(
+    () => diskLimited.assertScreenCapture({ files: 0, bytes: 50 }),
+    (err) => err instanceof PolicyDeniedError && /capture byte budget/.test(err.message),
+  );
   assert.equal(parseCapability('screen.capture').kind, 'screen.capture');
 });
 

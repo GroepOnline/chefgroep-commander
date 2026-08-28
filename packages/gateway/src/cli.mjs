@@ -7,7 +7,9 @@ import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
 import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy } from '../../policy/src/index.js';
-import { rescheduleScreenshotRetention } from '../../screen/src/index.js';
+
+const SCREEN_CAPTURE_MAX_FILES = 32;
+const SCREEN_CAPTURE_MAX_BYTES = 256 * 1024 * 1024;
 
 function positivePort(raw, fallback = 18791) {
   const value = Number(raw ?? fallback);
@@ -66,14 +68,12 @@ if (screenCaptureEnabled && !incomingBearerToken) {
 const screenOutputDir = path.resolve(
   process.env.COMMANDER_SCREEN_DIR || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'chefgroep-commander', 'screens'),
 );
-if (screenCaptureEnabled) {
-  await rescheduleScreenshotRetention(screenOutputDir, { olderThanMs: screenRetention });
-}
 const screenPolicy = screenCaptureEnabled
   ? Policy.trusted({
       principal: { id: 'gateway-screen', kind: 'chatgpt' },
       capabilities: ['screen.capture'],
       rateLimits: { screenPerMinute: screenPerMinute(process.env.COMMANDER_SCREEN_PER_MINUTE) },
+      budgets: { captureFiles: SCREEN_CAPTURE_MAX_FILES, captureBytes: SCREEN_CAPTURE_MAX_BYTES },
     })
   : null;
 const remoteRouter = new RemoteDeviceRouter({

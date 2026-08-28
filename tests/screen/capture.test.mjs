@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, rescheduleScreenshotRetention, ScreenCaptureError } from '../../packages/screen/src/index.js';
+import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, reconcileScreenshotRetention, rescheduleScreenshotRetention, ScreenCaptureError } from '../../packages/screen/src/index.js';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -55,6 +55,7 @@ test('capture rejects path traversal and fails closed without a backend', async 
         x11Binary: '/definitely/missing/screenshot-helper',
         env: { ...process.env, DISPLAY: ':99' },
       }),
+      (error) => error instanceof ScreenCaptureError && error.code === 'HELPER_NOT_FOUND',
     );
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
@@ -88,6 +89,7 @@ test('capture rejects non-PNG output, existing files and insecure output dirs', 
       captureScreen({ outputDir: dir, filename: 'bad.png', backend: 'x11', x11Binary: bad, env: { ...process.env, DISPLAY: ':99' } }),
       (error) => error instanceof ScreenCaptureError && error.code === 'INVALID_CAPTURE_FORMAT',
     );
+    await assert.rejects(fs.stat(path.join(dir, 'bad.png')), (error) => error?.code === 'ENOENT');
 
     const existing = path.join(dir, 'existing.png');
     await fs.writeFile(existing, PNG);
@@ -171,11 +173,56 @@ test('reschedule reports surviving managed files and reschedules their deletion'
     await fs.utimes(oldManaged, new Date(now - 120_000), new Date(now - 120_000));
     await fs.utimes(freshManaged, new Date(now - 10_000), new Date(now - 10_000));
     const timers = await rescheduleScreenshotRetention(dir, { olderThanMs: 60_000, now });
-    // Expired file is removed on startup; the fresh one survives with a timer.
     await assert.rejects(fs.stat(oldManaged), (error) => error?.code === 'ENOENT');
     assert.ok((await fs.stat(freshManaged)).isFile());
     assert.equal(timers.length, 1);
     for (const timer of timers) clearTimeout(timer);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('startup retention returns remaining TTL for live managed files', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-rearm-'));
+  try {
+    const live = path.join(dir, 'screen-3000-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
+    const expired = path.join(dir, 'screen-4000-11111111-2222-3333-4444-555555555555.png');
+    await fs.writeFile(live, PNG);
+    await fs.writeFile(expired, PNG);
+    const now = Date.now();
+    await fs.utimes(live, new Date(now - 10_000), new Date(now - 10_000));
+    await fs.utimes(expired, new Date(now - 120_000), new Date(now - 120_000));
+    const result = await reconcileScreenshotRetention(dir, { olderThanMs: 60_000, now });
+    assert.equal(result.removed, 1);
+    assert.equal(result.live.length, 1);
+    assert.equal(result.live[0].path, live);
+    assert.ok(result.live[0].remainingMs >= 49_000 && result.live[0].remainingMs <= 51_000);
+    await assert.rejects(fs.stat(expired), (error) => error?.code === 'ENOENT');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('portal helper receives the capture timeout so GLib and parent stay aligned', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-timeout-'));
+  try {
+    const portal = await executable(
+      dir,
+      'fake-gjs',
+      'printf "%s" "$5" > "$3.timeout"; printf "%s\\n" \'{"ok":false,"code":"CANCELLED"}\'',
+    );
+    await assert.rejects(
+      captureScreen({
+        outputDir: dir,
+        filename: 'timed.png',
+        backend: 'portal',
+        gjsBinary: portal,
+        timeoutMs: 25_000,
+        env: { ...process.env, XDG_SESSION_TYPE: 'wayland' },
+      }),
+      (error) => error instanceof ScreenCaptureError && error.code === 'CANCELLED',
+    );
+    assert.equal(await fs.readFile(path.join(dir, 'timed.png.timeout'), 'utf8'), '25000');
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }

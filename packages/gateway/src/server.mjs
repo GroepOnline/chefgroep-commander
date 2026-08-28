@@ -9,7 +9,7 @@ import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
-import { captureScreen, ScreenCaptureError } from '../../screen/src/index.js';
+import { captureScreen, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots } from '../../screen/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
@@ -177,6 +177,41 @@ export function createGateway(options) {
   const screenOutputDir = options.screenOutputDir || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   const screenRetentionMs = normalizeScreenRetentionMs(options.screenRetentionMs);
+  const screenshotExpiryTimers = new Map();
+  let captureGate = Promise.resolve();
+
+  function serializeCapture(work) {
+    const run = captureGate.then(work, work);
+    captureGate = run.then(() => {}, () => {});
+    return run;
+  }
+
+  function clearScreenshotExpiry(filePath) {
+    const timer = screenshotExpiryTimers.get(filePath);
+    if (!timer) return;
+    clearTimeout(timer);
+    screenshotExpiryTimers.delete(filePath);
+  }
+
+  function armScreenshotExpiry(filePath, delayMs) {
+    clearScreenshotExpiry(filePath);
+    if (!(delayMs > 0)) {
+      fs.unlink(filePath).catch(() => {});
+      return;
+    }
+    const timer = setTimeout(() => {
+      screenshotExpiryTimers.delete(filePath);
+      fs.unlink(filePath).catch(() => {});
+    }, delayMs);
+    timer.unref?.();
+    screenshotExpiryTimers.set(filePath, timer);
+  }
+
+  async function reconcileScreenshotExpiry() {
+    if (!screenPolicy || !screenOutputDir) return;
+    const rec = await reconcileScreenshotRetention(screenOutputDir, { olderThanMs: screenRetentionMs });
+    for (const item of rec.live) armScreenshotExpiry(item.path, item.remainingMs);
+  }
 
   const mcpSessions = new Map();
 
@@ -238,71 +273,72 @@ export function createGateway(options) {
             code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
           });
         }
-        try {
-          screenPolicy.assertScreenCapture();
-        } catch (err) {
-          if (err instanceof PolicyDeniedError) {
-            return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+        return serializeCapture(async () => {
+          try {
+            const usage = screenOutputDir ? await measureManagedScreenshots(screenOutputDir) : undefined;
+            screenPolicy.assertScreenCapture(usage);
+          } catch (err) {
+            if (err instanceof PolicyDeniedError) {
+              return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+            }
+            throw err;
           }
-          throw err;
-        }
-        let capturedPath = null;
-        try {
-          const shot = await screenCapture({
-            outputDir: screenOutputDir || undefined,
-            interactive: Boolean(args.interactive),
-          });
-          capturedPath = shot.path;
-          const cleanupTimer = setTimeout(() => {
-            fs.unlink(shot.path).catch(() => {});
-          }, screenRetentionMs);
-          cleanupTimer.unref?.();
-          const expiresAt = new Date(Date.now() + screenRetentionMs).toISOString();
-          const result = {
-            device_id: deviceId,
-            mime_type: shot.mime_type,
-            bytes: shot.bytes,
-            sha256: shot.sha256,
-            backend: shot.backend,
-            captured_at: shot.captured_at,
-            expires_at: expiresAt,
-            file_ref: { kind: 'local-path', path: shot.path, expires_at: expiresAt },
-            blob_ref: {
-              kind: 'sha256',
-              id: `sha256:${shot.sha256}`,
-              sha256: shot.sha256,
-              bytes: shot.bytes,
-            },
-          };
-          const content = [{ type: 'text', text: JSON.stringify(result) }];
-          result.image_included = false;
-          if (args.include_image !== false && shot.bytes <= MAX_SCREEN_IMAGE_BYTES) {
-            const stat = await fs.stat(shot.path);
-            if (stat.size !== shot.bytes || stat.size > MAX_SCREEN_IMAGE_BYTES) {
-              throw new ScreenCaptureError('captured image changed before MCP embedding', 'SCREEN_CAPTURE_INTEGRITY_FAILED');
-            }
-            const bytes = await fs.readFile(shot.path);
-            const digest = crypto.createHash('sha256').update(bytes).digest('hex');
-            if (digest !== shot.sha256) {
-              throw new ScreenCaptureError('captured image hash changed before MCP embedding', 'SCREEN_CAPTURE_INTEGRITY_FAILED');
-            }
-            content.push({ type: 'image', data: bytes.toString('base64'), mimeType: shot.mime_type });
-            result.image_included = true;
-          }
-          content[0].text = JSON.stringify(result);
-          return jsonRpcResult(id, { content, structuredContent: result, isError: false });
-        } catch (err) {
-          if (err instanceof ScreenCaptureError) {
-            if (capturedPath) {
-              await fs.unlink(capturedPath).catch(() => {});
-            }
-            return jsonRpcError(id, -32006, err.message, {
-              code: err.code,
-              details: err.details,
+          let capturedPath = null;
+          try {
+            const shot = await screenCapture({
+              outputDir: screenOutputDir || undefined,
+              interactive: Boolean(args.interactive),
             });
+            capturedPath = shot.path;
+            armScreenshotExpiry(shot.path, screenRetentionMs);
+            const expiresAt = new Date(Date.now() + screenRetentionMs).toISOString();
+            const result = {
+              device_id: deviceId,
+              mime_type: shot.mime_type,
+              bytes: shot.bytes,
+              sha256: shot.sha256,
+              backend: shot.backend,
+              captured_at: shot.captured_at,
+              expires_at: expiresAt,
+              file_ref: { kind: 'local-path', path: shot.path, expires_at: expiresAt },
+              blob_ref: {
+                kind: 'sha256',
+                id: `sha256:${shot.sha256}`,
+                sha256: shot.sha256,
+                bytes: shot.bytes,
+              },
+            };
+            const content = [{ type: 'text', text: JSON.stringify(result) }];
+            result.image_included = false;
+            if (args.include_image !== false && shot.bytes <= MAX_SCREEN_IMAGE_BYTES) {
+              const stat = await fs.stat(shot.path);
+              if (stat.size !== shot.bytes || stat.size > MAX_SCREEN_IMAGE_BYTES) {
+                throw new ScreenCaptureError('captured image changed before MCP embedding', 'SCREEN_CAPTURE_INTEGRITY_FAILED');
+              }
+              const bytes = await fs.readFile(shot.path);
+              const digest = crypto.createHash('sha256').update(bytes).digest('hex');
+              if (digest !== shot.sha256) {
+                throw new ScreenCaptureError('captured image hash changed before MCP embedding', 'SCREEN_CAPTURE_INTEGRITY_FAILED');
+              }
+              content.push({ type: 'image', data: bytes.toString('base64'), mimeType: shot.mime_type });
+              result.image_included = true;
+            }
+            content[0].text = JSON.stringify(result);
+            return jsonRpcResult(id, { content, structuredContent: result, isError: false });
+          } catch (err) {
+            if (err instanceof ScreenCaptureError) {
+              if (capturedPath) {
+                clearScreenshotExpiry(capturedPath);
+                await fs.unlink(capturedPath).catch(() => {});
+              }
+              return jsonRpcError(id, -32006, err.message, {
+                code: err.code,
+                details: err.details,
+              });
+            }
+            throw err;
           }
-          throw err;
-        }
+        });
       }
 
       if (name === 'machine.task') {
@@ -526,7 +562,8 @@ export function createGateway(options) {
   return {
     server,
     deviceId,
-    listen() {
+    async listen() {
+      await reconcileScreenshotExpiry();
       return new Promise((resolve) => {
         server.listen(port, host, () => {
           const addr = server.address();
@@ -540,6 +577,8 @@ export function createGateway(options) {
       });
     },
     async close() {
+      for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
+      screenshotExpiryTimers.clear();
       await new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
