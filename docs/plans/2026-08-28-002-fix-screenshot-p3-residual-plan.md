@@ -146,41 +146,11 @@ Outside this product:
 
 ### High-Level Technical Design
 
-Screenshot remote hop:
+Screenshot remote hop and image omit: geen mermaid. Interactieve labeled motion-graph (Signaal, insight rail, packet op named hops):
 
-```mermaid
-sequenceDiagram
-  participant Agent
-  participant Gateway
-  participant Remote
-  Agent->>Gateway: tools/call machine.screenshot device_id
-  Gateway->>Gateway: requireDeviceAddress
-  alt device_id is remote
-    Gateway->>Gateway: route has(device_id)
-    alt screenRequireAuth and no bearer
-      Gateway-->>Agent: SCREEN_CAPTURE_AUTH_REQUIRED
-    else
-      Gateway->>Remote: forward timeoutMs screenshot budget
-      Remote-->>Gateway: result or typed error
-      Gateway->>Gateway: decodeScreenshotResult plus image cap
-      Gateway-->>Agent: sanitized MCP result
-    end
-  else local device
-    Gateway->>Gateway: screenPolicy and bearer then capture
-    Gateway-->>Agent: ScreenshotResult
-  end
-```
+`~/Overleg/chefgroep-commander/2026-08-28-screenshot-p3-hop/canvas.html`
 
-Image omit after P2:
-
-```mermaid
-flowchart TD
-  result[MCP tool result] --> sum[sum UTF-8 bytes of image data]
-  result --> claim[structured bytes fail mcpImageFits]
-  sum -->|over 8 MiB| omit[omit encoded_size_cap keep refs]
-  claim --> omit
-  sum -->|under cap and bytes fit| keep[keep image block]
-```
+Hops in de graph: requireDeviceAddress → has(device_id) → bearer gate of forward 40s → decode + cap. Lokaal pad: screenPolicy → capture. Omit-pad: include_image / UTF-8 som / claimed bytes → encoded_size_cap of caller_declined. `file_ref.path` blijft.
 
 ### Sequencing
 
