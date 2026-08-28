@@ -90,6 +90,10 @@ if [[ -d "$RELEASE" && "$PROFILE" == native && ! -x "$RELEASE/bin/commanderd" ]]
   echo "release $SHA exists without native binary; remove $RELEASE before native install" >&2
   exit 1
 fi
+if [[ -d "$RELEASE" && "$PROFILE" == source && -x "$RELEASE/bin/commanderd" ]]; then
+  echo "release $SHA exists with native binary; remove $RELEASE before source install" >&2
+  exit 1
+fi
 if [[ ! -d "$RELEASE" ]]; then
   TMP_RELEASE="$INSTALL_ROOT/releases/.${SHA}.tmp.$$"
   mkdir -p "$TMP_RELEASE"

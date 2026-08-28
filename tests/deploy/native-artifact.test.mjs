@@ -142,6 +142,38 @@ test('native install fail-closes when an existing source-only release directory 
   }
 });
 
+test('source install fail-closes when the same SHA is already staged as native', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const nativeOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-release-'));
+  const sourceOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-source-release-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-release-home-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    const native = buildNative(sha, nativeOut, nativeTarget);
+    let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${native.artifact}`, `--sha256=${native.hash}`, '--require-native', '--apply', '--activate'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const envFile = path.join(configRoot, 'chefgroep-commander', 'env');
+    const before = fs.readFileSync(envFile, 'utf8');
+    assert.match(before, /^COMMANDER_COMMANDERD_BIN=/m);
+
+    result = run('bash', ['scripts/build-release-artifact.sh', sha, sourceOut]);
+    assert.equal(result.status, 0, result.stderr);
+    const source = artifactInfo(sourceOut);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${source.artifact}`, `--sha256=${source.hash}`, '--apply', '--activate'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot,
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /exists with native binary/);
+    assert.equal(fs.readFileSync(envFile, 'utf8'), before);
+  } finally {
+    for (const dir of [nativeOut, sourceOut, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('source fallback removes native env and rollback to native restores current-symlink path', () => {
   const nativeTarget = target();
   if (!nativeTarget) return;
