@@ -109,9 +109,10 @@ test('directory symlink pointing outside allowed root is skipped', async () => {
 
 test('directory symlink inside the root still searches its children', async () => {
   await withCorpus(async (root) => {
-    await fs.mkdir(path.join(root, 'realdir'));
-    await fs.writeFile(path.join(root, 'realdir', 'nested.txt'), 'CHE_NEEDLE\n');
-    await fs.symlink(path.join(root, 'realdir'), path.join(root, 'linkdir'));
+    const hiddenTarget = path.join(root, 'node_modules');
+    await fs.mkdir(hiddenTarget);
+    await fs.writeFile(path.join(hiddenTarget, 'nested.txt'), 'CHE_NEEDLE\n');
+    await fs.symlink(hiddenTarget, path.join(root, 'linkdir'));
 
     const { results, totalMatches } = await walkSearch({
       rootPath: root,
@@ -122,18 +123,19 @@ test('directory symlink inside the root still searches its children', async () =
       validatePath: makeValidate(root),
     });
 
-    assert.ok(totalMatches >= 1);
-    assert.ok(results.every((r) => r.file.startsWith(root)));
-    assert.ok(results.every((r) => r.file.endsWith(`${path.sep}nested.txt`)));
+    assert.equal(totalMatches, 1);
+    assert.equal(results.length, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(hiddenTarget, 'nested.txt')));
   });
 });
 
 test('duplicate in-root directory symlinks visit each canonical dir once', async () => {
   await withCorpus(async (root) => {
-    await fs.mkdir(path.join(root, 'realdir'));
-    await fs.writeFile(path.join(root, 'realdir', 'nested.txt'), 'CHE_NEEDLE\n');
-    await fs.symlink(path.join(root, 'realdir'), path.join(root, 'linkdir'));
-    await fs.symlink(path.join(root, 'realdir'), path.join(root, 'aliasdir'));
+    const hiddenTarget = path.join(root, 'node_modules');
+    await fs.mkdir(hiddenTarget);
+    await fs.writeFile(path.join(hiddenTarget, 'nested.txt'), 'CHE_NEEDLE\n');
+    await fs.symlink(hiddenTarget, path.join(root, 'linkdir'));
+    await fs.symlink(hiddenTarget, path.join(root, 'aliasdir'));
 
     const { results, totalMatches, dirsVisited } = await walkSearch({
       rootPath: root,
@@ -145,7 +147,8 @@ test('duplicate in-root directory symlinks visit each canonical dir once', async
 
     assert.equal(totalMatches, 1);
     assert.equal(results.length, 1);
-    assert.ok(dirsVisited <= 3);
+    assert.equal(results[0].file, await fs.realpath(path.join(hiddenTarget, 'nested.txt')));
+    assert.equal(dirsVisited, 2);
   });
 });
 
@@ -290,7 +293,12 @@ test('validatePath is enforced before descending into subdirectories', async () 
     await fs.writeFile(path.join(allowed, 'ok.txt'), 'CHE_NEEDLE\n');
     await fs.writeFile(path.join(root, 'blocked', 'secret.txt'), 'CHE_NEEDLE\n');
 
-    const validatePath = makeValidate(allowed);
+    const validatedPaths = [];
+    const validateAllowed = makeValidate(allowed);
+    const validatePath = async (candidate) => {
+      validatedPaths.push(candidate);
+      return validateAllowed(candidate);
+    };
     const { results, totalMatches } = await walkSearch({
       rootPath: root,
       pattern: 'CHE_NEEDLE',
@@ -301,5 +309,11 @@ test('validatePath is enforced before descending into subdirectories', async () 
 
     assert.equal(totalMatches, 1);
     assert.equal(results[0].file, await fs.realpath(path.join(allowed, 'ok.txt')));
+    assert.ok(validatedPaths.includes(path.join(root, 'blocked')));
+    assert.ok(
+      validatedPaths.every(
+        (candidate) => !candidate.startsWith(path.join(root, 'blocked') + path.sep),
+      ),
+    );
   });
 });
