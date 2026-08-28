@@ -563,9 +563,11 @@ export function createGateway(options) {
     server,
     deviceId,
     async listen() {
-      await reconcileScreenshotExpiry();
-      return new Promise((resolve) => {
+      const listening = await new Promise((resolve, reject) => {
+        const onError = (err) => reject(err);
+        server.once('error', onError);
         server.listen(port, host, () => {
+          server.removeListener('error', onError);
           const addr = server.address();
           resolve({
             host: addr.address,
@@ -575,6 +577,13 @@ export function createGateway(options) {
           });
         });
       });
+      try {
+        await reconcileScreenshotExpiry();
+      } catch {
+        // Retention re-arm is best-effort. Capture still fail-closes on an
+        // insecure dir; run/task/healthz must stay up.
+      }
+      return listening;
     },
     async close() {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);

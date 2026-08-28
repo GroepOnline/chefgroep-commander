@@ -301,3 +301,32 @@ test('gateway listen deletes expired screenshots and keeps live ones for TTL re-
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('gateway listen still serves healthz when screenshot retention reconcile fails', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-open-'));
+  if (process.platform !== 'win32') await fs.chmod(dir, 0o755);
+  const gw = createGateway({
+    deviceId: 'dev-screen-open-dir',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: Policy.trusted({
+      principal: { id: 'test-screen-open', kind: 'test' },
+      capabilities: ['screen.capture'],
+    }),
+    screenOutputDir: dir,
+    screenCapture: async () => {
+      throw new Error('must not capture during listen');
+    },
+    bearerToken: 'screen-open-dir-token-123456',
+    screenRetentionMs: 60_000,
+  });
+  try {
+    const { healthUrl } = await gw.listen();
+    const health = await fetch(healthUrl);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).ok, true);
+  } finally {
+    await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
