@@ -35,6 +35,115 @@ test('device routes require explicit secure endpoints', () => {
   );
 });
 
+function trackSetTimeoutDelays() {
+  const delays = [];
+  const original = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, delay, ...args) => {
+    delays.push(delay);
+    return original(fn, delay, ...args);
+  };
+  return {
+    delays,
+    restore: () => {
+      globalThis.setTimeout = original;
+    },
+  };
+}
+
+function jsonResponse(body, { status = 200, sessionId = null } = {}) {
+  const headers = { 'content-type': 'application/json' };
+  if (sessionId) headers['mcp-session-id'] = sessionId;
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+test('forward abort uses constructor timeoutMs by default', async () => {
+  const { delays, restore } = trackSetTimeoutDelays();
+  try {
+    let call = 0;
+    const fakeFetch = async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'remote-session-1' });
+      }
+      return jsonResponse({ jsonrpc: '2.0', id: 42, result: { routed: true } });
+    };
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: fakeFetch,
+      timeoutMs: 15_000,
+    });
+    await router.forward('dev_remote', {
+      jsonrpc: '2.0',
+      id: 42,
+      method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
+    });
+    assert.deepEqual(delays, [15_000, 15_000]);
+  } finally {
+    restore();
+  }
+});
+
+test('forward accepts per-call timeoutMs override for tool posts', async () => {
+  const { delays, restore } = trackSetTimeoutDelays();
+  try {
+    let call = 0;
+    const fakeFetch = async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'remote-session-1' });
+      }
+      return jsonResponse({ jsonrpc: '2.0', id: 99, result: { routed: true } });
+    };
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: fakeFetch,
+      timeoutMs: 15_000,
+    });
+    await router.forward(
+      'dev_remote',
+      {
+        jsonrpc: '2.0',
+        id: 99,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
+      },
+      { timeoutMs: 30_000 },
+    );
+    assert.deepEqual(delays, [15_000, 30_000]);
+  } finally {
+    restore();
+  }
+});
+
+test('initialize hop keeps constructor timeout when forward override is set', async () => {
+  const { delays, restore } = trackSetTimeoutDelays();
+  try {
+    let call = 0;
+    const fakeFetch = async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'remote-session-1' });
+      }
+      return jsonResponse({ jsonrpc: '2.0', id: 1, result: { routed: true } });
+    };
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: fakeFetch,
+      timeoutMs: 12_345,
+    });
+    await router.forward(
+      'dev_remote',
+      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'machine.screenshot', arguments: {} } },
+      { timeoutMs: 30_000 },
+    );
+    assert.equal(delays[0], 12_345);
+    assert.equal(delays[1], 30_000);
+  } finally {
+    restore();
+  }
+});
+
 test('remote router initializes MCP once and preserves tool call identity', async () => {
   const calls = [];
   const fakeFetch = async (url, options) => {

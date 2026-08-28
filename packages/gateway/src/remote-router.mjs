@@ -77,18 +77,20 @@ export class RemoteDeviceRouter {
     return this.routes.get(deviceId) || null;
   }
 
-  async forward(deviceId, request) {
+  async forward(deviceId, request, options = {}) {
     const baseUrl = this.routeFor(deviceId);
     if (!baseUrl) throw new RemoteRouteError(`unknown remote device: ${deviceId}`, 'UNKNOWN_DEVICE');
+
+    const callTimeoutMs = options.timeoutMs ?? this.timeoutMs;
 
     let sessionId = this.sessions.get(deviceId) || null;
     if (!sessionId) sessionId = await this.#initialize(deviceId, baseUrl);
 
-    let response = await this.#post(baseUrl, request, sessionId);
+    let response = await this.#post(baseUrl, request, sessionId, callTimeoutMs);
     if (response.status === 404) {
       this.sessions.delete(deviceId);
       sessionId = await this.#initialize(deviceId, baseUrl);
-      response = await this.#post(baseUrl, request, sessionId);
+      response = await this.#post(baseUrl, request, sessionId, callTimeoutMs);
     }
     if (!response.ok) {
       throw new RemoteRouteError(`remote device ${deviceId} returned HTTP ${response.status}`, 'REMOTE_DEVICE_UNAVAILABLE');
@@ -120,9 +122,9 @@ export class RemoteDeviceRouter {
     return sessionId;
   }
 
-  #post(baseUrl, body, sessionId) {
+  #post(baseUrl, body, sessionId, timeoutMs = this.timeoutMs) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const headers = {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
