@@ -114,6 +114,34 @@ test('cutover rejects source-only and wrong-target artifacts', () => {
   }
 });
 
+test('native install fail-closes when an existing source-only release directory lacks commanderd', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const sourceOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-source-release-'));
+  const nativeOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-release-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-release-home-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    let result = run('bash', ['scripts/build-release-artifact.sh', sha, sourceOut]);
+    assert.equal(result.status, 0, result.stderr);
+    const source = artifactInfo(sourceOut);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${source.artifact}`, `--sha256=${source.hash}`, '--apply', '--activate'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot,
+    });
+    assert.equal(result.status, 0, result.stderr);
+
+    const native = buildNative(sha, nativeOut, nativeTarget);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${native.artifact}`, `--sha256=${native.hash}`, '--require-native', '--apply'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot,
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /without native binary/);
+  } finally {
+    for (const dir of [sourceOut, nativeOut, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('source fallback removes native env and rollback to native restores current-symlink path', () => {
   const nativeTarget = target();
   if (!nativeTarget) return;

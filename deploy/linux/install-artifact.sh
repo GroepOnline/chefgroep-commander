@@ -86,6 +86,10 @@ assert_unit_install_root
 
 mkdir -p "$INSTALL_ROOT/releases" "$CONFIG_ROOT" "$UNIT_ROOT"
 RELEASE="$INSTALL_ROOT/releases/$SHA"
+if [[ -d "$RELEASE" && "$PROFILE" == native && ! -x "$RELEASE/bin/commanderd" ]]; then
+  echo "release $SHA exists without native binary; remove $RELEASE before native install" >&2
+  exit 1
+fi
 if [[ ! -d "$RELEASE" ]]; then
   TMP_RELEASE="$INSTALL_ROOT/releases/.${SHA}.tmp.$$"
   mkdir -p "$TMP_RELEASE"
