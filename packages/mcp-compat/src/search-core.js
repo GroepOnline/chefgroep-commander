@@ -193,7 +193,11 @@ export async function walkSearch(options) {
             type: 'content',
           });
           totalMatches += 1;
-          from = idx + literalNeedle.length;
+          if (lineEnd < text.length) {
+            line += 1;
+            lineStart = lineEnd + 1;
+          }
+          from = lineEnd + 1;
         }
         continue;
       }

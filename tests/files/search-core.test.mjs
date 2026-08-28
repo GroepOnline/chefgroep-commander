@@ -107,6 +107,30 @@ test('directory symlink pointing outside allowed root is skipped', async () => {
   });
 });
 
+test('symlink outside search root is skipped even when the wider allowlist permits it', async () => {
+  await withCorpus(async (root) => {
+    const outside = await fs.mkdtemp(path.join(tmpRoot(), 'search-core-allowed-out-'));
+    try {
+      await fs.writeFile(path.join(outside, 'secret.txt'), 'CHE_NEEDLE\n');
+      await fs.writeFile(path.join(root, 'inside.txt'), 'CHE_NEEDLE\n');
+      await fs.symlink(path.join(outside, 'secret.txt'), path.join(root, 'escape.txt'));
+
+      const { results, totalMatches } = await walkSearch({
+        rootPath: root,
+        pattern: 'CHE_NEEDLE',
+        searchType: 'content',
+        maxResults: 50,
+        validatePath: makeValidate(tmpRoot()),
+      });
+
+      assert.equal(totalMatches, 1);
+      assert.equal(results[0].file, await fs.realpath(path.join(root, 'inside.txt')));
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
 test('directory symlink inside the root still searches its children', async () => {
   await withCorpus(async (root) => {
     const hiddenTarget = path.join(root, 'node_modules');
@@ -209,6 +233,29 @@ test('literalSearch reports multiple matches on separate lines', async () => {
   });
 });
 
+test('literalSearch reports one result per matching line', async () => {
+  await withCorpus(async (root) => {
+    await fs.writeFile(
+      path.join(root, 'same-line.txt'),
+      'CHE_NEEDLE CHE_NEEDLE\nCHE_NEEDLE\n',
+    );
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      literalSearch: true,
+      maxResults: 10,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 2);
+    assert.deepEqual(
+      results.map((result) => result.line),
+      [1, 2],
+    );
+  });
+});
+
 test('expired deadline returns no matches', async () => {
   await withCorpus(async (root) => {
     for (let i = 0; i < 20; i += 1) {
@@ -226,6 +273,29 @@ test('expired deadline returns no matches', async () => {
     assert.equal(results.length, 0);
   });
 });
+
+test('deadline is rechecked after asynchronous path validation', async () => {
+  await withCorpus(async (root) => {
+    await fs.writeFile(path.join(root, 'needle.txt'), 'CHE_NEEDLE\n');
+    const validatePath = async (candidate) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return fs.realpath(candidate);
+    };
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 10,
+      deadline: Date.now() + 5,
+      validatePath,
+    });
+
+    assert.equal(totalMatches, 0);
+    assert.equal(results.length, 0);
+  });
+});
+
 test('maxResults caps matches', async () => {
   await withCorpus(async (root) => {
     for (let i = 0; i < 8; i += 1) {
