@@ -9,7 +9,7 @@ import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
-import { captureScreen, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots } from '../../screen/src/index.js';
+import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots } from '../../screen/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
@@ -174,7 +174,8 @@ export function createGateway(options) {
   const bearerToken = options.bearerToken || null;
   const screenCapture = options.screenCapture || captureScreen;
   const screenPolicy = options.screenPolicy || null;
-  const screenOutputDir = options.screenOutputDir || null;
+  const screenEnvironment = options.screenEnvironment || process.env;
+  const screenOutputDir = options.screenOutputDir || defaultScreenOutputDir(screenEnvironment);
   const screenRequireAuth = options.screenRequireAuth !== false;
   const screenRetentionMs = normalizeScreenRetentionMs(options.screenRetentionMs);
   const screenshotExpiryTimers = new Map();
@@ -275,7 +276,7 @@ export function createGateway(options) {
         }
         return serializeCapture(async () => {
           try {
-            const usage = screenOutputDir ? await measureManagedScreenshots(screenOutputDir) : undefined;
+            const usage = await measureManagedScreenshots(screenOutputDir);
             screenPolicy.assertScreenCapture(usage);
           } catch (err) {
             if (err instanceof PolicyDeniedError) {
@@ -286,7 +287,8 @@ export function createGateway(options) {
           let capturedPath = null;
           try {
             const shot = await screenCapture({
-              outputDir: screenOutputDir || undefined,
+              outputDir: screenOutputDir,
+              env: screenEnvironment,
               interactive: Boolean(args.interactive),
             });
             capturedPath = shot.path;

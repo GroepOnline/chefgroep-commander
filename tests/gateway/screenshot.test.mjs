@@ -266,6 +266,47 @@ test('machine.screenshot consumes capture rate limit and live file budget', asyn
   }
 });
 
+test('machine.screenshot enforces disk budget in the default managed output directory', async () => {
+  const stateHome = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-default-budget-'));
+  const screenDir = path.join(stateHome, 'chefgroep-commander', 'screens');
+  await fs.mkdir(screenDir, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') await fs.chmod(screenDir, 0o700);
+  const existing = path.join(screenDir, 'screen-1-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
+  await fs.writeFile(existing, Buffer.from('budget'));
+  let captureCalled = false;
+  const gw = createGateway({
+    deviceId: 'dev-screen-default-budget',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy: Policy.trusted({
+      principal: { id: 'test-screen-default-disk', kind: 'test' },
+      capabilities: ['screen.capture'],
+      budgets: { captureFiles: 1 },
+    }),
+    screenEnvironment: { ...process.env, XDG_STATE_HOME: stateHome },
+    screenCapture: async () => {
+      captureCalled = true;
+      throw new Error('must not capture when default-directory file budget is exhausted');
+    },
+    bearerToken: 'screen-default-budget-token-123456',
+    screenRetentionMs: 60_000,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, 'screen-default-budget-token-123456');
+    const denied = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 9, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-default-budget' } },
+    }, 'screen-default-budget-token-123456');
+    assert.equal(denied.json.error.data.code, 'POLICY_DENIED');
+    assert.match(denied.json.error.message, /capture file budget/);
+    assert.equal(captureCalled, false);
+  } finally {
+    await gw.close();
+    await fs.rm(stateHome, { recursive: true, force: true });
+  }
+});
+
 test('gateway listen deletes expired screenshots and keeps live ones for TTL re-arm', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-rearm-'));
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
