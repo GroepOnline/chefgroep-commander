@@ -136,15 +136,19 @@ export class NativeTaskRunner {
           break;
         }
       } catch (error) {
+        let lost = false;
         try {
           const runtime = await this.client.runtime();
           const task = runtime.tasks?.find((item) => item.task_id === meta.request.task_id);
           if (task?.state === 'lost') {
             meta.error = task.reason || 'native task lost after commanderd restart';
-            break;
+            lost = true;
           }
         } catch {}
         if (!meta.error) meta.error = error instanceof Error ? error.message : String(error);
+        if (!lost) {
+          try { await this._record(meta, 'failed', meta.error); } catch {}
+        }
         break;
       }
       await sleep(25);

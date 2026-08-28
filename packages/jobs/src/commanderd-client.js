@@ -90,7 +90,13 @@ export class CommanderdClient {
     if (!child?.stdin || child.stdin.destroyed) throw new Error('commanderd supervisor stdin unavailable');
     const id = String(this.nextId++);
     const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
-    child.stdin.write(`${JSON.stringify({ id, action, ...payload })}\n`);
+    try {
+      child.stdin.write(`${JSON.stringify({ id, action, ...payload })}\n`);
+    } catch (error) {
+      const pending = this.pending.get(id);
+      this.pending.delete(id);
+      pending?.reject(error);
+    }
     return promise;
   }
 

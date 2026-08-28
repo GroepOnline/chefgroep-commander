@@ -13,7 +13,7 @@ export function nativeStatus(snapshot, waitReason) {
 
 
 export function runResultFromNative(snapshot, { waitReason = 'snapshot', durationMs = 0, cwd = '', host = '' } = {}) {
-  return createRunResult({
+  const result = createRunResult({
     status: nativeStatus(snapshot, waitReason),
     exit_code: snapshot.exit_code,
     signal: snapshot.signal,
@@ -30,6 +30,28 @@ export function runResultFromNative(snapshot, { waitReason = 'snapshot', duratio
     snapshot_id: null,
     audit_id: null,
   });
+  if (Number.isInteger(snapshot?.stdout_cursor)) result.stdout_cursor = snapshot.stdout_cursor;
+  if (Number.isInteger(snapshot?.stderr_cursor)) result.stderr_cursor = snapshot.stderr_cursor;
+  return result;
+}
+
+const KILL_GRACE_MS = 250;
+
+function signalCommanderd(child, signal) {
+  try {
+    child.kill(signal);
+  } catch {
+    // Child may already be gone.
+  }
+  // Safe even without detached:true: kill(-child.pid) targets PGID==child.pid,
+  // which only exists if commanderd is its own group leader. A non-leader
+  // child shares Node's PGID, so this call is ESRCH rather than a self-kill.
+  if (process.platform === 'win32' || !child.pid) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // No distinct process group, or already reaped.
+  }
 }
 
 export function runWithCommanderd({
@@ -52,22 +74,31 @@ export function runWithCommanderd({
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let killGraceTimer = null;
+    const clearKillTimers = () => {
+      clearTimeout(killTimer);
+      clearTimeout(killGraceTimer);
+    };
     const killTimer = setTimeout(() => {
       if (settled) return;
-      child.kill('SIGKILL');
+      signalCommanderd(child, 'SIGTERM');
+      killGraceTimer = setTimeout(() => {
+        if (settled) return;
+        signalCommanderd(child, 'SIGKILL');
+      }, KILL_GRACE_MS);
     }, Math.max(1, Number(timeoutMs) + 2_000));
     child.stdout.on('data', (buf) => { stdout += buf.toString(); });
     child.stderr.on('data', (buf) => { stderr += buf.toString(); });
     child.on('error', (error) => {
       if (settled) return;
       settled = true;
-      clearTimeout(killTimer);
+      clearKillTimers();
       reject(error);
     });
     child.on('close', (code, signal) => {
       if (settled) return;
       settled = true;
-      clearTimeout(killTimer);
+      clearKillTimers();
       if (code !== 0) {
         reject(new Error(`commanderd run-json failed (${code ?? signal ?? 'unknown'}): ${stderr.trim()}`));
         return;

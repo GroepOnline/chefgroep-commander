@@ -137,6 +137,7 @@ pub struct NativeProcessSupervisor {
     device_id: String,
     ledger: RuntimeLedger,
     jobs: HashMap<String, NativeJob>,
+    terminal: HashMap<String, ProcessSnapshot>,
     ring_bytes: usize,
 }
 
@@ -146,12 +147,13 @@ impl NativeProcessSupervisor {
             device_id: device_id.into(),
             ledger,
             jobs: HashMap::new(),
+            terminal: HashMap::new(),
             ring_bytes: DEFAULT_RING_BYTES,
         }
     }
 
     pub fn spawn(&mut self, request: SpawnRequest) -> io::Result<ProcessSnapshot> {
-        if self.jobs.contains_key(&request.job_id) {
+        if self.jobs.contains_key(&request.job_id) || self.terminal.contains_key(&request.job_id) {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "job_id already exists",
@@ -231,6 +233,11 @@ impl NativeProcessSupervisor {
     }
 
     pub fn refresh(&mut self, job_id: &str) -> io::Result<ProcessSnapshot> {
+        if !self.jobs.contains_key(job_id) {
+            return self
+                .snapshot(job_id)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"));
+        }
         let mut changed = false;
         {
             let job = self
@@ -247,32 +254,49 @@ impl NativeProcessSupervisor {
         }
         if changed {
             self.persist_job(job_id, None)?;
+            self.archive_terminal(job_id);
         }
         self.snapshot(job_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))
     }
 
     pub fn snapshot(&self, job_id: &str) -> Option<ProcessSnapshot> {
-        let job = self.jobs.get(job_id)?;
-        let stdout = job.stdout.lock().ok()?;
-        let stderr = job.stderr.lock().ok()?;
-        Some(ProcessSnapshot {
-            device_id: self.device_id.clone(),
-            session_id: job.session_id.clone(),
-            job_id: job.job_id.clone(),
-            pid: job.child.id() as i32,
-            pgid: job.pgid,
-            state: job.state.clone(),
-            exit_code: job.exit_code,
-            signal: job.signal.clone(),
-            stdout: stdout.text(),
-            stderr: stderr.text(),
-            stdout_cursor: stdout.cursor,
-            stderr_cursor: stderr.cursor,
-        })
+        if let Some(job) = self.jobs.get(job_id) {
+            let stdout = job.stdout.lock().ok()?;
+            let stderr = job.stderr.lock().ok()?;
+            return Some(ProcessSnapshot {
+                device_id: self.device_id.clone(),
+                session_id: job.session_id.clone(),
+                job_id: job.job_id.clone(),
+                pid: job.child.id() as i32,
+                pgid: job.pgid,
+                state: job.state.clone(),
+                exit_code: job.exit_code,
+                signal: job.signal.clone(),
+                stdout: stdout.text(),
+                stderr: stderr.text(),
+                stdout_cursor: stdout.cursor,
+                stderr_cursor: stderr.cursor,
+            });
+        }
+        self.terminal.get(job_id).cloned()
     }
 
     pub fn cancel(&mut self, job_id: &str) -> io::Result<ProcessSnapshot> {
+        if self
+            .jobs
+            .get(job_id)
+            .is_some_and(|job| job.state != RuntimeState::Running)
+        {
+            let snapshot = self
+                .snapshot(job_id)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+            self.archive_terminal(job_id);
+            return Ok(snapshot);
+        }
+        if let Some(snapshot) = self.terminal.get(job_id).cloned() {
+            return Ok(snapshot);
+        }
         let pgid = self
             .jobs
             .get(job_id)
@@ -300,6 +324,7 @@ impl NativeProcessSupervisor {
             job.state = RuntimeState::Cancelled;
         }
         self.persist_job(job_id, Some("cancelled"))?;
+        self.archive_terminal(job_id);
         self.snapshot(job_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))
     }
@@ -463,6 +488,20 @@ impl NativeProcessSupervisor {
 
     pub fn runtime_snapshot(&self) -> &crate::runtime::RuntimeSnapshot {
         self.ledger.snapshot()
+    }
+
+    fn archive_terminal(&mut self, job_id: &str) {
+        let terminal = self
+            .jobs
+            .get(job_id)
+            .is_some_and(|job| job.state != RuntimeState::Running);
+        if !terminal {
+            return;
+        }
+        if let Some(snapshot) = self.snapshot(job_id) {
+            self.terminal.insert(job_id.to_string(), snapshot);
+        }
+        self.jobs.remove(job_id);
     }
 
     fn persist_job(&mut self, job_id: &str, reason: Option<&str>) -> io::Result<()> {
@@ -727,6 +766,61 @@ mod tests {
             .find(|job| job.job_id == "job_group")
             .unwrap();
         assert_eq!(job.state, RuntimeState::Cancelled);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn terminal_jobs_are_evicted_from_the_live_map() {
+        let (mut supervisor, path) = supervisor("evict");
+        supervisor
+            .spawn(request("job_evict", "printf bye"))
+            .unwrap();
+        let result = supervisor
+            .wait_for(
+                "job_evict",
+                WaitPolicy::Exit,
+                Duration::from_secs(2),
+                None,
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        assert_eq!(result.snapshot.state, RuntimeState::Exited);
+        assert!(
+            !supervisor.jobs.contains_key("job_evict"),
+            "live NativeJob and its rings must be dropped after persist"
+        );
+        let cached = supervisor.snapshot("job_evict").expect("terminal cache");
+        assert_eq!(cached.state, RuntimeState::Exited);
+        assert_eq!(cached.stdout, "bye");
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn cancel_does_not_rewrite_an_exited_job() {
+        let (mut supervisor, path) = supervisor("cancel-exited");
+        supervisor
+            .spawn(request("job_done", "printf done"))
+            .unwrap();
+        let finished = supervisor
+            .wait_for(
+                "job_done",
+                WaitPolicy::Exit,
+                Duration::from_secs(2),
+                None,
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        assert_eq!(finished.snapshot.state, RuntimeState::Exited);
+        let after = supervisor.cancel("job_done").unwrap();
+        assert_eq!(after.state, RuntimeState::Exited);
+        let ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+        let job = ledger
+            .snapshot()
+            .jobs
+            .iter()
+            .find(|job| job.job_id == "job_done")
+            .unwrap();
+        assert_eq!(job.state, RuntimeState::Exited);
         let _ = fs::remove_file(path);
     }
 }

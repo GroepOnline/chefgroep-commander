@@ -193,3 +193,75 @@ process.stdin.on('end', () => {
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('native machine.run uses a dedicated ledger and does not mutate Node runtime.json', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-run-ledger-'));
+  const persistDir = path.join(cwd, 'state');
+  await fs.mkdir(persistDir, { recursive: true });
+  const binary = path.join(cwd, 'fake-commanderd');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+const fs = require('node:fs');
+let raw = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => { raw += chunk; });
+process.stdin.on('end', () => {
+  const input = JSON.parse(raw);
+  let current = { schema_version: 1, device_id: input.device_id, sessions: [], jobs: [], tasks: [] };
+  try { current = JSON.parse(fs.readFileSync(input.state_path, 'utf8')); } catch {}
+  current.jobs = current.jobs || [];
+  current.jobs.push({
+    job_id: input.job_id, session_id: input.session_id, pid: process.pid, pgid: process.pid,
+    state: 'exited', exit_code: 0, signal: null, runtime_owner: 'commanderd',
+    reason: 'fake-native-run', updated_at_ms: Date.now(),
+  });
+  fs.writeFileSync(input.state_path, JSON.stringify(current));
+  process.stdout.write(JSON.stringify({ snapshot: {
+    device_id: input.device_id, session_id: input.session_id, job_id: input.job_id,
+    pid: process.pid, pgid: process.pid, state: 'exited', exit_code: 0, signal: null,
+    stdout: 'isolated', stderr: '', stdout_cursor: 8, stderr_cursor: 0
+  }, wait_reason: 'exit', duration_ms: 3 }));
+});
+`, { mode: 0o700 });
+  const gw = createGateway({
+    deviceId: 'dev-run-ledger', cwd, persistDir, nativeCommanderdPath: binary,
+    allowedDirectories: [cwd],
+  });
+  const { url } = await gw.listen();
+  try {
+    const init = await mcp(url, { body: {
+      jsonrpc: '2.0', id: 30, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' },
+      },
+    } });
+    const jobIds = [];
+    for (const id of [31, 32]) {
+      const run = await mcp(url, { sessionId: init.sessionId, body: {
+        jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'machine.run', arguments: {
+          device_id: 'dev-run-ledger', session_id: 'native-isolated', command: 'printf ignored-by-fake',
+        } },
+      } });
+      assert.equal(run.res.status, 200);
+      jobIds.push(run.json.result.structuredContent.job_id);
+    }
+    const nodeLedgerPath = path.join(persistDir, 'runtime.json');
+    const nativeLedgerPath = path.join(persistDir, 'native-run-runtime.json');
+    const nativeLedger = JSON.parse(await fs.readFile(nativeLedgerPath, 'utf8'));
+    assert.deepEqual(
+      nativeLedger.jobs.map((job) => job.job_id).sort(),
+      [...jobIds].sort(),
+    );
+    assert.ok(nativeLedger.jobs.every((job) => job.runtime_owner === 'commanderd'));
+    let nodeJobs = [];
+    try {
+      const nodeLedger = JSON.parse(await fs.readFile(nodeLedgerPath, 'utf8'));
+      nodeJobs = Array.isArray(nodeLedger.jobs) ? nodeLedger.jobs : [];
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    assert.equal(nodeJobs.filter((job) => jobIds.includes(job.job_id)).length, 0);
+    assert.equal(nodeJobs.filter((job) => job.runtime_owner === 'commanderd').length, 0);
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

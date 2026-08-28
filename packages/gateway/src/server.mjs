@@ -123,6 +123,8 @@ export function createGateway(options) {
   const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
   const nativeTaskStatePath = options.nativeTaskStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
+  const nativeRunStatePath = options.nativeRunStatePath ||
+    (options.persistDir ? path.join(options.persistDir, 'native-run-runtime.json') : null);
   const taskRunner = options.taskRunner ||
     (nativeCommanderdPath && nativeTaskStatePath
       ? new NativeTaskRunner({
@@ -239,27 +241,21 @@ export function createGateway(options) {
           owner: 'machine.run',
         });
         const timeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
-        const nativeRunStatePath = taskSupervisor.runtimeLedger?.file || null;
         let envelope;
         if (nativeCommanderdPath && nativeRunStatePath) {
-          const statePath = nativeRunStatePath;
           const prepared = taskSupervisor.prepareRun({
             session_id: runSession.session_id,
             job_id: addr.job_id,
             command,
             cwd,
           });
-          try {
-            envelope = await runWithCommanderd({
-              commanderdPath: nativeCommanderdPath,
-              statePath,
-              prepared,
-              timeoutMs,
-              host: deviceId,
-            });
-          } finally {
-            taskSupervisor.runtimeLedger?.reload();
-          }
+          envelope = await runWithCommanderd({
+            commanderdPath: nativeCommanderdPath,
+            statePath: nativeRunStatePath,
+            prepared,
+            timeoutMs,
+            host: deviceId,
+          });
         } else {
           ({ result: envelope } = await taskSupervisor.run({
             session_id: runSession.session_id,

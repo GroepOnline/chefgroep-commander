@@ -60,3 +60,23 @@ test('native task cancel preserves rejected semantics', async () => {
     assert.equal(client.tasks.get(started.task_id).state,'cancelled');
   } finally { await runner.dispose(); supervisor.dispose(); await fs.rm(cwd,{recursive:true,force:true}); }
 });
+
+test('native task poll failure records failed instead of leaving running', async () => {
+  const {cwd,supervisor,client,runner}=await fixture();
+  try {
+    client.snapshot = async () => { throw new Error('snapshot poll failed'); };
+    const started=await runner.start({task_id:'task_native_poll',agent_type:'cursor',prompt:'go',cwd,timeout_ms:2000});
+    assert.equal(started.status,'running');
+    await runner.tasks.get(started.task_id).waiter;
+    const failed=await runner.status('task_native_poll');
+    assert.equal(failed.status,'failed');
+    assert.match(failed.error,/snapshot poll failed/);
+    assert.equal(client.tasks.get('task_native_poll').state,'failed');
+    const restarted=new NativeTaskRunner({
+      supervisor, binaries:{cursor:path.join(cwd,'agent')}, client,
+    });
+    const recovered=await restarted.status('task_native_poll');
+    assert.equal(recovered.status,'failed');
+    assert.match(recovered.error,/snapshot poll failed/);
+  } finally { await runner.dispose(); supervisor.dispose(); await fs.rm(cwd,{recursive:true,force:true}); }
+});
