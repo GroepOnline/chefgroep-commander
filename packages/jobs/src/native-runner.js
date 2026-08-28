@@ -6,7 +6,10 @@ import { buildChildEnv } from './env.js';
 export function nativeStatus(snapshot, waitReason) {
   if (waitReason === 'timeout' || snapshot.state === 'timeout') return 'timeout';
   if (snapshot.state === 'cancelled') return 'signaled';
-  if (snapshot.state === 'exited') return 'exited';
+  // A nonzero exit is a normal terminal outcome: match the Node path, which
+  // reports 'exited' and carries the failure in exit_code rather than emitting
+  // the 'failed' status. Turning on native execution must not change the shape.
+  if (snapshot.state === 'exited' || snapshot.state === 'failed') return 'exited';
   if (snapshot.state === 'signaled') return 'signaled';
   if (snapshot.state === 'running') return 'running';
   return 'failed';
