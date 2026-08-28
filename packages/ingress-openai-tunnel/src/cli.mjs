@@ -59,9 +59,14 @@ try {
 }
 
 let closing = false;
+let keepAlive = null;
 async function shutdown(signal) {
   if (closing) return;
   closing = true;
+  if (keepAlive) {
+    clearInterval(keepAlive);
+    keepAlive = null;
+  }
   try {
     await runtime.stop();
   } finally {
