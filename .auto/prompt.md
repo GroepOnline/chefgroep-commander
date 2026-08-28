@@ -55,10 +55,11 @@ Cursor has no Pi `init_experiment` / `run_experiment` / `log_experiment` tools. 
 The kernel currently:
 
 1. Sequential `readdir` + await `validatePath` (allowlist + realpath) **per directory entry**.
-2. Compiles `buildContentRegex` **once per file**.
-3. `split(/\r?\n/)` then `re.test` per line (no `/g`, lastIndex is safe).
-4. Skips `node_modules` and `.git` by name; skips hidden unless `includeHidden`.
-5. Caps at `maxResults` (bench uses 2000 so corpus v2 is fully scanned).
+2. Canonicalizes each entered directory and visits each identity once, preventing alias/cycle duplication.
+3. Uses a forward `indexOf` scan for literal hits; regex mode still splits lines and preserves line anchors.
+4. Rechecks cancellation, result limit, and deadline between entries and after file reads.
+5. Skips `node_modules` and `.git` by name; skips hidden unless `includeHidden`.
+6. Caps at `maxResults` (bench uses 2000 so corpus v2 is fully scanned).
 
 Hottest likely costs: per-entry `realpath`, per-file regex compile, full-file line split, fully serial awaits.
 
@@ -68,10 +69,11 @@ Hottest likely costs: per-entry `realpath`, per-file regex compile, full-file li
 - Setup: reject resolved paths that escape the search root (`isUnderRoot`). Donor-style allowlist-on-unresolved-path followed a symlink to an outside file (bench saw 81 hits / expected 80). This is a security invariant, not a perf experiment. Production `filesystem.ts` `validatePath` still allowlists the unresolved path; kernel containment is the search-layer backstop.
 - Discard: hoist `buildContentRegex` alone. Wall time moved with machine noise (124 vs 206); regex compile is not the bottleneck vs `realpath`+`readFile`.
 - Harness: warmup 1 + median of 9. First 5-run baseline (~124ms) was a quiet-machine outlier; same HEAD walk on this harness sits ~187–199ms.
-- Keep: skip `validatePath`/`realpath` for non-symlink dirents; still realpath+contain symlinks. Fair A/B: HEAD 187–199ms vs skip-realpath 156ms, p95 319–417 → 208. Symlink-escape test still passes.
+- Superseded for security: skipping `validatePath`/`realpath` for non-symlink dirents improved the synthetic benchmark but weakened allowlist enforcement. The current kernel validates every descent/read and keeps only the cheap contained-parent join check.
 - Discard: `READ_CONCURRENCY=8` file pool. 283–297ms and p95 350–500 on this small-file SSD corpus. Do not retry pooling here.
 - Keep: `literalSearch` `includes()` prefilter before `split`. Paired A/B vs skip-realpath tip: 207–224ms → 132–174ms. Regex (non-literal) path unchanged so `^`/`$` stay line-anchored.
 - Keep: literal line indexer (`indexOf` + newline count) instead of `split` on hit files. One result per matching line. Checks pass. Median ~93–114ms vs ~132ms includes-keep.
+- Harden: canonical-directory deduplication prevents in-root aliases and ancestor symlink cycles from multiplying traversal; deadline checks now apply throughout the walk.
 
 ## Loop policy
 
