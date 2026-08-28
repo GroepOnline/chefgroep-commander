@@ -12,7 +12,7 @@ export const DEFAULT_CAPTURE_TIMEOUT_MS = 25_000;
 const CAPTURE_WATCHDOG_SLACK_MS = 2_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MANAGED_SCREEN_RE = /^screen-\d+-[0-9a-f-]+\.png$/i;
-const TYPED_CAPTURE_CODE_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const TYPED_CAPTURE_CODE_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const SCREEN_ENV_KEYS = Object.freeze([
   'PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'TEMP', 'TMP', 'TERM',
   'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
@@ -168,7 +168,7 @@ async function capturePortal(outputPath, options = {}) {
   );
   let parsed;
   try {
-    parsed = result.stdout ? JSON.parse(result.stdout.split('\n').at(-1)) : null;
+    parsed = result.stdout ? JSON.parse(result.stdout.slice(result.stdout.lastIndexOf('\n') + 1)) : null;
   } catch {
     throw new ScreenCaptureError('invalid XDG portal helper response', 'INVALID_HELPER_RESULT', {
       backend: 'portal',

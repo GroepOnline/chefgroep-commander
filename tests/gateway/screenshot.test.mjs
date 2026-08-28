@@ -625,7 +625,7 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
           error: {
             code: -32006,
             message: secret,
-            data: { code: 'PORTAL_DENIED', details: { outputPath: secret, uri: secret, backend: 'portal' } },
+            data: { code: 'PORTAL_DENIED', details: { outputPath: secret, uri: secret, backend: secret } },
           },
         };
       }
@@ -667,9 +667,8 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
     });
     assert.equal(portal.json.error.code, -32006);
     assert.equal(portal.json.error.data.code, 'PORTAL_DENIED');
-    assert.equal(portal.json.error.data.details.backend, 'portal');
+    assert.equal(portal.json.error.data.details, undefined);
     assert.equal(JSON.stringify(portal.json).includes(secret), false);
-    assert.equal(portal.json.error.data.details.outputPath, undefined);
 
     const oversized = await post(url, initialized.sessionId, {
       jsonrpc: '2.0', id: 27, method: 'tools/call',

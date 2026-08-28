@@ -38,6 +38,10 @@ const RUN_RESULT_REQUIRED = [
 ];
 
 export const SCREENSHOT_OMIT_REASONS = Object.freeze(['encoded_size_cap', 'caller_declined']);
+export const SCREENSHOT_OMIT_REASON = Object.freeze({
+  encoded_size_cap: 'encoded_size_cap',
+  caller_declined: 'caller_declined',
+});
 
 export const SCREENSHOT_RESULT_REQUIRED = Object.freeze([
   'protocol',
@@ -341,19 +345,21 @@ function decodeBlobRef(raw) {
   };
 }
 
-export function createScreenshotResult(input = {}) {
-  let device_id;
+function protocolDeviceId(value) {
   try {
-    device_id = assertSegment('device_id', input.device_id);
+    return assertSegment('device_id', value);
   } catch (err) {
     if (err instanceof AddressError) throw new ProtocolError(err.message);
     throw err;
   }
+}
+
+export function createScreenshotResult(input = {}) {
   const image_included = Boolean(input.image_included);
   const result = {
     protocol: PROTOCOL_ID,
     schema_version: SCHEMA_VERSION,
-    device_id,
+    device_id: input.device_id,
     mime_type: input.mime_type,
     bytes: input.bytes,
     sha256: input.sha256,
@@ -413,13 +419,7 @@ export function decodeScreenshotResult(raw) {
   if (blob_ref.sha256 !== value.sha256 || blob_ref.bytes !== value.bytes) {
     throw new ProtocolError('blob_ref must match sha256 and bytes');
   }
-  let device_id;
-  try {
-    device_id = assertSegment('device_id', value.device_id);
-  } catch (err) {
-    if (err instanceof AddressError) throw new ProtocolError(err.message);
-    throw err;
-  }
+  const device_id = protocolDeviceId(value.device_id);
   const decoded = {
     protocol: PROTOCOL_ID,
     schema_version: SCHEMA_VERSION,

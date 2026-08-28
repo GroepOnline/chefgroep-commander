@@ -9,8 +9,8 @@ import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
-import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots } from '../../screen/src/index.js';
-import { createScreenshotResult } from '../../protocol/src/index.js';
+import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
+import { createScreenshotResult, SCREENSHOT_OMIT_REASON, sha256hex } from '../../protocol/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
@@ -18,7 +18,6 @@ export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
 const DEFAULT_SCREEN_RETENTION_MS = 15 * 60_000;
 const MAX_SCREEN_RETENTION_MS = 24 * 60 * 60_000;
 const CHATGPT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com'];
-const TYPED_CAPTURE_CODE_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
 const SCREENSHOT_ERROR_MESSAGES = Object.freeze({
   PORTAL_DENIED: 'desktop portal denied screen capture',
   CANCELLED: 'screen capture was cancelled',
@@ -107,9 +106,20 @@ function omitScreenshotImage(result, reason) {
   return screenshotToolResult(structured, null);
 }
 
+function screenshotAlreadyOmitted(result, reason) {
+  const structured = result?.structuredContent;
+  const content = Array.isArray(result?.content) ? result.content : [];
+  return structured?.image_included === false
+    && structured?.image_omit_reason === reason
+    && !content.some((item) => item?.type === 'image');
+}
+
 function applyScreenshotImageCap(result, wantImage) {
   if (!result || typeof result !== 'object') return result;
-  if (!wantImage) return omitScreenshotImage(result, 'caller_declined');
+  if (!wantImage) {
+    if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.caller_declined)) return result;
+    return omitScreenshotImage(result, SCREENSHOT_OMIT_REASON.caller_declined);
+  }
   const content = Array.isArray(result.content) ? result.content : [];
   const oversize = content.some(
     (item) => item?.type === 'image' && typeof item.data === 'string' && item.data.length > MAX_MCP_IMAGE_DATA_CHARS,
@@ -119,7 +129,8 @@ function applyScreenshotImageCap(result, wantImage) {
     : {};
   const claimedOversize = Number.isInteger(structured.bytes) && !mcpImageFits(structured.bytes);
   if (oversize || (claimedOversize && content.some((item) => item?.type === 'image'))) {
-    return omitScreenshotImage(result, 'encoded_size_cap');
+    if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.encoded_size_cap)) return result;
+    return omitScreenshotImage(result, SCREENSHOT_OMIT_REASON.encoded_size_cap);
   }
   return result;
 }
@@ -147,16 +158,17 @@ function sanitizeForwardedScreenshot(id, body, args) {
       });
     }
     const code = TYPED_CAPTURE_CODE_RE.test(typed) ? typed : 'SCREEN_CAPTURE_FAILED';
-    return jsonRpcError(id, -32006, screenshotErrorMessage(code), screenshotErrorData({
-      code,
-      details: body.error.data?.details,
-    }));
+    return jsonRpcError(id, -32006, screenshotErrorMessage(code), { code });
   }
   if (body.result) {
     return jsonRpcResult(id, applyScreenshotImageCap(body.result, args?.include_image !== false));
   }
   return body;
 }
+
+const FORWARD_SANITIZERS = Object.freeze({
+  'machine.screenshot': sanitizeForwardedScreenshot,
+});
 
 function corsHeaders(origin) {
   const allow = CHATGPT_ORIGINS.includes(origin) ? origin : CHATGPT_ORIGINS[0];
@@ -208,7 +220,7 @@ function toolsList() {
       {
         name: 'machine.screenshot',
         description:
-          'Capture the active desktop on an explicit Commander device. Requires a human XDG Desktop Portal grant on Wayland. Returns Commander protocol PNG metadata, a device-local file_ref.path, and a non-fetchable sha256 blob_ref. A typed MCP image is included only when its base64 data is at most 8 MiB; otherwise image_omit_reason is encoded_size_cap or caller_declined.',
+          'Capture the active desktop on an explicit Commander device. Requires a human XDG Desktop Portal grant on Wayland. interactive true asks the portal for interactive selection; default false captures the active desktop. Returns Commander protocol PNG metadata, a device-local file_ref.path, and a non-fetchable sha256 blob_ref. A typed MCP image is included only when its base64 data is at most 8 MiB; otherwise image_omit_reason is encoded_size_cap or caller_declined.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -373,12 +385,10 @@ export function createGateway(options) {
             code: 'UNKNOWN_DEVICE',
           });
         }
+        const sanitizeForwarded = FORWARD_SANITIZERS[name];
         try {
           const forwarded = await remoteRouter.forward(addr.device_id, msg);
-          if (name === 'machine.screenshot') {
-            return sanitizeForwardedScreenshot(id, forwarded, args);
-          }
-          return forwarded;
+          return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
           return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {
             code: err?.code || 'REMOTE_DEVICE_UNAVAILABLE',
@@ -388,27 +398,20 @@ export function createGateway(options) {
 
       if (name === 'machine.screenshot') {
         if (!screenPolicy) {
-          return jsonRpcError(id, -32005, 'screen capture is disabled on this device', {
+          return jsonRpcError(id, -32005, screenshotErrorMessage('SCREEN_CAPTURE_DISABLED'), {
             code: 'SCREEN_CAPTURE_DISABLED',
           });
         }
         if (screenRequireAuth && !bearerToken) {
-          return jsonRpcError(id, -32007, 'screen capture requires gateway bearer authentication', {
+          return jsonRpcError(id, -32007, screenshotErrorMessage('SCREEN_CAPTURE_AUTH_REQUIRED'), {
             code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
           });
         }
         return serializeCapture(async () => {
           let capturedPath = null;
           try {
-            try {
-              const usage = await measureScreenshots(screenOutputDir);
-              screenPolicy.assertScreenCapture(usage);
-            } catch (err) {
-              if (err instanceof PolicyDeniedError) {
-                return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
-              }
-              throw err;
-            }
+            const usage = await measureScreenshots(screenOutputDir);
+            screenPolicy.assertScreenCapture(usage);
             const shot = await screenCapture({
               outputDir: screenOutputDir,
               env: screenEnvironment,
@@ -419,12 +422,11 @@ export function createGateway(options) {
             const expiresAt = new Date(Date.now() + screenRetentionMs).toISOString();
             const wantImage = args.include_image !== false;
             let image = null;
-            let imageIncluded = false;
             let omitReason;
             if (!wantImage) {
-              omitReason = 'caller_declined';
+              omitReason = SCREENSHOT_OMIT_REASON.caller_declined;
             } else if (!mcpImageFits(shot.bytes)) {
-              omitReason = 'encoded_size_cap';
+              omitReason = SCREENSHOT_OMIT_REASON.encoded_size_cap;
             } else {
               const stat = await fs.stat(shot.path);
               if (stat.size !== shot.bytes) {
@@ -434,8 +436,7 @@ export function createGateway(options) {
                 );
               }
               const bytes = await fs.readFile(shot.path);
-              const digest = crypto.createHash('sha256').update(bytes).digest('hex');
-              if (digest !== shot.sha256) {
+              if (sha256hex(bytes) !== shot.sha256) {
                 throw new ScreenCaptureError(
                   'captured image hash changed before embedding',
                   'SCREEN_CAPTURE_INTEGRITY_FAILED',
@@ -443,10 +444,9 @@ export function createGateway(options) {
               }
               const data = bytes.toString('base64');
               if (data.length > MAX_MCP_IMAGE_DATA_CHARS) {
-                omitReason = 'encoded_size_cap';
+                omitReason = SCREENSHOT_OMIT_REASON.encoded_size_cap;
               } else {
                 image = { mimeType: shot.mime_type, data };
-                imageIncluded = true;
               }
             }
             const structured = createScreenshotResult({
@@ -464,7 +464,7 @@ export function createGateway(options) {
                 sha256: shot.sha256,
                 bytes: shot.bytes,
               },
-              image_included: imageIncluded,
+              image_included: Boolean(image),
               ...(omitReason ? { image_omit_reason: omitReason } : {}),
             });
             return jsonRpcResult(id, screenshotToolResult(structured, image));

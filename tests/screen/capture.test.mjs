@@ -189,6 +189,35 @@ test('invalid portal helper stdout does not leak helper pipes', async () => {
   }
 });
 
+test('portal backend returns bounded PNG metadata without invoking X11', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-portal-ok-'));
+  try {
+    const portal = await executable(
+      dir,
+      'fake-gjs',
+      `printf '\\211PNG\\r\\n\\032\\nPORT' > "$3"; printf '%s\\n' '{"ok":true,"backend":"xdg-desktop-portal"}'`,
+    );
+    const marker = path.join(dir, 'x11-called');
+    const x11 = await executable(dir, 'fake-x11', `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`);
+    const result = await captureScreen({
+      outputDir: dir,
+      filename: 'portal.png',
+      backend: 'portal',
+      gjsBinary: portal,
+      x11Binary: x11,
+      env: { ...process.env, XDG_SESSION_TYPE: 'wayland', WAYLAND_DISPLAY: 'wayland-0' },
+    });
+    assert.equal(result.backend, 'xdg-desktop-portal');
+    assert.equal(result.mime_type, 'image/png');
+    const expected = Buffer.concat([PNG, Buffer.from('PORT')]);
+    assert.equal(result.bytes, expected.length);
+    assert.equal(result.sha256, crypto.createHash('sha256').update(expected).digest('hex'));
+    await assert.rejects(fs.stat(marker), (error) => error?.code === 'ENOENT');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('cleanup removes only expired Commander-managed screenshot files', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-screen-retention-'));
   try {
