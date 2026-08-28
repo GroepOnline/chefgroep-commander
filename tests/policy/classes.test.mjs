@@ -49,6 +49,18 @@ test('capability parser accepts ADR-0003 forms', () => {
   assert.equal(parseCapability('network.egress:none').qualifier, 'none');
 });
 
+test('withAllowedDirectories keeps extra trusted grants across clone', () => {
+  const policy = Policy.trusted({
+    principal: { id: 'clone-admin', kind: 'human' },
+    allowedDirectories: ['/tmp/a'],
+    capabilities: ['screen.capture', 'secrets.use:demo'],
+  });
+  const next = policy.withAllowedDirectories(['/tmp/b']);
+  assert.equal(next.assertScreenCapture(), true);
+  next.assertSecret('demo');
+  assert.equal(next.allowedDirectories[0], '/tmp/b');
+});
+
 test('screen.capture is trusted-only and must be explicitly granted', () => {
   assert.throws(
     () => Policy.sandboxed({ capabilities: ['screen.capture'] }),

@@ -97,9 +97,15 @@ export class Policy {
   }
 
   withAllowedDirectories(dirs) {
+    const extras = this.capabilities.filter((raw) => {
+      const parsed = parseCapability(raw);
+      return parsed.kind !== 'process.exec' && parsed.kind !== 'network.egress'
+        && parsed.kind !== 'fs.read' && parsed.kind !== 'fs.write';
+    });
     const cloneOpts = {
       principal: this.principal,
       allowedDirectories: dirs,
+      capabilities: extras,
       rateLimits: this.rateLimits,
       budgets: this.budgets,
       blockedCommands: this.blockedCommands,
