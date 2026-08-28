@@ -56,6 +56,11 @@ export class RuntimeLedgerAdapter {
     };
   }
 
+  reload() {
+    this.state = this._load();
+    return this.state;
+  }
+
   _upsert(collection, key, value) {
     const index = collection.findIndex((entry) => entry[key] === value[key]);
     if (index === -1) collection.push(value);
@@ -83,6 +88,7 @@ export class RuntimeLedgerAdapter {
       state: cleanState(job.state || 'running'),
       exit_code: Number.isInteger(job.exitCode) ? job.exitCode : null,
       signal: job.signal || null,
+      runtime_owner: job.runtime_owner || 'node',
       reason,
       updated_at_ms: nowMs(),
     });
@@ -96,6 +102,8 @@ export class RuntimeLedgerAdapter {
       task_id: task.task_id,
       session_id: task.evidence?.session_id || task.session_id || null,
       job_id: task.evidence?.job_id || task.job_id || null,
+      agent_type: task.agent_type || null,
+      cwd: task.cwd || null,
       state: status,
       reason: task.error || null,
       updated_at_ms: nowMs(),

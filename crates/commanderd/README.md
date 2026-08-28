@@ -4,9 +4,11 @@ Device-local execution daemon. Introduced after M0.
 
 CHE-201 turns this into a real Cargo crate. The `joep` laptop keeps its local Cargo guard; compile/test runs on approved Rust-capable fleet/CI runners. No production port bind. No `node-pty`. This crate has no OpenAI dependency and must not grow one: OpenAI Secure MCP Tunnel is an optional ingress adapter in front of `commander-gateway` (ADR-0007), never a `commanderd` library or public inbound port.
 
-## CHE-164 — PTY / job supervisor (Node bootstrap)
+## CHE-203 — native process ownership
 
-Live process ownership is still `packages/jobs/` (`child_process` + process groups), but native runtime state/reconciliation now starts here. CHE-197 completes process/search ownership.
+`src/process.rs` now owns a native Linux process supervisor with process groups, bounded stdout/stderr rings, stdin, wait policies, cancellation and ledger updates. `commanderd run-json` is the first compatibility seam: when the gateway is explicitly configured with a native binary, `machine.run` policy/session preparation remains in Node but the target child PID is spawned and supervised by `commanderd`.
+
+The default Node `JobSupervisor` remains as compatibility fallback. When a persistent native state path is configured, `machine.task` uses `commanderd supervise-json` for `run/start/status/cancel`; the agent child is native-owned and restart is fail-closed. Node remains the policy/session adapter during this transition. CHE-197 additionally retains native search convergence.
 
 ```text
 PtyJob { device_id, session_id, job_id, pid?, pgid? }

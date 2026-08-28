@@ -1,14 +1,42 @@
+#[cfg(unix)]
+use commanderd::process::{NativeProcessSupervisor, SpawnRequest, WaitPolicy};
 use commanderd::runtime::RuntimeLedger;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::env;
 use std::error::Error;
+use std::io::{self, Read};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 #[derive(Serialize)]
 struct ReconcileOutput {
     device_id: String,
     state_path: String,
     summary: commanderd::runtime::ReconcileSummary,
+}
+
+#[cfg(unix)]
+#[derive(Deserialize)]
+struct RunJsonInput {
+    state_path: String,
+    device_id: String,
+    session_id: String,
+    job_id: String,
+    command: String,
+    cwd: String,
+    #[serde(default)]
+    env: HashMap<String, String>,
+    timeout_ms: Option<u64>,
+    wait: Option<String>,
+}
+
+#[cfg(unix)]
+#[derive(Serialize)]
+struct RunJsonOutput {
+    snapshot: commanderd::process::ProcessSnapshot,
+    wait_reason: String,
+    duration_ms: u64,
 }
 
 fn main() {
@@ -22,6 +50,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("reconcile") => reconcile(&args[1..]),
+        #[cfg(unix)]
+        Some("run-json") => run_json(),
+        #[cfg(unix)]
+        Some("supervise-json") => supervise_json(&args[1..]),
         _ => Err(usage().into()),
     }
 }
@@ -42,6 +74,53 @@ fn reconcile(args: &[String]) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+#[cfg(unix)]
+fn run_json() -> Result<(), Box<dyn Error>> {
+    let mut raw = String::new();
+    io::stdin().read_to_string(&mut raw)?;
+    let input: RunJsonInput = serde_json::from_str(&raw)?;
+    let wait = match input.wait.as_deref().unwrap_or("exit") {
+        "exit" => WaitPolicy::Exit,
+        other => {
+            return Err(format!("run-json currently supports wait=exit only, got {other}").into())
+        }
+    };
+    let ledger = RuntimeLedger::load_or_new(PathBuf::from(&input.state_path), &input.device_id)?;
+    let mut supervisor = NativeProcessSupervisor::new(&input.device_id, ledger);
+    let started = Instant::now();
+    supervisor.spawn(SpawnRequest {
+        session_id: input.session_id,
+        job_id: input.job_id.clone(),
+        command: input.command,
+        executable: None,
+        args: Vec::new(),
+        cwd: input.cwd,
+        env: input.env,
+    })?;
+    let result = supervisor.wait_for(
+        &input.job_id,
+        wait,
+        Duration::from_millis(input.timeout_ms.unwrap_or(10_000)),
+        None,
+        Duration::from_millis(200),
+    )?;
+    let output = RunJsonOutput {
+        snapshot: result.snapshot,
+        wait_reason: result.wait_reason,
+        duration_ms: started.elapsed().as_millis() as u64,
+    };
+    println!("{}", serde_json::to_string(&output)?);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn supervise_json(args: &[String]) -> Result<(), Box<dyn Error>> {
+    let state = flag_value(args, "--state").ok_or_else(usage)?;
+    let device_id = flag_value(args, "--device").ok_or_else(usage)?;
+    commanderd::supervise::run_stdio(PathBuf::from(state), device_id)?;
+    Ok(())
+}
+
 fn flag_value(args: &[String], flag: &str) -> Option<String> {
     args.windows(2)
         .find(|pair| pair[0] == flag)
@@ -49,5 +128,5 @@ fn flag_value(args: &[String], flag: &str) -> Option<String> {
 }
 
 fn usage() -> String {
-    "usage: commanderd reconcile --state <runtime.json> --device <device_id>".to_string()
+    "usage: commanderd reconcile --state <runtime.json> --device <device_id> | commanderd run-json < request.json | commanderd supervise-json --state <runtime.json> --device <device_id>".to_string()
 }

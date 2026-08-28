@@ -118,3 +118,41 @@ test('machine.task start/status/cancel preserves legacy queue semantics without 
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('machine.task selects persistent native commanderd when configured', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-task-native-gw-'));
+  const persistDir = path.join(cwd, 'state');
+  await fs.mkdir(persistDir, { recursive: true });
+  const binary = path.join(cwd, 'fake-commanderd');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+import readline from 'node:readline';
+if (process.argv[2] !== 'supervise-json') process.exit(2);
+const jobs = new Map();
+process.stdout.write(JSON.stringify({event:'ready',reconcile:{jobs_checked:0,jobs_lost:0,jobs_alive:0,tasks_checked:0,tasks_lost:0}})+'\\n');
+const rl=readline.createInterface({input:process.stdin});
+rl.on('line',(line)=>{const m=JSON.parse(line); let snapshot;
+  if(m.action==='spawn'){snapshot={device_id:m.device_id,session_id:m.session_id,job_id:m.job_id,pid:4321,pgid:4321,state:'running',exit_code:null,signal:null,stdout:'',stderr:'',stdout_cursor:0,stderr_cursor:0};jobs.set(m.job_id,snapshot);}
+  if(m.action==='snapshot'){snapshot=jobs.get(m.job_id);Object.assign(snapshot,{state:'exited',exit_code:0,stdout:'native-task-gateway',stdout_cursor:19});}
+  if(m.action==='cancel'){snapshot=jobs.get(m.job_id);Object.assign(snapshot,{state:'cancelled',signal:'SIGTERM'});}
+  if(m.action==='runtime'){process.stdout.write(JSON.stringify({id:m.id,ok:true,runtime:{device_id:'dev-native-task-gw',jobs:[...jobs.values()],tasks:[]}})+'\\n');return;}
+  if(m.action==='shutdown'){process.stdout.write(JSON.stringify({id:m.id,ok:true})+'\\n');process.exit(0);return;}
+  process.stdout.write(JSON.stringify({id:m.id,ok:true,snapshot})+'\\n');
+});
+`, { mode: 0o700 });
+  const gw = createGateway({ deviceId: 'dev-native-task-gw', cwd, persistDir,
+    nativeCommanderdPath: binary, allowedDirectories: [cwd], agentBinaries: { cursor: '/bin/true' } });
+  const { url } = await gw.listen();
+  try {
+    const init = await rpc(url, null, 30, 'initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } });
+    const run = await rpc(url, init.sessionId, 31, 'tools/call', { name: 'machine.task', arguments: {
+      device_id: 'dev-native-task-gw', action: 'run', task_id: 'task_native_gateway', agent_type: 'cursor', prompt: 'go', cwd,
+    } });
+    assert.equal(run.res.status, 200);
+    assert.equal(run.body.result.structuredContent.status, 'done');
+    assert.equal(run.body.result.structuredContent.result.stdout, 'native-task-gateway');
+    assert.equal(run.body.result.structuredContent.evidence.device_id, 'dev-native-task-gw');
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
