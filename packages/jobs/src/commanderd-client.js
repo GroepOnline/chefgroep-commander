@@ -17,9 +17,11 @@ export class CommanderdClient {
     this.nextId = 1;
     this.stderr = '';
     this.closing = false;
+    this.closed = false;
   }
 
   async start() {
+    if (this.closed) throw new Error('commanderd supervisor is closed');
     if (this.child && this.child.exitCode == null && this.ready) return this.ready;
     this.closing = false;
     const child = spawn(this.commanderdPath, [
@@ -135,6 +137,7 @@ export class CommanderdClient {
   }
 
   async close() {
+    this.closed = true;
     if (!this.child) return;
     this.closing = true;
     try {

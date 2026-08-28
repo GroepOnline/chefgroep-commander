@@ -276,7 +276,7 @@ export function createGateway(options) {
             command,
             cwd,
             wait: 'exit',
-            timeoutMs,
+            timeoutMs: requestedTimeoutMs,
           }));
         }
         return jsonRpcResult(id, {
