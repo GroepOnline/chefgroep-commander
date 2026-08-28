@@ -74,9 +74,9 @@ export async function walkSearch(options) {
         : options.pattern.toLowerCase()
       : null;
 
-  // `dirContained`: `dir` is already under rootPath. readdir names never contain
-  // "..", so join(dir, name) stays under dir — skip isUnderRoot for those
-  // non-symlink children. Symlinks still go through validatePath + isUnderRoot.
+  // `dirContained`: parent `dir` is already under rootPath. Skip redundant
+  // isUnderRoot on join(dir, name) for non-symlinks, but always validatePath
+  // before descending into directories or reading files (allowlist + realpath).
   const walk = async (dir, dirContained) => {
     if (completeEarly || isCancelled() || results.length >= maxResults) return;
     if (deadline && Date.now() > deadline) return;
@@ -89,6 +89,7 @@ export async function walkSearch(options) {
     }
     for (const ent of entries) {
       if (completeEarly || isCancelled() || results.length >= maxResults) break;
+      if (ent.name === '.' || ent.name === '..') continue;
       if (!options.includeHidden && ent.name.startsWith('.')) continue;
       if (SKIP_DIRS.has(ent.name)) continue;
       const full = path.join(dir, ent.name);
@@ -113,11 +114,22 @@ export async function walkSearch(options) {
         }
       } else if (ent.isDirectory()) {
         if (!dirContained && !isUnderRoot(full, options.rootPath)) continue;
-        await walk(full, true);
+        try {
+          validated = await validatePath(full);
+        } catch {
+          continue;
+        }
+        if (!isUnderRoot(validated, options.rootPath)) continue;
+        await walk(validated, true);
         continue;
       } else {
         if (!dirContained && !isUnderRoot(full, options.rootPath)) continue;
-        validated = full;
+        try {
+          validated = await validatePath(full);
+        } catch {
+          continue;
+        }
+        if (!isUnderRoot(validated, options.rootPath)) continue;
       }
 
       if (validated === undefined) continue;

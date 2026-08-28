@@ -162,3 +162,67 @@ test('maxResults caps matches', async () => {
     assert.equal(totalMatches, 3);
   });
 });
+
+test('includeHidden true still skips dot and dot-dot entries', async () => {
+  await withCorpus(async (root) => {
+    await fs.mkdir(path.join(root, 'sub'));
+    await fs.writeFile(path.join(root, 'sub', 'needle.txt'), 'CHE_NEEDLE\n');
+    await fs.writeFile(path.join(root, '.hidden.txt'), 'CHE_NEEDLE\n');
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      includeHidden: true,
+      maxResults: 50,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 2);
+    assert.ok(results.some((r) => r.file.endsWith(`${path.sep}.hidden.txt`)));
+    assert.ok(results.some((r) => r.file.endsWith(`${path.sep}sub${path.sep}needle.txt`)));
+  });
+});
+
+test('validatePath is enforced for regular files under a narrower allowlist', async () => {
+  await withCorpus(async (root) => {
+    const allowed = path.join(root, 'allowed');
+    await fs.mkdir(allowed);
+    await fs.writeFile(path.join(allowed, 'ok.txt'), 'CHE_NEEDLE\n');
+    await fs.writeFile(path.join(root, 'blocked.txt'), 'CHE_NEEDLE\n');
+
+    const validatePath = makeValidate(allowed);
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 50,
+      validatePath,
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(allowed, 'ok.txt')));
+  });
+});
+
+test('validatePath is enforced before descending into subdirectories', async () => {
+  await withCorpus(async (root) => {
+    const allowed = path.join(root, 'allowed');
+    await fs.mkdir(allowed);
+    await fs.mkdir(path.join(root, 'blocked'));
+    await fs.writeFile(path.join(allowed, 'ok.txt'), 'CHE_NEEDLE\n');
+    await fs.writeFile(path.join(root, 'blocked', 'secret.txt'), 'CHE_NEEDLE\n');
+
+    const validatePath = makeValidate(allowed);
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 50,
+      validatePath,
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(allowed, 'ok.txt')));
+  });
+});
