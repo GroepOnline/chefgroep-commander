@@ -71,6 +71,7 @@ Hottest likely costs: per-entry `realpath`, per-file regex compile, full-file li
 - Keep: skip `validatePath`/`realpath` for non-symlink dirents; still realpath+contain symlinks. Fair A/B: HEAD 187–199ms vs skip-realpath 156ms, p95 319–417 → 208. Symlink-escape test still passes.
 - Discard: `READ_CONCURRENCY=8` file pool. 283–297ms and p95 350–500 on this small-file SSD corpus. Do not retry pooling here.
 - Keep: `literalSearch` `includes()` prefilter before `split`. Paired A/B vs skip-realpath tip: 207–224ms → 132–174ms. Regex (non-literal) path unchanged so `^`/`$` stay line-anchored.
+- Keep: literal line indexer (`indexOf` + newline count) instead of `split` on hit files. One result per matching line. Checks pass. Median ~93–114ms vs ~132ms includes-keep.
 
 ## Loop policy
 

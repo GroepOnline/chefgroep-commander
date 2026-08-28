@@ -100,6 +100,7 @@ test('literalSearch still reports line hits after includes() prefilter', async (
     assert.equal(results[0].file, await fs.realpath(path.join(root, 'b.txt')));
   });
 });
+test('maxResults caps matches', async () => {
   await withCorpus(async (root) => {
     for (let i = 0; i < 8; i += 1) {
       await fs.writeFile(path.join(root, `f${i}.txt`), `CHE_NEEDLE ${i}\n`);

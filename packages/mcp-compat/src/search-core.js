@@ -141,6 +141,32 @@ export async function walkSearch(options) {
       if (literalNeedle !== null) {
         const hay = options.ignoreCase === false ? text : text.toLowerCase();
         if (!hay.includes(literalNeedle)) continue;
+        let from = 0;
+        while (results.length < maxResults) {
+          const idx = hay.indexOf(literalNeedle, from);
+          if (idx < 0) break;
+          let line = 1;
+          let lineStart = 0;
+          for (let i = 0; i < idx; i += 1) {
+            if (text.charCodeAt(i) === 10) {
+              line += 1;
+              lineStart = i + 1;
+            }
+          }
+          let lineEnd = text.indexOf('\n', idx);
+          if (lineEnd === -1) lineEnd = text.length;
+          let lineText = text.slice(lineStart, lineEnd);
+          if (lineText.endsWith('\r')) lineText = lineText.slice(0, -1);
+          results.push({
+            file: validated,
+            line,
+            match: lineText.slice(0, 200),
+            type: 'content',
+          });
+          totalMatches += 1;
+          from = lineEnd + 1;
+        }
+        continue;
       }
       const lines = text.split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
