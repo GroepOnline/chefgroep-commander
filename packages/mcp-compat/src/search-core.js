@@ -65,6 +65,14 @@ export async function walkSearch(options) {
   const isCancelled = options.isCancelled ?? (() => false);
   const deadline = options.deadline ?? null;
   let completeEarly = false;
+  const contentRe =
+    options.searchType === 'content' ? buildContentRegex(options.pattern, options) : null;
+  const literalNeedle =
+    options.searchType === 'content' && options.literalSearch
+      ? options.ignoreCase === false
+        ? options.pattern
+        : options.pattern.toLowerCase()
+      : null;
 
   const walk = async (dir) => {
     if (completeEarly || isCancelled() || results.length >= maxResults) return;
@@ -130,11 +138,14 @@ export async function walkSearch(options) {
       } catch {
         continue;
       }
-      const re = buildContentRegex(options.pattern, options);
+      if (literalNeedle !== null) {
+        const hay = options.ignoreCase === false ? text : text.toLowerCase();
+        if (!hay.includes(literalNeedle)) continue;
+      }
       const lines = text.split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
         if (results.length >= maxResults) break;
-        if (re.test(lines[i])) {
+        if (contentRe.test(lines[i])) {
           results.push({
             file: validated,
             line: i + 1,

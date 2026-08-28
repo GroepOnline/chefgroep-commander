@@ -82,7 +82,24 @@ test('symlink pointing outside allowed root is skipped', async () => {
   });
 });
 
-test('maxResults caps matches', async () => {
+test('literalSearch still reports line hits after includes() prefilter', async () => {
+  await withCorpus(async (root) => {
+    await fs.writeFile(path.join(root, 'a.txt'), 'nope\n');
+    await fs.writeFile(path.join(root, 'b.txt'), 'xx CHE_NEEDLE yy\n');
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      literalSearch: true,
+      ignoreCase: false,
+      maxResults: 10,
+      validatePath: makeValidate(root),
+    });
+    assert.equal(totalMatches, 1);
+    assert.equal(results[0].line, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(root, 'b.txt')));
+  });
+});
   await withCorpus(async (root) => {
     for (let i = 0; i < 8; i += 1) {
       await fs.writeFile(path.join(root, `f${i}.txt`), `CHE_NEEDLE ${i}\n`);
