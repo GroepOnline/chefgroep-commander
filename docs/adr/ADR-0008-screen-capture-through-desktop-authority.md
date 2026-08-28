@@ -1,4 +1,4 @@
-# ADR-0007 — Screen capture through desktop authority
+# ADR-0008 — Screen capture through desktop authority
 
 Status: Accepted
 

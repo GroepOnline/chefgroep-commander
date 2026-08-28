@@ -111,6 +111,7 @@ test('machine.screenshot fails closed when captured file integrity changes befor
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-integrity' } },
     }, bearerToken);
     assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_INTEGRITY_FAILED');
+    await assert.rejects(fs.stat(imagePath), { code: 'ENOENT' });
   } finally {
     await gw.close();
     await fs.rm(dir, { recursive: true, force: true });

@@ -246,11 +246,17 @@ export function createGateway(options) {
           }
           throw err;
         }
+        let capturedPath = null;
         try {
           const shot = await screenCapture({
             outputDir: screenOutputDir || undefined,
             interactive: Boolean(args.interactive),
           });
+          capturedPath = shot.path;
+          const cleanupTimer = setTimeout(() => {
+            fs.unlink(shot.path).catch(() => {});
+          }, screenRetentionMs);
+          cleanupTimer.unref?.();
           const expiresAt = new Date(Date.now() + screenRetentionMs).toISOString();
           const result = {
             device_id: deviceId,
@@ -284,13 +290,12 @@ export function createGateway(options) {
             result.image_included = true;
           }
           content[0].text = JSON.stringify(result);
-          const cleanupTimer = setTimeout(() => {
-            fs.unlink(shot.path).catch(() => {});
-          }, screenRetentionMs);
-          cleanupTimer.unref?.();
           return jsonRpcResult(id, { content, structuredContent: result, isError: false });
         } catch (err) {
           if (err instanceof ScreenCaptureError) {
+            if (capturedPath) {
+              await fs.unlink(capturedPath).catch(() => {});
+            }
             return jsonRpcError(id, -32006, err.message, {
               code: err.code,
               details: err.details,

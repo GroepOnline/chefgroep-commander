@@ -44,7 +44,7 @@ Idle mode must be cheap. No Electron/browser runtime and no document-processing 
 
 `machine.task` is bounded autonomous execution. It may perform multiple internal run/read/edit/test iterations and returns when an explicit completion condition is reached. It must have policy limits: maximum wall time, steps, CPU/memory budget, affected paths and allowed capabilities.
 
-`machine.screenshot` is a narrow trusted, bearer-authenticated device capability for active-desktop capture. Wayland stays under XDG Desktop Portal authority and never falls back to X11 after denial/cancellation; X11 capture is selected only for an explicitly reported X11 session. Responses return verified PNG metadata/references plus an optional typed MCP image below a hard 8 MiB cap. Managed local files use private permissions and bounded retention. See ADR-0007.
+`machine.screenshot` is a narrow trusted, bearer-authenticated device capability for active-desktop capture. Wayland stays under XDG Desktop Portal authority and never falls back to X11 after denial/cancellation; X11 capture is selected only for an explicitly reported X11 session. Responses return verified PNG metadata/references plus an optional typed MCP image below a hard 8 MiB cap. Managed local files use private permissions and bounded retention. See ADR-0008.
 
 ### 4. Session model
 
