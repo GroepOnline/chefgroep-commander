@@ -96,10 +96,21 @@ struct NativeJob {
     pgid: i32,
     stdout: Arc<Mutex<OutputRing>>,
     stderr: Arc<Mutex<OutputRing>>,
+    readers: Vec<thread::JoinHandle<()>>,
     started: Instant,
     state: RuntimeState,
     exit_code: Option<i32>,
     signal: Option<String>,
+}
+
+impl NativeJob {
+    /// Wait for the stdout/stderr reader threads to reach EOF so the terminal
+    /// snapshot includes any output the child flushed just before exiting.
+    fn drain_readers(&mut self) {
+        for reader in self.readers.drain(..) {
+            let _ = reader.join();
+        }
+    }
 }
 
 pub struct NativeProcessSupervisor {
@@ -158,11 +169,12 @@ impl NativeProcessSupervisor {
         let pgid = pid;
         let stdout = Arc::new(Mutex::new(OutputRing::new(self.ring_bytes)));
         let stderr = Arc::new(Mutex::new(OutputRing::new(self.ring_bytes)));
+        let mut readers = Vec::new();
         if let Some(stream) = child.stdout.take() {
-            spawn_reader(stream, Arc::clone(&stdout));
+            readers.push(spawn_reader(stream, Arc::clone(&stdout)));
         }
         if let Some(stream) = child.stderr.take() {
-            spawn_reader(stream, Arc::clone(&stderr));
+            readers.push(spawn_reader(stream, Arc::clone(&stderr)));
         }
 
         let job = NativeJob {
@@ -172,6 +184,7 @@ impl NativeProcessSupervisor {
             pgid,
             stdout,
             stderr,
+            readers,
             started: Instant::now(),
             state: RuntimeState::Running,
             exit_code: None,
@@ -206,6 +219,7 @@ impl NativeProcessSupervisor {
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
             if job.state == RuntimeState::Running {
                 if let Some(status) = job.child.try_wait()? {
+                    job.drain_readers();
                     apply_exit_status(job, status);
                     changed = true;
                 }
@@ -261,6 +275,7 @@ impl NativeProcessSupervisor {
             .get_mut(job_id)
             .and_then(|job| job.child.wait().ok());
         if let (Some(job), Some(exit)) = (self.jobs.get_mut(job_id), status) {
+            job.drain_readers();
             apply_exit_status(job, exit);
             job.state = RuntimeState::Cancelled;
         }
@@ -457,7 +472,7 @@ impl NativeProcessSupervisor {
     }
 }
 
-fn spawn_reader<R>(mut stream: R, ring: Arc<Mutex<OutputRing>>)
+fn spawn_reader<R>(mut stream: R, ring: Arc<Mutex<OutputRing>>) -> thread::JoinHandle<()>
 where
     R: Read + Send + 'static,
 {

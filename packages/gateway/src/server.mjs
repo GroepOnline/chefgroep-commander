@@ -239,9 +239,10 @@ export function createGateway(options) {
           owner: 'machine.run',
         });
         const timeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
+        const nativeRunStatePath = taskSupervisor.runtimeLedger?.file || null;
         let envelope;
-        if (nativeCommanderdPath) {
-          const statePath = taskSupervisor.runtimeLedger?.file || null;
+        if (nativeCommanderdPath && nativeRunStatePath) {
+          const statePath = nativeRunStatePath;
           const prepared = taskSupervisor.prepareRun({
             session_id: runSession.session_id,
             job_id: addr.job_id,
