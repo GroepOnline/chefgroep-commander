@@ -22,8 +22,10 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
     const timer = setTimeout(() => {
       if (!settled) child.kill('SIGKILL');
     }, Math.max(1, Number(effectiveTimeoutMs) + 2_000));
-    child.stdout.on('data', (buf) => { stdout += buf.toString(); });
-    child.stderr.on('data', (buf) => { stderr += buf.toString(); });
+    const stdoutDecoder = new TextDecoder();
+    const stderrDecoder = new TextDecoder();
+    child.stdout.on('data', (buf) => { stdout += stdoutDecoder.decode(buf, { stream: true }); });
+    child.stderr.on('data', (buf) => { stderr += stderrDecoder.decode(buf, { stream: true }); });
     child.on('error', (error) => {
       if (settled) return;
       settled = true;
@@ -34,6 +36,8 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      stdout += stdoutDecoder.decode();
+      stderr += stderrDecoder.decode();
       if (code !== 0) {
         reject(new Error(`commanderd search-json failed (${code ?? signal ?? 'unknown'}): ${stderr.trim()}`));
         return;
