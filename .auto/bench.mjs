@@ -5,7 +5,8 @@ import { isPathAllowed } from '../packages/files/src/paths.js';
 import { walkSearch } from '../packages/mcp-compat/src/search-core.js';
 
 const CORPUS_VERSION = 2;
-const INNER_RUNS = 5;
+const WARMUP_RUNS = 1;
+const INNER_RUNS = 9;
 const DIRS = 40;
 const FILES_PER_DIR = 40;
 const LINES_PER_FILE = 80;
@@ -102,11 +103,8 @@ const meta = await ensureCorpus();
 const tree = path.join(corpusRoot, 'tree');
 const validatePath = makeValidate(tree);
 
-const samples = [];
-let last = null;
-for (let i = 0; i < INNER_RUNS; i += 1) {
-  const t0 = process.hrtime.bigint();
-  last = await walkSearch({
+async function once() {
+  return walkSearch({
     rootPath: tree,
     pattern: NEEDLE,
     searchType: 'content',
@@ -115,8 +113,18 @@ for (let i = 0; i < INNER_RUNS; i += 1) {
     maxResults: MAX_RESULTS,
     validatePath,
   });
-  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-  samples.push(ms);
+}
+
+let last;
+for (let i = 0; i < WARMUP_RUNS; i += 1) {
+  last = await once();
+}
+
+const samples = [];
+for (let i = 0; i < INNER_RUNS; i += 1) {
+  const t0 = process.hrtime.bigint();
+  last = await once();
+  samples.push(Number(process.hrtime.bigint() - t0) / 1e6);
 }
 
 if (last.totalMatches !== meta.expected_hits) {

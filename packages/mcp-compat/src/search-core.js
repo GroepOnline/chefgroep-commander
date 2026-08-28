@@ -82,16 +82,34 @@ export async function walkSearch(options) {
       if (SKIP_DIRS.has(ent.name)) continue;
       const full = path.join(dir, ent.name);
       let validated;
-      try {
-        validated = await validatePath(full);
-      } catch {
+
+      if (ent.isSymbolicLink()) {
+        try {
+          validated = await validatePath(full);
+        } catch {
+          continue;
+        }
+        if (!isUnderRoot(validated, options.rootPath)) continue;
+        let st;
+        try {
+          st = await fs.stat(validated);
+        } catch {
+          continue;
+        }
+        if (st.isDirectory()) {
+          await walk(validated);
+          continue;
+        }
+      } else if (ent.isDirectory()) {
+        if (!isUnderRoot(full, options.rootPath)) continue;
+        await walk(full);
         continue;
+      } else {
+        if (!isUnderRoot(full, options.rootPath)) continue;
+        validated = full;
       }
-      if (!isUnderRoot(validated, options.rootPath)) continue;
-      if (ent.isDirectory()) {
-        await walk(validated);
-        continue;
-      }
+
+      if (validated === undefined) continue;
       filesVisited += 1;
       if (fileRe && !fileRe.test(ent.name)) continue;
       if (options.searchType === 'files') {
