@@ -26,3 +26,13 @@ process.stdout.write(JSON.stringify({results:[{file:q.rootPath+'/a.txt',line:2,m
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('empty content pattern fails closed on the native search bridge', () => {
+  assert.throws(
+    () => searchWithCommanderd({
+      commanderdPath: '/nonexistent/commanderd',
+      request: { rootPath: '/tmp', pattern: '', searchType: 'content' },
+    }),
+    /invalid input: empty search pattern/,
+  );
+});

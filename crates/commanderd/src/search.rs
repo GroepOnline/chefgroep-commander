@@ -70,6 +70,12 @@ struct SearchState {
 
 impl NativeSearchEngine {
     pub fn search(request: &SearchRequest) -> io::Result<SearchOutput> {
+        if request.pattern.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "empty search pattern",
+            ));
+        }
         let started = Instant::now();
         let root = fs::canonicalize(&request.root_path)?;
         if !root.is_dir() {
@@ -369,6 +375,15 @@ mod tests {
         let output = NativeSearchEngine::search(&req).unwrap();
         assert_eq!(output.results.len(), 1);
         assert!(output.truncated);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn empty_content_pattern_is_invalid_input() {
+        let root = fixture("empty-pattern");
+        let err = NativeSearchEngine::search(&request(&root, SearchType::Content, "")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(err.to_string().contains("empty search pattern"));
         let _ = fs::remove_dir_all(root);
     }
 }

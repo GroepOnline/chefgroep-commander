@@ -4,9 +4,9 @@
  * local compatibility fallback only when native Commander is not configured.
  * No vscode search helper package and no external `rg` binary.
  */
-import fs from 'fs/promises';
-import path from 'path';
 import { searchWithCommanderd } from '../../jobs/src/native-search.js';
+import { searchInProcess } from '../../jobs/src/node-search-fallback.js';
+import { assertSearchPattern } from '../../jobs/src/search-pattern.js';
 import { validatePath } from './tools/filesystem.js';
 
 export const SEARCH_BACKEND = 'commanderd-native-preferred' as const;
@@ -47,36 +47,14 @@ interface InternalSession {
   cancelled: boolean;
 }
 
-const SKIP_DIRS = new Set(['node_modules', '.git']);
 const DEFAULT_MAX = 500;
-
-function globToRegExp(glob: string): RegExp {
-  const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  return new RegExp(`^${esc}$`, 'i');
-}
-
-function buildContentRegex(
-  pattern: string,
-  opts: { ignoreCase?: boolean; literalSearch?: boolean } = {},
-): RegExp {
-  const ignoreCase = opts.ignoreCase !== false;
-  if (opts.literalSearch) {
-    const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(esc, ignoreCase ? 'i' : '');
-  }
-  try {
-    return new RegExp(pattern, ignoreCase ? 'i' : '');
-  } catch {
-    const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(esc, ignoreCase ? 'i' : '');
-  }
-}
 
 export class SearchManager {
   private sessions = new Map<string, InternalSession>();
   private sessionCounter = 0;
 
   async startSearch(options: SearchSessionOptions) {
+    assertSearchPattern(options.pattern);
     const sessionId = `search_${++this.sessionCounter}_${Date.now()}`;
     const validPath = await validatePath(options.rootPath);
     const maxResults = options.maxResults ?? DEFAULT_MAX;
@@ -123,95 +101,58 @@ export class SearchManager {
         return {
           sessionId, isComplete: true, isError: true, results: [], totalResults: 0,
           runtime: Date.now() - session.startTime, backend: 'commanderd-native', error: session.error,
+          truncated: false,
+          timedOut: false,
         };
       }
     }
 
-    const deadline = options.timeout ? Date.now() + options.timeout : null;
-    const fileRe = options.filePattern ? globToRegExp(options.filePattern) : null;
-    const nameNeedle = options.ignoreCase === false ? options.pattern : options.pattern.toLowerCase();
-
-    const walk = async (dir: string): Promise<void> => {
-      if (session.cancelled || session.results.length >= maxResults) return;
-      if (deadline && Date.now() > deadline) {
-        session.isComplete = true;
-        return;
-      }
-      let entries;
-      try {
-        entries = await fs.readdir(dir, { withFileTypes: true });
-      } catch {
-        return;
-      }
-      for (const ent of entries) {
-        if (session.cancelled || session.results.length >= maxResults) break;
-        if (!options.includeHidden && ent.name.startsWith('.')) continue;
-        if (SKIP_DIRS.has(ent.name)) continue;
-        const full = path.join(dir, ent.name);
-        let validated: string;
-        try {
-          validated = await validatePath(full);
-        } catch {
-          continue;
-        }
-        if (ent.isDirectory()) {
-          await walk(validated);
-          continue;
-        }
-        if (fileRe && !fileRe.test(ent.name)) continue;
-        if (options.searchType === 'files') {
-          const hay = options.ignoreCase === false ? ent.name : ent.name.toLowerCase();
-          if (hay.includes(nameNeedle)) {
-            session.results.push({ file: validated, type: 'file' });
-            session.totalMatches++;
-            if (options.earlyTermination && hay === nameNeedle) {
-              session.isComplete = true;
-              return;
-            }
-          }
-          continue;
-        }
-        let text: string;
-        try {
-          text = await fs.readFile(validated, 'utf8');
-        } catch {
-          continue;
-        }
-        const re = buildContentRegex(options.pattern, options);
-        const lines = text.split(/\r?\n/);
-        for (let i = 0; i < lines.length; i++) {
-          if (session.results.length >= maxResults) break;
-          if (re.test(lines[i])) {
-            session.results.push({
-              file: validated,
-              line: i + 1,
-              match: lines[i].slice(0, 200),
-              type: 'content',
-            });
-            session.totalMatches++;
-          }
-        }
-      }
-    };
-
     try {
-      await walk(validPath);
+      const fallback = await searchInProcess({
+        rootPath: validPath,
+        pattern: options.pattern,
+        searchType: options.searchType,
+        filePattern: options.filePattern,
+        ignoreCase: options.ignoreCase,
+        maxResults,
+        includeHidden: options.includeHidden,
+        timeout: options.timeout,
+        earlyTermination: options.earlyTermination,
+        literalSearch: options.literalSearch,
+        validatePath,
+        isCancelled: () => session.cancelled,
+      });
+      session.results = fallback.results;
+      session.totalMatches = fallback.totalMatches;
       session.isComplete = true;
+      return {
+        sessionId,
+        isComplete: session.isComplete,
+        isError: false,
+        results: session.results.slice(0, maxResults),
+        totalResults: session.totalMatches,
+        runtime: fallback.runtime,
+        backend: SEARCH_COMPAT_FALLBACK,
+        truncated: Boolean(fallback.truncated),
+        timedOut: Boolean(fallback.timedOut),
+      };
     } catch (err) {
       session.isError = true;
       session.error = err instanceof Error ? err.message : String(err);
       session.isComplete = true;
+      return {
+        sessionId,
+        isComplete: true,
+        isError: true,
+        results: [],
+        totalResults: 0,
+        runtime: Date.now() - session.startTime,
+        backend: SEARCH_COMPAT_FALLBACK,
+        truncated: false,
+        timedOut: false,
+        error: session.error,
+      };
     }
-
-    return {
-      sessionId,
-      isComplete: session.isComplete,
-      isError: session.isError,
-      results: session.results.slice(0, maxResults),
-      totalResults: session.totalMatches,
-      runtime: Date.now() - session.startTime,
-      backend: SEARCH_COMPAT_FALLBACK,
-    };
   }
 
   readSearchResults(sessionId: string, { maxResults = 100 }: { maxResults?: number } = {}) {

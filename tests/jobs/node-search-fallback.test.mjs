@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { searchInProcess } from '../../packages/jobs/src/node-search-fallback.js';
+
+async function fixture() {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-search-fallback-'));
+  await fs.writeFile(path.join(cwd, 'z.txt'), 'needle in z\n');
+  await fs.writeFile(path.join(cwd, 'm.txt'), 'needle in m\n');
+  await fs.writeFile(path.join(cwd, 'a.txt'), 'needle in a\n');
+  return cwd;
+}
+
+test('fallback maxResults truncation is deterministic after sorting dirents by name', async () => {
+  const cwd = await fixture();
+  try {
+    const first = await searchInProcess({
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxResults: 2,
+    });
+    const second = await searchInProcess({
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxResults: 2,
+    });
+    assert.equal(first.truncated, true);
+    assert.equal(first.timedOut, false);
+    assert.equal(first.results.length, 2);
+    assert.deepEqual(
+      first.results.map((hit) => path.basename(hit.file)),
+      ['a.txt', 'm.txt'],
+    );
+    assert.deepEqual(second.results, first.results);
+    assert.equal(second.truncated, first.truncated);
+    assert.equal(second.timedOut, first.timedOut);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('empty content pattern fails closed on the Node fallback', async () => {
+  const cwd = await fixture();
+  try {
+    await assert.rejects(
+      () => searchInProcess({ rootPath: cwd, pattern: '', searchType: 'content' }),
+      /invalid input: empty search pattern/,
+    );
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

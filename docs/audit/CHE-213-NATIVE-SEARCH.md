@@ -13,7 +13,7 @@ Issue: [CHE-213](https://linear.app/chefgroepp/issue/CHE-213/commander-m41c-nati
 
 ## Contract
 
-Native search preserves the supported Commander search shape: file/content modes, case control, literal/regex content matching, invalid-regex literal fallback, `filePattern`, hidden-file control, exact-name early termination, deterministic traversal, 200-character content match windows, timeout and bounded `maxResults`. `.git` and `node_modules` are skipped and symlink directories are not followed.
+Native search preserves the supported Commander search shape: file/content modes, case control, literal/regex content matching, invalid-regex literal fallback, `filePattern`, hidden-file control, exact-name early termination, deterministic traversal, 200-character content match windows, timeout and bounded `maxResults`. `.git` and `node_modules` are skipped and symlink directories are not followed. Empty patterns fail closed on native and Node fallback with an explicit invalid-input error. The Node fallback sorts dirents by name and returns `truncated`/`timedOut`.
 
 ## Evidence
 

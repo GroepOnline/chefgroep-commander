@@ -1,11 +1,13 @@
 import { spawn } from 'node:child_process';
 import { buildChildEnv } from './env.js';
+import { assertSearchPattern } from './search-pattern.js';
 
 export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_000 } = {}) {
   if (!commanderdPath) throw new Error('commanderdPath is required');
-  if (!request?.rootPath || !request?.pattern || !request?.searchType) {
+  if (!request?.rootPath || request?.pattern == null || !request?.searchType) {
     throw new Error('native search requires rootPath, pattern and searchType');
   }
+  assertSearchPattern(request.pattern);
   return new Promise((resolve, reject) => {
     const child = spawn(commanderdPath, ['search-json'], {
       env: buildChildEnv(),
