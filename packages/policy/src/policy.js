@@ -29,6 +29,7 @@ export class Policy {
     this.rateLimits = {
       execPerMinute: opts.rateLimits?.execPerMinute ?? Infinity,
       writePerMinute: opts.rateLimits?.writePerMinute ?? Infinity,
+      screenPerMinute: opts.rateLimits?.screenPerMinute ?? Infinity,
     };
     this.budgets = {
       wallTimeMs: opts.budgets?.wallTimeMs ?? null,
@@ -214,6 +215,7 @@ export class Policy {
         action: 'screen.capture',
       });
     }
+    this.consume('screen');
     return true;
   }
 
@@ -259,6 +261,14 @@ export class Policy {
         throw new PolicyDeniedError('write rate limit exceeded', {
           principal: this.principal.id,
           action: 'write',
+        });
+      }
+    }
+    if (action === 'screen') {
+      if (!this._limiter.tryConsume(`${this.principal.id}:screen`, this.rateLimits.screenPerMinute, 60_000, this.now())) {
+        throw new PolicyDeniedError('screen capture rate limit exceeded', {
+          principal: this.principal.id,
+          action: 'screen',
         });
       }
     }

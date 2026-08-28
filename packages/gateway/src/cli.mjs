@@ -7,7 +7,7 @@ import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
 import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy } from '../../policy/src/index.js';
-import { cleanupExpiredScreenshots } from '../../screen/src/index.js';
+import { rescheduleScreenshotRetention } from '../../screen/src/index.js';
 
 function positivePort(raw, fallback = 18791) {
   const value = Number(raw ?? fallback);
@@ -26,6 +26,14 @@ function screenRetentionMs(raw) {
   const value = raw == null || raw === '' ? 15 * 60_000 : Number(raw);
   if (!Number.isInteger(value) || value < 60_000 || value > 24 * 60 * 60_000) {
     throw new Error('COMMANDER_SCREEN_RETENTION_MS must be between 60000 and 86400000');
+  }
+  return value;
+}
+
+function screenPerMinute(raw) {
+  const value = raw == null || raw === '' ? 12 : Number(raw);
+  if (!Number.isInteger(value) || value < 1 || value > 600) {
+    throw new Error('COMMANDER_SCREEN_PER_MINUTE must be an integer between 1 and 600');
   }
   return value;
 }
@@ -59,12 +67,13 @@ const screenOutputDir = path.resolve(
   process.env.COMMANDER_SCREEN_DIR || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'chefgroep-commander', 'screens'),
 );
 if (screenCaptureEnabled) {
-  await cleanupExpiredScreenshots(screenOutputDir, { olderThanMs: screenRetention });
+  await rescheduleScreenshotRetention(screenOutputDir, { olderThanMs: screenRetention });
 }
 const screenPolicy = screenCaptureEnabled
   ? Policy.trusted({
       principal: { id: 'gateway-screen', kind: 'chatgpt' },
       capabilities: ['screen.capture'],
+      rateLimits: { screenPerMinute: screenPerMinute(process.env.COMMANDER_SCREEN_PER_MINUTE) },
     })
   : null;
 const remoteRouter = new RemoteDeviceRouter({

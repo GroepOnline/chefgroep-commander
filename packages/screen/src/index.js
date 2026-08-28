@@ -197,17 +197,36 @@ export async function cleanupExpiredScreenshots(outputDir, { olderThanMs = 15 * 
   const entries = await fs.readdir(root, { withFileTypes: true });
   let checked = 0;
   let removed = 0;
+  const surviving = [];
   for (const entry of entries) {
     if (!entry.isFile() || !MANAGED_SCREEN_RE.test(entry.name)) continue;
     checked += 1;
     const filePath = path.join(root, entry.name);
     const stat = await fs.lstat(filePath);
     if (!stat.isFile() || stat.isSymbolicLink()) continue;
-    if (now - stat.mtimeMs < olderThanMs) continue;
+    if (now - stat.mtimeMs < olderThanMs) {
+      surviving.push({ path: filePath, expiresInMs: olderThanMs - (now - stat.mtimeMs) });
+      continue;
+    }
     await fs.unlink(filePath);
     removed += 1;
   }
-  return { checked, removed };
+  return { checked, removed, surviving };
+}
+
+// Reschedule per-file deletion for managed screenshots that survived a restart
+// but have not yet aged past retention, so their in-memory timers are restored.
+export async function rescheduleScreenshotRetention(outputDir, { olderThanMs = 15 * 60_000, now = Date.now() } = {}) {
+  const { surviving } = await cleanupExpiredScreenshots(outputDir, { olderThanMs, now });
+  const timers = [];
+  for (const { path: filePath, expiresInMs } of surviving) {
+    const timer = setTimeout(() => {
+      fs.unlink(filePath).catch(() => {});
+    }, Math.max(0, expiresInMs));
+    timer.unref?.();
+    timers.push(timer);
+  }
+  return timers;
 }
 
 export async function captureScreen(options = {}) {
