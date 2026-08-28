@@ -1026,6 +1026,70 @@ test('machine.screenshot keeps caller_declined when include_image is false on cl
   }
 });
 
+test('machine.screenshot preserves a forwarded caller_declined omit on claimed oversize', async () => {
+  const remotePath = '/var/lib/chefgroep-commander/screens/predeclined.png';
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-predeclined'; },
+    async forward(_deviceId, message) {
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [{ type: 'text', text: '{}' }],
+          structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
+            device_id: 'dev-screen-predeclined',
+            mime_type: 'image/png',
+            bytes: 6_291_457,
+            sha256: 'e'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T08:00:00.000Z',
+            expires_at: '2026-08-28T08:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: remotePath,
+              expires_at: '2026-08-28T08:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'e'.repeat(64)}`,
+              sha256: 'e'.repeat(64),
+              bytes: 6_291_457,
+            },
+            image_included: false,
+            image_omit_reason: 'caller_declined',
+          },
+          isError: false,
+        },
+      };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenRequireAuth: false,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 33, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-predeclined' } },
+    });
+    const result = shot.json.result.structuredContent;
+    assert.equal(result.image_included, false);
+    assert.equal(result.image_omit_reason, 'caller_declined');
+    assert.equal(result.file_ref.path, remotePath);
+    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+  } finally {
+    await gw.close();
+  }
+});
+
 test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images', async () => {
   const secret = 'leak-forwarded-CHE202-secret';
   const oversize = 'A'.repeat(MAX_MCP_IMAGE_DATA_CHARS + 1);

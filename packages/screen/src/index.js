@@ -63,6 +63,7 @@ function runProcess(command, args, { env, timeoutMs = DEFAULT_CAPTURE_TIMEOUT_MS
         // ignore kill races
       }
       killTimer = setTimeout(() => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
         try {
           child.kill('SIGKILL');
         } catch {

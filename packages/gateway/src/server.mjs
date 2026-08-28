@@ -138,6 +138,7 @@ function applyScreenshotImageCap(result, wantImage) {
   const structured = result.structuredContent && typeof result.structuredContent === 'object'
     ? result.structuredContent
     : {};
+  if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.caller_declined)) return result;
   const claimedOversize = Number.isInteger(structured.bytes) && !mcpImageFits(structured.bytes);
   if (payloadOversize || claimedOversize) {
     if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.encoded_size_cap)) return result;
