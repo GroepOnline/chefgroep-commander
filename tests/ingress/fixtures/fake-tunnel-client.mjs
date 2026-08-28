@@ -62,12 +62,19 @@ function startHealthServer() {
 }
 
 async function runForeground() {
-  const server = await startHealthServer();
+  // FAKE_TUNNEL_NO_HEALTH keeps the process running but never serves health, so
+  // the supervisor's readiness poll must time out (used to exercise reconnect).
+  const server = process.env.FAKE_TUNNEL_NO_HEALTH ? null : await startHealthServer();
   const shutdown = () => {
-    server.close(() => process.exit(0));
+    if (server) server.close(() => process.exit(0));
+    else process.exit(0);
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
+  if (!server) {
+    // Keep the event loop alive so the child stays up but unready.
+    setInterval(() => {}, 60_000);
+  }
   const crashAfter = Number(process.env.FAKE_TUNNEL_CRASH_AFTER_MS || 0);
   if (crashAfter > 0) {
     setTimeout(() => process.exit(2), crashAfter);

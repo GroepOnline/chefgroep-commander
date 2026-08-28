@@ -16,12 +16,12 @@ test('readiness timeout defaults to 60s and is configurable', () => {
 // Bug 1: a foreground start whose readiness never comes must not permanently
 // give up. It should return a snapshot (not throw) and arm a backoff retry.
 test('foreground start that never becomes ready schedules a reconnect instead of dying', async () => {
-  // Point health at a port with nothing listening so #waitReady always fails.
-  const deadPort = await reservePort();
-  const harness = await makeAdapterHarness({ health_listen_addr: `127.0.0.1:${deadPort}` });
+  const harness = await makeAdapterHarness();
   const runtime = new OpenAiTunnelRuntime({ readyTimeoutMs: 200 });
   await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
   runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+  // Child starts but never serves health, so readiness times out.
+  runtime._plan.env.FAKE_TUNNEL_NO_HEALTH = '1';
   try {
     const snap = await runtime.start();
     // start() resolved rather than throwing.
