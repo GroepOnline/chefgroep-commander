@@ -91,7 +91,12 @@ export class CommanderdClient {
     const id = String(this.nextId++);
     const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
     try {
-      child.stdin.write(`${JSON.stringify({ id, action, ...payload })}\n`);
+      child.stdin.write(`${JSON.stringify({ id, action, ...payload })}\n`, (error) => {
+        if (!error) return;
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.reject(error);
+      });
     } catch (error) {
       const pending = this.pending.get(id);
       this.pending.delete(id);

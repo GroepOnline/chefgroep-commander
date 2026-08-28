@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createRunResult } from '../../protocol/src/index.js';
 import { buildChildEnv } from './env.js';
 
@@ -36,6 +37,19 @@ export function runResultFromNative(snapshot, { waitReason = 'snapshot', duratio
 }
 
 const KILL_GRACE_MS = 250;
+
+function signalNativeTargetFromLedger(statePath, jobId, signal) {
+  if (process.platform === 'win32' || !statePath || !jobId) return;
+  try {
+    const runtime = JSON.parse(readFileSync(statePath, 'utf8'));
+    const job = runtime.jobs?.find((item) => item.job_id === jobId && item.runtime_owner === 'commanderd');
+    const pgid = Number(job?.pgid);
+    if (!Number.isInteger(pgid) || pgid <= 0) return;
+    try { process.kill(-pgid, signal); } catch {}
+  } catch {
+    // Ledger may not exist yet or may be between atomic replacements.
+  }
+}
 
 function signalCommanderd(child, signal) {
   try {
@@ -84,6 +98,9 @@ export function runWithCommanderd({
       signalCommanderd(child, 'SIGTERM');
       killGraceTimer = setTimeout(() => {
         if (settled) return;
+        // SIGKILL bypasses commanderd Drop cleanup. Kill the target PGID from
+        // the persisted native ledger first, then hard-kill commanderd.
+        signalNativeTargetFromLedger(statePath, prepared.job_id, 'SIGKILL');
         signalCommanderd(child, 'SIGKILL');
       }, KILL_GRACE_MS);
     }, Math.max(1, Number(timeoutMs) + 2_000));

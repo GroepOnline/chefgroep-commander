@@ -29,3 +29,29 @@ setInterval(() => {}, 1e9);
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('request clears pending when stdin.write reports an async callback error', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-write-async-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {} }) + '\\n');
+setInterval(() => {}, 1e9);
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'native-tasks-runtime.json'),
+    deviceId: 'dev-client',
+  });
+  try {
+    await client.start();
+    client.child.stdin.write = (_chunk, callback) => {
+      queueMicrotask(() => callback(new Error('async stdin exploded')));
+      return true;
+    };
+    await assert.rejects(() => client.request('snapshot', { job_id: 'job-async' }), /async stdin exploded/);
+    assert.equal(client.pending.size, 0);
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
