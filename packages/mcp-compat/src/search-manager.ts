@@ -57,7 +57,7 @@ export class SearchManager {
     assertSearchPattern(options.pattern);
     const sessionId = `search_${++this.sessionCounter}_${Date.now()}`;
     const validPath = await validatePath(options.rootPath);
-    const maxResults = options.maxResults ?? DEFAULT_MAX;
+    const maxResults = Math.max(1, Math.trunc(options.maxResults ?? DEFAULT_MAX));
     const session: InternalSession = {
       id: sessionId,
       results: [],

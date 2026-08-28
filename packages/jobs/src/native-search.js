@@ -8,6 +8,8 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
     throw new Error('native search requires rootPath, pattern and searchType');
   }
   assertSearchPattern(request.pattern);
+  const effectiveTimeoutMs = request.timeout ?? timeoutMs;
+  const nativeRequest = { ...request, timeout: effectiveTimeoutMs };
   return new Promise((resolve, reject) => {
     const child = spawn(commanderdPath, ['search-json'], {
       env: buildChildEnv(),
@@ -19,7 +21,7 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
     let settled = false;
     const timer = setTimeout(() => {
       if (!settled) child.kill('SIGKILL');
-    }, Math.max(1, Number(timeoutMs) + 2_000));
+    }, Math.max(1, Number(effectiveTimeoutMs) + 2_000));
     child.stdout.on('data', (buf) => { stdout += buf.toString(); });
     child.stderr.on('data', (buf) => { stderr += buf.toString(); });
     child.on('error', (error) => {
@@ -46,6 +48,6 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
         reject(error);
       }
     });
-    child.stdin.end(JSON.stringify(request));
+    child.stdin.end(JSON.stringify(nativeRequest));
   });
 }

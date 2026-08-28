@@ -48,3 +48,42 @@ test('empty content pattern fails closed on the Node fallback', async () => {
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('fallback skips symlinks and non-native traversal aliases', async () => {
+  const cwd = await fixture();
+  try {
+    await fs.symlink(path.join(cwd, 'a.txt'), path.join(cwd, 'alias.txt'));
+    const out = await searchInProcess({
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxResults: 20,
+    });
+    assert.equal(out.results.some((hit) => path.basename(hit.file) === 'alias.txt'), false);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('fallback matches Rust lines semantics for a final newline', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-search-lines-'));
+  try {
+    await fs.writeFile(path.join(cwd, 'line.txt'), 'not-empty\n');
+    const out = await searchInProcess({
+      rootPath: cwd, pattern: '^$', searchType: 'content', maxResults: 20,
+    });
+    assert.equal(out.results.length, 0);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('fallback clamps maxResults=0 to the native minimum of one', async () => {
+  const cwd = await fixture();
+  try {
+    const out = await searchInProcess({
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxResults: 0,
+    });
+    assert.equal(out.results.length, 1);
+    assert.equal(out.truncated, true);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

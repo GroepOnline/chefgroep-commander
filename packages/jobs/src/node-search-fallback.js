@@ -46,6 +46,7 @@ export async function searchInProcess({
 } = {}) {
   assertSearchPattern(pattern);
   const started = Date.now();
+  const limit = Number.isFinite(maxResults) ? Math.max(1, Math.trunc(maxResults)) : DEFAULT_MAX;
   const results = [];
   let totalMatches = 0;
   let timedOut = false;
@@ -56,7 +57,7 @@ export async function searchInProcess({
   const contentRe = searchType === 'content' ? buildContentRegex(pattern, { ignoreCase, literalSearch }) : null;
 
   const stop = () => {
-    if (isCancelled() || earlyTerminated || results.length >= maxResults) return true;
+    if (isCancelled() || earlyTerminated || results.length >= limit) return true;
     if (deadline && Date.now() > deadline) {
       timedOut = true;
       return true;
@@ -77,6 +78,7 @@ export async function searchInProcess({
       if (stop()) break;
       if (!includeHidden && ent.name.startsWith('.')) continue;
       if (SKIP_DIRS.has(ent.name)) continue;
+      if (ent.isSymbolicLink() || (!ent.isDirectory() && !ent.isFile())) continue;
       const full = path.join(dir, ent.name);
       let validated;
       try {
@@ -108,6 +110,7 @@ export async function searchInProcess({
         continue;
       }
       const lines = text.split(/\r?\n/);
+      if (lines.at(-1) === '') lines.pop();
       for (let i = 0; i < lines.length; i++) {
         if (stop()) break;
         if (contentRe.test(lines[i])) {
@@ -125,9 +128,9 @@ export async function searchInProcess({
 
   await walk(rootPath);
   return {
-    results: results.slice(0, maxResults),
+    results: results.slice(0, limit),
     totalMatches,
-    truncated: results.length >= maxResults && !earlyTerminated,
+    truncated: results.length >= limit && !earlyTerminated,
     timedOut,
     runtime: Date.now() - started,
   };
