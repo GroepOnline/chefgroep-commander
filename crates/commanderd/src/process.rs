@@ -103,12 +103,32 @@ struct NativeJob {
     signal: Option<String>,
 }
 
+const DRAIN_DEADLINE: Duration = Duration::from_millis(500);
+const DRAIN_QUIESCE: Duration = Duration::from_millis(20);
+
 impl NativeJob {
     /// Wait for the stdout/stderr reader threads to reach EOF so the terminal
     /// snapshot includes any output the child flushed just before exiting.
+    ///
+    /// Readers block on `read()` until their pipe reaches EOF. Once the child is
+    /// reaped its write ends are closed, so EOF normally arrives immediately. A
+    /// surviving grandchild that inherited the pipe could otherwise hold it open
+    /// forever, so instead of an unbounded join we wait until output settles or
+    /// a short deadline elapses, then detach any still-running readers.
     fn drain_readers(&mut self) {
-        for reader in self.readers.drain(..) {
-            let _ = reader.join();
+        let started = Instant::now();
+        loop {
+            if self.readers.iter().all(|reader| reader.is_finished()) {
+                for reader in self.readers.drain(..) {
+                    let _ = reader.join();
+                }
+                return;
+            }
+            if started.elapsed() >= DRAIN_DEADLINE {
+                self.readers.clear();
+                return;
+            }
+            thread::sleep(DRAIN_QUIESCE);
         }
     }
 }
