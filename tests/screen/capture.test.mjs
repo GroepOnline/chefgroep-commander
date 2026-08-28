@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, reconcileScreenshotRetention, rescheduleScreenshotRetention, ScreenCaptureError } from '../../packages/screen/src/index.js';
+import { buildScreenEnv, captureScreen, cleanupExpiredScreenshots, defaultScreenOutputDir, reconcileScreenshotRetention, rescheduleScreenshotRetention, ScreenCaptureError } from '../../packages/screen/src/index.js';
 
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -79,6 +79,17 @@ test('screen helper env is allowlisted and strips service secrets', () => {
   assert.equal(env.DBUS_SESSION_BUS_ADDRESS, 'unix:path=/run/user/1000/bus');
   assert.equal(env.CHEF_FAKE_SERVICE_TOKEN, undefined);
   assert.equal(env.AWS_SECRET_ACCESS_KEY, undefined);
+});
+
+test('default screenshot directory is XDG state, not os.tmpdir()', () => {
+  assert.equal(
+    defaultScreenOutputDir({ XDG_STATE_HOME: '/var/lib/test-state' }),
+    path.join('/var/lib/test-state', 'chefgroep-commander', 'screens'),
+  );
+  assert.equal(
+    defaultScreenOutputDir({ HOME: '/home/screen-user' }),
+    path.join('/home/screen-user', '.local', 'state', 'chefgroep-commander', 'screens'),
+  );
 });
 
 test('capture rejects non-PNG output, existing files and insecure output dirs', async () => {

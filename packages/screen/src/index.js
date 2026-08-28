@@ -69,6 +69,11 @@ function runProcess(command, args, { env, timeoutMs = DEFAULT_CAPTURE_TIMEOUT_MS
   });
 }
 
+export function defaultScreenOutputDir(env = process.env) {
+  const stateHome = env.XDG_STATE_HOME || path.join(env.HOME || os.homedir(), '.local', 'state');
+  return path.join(stateHome, 'chefgroep-commander', 'screens');
+}
+
 export function buildScreenEnv(env = process.env) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : null;
   const runtime = env.XDG_RUNTIME_DIR || (uid == null ? null : `/run/user/${uid}`);
@@ -301,9 +306,7 @@ async function runCapture(outputPath, options) {
 }
 
 export async function captureScreen(options = {}) {
-  const outputDir = path.resolve(
-    options.outputDir || path.join(os.tmpdir(), 'chefgroep-commander', 'screens'),
-  );
+  const outputDir = path.resolve(options.outputDir || defaultScreenOutputDir(options.env));
   await ensurePrivateOutputDir(outputDir);
   const name = options.filename || `screen-${Date.now()}-${crypto.randomUUID()}.png`;
   if (path.basename(name) !== name || !name.endsWith('.png')) {

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import { createGateway } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
 import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy } from '../../policy/src/index.js';
+import { defaultScreenOutputDir } from '../../screen/src/index.js';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
 const SCREEN_CAPTURE_MAX_BYTES = 256 * 1024 * 1024;
@@ -65,9 +65,7 @@ const screenRetention = screenRetentionMs(process.env.COMMANDER_SCREEN_RETENTION
 if (screenCaptureEnabled && !incomingBearerToken) {
   throw new Error('COMMANDER_SCREEN_CAPTURE requires COMMANDER_BEARER_TOKEN_FILE');
 }
-const screenOutputDir = path.resolve(
-  process.env.COMMANDER_SCREEN_DIR || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state'), 'chefgroep-commander', 'screens'),
-);
+const screenOutputDir = path.resolve(process.env.COMMANDER_SCREEN_DIR || defaultScreenOutputDir());
 const screenPolicy = screenCaptureEnabled
   ? Policy.trusted({
       principal: { id: 'gateway-screen', kind: 'chatgpt' },
