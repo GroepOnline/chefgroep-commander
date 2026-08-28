@@ -68,6 +68,42 @@ function signalCommanderd(child, signal) {
   }
 }
 
+
+export async function runWithCommanderdClient({
+  client,
+  prepared,
+  timeoutMs = 10_000,
+  host = 'local',
+  pollMs = 20,
+} = {}) {
+  if (!client) throw new Error('native commanderd client is required');
+  if (!prepared?.command) throw new Error('prepared command is required');
+  const startedAt = Date.now();
+  await client.spawn(prepared);
+  for (;;) {
+    const snapshot = await client.snapshot(prepared.job_id);
+    const durationMs = Date.now() - startedAt;
+    if (snapshot.state !== 'running') {
+      return runResultFromNative(snapshot, {
+        waitReason: 'exit',
+        durationMs,
+        cwd: prepared.cwd,
+        host,
+      });
+    }
+    if (durationMs >= timeoutMs) {
+      const cancelled = await client.cancel(prepared.job_id);
+      return runResultFromNative(cancelled, {
+        waitReason: 'timeout',
+        durationMs: Date.now() - startedAt,
+        cwd: prepared.cwd,
+        host,
+      });
+    }
+    await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
+  }
+}
+
 export function runWithCommanderd({
   commanderdPath,
   statePath,

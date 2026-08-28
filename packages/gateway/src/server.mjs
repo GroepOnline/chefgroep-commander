@@ -5,7 +5,8 @@ import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
-import { runWithCommanderd } from '../../jobs/src/native-runner.js';
+import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
+import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
@@ -125,6 +126,14 @@ export function createGateway(options) {
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
   const nativeRunStatePath = options.nativeRunStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-run-runtime.json') : null);
+  const nativeRunClient = options.nativeRunClient ||
+    (nativeCommanderdPath && nativeRunStatePath
+      ? new CommanderdClient({
+          commanderdPath: nativeCommanderdPath,
+          statePath: nativeRunStatePath,
+          deviceId,
+        })
+      : null);
   const taskRunner = options.taskRunner ||
     (nativeCommanderdPath && nativeTaskStatePath
       ? new NativeTaskRunner({
@@ -242,16 +251,15 @@ export function createGateway(options) {
         });
         const timeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
         let envelope;
-        if (nativeCommanderdPath && nativeRunStatePath) {
+        if (nativeRunClient) {
           const prepared = taskSupervisor.prepareRun({
             session_id: runSession.session_id,
             job_id: addr.job_id,
             command,
             cwd,
           });
-          envelope = await runWithCommanderd({
-            commanderdPath: nativeCommanderdPath,
-            statePath: nativeRunStatePath,
+          envelope = await runWithCommanderdClient({
+            client: nativeRunClient,
             prepared,
             timeoutMs,
             host: deviceId,
@@ -420,7 +428,10 @@ export function createGateway(options) {
       await new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
-      await taskRunner.dispose?.();
+      await Promise.all([
+        taskRunner.dispose?.(),
+        nativeRunClient?.close?.(),
+      ]);
     },
   };
 }
