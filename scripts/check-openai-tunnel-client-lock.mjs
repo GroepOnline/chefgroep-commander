@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,7 +7,10 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const lockPath = path.join(ROOT, 'third_party/openai-tunnel-client.lock.json');
 const lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-const sums = fs.readFileSync(path.join(ROOT, 'third_party/openai-tunnel-client.SHA256SUMS.txt'), 'utf8');
+const sumsPath = path.join(ROOT, 'third_party/openai-tunnel-client.SHA256SUMS.txt');
+const sumsBytes = fs.readFileSync(sumsPath);
+const sums = sumsBytes.toString('utf8');
+const sumsDigest = crypto.createHash('sha256').update(sumsBytes).digest('hex');
 const license = fs.readFileSync(path.join(ROOT, 'LICENSES/openai-tunnel-client-Apache-2.0.txt'), 'utf8');
 const notice = fs.readFileSync(path.join(ROOT, 'LICENSES/openai-tunnel-client-NOTICE.txt'), 'utf8');
 
@@ -44,7 +48,7 @@ for (const art of lock.artifacts.fleet_runtime) {
   if (art.url.includes('latest')) fail(`${art.name} URL uses latest`);
 }
 
-if (lock.artifacts.checksum_manifest.sha256 !== 'e6495395e8f5d952b0edc34a0b552426e38472973a7602f94b3868fbcd9aceb4') {
+if (lock.artifacts.checksum_manifest.sha256 !== sumsDigest) {
   fail('SHA256SUMS.txt digest drift');
 }
 

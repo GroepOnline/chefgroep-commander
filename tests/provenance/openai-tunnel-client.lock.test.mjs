@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -35,6 +36,8 @@ test('openai-tunnel-client lock is an exact v0.0.13 pin with linux amd64/arm64 r
 test('SHA256SUMS snapshot matches fleet runtime zip hashes', () => {
   const lock = JSON.parse(read('third_party/openai-tunnel-client.lock.json'));
   const sums = read('third_party/openai-tunnel-client.SHA256SUMS.txt');
+  const digest = crypto.createHash('sha256').update(sums, 'utf8').digest('hex');
+  assert.equal(lock.artifacts.checksum_manifest.sha256, digest);
   for (const art of lock.artifacts.fleet_runtime) {
     assert.match(sums, new RegExp(`${art.sha256}  ${art.name}`));
   }
