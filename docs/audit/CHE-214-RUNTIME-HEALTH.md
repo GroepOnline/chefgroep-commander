@@ -10,7 +10,7 @@ Compatibility mode remains usable and returns HTTP 200 with `ok=true`, but is ex
 
 ## Doctor gate
 
-`deploy/linux/doctor.sh --require-native` and `remote-doctor.sh --require-native` fail unless the runtime is actually native. They also fail on lost runtime records unless `--allow-lost` is supplied as an explicit acknowledgement. Ordinary doctor mode reports compatibility degradation without pretending production cutover readiness.
+`deploy/linux/doctor.sh --require-native` and `remote-doctor.sh --require-native` fail unless the runtime is actually native. They also fail on lost runtime records unless `--allow-lost` is supplied as an explicit acknowledgement. Ordinary doctor mode reports compatibility degradation without pretending production cutover readiness. If `/healthz` is down (including JobSupervisor fail-closed startup on corrupt/wrong-device ledgers), doctor still prints `listen=` and `vendor_desktop_commander=` and reads ledger files offline via `doctor-health.mjs --offline`. `/healthz` itself stays fail-closed and is not weakened.
 
 ## Packaging blocker discovered
 

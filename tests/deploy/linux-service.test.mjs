@@ -33,7 +33,11 @@ test('linux deploy scripts parse with bash', () => {
   assert.match(doctor, /\/healthz/);
   assert.match(doctor, /--require-native/);
   assert.match(doctor, /doctor-health\.mjs/);
+  assert.match(doctor, /--offline/);
+  assert.match(doctor, /GATE=/);
   assert.match(doctor, /current=/);
+  assert.ok(doctor.indexOf('GATE=') < doctor.indexOf("printf 'listen='"));
+  assert.ok(doctor.indexOf("printf 'listen='") < doctor.indexOf("printf 'vendor_desktop_commander='"));
 });
 
 test('optional openai ingress unit is not the Commander gateway and is not installed by default', () => {

@@ -77,3 +77,5 @@ JS
 else
   printf 'adapter_id=\nadapter_type=\nadapter_state=absent\nadapter_healthy=false\nadapter_ready=false\nadapter_health_is_not_commander_health=true\n'
 fi
+
+exit "$GATE"

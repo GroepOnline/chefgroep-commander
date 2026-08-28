@@ -32,11 +32,20 @@ REQUIRE_NATIVE="$2"
 ALLOW_LOST="$3"
 INSTALL_ROOT="$HOME/.local/share/chefgroep-commander"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
+DOCTOR_JS="$INSTALL_ROOT/current/deploy/linux/doctor-health.mjs"
 
 printf 'host=%s\n' "$(hostname)"
 printf 'node=%s\n' "$(node --version 2>/dev/null || echo missing)"
 printf 'current=%s\n' "$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || echo missing)"
-if [[ -f "$CONFIG_ROOT/env" ]]; then printf 'config=present\n'; else printf 'config=missing\n'; fi
+if [[ -f "$CONFIG_ROOT/env" ]]; then
+  printf 'config=present\n'
+  set -a
+  # shellcheck disable=SC1090
+  source "$CONFIG_ROOT/env"
+  set +a
+else
+  printf 'config=missing\n'
+fi
 
 active=unavailable
 enabled=unavailable
@@ -50,17 +59,32 @@ fi
 printf 'service_active=%s\nservice_enabled=%s\n' "$active" "$enabled"
 printf 'tmux_canary='; tmux has-session -t commander-canary 2>/dev/null && echo active || echo inactive
 
+DOCTOR_ARGS=()
+[[ "$REQUIRE_NATIVE" == "1" ]] && DOCTOR_ARGS+=(--require-native)
+[[ "$ALLOW_LOST" == "1" ]] && DOCTOR_ARGS+=(--allow-lost)
+
+set +e
 health="$(curl --fail --silent --show-error --max-time 3 "http://127.0.0.1:$PORT/healthz")"
-printf 'health=%s\n' "$health"
-HEALTH_JSON="$health" REQUIRE_NATIVE="$REQUIRE_NATIVE" ALLOW_LOST="$ALLOW_LOST" node -e '
-const h=JSON.parse(process.env.HEALTH_JSON||"{}"); const r=h.runtime||{};
-const lost=Number(r.runtime?.jobs_lost||0)+Number(r.runtime?.tasks_lost||0);
-const reasons=Array.isArray(r.degraded_reasons)?r.degraded_reasons.join(","):"";
-for(const [k,v] of Object.entries({device_id:h.device_id||"",runtime_status:r.status||"unknown",execution_mode:r.execution_mode||"unknown",native_configured:Boolean(r.native?.configured),native_available:Boolean(r.native?.available),persistence_configured:Boolean(r.persistence?.configured),runtime_ledger:r.persistence?.runtime_ledger||"unknown",native_task_ledger:r.persistence?.native_task_ledger||"unknown",jobs_running:Number(r.runtime?.jobs_running||0),jobs_lost:Number(r.runtime?.jobs_lost||0),tasks_running:Number(r.runtime?.tasks_running||0),tasks_lost:Number(r.runtime?.tasks_lost||0),degraded_reasons:reasons})) console.log(`${k}=${v}`);
-let fail=h.ok===false||r.status==="unhealthy";
-if(process.env.REQUIRE_NATIVE==="1"&&r.execution_mode!=="native") fail=true;
-if(process.env.REQUIRE_NATIVE==="1"&&process.env.ALLOW_LOST!=="1"&&lost>0) fail=true;
-if(fail){console.error("FAIL cutover_health=not_ready");process.exit(1);}'
+curl_status=$?
+set -e
+
+GATE=0
+if [[ "$curl_status" -eq 0 && -n "${health:-}" && -f "$DOCTOR_JS" ]]; then
+  printf 'health=%s\n' "$health"
+  set +e
+  printf '%s' "$health" | node "$DOCTOR_JS" "${DOCTOR_ARGS[@]}"
+  GATE=$?
+  set -e
+else
+  printf 'health=unavailable\n'
+  if [[ -f "$DOCTOR_JS" ]]; then
+    set +e
+    node "$DOCTOR_JS" --offline "${DOCTOR_ARGS[@]}"
+    set -e
+  fi
+  GATE=1
+fi
+
 printf 'listen='; ss -ltn "( sport = :$PORT )" | tail -n +2 || true
 
 if command -v tailscale >/dev/null 2>&1; then
@@ -72,6 +96,7 @@ else
   printf 'tailscale_dns=unavailable\ntailscale_serve=unavailable\n'
 fi
 printf 'vendor_desktop_commander='; pgrep -af 'desktop-commander/dist/index.js' || true
+exit "$GATE"
 EOF
 )
 
