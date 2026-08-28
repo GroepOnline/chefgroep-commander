@@ -15,3 +15,5 @@ export {
   statusFromRunResult,
 } from './task.js';
 export { TaskRunner } from './runner.js';
+
+export { NativeTaskRunner } from './native-runner.js';

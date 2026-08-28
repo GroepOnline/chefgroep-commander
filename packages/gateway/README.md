@@ -12,6 +12,8 @@ Loopback only (`127.0.0.1`). Do not expose this process on a public interface. C
 
 `machine.run` requires `device_id`. PID-only routing fails closed.
 
+On Linux, an explicit `nativeCommanderdPath` option or `COMMANDER_COMMANDERD_BIN` enables the CHE-203 native execution seam for `machine.run`. The gateway still owns auth/policy/session preparation; `commanderd` owns the actual child PID/process group. A persistent `persistDir` is required for this opt-in path. Without the binary setting, the existing Node supervisor remains the compatibility fallback. With `persistDir`, `machine.task` uses a separate native task ledger plus persistent `commanderd supervise-json`, preserving `run/start/status/cancel` without Node child-process ownership.
+
 ## Tests
 
 From repo root: `npm test` (includes `tests/gateway`).
