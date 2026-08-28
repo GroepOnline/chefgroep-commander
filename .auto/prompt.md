@@ -69,6 +69,8 @@ Hottest likely costs: per-entry `realpath`, per-file regex compile, full-file li
 - Discard: hoist `buildContentRegex` alone. Wall time moved with machine noise (124 vs 206); regex compile is not the bottleneck vs `realpath`+`readFile`.
 - Harness: warmup 1 + median of 9. First 5-run baseline (~124ms) was a quiet-machine outlier; same HEAD walk on this harness sits ~187–199ms.
 - Keep: skip `validatePath`/`realpath` for non-symlink dirents; still realpath+contain symlinks. Fair A/B: HEAD 187–199ms vs skip-realpath 156ms, p95 319–417 → 208. Symlink-escape test still passes.
+- Discard: `READ_CONCURRENCY=8` file pool. 283–297ms and p95 350–500 on this small-file SSD corpus. Do not retry pooling here.
+- Keep: `literalSearch` `includes()` prefilter before `split`. Paired A/B vs skip-realpath tip: 207–224ms → 132–174ms. Regex (non-literal) path unchanged so `^`/`$` stay line-anchored.
 
 ## Loop policy
 
