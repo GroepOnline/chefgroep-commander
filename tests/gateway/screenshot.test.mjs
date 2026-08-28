@@ -158,7 +158,29 @@ test('machine.screenshot routes an explicit remote device before local screen po
         id: message.id,
         result: {
           content: [{ type: 'text', text: '{"remote":true}' }],
-          structuredContent: { device_id: deviceId, remote: true },
+          structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
+            device_id: deviceId,
+            mime_type: 'image/png',
+            bytes: 0,
+            sha256: 'a'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T07:00:00.000Z',
+            expires_at: '2026-08-28T07:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: '/remote/shot.png',
+              expires_at: '2026-08-28T07:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'a'.repeat(64)}`,
+              sha256: 'a'.repeat(64),
+              bytes: 0,
+            },
+            image_included: false,
+          },
           isError: false,
         },
       };
@@ -174,7 +196,8 @@ test('machine.screenshot routes an explicit remote device before local screen po
       jsonrpc: '2.0', id: 5, method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
     });
-    assert.equal(shot.json.result.structuredContent.remote, true);
+    assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote');
+    assert.equal(shot.json.result.structuredContent.protocol, PROTOCOL_ID);
     assert.equal(forwarded.deviceId, 'dev-screen-remote');
     assert.equal(forwarded.message.params.name, 'machine.screenshot');
   } finally {
@@ -629,6 +652,17 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
           },
         };
       }
+      if (mode === 'invalid-result') {
+        return {
+          jsonrpc: '2.0',
+          id: message.id,
+          result: {
+            content: [{ type: 'text', text: secret }],
+            structuredContent: { device_id: 'dev-screen-remote', remote: secret },
+            isError: false,
+          },
+        };
+      }
       return {
         jsonrpc: '2.0',
         id: message.id,
@@ -638,9 +672,26 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
             { type: 'image', mimeType: 'image/png', data: oversize },
           ],
           structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
             device_id: 'dev-screen-remote',
-            file_ref: { kind: 'local-path', path: remotePath },
-            blob_ref: { kind: 'sha256', id: `sha256:${'e'.repeat(64)}` },
+            mime_type: 'image/png',
+            bytes: 6_291_457,
+            sha256: 'e'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T07:00:00.000Z',
+            expires_at: '2026-08-28T07:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: remotePath,
+              expires_at: '2026-08-28T07:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'e'.repeat(64)}`,
+              sha256: 'e'.repeat(64),
+              bytes: 6_291_457,
+            },
             image_included: true,
           },
           isError: false,
@@ -670,8 +721,16 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
     assert.equal(portal.json.error.data.details, undefined);
     assert.equal(JSON.stringify(portal.json).includes(secret), false);
 
-    const oversized = await post(url, initialized.sessionId, {
+    const invalid = await post(url, initialized.sessionId, {
       jsonrpc: '2.0', id: 27, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'invalid-result' } },
+    });
+    assert.equal(invalid.json.error.code, -32006);
+    assert.equal(invalid.json.error.data.code, 'SCREEN_CAPTURE_FAILED');
+    assert.equal(JSON.stringify(invalid.json).includes(secret), false);
+
+    const oversized = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 28, method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
     });
     const result = oversized.json.result.structuredContent;

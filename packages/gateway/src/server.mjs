@@ -10,7 +10,7 @@ import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
-import { createScreenshotResult, SCREENSHOT_OMIT_REASON, sha256hex } from '../../protocol/src/index.js';
+import { createScreenshotResult, decodeScreenshotResult, SCREENSHOT_OMIT_REASON, sha256hex } from '../../protocol/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
@@ -161,7 +161,17 @@ function sanitizeForwardedScreenshot(id, body, args) {
     return jsonRpcError(id, -32006, screenshotErrorMessage(code), { code });
   }
   if (body.result) {
-    return jsonRpcResult(id, applyScreenshotImageCap(body.result, args?.include_image !== false));
+    try {
+      const result = {
+        ...body.result,
+        structuredContent: decodeScreenshotResult(body.result.structuredContent),
+      };
+      return jsonRpcResult(id, applyScreenshotImageCap(result, args?.include_image !== false));
+    } catch {
+      return jsonRpcError(id, -32006, screenshotErrorMessage('SCREEN_CAPTURE_FAILED'), {
+        code: 'SCREEN_CAPTURE_FAILED',
+      });
+    }
   }
   return body;
 }
