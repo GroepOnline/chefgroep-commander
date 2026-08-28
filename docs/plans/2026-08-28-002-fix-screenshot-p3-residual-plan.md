@@ -16,7 +16,7 @@ origin: docs/plans/2026-08-28-001-fix-screenshot-p2-hardening-plan.md
 - Objective: Close the five residual CHE-202 children (CHE-220 through CHE-224) so `machine.screenshot` remote hops, MCP image bytes, gateway auth, and helper process bounds match the P2 product contract without reopening ADR-0008.
 - Authority: `docs/adr/ADR-0008-screen-capture-through-desktop-authority.md` wins over Linear CHE-202 wording. `docs/adr/ADR-0001-protocol-daemon-gateway-mcp-facade.md` wins for Commander protocol vs MCP `2025-06-18`. P2 plan `docs/plans/2026-08-28-001-fix-screenshot-p2-hardening-plan.md` is the prior product contract; do not reverse it.
 - Execution profile: New stacked branch/PR after PR #17 tip (include `9c1fc4e` forwarded `decodeScreenshotResult`). Node tests only. No local Rust. No vendor Desktop Commander change.
-- Stop conditions: Do not strip `file_ref.path`. Do not fall back to X11 after portal deny/cancel/timeout. Do not require local `screenPolicy` before remote screenshot forward. Do not put bearer-before-forward on `machine.run` / `machine.task` in this slice. Do not merge without exact-head CI plus independent APPROVE.
+- Stop conditions: Do not strip `file_ref.path`. Do not fall back to X11 after portal deny/cancel/timeout. Do not require local `screenPolicy` before remote screenshot forward. Do not merge without exact-head CI plus independent APPROVE.
 - Tail ownership: Stacked follow-up PR, not more product commits on #17 once this plan executes. Do not commit `.compound-engineering/`, `docs/explainers/`, or CE-only `.gitignore` dirt.
 
 Product Contract preservation: authored in this plan (`ce-plan-bootstrap`) from confirmed scope plus Linear CHE-220–CHE-224. No upstream requirements-only unified plan. R/A/F/AE IDs here are local to this artifact; they do not reuse numbers from the origin P2 plan.
@@ -48,9 +48,10 @@ A ChatGPT-shaped client hitting a control-plane gateway can still lose a legitim
 
 **Gateway auth vs routing**
 
-- R6. Hop order for screenshot is: resolve `device_id` route, then this gateway's screenshot bearer fail-closed when auth is required, then remote forward. Covers CHE-222.
+- R6. Hop order is: HTTP bearer when a token is configured, then resolve `device_id` / `has(route)`, then gateway-auth adapter on `forward`, then remote-node policy. Local `screenPolicy` is never on this path. Covers CHE-222.
 - R7. Remote screenshot must not require this gateway's local `screenPolicy` / `assertScreenCapture`. The remote node remains policy authority for the actual display.
-- R8. Unauthenticated screenshot when this gateway requires capture auth must not call `remoteRouter.forward`. Same `SCREEN_CAPTURE_AUTH_REQUIRED` code as local.
+- R8. Unauthenticated `machine.screenshot` when this gateway requires auth must not call inner `forward`. Same `SCREEN_CAPTURE_AUTH_REQUIRED` code as local.
+- R8b. Unauthenticated `machine.run` / `machine.task` on the same gateway must not call inner `forward` (`GATEWAY_AUTH_REQUIRED`). Implemented as `adaptRemoteRouterWithGatewayAuth` on the injected router, not a screenshot-only `if` in `tools/call`.
 
 **Helper process**
 
@@ -66,7 +67,8 @@ A ChatGPT-shaped client hitting a control-plane gateway can still lose a legitim
 ### Key Flows
 
 - F1. Authenticated remote screenshot that needs a portal click completes without a 15s abort. Trigger: `device_id` on another node, bearer present. Outcome: forwarded success or typed capture error, not `REMOTE_DEVICE_UNAVAILABLE` from abort.
-- F2. Unauthenticated screenshot with remote `device_id` when this gateway requires capture auth. Outcome: `SCREEN_CAPTURE_AUTH_REQUIRED`, no forward.
+- F2. Unauthenticated screenshot with remote `device_id` when this gateway requires capture auth. Outcome: `SCREEN_CAPTURE_AUTH_REQUIRED`, no inner forward.
+- F2b. Unauthenticated `machine.run` with remote `device_id` on that same gateway. Outcome: `GATEWAY_AUTH_REQUIRED`, no inner forward.
 - F3. Remote `device_id` on a gateway with no local `screenPolicy`. Outcome: still forwards after bearer (if required).
 - F4. Two under-cap images or one UTF-8-heavy `data` string whose JS `.length` is under 8 MiB but UTF-8 bytes are over. Outcome: omit, refs kept.
 - F5. Forwarded success with large `bytes` and no image block. Outcome: omit `encoded_size_cap`.
@@ -75,7 +77,8 @@ A ChatGPT-shaped client hitting a control-plane gateway can still lose a legitim
 ### Acceptance Examples
 
 - AE1. Given a remote router whose fetch abort is 15s and a capture that returns at 20s, when an authenticated client calls remote `machine.screenshot`, then the client sees a screenshot result or typed capture error, not a 15s abort. Covers F1 / R1.
-- AE2. Given this gateway has `screenRequireAuth` and no configured `bearerToken`, when the client calls `machine.screenshot` with a known remote `device_id`, then the RPC is `SCREEN_CAPTURE_AUTH_REQUIRED` and `forward` is not called. Covers F2 / R6 / R8. A bearer-configured gateway still 401s at HTTP before RPC.
+- AE2. Given this gateway has `screenRequireAuth` and no configured `bearerToken`, when the client calls `machine.screenshot` with a known remote `device_id`, then the RPC is `SCREEN_CAPTURE_AUTH_REQUIRED` and inner `forward` is not called. Covers F2 / R6 / R8. A bearer-configured gateway still 401s at HTTP before RPC.
+- AE2b. Same gateway, `machine.run` with that remote `device_id`: `GATEWAY_AUTH_REQUIRED`, inner `forward` not called.
 - AE3. Given no local `screenPolicy` and a valid bearer when auth is required, when `device_id` is remote, then the call is forwarded. Covers F3 / R7.
 - AE4. Given two image blocks each under 8 MiB JS length whose summed UTF-8 `data` exceeds 8 MiB, when the cap runs, then there is no image block and `image_omit_reason` is `encoded_size_cap`. Covers F4 / R3 / R4.
 - AE5. Given forwarded success with `structuredContent.bytes` that fails `mcpImageFits` and no `content` image, when sanitize runs, then the client result is omitted with `encoded_size_cap` and refs remain. Covers F5 / R5.
@@ -116,7 +119,7 @@ Outside this product:
 
 - KD1. Keep `file_ref.path` plus `blob_ref`. Inherited from origin P2 KD1. Governs R4.
 - KD2. Portal deny/cancel/timeout never falls through to X11. Inherited. Not reopened.
-- KD3. Screenshot hop order is route resolution, then gateway bearer when required, then remote forward; skip local screenshot policy for a remote target. (session-settled: user-directed — chosen over keeping unauthenticated forward, and over bearer-before-every-tool-forward: unauthenticated gateway trigger is not acceptable; run/task auth is out of slice.) Governs R6, R7, R8.
+- KD3. Hop order is HTTP bearer (when configured), then route `has(device_id)`, then `adaptRemoteRouterWithGatewayAuth` on `forward`, then remote-node policy. Local screenPolicy is skipped for remote targets. Bearer-before-forward applies to screenshot, run, and task. (session-settled 2026-08-28: user-directed — do not defer run/task.) Governs R6–R8b.
 
 ### Sources
 
@@ -135,7 +138,7 @@ Outside this product:
 - KTD1. Add optional per-call `timeoutMs` on `RemoteDeviceRouter.forward`. It applies only to the forwarded `tools/call` `#post` and its 404-retry `#post`. `#initialize` always uses constructor `timeoutMs` (15_000), including when initialize runs inside a screenshot `forward`. Screenshot `tools/call` post uses at least 40_000 ms (25s helper + 2s slack + ~1s SIGKILL grace + hop/body margin). Constructor default stays 15_000 for run/task. Duck-typed test routers that only implement `forward(deviceId, request)` must keep working. Do not change `DEFAULT_CAPTURE_TIMEOUT_MS`. Governs R1, R2.
 - KTD2. Measure MCP image payload with `Buffer.byteLength(data, 'utf8')` summed across `content[]` items of type `image`. Keep `mcpImageFits` for raw PNG `bytes` vs encoded 8 MiB characters. If the summed image payload exceeds `MAX_MCP_IMAGE_DATA_CHARS`, omit all images with `encoded_size_cap`. Base64 is ASCII so this also closes the two-image case. Governs R3.
 - KTD3. In `applyScreenshotImageCap`, omit on `claimedOversize` even with no image block, but not when `image_omit_reason` is already `caller_declined`. After `9c1fc4e`, invalid forwarded `structuredContent` is already a typed `-32006`; keep that. Do not strip `file_ref.path`. Governs R5.
-- KTD4. For `machine.screenshot` only, after `requireDeviceAddress` and remote `has(device_id)`, if `screenRequireAuth && !bearerToken` return `SCREEN_CAPTURE_AUTH_REQUIRED` before `forward`. Do not call `assertScreenCapture` on the control plane for a remote target. Update the existing remote-routing test to include bearer when auth is on, and add AE2. Governs R6–R8 / KD3.
+- KTD4. Wrap the injected `remoteRouter` with `adaptRemoteRouterWithGatewayAuth`. When `screenRequireAuth && !bearerToken`, `forward` throws before the inner router (`SCREEN_CAPTURE_AUTH_REQUIRED` or `GATEWAY_AUTH_REQUIRED`). `has` stays live. HTTP 401 remains the gate when a token is configured. Do not call `assertScreenCapture` on the control plane for a remote target. Governs R6–R8b / KD3.
 - KTD5. Bound helper stdout and stderr independently at a pinned constant of 1 MiB pipe bytes each (`OutputRing`-class size). On overflow, stop retaining chunks and unpipe/destroy that stream. SIGTERM at deadline, then SIGKILL after ~1s if `exitCode` and `signalCode` are still null (do not skip KILL because `child.killed` is true). Typed `TIMEOUT` may reject without awaiting SIGKILL (background reap) so a remote HTTP hop does not pay the grace. Pin the cap in tests. Governs R9, R10.
 
 ### Assumptions
@@ -201,22 +204,24 @@ External research was treated as implementation-guidance for process watchdog an
   - `include_image: false` still `caller_declined`.
 - Verification: Gateway screenshot tests. P2 encoded-size fixture still passes.
 
-### U3. Bearer before screenshot forward
+### U3. Bearer before remote forward (adapter)
 
-- Goal: Unauthenticated clients cannot trigger a remote capture.
-- Requirements: R6, R7, R8. Covers AE2 / AE3 / F2 / F3. CHE-222. Cites KD3.
+- Goal: Unauthenticated clients cannot trigger a remote hop (screenshot, run, or task).
+- Requirements: R6, R7, R8, R8b. Covers AE2 / AE2b / AE3 / F2 / F2b / F3. CHE-222. Cites KD3.
 - Dependencies: none
-- Files: `packages/gateway/src/server.mjs`, `tests/gateway/screenshot.test.mjs`
+- Files: `packages/gateway/src/forward-auth-adapter.mjs`, `packages/gateway/src/server.mjs`, `tests/gateway/forward-auth-adapter.test.mjs`, `tests/gateway/screenshot.test.mjs`, `tests/gateway/remote-router.test.mjs`
 - Approach:
-  1. After remote `has(device_id)`, for `machine.screenshot` only, apply `screenRequireAuth && !bearerToken` before `forward`.
-  2. Leave run/task on the current hop order.
-  3. Keep "no local screenPolicy" forwarding once bearer (if required) is present.
-- Patterns to follow: local screenshot `SCREEN_CAPTURE_AUTH_REQUIRED` branch; existing remote routing test (extend, do not delete the no-local-policy claim).
+  1. Wrap `options.remoteRouter` with `adaptRemoteRouterWithGatewayAuth` when `screenRequireAuth && !bearerToken`.
+  2. Inner `forward` is never called. `has` still answers so unknown devices stay `UNKNOWN_DEVICE`.
+  3. Screenshot errors stay `SCREEN_CAPTURE_AUTH_REQUIRED`. Run/task use `GATEWAY_AUTH_REQUIRED`.
+  4. Keep "no local screenPolicy" forwarding once bearer (if required) is present.
+- Patterns to follow: HTTP 401 when a token is configured; duck-typed routers remain wrap-compatible.
 - Test scenarios:
-  - No configured `bearerToken`, `screenRequireAuth` default true, remote `device_id`: `SCREEN_CAPTURE_AUTH_REQUIRED`, `forward` not called. Covers AE2. Do not use a missing Authorization header on a tokenized gateway (that is HTTP 401).
-  - Bearer present, no local `screenPolicy`, remote `device_id`: forwarded. Covers AE3.
-  - `screenRequireAuth: false` still forwards without bearer (existing fail-open for tests that disable auth).
-- Verification: Gateway screenshot tests. Run/task remote tests unchanged.
+  - No configured `bearerToken`, `screenRequireAuth` default true, remote screenshot: `SCREEN_CAPTURE_AUTH_REQUIRED`, inner `forward` not called. Covers AE2. Do not use a missing Authorization header on a tokenized gateway (that is HTTP 401).
+  - Same gateway, remote `machine.run`: `GATEWAY_AUTH_REQUIRED`. Covers AE2b.
+  - Bearer present, no local `screenPolicy`, remote screenshot: forwarded. Covers AE3.
+  - `screenRequireAuth: false` still forwards without bearer.
+- Verification: Gateway adapter + screenshot + remote-router tests.
 
 ### U4. Bound helper stdio and SIGKILL
 
@@ -269,7 +274,7 @@ Behavioral evaluation: live portal and ChatGPT account remain canary.
 
 ## Definition of Done
 
-Global: Five units landed on a stacked PR based on PR #17 tip. `npm test` green. KD3 hop order documented in tests. No `file_ref.path` strip. No X11 fallback. No bearer-before-forward on run/task. No CE/explainer dump in the product commit.
+Global: Five units landed on a stacked PR based on PR #17 tip. `npm test` green. KD3 hop order documented in tests. No `file_ref.path` strip. No X11 fallback. Bearer-before-forward is an adapter on the remote router for screenshot, run, and task. No CE/explainer dump in the product commit.
 
 Per unit: U1 AE1, U2 AE4, U3 AE2 and AE3, U4 AE6, U5 AE5.
 
@@ -294,4 +299,4 @@ Agent-native: this is the existing `machine.screenshot` tool. Do not add a Kater
 
 ## Open Questions
 
-None blocking. Run/task bearer-before-forward is deferred.
+None blocking. Bearer-before-forward on run/task is in this slice via `adaptRemoteRouterWithGatewayAuth`.

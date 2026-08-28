@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
+import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
@@ -322,14 +323,17 @@ export function createGateway(options) {
           statePath: nativeTaskStatePath,
         })
       : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
-  const remoteRouter = options.remoteRouter || null;
   const bearerToken = options.bearerToken || null;
+  const screenRequireAuth = options.screenRequireAuth !== false;
+  const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
+    requireAuth: screenRequireAuth,
+    bearerConfigured: Boolean(bearerToken),
+  });
   const screenCapture = options.screenCapture || captureScreen;
   const measureScreenshots = options.measureScreenshots || measureManagedScreenshots;
   const screenPolicy = options.screenPolicy || null;
   const screenEnvironment = options.screenEnvironment || process.env;
   const screenOutputDir = options.screenOutputDir || defaultScreenOutputDir(screenEnvironment);
-  const screenRequireAuth = options.screenRequireAuth !== false;
   const screenRetentionMs = normalizeScreenRetentionMs(options.screenRetentionMs);
   const screenshotExpiryTimers = new Map();
   let captureGate = Promise.resolve();
@@ -407,11 +411,6 @@ export function createGateway(options) {
             code: 'UNKNOWN_DEVICE',
           });
         }
-        if (name === 'machine.screenshot' && screenRequireAuth && !bearerToken) {
-          return jsonRpcError(id, -32007, screenshotErrorMessage('SCREEN_CAPTURE_AUTH_REQUIRED'), {
-            code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
-          });
-        }
         const sanitizeForwarded = FORWARD_SANITIZERS[name];
         try {
           const forwarded = name === 'machine.screenshot'
@@ -419,6 +418,9 @@ export function createGateway(options) {
             : await remoteRouter.forward(addr.device_id, msg);
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
+          if (err instanceof GatewayForwardAuthError) {
+            return jsonRpcError(id, -32007, err.message, { code: err.code });
+          }
           return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {
             code: err?.code || 'REMOTE_DEVICE_UNAVAILABLE',
           });

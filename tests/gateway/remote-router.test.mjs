@@ -242,6 +242,7 @@ test('gateway forwards explicit non-local device calls through injected router',
     cwd: os.tmpdir(),
     host: '127.0.0.1',
     remoteRouter,
+    screenRequireAuth: false,
   });
   const listening = await gateway.listen();
   try {
@@ -274,6 +275,52 @@ test('gateway forwards explicit non-local device calls through injected router',
 
     const health = await fetch(listening.healthUrl).then((response) => response.json());
     assert.equal(health.remote_routes, 1);
+  } finally {
+    await gateway.close();
+  }
+});
+
+test('unauthenticated machine.run does not remote-forward when gateway auth is required', async () => {
+  const forwarded = [];
+  const remoteRouter = {
+    size: 1,
+    has: (deviceId) => deviceId === 'dev_remote',
+    forward: async (deviceId, msg) => {
+      forwarded.push({ deviceId, msg });
+      return { jsonrpc: '2.0', id: msg.id, result: { isError: false } };
+    },
+  };
+  const gateway = createGateway({
+    deviceId: 'dev_local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+  });
+  const listening = await gateway.listen();
+  try {
+    const init = await post(listening.url, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {} },
+    });
+    const routed = await post(
+      listening.url,
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'machine.run',
+          arguments: { device_id: 'dev_remote', command: 'true' },
+        },
+      },
+      init.sessionId,
+    );
+    assert.equal(routed.status, 200);
+    assert.equal(routed.body.error.code, -32007);
+    assert.equal(routed.body.error.data.code, 'GATEWAY_AUTH_REQUIRED');
+    assert.equal(forwarded.length, 0);
   } finally {
     await gateway.close();
   }
