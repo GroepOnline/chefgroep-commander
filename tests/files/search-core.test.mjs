@@ -133,7 +133,7 @@ test('symlink outside search root is skipped even when the wider allowlist permi
 
 test('directory symlink inside the root still searches its children', async () => {
   await withCorpus(async (root) => {
-    const hiddenTarget = path.join(root, 'node_modules');
+    const hiddenTarget = path.join(root, '.target');
     await fs.mkdir(hiddenTarget);
     await fs.writeFile(path.join(hiddenTarget, 'nested.txt'), 'CHE_NEEDLE\n');
     await fs.symlink(hiddenTarget, path.join(root, 'linkdir'));
@@ -155,7 +155,7 @@ test('directory symlink inside the root still searches its children', async () =
 
 test('duplicate in-root directory symlinks visit each canonical dir once', async () => {
   await withCorpus(async (root) => {
-    const hiddenTarget = path.join(root, 'node_modules');
+    const hiddenTarget = path.join(root, '.target');
     await fs.mkdir(hiddenTarget);
     await fs.writeFile(path.join(hiddenTarget, 'nested.txt'), 'CHE_NEEDLE\n');
     await fs.symlink(hiddenTarget, path.join(root, 'linkdir'));
@@ -173,6 +173,27 @@ test('duplicate in-root directory symlinks visit each canonical dir once', async
     assert.equal(results.length, 1);
     assert.equal(results[0].file, await fs.realpath(path.join(hiddenTarget, 'nested.txt')));
     assert.equal(dirsVisited, 2);
+  });
+});
+
+test('directory symlinks cannot bypass skipped directory names', async () => {
+  await withCorpus(async (root) => {
+    const gitDir = path.join(root, '.git');
+    await fs.mkdir(gitDir);
+    await fs.writeFile(path.join(gitDir, 'secret.txt'), 'CHE_NEEDLE\n');
+    await fs.writeFile(path.join(root, 'inside.txt'), 'CHE_NEEDLE\n');
+    await fs.symlink(gitDir, path.join(root, 'gitlink'));
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 50,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(root, 'inside.txt')));
   });
 });
 

@@ -1,7 +1,7 @@
 # Ideas backlog
 
 - ~~Hoist `buildContentRegex` out of the per-file loop~~ tried; lost in noise.
-- Skip `realpath` on non-symlink children of an already-real directory; still realpath symlink entries (security). **Kept.**
+- ~~Skip `realpath` on non-symlink children of an already-real directory~~ **Superseded for security:** it weakened allowlist enforcement. Keep validation before every descent/read.
 - Bound concurrency on file reads (e.g. 8) instead of fully serial `await`. **Discarded** on this corpus.
 - `literalSearch` `includes()` prefilter before split. **Kept.**
 - Match on the full buffer with a line-number cursor instead of `split` + per-line `test` (hit files only). **Kept** (literal path).

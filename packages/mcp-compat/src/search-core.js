@@ -122,6 +122,7 @@ export async function walkSearch(options) {
           continue;
         }
         if (st.isDirectory()) {
+          if (SKIP_DIRS.has(path.basename(validated))) continue;
           await walk(validated, true);
           continue;
         }
