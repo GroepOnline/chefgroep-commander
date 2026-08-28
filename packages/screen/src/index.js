@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const HELPER = fileURLToPath(new URL('./xdg-portal.mjs', import.meta.url));
 const MAX_CAPTURE_FILE_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_CAPTURE_TIMEOUT_MS = 25_000;
-export const HELPER_STDIO_MAX_BYTES = 512 * 1024;
+export const HELPER_STDIO_MAX_BYTES = 1024 * 1024;
 const CAPTURE_WATCHDOG_SLACK_MS = 2_000;
 const WATCHDOG_SIGKILL_GRACE_MS = 1_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
