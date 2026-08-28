@@ -63,3 +63,39 @@ test('corrupt or wrong-device ledgers fail health closed', async () => {
     assert.equal(health.persistence.runtime_ledger, 'wrong_device');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
+
+test('native run ledger contributes lost records and invalid state fails closed', async () => {
+  const { dir, binary } = await fixture();
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health')));
+    await fs.writeFile(path.join(dir, 'native-run-runtime.json'), JSON.stringify(ledger('dev-health', {
+      jobs: [{ job_id: 'native-run-lost', state: 'lost' }],
+    })));
+    let health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.persistence.native_run_ledger, 'ok');
+    assert.equal(health.runtime.jobs_lost, 1);
+    assert.ok(health.degraded_reasons.includes('lost_runtime_records'));
+
+    await fs.writeFile(path.join(dir, 'native-run-runtime.json'), JSON.stringify(ledger('dev-health', {
+      jobs: [{ job_id: 'native-run-weird', state: 'future_state' }],
+    })));
+    health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.persistence.native_run_ledger, 'invalid');
+    assert.ok(health.degraded_reasons.includes('runtime_ledger_invalid'));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('startup initialization failure is unhealthy and cannot claim native mode', async () => {
+  const { dir, binary } = await fixture();
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health')));
+    const health = runtimeHealthSnapshot({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, startupError: true,
+    });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.execution_mode, 'compatibility');
+    assert.ok(health.degraded_reasons.includes('runtime_initialization_failed'));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});

@@ -16,7 +16,9 @@ function snapshot({ status = 'healthy', mode = 'native', jobsLost = 0, tasksLost
   return {
     status, execution_mode: mode,
     native: { configured: mode === 'native', available: mode === 'native' },
-    persistence: { configured: true, runtime_ledger: 'ok', native_task_ledger: 'empty' },
+    persistence: {
+      configured: true, runtime_ledger: 'ok', native_run_ledger: 'empty', native_task_ledger: 'empty',
+    },
     runtime: { jobs_running: 0, jobs_lost: jobsLost, tasks_running: 0, tasks_lost: tasksLost },
     degraded_reasons: jobsLost + tasksLost ? ['lost_runtime_records'] : [],
   };
@@ -68,6 +70,7 @@ test('ordinary doctor permits visible compatibility degradation', () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /runtime_status=degraded/);
   assert.match(result.stdout, /execution_mode=compatibility/);
+  assert.match(result.stdout, /native_run_ledger=empty/);
 });
 
 test('cutover doctor requires native mode', () => {

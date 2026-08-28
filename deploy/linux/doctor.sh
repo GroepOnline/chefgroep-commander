@@ -34,17 +34,37 @@ fi
 
 ACTIVE="$(systemctl --user is-active chefgroep-commander.service 2>/dev/null || true)"
 ENABLED="$(systemctl --user is-enabled chefgroep-commander.service 2>/dev/null || true)"
-HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/healthz")"
 CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || echo missing)"
-
-printf 'service_active=%s\nservice_enabled=%s\ncurrent=%s\nhealth=%s\n' "$ACTIVE" "$ENABLED" "$CURRENT" "$HEALTH"
 DOCTOR_ARGS=()
 (( REQUIRE_NATIVE == 1 )) && DOCTOR_ARGS+=(--require-native)
 (( ALLOW_LOST == 1 )) && DOCTOR_ARGS+=(--allow-lost)
-printf '%s' "$HEALTH" | node "$SCRIPT_DIR/doctor-health.mjs" "${DOCTOR_ARGS[@]}"
+
+printf 'service_active=%s\nservice_enabled=%s\ncurrent=%s\n' "$ACTIVE" "$ENABLED" "$CURRENT"
+
+set +e
+HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/healthz")"
+CURL_STATUS=$?
+set -e
+
+GATE=0
+if [[ "$CURL_STATUS" -eq 0 && -n "${HEALTH:-}" ]]; then
+  printf 'health=%s\n' "$HEALTH"
+  set +eu
+  printf '%s' "$HEALTH" | node "$SCRIPT_DIR/doctor-health.mjs" "${DOCTOR_ARGS[@]}"
+  GATE=$?
+  set -eu
+else
+  printf 'health=unavailable\n'
+  set +eu
+  node "$SCRIPT_DIR/doctor-health.mjs" --offline "${DOCTOR_ARGS[@]}"
+  set -eu
+  # An unavailable live health endpoint is never cutover-ready, even when
+  # offline diagnostics themselves can be parsed successfully.
+  GATE=1
+fi
+
 printf 'listen='; ss -ltn "( sport = :$PORT )" | tail -n +2 || true
 printf 'vendor_desktop_commander='; pgrep -af 'desktop-commander/dist/index.js' || true
-
 ADAPTER_STATUS="${COMMANDER_INGRESS_STATUS_FILE:-}"
 if [[ -z "$ADAPTER_STATUS" ]]; then
   ADAPTER_STATUS="${XDG_STATE_HOME:-$HOME/.local/state}/chefgroep-commander/ingress-status.json"

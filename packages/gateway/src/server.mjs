@@ -518,6 +518,12 @@ export function createGateway(options) {
         });
       }
 
+      if (runtimeStartupError) {
+        return jsonRpcError(id, -32005, 'local runtime initialization failed', {
+          code: 'LOCAL_RUNTIME_UNHEALTHY',
+        });
+      }
+
       if (name === 'machine.task') {
         const action = typeof args.action === 'string' ? args.action : 'run';
         if (!['run', 'start', 'status', 'cancel'].includes(action)) {

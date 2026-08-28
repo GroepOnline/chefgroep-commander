@@ -19,11 +19,16 @@ function summarizeLedger(file, deviceId) {
   if (value.device_id && value.device_id !== deviceId) {
     return { status: 'wrong_device', present: true, counts };
   }
+  if ((value.jobs !== undefined && !Array.isArray(value.jobs)) ||
+      (value.tasks !== undefined && !Array.isArray(value.tasks))) {
+    return { status: 'invalid', present: true, counts };
+  }
   for (const [key, source] of [['jobs', value.jobs], ['tasks', value.tasks]]) {
-    if (!Array.isArray(source)) continue;
-    for (const item of source) {
-      const state = STATES.includes(item?.state) ? item.state : 'failed';
-      counts[key][state] += 1;
+    for (const item of source || []) {
+      if (!item || typeof item !== 'object' || !STATES.includes(item.state)) {
+        return { status: 'invalid', present: true, counts };
+      }
+      counts[key][item.state] += 1;
     }
   }
   return { status: 'ok', present: true, counts };
@@ -43,17 +48,23 @@ function sum(ledgers, kind, state) {
   return ledgers.reduce((total, ledger) => total + (ledger.counts?.[kind]?.[state] || 0), 0);
 }
 
-export function runtimeHealthSnapshot({ deviceId, persistDir = null, nativeCommanderdPath = null } = {}) {
+export function runtimeHealthSnapshot({
+  deviceId,
+  persistDir = null,
+  nativeCommanderdPath = null,
+  startupError = false,
+} = {}) {
   const persistenceConfigured = Boolean(persistDir);
   const nativeConfigured = Boolean(nativeCommanderdPath);
   const nativeAvailable = executable(nativeCommanderdPath);
   const ledgers = persistenceConfigured
     ? [
         summarizeLedger(path.join(persistDir, 'runtime.json'), deviceId),
+        summarizeLedger(path.join(persistDir, 'native-run-runtime.json'), deviceId),
         summarizeLedger(path.join(persistDir, 'native-tasks-runtime.json'), deviceId),
       ]
     : [];
-  const ledgerErrors = ledgers.filter((ledger) => ['corrupt', 'wrong_device'].includes(ledger.status));
+  const ledgerErrors = ledgers.filter((ledger) => ['corrupt', 'wrong_device', 'invalid'].includes(ledger.status));
   const jobsLost = sum(ledgers, 'jobs', 'lost');
   const tasksLost = sum(ledgers, 'tasks', 'lost');
   const reasons = [];
@@ -61,21 +72,23 @@ export function runtimeHealthSnapshot({ deviceId, persistDir = null, nativeComma
   if (nativeConfigured && !nativeAvailable) reasons.push('native_binary_unavailable');
   if (!persistenceConfigured) reasons.push('runtime_persistence_disabled');
   if (ledgerErrors.length) reasons.push('runtime_ledger_invalid');
+  if (startupError) reasons.push('runtime_initialization_failed');
   if (jobsLost + tasksLost > 0) reasons.push('lost_runtime_records');
 
   let status = 'healthy';
-  if ((nativeConfigured && (!nativeAvailable || !persistenceConfigured)) || ledgerErrors.length) status = 'unhealthy';
+  if ((nativeConfigured && (!nativeAvailable || !persistenceConfigured)) || ledgerErrors.length || startupError) status = 'unhealthy';
   else if (reasons.length) status = 'degraded';
 
   return {
     status,
     ok: status !== 'unhealthy',
-    execution_mode: nativeConfigured && nativeAvailable && persistenceConfigured ? 'native' : 'compatibility',
+    execution_mode: nativeConfigured && nativeAvailable && persistenceConfigured && !startupError ? 'native' : 'compatibility',
     native: { configured: nativeConfigured, available: nativeAvailable },
     persistence: {
       configured: persistenceConfigured,
       runtime_ledger: ledgers[0]?.status || 'disabled',
-      native_task_ledger: ledgers[1]?.status || 'disabled',
+      native_run_ledger: ledgers[1]?.status || 'disabled',
+      native_task_ledger: ledgers[2]?.status || 'disabled',
     },
     runtime: {
       jobs_running: sum(ledgers, 'jobs', 'running'),

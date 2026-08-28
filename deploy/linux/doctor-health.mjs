@@ -26,6 +26,7 @@ function printAndGate(health, source) {
   console.log(`native_available=${Boolean(runtime.native?.available)}`);
   console.log(`persistence_configured=${Boolean(runtime.persistence?.configured)}`);
   console.log(`runtime_ledger=${runtime.persistence?.runtime_ledger || 'unknown'}`);
+  console.log(`native_run_ledger=${runtime.persistence?.native_run_ledger || 'unknown'}`);
   console.log(`native_task_ledger=${runtime.persistence?.native_task_ledger || 'unknown'}`);
   console.log(`jobs_running=${Number(runtime.runtime?.jobs_running || 0)}`);
   console.log(`jobs_lost=${Number(runtime.runtime?.jobs_lost || 0)}`);
