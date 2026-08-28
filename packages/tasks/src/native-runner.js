@@ -83,6 +83,12 @@ export class NativeTaskRunner {
       args: invocation.args,
       cwd: request.cwd,
     });
+    // Capture the policy wall-time budget once, relative to the start of the
+    // watch, matching the Node supervisor's waitFor which reads
+    // remainingWallTimeMs at wait-start. The native poll loop must stop on
+    // min(request timeout, remaining budget) or a long-lived agent child would
+    // outlive the policy budget the legacy path enforces.
+    const budgetMs = this.supervisor.policy?.remainingWallTimeMs?.() ?? null;
     const meta = {
       request,
       session_id: session.session_id,
@@ -91,6 +97,7 @@ export class NativeTaskRunner {
       error: null,
       cancelled: false,
       startedAt: Date.now(),
+      budgetMs,
       waiter: null,
     };
     this.tasks.set(request.task_id, meta);
@@ -110,16 +117,26 @@ export class NativeTaskRunner {
   }
 
   async _watch(meta) {
+    // Stop on whichever bound is tighter: the request timeout or the policy
+    // wall-time budget captured at start. Mirrors the Node supervisor.
+    const deadlineMs = meta.budgetMs == null
+      ? meta.request.timeout_ms
+      : Math.min(meta.request.timeout_ms, meta.budgetMs);
     while (!meta.cancelled && !meta.finalResult && !meta.error) {
-      if (Date.now() - meta.startedAt >= meta.request.timeout_ms) {
+      const elapsed = Date.now() - meta.startedAt;
+      if (elapsed >= deadlineMs) {
+        const reason = meta.budgetMs != null && deadlineMs === meta.budgetMs
+          && meta.budgetMs < meta.request.timeout_ms
+          ? 'budget'
+          : 'timeout';
         try {
           const snapshot = await this.client.cancel(meta.job_id);
           meta.finalResult = runResultFromNative(snapshot, {
             waitReason: 'timeout', durationMs: Date.now() - meta.startedAt,
             cwd: meta.request.cwd, host: this.supervisor.host,
           });
-          meta.error = 'timeout';
-          await this._record(meta, 'failed', 'timeout');
+          meta.error = reason;
+          await this._record(meta, 'failed', reason);
         } catch (error) {
           meta.error = error instanceof Error ? error.message : String(error);
         }
