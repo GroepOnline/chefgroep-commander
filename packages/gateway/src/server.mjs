@@ -249,7 +249,7 @@ export function createGateway(options) {
           cwd,
           owner: 'machine.run',
         });
-        const timeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
+        const requestedTimeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
         let envelope;
         if (nativeRunClient) {
           const prepared = taskSupervisor.prepareRun({
@@ -258,6 +258,11 @@ export function createGateway(options) {
             command,
             cwd,
           });
+          // The native path bounds the run by a single timeout, so fold the
+          // policy wall-time budget in here to match the Node supervisor, which
+          // stops on min(request timeout, remaining budget).
+          const budgetMs = taskPolicy.remainingWallTimeMs();
+          const timeoutMs = budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
           envelope = await runWithCommanderdClient({
             client: nativeRunClient,
             prepared,
