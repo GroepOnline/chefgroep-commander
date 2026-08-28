@@ -1,0 +1,10 @@
+# Ideas backlog
+
+- Hoist `buildContentRegex` out of the per-file loop (compile once per search).
+- Skip `realpath` on non-symlink children of an already-real directory; still realpath symlink entries (security).
+- Bound concurrency on file reads (e.g. 8) instead of fully serial `await`.
+- Match on the full buffer with a line-number cursor instead of `split` + per-line `test`.
+- Skip likely-binary files via a NUL scan of the first 8KiB without `isbinaryfile`.
+- `fs.readdir({ recursive: true })` then validate+read (may lose skip-dir short-circuit).
+- Search-manager: stop wrapping every `realpath` in a 10s `withTimeout` (timer churn). Measure only after kernel wins; requires filesystem.ts or a search-specific validator.
+- `opendir` + batched `dir.read` vs `readdir` with file types.

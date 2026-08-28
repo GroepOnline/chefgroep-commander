@@ -4,10 +4,12 @@
  * Embedded ignore-aware regex search in commanderd is source-stub only until
  * platform/CI builds the daemon. Do not delete this JS fallback. No vscode
  * search helper package, no external `rg` binary, no cargo/rustc on laptop joep.
+ *
+ * Walk kernel: `./search-core.js`. This class owns sessions and mcp-compat
+ * `validatePath` (allowlist + realpath).
  */
-import fs from 'fs/promises';
-import path from 'path';
 import { validatePath } from './tools/filesystem.js';
+import { DEFAULT_MAX, walkSearch } from './search-core.js';
 
 export const SEARCH_BACKEND = 'node-transitional' as const;
 export const SEARCH_RUST_REMAINDER =
@@ -48,31 +50,6 @@ interface InternalSession {
   cancelled: boolean;
 }
 
-const SKIP_DIRS = new Set(['node_modules', '.git']);
-const DEFAULT_MAX = 500;
-
-function globToRegExp(glob: string): RegExp {
-  const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-  return new RegExp(`^${esc}$`, 'i');
-}
-
-function buildContentRegex(
-  pattern: string,
-  opts: { ignoreCase?: boolean; literalSearch?: boolean } = {},
-): RegExp {
-  const ignoreCase = opts.ignoreCase !== false;
-  if (opts.literalSearch) {
-    const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(esc, ignoreCase ? 'i' : '');
-  }
-  try {
-    return new RegExp(pattern, ignoreCase ? 'i' : '');
-  } catch {
-    const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(esc, ignoreCase ? 'i' : '');
-  }
-}
-
 export class SearchManager {
   private sessions = new Map<string, InternalSession>();
   private sessionCounter = 0;
@@ -96,74 +73,24 @@ export class SearchManager {
     this.sessions.set(sessionId, session);
 
     const deadline = options.timeout ? Date.now() + options.timeout : null;
-    const fileRe = options.filePattern ? globToRegExp(options.filePattern) : null;
-    const nameNeedle = options.ignoreCase === false ? options.pattern : options.pattern.toLowerCase();
-
-    const walk = async (dir: string): Promise<void> => {
-      if (session.cancelled || session.results.length >= maxResults) return;
-      if (deadline && Date.now() > deadline) {
-        session.isComplete = true;
-        return;
-      }
-      let entries;
-      try {
-        entries = await fs.readdir(dir, { withFileTypes: true });
-      } catch {
-        return;
-      }
-      for (const ent of entries) {
-        if (session.cancelled || session.results.length >= maxResults) break;
-        if (!options.includeHidden && ent.name.startsWith('.')) continue;
-        if (SKIP_DIRS.has(ent.name)) continue;
-        const full = path.join(dir, ent.name);
-        let validated: string;
-        try {
-          validated = await validatePath(full);
-        } catch {
-          continue;
-        }
-        if (ent.isDirectory()) {
-          await walk(validated);
-          continue;
-        }
-        if (fileRe && !fileRe.test(ent.name)) continue;
-        if (options.searchType === 'files') {
-          const hay = options.ignoreCase === false ? ent.name : ent.name.toLowerCase();
-          if (hay.includes(nameNeedle)) {
-            session.results.push({ file: validated, type: 'file' });
-            session.totalMatches++;
-            if (options.earlyTermination && hay === nameNeedle) {
-              session.isComplete = true;
-              return;
-            }
-          }
-          continue;
-        }
-        let text: string;
-        try {
-          text = await fs.readFile(validated, 'utf8');
-        } catch {
-          continue;
-        }
-        const re = buildContentRegex(options.pattern, options);
-        const lines = text.split(/\r?\n/);
-        for (let i = 0; i < lines.length; i++) {
-          if (session.results.length >= maxResults) break;
-          if (re.test(lines[i])) {
-            session.results.push({
-              file: validated,
-              line: i + 1,
-              match: lines[i].slice(0, 200),
-              type: 'content',
-            });
-            session.totalMatches++;
-          }
-        }
-      }
-    };
 
     try {
-      await walk(validPath);
+      const walked = await walkSearch({
+        rootPath: validPath,
+        pattern: options.pattern,
+        searchType: options.searchType,
+        filePattern: options.filePattern,
+        ignoreCase: options.ignoreCase,
+        maxResults,
+        includeHidden: options.includeHidden,
+        earlyTermination: options.earlyTermination,
+        literalSearch: options.literalSearch,
+        deadline,
+        validatePath,
+        isCancelled: () => session.cancelled,
+      });
+      session.results = walked.results;
+      session.totalMatches = walked.totalMatches;
       session.isComplete = true;
     } catch (err) {
       session.isError = true;

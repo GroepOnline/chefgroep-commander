@@ -1,0 +1,134 @@
+/**
+ * TRANSITIONAL Node search kernel (CHE-165 remainder).
+ *
+ * Callers must pass `validatePath` that enforces allowedDirectories and realpath.
+ * This module has no config, home, or MCP imports so it can be measured in isolation.
+ * Do not spawn `rg` or import `@vscode/ripgrep`.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+export const SKIP_DIRS = new Set(['node_modules', '.git']);
+export const DEFAULT_MAX = 500;
+
+export function isUnderRoot(candidate, root) {
+  const resolved = path.resolve(candidate);
+  const base = path.resolve(root);
+  return resolved === base || resolved.startsWith(base + path.sep);
+}
+
+export function globToRegExp(glob) {
+  const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  return new RegExp(`^${esc}$`, 'i');
+}
+
+export function buildContentRegex(pattern, opts = {}) {
+  const ignoreCase = opts.ignoreCase !== false;
+  if (opts.literalSearch) {
+    const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(esc, ignoreCase ? 'i' : '');
+  }
+  try {
+    return new RegExp(pattern, ignoreCase ? 'i' : '');
+  } catch {
+    const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(esc, ignoreCase ? 'i' : '');
+  }
+}
+
+/**
+ * @param {{
+ *   rootPath: string,
+ *   pattern: string,
+ *   searchType: 'files' | 'content',
+ *   filePattern?: string,
+ *   ignoreCase?: boolean,
+ *   maxResults?: number,
+ *   includeHidden?: boolean,
+ *   earlyTermination?: boolean,
+ *   literalSearch?: boolean,
+ *   deadline?: number | null,
+ *   validatePath: (p: string) => Promise<string>,
+ *   isCancelled?: () => boolean,
+ * }} options
+ * @returns {Promise<{ results: object[], totalMatches: number, filesVisited: number, dirsVisited: number }>}
+ */
+export async function walkSearch(options) {
+  const maxResults = options.maxResults ?? DEFAULT_MAX;
+  const results = [];
+  let totalMatches = 0;
+  let filesVisited = 0;
+  let dirsVisited = 0;
+  const fileRe = options.filePattern ? globToRegExp(options.filePattern) : null;
+  const nameNeedle = options.ignoreCase === false ? options.pattern : options.pattern.toLowerCase();
+  const validatePath = options.validatePath;
+  const isCancelled = options.isCancelled ?? (() => false);
+  const deadline = options.deadline ?? null;
+  let completeEarly = false;
+
+  const walk = async (dir) => {
+    if (completeEarly || isCancelled() || results.length >= maxResults) return;
+    if (deadline && Date.now() > deadline) return;
+    dirsVisited += 1;
+    let entries;
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (completeEarly || isCancelled() || results.length >= maxResults) break;
+      if (!options.includeHidden && ent.name.startsWith('.')) continue;
+      if (SKIP_DIRS.has(ent.name)) continue;
+      const full = path.join(dir, ent.name);
+      let validated;
+      try {
+        validated = await validatePath(full);
+      } catch {
+        continue;
+      }
+      if (!isUnderRoot(validated, options.rootPath)) continue;
+      if (ent.isDirectory()) {
+        await walk(validated);
+        continue;
+      }
+      filesVisited += 1;
+      if (fileRe && !fileRe.test(ent.name)) continue;
+      if (options.searchType === 'files') {
+        const hay = options.ignoreCase === false ? ent.name : ent.name.toLowerCase();
+        if (hay.includes(nameNeedle)) {
+          results.push({ file: validated, type: 'file' });
+          totalMatches += 1;
+          if (options.earlyTermination && hay === nameNeedle) {
+            completeEarly = true;
+            return;
+          }
+        }
+        continue;
+      }
+      let text;
+      try {
+        text = await fs.readFile(validated, 'utf8');
+      } catch {
+        continue;
+      }
+      const re = buildContentRegex(options.pattern, options);
+      const lines = text.split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        if (results.length >= maxResults) break;
+        if (re.test(lines[i])) {
+          results.push({
+            file: validated,
+            line: i + 1,
+            match: lines[i].slice(0, 200),
+            type: 'content',
+          });
+          totalMatches += 1;
+        }
+      }
+    }
+  };
+
+  await walk(options.rootPath);
+  return { results, totalMatches, filesVisited, dirsVisited };
+}

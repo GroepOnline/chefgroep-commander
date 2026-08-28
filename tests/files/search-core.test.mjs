@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { isPathAllowed } from '../../packages/files/src/paths.js';
+import { walkSearch } from '../../packages/mcp-compat/src/search-core.js';
+
+function tmpRoot() {
+  return process.env.TMPDIR || path.join(os.homedir(), 'tmp');
+}
+
+async function withCorpus(fn) {
+  await fs.mkdir(tmpRoot(), { recursive: true });
+  const root = await fs.mkdtemp(path.join(tmpRoot(), 'search-core-'));
+  try {
+    await fn(root);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+function makeValidate(root) {
+  const allowed = [root];
+  return async (p) => {
+    const real = await fs.realpath(p);
+    if (!isPathAllowed(real, allowed)) {
+      throw new Error(`denied:${p}`);
+    }
+    return real;
+  };
+}
+
+test('content search finds needles under the root and skips node_modules', async () => {
+  await withCorpus(async (root) => {
+    await fs.mkdir(path.join(root, 'sub'));
+    await fs.mkdir(path.join(root, 'node_modules', 'pkg'), { recursive: true });
+    await fs.writeFile(path.join(root, 'keep.txt'), 'alpha\nCHE_NEEDLE\nomega\n');
+    await fs.writeFile(path.join(root, 'sub', 'nested.txt'), 'CHE_NEEDLE\n');
+    await fs.writeFile(path.join(root, 'other.txt'), 'nothing\n');
+    await fs.writeFile(path.join(root, 'node_modules', 'pkg', 'hidden.txt'), 'CHE_NEEDLE\n');
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      ignoreCase: true,
+      maxResults: 50,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 2);
+    assert.equal(results.length, 2);
+    assert.ok(results.every((r) => r.file.startsWith(root)));
+    assert.ok(results.every((r) => !r.file.includes(`${path.sep}node_modules${path.sep}`)));
+  });
+});
+
+test('symlink pointing outside allowed root is skipped', async () => {
+  await withCorpus(async (root) => {
+    const outside = await fs.mkdtemp(path.join(tmpRoot(), 'search-core-out-'));
+    try {
+      const secret = path.join(outside, 'secret.txt');
+      await fs.writeFile(secret, 'CHE_NEEDLE\n');
+      await fs.writeFile(path.join(root, 'inside.txt'), 'CHE_NEEDLE\n');
+      await fs.symlink(secret, path.join(root, 'escape.txt'));
+
+      const { results, totalMatches } = await walkSearch({
+        rootPath: root,
+        pattern: 'CHE_NEEDLE',
+        searchType: 'content',
+        ignoreCase: true,
+        maxResults: 50,
+        validatePath: makeValidate(root),
+      });
+
+      assert.equal(totalMatches, 1);
+      assert.equal(results[0].file, await fs.realpath(path.join(root, 'inside.txt')));
+    } finally {
+      await fs.rm(outside, { recursive: true, force: true });
+    }
+  });
+});
+
+test('maxResults caps matches', async () => {
+  await withCorpus(async (root) => {
+    for (let i = 0; i < 8; i += 1) {
+      await fs.writeFile(path.join(root, `f${i}.txt`), `CHE_NEEDLE ${i}\n`);
+    }
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 3,
+      validatePath: makeValidate(root),
+    });
+    assert.equal(results.length, 3);
+    assert.equal(totalMatches, 3);
+  });
+});

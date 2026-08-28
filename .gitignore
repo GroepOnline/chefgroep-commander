@@ -7,3 +7,6 @@ coverage/
 .home-isolated/
 vendor/upstream-desktop-commander/node_modules/
 vendor/upstream-desktop-commander/dist/
+
+.auto/log.jsonl
+.auto/*.out
