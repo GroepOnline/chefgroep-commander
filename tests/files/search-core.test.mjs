@@ -128,6 +128,46 @@ test('directory symlink inside the root still searches its children', async () =
   });
 });
 
+test('duplicate in-root directory symlinks visit each canonical dir once', async () => {
+  await withCorpus(async (root) => {
+    await fs.mkdir(path.join(root, 'realdir'));
+    await fs.writeFile(path.join(root, 'realdir', 'nested.txt'), 'CHE_NEEDLE\n');
+    await fs.symlink(path.join(root, 'realdir'), path.join(root, 'linkdir'));
+    await fs.symlink(path.join(root, 'realdir'), path.join(root, 'aliasdir'));
+
+    const { results, totalMatches, dirsVisited } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 50,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.equal(results.length, 1);
+    assert.ok(dirsVisited <= 3);
+  });
+});
+
+test('ancestor directory symlink does not recurse indefinitely', async () => {
+  await withCorpus(async (root) => {
+    await fs.mkdir(path.join(root, 'sub'));
+    await fs.writeFile(path.join(root, 'inside.txt'), 'CHE_NEEDLE\n');
+    await fs.symlink(root, path.join(root, 'sub', 'back'));
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 50,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(root, 'inside.txt')));
+  });
+});
+
 test('literalSearch still reports line hits after includes() prefilter', async () => {
   await withCorpus(async (root) => {
     await fs.writeFile(path.join(root, 'a.txt'), 'nope\n');
@@ -144,6 +184,43 @@ test('literalSearch still reports line hits after includes() prefilter', async (
     assert.equal(totalMatches, 1);
     assert.equal(results[0].line, 1);
     assert.equal(results[0].file, await fs.realpath(path.join(root, 'b.txt')));
+  });
+});
+
+test('literalSearch reports multiple matches on separate lines', async () => {
+  await withCorpus(async (root) => {
+    await fs.writeFile(path.join(root, 'multi.txt'), 'CHE_NEEDLE\nmiddle\nCHE_NEEDLE\n');
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      literalSearch: true,
+      maxResults: 10,
+      validatePath: makeValidate(root),
+    });
+    assert.equal(totalMatches, 2);
+    assert.deepEqual(
+      results.map((r) => r.line),
+      [1, 3],
+    );
+  });
+});
+
+test('expired deadline returns no matches', async () => {
+  await withCorpus(async (root) => {
+    for (let i = 0; i < 20; i += 1) {
+      await fs.writeFile(path.join(root, `f${i}.txt`), 'CHE_NEEDLE\n');
+    }
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 500,
+      deadline: Date.now() - 1,
+      validatePath: makeValidate(root),
+    });
+    assert.equal(totalMatches, 0);
+    assert.equal(results.length, 0);
   });
 });
 test('maxResults caps matches', async () => {

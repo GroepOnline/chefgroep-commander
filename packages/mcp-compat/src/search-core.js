@@ -74,25 +74,38 @@ export async function walkSearch(options) {
         : options.pattern.toLowerCase()
       : null;
 
+  const visitedDirs = new Set();
+  const pastDeadline = () => deadline !== null && Date.now() > deadline;
+  const shouldStop = () =>
+    completeEarly || isCancelled() || results.length >= maxResults || pastDeadline();
+
   // `dirContained`: parent `dir` is already under rootPath. Skip redundant
   // isUnderRoot on join(dir, name) for non-symlinks, but always validatePath
   // before descending into directories or reading files (allowlist + realpath).
   const walk = async (dir, dirContained) => {
-    if (completeEarly || isCancelled() || results.length >= maxResults) return;
-    if (deadline && Date.now() > deadline) return;
+    if (shouldStop()) return;
+    let canonicalDir;
+    try {
+      canonicalDir = await fs.realpath(dir);
+    } catch {
+      return;
+    }
+    if (!isUnderRoot(canonicalDir, options.rootPath)) return;
+    if (visitedDirs.has(canonicalDir)) return;
+    visitedDirs.add(canonicalDir);
     dirsVisited += 1;
     let entries;
     try {
-      entries = await fs.readdir(dir, { withFileTypes: true });
+      entries = await fs.readdir(canonicalDir, { withFileTypes: true });
     } catch {
       return;
     }
     for (const ent of entries) {
-      if (completeEarly || isCancelled() || results.length >= maxResults) break;
+      if (shouldStop()) break;
       if (ent.name === '.' || ent.name === '..') continue;
       if (!options.includeHidden && ent.name.startsWith('.')) continue;
       if (SKIP_DIRS.has(ent.name)) continue;
-      const full = path.join(dir, ent.name);
+      const full = path.join(canonicalDir, ent.name);
       let validated;
 
       if (ent.isSymbolicLink()) {
@@ -153,16 +166,17 @@ export async function walkSearch(options) {
       } catch {
         continue;
       }
+      if (shouldStop()) break;
       if (literalNeedle !== null) {
         const hay = options.ignoreCase === false ? text : text.toLowerCase();
         if (!hay.includes(literalNeedle)) continue;
         let from = 0;
-        while (results.length < maxResults) {
+        let line = 1;
+        let lineStart = 0;
+        while (results.length < maxResults && !shouldStop()) {
           const idx = hay.indexOf(literalNeedle, from);
           if (idx < 0) break;
-          let line = 1;
-          let lineStart = 0;
-          for (let i = 0; i < idx; i += 1) {
+          for (let i = from; i < idx; i += 1) {
             if (text.charCodeAt(i) === 10) {
               line += 1;
               lineStart = i + 1;
@@ -179,13 +193,13 @@ export async function walkSearch(options) {
             type: 'content',
           });
           totalMatches += 1;
-          from = lineEnd + 1;
+          from = idx + literalNeedle.length;
         }
         continue;
       }
       const lines = text.split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
-        if (results.length >= maxResults) break;
+        if (shouldStop()) break;
         if (contentRe.test(lines[i])) {
           results.push({
             file: validated,
