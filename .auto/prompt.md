@@ -66,6 +66,9 @@ Hottest likely costs: per-entry `realpath`, per-file regex compile, full-file li
 
 - Setup: extracted walk into `search-core.js` so measurement does not load MCP filesystem/config.
 - Setup: reject resolved paths that escape the search root (`isUnderRoot`). Donor-style allowlist-on-unresolved-path followed a symlink to an outside file (bench saw 81 hits / expected 80). This is a security invariant, not a perf experiment. Production `filesystem.ts` `validatePath` still allowlists the unresolved path; kernel containment is the search-layer backstop.
+- Discard: hoist `buildContentRegex` alone. Wall time moved with machine noise (124 vs 206); regex compile is not the bottleneck vs `realpath`+`readFile`.
+- Harness: warmup 1 + median of 9. First 5-run baseline (~124ms) was a quiet-machine outlier; same HEAD walk on this harness sits ~187–199ms.
+- Keep: skip `validatePath`/`realpath` for non-symlink dirents; still realpath+contain symlinks. Fair A/B: HEAD 187–199ms vs skip-realpath 156ms, p95 319–417 → 208. Symlink-escape test still passes.
 
 ## Loop policy
 

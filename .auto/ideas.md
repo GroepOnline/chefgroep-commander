@@ -1,7 +1,7 @@
 # Ideas backlog
 
-- Hoist `buildContentRegex` out of the per-file loop (compile once per search).
-- Skip `realpath` on non-symlink children of an already-real directory; still realpath symlink entries (security).
+- ~~Hoist `buildContentRegex` out of the per-file loop~~ tried; lost in noise.
+- Skip `realpath` on non-symlink children of an already-real directory; still realpath symlink entries (security). **Kept.**
 - Bound concurrency on file reads (e.g. 8) instead of fully serial `await`.
 - Match on the full buffer with a line-number cursor instead of `split` + per-line `test`.
 - Skip likely-binary files via a NUL scan of the first 8KiB without `isbinaryfile`.
