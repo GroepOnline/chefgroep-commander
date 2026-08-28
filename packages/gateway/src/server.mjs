@@ -1,9 +1,12 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
+import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
-import { TaskRunner } from '../../tasks/src/index.js';
+import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
+import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
+import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
@@ -118,9 +121,28 @@ export function createGateway(options) {
   const taskSupervisor =
     options.taskSupervisor ||
     new JobSupervisor({ device_id: deviceId, host: deviceId, policy: taskPolicy, persistDir: options.persistDir });
-  const taskRunner =
-    options.taskRunner ||
-    new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} });
+  const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
+  const nativeTaskStatePath = options.nativeTaskStatePath ||
+    (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
+  const nativeRunStatePath = options.nativeRunStatePath ||
+    (options.persistDir ? path.join(options.persistDir, 'native-run-runtime.json') : null);
+  const nativeRunClient = options.nativeRunClient ||
+    (nativeCommanderdPath && nativeRunStatePath
+      ? new CommanderdClient({
+          commanderdPath: nativeCommanderdPath,
+          statePath: nativeRunStatePath,
+          deviceId,
+        })
+      : null);
+  const taskRunner = options.taskRunner ||
+    (nativeCommanderdPath && nativeTaskStatePath
+      ? new NativeTaskRunner({
+          supervisor: taskSupervisor,
+          binaries: options.agentBinaries || {},
+          commanderdPath: nativeCommanderdPath,
+          statePath: nativeTaskStatePath,
+        })
+      : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
   const remoteRouter = options.remoteRouter || null;
   const bearerToken = options.bearerToken || null;
 
@@ -184,7 +206,7 @@ export function createGateway(options) {
             if (typeof args.task_id !== 'string' || !args.task_id) {
               return jsonRpcError(id, -32602, 'task_id is required for status/cancel');
             }
-            task = action === 'status' ? taskRunner.status(args.task_id) : taskRunner.cancel(args.task_id);
+            task = action === 'status' ? await taskRunner.status(args.task_id) : await taskRunner.cancel(args.task_id);
             if (!task) {
               return jsonRpcError(id, -32004, `unknown task_id: ${args.task_id}`, { code: 'UNKNOWN_TASK' });
             }
@@ -203,7 +225,7 @@ export function createGateway(options) {
               task_id: args.task_id, agent_type: args.agent_type, prompt: args.prompt,
               cwd: taskCwd, timeout_ms: args.timeout_ms,
             };
-            task = action === 'start' ? taskRunner.start(input) : await taskRunner.run(input);
+            task = action === 'start' ? await taskRunner.start(input) : await taskRunner.run(input);
           }
         } catch (err) {
           return jsonRpcError(id, -32602, err instanceof Error ? err.message : String(err));
@@ -227,14 +249,36 @@ export function createGateway(options) {
           cwd,
           owner: 'machine.run',
         });
-        const { result: envelope } = await taskSupervisor.run({
-          session_id: runSession.session_id,
-          job_id: addr.job_id,
-          command,
-          cwd,
-          wait: 'exit',
-          timeoutMs: Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000,
-        });
+        const requestedTimeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
+        let envelope;
+        if (nativeRunClient) {
+          const prepared = taskSupervisor.prepareRun({
+            session_id: runSession.session_id,
+            job_id: addr.job_id,
+            command,
+            cwd,
+          });
+          // The native path bounds the run by a single timeout, so fold the
+          // policy wall-time budget in here to match the Node supervisor, which
+          // stops on min(request timeout, remaining budget).
+          const budgetMs = taskPolicy.remainingWallTimeMs();
+          const timeoutMs = budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
+          envelope = await runWithCommanderdClient({
+            client: nativeRunClient,
+            prepared,
+            timeoutMs,
+            host: deviceId,
+          });
+        } else {
+          ({ result: envelope } = await taskSupervisor.run({
+            session_id: runSession.session_id,
+            job_id: addr.job_id,
+            command,
+            cwd,
+            wait: 'exit',
+            timeoutMs: requestedTimeoutMs,
+          }));
+        }
         return jsonRpcResult(id, {
           content: [{ type: 'text', text: JSON.stringify(envelope) }],
           structuredContent: envelope,
@@ -385,10 +429,14 @@ export function createGateway(options) {
         });
       });
     },
-    close() {
-      return new Promise((resolve, reject) => {
+    async close() {
+      await new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
+      await Promise.all([
+        taskRunner.dispose?.(),
+        nativeRunClient?.close?.(),
+      ]);
     },
   };
 }
