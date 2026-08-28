@@ -156,6 +156,49 @@
         "audit_id": { "type": ["string", "null"] }
       }
     },
+    "FileRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path", "expires_at"],
+      "properties": {
+        "kind": { "const": "local-path" },
+        "path": { "type": "string" },
+        "expires_at": { "type": "string" }
+      }
+    },
+    "ScreenshotResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "schema_version",
+        "device_id",
+        "mime_type",
+        "bytes",
+        "sha256",
+        "backend",
+        "captured_at",
+        "expires_at",
+        "file_ref",
+        "blob_ref",
+        "image_included"
+      ],
+      "properties": {
+        "protocol": { "const": "chefgroep.commander.protocol.v1" },
+        "schema_version": { "const": 1 },
+        "device_id": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9._-]{0,127}$" },
+        "mime_type": { "const": "image/png" },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "backend": { "type": "string" },
+        "captured_at": { "type": "string" },
+        "expires_at": { "type": "string" },
+        "file_ref": { "$ref": "#/$defs/FileRef" },
+        "blob_ref": { "$ref": "#/$defs/BlobRef" },
+        "image_included": { "type": "boolean" },
+        "image_omit_reason": { "enum": ["encoded_size_cap", "caller_declined"] }
+      }
+    },
     "AuditEvent": {
       "type": "object",
       "description": "Canonical audit payload. No stdout, stderr, env values, or secrets.",

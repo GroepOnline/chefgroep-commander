@@ -11,8 +11,10 @@ import {
   createJob,
   createRunRequest,
   createRunResult,
+  createScreenshotResult,
   createSession,
   decodeRunResult,
+  decodeScreenshotResult,
   encodeRunResult,
   newId,
   resultAddress,
@@ -120,4 +122,40 @@ test('RunResult rejects PID-only identity', () => {
       }),
     /PID-shaped/,
   );
+});
+
+function screenshotInput(overrides = {}) {
+  const sha256 = 'a'.repeat(64);
+  return {
+    device_id: newId('dev'),
+    mime_type: 'image/png',
+    bytes: 12,
+    sha256,
+    backend: 'xdg-desktop-portal',
+    captured_at: '2026-08-28T07:00:00.000Z',
+    expires_at: '2026-08-28T07:15:00.000Z',
+    file_ref: { kind: 'local-path', path: '/tmp/shot.png', expires_at: '2026-08-28T07:15:00.000Z' },
+    blob_ref: { kind: 'sha256', id: `sha256:${sha256}`, sha256, bytes: 12 },
+    image_included: true,
+    ...overrides,
+  };
+}
+
+test('ScreenshotResult factory round-trips protocol identity without session or job', () => {
+  const result = createScreenshotResult(screenshotInput());
+  assert.equal(result.protocol, PROTOCOL_ID);
+  assert.equal(result.schema_version, SCHEMA_VERSION);
+  assert.equal(result.image_included, true);
+  assert.equal(result.image_omit_reason, undefined);
+  assert.equal(result.session_id, undefined);
+  assert.equal(result.job_id, undefined);
+  const decoded = decodeScreenshotResult(JSON.stringify(result));
+  assert.equal(decoded.sha256, result.sha256);
+  assert.equal(decoded.file_ref.kind, 'local-path');
+});
+
+test('ScreenshotResult decode rejects missing schema_version', () => {
+  const raw = createScreenshotResult(screenshotInput());
+  delete raw.schema_version;
+  assert.throws(() => decodeScreenshotResult(raw), ProtocolError);
 });

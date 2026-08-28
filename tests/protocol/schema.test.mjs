@@ -7,7 +7,9 @@ import {
   PROTOCOL_ID,
   RUN_RESULT_REQUIRED,
   SCHEMA_VERSION,
+  SCREENSHOT_RESULT_REQUIRED,
   createRunResult,
+  createScreenshotResult,
   newId,
 } from '../../packages/protocol/src/index.js';
 
@@ -49,8 +51,34 @@ test('encoded RunResult covers every schema-required field and no extras', () =>
   }
 });
 
+test('encoded ScreenshotResult covers every schema-required field and no extras', () => {
+  const sha256 = 'b'.repeat(64);
+  const result = createScreenshotResult({
+    device_id: newId('dev'),
+    mime_type: 'image/png',
+    bytes: 8,
+    sha256,
+    backend: 'x11',
+    captured_at: '2026-08-28T08:00:00.000Z',
+    expires_at: '2026-08-28T08:15:00.000Z',
+    file_ref: { kind: 'local-path', path: '/tmp/x.png', expires_at: '2026-08-28T08:15:00.000Z' },
+    blob_ref: { kind: 'sha256', id: `sha256:${sha256}`, sha256, bytes: 8 },
+    image_included: false,
+    image_omit_reason: 'caller_declined',
+  });
+  const required = SCHEMA.$defs.ScreenshotResult.required;
+  assert.deepEqual([...required].sort(), [...SCREENSHOT_RESULT_REQUIRED].sort());
+  for (const key of required) {
+    assert.ok(Object.prototype.hasOwnProperty.call(result, key), `missing ${key}`);
+  }
+  const allowed = new Set(Object.keys(SCHEMA.$defs.ScreenshotResult.properties));
+  for (const key of Object.keys(result)) {
+    assert.equal(allowed.has(key), true, `unexpected ${key}`);
+  }
+});
+
 test('Address / AuditEvent / Session defs exist', () => {
-  for (const name of ['Address', 'Device', 'Session', 'Job', 'RunRequest', 'RunResult', 'AuditEvent', 'BlobRef']) {
+  for (const name of ['Address', 'Device', 'Session', 'Job', 'RunRequest', 'RunResult', 'ScreenshotResult', 'FileRef', 'AuditEvent', 'BlobRef']) {
     assert.equal(typeof SCHEMA.$defs[name], 'object', name);
   }
   assert.match(SCHEMA.$defs.AuditEvent.description, /No stdout/);
