@@ -15,6 +15,7 @@ import { createScreenshotResult, decodeScreenshotResult, SCREENSHOT_OMIT_REASON,
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
 export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
+export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
 const DEFAULT_SCREEN_RETENTION_MS = 15 * 60_000;
 const MAX_SCREEN_RETENTION_MS = 24 * 60 * 60_000;
 const CHATGPT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com'];
@@ -138,7 +139,7 @@ function applyScreenshotImageCap(result, wantImage) {
     ? result.structuredContent
     : {};
   const claimedOversize = Number.isInteger(structured.bytes) && !mcpImageFits(structured.bytes);
-  if (payloadOversize || (claimedOversize && content.some((item) => item?.type === 'image'))) {
+  if (payloadOversize || claimedOversize) {
     if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.encoded_size_cap)) return result;
     return omitScreenshotImage(result, SCREENSHOT_OMIT_REASON.encoded_size_cap);
   }
@@ -412,7 +413,9 @@ export function createGateway(options) {
         }
         const sanitizeForwarded = FORWARD_SANITIZERS[name];
         try {
-          const forwarded = await remoteRouter.forward(addr.device_id, msg);
+          const forwarded = name === 'machine.screenshot'
+            ? await remoteRouter.forward(addr.device_id, msg, { timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS })
+            : await remoteRouter.forward(addr.device_id, msg);
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
           return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {

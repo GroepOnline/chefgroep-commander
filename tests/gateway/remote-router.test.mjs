@@ -228,8 +228,8 @@ test('gateway forwards explicit non-local device calls through injected router',
   const remoteRouter = {
     size: 1,
     has: (deviceId) => deviceId === 'dev_remote',
-    forward: async (deviceId, msg) => {
-      forwarded.push({ deviceId, msg });
+    forward: async (deviceId, msg, options) => {
+      forwarded.push({ deviceId, msg, options });
       return {
         jsonrpc: '2.0',
         id: msg.id,
@@ -270,6 +270,7 @@ test('gateway forwards explicit non-local device calls through injected router',
     assert.equal(routed.body.result.structuredContent.device_id, 'dev_remote');
     assert.equal(forwarded.length, 1);
     assert.equal(forwarded[0].msg.id, 2);
+    assert.equal(forwarded[0].options, undefined);
 
     const health = await fetch(listening.healthUrl).then((response) => response.json());
     assert.equal(health.remote_routes, 1);

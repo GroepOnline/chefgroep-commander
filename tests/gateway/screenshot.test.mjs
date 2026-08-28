@@ -9,6 +9,7 @@ import {
   mcpImageFits,
   mcpImagePayloadFits,
   MAX_MCP_IMAGE_DATA_CHARS,
+  SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
 } from '../../packages/gateway/src/server.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
 import { captureScreen } from '../../packages/screen/src/index.js';
@@ -253,8 +254,8 @@ test('machine.screenshot forwards remote device with bearer and no local screenP
   const remoteRouter = {
     size: 1,
     has(deviceId) { return deviceId === 'dev-screen-remote-bearer'; },
-    async forward(deviceId, message) {
-      forwarded = { deviceId, message };
+    async forward(deviceId, message, options) {
+      forwarded = { deviceId, message, options };
       return {
         jsonrpc: '2.0',
         id: message.id,
@@ -309,6 +310,8 @@ test('machine.screenshot forwards remote device with bearer and no local screenP
     assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote-bearer');
     assert.equal(forwarded.deviceId, 'dev-screen-remote-bearer');
     assert.equal(forwarded.message.params.name, 'machine.screenshot');
+    assert.equal(forwarded.options.timeoutMs, SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS);
+    assert.equal(SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS >= 40_000, true);
   } finally {
     await gw.close();
   }
@@ -889,6 +892,135 @@ test('machine.screenshot omits when summed image UTF-8 payload exceeds cap', asy
     assert.equal(result.image_omit_reason, 'encoded_size_cap');
     assert.equal(result.file_ref.path, remotePath);
     assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot omits claimed-oversize payload even without an image block', async () => {
+  const remotePath = '/var/lib/chefgroep-commander/screens/claimed.png';
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-claimed'; },
+    async forward(_deviceId, message) {
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [{ type: 'text', text: '{}' }],
+          structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
+            device_id: 'dev-screen-claimed',
+            mime_type: 'image/png',
+            bytes: 6_291_457,
+            sha256: 'c'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T08:00:00.000Z',
+            expires_at: '2026-08-28T08:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: remotePath,
+              expires_at: '2026-08-28T08:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'c'.repeat(64)}`,
+              sha256: 'c'.repeat(64),
+              bytes: 6_291_457,
+            },
+            image_included: true,
+          },
+          isError: false,
+        },
+      };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenRequireAuth: false,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 31, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-claimed' } },
+    });
+    const result = shot.json.result.structuredContent;
+    assert.equal(result.image_included, false);
+    assert.equal(result.image_omit_reason, 'encoded_size_cap');
+    assert.equal(result.file_ref.path, remotePath);
+    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot keeps caller_declined when include_image is false on claimed oversize', async () => {
+  const remotePath = '/var/lib/chefgroep-commander/screens/declined.png';
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { return deviceId === 'dev-screen-declined'; },
+    async forward(_deviceId, message) {
+      return {
+        jsonrpc: '2.0',
+        id: message.id,
+        result: {
+          content: [{ type: 'text', text: '{}' }],
+          structuredContent: {
+            protocol: PROTOCOL_ID,
+            schema_version: SCHEMA_VERSION,
+            device_id: 'dev-screen-declined',
+            mime_type: 'image/png',
+            bytes: 6_291_457,
+            sha256: 'd'.repeat(64),
+            backend: 'remote-test',
+            captured_at: '2026-08-28T08:00:00.000Z',
+            expires_at: '2026-08-28T08:15:00.000Z',
+            file_ref: {
+              kind: 'local-path',
+              path: remotePath,
+              expires_at: '2026-08-28T08:15:00.000Z',
+            },
+            blob_ref: {
+              kind: 'sha256',
+              id: `sha256:${'d'.repeat(64)}`,
+              sha256: 'd'.repeat(64),
+              bytes: 6_291_457,
+            },
+            image_included: false,
+            image_omit_reason: 'caller_declined',
+          },
+          isError: false,
+        },
+      };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenRequireAuth: false,
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 32, method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-declined', include_image: false },
+      },
+    });
+    const result = shot.json.result.structuredContent;
+    assert.equal(result.image_included, false);
+    assert.equal(result.image_omit_reason, 'caller_declined');
+    assert.equal(result.file_ref.path, remotePath);
   } finally {
     await gw.close();
   }
