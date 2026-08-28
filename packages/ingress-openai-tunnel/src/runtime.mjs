@@ -30,6 +30,7 @@ export class OpenAiTunnelRuntime {
     this.spawnSyncImpl = options.spawnSyncImpl || spawnSync;
     this.fetchImpl = options.fetchImpl || fetch;
     this.now = options.now || (() => new Date().toISOString());
+    this.env = options.env || process.env;
     this._child = null;
     this._stopping = false;
     this._epoch = 0;
@@ -44,6 +45,7 @@ export class OpenAiTunnelRuntime {
     this._principal = null;
     this._useManaged = false;
     this._monitor = null;
+    this._readyTimeoutMs = options.readyTimeoutMs || 60_000;
   }
 
   get adapter() {
@@ -116,8 +118,16 @@ export class OpenAiTunnelRuntime {
     };
   }
 
+  statusFilePath() {
+    if (this._adapter?.status_file) return this._adapter.status_file;
+    const env = this.env;
+    if (env.COMMANDER_INGRESS_STATUS_FILE) return env.COMMANDER_INGRESS_STATUS_FILE;
+    const stateHome = env.XDG_STATE_HOME || path.join(env.HOME || '', '.local/state');
+    return path.join(stateHome, 'chefgroep-commander', 'ingress-status.json');
+  }
+
   persistStatus() {
-    const file = this._adapter?.status_file;
+    const file = this.statusFilePath();
     if (!file) return;
     const dir = path.dirname(file);
     fs.mkdirSync(dir, { recursive: true });
@@ -145,12 +155,18 @@ export class OpenAiTunnelRuntime {
       return this.snapshot();
     } catch (err) {
       if (this._epoch !== epoch || this._stopping) return this.snapshot();
-      this._state = 'failed';
-      this._lastErrorClass = err.code || 'spawn';
-      this.persistStatus();
-      this._epoch += 1;
       await this.#killChild();
-      throw redactAdapterError(err, secretValuesFrom(this._secrets || {}));
+      if (this._useManaged) {
+        this._state = 'failed';
+        this._lastErrorClass = err.code || 'spawn';
+        this.persistStatus();
+        throw redactAdapterError(err, secretValuesFrom(this._secrets || {}));
+      }
+      // Foreground supervision: a slow or failed start must not permanently
+      // give up. Schedule a backoff retry so the supervisor keeps trying.
+      this._lastErrorClass = err.code || 'spawn';
+      this.#scheduleReconnect(epoch);
+      return this.snapshot();
     }
   }
 
@@ -224,20 +240,26 @@ export class OpenAiTunnelRuntime {
     child.once('exit', () => {
       if (this._child === child) this._child = null;
       if (this._epoch !== epoch || this._stopping) return;
-      this._state = 'reconnecting';
       this._lastErrorClass = 'reconnect';
-      this._reconnects += 1;
-      this.persistStatus();
-      const delay = computeBackoff(this._reconnects - 1, this._adapter.backoff);
-      this._monitor = setTimeout(() => {
-        this._monitor = null;
-        if (this._epoch !== epoch || this._stopping) return;
-        void this.start().catch(() => {});
-      }, delay);
+      this.#scheduleReconnect(epoch);
     });
   }
 
-  async #waitReady(epoch, timeoutMs = 4000) {
+  #scheduleReconnect(epoch) {
+    if (this._epoch !== epoch || this._stopping) return;
+    if (this._monitor) return;
+    this._state = 'reconnecting';
+    this._reconnects += 1;
+    this.persistStatus();
+    const delay = computeBackoff(this._reconnects - 1, this._adapter.backoff);
+    this._monitor = setTimeout(() => {
+      this._monitor = null;
+      if (this._epoch !== epoch || this._stopping) return;
+      void this.start().catch(() => {});
+    }, delay);
+  }
+
+  async #waitReady(epoch, timeoutMs = this._readyTimeoutMs) {
     const deadline = Date.now() + timeoutMs;
     let last = 'health';
     while (Date.now() < deadline) {

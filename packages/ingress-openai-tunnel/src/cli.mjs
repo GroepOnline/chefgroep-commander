@@ -76,6 +76,12 @@ switch (command) {
     print({ event: 'commander.ingress.ready', ...snapshot });
     process.on('SIGTERM', () => void shutdown('SIGTERM'));
     process.on('SIGINT', () => void shutdown('SIGINT'));
+    // In managed-runtime mode the tunnel-client runs detached, so there is no
+    // foreground child keeping the supervisor alive. Hold the event loop open
+    // so systemd sees the unit stay active and `stop` can drive `runtimes stop`.
+    if (snapshot.use_managed_runtime) {
+      keepAlive = setInterval(() => {}, 60_000);
+    }
     break;
   }
   case 'stop':
