@@ -17,7 +17,7 @@ Target properties:
 - transactional file mutation, snapshots and reliable revert;
 - tamper-evident audit events;
 - capability-based authorization rather than command regex as the security boundary;
-- private device routing over Tailscale, with Cloudflare at the external auth/edge boundary;
+- private device routing over Tailscale, with optional ingress adapters (OpenAI Secure MCP Tunnel, Cloudflare, direct HTTP) in front of the gateway;
 - ChefShare for snapshot/evidence storage and Brain for semantic event references;
 - Kater integration as an adapter/overlay rather than tool-count explosion.
 
@@ -36,7 +36,11 @@ Do **not** retire or overwrite the current vendor installation before CHE-199 pr
 ```text
 ChatGPT / Cursor / Codex / Kater
               |
-     MCP / task adapters
+   MCP / task adapters
+   (stdio | Streamable HTTP)
+              |
+ optional ingress adapters
+ OpenAI Secure MCP Tunnel | Cloudflare | direct HTTP
               |
      stateless gateway
      auth + policy + routing
@@ -51,7 +55,9 @@ ChatGPT / Cursor / Codex / Kater
 
 Snapshots/evidence -> ChefShare
 Semantic event refs -> Brain
-External MCP edge -> Cloudflare Access/Tunnel
+Ingress adapters (ADR-0007): OpenAI tunnel optional;
+  Cloudflare alternative/fallback; direct HTTP and stdio remain valid.
+commanderd has no OpenAI dependency and no public inbound port.
 ```
 
 ## Initial documents
@@ -61,6 +67,7 @@ External MCP edge -> Cloudflare Access/Tunnel
 - `docs/SECURITY.md` — threat model and security invariants.
 - `docs/ROADMAP.md` — staged migration/rewrite plan.
 - `docs/UPSTREAM-BASELINE.md` — rules for importing and stripping Desktop Commander.
+- `docs/adr/ADR-0007-multiple-ingress-adapters.md` — optional OpenAI / Cloudflare / direct ingress.
 - `docs/CURSOR-CLOUD-PROMPT.md` — execution brief for Cursor Cloud.
 - `THIRD_PARTY.md` — upstream attribution and license obligations.
 

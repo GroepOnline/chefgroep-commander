@@ -33,6 +33,12 @@ Optional ingress binary only, consumed by `packages/ingress-openai-tunnel`.
 - Not vendored into Commander core. `commanderd`, protocol types, and `packages/gateway` do not import it.
 - Never download `latest`. Verify sha256 before extract.
 
+## chat-on-steroids (research only)
+
+Repository: `totec448-spec/chat-on-steroids`.
+
+Inspected as a research source for pin/checksum, setup-state, reconnect, health and packaging patterns. No code is copied. Harvested vs rejected: `docs/audit/INGRESS-ADAPTERS-RECON.md`.
+
 ## Policy
 
 - Never remove third-party notices from copied/substantially derived source.
