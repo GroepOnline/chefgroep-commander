@@ -128,6 +128,14 @@ test("tracked config.yaml sets uncommented docs_root to overlay artifacts", () =
   assert.equal(trackedConfigDocsRoot(), EXPECTED_DOCS_ROOT);
 });
 
+test("tracked config.yaml fail-closes CE babysit and Spiral pulse", () => {
+  const text = fs.readFileSync(path.join(ROOT, TRACKED_CONFIG), "utf8");
+  assert.match(text, /^auto_babysit\s*:\s*false\s*$/m);
+  assert.match(text, /^pulse_product_name\s*:\s*ChefGroep Commander\s*$/m);
+  assert.doesNotMatch(text, /^pulse_product_name\s*:\s*Spiral/m);
+  assert.doesNotMatch(text, /^pulse_analytics_source\s*:/m);
+});
+
 test("tracked config.local.example.yaml exists and is trackable", () => {
   const abs = path.join(ROOT, TRACKED_EXAMPLE);
   assert.equal(fs.existsSync(abs), true, `${TRACKED_EXAMPLE} must exist`);

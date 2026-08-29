@@ -68,4 +68,4 @@ Use the matching Linear issue in branch/PR titles where possible. Keep main depl
 
 Do not perform a fleet migration from a feature PR.
 
-Compound Engineering overlay: `.compound-engineering/` (tracked `config.yaml`, gitignored `config.local.yaml`). Artifact root `.compound-engineering/artifacts/`. Portable skills `~/.agents/skills/ce-*` and `lfg`; native Cursor plugin is fallback only when this overlay is absent (re-enable in `.cursor/settings.json` if the overlay is removed).
+Compound Engineering overlay: `.compound-engineering/` (tracked `config.yaml`, gitignored `config.local.yaml`). Artifact root `.compound-engineering/artifacts/` (`solutions/`, `plans/`, YAML frontmatter `module` / `tags` / `problem_type`). Relevant when implementing or debugging in documented areas. `CONCEPTS.md` is shared domain vocabulary — read when orienting to the codebase or before discussing domain concepts. Portable skills `~/.agents/skills/ce-*` and `lfg`; native Cursor plugin is fallback only when this overlay is absent (re-enable in `.cursor/settings.json` if the overlay is removed).

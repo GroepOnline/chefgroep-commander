@@ -1,5 +1,34 @@
-# Compound Engineering — tracked defaults.
-# Live checkout overrides: config.local.yaml (gitignored).
+# Compound Engineering — tracked ChefGroep Commander defaults.
+# Live checkout may override keys in gitignored config.local.yaml.
 # Native Cursor plugin is fallback only when this directory is absent.
+# Pulse name is ChefGroep Commander, never Spiral. No product analytics
+# (Commander telemetry stays off-by-default; do not set pulse_analytics_source).
 
 docs_root: .compound-engineering/artifacts
+
+pulse_product_name: ChefGroep Commander
+pulse_lookback_default: 7d
+
+plan_output: md
+brainstorm_output: md
+ideate_output: md
+
+plan_skip_scoping_confirm: true
+
+pr_teaching_section: true
+pr_teaching_archive: false
+
+auto_babysit: false
+
+cross_model_peer: grok
+
+# grok harness = xAI grok-cli, not the Cursor Grok chat.
+# Cursor implementation: in-session + chef-implement-grok.
+# prefer: grok-cli, then Cursor Composer, then native with disclosure.
+work_engine_mode: prefer
+work_engine_preferences:
+  - harness: grok
+  - harness: cursor
+    model: composer
+
+ce_promote_spiral_optout: true

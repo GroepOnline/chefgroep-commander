@@ -1,0 +1,51 @@
+# Concepts
+
+Shared domain vocabulary for this project — entities, named processes, and status concepts with project-specific meaning. Seeded with core domain vocabulary, then accretes as ce-compound and ce-compound-refresh process learnings; direct edits are fine. Glossary only, not a spec or catch-all.
+
+## Execution substrate
+
+### commander-gateway
+
+Stateless control-plane service: authenticate, resolve capabilities and device routes, enforce request policy, expose MCP/HTTP. It never owns shell or process state.
+
+### commanderd
+
+Per-device daemon: PTY/jobs, filesystem, search, snapshots, local capability enforcement, audit persistence. Linux first. No Electron stack in the daemon.
+
+### device_id
+
+Stable identifier of one machine running commanderd. Durable sessions and jobs are always device-scoped; implicit default-host routing is forbidden.
+
+### session
+
+Device-bound interactive lifetime: PTY, cwd, env overlay, owner, TTL. A session does not move between devices.
+
+### job
+
+Process-group execution bound to one session/device, with output cursors, timeout, and mutation references. Identity is `device_id/session_id/job_id`.
+
+### machine.run
+
+Deterministic execution: wait for exit, regex, idle, or timeout, optionally streaming. One bounded command, not an agent loop.
+
+### machine.task
+
+Bounded autonomous execution: multiple internal run/read/edit/test iterations until an explicit completion condition, with wall-time, step, and capability limits.
+
+### capability
+
+Authorization unit (filesystem glob, process class, network egress, secret grant). Command-string denylists are UX, not the security boundary.
+
+### merge-gate
+
+Required CI job that fails closed unless the exact PR head satisfies Commander merge policy. Independent review must cover that same commit OID.
+
+## Search
+
+### search-core
+
+Transitional Node content-search kernel used when native commanderd search is not selected. Not the long-term native Rust search.
+
+### donor
+
+Pinned Desktop Commander MCP snapshot used as reference implementation. Donor code is not the target architecture and does not auto-merge.

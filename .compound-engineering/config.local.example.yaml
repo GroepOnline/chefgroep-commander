@@ -1,4 +1,6 @@
 # Compound Engineering -- local config
+# ChefGroep Commander: copy to config.local.yaml, then keep pulse name
+# "ChefGroep Commander" and auto_babysit false. Do not paste /ce-setup Spiral.
 # Copy to .compound-engineering/config.local.yaml in your project root.
 # All settings are optional. Invalid values fall through to defaults
 # (except docs_root -- see below, which fails closed on an unusable value).
