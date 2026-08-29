@@ -1,7 +1,8 @@
 # Recon — optional OpenAI Secure MCP Tunnel ingress (docs + pin)
 
 Date: 2026-08-27
-Baseline: `origin/main` @ `24ad7cf766fdfa1f06eb6d0f3d698ab1a7354caf`
+Historical baseline examined: `origin/main` @ `24ad7cf766fdfa1f06eb6d0f3d698ab1a7354caf`
+Current PR base: `origin/main` @ `6dfa71c6ddfbf06bd57953457a8c4e66387bacca`
 Lane: docs + supply-chain pin only. No adapter runtime.
 
 ## Open PRs / branches left untouched
@@ -14,13 +15,19 @@ Lane: docs + supply-chain pin only. No adapter runtime.
 
 Other remote heads exist (`joep12/che-16x…`, fleet/tailscale/task branches). This lane branched from `origin/main` only.
 
-## origin/main recon
+## Historical origin/main recon @ 24ad7cf
+
+The absence finding below is a historical observation of the `24ad7cf` snapshot,
+not a claim about the current PR base. Since then, `origin/main` @ `6dfa71c`
+has landed the optional ingress runtime from CHE-195, including
+`packages/ingress`, `packages/ingress-openai-tunnel`, and
+`deploy/linux/chefgroep-commander-ingress-openai.service`.
 
 Read: `AGENTS.md`, `README.md`, `docs/ARCHITECTURE.md`, `SECURITY.md`, `ROADMAP.md`, `CANARY.md`, `docs/adr/ADR-0001`, `ADR-0002`, `ADR-0006`, `docs/protocol/v1.md`, `docs/audit/CHE-167-CHATGPT-HTTP.md`, `packages/gateway`, `packages/mcp-compat`, `tests/gateway`, `crates/commanderd`.
 
 Findings:
 
-- There is **no** `tunnel-client` implementation, `packages/ingress-*`, OpenAI control-plane client, or vendored OpenAI binary on `main`.
+- At the historical `24ad7cf` snapshot there was **no** `tunnel-client` implementation, `packages/ingress-*`, OpenAI control-plane client, or vendored OpenAI binary. This does **not** describe current `origin/main` @ `6dfa71c`, which now contains the optional ingress package and unit named above.
 - `packages/gateway` is the Streamable HTTP MCP facade (`POST /mcp`, loopback bind, ChatGPT CORS). Tests in `tests/gateway/`.
 - `packages/mcp-compat` is the local stdio compatibility facade. Not a ChatGPT path.
 - `commanderd` (`crates/commanderd`) depends on `chefgroep-commander-protocol`, `libc`, `serde`, `serde_json` only. **No OpenAI crate, module, or network client.**
