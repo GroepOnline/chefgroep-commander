@@ -79,7 +79,15 @@ Periodically sign/checkpoint the chain so deletion or mutation becomes detectabl
 
 ## Transport
 
-External clients (including ChatGPT) authenticate at Cloudflare Access/OAuth where appropriate and speak Streamable HTTP MCP to the gateway (ADR-0006). Loopback gateway binds are unauthenticated test-only. Gateway-to-device routing uses the private network (Tailscale). Device identity should evolve toward per-device keypairs/mTLS-equivalent authenticated channels rather than shared bearer secrets. Do not reintroduce Desktop Commander hosted remote or Supabase.
+External clients (including ChatGPT) speak Streamable HTTP MCP to the gateway (ADR-0006). Ingress is adapter-shaped (ADR-0007):
+
+- **OpenAI Secure MCP Tunnel** (optional): outbound HTTPS from a pinned `tunnel-client-runtime` to `api.openai.com:443` `/v1/tunnels/*`. ChatGPT attaches a `tunnel_id`. MCP payloads then traverse OpenAI; this is not a strict-local-auth path. Restricted runtime keys (Tunnels Read + Use only) live in adapter secret files and are **not** copied into `commanderd` child environments. Adapter health (`/healthz`, `/readyz`, last successful poll) is **not** Commander health.
+- **Cloudflare Access/Tunnel** (alternative/fallback public edge): authenticate at Cloudflare Access/OAuth where that path requires it.
+- **Direct Streamable HTTP** and **stdio** remain valid.
+
+Loopback gateway binds are unauthenticated test-only. Gateway-to-device routing uses the private network (Tailscale). `commanderd` has no OpenAI dependency and no public inbound port from any ingress adapter. Device identity should evolve toward per-device keypairs/mTLS-equivalent authenticated channels rather than shared bearer secrets. Do not reintroduce Desktop Commander hosted remote or Supabase.
+
+Enabling the OpenAI adapter is an explicit, optional egress exception. Core daemon/gateway unexpected-egress tests stay fail-closed; they must not require OpenAI reachability.
 
 ## Required security tests
 
@@ -91,7 +99,9 @@ External clients (including ChatGPT) authenticate at Cloudflare Access/OAuth whe
 - transactional write crash test preserves original file;
 - audit mutation/deletion is detected by chain verification;
 - snapshot restore reproduces the expected pre-image;
-- Cloudflare/Tailscale routing does not expose a daemon publicly.
+- Cloudflare/Tailscale routing does not expose a daemon publicly;
+- OpenAI ingress adapter disabled: `commander-gateway` `/healthz` stays green and `commanderd` is unchanged;
+- OpenAI ingress adapter, when enabled, has no public inbound on `commanderd` and does not inherit service secrets.
 
 ## Deployment constraint
 
