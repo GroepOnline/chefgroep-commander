@@ -16,18 +16,19 @@ function summarizeLedger(file, deviceId) {
   } catch {
     return { status: 'corrupt', present: true, counts };
   }
-  if (value === null || typeof value !== 'object') {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
     return { status: 'invalid', present: true, counts };
   }
-  if (value.device_id && value.device_id !== deviceId) {
+  if (value.schema_version !== 1 ||
+      typeof value.device_id !== 'string' || value.device_id.length === 0 ||
+      !Array.isArray(value.sessions) || !Array.isArray(value.jobs) || !Array.isArray(value.tasks)) {
+    return { status: 'invalid', present: true, counts };
+  }
+  if (value.device_id !== deviceId) {
     return { status: 'wrong_device', present: true, counts };
   }
-  if ((value.jobs !== undefined && !Array.isArray(value.jobs)) ||
-      (value.tasks !== undefined && !Array.isArray(value.tasks))) {
-    return { status: 'invalid', present: true, counts };
-  }
   for (const [key, source] of [['jobs', value.jobs], ['tasks', value.tasks]]) {
-    for (const item of source || []) {
+    for (const item of source) {
       if (!item || typeof item !== 'object' || !STATES.includes(item.state)) {
         return { status: 'invalid', present: true, counts };
       }

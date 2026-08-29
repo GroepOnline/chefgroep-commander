@@ -75,6 +75,33 @@ test('a ledger file containing JSON null fails health closed instead of crashing
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
+test('structurally incomplete or unsupported ledgers fail health closed', async () => {
+  const { dir, binary } = await fixture();
+  const invalidLedgers = [
+    {},
+    [],
+    { schema_version: 2, device_id: 'dev-health', sessions: [], jobs: [], tasks: [] },
+    { schema_version: 1, sessions: [], jobs: [], tasks: [] },
+    { schema_version: 1, device_id: '', sessions: [], jobs: [], tasks: [] },
+    { schema_version: 1, device_id: 'dev-health', jobs: [], tasks: [] },
+    { schema_version: 1, device_id: 'dev-health', sessions: {}, jobs: [], tasks: [] },
+    { schema_version: 1, device_id: 'dev-health', sessions: [], jobs: {}, tasks: [] },
+    { schema_version: 1, device_id: 'dev-health', sessions: [], jobs: [], tasks: {} },
+  ];
+  try {
+    for (const value of invalidLedgers) {
+      await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(value));
+      const health = runtimeHealthSnapshot({
+        deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary,
+      });
+      assert.equal(health.status, 'unhealthy', JSON.stringify(value));
+      assert.equal(health.execution_mode, 'native', JSON.stringify(value));
+      assert.equal(health.persistence.runtime_ledger, 'invalid', JSON.stringify(value));
+      assert.ok(health.degraded_reasons.includes('runtime_ledger_invalid'));
+    }
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
 test('native run ledger contributes lost records and invalid state fails closed', async () => {
   const { dir, binary } = await fixture();
   try {
