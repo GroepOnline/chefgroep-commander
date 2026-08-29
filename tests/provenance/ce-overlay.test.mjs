@@ -136,6 +136,14 @@ test("tracked config.yaml fail-closes CE babysit and Spiral pulse", () => {
   assert.doesNotMatch(text, /^pulse_analytics_source\s*:/m);
 });
 
+test("tracked config.yaml does not farm ce-work or CE review to grok-cli", () => {
+  const text = fs.readFileSync(path.join(ROOT, TRACKED_CONFIG), "utf8");
+  assert.match(text, /^work_engine_mode\s*:\s*off\s*$/m);
+  assert.doesNotMatch(text, /^\s*-\s*harness:\s*grok\s*$/m);
+  assert.match(text, /^cross_model_peer\s*:\s*composer\s*$/m);
+  assert.doesNotMatch(text, /^cross_model_peer\s*:\s*grok\s*$/m);
+});
+
 test("tracked config.local.example.yaml exists and is trackable", () => {
   const abs = path.join(ROOT, TRACKED_EXAMPLE);
   assert.equal(fs.existsSync(abs), true, `${TRACKED_EXAMPLE} must exist`);

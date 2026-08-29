@@ -49,3 +49,21 @@ Transitional Node content-search kernel used when native commanderd search is no
 ### donor
 
 Pinned Desktop Commander MCP snapshot used as reference implementation. Donor code is not the target architecture and does not auto-merge.
+
+## Agent overlay
+
+### work engine
+
+Optional Compound Engineering standing preference that farms `ce-work` implementation units to a separate CLI process. Off means the current Cursor session authors the units (Task workers included). It is not the same mechanism as choosing a chat model.
+
+### grok-cli
+
+xAI's native Grok command-line harness. Compound Engineering keys named `grok` (work-engine harness or review peer) prefer this CLI. It does not consume Cursor Grok credits or Cursor model slugs.
+
+### grok-cursor
+
+Grok served through Cursor's agent CLI as an intermediary. Distinct from grok-cli and from in-session Cursor Task subagents. A `grok` peer or harness key does not select this route by itself.
+
+## Flagged ambiguities
+
+*"Grok" in Compound Engineering yaml had been used as if it were Cursor chat Grok — harness and review-peer `grok` mean grok-cli; in-session Grok is Task; Grok through cursor-agent is grok-cursor.*
