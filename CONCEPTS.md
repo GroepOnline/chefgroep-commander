@@ -38,7 +38,11 @@ Authorization unit (filesystem glob, process class, network egress, secret grant
 
 ### merge-gate
 
-Required CI job that fails closed unless the exact PR head satisfies Commander merge policy. Independent review must cover that same commit OID. GraphQL `reviewDecision` may stay empty or stale; the review's commit OID is the proof.
+Required CI job that fails closed unless the exact PR head satisfies Commander merge policy. Independent review must cover that same commit OID. GraphQL `reviewDecision` may stay empty or stale; the review's commit OID is the proof. Combined commit-status rollups and overlay gate helpers are not this job: the named check-run conclusion on that OID is.
+
+### exact-head latch
+
+Merge-ready proof: required merge-gate SUCCESS and an independent APPROVE covering the same PR-head commit OID. Both conjuncts must match today's head after rebase or a new push. A review on an ungated SHA is not the latch.
 
 ## Search
 
