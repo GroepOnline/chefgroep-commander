@@ -12,12 +12,18 @@ function read(rel) {
 
 test('search stays TRANSITIONAL Node; no @vscode/ripgrep or rg spawn', () => {
   const manager = read('packages/mcp-compat/src/search-manager.ts');
+  const core = read('packages/mcp-compat/src/search-core.js');
   assert.match(manager, /TRANSITIONAL/);
   assert.match(manager, /CHE-165/);
+  assert.match(manager, /search-core\.js/);
   assert.doesNotMatch(manager, /from ['"]@vscode\/ripgrep['"]/);
   assert.doesNotMatch(manager, /spawn\(.*\brg\b/);
+  assert.doesNotMatch(core, /from ['"]@vscode\/ripgrep['"]/);
+  assert.doesNotMatch(core, /spawn\(.*\brg\b/);
   assert.match(manager, /SEARCH_BACKEND/);
   assert.match(manager, /node-transitional/);
+  assert.match(core, /handle\.read\(/);
+  assert.doesNotMatch(core, /handle\.readFile\(/);
 });
 
 test('commanderd builds natively while search/snapshot remain transitional', () => {
