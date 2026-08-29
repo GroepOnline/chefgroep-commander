@@ -6,6 +6,7 @@ import test from 'node:test';
 import { isPathAllowed } from '../../packages/files/src/paths.js';
 import {
   MAX_SEARCH_FILE_BYTES,
+  isUnderRoot,
   walkSearch,
 } from '../../packages/mcp-compat/src/search-core.js';
 
@@ -33,6 +34,13 @@ function makeValidate(root) {
     return real;
   };
 }
+
+test('isUnderRoot accepts filesystem root without weakening path boundaries', () => {
+  assert.equal(isUnderRoot('/', '/'), true);
+  assert.equal(isUnderRoot('/tmp/child', '/'), true);
+  assert.equal(isUnderRoot('/tmp/rootish', '/tmp/root'), false);
+  assert.equal(isUnderRoot('/tmp/root/child', '/tmp/root'), true);
+});
 
 test('content search finds needles under the root and skips node_modules', async () => {
   await withCorpus(async (root) => {

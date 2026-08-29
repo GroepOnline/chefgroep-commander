@@ -19,6 +19,7 @@ import { Worker } from 'node:worker_threads';
 export const SEARCH_BACKEND = 'node-transitional' as const;
 export const SEARCH_RUST_REMAINDER =
   'CHE-165 remainder: embedded ignore-aware regex search in commanderd waits for platform/CI builds. Keep this Node fallback.';
+export const SEARCH_PREVIEW_RESULTS = 10;
 
 export interface SearchResult {
   file: string;
@@ -60,6 +61,10 @@ interface InternalSession {
 
 type SearchReadResult = {
   results: SearchResult[];
+  // The effective absolute offset. This is the preview cursor when the
+  // caller omits offset, and preserves explicit offset=0 for old clients.
+  offset: number;
+  nextOffset?: number;
   returnedCount: number;
   totalResults: number;
   totalMatches: number;
@@ -217,6 +222,10 @@ export class SearchManager {
       const walked = await this.runWorker(session, { ...options, maxResults, maxFileBytes }, deadline);
       session.results = walked.results;
       session.totalMatches = walked.totalMatches;
+      // start_search renders a ten-result preview. An omitted offset on the
+      // first follow-up continues after that preview; explicit offset=0 keeps
+      // the historical absolute first-page behavior.
+      session.cursor = Math.min(session.results.length, SEARCH_PREVIEW_RESULTS);
       session.isComplete = true;
     } catch (err) {
       if (!session.cancelled) {
@@ -233,31 +242,37 @@ export class SearchManager {
       results: session.results.slice(0, maxResults),
       totalResults: session.results.length,
       totalMatches: session.totalMatches,
+      nextOffset: Math.min(session.results.length, SEARCH_PREVIEW_RESULTS),
       error: session.error,
       runtime: Date.now() - session.startTime,
     };
   }
 
-  readSearchResults(sessionId: string, offset = 0, length = 100): SearchReadResult {
+  readSearchResults(sessionId: string, offset?: number, length = 100): SearchReadResult {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error(`Unknown search session: ${sessionId}`);
-    if (!Number.isInteger(offset) || !Number.isInteger(length) || length < 0) {
+    const effectiveOffset = offset === undefined ? session.cursor : offset;
+    if (!Number.isInteger(effectiveOffset) || !Number.isInteger(length) || length < 0) {
       throw new Error('Search pagination offset and length must be integers; length must be non-negative');
     }
     const allResults = session.results;
-    const slice = offset < 0
-      ? allResults.slice(-Math.abs(offset))
-      : allResults.slice(offset, offset + length);
+    const slice = effectiveOffset < 0
+      ? allResults.slice(-Math.abs(effectiveOffset))
+      : allResults.slice(effectiveOffset, effectiveOffset + length);
+    const nextOffset = effectiveOffset >= 0 ? effectiveOffset + slice.length : undefined;
+    if (offset === undefined && nextOffset !== undefined) session.cursor = nextOffset;
     session.lastReadTime = Date.now();
     return {
       results: slice,
+      offset: effectiveOffset,
+      nextOffset,
       returnedCount: slice.length,
       totalResults: allResults.length,
       totalMatches: session.totalMatches,
       isComplete: session.isComplete,
       isError: session.isError && Boolean(session.error?.trim()),
       error: session.error?.trim() || undefined,
-      hasMoreResults: offset >= 0 && (offset + length < allResults.length || !session.isComplete),
+      hasMoreResults: effectiveOffset >= 0 && (effectiveOffset + length < allResults.length || !session.isComplete),
       runtime: Date.now() - session.startTime,
     };
   }

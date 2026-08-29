@@ -27,7 +27,11 @@ export function clampMaxFileBytes(value) {
 export function isUnderRoot(candidate, root) {
   const resolved = path.resolve(candidate);
   const base = path.resolve(root);
-  return resolved === base || resolved.startsWith(base + path.sep);
+  // The filesystem root has no separator to append: `/${path.sep}` would be
+  // `//` and would incorrectly reject every child of `/`. Keep the exact
+  // component-boundary check for all non-root directories.
+  const filesystemRoot = path.parse(base).root;
+  return base === filesystemRoot || resolved === base || resolved.startsWith(base + path.sep);
 }
 
 export function globToRegExp(glob) {

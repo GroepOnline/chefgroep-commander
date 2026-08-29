@@ -130,3 +130,30 @@ test('SearchManager cleans its worker after a successful search', async () => {
     assert.equal(activeWorkers(manager), 0);
   });
 });
+
+test('SearchManager continuation starts after the start-search preview', async () => {
+  await withCorpus(async (root) => {
+    for (let i = 0; i < 12; i += 1) {
+      await fs.writeFile(path.join(root, `result-${String(i).padStart(2, '0')}.txt`), 'ok\n');
+    }
+    const manager = new SearchManager();
+    const started = await manager.startSearch({
+      rootPath: root,
+      pattern: 'result-',
+      searchType: 'files',
+      maxResults: 20,
+    });
+
+    assert.equal(started.results.length, 12);
+    assert.equal(started.nextOffset, 10);
+    const continuation = manager.readSearchResults(started.sessionId);
+    assert.equal(continuation.offset, 10);
+    assert.equal(continuation.results.length, 2);
+    assert.ok(continuation.results.every((result) => !result.file.endsWith('result-00.txt')));
+
+    // An explicit offset remains an absolute, backwards-compatible page read.
+    const firstPage = manager.readSearchResults(started.sessionId, 0, 1);
+    assert.equal(firstPage.offset, 0);
+    assert.match(firstPage.results[0].file, /result-00\.txt$/);
+  });
+});
