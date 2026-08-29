@@ -101,3 +101,38 @@ test('timeout=0 fails closed immediately like native search', async () => {
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('fallback only reports truncation after finding a maxResults+1 match', async () => {
+  const cwd = await fixture();
+  try {
+    const exact = await searchInProcess({
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxResults: 3,
+    });
+    assert.equal(exact.results.length, 3);
+    assert.equal(exact.truncated, false);
+
+    const overflow = await searchInProcess({
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxResults: 2,
+    });
+    assert.equal(overflow.results.length, 2);
+    assert.equal(overflow.truncated, true);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('fallback rejects unsupported or invalid regex instead of literal matching', async () => {
+  const cwd = await fixture();
+  try {
+    await assert.rejects(
+      () => searchInProcess({ rootPath: cwd, pattern: '[broken', searchType: 'content' }),
+      /invalid search pattern/,
+    );
+    await assert.rejects(
+      () => searchInProcess({ rootPath: cwd, pattern: '(?=needle)', searchType: 'content' }),
+      /unsupported regex construct/,
+    );
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

@@ -31,6 +31,9 @@ export async function handleStartSearch(args: unknown): Promise<ServerResult> {
       earlyTermination: parsed.data.earlyTermination,
       literalSearch: parsed.data.literalSearch,
     });
+    if (result.isError) {
+      throw new Error('error' in result && result.error ? result.error : 'search failed');
+    }
 
     const searchTypeText = parsed.data.searchType === 'content' ? 'content search' : 'file search';
     

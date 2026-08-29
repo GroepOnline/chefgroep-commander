@@ -68,3 +68,39 @@ process.stdin.on('end', async () => {
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('native search bridge rejects nonzero exits instead of returning an empty success', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-search-error-'));
+  const binary = path.join(cwd, 'fake-commanderd-error');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stderr.write('native exploded'); process.exit(17);
+`, { mode: 0o700 });
+  try {
+    await assert.rejects(
+      () => searchWithCommanderd({ commanderdPath: binary, request: {
+        rootPath: cwd, pattern: 'needle', searchType: 'content',
+      } }),
+      /commanderd search-json failed \(17\): native exploded/,
+    );
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('native search bridge rejects malformed successful output', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-search-malformed-'));
+  const binary = path.join(cwd, 'fake-commanderd-malformed');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ results: [], backend: 'commanderd-native' }));
+`, { mode: 0o700 });
+  try {
+    await assert.rejects(
+      () => searchWithCommanderd({ commanderdPath: binary, request: {
+        rootPath: cwd, pattern: 'needle', searchType: 'content',
+      } }),
+      /invalid commanderd search response/,
+    );
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

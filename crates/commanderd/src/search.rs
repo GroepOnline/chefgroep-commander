@@ -102,7 +102,9 @@ impl NativeSearchEngine {
         let mut state = SearchState {
             results: Vec::new(),
             total: 0,
-            max: request.max_results.unwrap_or(DEFAULT_MAX_RESULTS).max(1),
+            // Keep one extra match as an evidence probe. `truncated` must only
+            // be true when a match beyond the requested bound was observed.
+            max: request.max_results.unwrap_or(DEFAULT_MAX_RESULTS).max(1) + 1,
             deadline: request
                 .timeout
                 .map(|ms| Instant::now() + Duration::from_millis(ms)),
@@ -117,9 +119,10 @@ impl NativeSearchEngine {
             content_regex.as_ref(),
             &mut state,
         )?;
-        let truncated = state.results.len() >= state.max && !state.early_terminated;
+        let requested_max = request.max_results.unwrap_or(DEFAULT_MAX_RESULTS).max(1);
+        let truncated = state.results.len() > requested_max && !state.early_terminated;
         Ok(SearchOutput {
-            results: state.results,
+            results: state.results.into_iter().take(requested_max).collect(),
             total_results: state.total,
             runtime: started.elapsed().as_millis() as u64,
             truncated,
@@ -262,17 +265,10 @@ fn content_regex(pattern: &str, ignore_case: bool, literal: bool) -> io::Result<
     } else {
         pattern.to_string()
     };
-    match RegexBuilder::new(&source)
+    RegexBuilder::new(&source)
         .case_insensitive(ignore_case)
         .build()
-    {
-        Ok(regex) => Ok(regex),
-        Err(_) if !literal => RegexBuilder::new(&regex::escape(pattern))
-            .case_insensitive(ignore_case)
-            .build()
-            .map_err(regex_error),
-        Err(error) => Err(regex_error(error)),
-    }
+        .map_err(regex_error)
 }
 
 fn glob_regex(pattern: &str) -> io::Result<Regex> {
@@ -367,14 +363,29 @@ mod tests {
     }
 
     #[test]
-    fn invalid_regex_falls_back_to_literal_and_result_limit_is_bounded() {
+    fn invalid_regex_is_rejected_and_result_limit_is_bounded() {
         let root = fixture("bounded");
         fs::write(root.join("literal.txt"), "[broken\n[broken\n").unwrap();
         let mut req = request(&root, SearchType::Content, "[broken");
         req.max_results = Some(1);
-        let output = NativeSearchEngine::search(&req).unwrap();
-        assert_eq!(output.results.len(), 1);
-        assert!(output.truncated);
+        let err = NativeSearchEngine::search(&req).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn truncation_requires_a_match_beyond_the_requested_bound() {
+        let root = fixture("exact-bound");
+        let mut req = request(&root, SearchType::Content, "needle");
+        req.max_results = Some(3);
+        let exact = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(exact.results.len(), 3);
+        assert!(!exact.truncated);
+
+        req.max_results = Some(2);
+        let overflow = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(overflow.results.len(), 2);
+        assert!(overflow.truncated);
         let _ = fs::remove_dir_all(root);
     }
 

@@ -7,7 +7,10 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
   if (!request?.rootPath || request?.pattern == null || !request?.searchType) {
     throw new Error('native search requires rootPath, pattern and searchType');
   }
-  assertSearchPattern(request.pattern);
+  assertSearchPattern(request.pattern, {
+    searchType: request.searchType,
+    literalSearch: request.literalSearch,
+  });
   const effectiveTimeoutMs = request.timeout ?? timeoutMs;
   const nativeRequest = { ...request, timeout: effectiveTimeoutMs };
   return new Promise((resolve, reject) => {
@@ -26,12 +29,16 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
     const stderrDecoder = new TextDecoder();
     child.stdout.on('data', (buf) => { stdout += stdoutDecoder.decode(buf, { stream: true }); });
     child.stderr.on('data', (buf) => { stderr += stderrDecoder.decode(buf, { stream: true }); });
-    child.on('error', (error) => {
+    const fail = (error) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       reject(error);
+    };
+    child.on('error', (error) => {
+      fail(error);
     });
+    child.stdin.on('error', (error) => fail(error));
     child.on('close', (code, signal) => {
       if (settled) return;
       settled = true;
@@ -44,7 +51,13 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
       }
       try {
         const value = JSON.parse(stdout);
-        if (!Array.isArray(value.results) || value.backend !== 'commanderd-native') {
+        if (
+          !value || typeof value !== 'object' ||
+          !Array.isArray(value.results) || value.backend !== 'commanderd-native' ||
+          !Number.isSafeInteger(value.totalResults) || value.totalResults < 0 ||
+          typeof value.runtime !== 'number' || !Number.isFinite(value.runtime) ||
+          typeof value.truncated !== 'boolean' || typeof value.timedOut !== 'boolean'
+        ) {
           throw new Error('invalid commanderd search response');
         }
         resolve(value);

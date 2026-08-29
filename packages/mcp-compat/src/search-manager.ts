@@ -54,7 +54,10 @@ export class SearchManager {
   private sessionCounter = 0;
 
   async startSearch(options: SearchSessionOptions) {
-    assertSearchPattern(options.pattern);
+    assertSearchPattern(options.pattern, {
+      searchType: options.searchType,
+      literalSearch: options.literalSearch,
+    });
     const sessionId = `search_${++this.sessionCounter}_${Date.now()}`;
     const validPath = await validatePath(options.rootPath);
     const maxResults = Math.max(1, Math.trunc(options.maxResults ?? DEFAULT_MAX));
@@ -98,12 +101,10 @@ export class SearchManager {
         session.isError = true;
         session.error = err instanceof Error ? err.message : String(err);
         session.isComplete = true;
-        return {
-          sessionId, isComplete: true, isError: true, results: [], totalResults: 0,
-          runtime: Date.now() - session.startTime, backend: 'commanderd-native', error: session.error,
-          truncated: false,
-          timedOut: false,
-        };
+        // Native is authoritative when configured. A bridge/spawn/protocol
+        // failure must reach callers; an empty successful result would hide a
+        // broken native runtime as "no matches".
+        throw err;
       }
     }
 

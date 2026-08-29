@@ -16,12 +16,7 @@ export function buildContentRegex(pattern, opts = {}) {
     const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     return new RegExp(esc, ignoreCase ? 'i' : '');
   }
-  try {
-    return new RegExp(pattern, ignoreCase ? 'i' : '');
-  } catch {
-    const esc = pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(esc, ignoreCase ? 'i' : '');
-  }
+  return new RegExp(pattern, ignoreCase ? 'i' : '');
 }
 
 function compareNames(a, b) {
@@ -44,7 +39,7 @@ export async function searchInProcess({
   validatePath = async (filePath) => filePath,
   isCancelled = () => false,
 } = {}) {
-  assertSearchPattern(pattern);
+  assertSearchPattern(pattern, { searchType, literalSearch });
   if (timeout === 0) {
     return {
       results: [],
@@ -56,6 +51,9 @@ export async function searchInProcess({
   }
   const started = Date.now();
   const limit = Number.isFinite(maxResults) ? Math.max(1, Math.trunc(maxResults)) : DEFAULT_MAX;
+  // Probe one extra match so `truncated` means there is demonstrably more
+  // output, rather than merely reaching the requested page size.
+  const scanLimit = limit + 1;
   const results = [];
   let totalMatches = 0;
   let timedOut = false;
@@ -66,7 +64,7 @@ export async function searchInProcess({
   const contentRe = searchType === 'content' ? buildContentRegex(pattern, { ignoreCase, literalSearch }) : null;
 
   const stop = () => {
-    if (isCancelled() || earlyTerminated || results.length >= limit) return true;
+    if (isCancelled() || earlyTerminated || results.length >= scanLimit) return true;
     if (deadline && Date.now() > deadline) {
       timedOut = true;
       return true;
@@ -139,7 +137,7 @@ export async function searchInProcess({
   return {
     results: results.slice(0, limit),
     totalMatches,
-    truncated: results.length >= limit && !earlyTerminated,
+    truncated: results.length > limit && !earlyTerminated,
     timedOut,
     runtime: Date.now() - started,
   };
