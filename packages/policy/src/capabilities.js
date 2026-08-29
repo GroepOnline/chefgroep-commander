@@ -10,6 +10,7 @@ export const CAPABILITY_KINDS = Object.freeze([
   'network.egress',
   'secrets.use',
   'system.service',
+  'screen.capture',
 ]);
 
 export function parseCapability(raw) {
@@ -66,6 +67,9 @@ export function rejectTrustedOnlyForClass(parsed, policyClass) {
   }
   if (parsed.kind === 'system.service') {
     throw new PolicyDeniedError('system.service requires trusted class', { capability: parsed.raw });
+  }
+  if (parsed.kind === 'screen.capture') {
+    throw new PolicyDeniedError('screen.capture requires trusted class', { capability: parsed.raw });
   }
 }
 

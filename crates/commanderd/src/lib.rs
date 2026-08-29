@@ -3,6 +3,7 @@
 //! CHE-201 establishes the first compiled native runtime/reconciliation lane.
 //! Node jobs/files remain transitional adapters until CHE-197 fully converges
 //! process and search ownership into `commanderd`.
+//! CHE-165 remains the search/files convergence contract for the transitional seam.
 
 #![allow(dead_code)]
 
