@@ -67,3 +67,5 @@ Every lane should leave:
 Use the matching Linear issue in branch/PR titles where possible. Keep main deployable/documented. Open a draft PR early for large lanes, then mark ready only when its acceptance criteria are evidenced.
 
 Do not perform a fleet migration from a feature PR.
+
+Compound Engineering overlay: `.compound-engineering/` (tracked `config.yaml`, gitignored `config.local.yaml`). Artifact root `.compound-engineering/artifacts/`. Portable skills `~/.agents/skills/ce-*` and `lfg`; native Cursor plugin is fallback only when this overlay is absent (re-enable in `.cursor/settings.json` if the overlay is removed).
