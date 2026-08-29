@@ -8,7 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/deploy/*.test.mjs tests/ingress/*.test.mjs && npm run check:convergence",
+    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/deploy/*.test.mjs tests/ingress/*.test.mjs tests/ci/*.test.mjs && npm run check:convergence",
     "test:golden": "node --test --test-reporter spec tests/golden/*.test.mjs",
     "test:files": "node --test --test-reporter spec tests/files/*.test.mjs",
     "test:egress": "node --test --test-reporter spec tests/egress/*.test.mjs",
