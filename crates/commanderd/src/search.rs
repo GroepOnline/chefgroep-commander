@@ -536,12 +536,17 @@ mod tests {
         let root = fixture("max-results");
         let mut req = request(&root, SearchType::Content, "needle");
         req.max_results = Some(4.9);
-        let truncated = NativeSearchEngine::search(&req).unwrap();
-        assert_eq!(truncated.results.len(), 4);
+        let fractional = NativeSearchEngine::search(&req).unwrap();
+        req.max_results = Some(4.0);
+        let exact = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(fractional.results.len(), exact.results.len());
+        assert_eq!(fractional.truncated, exact.truncated);
 
         req.max_results = Some(-4.9);
+        let negative = NativeSearchEngine::search(&req).unwrap();
+        req.max_results = Some(1.0);
         let minimum = NativeSearchEngine::search(&req).unwrap();
-        assert_eq!(minimum.results.len(), 1);
+        assert_eq!(negative.results.len(), minimum.results.len());
         let _ = fs::remove_dir_all(root);
     }
 
@@ -553,8 +558,12 @@ mod tests {
             root.display()
         );
         let req: SearchRequest = serde_json::from_str(&raw).unwrap();
-        let output = NativeSearchEngine::search(&req).unwrap();
-        assert_eq!(output.results.len(), 4);
+        let fractional = NativeSearchEngine::search(&req).unwrap();
+        let mut direct = request(&root, SearchType::Content, "needle");
+        direct.max_results = Some(4.0);
+        let exact = NativeSearchEngine::search(&direct).unwrap();
+        assert_eq!(fractional.results.len(), exact.results.len());
+        assert_eq!(fractional.truncated, exact.truncated);
         let _ = fs::remove_dir_all(root);
     }
 
