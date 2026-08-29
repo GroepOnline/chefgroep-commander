@@ -20,5 +20,6 @@ use these files. That is not the native Cursor plugin.
 5. Browser verify: MCP `chefgroep-browser` (Lightpanda), not `ce-test-browser` Chrome.
 6. Operator architecture SSOT stays `docs/` (`ARCHITECTURE.md`, `SECURITY.md`, `ROADMAP.md`).
 7. Domain vocabulary: repo-root `CONCEPTS.md`.
+8. Standing procedures: `/principle` → `principle-meta` (one hidden `principle-*`). Project overlay facts: `.cursor/skills/chefgroep-commander-compound-engineering`.
 
-Portable skills: `compound-engineering-meta`. Native Cursor plugin is Cursor-only fallback for checkouts **without** this directory.
+Portable skills: `compound-engineering-meta` + Commander satellite. Native Cursor plugin is Cursor-only fallback for checkouts **without** this directory.

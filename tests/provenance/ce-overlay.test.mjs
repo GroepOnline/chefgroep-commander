@@ -156,6 +156,20 @@ test("AGENTS.md fences Pi off the Cursor plugin and Task slugs", () => {
   assert.match(text, /Pi, Codex, and Claude never enable it/);
   assert.match(text, /never spawn `cursor-agent`/);
   assert.match(text, /never copy Cursor Task slugs \(`cursor-grok-\*`\)/);
+  assert.match(text, /\/principle` → `principle-meta`/);
+});
+
+test("project CE satellite is ChefGroep-stamped and does not farm grok-cli", () => {
+  const rel = ".cursor/skills/chefgroep-commander-compound-engineering/SKILL.md";
+  const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+  assert.match(text, /^extends:\s*compound-engineering-meta\s*$/m);
+  assert.match(text, /work_engine_mode: off/);
+  assert.match(text, /principle-meta/);
+  assert.match(text, /`harness: grok` is grok-cli/);
+  assert.doesNotMatch(text, /prefer grok, then Cursor composer/i);
+  assert.doesNotMatch(text, /^\s*-\s*harness:\s*grok\s*$/m);
+  const lines = text.split(/\r?\n/).length;
+  assert.ok(lines <= 80, `${rel} is ${lines} lines (satellite max 80)`);
 });
 
 test("tracked config.local.example.yaml exists and is trackable", () => {
