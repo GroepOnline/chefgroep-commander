@@ -16,6 +16,20 @@ function ledger(device_id, overrides = {}) {
   return { schema_version: 1, device_id, sessions: [], jobs: [], tasks: [], ...overrides };
 }
 
+function job(overrides = {}) {
+  return {
+    job_id: 'j', session_id: 's', pid: null, pgid: null, state: 'running', exit_code: null,
+    signal: null, runtime_owner: null, reason: null, updated_at_ms: 1, ...overrides,
+  };
+}
+
+function task(overrides = {}) {
+  return {
+    task_id: 't', session_id: 's', job_id: null, agent_type: null, cwd: null,
+    state: 'running', reason: null, updated_at_ms: 1, ...overrides,
+  };
+}
+
 test('compatibility mode is visible but remains service-healthy', () => {
   const health = runtimeHealthSnapshot({ deviceId: 'dev-health' });
   assert.equal(health.status, 'degraded');
@@ -40,13 +54,38 @@ test('lost native runtime records make health degraded', async () => {
   const { dir, binary } = await fixture();
   try {
     await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health', {
-      jobs: [{ job_id: 'j', state: 'lost' }], tasks: [{ task_id: 't', state: 'lost' }],
+      jobs: [job({ state: 'lost' })], tasks: [task({ state: 'lost' })],
     })));
     const health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
     assert.equal(health.status, 'degraded');
     assert.equal(health.runtime.jobs_lost, 1);
     assert.equal(health.runtime.tasks_lost, 1);
     assert.ok(health.degraded_reasons.includes('lost_runtime_records'));
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('Rust-incompatible session, job, and task records fail health closed', async () => {
+  const { dir, binary } = await fixture();
+  const invalidRecords = [
+    { sessions: [{}] },
+    { sessions: [{ session_id: 's', cwd: '/tmp', state: 'open', updated_at_ms: -1 }] },
+    { jobs: [{ state: 'running' }] },
+    { jobs: [job({ exit_code: 'not-an-int' })] },
+    { jobs: [job({ pid: 2147483648 })] },
+    { tasks: [{ state: 'running' }] },
+    { tasks: [task({ job_id: 42 })] },
+    { tasks: [task({ updated_at_ms: 1.5 })] },
+  ];
+  try {
+    for (const records of invalidRecords) {
+      await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health', records)));
+      const health = runtimeHealthSnapshot({
+        deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary,
+      });
+      assert.equal(health.status, 'unhealthy', JSON.stringify(records));
+      assert.equal(health.persistence.runtime_ledger, 'invalid', JSON.stringify(records));
+      assert.ok(health.degraded_reasons.includes('runtime_ledger_invalid'));
+    }
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 
@@ -107,7 +146,7 @@ test('native run ledger contributes lost records and invalid state fails closed'
   try {
     await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health')));
     await fs.writeFile(path.join(dir, 'native-run-runtime.json'), JSON.stringify(ledger('dev-health', {
-      jobs: [{ job_id: 'native-run-lost', state: 'lost' }],
+      jobs: [job({ job_id: 'native-run-lost', state: 'lost' })],
     })));
     let health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
     assert.equal(health.status, 'degraded');
@@ -116,7 +155,7 @@ test('native run ledger contributes lost records and invalid state fails closed'
     assert.ok(health.degraded_reasons.includes('lost_runtime_records'));
 
     await fs.writeFile(path.join(dir, 'native-run-runtime.json'), JSON.stringify(ledger('dev-health', {
-      jobs: [{ job_id: 'native-run-weird', state: 'future_state' }],
+      jobs: [job({ job_id: 'native-run-weird', state: 'future_state' })],
     })));
     health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
     assert.equal(health.status, 'unhealthy');

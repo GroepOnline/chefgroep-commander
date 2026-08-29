@@ -7,6 +7,41 @@ function emptyCounts() {
   return Object.fromEntries(STATES.map((state) => [state, 0]));
 }
 
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isU64(value) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function isI32OrNull(value) {
+  return value === undefined || value === null ||
+    (Number.isInteger(value) && value >= -2147483648 && value <= 2147483647);
+}
+
+function isStringOrNull(value) {
+  return value === undefined || value === null || typeof value === 'string';
+}
+
+function validSession(item) {
+  return isRecord(item) && typeof item.session_id === 'string' && typeof item.cwd === 'string' &&
+    STATES.includes(item.state) && isU64(item.updated_at_ms);
+}
+
+function validJob(item) {
+  return isRecord(item) && typeof item.job_id === 'string' && typeof item.session_id === 'string' &&
+    isI32OrNull(item.pid) && isI32OrNull(item.pgid) && STATES.includes(item.state) &&
+    isI32OrNull(item.exit_code) && isStringOrNull(item.signal) &&
+    isStringOrNull(item.runtime_owner) && isStringOrNull(item.reason) && isU64(item.updated_at_ms);
+}
+
+function validTask(item) {
+  return isRecord(item) && typeof item.task_id === 'string' && typeof item.session_id === 'string' &&
+    isStringOrNull(item.job_id) && isStringOrNull(item.agent_type) && isStringOrNull(item.cwd) &&
+    STATES.includes(item.state) && isStringOrNull(item.reason) && isU64(item.updated_at_ms);
+}
+
 function summarizeLedger(file, deviceId) {
   const counts = { jobs: emptyCounts(), tasks: emptyCounts() };
   if (!file || !fs.existsSync(file)) return { status: 'empty', present: false, counts };
@@ -27,11 +62,11 @@ function summarizeLedger(file, deviceId) {
   if (value.device_id !== deviceId) {
     return { status: 'wrong_device', present: true, counts };
   }
+  if (!value.sessions.every(validSession) || !value.jobs.every(validJob) || !value.tasks.every(validTask)) {
+    return { status: 'invalid', present: true, counts };
+  }
   for (const [key, source] of [['jobs', value.jobs], ['tasks', value.tasks]]) {
     for (const item of source) {
-      if (!item || typeof item !== 'object' || !STATES.includes(item.state)) {
-        return { status: 'invalid', present: true, counts };
-      }
       counts[key][item.state] += 1;
     }
   }
