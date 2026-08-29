@@ -133,7 +133,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         throw new TargetPolicyError('existing workspace repository cannot be verified');
       }
       const remote = await sandbox.git.remoteGet(workspace.path, 'origin');
-      const remoteUrl = String(remote?.url ?? remote?.fetchUrl ?? remote?.fetch_url ?? '').replace(/\.git$/, '');
+      // @daytona/sdk@0.207.0 returns the URL string (or undefined), not a
+      // remote-details object. Treat every other shape as unverifiable.
+      const remoteUrl = typeof remote === 'string' ? remote.replace(/\.git$/, '') : '';
       const expectedUrl = workspace.repo_url.replace(/\.git$/, '');
       if (remoteUrl !== expectedUrl) throw new TargetPolicyError('existing workspace origin does not match requested repository');
       if (workspace.branch) {
@@ -294,6 +296,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       }
       stage = 'lookup';
       sandbox = await this.#getByName(request.name);
+      if (sandbox && request.disposable) {
+        throw new TargetPolicyError('existing named sandboxes cannot be prepared as disposable');
+      }
       if (!sandbox) {
         stage = 'create';
         const params = {

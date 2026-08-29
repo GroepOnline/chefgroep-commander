@@ -44,7 +44,8 @@ class GitSandbox {
       },
       remoteGet: async (path, name) => {
         this.calls.push(['remoteGet', path, name]);
-        return { url: this.origin };
+        // @daytona/sdk@0.207.0 returns the configured URL directly.
+        return this.origin;
       },
       status: async (path) => {
         this.calls.push(['status', path]);
@@ -197,6 +198,15 @@ test('existing checkout is reused only when origin and branch match', async () =
   assert.equal(box.calls.some((call) => Array.isArray(call) && call[0] === 'clone'), false);
   assert.ok(box.calls.some((call) => Array.isArray(call) && call[0] === 'remoteGet'));
   assert.ok(box.calls.some((call) => Array.isArray(call) && call[0] === 'status'));
+});
+
+test('existing checkout with an absent Daytona remote fails closed', async () => {
+  const box = new GitSandbox({ exists: true, origin: null, branch: 'main' });
+  let failure;
+  try { await targetFabric(new GitClient(box)).prepare(request()); } catch (error) { failure = error; }
+  assert.ok(failure instanceof TargetProvisionError);
+  assert.equal(failure.stage, 'workspace');
+  assert.equal(box.calls.some((call) => Array.isArray(call) && call[0] === 'clone'), false);
 });
 
 test('existing checkout with wrong origin fails closed', async () => {

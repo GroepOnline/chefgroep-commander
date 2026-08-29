@@ -97,6 +97,23 @@ test('target.prepare reuses and starts a named stopped Daytona sandbox', async (
   assert.equal(box.calls.some((call) => Array.isArray(call) && call[0] === 'ttl'), false);
 });
 
+test('re-preparing an existing named sandbox as disposable fails closed', async () => {
+  const box = new FakeSandbox({ id: 'existing-named', name: 'ci-req-1', state: 'stopped' });
+  const client = new FakeDaytona([box]);
+  let failure;
+  try {
+    await fabric(client).prepare({ ...request, disposable: true });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetProvisionError);
+  assert.equal(failure.stage, 'lookup');
+  assert.equal(failure.cleanup, 'preserved_existing');
+  assert.equal(box.calls.includes('start'), false);
+  assert.equal(box.calls.some((call) => Array.isArray(call) && call[0] === 'ttl'), false);
+  assert.equal(box.calls.includes('delete'), false);
+});
+
 test('missing observed Daytona resources never masquerade as a profile match', async () => {
   const box = new FakeSandbox({ id: 'unknown-resources', name: 'ci-req-1', state: 'started' });
   delete box.cpu; delete box.memory; delete box.disk;
@@ -138,9 +155,10 @@ test('direct Daytona provider destroy also fails closed for named targets', asyn
 });
 
 test('explicit disposable targets can be destroyed through provider contract', async () => {
-  const box = new FakeSandbox({ id: 'disposable', name: 'temp-box', state: 'started' });
-  const f = fabric(new FakeDaytona([box]));
+  const client = new FakeDaytona();
+  const f = fabric(client);
   const target = await f.prepare({ ...request, name: 'temp-box', disposable: true });
+  const box = client.boxes.get('temp-box');
   assert.deepEqual(box.calls.find((call) => Array.isArray(call) && call[0] === 'ttl'), ['ttl', 30]);
   const result = await f.destroy(target);
   assert.equal(result.state, 'destroyed');
