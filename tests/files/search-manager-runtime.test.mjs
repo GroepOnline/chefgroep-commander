@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import test from 'node:test';
+import { register } from 'node:module';
+
+const execFileAsync = promisify(execFile);
+register('./search-manager-runtime-loader.mjs', import.meta.url);
+const { SearchManager } = await import('../../packages/mcp-compat/src/search-manager.ts');
+
+function tmpRoot() {
+  return process.env.TMPDIR || path.join(os.homedir(), 'tmp');
+}
+
+async function withCorpus(fn) {
+  await fs.mkdir(tmpRoot(), { recursive: true });
+  const root = await fs.mkdtemp(path.join(tmpRoot(), 'search-manager-'));
+  try {
+    await fn(root);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+function activeWorkers(manager) {
+  return [...manager.sessions.values()].filter((session) => session.worker).length;
+}
+
+async function waitForWorker(manager, sessionId) {
+  const started = Date.now();
+  while (Date.now() - started < 2_000) {
+    if (manager.sessions.get(sessionId)?.worker) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error('search worker did not start');
+}
+
+async function waitForSession(manager) {
+  const started = Date.now();
+  while (Date.now() - started < 2_000) {
+    const session = manager.listSearches()[0];
+    if (session) return session.sessionId;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error('search session did not start');
+}
+
+test('SearchManager timeout kills a catastrophic regexp worker', async () => {
+  await withCorpus(async (root) => {
+    // This is intentionally pathological, but bounded so the test itself
+    // does not leave a V8 regexp running for seconds after the worker is
+    // terminated.
+    await fs.writeFile(path.join(root, 'catastrophic.txt'), `${'a'.repeat(20)}X`);
+    const manager = new SearchManager();
+    const result = await manager.startSearch({
+      rootPath: root,
+      pattern: '(a+)+$',
+      searchType: 'content',
+      timeout: 100,
+      maxResults: 10,
+    });
+
+    assert.equal(result.isComplete, true);
+    assert.equal(result.isError, true);
+    assert.match(result.error, /Search timed out/);
+    assert.equal(activeWorkers(manager), 0);
+  });
+});
+
+test('SearchManager termination stops the worker and does not report an error', async () => {
+  await withCorpus(async (root) => {
+    for (let i = 0; i < 40; i += 1) {
+      await fs.writeFile(path.join(root, `slow-${i}.txt`), 'no match\n'.repeat(32_768));
+    }
+    const manager = new SearchManager();
+    const pending = manager.startSearch({
+      rootPath: root,
+      pattern: '(a+)+$',
+      searchType: 'content',
+      timeout: 5_000,
+      maxResults: 10,
+    });
+    const sessionId = await waitForSession(manager);
+    await waitForWorker(manager, sessionId);
+
+    assert.equal(manager.terminateSearch(sessionId), true);
+    const result = await pending;
+    assert.equal(result.isComplete, true);
+    assert.equal(result.isError, false);
+    assert.equal(activeWorkers(manager), 0);
+    assert.equal(manager.terminateSearch(sessionId), false);
+  });
+});
+
+test('SearchManager skips a FIFO without blocking the runtime', async () => {
+  await withCorpus(async (root) => {
+    const fifo = path.join(root, 'input.pipe');
+    await execFileAsync('mkfifo', [fifo]);
+    const manager = new SearchManager();
+    const result = await manager.startSearch({
+      rootPath: root,
+      pattern: 'anything',
+      searchType: 'content',
+      timeout: 500,
+      maxResults: 10,
+    });
+
+    assert.equal(result.isComplete, true);
+    assert.equal(result.isError, false);
+    assert.equal(activeWorkers(manager), 0);
+  });
+});
+
+test('SearchManager cleans its worker after a successful search', async () => {
+  await withCorpus(async (root) => {
+    await fs.writeFile(path.join(root, 'match.txt'), 'needle\n');
+    const manager = new SearchManager();
+    const result = await manager.startSearch({
+      rootPath: root,
+      pattern: 'needle',
+      searchType: 'content',
+      maxResults: 10,
+    });
+
+    assert.equal(result.isComplete, true);
+    assert.equal(result.isError, false);
+    assert.equal(activeWorkers(manager), 0);
+  });
+});

@@ -12,7 +12,17 @@ export const SKIP_DIRS = new Set(['node_modules', '.git']);
 export const DEFAULT_MAX = 500;
 // Keep untrusted paths (including FIFOs) from turning a search into an
 // unbounded read. The native commanderd search will expose the same bound.
-export const DEFAULT_MAX_SEARCH_FILE_BYTES = 16 * 1024 * 1024;
+export const MAX_SEARCH_FILE_BYTES = 16 * 1024 * 1024;
+export const DEFAULT_MAX_SEARCH_FILE_BYTES = MAX_SEARCH_FILE_BYTES;
+
+/**
+ * Normalize a caller supplied file bound. This is a security limit, not a
+ * tuning hint: callers can lower it, but can never raise it above 16 MiB.
+ */
+export function clampMaxFileBytes(value) {
+  if (value == null || !Number.isFinite(value)) return MAX_SEARCH_FILE_BYTES;
+  return Math.max(0, Math.min(MAX_SEARCH_FILE_BYTES, Math.trunc(value)));
+}
 
 export function isUnderRoot(candidate, root) {
   const resolved = path.resolve(candidate);
@@ -57,7 +67,25 @@ async function readRegularFile(filePath, maxBytes) {
     );
     const stats = await handle.stat();
     if (!stats.isFile() || stats.size > maxBytes) return null;
-    return await handle.readFile({ encoding: 'utf8' });
+
+    // Do not use the unbounded bulk-read helper here. The stat above and the read are
+    // necessarily separate operations, so a file can grow after stat. Read a
+    // single bounded buffer (one extra byte detects growth) and reject any
+    // content that no longer fits the bound.
+    const buffer = Buffer.allocUnsafe(maxBytes + 1);
+    let bytesReadTotal = 0;
+    while (bytesReadTotal < buffer.length) {
+      const { bytesRead } = await handle.read(
+        buffer,
+        bytesReadTotal,
+        buffer.length - bytesReadTotal,
+        bytesReadTotal,
+      );
+      if (bytesRead === 0) break;
+      bytesReadTotal += bytesRead;
+    }
+    if (bytesReadTotal > maxBytes) return null;
+    return buffer.subarray(0, bytesReadTotal).toString('utf8');
   } catch {
     return null;
   } finally {
@@ -94,7 +122,7 @@ export async function walkSearch(options) {
   const validatePath = options.validatePath;
   const isCancelled = options.isCancelled ?? (() => false);
   const deadline = options.deadline ?? null;
-  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_SEARCH_FILE_BYTES;
+  const maxFileBytes = clampMaxFileBytes(options.maxFileBytes);
   let completeEarly = false;
   const contentRe =
     options.searchType === 'content' ? buildContentRegex(options.pattern, options) : null;

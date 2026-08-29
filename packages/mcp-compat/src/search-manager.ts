@@ -9,7 +9,11 @@
  * `validatePath` (allowlist + realpath).
  */
 import { validatePath } from './tools/filesystem.js';
-import { DEFAULT_MAX, DEFAULT_MAX_SEARCH_FILE_BYTES } from './search-core.js';
+import {
+  DEFAULT_MAX,
+  DEFAULT_MAX_SEARCH_FILE_BYTES,
+  clampMaxFileBytes,
+} from './search-core.js';
 import { Worker } from 'node:worker_threads';
 
 export const SEARCH_BACKEND = 'node-transitional' as const;
@@ -51,6 +55,7 @@ interface InternalSession {
   cursor: number;
   cancelled: boolean;
   worker?: Worker;
+  cancelWorker?: () => void;
 }
 
 type SearchReadResult = {
@@ -120,7 +125,9 @@ export class SearchManager {
             earlyTermination: options.earlyTermination,
             literalSearch: options.literalSearch,
             deadline,
-            maxFileBytes: options.maxFileBytes ?? DEFAULT_MAX_SEARCH_FILE_BYTES,
+            // `maxFileBytes` is normalized before entering the worker. Keep
+            // the fallback here for callers that invoke runWorker directly.
+            maxFileBytes: clampMaxFileBytes(options.maxFileBytes ?? DEFAULT_MAX_SEARCH_FILE_BYTES),
           },
         },
       });
@@ -133,14 +140,34 @@ export class SearchManager {
         if (settled) return;
         settled = true;
         session.worker = undefined;
+        session.cancelWorker = undefined;
         reject(new Error(`Search timed out after ${timeoutMs}ms`));
         void worker.terminate();
       }, timeoutMs);
+      const stopWorker = () => {
+        session.worker = undefined;
+        session.cancelWorker = undefined;
+        // Do not wait for termination here. V8 can be inside a pathological
+        // regexp or a pending filesystem operation; the caller must still
+        // receive a bounded cancellation result immediately.
+        worker.unref();
+        void worker.terminate();
+      };
+      session.cancelWorker = () => {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        stopWorker();
+        reject(new Error('Search terminated'));
+      };
       const finish = (fn: () => void) => {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        session.worker = undefined;
+        // A result/error message does not guarantee that the worker's event
+        // loop has exited yet. Explicitly terminate it so a completed search
+        // can never leave a worker alive in the server process.
+        stopWorker();
         fn();
       };
       worker.on('message', (message: { type: string; result?: { results: SearchResult[]; totalMatches: number }; error?: string }) => {
@@ -152,7 +179,12 @@ export class SearchManager {
       });
       worker.on('error', (error) => finish(() => reject(error)));
       worker.on('exit', (code) => {
-        if (code !== 0) finish(() => reject(new Error(`Search worker exited with code ${code}`)));
+        if (settled) return;
+        finish(() => reject(new Error(
+          code === 0
+            ? 'Search worker exited before returning a result'
+            : `Search worker exited with code ${code}`,
+        )));
       });
     });
   }
@@ -161,6 +193,7 @@ export class SearchManager {
     const sessionId = `search_${++this.sessionCounter}_${Date.now()}`;
     const validPath = await validatePath(options.rootPath);
     const maxResults = options.maxResults ?? DEFAULT_MAX;
+    const maxFileBytes = clampMaxFileBytes(options.maxFileBytes);
     const session: InternalSession = {
       id: sessionId,
       results: [],
@@ -168,7 +201,7 @@ export class SearchManager {
       isError: false,
       startTime: Date.now(),
       lastReadTime: Date.now(),
-      options: { ...options, rootPath: validPath },
+      options: { ...options, rootPath: validPath, maxFileBytes },
       totalMatches: 0,
       cursor: 0,
       cancelled: false,
@@ -181,13 +214,15 @@ export class SearchManager {
     const deadline = timeoutMs == null ? null : Date.now() + timeoutMs;
 
     try {
-      const walked = await this.runWorker(session, { ...options, maxResults }, deadline);
+      const walked = await this.runWorker(session, { ...options, maxResults, maxFileBytes }, deadline);
       session.results = walked.results;
       session.totalMatches = walked.totalMatches;
       session.isComplete = true;
     } catch (err) {
-      session.isError = true;
-      session.error = err instanceof Error ? err.message : String(err);
+      if (!session.cancelled) {
+        session.isError = true;
+        session.error = err instanceof Error ? err.message : String(err);
+      }
       session.isComplete = true;
     }
 
@@ -229,9 +264,10 @@ export class SearchManager {
 
   terminateSearch(sessionId: string) {
     const session = this.sessions.get(sessionId);
-    if (!session) return false;
+    if (!session || session.isComplete) return false;
     session.cancelled = true;
     session.isComplete = true;
+    session.cancelWorker?.();
     void session.worker?.terminate();
     return true;
   }

@@ -22,6 +22,8 @@ test('search stays TRANSITIONAL Node; no @vscode/ripgrep or rg spawn', () => {
   assert.doesNotMatch(core, /spawn\(.*\brg\b/);
   assert.match(manager, /SEARCH_BACKEND/);
   assert.match(manager, /node-transitional/);
+  assert.match(core, /handle\.read\(/);
+  assert.doesNotMatch(core, /handle\.readFile\(/);
 });
 
 test('commanderd builds natively while search/snapshot remain transitional', () => {

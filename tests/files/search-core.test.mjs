@@ -4,7 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { isPathAllowed } from '../../packages/files/src/paths.js';
-import { walkSearch } from '../../packages/mcp-compat/src/search-core.js';
+import {
+  MAX_SEARCH_FILE_BYTES,
+  walkSearch,
+} from '../../packages/mcp-compat/src/search-core.js';
 
 function tmpRoot() {
   return process.env.TMPDIR || path.join(os.homedir(), 'tmp');
@@ -449,5 +452,33 @@ test('search skips non-regular and oversized files before reading them', async (
 
     assert.equal(totalMatches, 1);
     assert.equal(results[0].file, await fs.realpath(path.join(root, 'small.txt')));
+  });
+});
+
+test('caller file-size overrides are always clamped to 16 MiB', async () => {
+  await withCorpus(async (root) => {
+    const file = path.join(root, 'over-limit.txt');
+    const handle = await fs.open(file, 'w');
+    try {
+      await handle.truncate(MAX_SEARCH_FILE_BYTES + 'CHE_NEEDLE\n'.length);
+      await handle.write('CHE_NEEDLE\n', MAX_SEARCH_FILE_BYTES);
+    } finally {
+      await handle.close();
+    }
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      literalSearch: true,
+      maxResults: 50,
+      // A caller must not be able to turn the hard safety bound into an
+      // unbounded read by supplying a larger value.
+      maxFileBytes: Number.MAX_SAFE_INTEGER,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 0);
+    assert.deepEqual(results, []);
   });
 });
