@@ -153,6 +153,7 @@ test('fallback rejects regex dialects whose JS and Rust meanings differ', async 
       '(?<=needle)',
       '(?<!needle)',
       '[[:^alpha:]]',
+      '\\v',
     ]) {
       await assert.rejects(
         () => searchInProcess({ rootPath: cwd, pattern, searchType: 'content' }),

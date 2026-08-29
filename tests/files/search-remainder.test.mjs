@@ -38,6 +38,8 @@ test('commanderd owns embedded search while snapshot remains the separate remain
   const snap = read('crates/commanderd/src/snapshot.rs');
   assert.match(search, /NativeSearchEngine/);
   assert.match(search, /commanderd-native/);
+  assert.match(search, /assert_portable_pattern/);
+  assert.match(search, /normalize_max_results/);
   assert.match(search, /empty search pattern/);
   assert.match(main, /search-json/);
   assert.match(search, /node_modules/);

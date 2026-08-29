@@ -11,7 +11,19 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 const DEFAULT_MAX_RESULTS: usize = 500;
+// Keep room for the +1 truncation probe used by both search implementations.
+const MAX_SAFE_SEARCH_RESULTS: u64 = 9_007_199_254_740_990;
 const SKIP_DIRS: &[&str] = &["node_modules", ".git"];
+const NON_PORTABLE_REGEX: &[&str] = &[
+    r"\(\?[=!]",
+    r"\(\?<(?!=|!)",
+    r"\(\?(?:[imsxUnRu-]|P<|#)",
+    r"\(\?<(?=[=!])",
+    r"\\(?:[1-9][0-9]*|k<[^>]+>|k'[^']+'|g<[^>]+>)",
+    r"\\[pP]\{[^}]*\}",
+    r"\[\[:(?:\^)?[A-Za-z]+:\]\]",
+    r"\\(?:R|K|Q|E|N)",
+];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -28,7 +40,7 @@ pub struct SearchRequest {
     pub search_type: SearchType,
     pub file_pattern: Option<String>,
     pub ignore_case: Option<bool>,
-    pub max_results: Option<usize>,
+    pub max_results: Option<f64>,
     pub include_hidden: Option<bool>,
     pub timeout: Option<u64>,
     pub early_termination: Option<bool>,
@@ -71,20 +83,20 @@ struct SearchState {
 impl NativeSearchEngine {
     pub fn search(request: &SearchRequest) -> io::Result<SearchOutput> {
         if request.pattern.is_empty() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "empty search pattern",
-            ));
+            return Err(invalid_input("empty search pattern"));
         }
         let started = Instant::now();
         let root = fs::canonicalize(&request.root_path)?;
         if !root.is_dir() {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "search root must be a directory",
-            ));
+            return Err(invalid_input("search root must be a directory"));
         }
         let ignore_case = request.ignore_case.unwrap_or(true);
+        let literal_search = request.literal_search.unwrap_or(false);
+        assert_portable_pattern(
+            &request.pattern,
+            &request.search_type,
+            literal_search,
+        )?;
         let file_regex = request
             .file_pattern
             .as_deref()
@@ -94,7 +106,7 @@ impl NativeSearchEngine {
             Some(content_regex(
                 &request.pattern,
                 ignore_case,
-                request.literal_search.unwrap_or(false),
+                literal_search,
             )?)
         } else {
             None
@@ -102,10 +114,7 @@ impl NativeSearchEngine {
         // Keep room for the extra result used to prove truncation. The JS
         // facade sends a safe integer, but direct JSON callers must not be
         // able to wrap `max + 1` at the usize boundary.
-        let requested_max = request
-            .max_results
-            .unwrap_or(DEFAULT_MAX_RESULTS)
-            .clamp(1, usize::MAX - 1);
+        let requested_max = normalize_max_results(request.max_results)?;
         let mut state = SearchState {
             results: Vec::new(),
             total: 0,
@@ -265,6 +274,96 @@ fn stop(state: &mut SearchState) -> bool {
     false
 }
 
+fn invalid_input(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message.into())
+}
+
+fn normalize_max_results(raw: Option<f64>) -> io::Result<usize> {
+    match raw {
+        None => Ok(DEFAULT_MAX_RESULTS),
+        Some(value) if !value.is_finite() => {
+            Err(invalid_input("invalid input: maxResults must be finite"))
+        }
+        Some(value) => {
+            let truncated = value.trunc() as i64;
+            let clamped = truncated
+                .max(1)
+                .min(MAX_SAFE_SEARCH_RESULTS as i64);
+            Ok(clamped as usize)
+        }
+    }
+}
+
+fn assert_portable_pattern(
+    pattern: &str,
+    search_type: &SearchType,
+    literal_search: bool,
+) -> io::Result<()> {
+    if pattern.is_empty() {
+        return Err(invalid_input("empty search pattern"));
+    }
+    if *search_type != SearchType::Content || literal_search {
+        return Ok(());
+    }
+    for meta in NON_PORTABLE_REGEX {
+        let re = Regex::new(meta).map_err(regex_error)?;
+        if re.is_match(pattern) {
+            return Err(invalid_input(
+                "unsupported regex construct: pattern is not portable between JavaScript and Rust regex",
+            ));
+        }
+    }
+    if has_unknown_escape(pattern) {
+        return Err(invalid_input(
+            "unsupported regex construct: pattern is not portable between JavaScript and Rust regex",
+        ));
+    }
+    RegexBuilder::new(pattern)
+        .build()
+        .map_err(|error| invalid_input(format!("invalid search pattern: {error}")))?;
+    Ok(())
+}
+
+fn has_unknown_escape(pattern: &str) -> bool {
+    const PORTABLE_ESCAPES: &[char] = &[
+        '\\', 'b', 'B', 'd', 'D', 'f', 'n', 'r', 's', 'S', 't', 'w', 'W', '0', 'x', 'u', 'c',
+        '/', '.', '^', '$', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|', '-',
+    ];
+    let chars: Vec<char> = pattern.chars().collect();
+    let mut i = 0;
+    while i + 1 < chars.len() {
+        if chars[i] != '\\' {
+            i += 1;
+            continue;
+        }
+        i += 1;
+        let next = chars[i];
+        if next == 'p' || next == 'P' || !PORTABLE_ESCAPES.contains(&next) {
+            return true;
+        }
+        if next == 'x' {
+            let hex = pattern.get(i + 1..i + 3).unwrap_or("");
+            if hex.len() < 2 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                return true;
+            }
+            i += 2;
+        } else if next == 'u' {
+            let hex = pattern.get(i + 1..i + 5).unwrap_or("");
+            if hex.len() < 4 || !hex.chars().all(|ch| ch.is_ascii_hexdigit()) {
+                return true;
+            }
+            i += 4;
+        } else if next == 'c' {
+            if !chars.get(i + 1).is_some_and(|ch| ch.is_ascii_alphabetic()) {
+                return true;
+            }
+            i += 1;
+        }
+        i += 1;
+    }
+    false
+}
+
 fn content_regex(pattern: &str, ignore_case: bool, literal: bool) -> io::Result<Regex> {
     let source = if literal {
         regex::escape(pattern)
@@ -294,7 +393,7 @@ fn glob_regex(pattern: &str) -> io::Result<Regex> {
 }
 
 fn regex_error(error: regex::Error) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, error)
+    invalid_input(error)
 }
 
 #[cfg(test)]
@@ -392,6 +491,47 @@ mod tests {
         let overflow = NativeSearchEngine::search(&req).unwrap();
         assert_eq!(overflow.results.len(), 2);
         assert!(overflow.truncated);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn max_results_clamps_fractional_and_negative_values() {
+        let root = fixture("max-results");
+        let mut req = request(&root, SearchType::Content, "needle");
+        req.max_results = Some(4.9);
+        let truncated = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(truncated.results.len(), 4);
+
+        req.max_results = Some(-4.9);
+        let minimum = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(minimum.results.len(), 1);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn max_results_json_normalization_matches_fallback_contract() {
+        let root = fixture("max-results-json");
+        let raw = format!(
+            r#"{{"rootPath":"{}","pattern":"needle","searchType":"content","maxResults":4.9}}"#,
+            root.display()
+        );
+        let req: SearchRequest = serde_json::from_str(&raw).unwrap();
+        let output = NativeSearchEngine::search(&req).unwrap();
+        assert_eq!(output.results.len(), 4);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn portable_regex_rejects_dialect_only_escapes() {
+        let root = fixture("portable-regex");
+        let mut req = request(&root, SearchType::Content, r"\v");
+        let err = NativeSearchEngine::search(&req).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(err.to_string().contains("unsupported regex construct"));
+
+        req.pattern = "(?<=needle)".to_string();
+        let err = NativeSearchEngine::search(&req).unwrap_err();
+        assert!(err.to_string().contains("unsupported regex construct"));
         let _ = fs::remove_dir_all(root);
     }
 
