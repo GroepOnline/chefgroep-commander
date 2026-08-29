@@ -28,6 +28,23 @@ process.stdout.write(JSON.stringify({results:[{file:q.rootPath+'/a.txt',line:2,m
   }
 });
 
+test('native search bridge sends a normalized integer maxResults to commanderd', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-search-limit-'));
+  const binary = path.join(cwd, 'fake-commanderd-limit');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+let raw='';process.stdin.setEncoding('utf8');process.stdin.on('data',c=>raw+=c);process.stdin.on('end',()=>{const q=JSON.parse(raw);
+process.stdout.write(JSON.stringify({results:[],totalResults:0,runtime:1,truncated:false,timedOut:false,backend:'commanderd-native',receivedMax:q.maxResults}));});
+`, { mode: 0o700 });
+  try {
+    const out = await searchWithCommanderd({ commanderdPath: binary, request: {
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxResults: 4.9,
+    } });
+    assert.equal(out.receivedMax, 4);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('empty content pattern fails closed on the native search bridge', () => {
   assert.throws(
     () => searchWithCommanderd({

@@ -6,6 +6,7 @@
  */
 import { searchWithCommanderd } from '../../jobs/src/native-search.js';
 import { searchInProcess } from '../../jobs/src/node-search-fallback.js';
+import { normalizeMaxResults } from '../../jobs/src/search-limits.js';
 import { assertSearchPattern } from '../../jobs/src/search-pattern.js';
 import { validatePath } from './tools/filesystem.js';
 
@@ -47,8 +48,6 @@ interface InternalSession {
   cancelled: boolean;
 }
 
-const DEFAULT_MAX = 500;
-
 export class SearchManager {
   private sessions = new Map<string, InternalSession>();
   private sessionCounter = 0;
@@ -60,7 +59,8 @@ export class SearchManager {
     });
     const sessionId = `search_${++this.sessionCounter}_${Date.now()}`;
     const validPath = await validatePath(options.rootPath);
-    const maxResults = Math.max(1, Math.trunc(options.maxResults ?? DEFAULT_MAX));
+    const maxResults = normalizeMaxResults(options.maxResults);
+    const normalizedOptions = { ...options, rootPath: validPath, maxResults };
     const session: InternalSession = {
       id: sessionId,
       results: [],
@@ -68,7 +68,7 @@ export class SearchManager {
       isError: false,
       startTime: Date.now(),
       lastReadTime: Date.now(),
-      options: { ...options, rootPath: validPath },
+      options: normalizedOptions,
       totalMatches: 0,
       cursor: 0,
       cancelled: false,
@@ -80,8 +80,8 @@ export class SearchManager {
       try {
         const native = await searchWithCommanderd({
           commanderdPath,
-          timeoutMs: options.timeout ?? 30_000,
-          request: { ...options, rootPath: validPath },
+          timeoutMs: normalizedOptions.timeout ?? 30_000,
+          request: normalizedOptions,
         });
         session.results = native.results;
         session.totalMatches = native.totalResults;
@@ -110,16 +110,16 @@ export class SearchManager {
 
     try {
       const fallback = await searchInProcess({
-        rootPath: validPath,
-        pattern: options.pattern,
-        searchType: options.searchType,
-        filePattern: options.filePattern,
-        ignoreCase: options.ignoreCase,
+        rootPath: normalizedOptions.rootPath,
+        pattern: normalizedOptions.pattern,
+        searchType: normalizedOptions.searchType,
+        filePattern: normalizedOptions.filePattern,
+        ignoreCase: normalizedOptions.ignoreCase,
         maxResults,
-        includeHidden: options.includeHidden,
-        timeout: options.timeout,
-        earlyTermination: options.earlyTermination,
-        literalSearch: options.literalSearch,
+        includeHidden: normalizedOptions.includeHidden,
+        timeout: normalizedOptions.timeout,
+        earlyTermination: normalizedOptions.earlyTermination,
+        literalSearch: normalizedOptions.literalSearch,
         validatePath,
         isCancelled: () => session.cancelled,
       });

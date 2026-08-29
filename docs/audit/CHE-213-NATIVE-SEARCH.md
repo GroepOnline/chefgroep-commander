@@ -15,6 +15,10 @@ Issue: [CHE-213](https://linear.app/chefgroepp/issue/CHE-213/commander-m41c-nati
 
 Native search preserves the supported Commander search shape: file/content modes, case control, literal/regex content matching, explicit rejection of invalid or non-portable regex syntax, `filePattern`, hidden-file control, exact-name early termination, deterministic traversal, 200-character content match windows, timeout and bounded `maxResults`. `.git` and `node_modules` are skipped and symlink directories are not followed. Empty patterns fail closed on native and Node fallback with an explicit invalid-input error. Both backends probe one result beyond `maxResults`, so `truncated` is only true when an additional match is observed. The Node fallback sorts dirents by name and returns `truncated`/`timedOut`.
 
+`maxResults` is a positive finite integer at the MCP schema boundary. The shared manager/bridge normalizer defaults omitted values to 500, truncates fractions, clamps values below one to one, clamps oversized values to the exact JSON-safe range, and rejects non-finite values. The normalized integer is sent to both native and fallback backends, so their probe and truncation behavior cannot diverge.
+
+Portable regex is deliberately the intersection of JavaScript and Rust `regex`, compiled without Unicode mode or engine-specific flags. Look-around, backreferences, named groups, inline flags/comments, Unicode property escapes (`\p`/`\P`), POSIX classes and dialect-only escapes such as `\R`, `\K`, `\Q`, `\E` and `\N` are rejected before either backend runs. `literalSearch` remains the explicit escape hatch for exact text.
+
 ## Evidence
 
 Build host: `chef-platform-aws-01`.

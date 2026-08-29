@@ -99,12 +99,19 @@ impl NativeSearchEngine {
         } else {
             None
         };
+        // Keep room for the extra result used to prove truncation. The JS
+        // facade sends a safe integer, but direct JSON callers must not be
+        // able to wrap `max + 1` at the usize boundary.
+        let requested_max = request
+            .max_results
+            .unwrap_or(DEFAULT_MAX_RESULTS)
+            .clamp(1, usize::MAX - 1);
         let mut state = SearchState {
             results: Vec::new(),
             total: 0,
             // Keep one extra match as an evidence probe. `truncated` must only
             // be true when a match beyond the requested bound was observed.
-            max: request.max_results.unwrap_or(DEFAULT_MAX_RESULTS).max(1) + 1,
+            max: requested_max + 1,
             deadline: request
                 .timeout
                 .map(|ms| Instant::now() + Duration::from_millis(ms)),
@@ -119,7 +126,6 @@ impl NativeSearchEngine {
             content_regex.as_ref(),
             &mut state,
         )?;
-        let requested_max = request.max_results.unwrap_or(DEFAULT_MAX_RESULTS).max(1);
         let truncated = state.results.len() > requested_max && !state.early_terminated;
         Ok(SearchOutput {
             results: state.results.into_iter().take(requested_max).collect(),

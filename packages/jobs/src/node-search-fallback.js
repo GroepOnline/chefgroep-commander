@@ -1,9 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { normalizeMaxResults } from './search-limits.js';
 import { assertSearchPattern } from './search-pattern.js';
 
 const SKIP_DIRS = new Set(['node_modules', '.git']);
-const DEFAULT_MAX = 500;
 
 export function globToRegExp(glob) {
   const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
@@ -31,7 +31,7 @@ export async function searchInProcess({
   searchType,
   filePattern,
   ignoreCase,
-  maxResults = DEFAULT_MAX,
+  maxResults,
   includeHidden = false,
   timeout,
   earlyTermination = false,
@@ -50,7 +50,7 @@ export async function searchInProcess({
     };
   }
   const started = Date.now();
-  const limit = Number.isFinite(maxResults) ? Math.max(1, Math.trunc(maxResults)) : DEFAULT_MAX;
+  const limit = normalizeMaxResults(maxResults);
   // Probe one extra match so `truncated` means there is demonstrably more
   // output, rather than merely reaching the requested page size.
   const scanLimit = limit + 1;

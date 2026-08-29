@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { buildChildEnv } from './env.js';
+import { normalizeMaxResults } from './search-limits.js';
 import { assertSearchPattern } from './search-pattern.js';
 
 export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_000 } = {}) {
@@ -12,7 +13,11 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
     literalSearch: request.literalSearch,
   });
   const effectiveTimeoutMs = request.timeout ?? timeoutMs;
-  const nativeRequest = { ...request, timeout: effectiveTimeoutMs };
+  const nativeRequest = {
+    ...request,
+    maxResults: normalizeMaxResults(request.maxResults),
+    timeout: effectiveTimeoutMs,
+  };
   return new Promise((resolve, reject) => {
     const child = spawn(commanderdPath, ['search-json'], {
       env: buildChildEnv(),

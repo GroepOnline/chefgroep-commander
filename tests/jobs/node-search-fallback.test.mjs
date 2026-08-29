@@ -136,3 +136,31 @@ test('fallback rejects unsupported or invalid regex instead of literal matching'
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('fallback rejects regex dialects whose JS and Rust meanings differ', async () => {
+  const cwd = await fixture();
+  try {
+    for (const pattern of [
+      '\\p{L}',
+      '\\P{ASCII}',
+      '[[:alpha:]]',
+      '\\R',
+      '\\K',
+      '\\Qneedle\\E',
+      '(?i:needle)',
+      '(?P<name>needle)',
+      '\\N{LATIN SMALL LETTER A}',
+      '(?<=needle)',
+      '(?<!needle)',
+      '[[:^alpha:]]',
+    ]) {
+      await assert.rejects(
+        () => searchInProcess({ rootPath: cwd, pattern, searchType: 'content' }),
+        /unsupported regex construct/,
+        `expected ${pattern} to be rejected`,
+      );
+    }
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
