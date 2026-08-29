@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+
+const root = process.cwd();
+const helper = 'deploy/linux/ensure-runtime-env.mjs';
+function run(file, jobsDir, home) {
+  return spawnSync(process.execPath, [helper, file, jobsDir], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home },
+  });
+}
+function envMap(file) {
+  return Object.fromEntries(fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((line) => line.split(/=(.*)/s).slice(0, 2)));
+}
+function fixture() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-env-'));
+  const configDir = path.join(home, '.config', 'chefgroep-commander');
+  const jobs = path.join(home, '.local', 'state', 'chefgroep-commander', 'jobs');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.mkdirSync(jobs, { recursive: true });
+  return { home, jobs, file: path.join(configDir, 'env') };
+}
+
+test('runtime env generates one persistent device id and durable jobs dir', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, 'COMMANDER_HOST=127.0.0.1\n');
+    let result = run(f.file, f.jobs, f.home);
+    assert.equal(result.status, 0, result.stderr);
+    const first = envMap(f.file);
+    assert.match(first.COMMANDER_DEVICE_ID, /^dev_[a-f0-9]{32}$/);
+    assert.equal(first.COMMANDER_JOBS_DIR, f.jobs);
+    assert.equal(fs.statSync(f.file).mode & 0o777, 0o600);
+    result = run(f.file, f.jobs, f.home);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, first.COMMANDER_DEVICE_ID);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('runtime env recovers the unique persisted ledger device id', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\n`);
+    fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_from_ledger' }));
+    const result = run(f.file, f.jobs, f.home);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, 'dev_from_ledger');
+    assert.match(result.stdout, /device_identity_source=ledger/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('runtime env refuses multiple persisted device identities', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\n`);
+    fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_one' }));
+    fs.writeFileSync(path.join(f.jobs, 'native-run-runtime.json'), JSON.stringify({ device_id: 'dev_two' }));
+    const result = run(f.file, f.jobs, f.home);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /multiple device ids/);
+    assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, undefined);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('runtime env refuses configured identity that conflicts with durable state', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\nCOMMANDER_DEVICE_ID=dev_configured\n`);
+    fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_other' }));
+    const result = run(f.file, f.jobs, f.home);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /conflicts with persisted ledger identity/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('both Linux installers enforce runtime identity persistence', () => {
+  const source = fs.readFileSync('deploy/linux/install-user-service.sh', 'utf8');
+  const artifact = fs.readFileSync('deploy/linux/install-artifact.sh', 'utf8');
+  assert.match(source, /ensure-runtime-env\.mjs/);
+  assert.match(artifact, /ensure-runtime-env\.mjs/);
+});

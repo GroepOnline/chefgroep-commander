@@ -114,6 +114,8 @@ ENV
   chmod 0600 "$CONFIG_ROOT/env"
 fi
 
+node "$STAGE/deploy/linux/ensure-runtime-env.mjs" "$CONFIG_ROOT/env" "$HOME/.local/state/chefgroep-commander/jobs"
+
 set_native_config() {
   local mode="$1" file="$CONFIG_ROOT/env" value="$INSTALL_ROOT/current/bin/commanderd"
   node "$SCRIPT_DIR/rewrite-commander-env.mjs" "$file" "$mode" "$value"

@@ -81,7 +81,14 @@ test('native activation preserves config and points through current symlink', ()
     });
     assert.equal(result.status, 0, result.stderr);
     const env = fs.readFileSync(path.join(configRoot, 'env'), 'utf8');
-    assert.equal(env, `KEEP_ME=yes\n\nCOMMANDER_PORT=19999\nCOMMANDER_COMMANDERD_BIN=${path.join(home, '.local/share/chefgroep-commander/current/bin/commanderd')}\n`);
+    const values = Object.fromEntries(env.split(/\r?\n/).filter((line) => line.includes('=')).map((line) => line.split(/=(.*)/s).slice(0, 2)));
+    assert.match(env, /^KEEP_ME=yes\n\nCOMMANDER_PORT=19999\n/);
+    assert.equal(values.KEEP_ME, 'yes');
+    assert.equal(values.COMMANDER_PORT, '19999');
+    assert.equal(values.COMMANDER_JOBS_DIR, path.join(home, '.local/state/chefgroep-commander/jobs'));
+    assert.match(values.COMMANDER_DEVICE_ID, /^dev_[a-f0-9]{32}$/);
+    assert.equal(values.COMMANDER_COMMANDERD_BIN, path.join(home, '.local/share/chefgroep-commander/current/bin/commanderd'));
+    assert.doesNotMatch(env, /\/stale\/path/);
     assert.ok(fs.statSync(path.join(home, '.local/share/chefgroep-commander/current/bin/commanderd')).mode & 0o100);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });

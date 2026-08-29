@@ -26,6 +26,8 @@ EOF
   chmod 0600 "$CONFIG_ROOT/env"
 fi
 
+node "$ROOT/deploy/linux/ensure-runtime-env.mjs" "$CONFIG_ROOT/env" "$HOME/.local/state/chefgroep-commander/jobs"
+
 systemctl --user daemon-reload
 case "${1:-}" in
   --start) systemctl --user enable --now chefgroep-commander.service ;;
