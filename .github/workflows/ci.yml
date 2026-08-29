@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'joep12/**']
+    branches: [main]
   pull_request:
 
 permissions:
@@ -72,3 +72,21 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/ingress/*.test.mjs
+
+  merge-gate:
+    name: merge-gate
+    if: always()
+    needs: [baseline]
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    timeout-minutes: 5
+    steps:
+      - name: Require every mandatory job to succeed
+        env:
+          BASELINE_RESULT: ${{ needs.baseline.result }}
+        run: |
+          set -euo pipefail
+          if [ "$BASELINE_RESULT" != "success" ]; then
+            echo "merge-gate blocked: baseline result was $BASELINE_RESULT"
+            exit 1
+          fi
+          echo "merge-gate passed: baseline result was success"

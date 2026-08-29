@@ -99,13 +99,14 @@ Exit: threat-model test matrix green on canary.
 
 - stateless `commander-gateway`;
 - Streamable HTTP MCP so **ChatGPT** (and other cloud agents) can call Commander without vendor remote/Supabase;
-- Cloudflare Access/Tunnel external MCP path;
-- Tailscale private gateway-to-device path;
+- **multiple ingress adapters** (ADR-0007): OpenAI Secure MCP Tunnel (optional OpenAI-specific private ingress), Cloudflare Access/Tunnel (alternative/fallback), direct Streamable HTTP, stdio; future adapters allowed;
+- Tailscale private gateway-to-device path (not an ingress adapter, not ChatGPT-to-device);
 - device keypairs/authenticated channels;
-- no public daemon ports;
-- reconnect-safe routing and health inventory.
+- no public daemon ports — `commanderd` has no OpenAI dependency and no public inbound from the OpenAI adapter;
+- reconnect-safe routing and health inventory;
+- OpenAI adapter pin: `third_party/openai-tunnel-client.lock.json` (exact release, never `latest`). Runtime supervision is a later lane. OpenAI is not required for Commander health.
 
-Exit: ChatGPT Developer Mode connector + two-host remote execution with stable device routing and no Supabase/vendor dependency.
+Exit: ChatGPT Developer Mode connector + two-host remote execution with stable device routing and no Supabase/vendor dependency. At least one ingress adapter can reach the gateway; disabling OpenAI ingress must not fail the canary.
 
 ## Phase 7 — One-call task execution
 

@@ -15,7 +15,7 @@ Desktop Commander remote mode couples devices to a hosted vendor (Supabase). Ses
 - Canonical address: `<device_id>/<session_id>/<job_id>`.
 - A session/job is bound to exactly one device for its lifetime. Reconnects resume that device. Implicit default-host routing is forbidden.
 - PID is a local attribute, never a cross-device route key.
-- Later transport: Cloudflare Access/Tunnel at the external edge; Tailscale/private network from gateway to device. Cloudflare is not the execution backend. Device daemons do not require a public inbound port.
+- Later transport: optional ingress adapters in front of the gateway (ADR-0007) — OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel, or direct Streamable HTTP; Tailscale/private network from gateway to device. Cloudflare and OpenAI are not the execution backend. Device daemons do not require a public inbound port and `commanderd` has no OpenAI dependency.
 
 ## Consequences
 
