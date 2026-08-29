@@ -9,7 +9,9 @@ import { fileURLToPath } from 'node:url';
 const HELPER = fileURLToPath(new URL('./xdg-portal.mjs', import.meta.url));
 const MAX_CAPTURE_FILE_BYTES = 64 * 1024 * 1024;
 export const DEFAULT_CAPTURE_TIMEOUT_MS = 25_000;
+export const HELPER_STDIO_MAX_BYTES = 1024 * 1024;
 const CAPTURE_WATCHDOG_SLACK_MS = 2_000;
+const WATCHDOG_SIGKILL_GRACE_MS = 1_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const MANAGED_SCREEN_RE = /^screen-\d+-[0-9a-f-]+\.png$/i;
 export const TYPED_CAPTURE_CODE_RE = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -29,25 +31,50 @@ export class ScreenCaptureError extends Error {
   }
 }
 
+function appendBoundedStream(chunks, chunk, retainedBytes) {
+  if (retainedBytes.value >= HELPER_STDIO_MAX_BYTES) return;
+  const remaining = HELPER_STDIO_MAX_BYTES - retainedBytes.value;
+  const slice = chunk.length <= remaining ? chunk : chunk.subarray(0, remaining);
+  chunks.push(slice);
+  retainedBytes.value += slice.length;
+}
+
 function runProcess(command, args, { env, timeoutMs = DEFAULT_CAPTURE_TIMEOUT_MS } = {}) {
   return new Promise((resolve, reject) => {
     let settled = false;
     let timer;
+    let killTimer;
     const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
     const stdout = [];
     const stderr = [];
-    const finish = (fn, value) => {
+    const stdoutBytes = { value: 0 };
+    const stderrBytes = { value: 0 };
+    const finish = (fn, value, { cancelKill = true } = {}) => {
       if (settled) return;
       settled = true;
       if (timer) clearTimeout(timer);
+      if (cancelKill && killTimer) clearTimeout(killTimer);
       fn(value);
     };
     timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      finish(reject, new ScreenCaptureError('screen helper timed out', 'TIMEOUT'));
+      try {
+        child.kill('SIGTERM');
+      } catch {
+        // ignore kill races
+      }
+      killTimer = setTimeout(() => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore kill races
+        }
+      }, WATCHDOG_SIGKILL_GRACE_MS);
+      killTimer.unref?.();
+      finish(reject, new ScreenCaptureError('screen helper timed out', 'TIMEOUT'), { cancelKill: false });
     }, timeoutMs);
-    child.stdout.on('data', (chunk) => stdout.push(chunk));
-    child.stderr.on('data', (chunk) => stderr.push(chunk));
+    child.stdout.on('data', (chunk) => appendBoundedStream(stdout, chunk, stdoutBytes));
+    child.stderr.on('data', (chunk) => appendBoundedStream(stderr, chunk, stderrBytes));
     child.once('error', (error) => {
       const missing = error?.code === 'ENOENT';
       finish(

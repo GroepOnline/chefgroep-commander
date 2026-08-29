@@ -7,9 +7,10 @@ import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { OpenAiTunnelRuntime } from '../../packages/ingress-openai-tunnel/src/runtime.mjs';
 import { makeAdapterHarness } from './helpers.mjs';
 
-async function rpc(url, sessionId, id, method, params = {}) {
+async function rpc(url, sessionId, id, method, params = {}, bearerToken = null) {
   const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
   if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+  if (bearerToken) headers.Authorization = `Bearer ${bearerToken}`;
   const res = await fetch(url, {
     method: 'POST',
     headers,
@@ -71,6 +72,7 @@ test('unexpected exit reconnects with backoff and does not PID-restore', async (
 
 test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart does not duplicate tasks', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-ingress-gw-'));
+  const bearerToken = 'ingress-gateway-token-0123456789abcdef';
   const fakeAgent = path.join(cwd, 'fake-agent');
   await fs.writeFile(fakeAgent, '#!/bin/sh\nsleep 0.4\nprintf async-ok\n', { mode: 0o700 });
   const forwarded = [];
@@ -93,6 +95,7 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     host: '127.0.0.1',
     remoteRouter,
     agentBinaries: { cursor: fakeAgent },
+    bearerToken,
   });
   const listening = await gateway.listen();
   const harness = await makeAdapterHarness({ mcp_url: listening.url });
@@ -105,10 +108,10 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
       protocolVersion: '2025-06-18',
       capabilities: {},
       clientInfo: { name: 'chatgpt', version: '0' },
-    });
+    }, bearerToken);
     assert.equal(init.res.status, 200);
     assert.equal(init.body.result.serverInfo.name, 'chefgroep-commander-gateway');
-    const listed = await rpc(listening.url, init.sessionId, 2, 'tools/list');
+    const listed = await rpc(listening.url, init.sessionId, 2, 'tools/list', {}, bearerToken);
     assert.deepEqual(
       listed.body.result.tools.map((tool) => tool.name),
       ['machine.run', 'machine.screenshot', 'machine.task'],
@@ -116,31 +119,31 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     const missingDevice = await rpc(listening.url, init.sessionId, 3, 'tools/call', {
       name: 'machine.run',
       arguments: { command: 'true' },
-    });
+    }, bearerToken);
     assert.match(missingDevice.body.error.message, /device_id/);
     const onA = await rpc(listening.url, init.sessionId, 4, 'tools/call', {
       name: 'machine.run',
       arguments: { device_id: 'dev_a', command: 'printf a-ok' },
-    });
+    }, bearerToken);
     assert.equal(onA.body.result.structuredContent.device_id, 'dev_a');
     assert.equal(onA.body.result.structuredContent.stdout, 'a-ok');
     const onB = await rpc(listening.url, init.sessionId, 5, 'tools/call', {
       name: 'machine.run',
       arguments: { device_id: 'dev_b', command: 'printf b-ok' },
-    });
+    }, bearerToken);
     assert.equal(onB.body.result.structuredContent.device_id, 'dev_b');
     assert.equal(forwarded.length, 1);
 
     const started = await rpc(listening.url, init.sessionId, 6, 'tools/call', {
       name: 'machine.task',
       arguments: { device_id: 'dev_a', action: 'start', agent_type: 'cursor', prompt: 'hold', cwd },
-    });
+    }, bearerToken);
     const taskId = started.body.result.structuredContent.task_id;
     await runtime.restart();
     const after = await rpc(listening.url, init.sessionId, 7, 'tools/call', {
       name: 'machine.task',
       arguments: { device_id: 'dev_a', action: 'status', task_id: taskId },
-    });
+    }, bearerToken);
     assert.equal(after.body.result.structuredContent.task_id, taskId);
     assert.ok(['running', 'done'].includes(after.body.result.structuredContent.status));
     assert.equal(runtime.snapshot().state, 'running');
