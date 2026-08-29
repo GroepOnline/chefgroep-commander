@@ -125,12 +125,20 @@ export class CommandWorkloadGrantBroker {
       if (error instanceof WorkloadGrantError) throw error;
       throw new WorkloadGrantError('workload grant helper returned invalid JSON');
     }
-    const lease = validateGitGrant(parsed);
+    let lease;
+    try {
+      lease = validateGitGrant(parsed);
+    } catch (error) {
+      // The helper has already issued the credential at this point. Never
+      // leave a token live merely because its metadata failed validation.
+      if (typeof parsed?.git?.password === 'string' && parsed.git.password.trim()) {
+        await this.#revokeToken(parsed.git.password);
+      }
+      throw error;
+    }
     if (parsed.repository !== repository || parsed.permissions?.contents !== 'read') {
       try {
-        await runHelper(this.command, ['release'], {
-          input: JSON.stringify({ token: lease.git.password }), env: this.env, timeoutMs: this.timeoutMs,
-        });
+        await this.#revokeToken(lease.git.password);
       } catch {
         throw new WorkloadGrantError('mis-scoped workload grant could not be revoked');
       }
@@ -140,12 +148,20 @@ export class CommandWorkloadGrantBroker {
     return parsed;
   }
 
+  async #revokeToken(token) {
+    try {
+      await runHelper(this.command, ['release'], {
+        input: JSON.stringify({ token }), env: this.env, timeoutMs: this.timeoutMs,
+      });
+    } catch {
+      throw new WorkloadGrantError('workload grant could not be revoked');
+    }
+  }
+
   async release(leaseId) {
     const token = this.#leases.get(leaseId);
     if (!token) throw new WorkloadGrantError('unknown workload grant lease');
-    await runHelper(this.command, ['release'], {
-      input: JSON.stringify({ token }), env: this.env, timeoutMs: this.timeoutMs,
-    });
+    await this.#revokeToken(token);
     this.#leases.delete(leaseId);
   }
 }

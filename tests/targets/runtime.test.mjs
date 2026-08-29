@@ -108,6 +108,53 @@ test('runtime composition rejects non-EU Daytona target', async () => {
     /DAYTONA_TARGET must be eu/,
   );
 });
+test('runtime composition rejects an unapproved HTTPS Daytona API host', async () => {
+  let loaded = false;
+  await assert.rejects(
+    createDaytonaTargetFabric({
+      env: {
+        COMMANDER_DAYTONA_TARGETS: '1',
+        DAYTONA_API_KEY: KEY,
+        DAYTONA_API_URL: 'https://untrusted.example/api',
+        DAYTONA_TARGET: 'eu',
+      },
+      loadSdk: async () => { loaded = true; return fakeSdk({}); },
+    }),
+    /DAYTONA_API_URL host is not approved/,
+  );
+  assert.equal(loaded, false);
+});
+test('runtime composition accepts an explicitly approved self-hosted API host', async () => {
+  const seen = {};
+  await createDaytonaTargetFabric({
+    env: {
+      COMMANDER_DAYTONA_TARGETS: '1',
+      DAYTONA_API_KEY: KEY,
+      DAYTONA_API_URL: 'https://daytona.internal/api',
+      DAYTONA_API_ALLOWED_HOSTS: 'daytona.internal',
+      DAYTONA_TARGET: 'eu',
+    },
+    loadSdk: async () => fakeSdk(seen),
+  });
+  assert.equal(seen.config.apiUrl, 'https://daytona.internal/api');
+});
+test('runtime composition rejects malformed approved-host policy before SDK load', async () => {
+  let loaded = false;
+  await assert.rejects(
+    createDaytonaTargetFabric({
+      env: {
+        COMMANDER_DAYTONA_TARGETS: '1',
+        DAYTONA_API_KEY: KEY,
+        DAYTONA_API_URL: 'https://daytona.internal/api',
+        COMMANDER_DAYTONA_APPROVED_API_HOSTS: 'https://daytona.internal/api',
+        DAYTONA_TARGET: 'eu',
+      },
+      loadSdk: async () => { loaded = true; return fakeSdk({}); },
+    }),
+    /contains an invalid host/,
+  );
+  assert.equal(loaded, false);
+});
 test('SDK initialization failures never echo provider credentials', async () => {
   let message = '';
   try {

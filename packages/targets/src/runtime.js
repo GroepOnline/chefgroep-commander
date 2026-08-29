@@ -4,6 +4,8 @@ import { TargetFabric } from './fabric.js';
 const DEFAULT_DAYTONA_API_URL = 'https://app.daytona.io/api';
 const DEFAULT_DAYTONA_TARGET = 'eu';
 const DAYTONA_KEY = /^dtn_[A-Za-z0-9]{64}$/;
+const DEFAULT_APPROVED_API_HOSTS = Object.freeze(['app.daytona.io']);
+const APPROVED_HOSTS_ENV = 'COMMANDER_DAYTONA_APPROVED_API_HOSTS';
 
 export class DaytonaRuntimeConfigError extends Error {
   constructor(message) {
@@ -12,7 +14,38 @@ export class DaytonaRuntimeConfigError extends Error {
   }
 }
 
-function runtimeConfig(env) {
+function approvedApiHosts(env, configuredHosts) {
+  const raw = configuredHosts ?? env[APPROVED_HOSTS_ENV]
+    ?? env.COMMANDER_DAYTONA_APPROVED_HOSTS
+    ?? env.DAYTONA_API_ALLOWED_HOSTS
+    ?? env.DAYTONA_ALLOWED_API_HOSTS;
+  if (raw === undefined || raw === null || raw === '') return new Set(DEFAULT_APPROVED_API_HOSTS);
+  const values = Array.isArray(raw) ? raw : String(raw).split(',');
+  const hosts = new Set();
+  for (const value of values) {
+    const host = String(value).trim().toLowerCase();
+    // Host entries are deliberately hostnames/IP literals only. A URL, path,
+    // wildcard, or userinfo entry would make the policy ambiguous.
+    if (!host || host.includes('://') || host.includes('/') || host.includes('?')
+      || host.includes('#') || host.includes('@')) {
+      throw new DaytonaRuntimeConfigError(`${APPROVED_HOSTS_ENV} contains an invalid host`);
+    }
+    try {
+      const candidate = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;
+      const parsed = new URL(`https://${candidate}`);
+      if (parsed.hostname !== candidate || parsed.username || parsed.password || parsed.pathname !== '/' || parsed.port) {
+        throw new Error('invalid host');
+      }
+      hosts.add(parsed.hostname);
+    } catch {
+      throw new DaytonaRuntimeConfigError(`${APPROVED_HOSTS_ENV} contains an invalid host`);
+    }
+  }
+  if (!hosts.size) throw new DaytonaRuntimeConfigError(`${APPROVED_HOSTS_ENV} must contain at least one host`);
+  return hosts;
+}
+
+function runtimeConfig(env, { approvedApiHosts: configuredHosts } = {}) {
   if (String(env.COMMANDER_DAYTONA_TARGETS || '').trim() !== '1') {
     throw new DaytonaRuntimeConfigError('COMMANDER_DAYTONA_TARGETS=1 is required to enable Daytona targets');
   }
@@ -21,8 +54,21 @@ function runtimeConfig(env) {
     throw new DaytonaRuntimeConfigError('DAYTONA_API_KEY missing or invalid in Commander service environment');
   }
   const apiUrl = String(env.DAYTONA_API_URL || DEFAULT_DAYTONA_API_URL).trim().replace(/\/$/, '');
-  if (!apiUrl.startsWith('https://')) {
+  let parsedApiUrl;
+  try {
+    parsedApiUrl = new URL(apiUrl);
+  } catch {
+    throw new DaytonaRuntimeConfigError('DAYTONA_API_URL must be a valid HTTPS URL');
+  }
+  if (parsedApiUrl.protocol !== 'https:' || parsedApiUrl.username || parsedApiUrl.password
+    || parsedApiUrl.hash || parsedApiUrl.search) {
     throw new DaytonaRuntimeConfigError('DAYTONA_API_URL must use https');
+  }
+  const hosts = approvedApiHosts(env, configuredHosts);
+  if (!hosts.has(parsedApiUrl.hostname)) {
+    throw new DaytonaRuntimeConfigError(
+      `DAYTONA_API_URL host is not approved; configure ${APPROVED_HOSTS_ENV} for an explicit self-host`,
+    );
   }
   const target = String(env.DAYTONA_TARGET || DEFAULT_DAYTONA_TARGET).trim().toLowerCase();
   if (target !== 'eu') {
@@ -38,8 +84,9 @@ export async function createDaytonaTargetFabric({
   grantBroker = null,
   artifactResolver = null,
   now = () => Date.now(),
+  approvedApiHosts: configuredHosts = undefined,
 } = {}) {
-  const config = runtimeConfig(env);
+  const config = runtimeConfig(env, { approvedApiHosts: configuredHosts });
   const sdk = await loadSdk();
   if (typeof sdk?.Daytona !== 'function' || typeof sdk?.Image?.base !== 'function') {
     throw new DaytonaRuntimeConfigError('@daytona/sdk must export Daytona and Image.base');
