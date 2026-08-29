@@ -14,6 +14,7 @@ const doctor = fs.readFileSync('deploy/linux/doctor.sh', 'utf8');
 test('first-party unit is side-by-side and hardened', () => {
   assert.match(unit, /chefgroep-commander\/current\/packages\/gateway\/src\/cli\.mjs/);
   assert.match(unit, /NoNewPrivileges=true/);
+  assert.doesNotMatch(unit, /ProtectKernelModules=true/);
   assert.match(unit, /Restart=on-failure/);
   assert.doesNotMatch(unit, /mcp\.desktopcommander\.app|@wonderwhy-er/);
 });

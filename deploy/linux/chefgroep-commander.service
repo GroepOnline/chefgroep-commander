@@ -15,7 +15,9 @@ KillMode=mixed
 NoNewPrivileges=true
 RestrictSUIDSGID=true
 ProtectKernelTunables=true
-ProtectKernelModules=true
+# ProtectKernelModules is intentionally omitted for user-manager portability;
+# unprivileged Commander cannot load kernel modules and restricted user managers
+# can fail the service at CAPABILITIES setup when this directive is present.
 ProtectControlGroups=true
 LockPersonality=true
 UMask=0077
