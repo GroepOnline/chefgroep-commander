@@ -6,9 +6,13 @@
 
 #![allow(dead_code)]
 
+#[cfg(unix)]
+pub mod process;
 pub mod runtime;
 pub mod search;
 pub mod snapshot;
+#[cfg(unix)]
+pub mod supervise;
 
 pub const DEFAULT_RING_BYTES: usize = 1024 * 1024;
 

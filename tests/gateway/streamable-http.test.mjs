@@ -6,6 +6,68 @@ import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
 
+async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
+  const binary = path.join(cwd, 'fake-commanderd');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+const fs = require('node:fs');
+const readline = require('node:readline');
+const args = process.argv.slice(2);
+const statePath = args[args.indexOf('--state') + 1];
+const deviceId = args[args.indexOf('--device') + 1];
+let runtime = { schema_version: 1, device_id: deviceId, sessions: [], jobs: [], tasks: [] };
+try { runtime = JSON.parse(fs.readFileSync(statePath, 'utf8')); } catch {}
+const snapshots = new Map();
+function persist() {
+  fs.mkdirSync(require('node:path').dirname(statePath), { recursive: true });
+  fs.writeFileSync(statePath, JSON.stringify(runtime));
+}
+function reply(value) { process.stdout.write(JSON.stringify(value) + '\\n'); }
+reply({ event: 'ready', device_id: deviceId, reconcile: { jobs_checked: 0, process_groups_killed: 0, jobs_lost: 0, tasks_lost: 0 } });
+const rl = readline.createInterface({ input: process.stdin });
+rl.on('line', (line) => {
+  const req = JSON.parse(line);
+  if (req.action === 'spawn') {
+    const snapshot = {
+      device_id: deviceId, session_id: req.session_id, job_id: req.job_id,
+      pid: process.pid, pgid: process.pid, state: 'exited', exit_code: 0, signal: null,
+      stdout: ${JSON.stringify(stdoutText)}, stderr: '', stdout_cursor: ${stdoutText.length}, stderr_cursor: 0
+    };
+    snapshots.set(req.job_id, snapshot);
+    runtime.jobs = runtime.jobs || [];
+    runtime.jobs.push({
+      job_id: req.job_id, session_id: req.session_id, pid: process.pid, pgid: process.pid,
+      state: 'exited', exit_code: 0, signal: null, runtime_owner: 'commanderd',
+      reason: 'fake-native-supervisor', updated_at_ms: Date.now()
+    });
+    persist();
+    reply({ id: req.id, ok: true, snapshot });
+    return;
+  }
+  if (req.action === 'snapshot') {
+    reply({ id: req.id, ok: true, snapshot: snapshots.get(req.job_id) });
+    return;
+  }
+  if (req.action === 'cancel') {
+    const snapshot = snapshots.get(req.job_id);
+    if (snapshot) snapshot.state = 'cancelled';
+    reply({ id: req.id, ok: true, snapshot });
+    return;
+  }
+  if (req.action === 'runtime') {
+    reply({ id: req.id, ok: true, runtime });
+    return;
+  }
+  if (req.action === 'shutdown') {
+    reply({ id: req.id, ok: true, cancelled_jobs: 0 });
+    setImmediate(() => process.exit(0));
+    return;
+  }
+  reply({ id: req.id, ok: false, error: 'unsupported action ' + req.action });
+});
+`, { mode: 0o700 });
+  return binary;
+}
+
 async function mcp(url, { method, body, sessionId, origin } = {}) {
   const headers = {
     'Content-Type': 'application/json',
@@ -141,6 +203,87 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(env.address, undefined);
   } finally {
     delete process.env.CHEF_FAKE_SERVICE_TOKEN;
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+
+test('machine.run can use the native commanderd seam without changing MCP shape', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-gw-'));
+  const persistDir = path.join(cwd, 'state');
+  await fs.mkdir(persistDir, { recursive: true });
+  const binary = await fakeNativeSupervisor(cwd, 'native-gateway');
+  const gw = createGateway({
+    deviceId: 'dev-native-gw', cwd, persistDir, nativeCommanderdPath: binary,
+    allowedDirectories: [cwd],
+  });
+  const { url } = await gw.listen();
+  try {
+    const init = await mcp(url, { body: {
+      jsonrpc: '2.0', id: 20, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' },
+      },
+    } });
+    const run = await mcp(url, { sessionId: init.sessionId, body: {
+      jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'machine.run', arguments: {
+        device_id: 'dev-native-gw', session_id: 'native-chat', command: 'printf ignored-by-fake',
+      } },
+    } });
+    assert.equal(run.res.status, 200);
+    const result = run.json.result.structuredContent;
+    assert.equal(result.protocol, 'chefgroep.commander.protocol.v1');
+    assert.equal(result.stdout, 'native-gateway');
+    assert.equal(result.device_id, 'dev-native-gw');
+    assert.equal(result.session_id, 'native-chat');
+    assert.match(result.job_id, /^job_[0-9a-f]{32}$/);
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('concurrent native machine.run calls share one persistent ledger writer and do not mutate Node runtime.json', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-run-ledger-'));
+  const persistDir = path.join(cwd, 'state');
+  await fs.mkdir(persistDir, { recursive: true });
+  const binary = await fakeNativeSupervisor(cwd, 'isolated');
+  const gw = createGateway({
+    deviceId: 'dev-run-ledger', cwd, persistDir, nativeCommanderdPath: binary,
+    allowedDirectories: [cwd],
+  });
+  const { url } = await gw.listen();
+  try {
+    const init = await mcp(url, { body: {
+      jsonrpc: '2.0', id: 30, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' },
+      },
+    } });
+    const runs = await Promise.all([31, 32].map((id) => mcp(url, { sessionId: init.sessionId, body: {
+      jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'machine.run', arguments: {
+        device_id: 'dev-run-ledger', session_id: 'native-isolated', command: 'printf ignored-by-fake',
+      } },
+    } })));
+    assert.ok(runs.every((run) => run.res.status === 200));
+    const jobIds = runs.map((run) => run.json.result.structuredContent.job_id);
+    const nodeLedgerPath = path.join(persistDir, 'runtime.json');
+    const nativeLedgerPath = path.join(persistDir, 'native-run-runtime.json');
+    const nativeLedger = JSON.parse(await fs.readFile(nativeLedgerPath, 'utf8'));
+    assert.deepEqual(
+      nativeLedger.jobs.map((job) => job.job_id).sort(),
+      [...jobIds].sort(),
+    );
+    assert.ok(nativeLedger.jobs.every((job) => job.runtime_owner === 'commanderd'));
+    let nodeJobs = [];
+    try {
+      const nodeLedger = JSON.parse(await fs.readFile(nodeLedgerPath, 'utf8'));
+      nodeJobs = Array.isArray(nodeLedger.jobs) ? nodeLedger.jobs : [];
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    assert.equal(nodeJobs.filter((job) => jobIds.includes(job.job_id)).length, 0);
+    assert.equal(nodeJobs.filter((job) => job.runtime_owner === 'commanderd').length, 0);
+  } finally {
     await gw.close();
     await fs.rm(cwd, { recursive: true, force: true });
   }

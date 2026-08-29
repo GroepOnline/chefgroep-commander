@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { JobSupervisor } from '../../packages/jobs/src/supervisor.js';
+import { Policy } from '../../packages/policy/src/index.js';
+import { NativeTaskRunner } from '../../packages/tasks/src/native-runner.js';
+
+class FakeNativeClient {
+  constructor(deviceId) {
+    this.deviceId = deviceId;
+    this.jobs = new Map();
+    this.tasks = new Map();
+    this.pid = 4000;
+  }
+  async spawn(prepared) {
+    const snapshot = { device_id: prepared.device_id, session_id: prepared.session_id, job_id: prepared.job_id,
+      pid: ++this.pid, pgid: this.pid, state: 'running', exit_code: null, signal: null,
+      stdout: '', stderr: '', stdout_cursor: 0, stderr_cursor: 0 };
+    this.jobs.set(prepared.job_id, snapshot); return snapshot;
+  }
+  async snapshot(jobId) { return this.jobs.get(jobId); }
+  async cancel(jobId) { const s=this.jobs.get(jobId); Object.assign(s,{state:'cancelled',signal:'SIGTERM'}); return s; }
+  async recordTask(task) { this.tasks.set(task.task_id,{...task}); }
+  async runtime() { return { device_id:this.deviceId, jobs:[...this.jobs.values()], tasks:[...this.tasks.values()] }; }
+  async close() {}
+  finish(jobId, stdout='ok') { const s=this.jobs.get(jobId); Object.assign(s,{state:'exited',exit_code:0,stdout,stdout_cursor:stdout.length}); }
+}
+
+async function fixture() {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(),'commander-native-task-'));
+  const agent = path.join(cwd,'agent'); await fs.writeFile(agent,'#!/bin/sh\n', {mode:0o700});
+  const policy = Policy.forMcp({ principal:{id:'native-task-test',kind:'mcp'}, allowedDirectories:[cwd] });
+  const supervisor = new JobSupervisor({device_id:'dev-native-task',host:'test-host',policy});
+  const client = new FakeNativeClient('dev-native-task');
+  const runner = new NativeTaskRunner({supervisor,binaries:{cursor:agent},client});
+  return {cwd,supervisor,client,runner};
+}
+
+test('native task start/status completes through persistent client contract', async () => {
+  const {cwd,supervisor,client,runner}=await fixture();
+  try {
+    const started=await runner.start({task_id:'task_native_done',agent_type:'cursor',prompt:'go',cwd,timeout_ms:2000});
+    assert.equal(started.status,'running');
+    client.finish(started.evidence.job_id,'native-ok');
+    await new Promise(r=>setTimeout(r,80));
+    const done=await runner.status('task_native_done');
+    assert.equal(done.status,'done'); assert.equal(done.result.stdout,'native-ok');
+    assert.equal(client.tasks.get('task_native_done').state,'exited');
+  } finally { await runner.dispose(); supervisor.dispose(); await fs.rm(cwd,{recursive:true,force:true}); }
+});
+
+test('native task cancel preserves rejected semantics', async () => {
+  const {cwd,supervisor,client,runner}=await fixture();
+  try {
+    const started=await runner.start({task_id:'task_native_cancel',agent_type:'cursor',prompt:'go',cwd,timeout_ms:2000});
+    const cancelled=await runner.cancel(started.task_id);
+    assert.equal(cancelled.status,'rejected');
+    assert.equal(client.tasks.get(started.task_id).state,'cancelled');
+  } finally { await runner.dispose(); supervisor.dispose(); await fs.rm(cwd,{recursive:true,force:true}); }
+});
+
+test('native task poll failure records failed instead of leaving running', async () => {
+  const {cwd,supervisor,client,runner}=await fixture();
+  try {
+    client.snapshot = async () => { throw new Error('snapshot poll failed'); };
+    const started=await runner.start({task_id:'task_native_poll',agent_type:'cursor',prompt:'go',cwd,timeout_ms:2000});
+    assert.equal(started.status,'running');
+    await runner.tasks.get(started.task_id).waiter;
+    const failed=await runner.status('task_native_poll');
+    assert.equal(failed.status,'failed');
+    assert.match(failed.error,/snapshot poll failed/);
+    assert.equal(client.tasks.get('task_native_poll').state,'failed');
+    const restarted=new NativeTaskRunner({
+      supervisor, binaries:{cursor:path.join(cwd,'agent')}, client,
+    });
+    const recovered=await restarted.status('task_native_poll');
+    assert.equal(recovered.status,'failed');
+    assert.match(recovered.error,/snapshot poll failed/);
+  } finally { await runner.dispose(); supervisor.dispose(); await fs.rm(cwd,{recursive:true,force:true}); }
+});

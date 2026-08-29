@@ -44,6 +44,12 @@ When implementation choices conflict with these documents, update an ADR first r
 7. Stateless gateway + private device routing.
 8. One-call bounded task execution and ChefGroep integrations.
 
+## Validation routing
+
+Before probing a fleet host directly, use the repository execution contract as the source of truth: inspect the workflow, its runner labels/capabilities, and the current exact-head CI run. Host-level SSH debugging is a fallback only when that declared runner lane is unavailable or the runner itself is the failing component.
+
+Validation evidence is SHA-scoped. After any head change, do not reuse green tests, approvals, or runtime evidence from an older commit as exact-head proof; rerun the required gates and bind the evidence to the new head SHA.
+
 ## Quality gate
 
 Every lane should leave:

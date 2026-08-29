@@ -6,6 +6,8 @@ export { DEFAULT_RING_BYTES, OutputRing } from './ring.js';
 export { WAIT_POLICIES, WaitError, assertWaitPolicy, evaluateWait } from './wait.js';
 export { SessionStore } from './session.js';
 export { RuntimeLedgerAdapter } from './runtime-ledger.js';
+export { runWithCommanderd, runWithCommanderdClient } from './native-runner.js';
+export { CommanderdClient } from './commanderd-client.js';
 export {
   JobSupervisor,
   getSharedSupervisor,

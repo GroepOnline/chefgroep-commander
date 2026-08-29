@@ -68,3 +68,7 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/deploy/*.test.mjs
+      - name: Optional ingress adapters
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/ingress/*.test.mjs
