@@ -1,5 +1,32 @@
-# Compound Engineering — tracked defaults.
-# Live checkout overrides: config.local.yaml (gitignored).
-# Native Cursor plugin is fallback only when this directory is absent.
+# Compound Engineering — tracked ChefGroep Commander defaults.
+# Live checkout may override keys in gitignored config.local.yaml.
+# This overlay is CLI-portable (Cursor, Pi, Codex, Claude). The native
+# Cursor plugin is Cursor-only fallback when this directory is absent.
+# Pulse name is ChefGroep Commander, never Spiral. No product analytics
+# (Commander telemetry stays off-by-default; do not set pulse_analytics_source).
 
 docs_root: .compound-engineering/artifacts
+
+pulse_product_name: ChefGroep Commander
+pulse_lookback_default: 7d
+
+plan_output: md
+brainstorm_output: md
+ideate_output: md
+
+plan_skip_scoping_confirm: true
+
+pr_teaching_section: true
+pr_teaching_archive: false
+
+auto_babysit: false
+
+# ce-work standing engine: shell units to another CLI. Off: the current
+# harness authors units in-session (Cursor Task, Pi Laguna, Codex, …).
+# harness: grok = xAI grok-cli, not chat Grok and not Cursor Task slugs.
+# Do not put cursor-grok-* here; Pi cannot serve them. Do not enable
+# grok-cli without that CLI. Cursor-only peer/farm keys stay out of this
+# tracked file (they would make Pi spawn cursor-agent).
+work_engine_mode: off
+
+ce_promote_spiral_optout: true

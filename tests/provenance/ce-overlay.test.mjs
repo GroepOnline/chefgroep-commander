@@ -128,6 +128,50 @@ test("tracked config.yaml sets uncommented docs_root to overlay artifacts", () =
   assert.equal(trackedConfigDocsRoot(), EXPECTED_DOCS_ROOT);
 });
 
+test("tracked config.yaml fail-closes CE babysit and Spiral pulse", () => {
+  const text = fs.readFileSync(path.join(ROOT, TRACKED_CONFIG), "utf8");
+  assert.match(text, /^auto_babysit\s*:\s*false\s*$/m);
+  assert.match(text, /^pulse_product_name\s*:\s*ChefGroep Commander\s*$/m);
+  assert.doesNotMatch(text, /^pulse_product_name\s*:\s*Spiral/m);
+  assert.doesNotMatch(text, /^pulse_analytics_source\s*:/m);
+});
+
+test("tracked config.yaml does not farm ce-work to grok-cli or cursor-agent", () => {
+  const text = fs.readFileSync(path.join(ROOT, TRACKED_CONFIG), "utf8");
+  const live = text
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      return trimmed && !trimmed.startsWith("#");
+    })
+    .join("\n");
+  assert.match(text, /^work_engine_mode\s*:\s*off\s*$/m);
+  assert.doesNotMatch(live, /^\s*-\s*harness:\s*grok\s*$/m);
+  assert.doesNotMatch(live, /^cross_model_peer\s*:/m);
+  assert.doesNotMatch(live, /cursor-grok/);
+});
+
+test("AGENTS.md fences Pi off the Cursor plugin and Task slugs", () => {
+  const text = fs.readFileSync(path.join(ROOT, "AGENTS.md"), "utf8");
+  assert.match(text, /Pi, Codex, and Claude never enable it/);
+  assert.match(text, /never spawn `cursor-agent`/);
+  assert.match(text, /never copy Cursor Task slugs \(`cursor-grok-\*`\)/);
+  assert.match(text, /\/principle` → `principle-meta`/);
+});
+
+test("project CE satellite is ChefGroep-stamped and does not farm grok-cli", () => {
+  const rel = ".cursor/skills/chefgroep-commander-compound-engineering/SKILL.md";
+  const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+  assert.match(text, /^extends:\s*compound-engineering-meta\s*$/m);
+  assert.match(text, /work_engine_mode: off/);
+  assert.match(text, /principle-meta/);
+  assert.match(text, /`harness: grok` is grok-cli/);
+  assert.doesNotMatch(text, /prefer grok, then Cursor composer/i);
+  assert.doesNotMatch(text, /^\s*-\s*harness:\s*grok\s*$/m);
+  const lines = text.split(/\r?\n/).length;
+  assert.ok(lines <= 80, `${rel} is ${lines} lines (satellite max 80)`);
+});
+
 test("tracked config.local.example.yaml exists and is trackable", () => {
   const abs = path.join(ROOT, TRACKED_EXAMPLE);
   assert.equal(fs.existsSync(abs), true, `${TRACKED_EXAMPLE} must exist`);
