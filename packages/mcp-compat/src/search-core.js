@@ -10,6 +10,9 @@ import path from 'node:path';
 
 export const SKIP_DIRS = new Set(['node_modules', '.git']);
 export const DEFAULT_MAX = 500;
+// Keep untrusted paths (including FIFOs) from turning a search into an
+// unbounded read. The native commanderd search will expose the same bound.
+export const DEFAULT_MAX_SEARCH_FILE_BYTES = 16 * 1024 * 1024;
 
 export function isUnderRoot(candidate, root) {
   const resolved = path.resolve(candidate);
@@ -36,6 +39,32 @@ export function buildContentRegex(pattern, opts = {}) {
   }
 }
 
+function hasSkippedCanonicalComponent(candidate, root) {
+  const relative = path.relative(path.resolve(root), path.resolve(candidate));
+  return relative
+    .split(path.sep)
+    .some((component) => component.length > 0 && SKIP_DIRS.has(component));
+}
+
+async function readRegularFile(filePath, maxBytes) {
+  let handle;
+  try {
+    // O_NONBLOCK prevents opening a FIFO from waiting forever. O_NOFOLLOW
+    // closes the symlink-replacement race after canonical path validation.
+    handle = await fs.open(
+      filePath,
+      fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+    );
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.size > maxBytes) return null;
+    return await handle.readFile({ encoding: 'utf8' });
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => {});
+  }
+}
+
 /**
  * @param {{
  *   rootPath: string,
@@ -50,6 +79,7 @@ export function buildContentRegex(pattern, opts = {}) {
  *   deadline?: number | null,
  *   validatePath: (p: string) => Promise<string>,
  *   isCancelled?: () => boolean,
+ *   maxFileBytes?: number,
  * }} options
  * @returns {Promise<{ results: object[], totalMatches: number, filesVisited: number, dirsVisited: number }>}
  */
@@ -64,6 +94,7 @@ export async function walkSearch(options) {
   const validatePath = options.validatePath;
   const isCancelled = options.isCancelled ?? (() => false);
   const deadline = options.deadline ?? null;
+  const maxFileBytes = options.maxFileBytes ?? DEFAULT_MAX_SEARCH_FILE_BYTES;
   let completeEarly = false;
   const contentRe =
     options.searchType === 'content' ? buildContentRegex(options.pattern, options) : null;
@@ -91,6 +122,7 @@ export async function walkSearch(options) {
       return;
     }
     if (!isUnderRoot(canonicalDir, options.rootPath)) return;
+    if (hasSkippedCanonicalComponent(canonicalDir, options.rootPath)) return;
     if (visitedDirs.has(canonicalDir)) return;
     visitedDirs.add(canonicalDir);
     dirsVisited += 1;
@@ -122,7 +154,7 @@ export async function walkSearch(options) {
           continue;
         }
         if (st.isDirectory()) {
-          if (SKIP_DIRS.has(path.basename(validated))) continue;
+          if (hasSkippedCanonicalComponent(validated, options.rootPath)) continue;
           await walk(validated, true);
           continue;
         }
@@ -147,6 +179,16 @@ export async function walkSearch(options) {
       }
 
       if (validated === undefined) continue;
+      if (hasSkippedCanonicalComponent(validated, options.rootPath)) continue;
+      // Verify that a candidate is a bounded regular file before counting it
+      // or attempting content reads. This also excludes FIFOs/devices.
+      let fileStats;
+      try {
+        fileStats = await fs.stat(validated);
+      } catch {
+        continue;
+      }
+      if (!fileStats.isFile() || fileStats.size > maxFileBytes) continue;
       filesVisited += 1;
       if (fileRe && !fileRe.test(ent.name)) continue;
       if (options.searchType === 'files') {
@@ -161,12 +203,8 @@ export async function walkSearch(options) {
         }
         continue;
       }
-      let text;
-      try {
-        text = await fs.readFile(validated, 'utf8');
-      } catch {
-        continue;
-      }
+      const text = await readRegularFile(validated, maxFileBytes);
+      if (text === null) continue;
       if (shouldStop()) break;
       if (literalNeedle !== null) {
         const hay = options.ignoreCase === false ? text : text.toLowerCase();

@@ -65,6 +65,7 @@ export async function handleStartSearch(args: unknown): Promise<ServerResult> {
 
     return {
       content: [{ type: "text", text: output }],
+      isError: result.isError,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);

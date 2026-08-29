@@ -197,6 +197,31 @@ test('directory symlinks cannot bypass skipped directory names', async () => {
   });
 });
 
+test('canonical path components prune aliases into skipped directories', async () => {
+  await withCorpus(async (root) => {
+    const gitTarget = path.join(root, '.git', 'objects');
+    const modulesTarget = path.join(root, 'node_modules', 'pkg');
+    await fs.mkdir(gitTarget, { recursive: true });
+    await fs.mkdir(modulesTarget, { recursive: true });
+    await fs.writeFile(path.join(gitTarget, 'secret.txt'), 'CHE_NEEDLE\n');
+    await fs.writeFile(path.join(modulesTarget, 'secret.txt'), 'CHE_NEEDLE\n');
+    await fs.symlink(gitTarget, path.join(root, 'git-alias'));
+    await fs.symlink(modulesTarget, path.join(root, 'modules-alias'));
+    await fs.writeFile(path.join(root, 'inside.txt'), 'CHE_NEEDLE\n');
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 50,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.deepEqual(results.map((result) => result.file), [await fs.realpath(path.join(root, 'inside.txt'))]);
+  });
+});
+
 test('ancestor directory symlink does not recurse indefinitely', async () => {
   await withCorpus(async (root) => {
     await fs.mkdir(path.join(root, 'sub'));
@@ -406,5 +431,23 @@ test('validatePath is enforced before descending into subdirectories', async () 
         (candidate) => !candidate.startsWith(path.join(root, 'blocked') + path.sep),
       ),
     );
+  });
+});
+
+test('search skips non-regular and oversized files before reading them', async () => {
+  await withCorpus(async (root) => {
+    await fs.writeFile(path.join(root, 'small.txt'), 'CHE_NEEDLE\n');
+    await fs.writeFile(path.join(root, 'large.txt'), 'CHE_NEEDLE\n'.repeat(4));
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      maxResults: 50,
+      maxFileBytes: 16,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(root, 'small.txt')));
   });
 });
