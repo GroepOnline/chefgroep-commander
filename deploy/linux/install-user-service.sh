@@ -27,6 +27,7 @@ EOF
 fi
 
 node "$ROOT/deploy/linux/ensure-runtime-env.mjs" "$CONFIG_ROOT/env" "$HOME/.local/state/chefgroep-commander/jobs"
+node "$ROOT/deploy/linux/rewrite-commander-env.mjs" "$CONFIG_ROOT/env" source
 
 systemctl --user daemon-reload
 case "${1:-}" in
