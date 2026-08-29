@@ -14,16 +14,6 @@ const DEFAULT_MAX_RESULTS: usize = 500;
 // Keep room for the +1 truncation probe used by both search implementations.
 const MAX_SAFE_SEARCH_RESULTS: u64 = 9_007_199_254_740_990;
 const SKIP_DIRS: &[&str] = &["node_modules", ".git"];
-const NON_PORTABLE_REGEX: &[&str] = &[
-    r"\(\?[=!]",
-    r"\(\?<(?!=|!)",
-    r"\(\?(?:[imsxUnRu-]|P<|#)",
-    r"\(\?<(?=[=!])",
-    r"\\(?:[1-9][0-9]*|k<[^>]+>|k'[^']+'|g<[^>]+>)",
-    r"\\[pP]\{[^}]*\}",
-    r"\[\[:(?:\^)?[A-Za-z]+:\]\]",
-    r"\\(?:R|K|Q|E|N)",
-];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -294,6 +284,61 @@ fn normalize_max_results(raw: Option<f64>) -> io::Result<usize> {
     }
 }
 
+fn has_non_portable_construct(pattern: &str) -> bool {
+    let bytes = pattern.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'(' && i + 1 < bytes.len() && bytes[i + 1] == b'?' {
+            if i + 2 < bytes.len() {
+                let third = bytes[i + 2];
+                if third == b'=' || third == b'!' {
+                    return true;
+                }
+                if third == b'<' {
+                    return true;
+                }
+                if third == b'#' {
+                    return true;
+                }
+                if third == b'P' && i + 3 < bytes.len() && bytes[i + 3] == b'<' {
+                    return true;
+                }
+                if matches!(third, b'i' | b'm' | b's' | b'x' | b'U' | b'n' | b'R' | b'u' | b'-') {
+                    return true;
+                }
+            }
+        }
+        if bytes[i] == b'\\' {
+            if i + 1 >= bytes.len() {
+                return true;
+            }
+            let next = bytes[i + 1];
+            if next == b'p' || next == b'P' {
+                return true;
+            }
+            if matches!(next, b'R' | b'K' | b'Q' | b'E' | b'N') {
+                return true;
+            }
+            if next.is_ascii_digit() && next != b'0' {
+                return true;
+            }
+            if next == b'k'
+                && (pattern[i + 2..].starts_with("<") || pattern[i + 2..].starts_with("'"))
+            {
+                return true;
+            }
+            if next == b'g' && pattern[i + 2..].starts_with("<") {
+                return true;
+            }
+        }
+        if bytes[i] == b'[' && pattern[i..].starts_with("[[:") {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 fn assert_portable_pattern(
     pattern: &str,
     search_type: &SearchType,
@@ -305,15 +350,7 @@ fn assert_portable_pattern(
     if *search_type != SearchType::Content || literal_search {
         return Ok(());
     }
-    for meta in NON_PORTABLE_REGEX {
-        let re = Regex::new(meta).map_err(regex_error)?;
-        if re.is_match(pattern) {
-            return Err(invalid_input(
-                "unsupported regex construct: pattern is not portable between JavaScript and Rust regex",
-            ));
-        }
-    }
-    if has_unknown_escape(pattern) {
+    if has_non_portable_construct(pattern) || has_unknown_escape(pattern) {
         return Err(invalid_input(
             "unsupported regex construct: pattern is not portable between JavaScript and Rust regex",
         ));
