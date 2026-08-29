@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
+import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
@@ -15,6 +16,7 @@ import { createScreenshotResult, decodeScreenshotResult, SCREENSHOT_OMIT_REASON,
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
 export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
+export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
 const DEFAULT_SCREEN_RETENTION_MS = 15 * 60_000;
 const MAX_SCREEN_RETENTION_MS = 24 * 60 * 60_000;
 const CHATGPT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com'];
@@ -69,6 +71,18 @@ export function mcpImageFits(byteLength) {
   return 4 * Math.ceil(byteLength / 3) <= MAX_MCP_IMAGE_DATA_CHARS;
 }
 
+export function mcpImagePayloadFits(content) {
+  if (!Array.isArray(content)) return true;
+  let sum = 0;
+  for (const item of content) {
+    if (item?.type === 'image' && typeof item.data === 'string') {
+      sum += Buffer.byteLength(item.data, 'utf8');
+      if (sum > MAX_MCP_IMAGE_DATA_CHARS) return false;
+    }
+  }
+  return true;
+}
+
 function screenshotErrorMessage(code) {
   return SCREENSHOT_ERROR_MESSAGES[code] || SCREENSHOT_ERROR_MESSAGES.SCREEN_CAPTURE_FAILED;
 }
@@ -121,14 +135,13 @@ function applyScreenshotImageCap(result, wantImage) {
     return omitScreenshotImage(result, SCREENSHOT_OMIT_REASON.caller_declined);
   }
   const content = Array.isArray(result.content) ? result.content : [];
-  const oversize = content.some(
-    (item) => item?.type === 'image' && typeof item.data === 'string' && item.data.length > MAX_MCP_IMAGE_DATA_CHARS,
-  );
+  const payloadOversize = !mcpImagePayloadFits(content);
   const structured = result.structuredContent && typeof result.structuredContent === 'object'
     ? result.structuredContent
     : {};
+  if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.caller_declined)) return result;
   const claimedOversize = Number.isInteger(structured.bytes) && !mcpImageFits(structured.bytes);
-  if (oversize || (claimedOversize && content.some((item) => item?.type === 'image'))) {
+  if (payloadOversize || claimedOversize) {
     if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.encoded_size_cap)) return result;
     return omitScreenshotImage(result, SCREENSHOT_OMIT_REASON.encoded_size_cap);
   }
@@ -310,14 +323,17 @@ export function createGateway(options) {
           statePath: nativeTaskStatePath,
         })
       : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
-  const remoteRouter = options.remoteRouter || null;
   const bearerToken = options.bearerToken || null;
+  const screenRequireAuth = options.screenRequireAuth !== false;
+  const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
+    requireAuth: screenRequireAuth,
+    bearerConfigured: Boolean(bearerToken),
+  });
   const screenCapture = options.screenCapture || captureScreen;
   const measureScreenshots = options.measureScreenshots || measureManagedScreenshots;
   const screenPolicy = options.screenPolicy || null;
   const screenEnvironment = options.screenEnvironment || process.env;
   const screenOutputDir = options.screenOutputDir || defaultScreenOutputDir(screenEnvironment);
-  const screenRequireAuth = options.screenRequireAuth !== false;
   const screenRetentionMs = normalizeScreenRetentionMs(options.screenRetentionMs);
   const screenshotExpiryTimers = new Map();
   let captureGate = Promise.resolve();
@@ -397,9 +413,14 @@ export function createGateway(options) {
         }
         const sanitizeForwarded = FORWARD_SANITIZERS[name];
         try {
-          const forwarded = await remoteRouter.forward(addr.device_id, msg);
+          const forwarded = name === 'machine.screenshot'
+            ? await remoteRouter.forward(addr.device_id, msg, { timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS })
+            : await remoteRouter.forward(addr.device_id, msg);
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
+          if (err instanceof GatewayForwardAuthError) {
+            return jsonRpcError(id, -32007, err.message, { code: err.code });
+          }
           return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {
             code: err?.code || 'REMOTE_DEVICE_UNAVAILABLE',
           });
