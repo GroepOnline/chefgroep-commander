@@ -9,17 +9,15 @@ const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('search prefers native commanderd and keeps Node only as explicit compatibility fallback', () => {
   const manager = read('packages/mcp-compat/src/search-manager.ts');
+  const core = read('packages/mcp-compat/src/search-core.js');
   const filesystem = read('packages/mcp-compat/src/tools/filesystem.ts');
   const fallback = read('packages/jobs/src/node-search-fallback.js');
   const patterns = read('packages/jobs/src/search-pattern.js');
   assert.match(manager, /commanderd-native-preferred/);
   assert.match(manager, /COMMANDER_COMMANDERD_BIN/);
   assert.match(manager, /searchWithCommanderd/);
-  assert.match(manager, /searchInProcess/);
-  assert.match(manager, /node-in-process/);
-  assert.match(manager, /truncated: Boolean\(fallback\.truncated\)/);
-  assert.match(manager, /timedOut: Boolean\(fallback\.timedOut\)/);
-  assert.match(manager, /Native is authoritative/);
+  assert.match(manager, /search-core\.js/);
+  assert.match(manager, /node-transitional/);
   assert.match(manager, /throw err/);
   assert.match(filesystem, /getCanonicalAllowedDirs/);
   assert.match(filesystem, /outside allowedDirectories after canonicalization/);
@@ -28,8 +26,12 @@ test('search prefers native commanderd and keeps Node only as explicit compatibi
   assert.doesNotMatch(fallback, /catch \{[\s\S]*new RegExp\(esc/);
   assert.match(fallback, /entries\.sort\(compareNames\)/);
   assert.match(fallback, /assertSearchPattern/);
+  assert.doesNotMatch(core, /from ['"]@vscode\/ripgrep['"]/);
+  assert.doesNotMatch(core, /spawn\(.*\brg\b/);
   assert.doesNotMatch(manager, /from ['"]@vscode\/ripgrep['"]/);
   assert.doesNotMatch(manager, /spawn\(.*\brg\b/);
+  assert.match(core, /handle\.read\(/);
+  assert.doesNotMatch(core, /handle\.readFile\(/);
 });
 
 test('commanderd owns embedded search while snapshot remains the separate remainder', () => {

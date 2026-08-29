@@ -60,6 +60,10 @@ export async function handleStartSearch(args: unknown): Promise<ServerResult> {
       }
     }
 
+    if (result.nextOffset < result.totalResults) {
+      output += `\n📖 More results available. Use get_more_search_results with offset: ${result.nextOffset}`;
+    }
+
     if (result.isComplete) {
       output += `\n✅ Search completed.`;
     } else {
@@ -68,6 +72,7 @@ export async function handleStartSearch(args: unknown): Promise<ServerResult> {
 
     return {
       content: [{ type: "text", text: output }],
+      isError: result.isError,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
@@ -115,7 +120,7 @@ export async function handleGetMoreSearchResults(args: unknown): Promise<ServerR
     output += `Runtime: ${Math.round(results.runtime / 1000)}s\n`;
     output += `Total results found: ${results.totalResults} (${results.totalMatches} matches)\n`;
     
-    const offset = parsed.data.offset;
+    const offset = results.offset;
     
     if (offset < 0) {
       // Negative offset - tail behavior
@@ -146,9 +151,8 @@ export async function handleGetMoreSearchResults(args: unknown): Promise<ServerR
     }
 
     // Add pagination hints
-    if (offset >= 0 && results.hasMoreResults) {
-      const nextOffset = offset + results.returnedCount;
-      output += `\n📖 More results available. Use get_more_search_results with offset: ${nextOffset}`;
+    if (offset >= 0 && results.hasMoreResults && results.nextOffset !== undefined) {
+      output += `\n📖 More results available. Use get_more_search_results with offset: ${results.nextOffset}`;
     }
 
     if (results.isComplete) {

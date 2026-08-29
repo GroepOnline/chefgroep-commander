@@ -7,3 +7,9 @@ coverage/
 .home-isolated/
 vendor/upstream-desktop-commander/node_modules/
 vendor/upstream-desktop-commander/dist/
+
+.auto/log.jsonl
+.auto/*.out
+
+# Compound Engineering checkout-local settings (tracked: config.yaml + example)
+.compound-engineering/*.local.yaml

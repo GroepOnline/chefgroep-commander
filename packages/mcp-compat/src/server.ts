@@ -590,8 +590,9 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
                         Get more results from an active search with offset-based pagination.
                         
                         Supports partial result reading with:
-                        - 'offset' (start result index, default: 0)
+                        - 'offset' (start result index; omitted continues after the start preview)
                           * Positive: Start from result N (0-based indexing)
+                          * Explicit offset: 0 preserves the first page for compatibility
                           * Negative: Read last N results from end (tail behavior)
                         - 'length' (max results to read, default: 100)
                           * Used with positive offsets for range reading

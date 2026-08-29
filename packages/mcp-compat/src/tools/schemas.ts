@@ -212,7 +212,9 @@ export const StartSearchArgsSchema = z.object({
 
 export const GetMoreSearchResultsArgsSchema = z.object({
   sessionId: z.string(),
-  offset: z.number().optional().default(0),    // Same as file reading
+  // Omitted offset continues after start_search's preview. Pass offset: 0
+  // explicitly for the historical first-page read.
+  offset: z.number().optional(),
   length: z.number().optional().default(100),  // Same as file reading (but smaller default)
 });
 
