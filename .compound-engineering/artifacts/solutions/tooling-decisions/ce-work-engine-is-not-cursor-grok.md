@@ -1,7 +1,7 @@
 ---
 title: CE work engine grok is grok-cli, not Cursor Grok
 date: 2026-08-29
-last_updated: 2026-08-29
+last_updated: 2026-08-30
 category: tooling-decisions
 module: compound-engineering
 problem_type: tooling_decision
@@ -76,4 +76,4 @@ Same-host Grok still collapses to native when the Cursor session already is that
 - Overlay README: `.compound-engineering/README.md`
 - Tracked defaults: `.compound-engineering/config.yaml`
 - Provenance guard: `tests/provenance/ce-overlay.test.mjs`
-- Open overlay PR: GroepOnline/chefgroep-commander#31
+- Landed overlay PR: GroepOnline/chefgroep-commander#31 (`b77e260ca1ea0f4b9aa5a066602d70459798be07`)

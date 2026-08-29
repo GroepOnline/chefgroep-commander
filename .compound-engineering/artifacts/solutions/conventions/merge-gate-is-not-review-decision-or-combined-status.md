@@ -33,7 +33,9 @@ That latch is easy to miss-prove. Combined commit statuses, `gh pr list --json r
 
 This is workflow knowledge, not a code defect. The fail-closed job already exists. The gap is how agents **read** the latch when the usual helpers are down or lie by omission.
 
-Do not treat GroepOnline/chefgroep-commander#31 as landed. As of this writing it is still OPEN on `main`. A review on a SHA is not a merge.
+Historical note: #31 was still open while this solution was first captured. It
+subsequently merged as `b77e260ca1ea0f4b9aa5a066602d70459798be07` after the
+exact-head latch passed. The rule remains: a review on a SHA is not a merge.
 
 ## Guidance
 
@@ -120,7 +122,7 @@ The workflow's `always()` + explicit `exit 1` only helps if someone **looks at t
 - `gh pr view` / `gh pr list` shows empty or stale `reviewDecision`, but reviews exist.
 - GitHub MCP `get_status` or `GET /commits/{sha}/status` disagrees with Actions (typical: third-party apps on statuses, Actions on check-runs).
 - After rebase onto `main` or onto the live feature-branch tip: old `merge-gate` SUCCESS and old APPROVE OIDs are invalid.
-- Overlay or stacked PRs (including #31, still OPEN as of this writing): an APPROVE on a SHA without `merge-gate` SUCCESS on **that** SHA is not merge-ready.
+- Overlay or stacked PRs: an APPROVE on a SHA without `merge-gate` SUCCESS on **that** SHA is not merge-ready.
 
 ## Examples
 
@@ -166,9 +168,12 @@ chef-gh api "repos/GroepOnline/chefgroep-commander/commits/${HEAD}/check-runs" \
 # then squash; cite #26, not the pre-squash SHA
 ```
 
-### #31 — do not claim merged (as of this writing)
+### #31 — historical example, now merged
 
-Overlay PR GroepOnline/chefgroep-commander#31 is OPEN on `main` as of this writing (`mergedAt` null; branch not on `origin/main`). Treat it as not landed. A half-latch (APPROVE without live-head `merge-gate` SUCCESS) is still not merge-ready; do not infer that snapshot from this paragraph.
+During the original investigation, overlay PR #31 was open and therefore had
+to be treated as not landed. It merged later as
+`b77e260ca1ea0f4b9aa5a066602d70459798be07`. That later outcome does not
+retroactively turn its earlier half-latch into merge-ready evidence.
 
 ## Related
 
@@ -177,5 +182,5 @@ Overlay PR GroepOnline/chefgroep-commander#31 is OPEN on `main` as of this writi
 - `.github/workflows/ci.yml` — `merge-gate` job (`if: always()`, `needs: [baseline]`, non-success `exit 1`)
 - `tests/ci/merge-gate.test.mjs` — pins the fail-closed aggregator contract
 - GroepOnline/chefgroep-commander#26 — squash-merged 2026-08-29; this session's verified Kater-down land
-- GroepOnline/chefgroep-commander#31 — OPEN as of this writing; a half-latch is not merge-ready
+- GroepOnline/chefgroep-commander#31 — merged after its exact-head latch; useful historical half-latch example
 - `.compound-engineering/artifacts/solutions/tooling-decisions/ce-work-engine-is-not-cursor-grok.md` — same overlay campaign, different problem (grok-cli vs Cursor Grok)
