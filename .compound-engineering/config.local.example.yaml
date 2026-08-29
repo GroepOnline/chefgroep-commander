@@ -110,9 +110,10 @@
 # cross-model pass activates. Conversation instructions still win, and the
 # skills skip routes that cannot establish the required host/peer distinction.
 # `grok` prefers xAI grok-cli; Grok-via-Cursor is a different route and is
-# not selected by peer `grok` alone. ChefGroep tracked config uses composer.
+# not selected by peer `grok` alone. Leave unset on Pi: composer/cursor peers
+# farm cursor-agent. ChefGroep tracked config does not set this key.
 
-# cross_model_peer: composer       # codex | claude | grok | cursor | composer
+# cross_model_peer: composer       # Cursor-only; unset on Pi
 
 # --- ce-work implementation engine ---
 # Standing, per-checkout preferences for who authors implementation units. Live
@@ -126,7 +127,8 @@
 # Composer is a model family through Cursor: { harness: cursor, model: composer }.
 # Do not put CLI flags or commands here. A candidate equivalent to the current
 # host/default is skipped; a different explicit model in the same harness remains
-# eligible. ChefGroep tracked config keeps this off (in-session Task workers).
+# eligible. ChefGroep tracked config keeps this off (in-session on every CLI).
+# Do not paste cursor-grok-* slugs into a Pi checkout.
 
 # work_engine_mode: off           # off | prefer | require (default: off)
 # work_engine_preferences:

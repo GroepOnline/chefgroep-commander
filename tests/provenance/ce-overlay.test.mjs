@@ -136,12 +136,26 @@ test("tracked config.yaml fail-closes CE babysit and Spiral pulse", () => {
   assert.doesNotMatch(text, /^pulse_analytics_source\s*:/m);
 });
 
-test("tracked config.yaml does not farm ce-work or CE review to grok-cli", () => {
+test("tracked config.yaml does not farm ce-work to grok-cli or cursor-agent", () => {
   const text = fs.readFileSync(path.join(ROOT, TRACKED_CONFIG), "utf8");
+  const live = text
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      return trimmed && !trimmed.startsWith("#");
+    })
+    .join("\n");
   assert.match(text, /^work_engine_mode\s*:\s*off\s*$/m);
-  assert.doesNotMatch(text, /^\s*-\s*harness:\s*grok\s*$/m);
-  assert.match(text, /^cross_model_peer\s*:\s*composer\s*$/m);
-  assert.doesNotMatch(text, /^cross_model_peer\s*:\s*grok\s*$/m);
+  assert.doesNotMatch(live, /^\s*-\s*harness:\s*grok\s*$/m);
+  assert.doesNotMatch(live, /^cross_model_peer\s*:/m);
+  assert.doesNotMatch(live, /cursor-grok/);
+});
+
+test("AGENTS.md fences Pi off the Cursor plugin and Task slugs", () => {
+  const text = fs.readFileSync(path.join(ROOT, "AGENTS.md"), "utf8");
+  assert.match(text, /Pi, Codex, and Claude never enable it/);
+  assert.match(text, /never spawn `cursor-agent`/);
+  assert.match(text, /never copy Cursor Task slugs \(`cursor-grok-\*`\)/);
 });
 
 test("tracked config.local.example.yaml exists and is trackable", () => {

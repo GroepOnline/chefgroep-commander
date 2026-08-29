@@ -62,8 +62,8 @@ xAI's native Grok command-line harness. Compound Engineering keys named `grok` (
 
 ### grok-cursor
 
-Grok served through Cursor's agent CLI as an intermediary. Distinct from grok-cli and from in-session Cursor Task subagents. A `grok` peer or harness key does not select this route by itself.
+Grok served through Cursor's agent CLI as an intermediary. Distinct from grok-cli and from in-session Cursor Task subagents. A `grok` peer or harness key does not select this route by itself. Pi never uses this route.
 
 ## Flagged ambiguities
 
-*"Grok" in Compound Engineering yaml had been used as if it were Cursor chat Grok — harness and review-peer `grok` mean grok-cli; in-session Grok is Task; Grok through cursor-agent is grok-cursor.*
+*"Grok" in Compound Engineering yaml had been used as if it were Cursor chat Grok — harness and review-peer `grok` mean grok-cli; in-session Grok is Cursor Task; Grok through cursor-agent is grok-cursor; Pi Laguna is none of those. The native Cursor plugin is not Pi's CE fallback."*

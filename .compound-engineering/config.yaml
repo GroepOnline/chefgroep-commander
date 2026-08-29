@@ -1,6 +1,7 @@
 # Compound Engineering — tracked ChefGroep Commander defaults.
 # Live checkout may override keys in gitignored config.local.yaml.
-# Native Cursor plugin is fallback only when this directory is absent.
+# This overlay is CLI-portable (Cursor, Pi, Codex, Claude). The native
+# Cursor plugin is Cursor-only fallback when this directory is absent.
 # Pulse name is ChefGroep Commander, never Spiral. No product analytics
 # (Commander telemetry stays off-by-default; do not set pulse_analytics_source).
 
@@ -20,17 +21,12 @@ pr_teaching_archive: false
 
 auto_babysit: false
 
-# CE review peer is a separate CLI process. `grok` here means grok-cli, not
-# Cursor Grok 4.6. Composer via cursor-agent is the ChefGroep peer when CE
-# starts that pass. In-session Grok review stays Cursor Task, not this key.
-cross_model_peer: composer
-
-# ce-work standing engine: shell units to another CLI. Default off.
-# `harness: grok` is xAI grok-cli (separate product, separate subscription).
-# Cursor Grok in this chat is Task (`cursor-grok-4.6-xhigh`), not work_engine.
-# To farm via cursor-agent later: { harness: cursor, model: composer } or
-# { harness: cursor, model: cursor-grok-4.6-xhigh } (route grok-cursor).
-# Same-host Grok collapses to native; do not enable grok-cli without that CLI.
+# ce-work standing engine: shell units to another CLI. Off: the current
+# harness authors units in-session (Cursor Task, Pi Laguna, Codex, …).
+# harness: grok = xAI grok-cli, not chat Grok and not Cursor Task slugs.
+# Do not put cursor-grok-* here; Pi cannot serve them. Do not enable
+# grok-cli without that CLI. Cursor-only peer/farm keys stay out of this
+# tracked file (they would make Pi spawn cursor-agent).
 work_engine_mode: off
 
 ce_promote_spiral_optout: true
