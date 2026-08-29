@@ -24,12 +24,14 @@ Verified 2026-08-23: the fork’s `LICENSE` is MIT with the same Desktop Command
 
 ## OpenAI tunnel-client
 
-Optional OpenAI-specific private ingress sidecar (ADR-0007). Not Commander core. Not vendored as a binary.
+Optional ingress binary only, consumed by `packages/ingress-openai-tunnel`.
 
-- Repository: `openai/tunnel-client`
-- Pin: exact release `v0.0.13` (`4b5267f823be0b046bb883aacb51603cfde3a0ea`) in `third_party/openai-tunnel-client.lock.json`
-- License: Apache-2.0 — `LICENSES/openai-tunnel-client-Apache-2.0.txt` and `LICENSES/openai-tunnel-client-NOTICE.txt`
-- Role: later `tunnel-client-runtime` linux amd64/arm64 fetch against the lockfile; this repository does not commit the ZIP
+- Repository: `https://github.com/openai/tunnel-client`
+- License: Apache License 2.0 — `LICENSES/openai-tunnel-client-Apache-2.0.txt` and `LICENSES/openai-tunnel-client-NOTICE.txt`
+- Pin: exact tag `v0.0.13` (`4b5267f823be0b046bb883aacb51603cfde3a0ea`) in `third_party/openai-tunnel-client.lock.json`
+- Fleet artifacts: `tunnel-client-runtime` linux amd64/arm64. Binaries are not committed.
+- Not vendored into Commander core. `commanderd`, protocol types, and `packages/gateway` do not import it.
+- Never download `latest`. Verify sha256 before extract.
 
 ## chat-on-steroids (research only)
 
@@ -43,4 +45,3 @@ Inspected as a research source for pin/checksum, setup-state, reconnect, health 
 - Track provenance for donor files during the rewrite.
 - Prefer clean first-party rewrites behind the Commander protocol once compatibility behavior is covered by tests.
 - Upstream repositories are advisory/read-only references; no automatic source merges into Commander.
-- Optional sidecars (OpenAI tunnel-client) are pinned to an exact release with SHA-256; never `latest`.

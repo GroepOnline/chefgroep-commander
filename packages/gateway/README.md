@@ -8,6 +8,8 @@ ChatGPT, hosted Cursor/Codex, and Kater speak **Streamable HTTP** at `POST /mcp`
 
 Loopback only (`127.0.0.1`). Do not expose this process on a public interface. Ingress adapters (ADR-0007) sit in front: optional OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel as alternative/fallback, or direct Streamable HTTP. None of those replace this package. Tailscale is gateway-to-`commanderd`, not ChatGPT-to-device. Gateway health does not require OpenAI.
 
+Optional OpenAI Secure MCP Tunnel is a separate ingress adapter (`packages/ingress-openai-tunnel`). The gateway does not require `tunnel-client` to start.
+
 ## Tools
 
 `machine.run` requires `device_id`. PID-only routing fails closed.
