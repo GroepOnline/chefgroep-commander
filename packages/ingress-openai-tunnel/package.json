@@ -1,0 +1,17 @@
+{
+  "name": "@chefgroep/commander-ingress-openai-tunnel",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional OpenAI Secure MCP Tunnel ingress adapter around commander-gateway loopback MCP. Not Commander core.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "bin": {
+    "commander-ingress-openai-tunnel": "./src/cli.mjs"
+  }
+}

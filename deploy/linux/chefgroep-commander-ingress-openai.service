@@ -1,0 +1,20 @@
+[Unit]
+Description=ChefGroep Commander optional OpenAI Secure MCP Tunnel ingress
+After=chefgroep-commander.service
+Wants=chefgroep-commander.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.local/share/chefgroep-commander/current
+EnvironmentFile=-%h/.config/chefgroep-commander/env
+ExecStart=/usr/bin/env node %h/.local/share/chefgroep-commander/current/packages/ingress-openai-tunnel/src/cli.mjs start
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+KillMode=mixed
+NoNewPrivileges=true
+RestrictSUIDSGID=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

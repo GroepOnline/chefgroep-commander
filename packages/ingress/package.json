@@ -1,0 +1,14 @@
+{
+  "name": "@chefgroep/commander-ingress",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Generic optional ingress adapter registry. Commander core does not require any adapter.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "exports": {
+    ".": "./src/registry.mjs"
+  }
+}

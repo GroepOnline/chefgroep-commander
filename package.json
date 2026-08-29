@@ -8,7 +8,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/deploy/*.test.mjs && npm run check:convergence",
+    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/deploy/*.test.mjs tests/ingress/*.test.mjs && npm run check:convergence",
     "test:golden": "node --test --test-reporter spec tests/golden/*.test.mjs",
     "test:files": "node --test --test-reporter spec tests/files/*.test.mjs",
     "test:egress": "node --test --test-reporter spec tests/egress/*.test.mjs",
@@ -20,10 +20,11 @@
     "test:policy": "node --test --test-reporter spec tests/policy/*.test.mjs",
     "test:tasks": "node --test --test-reporter spec tests/tasks/*.test.mjs",
     "test:deploy": "node --test --test-reporter spec tests/deploy/*.test.mjs",
+    "test:ingress": "node --test --test-reporter spec tests/ingress/*.test.mjs",
     "check:convergence": "node scripts/convergence-contract.mjs",
     "audit:egress-scan": "node scripts/scan-donor-egress.mjs",
     "import:upstream": "bash scripts/import-upstream.sh",
-    "lint": "node --check scripts/scan-donor-egress.mjs && node --check scripts/check-provenance.mjs && node --check scripts/convergence-contract.mjs && node --check packages/protocol/src/index.js && node --check packages/audit/src/index.js && node --check packages/mcp-compat/src/protocol-adapter.js && node --check packages/files/src/index.js && node --check packages/files/src/engine.js && node --check packages/files/src/snapshot.js && node --check packages/files/src/atomic-write.js && node --check packages/gateway/src/server.mjs && node --check packages/gateway/src/auth.mjs && node --check packages/gateway/src/remote-router.mjs && node --check packages/gateway/src/cli.mjs && node --check packages/policy/src/index.js && node --check packages/policy/src/policy.js && node --check packages/jobs/src/runtime-ledger.js && node --check packages/jobs/src/supervisor.js && node --check packages/tasks/src/index.js && node --check packages/tasks/src/adapters.js && node --check packages/tasks/src/task.js && node --check packages/tasks/src/runner.js",
+    "lint": "node --check scripts/scan-donor-egress.mjs && node --check scripts/check-provenance.mjs && node --check scripts/convergence-contract.mjs && node --check packages/protocol/src/index.js && node --check packages/audit/src/index.js && node --check packages/mcp-compat/src/protocol-adapter.js && node --check packages/files/src/index.js && node --check packages/files/src/engine.js && node --check packages/files/src/snapshot.js && node --check packages/files/src/atomic-write.js && node --check packages/gateway/src/server.mjs && node --check packages/gateway/src/auth.mjs && node --check packages/gateway/src/remote-router.mjs && node --check packages/gateway/src/cli.mjs && node --check packages/policy/src/index.js && node --check packages/policy/src/policy.js && node --check packages/jobs/src/runtime-ledger.js && node --check packages/jobs/src/native-runner.js && node --check packages/jobs/src/commanderd-client.js && node --check packages/jobs/src/supervisor.js && node --check packages/tasks/src/index.js && node --check packages/tasks/src/native-runner.js && node --check packages/tasks/src/adapters.js && node --check packages/tasks/src/task.js && node --check packages/tasks/src/runner.js && node --check packages/ingress/src/registry.mjs && node --check packages/ingress-openai-tunnel/src/index.mjs && node --check packages/ingress-openai-tunnel/src/lock.mjs && node --check packages/ingress-openai-tunnel/src/runtime.mjs && node --check packages/ingress-openai-tunnel/src/cli.mjs",
     "typecheck": "node -e \"console.log('protocol+audit are JS ESM; mcp-compat TS remains source-only until commanderd')\"",
     "prepare": "husky"
   },
