@@ -36,8 +36,8 @@ Severity: `P0` blocker for treating donor as a sandbox; `P1` must fix before can
 
 - **Evidence:** `postinstall` → `verify-ripgrep.js`; `@vscode/ripgrep`; `scripts/download-all-ripgrep.cjs` hits GitHub releases.
 - **Impact:** extra executable + supply chain. ADR-0004.
-- **Desired:** embedded search, no `rg`.
-- **Regression:** postinstall string lock today; CHE-162 removes it.
+- **Desired:** embedded search, no `rg`. **Implemented by CHE-213** on the native Commander path; no external `rg` or `@vscode/ripgrep`.
+- **Regression:** egress/dependency locks plus native search ownership/parity tests.
 
 ## P1 — URL fetch inside file read
 

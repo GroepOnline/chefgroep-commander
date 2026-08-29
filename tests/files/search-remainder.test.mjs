@@ -5,35 +5,46 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
-function read(rel) {
-  return fs.readFileSync(path.join(ROOT, rel), 'utf8');
-}
-
-test('search stays TRANSITIONAL Node; no @vscode/ripgrep or rg spawn', () => {
+test('search prefers native commanderd and keeps Node only as explicit compatibility fallback', () => {
   const manager = read('packages/mcp-compat/src/search-manager.ts');
   const core = read('packages/mcp-compat/src/search-core.js');
-  assert.match(manager, /TRANSITIONAL/);
-  assert.match(manager, /CHE-165/);
+  const filesystem = read('packages/mcp-compat/src/tools/filesystem.ts');
+  const fallback = read('packages/jobs/src/node-search-fallback.js');
+  const patterns = read('packages/jobs/src/search-pattern.js');
+  assert.match(manager, /commanderd-native-preferred/);
+  assert.match(manager, /COMMANDER_COMMANDERD_BIN/);
+  assert.match(manager, /searchWithCommanderd/);
   assert.match(manager, /search-core\.js/);
-  assert.doesNotMatch(manager, /from ['"]@vscode\/ripgrep['"]/);
-  assert.doesNotMatch(manager, /spawn\(.*\brg\b/);
+  assert.match(manager, /node-transitional/);
+  assert.match(manager, /throw err/);
+  assert.match(filesystem, /getCanonicalAllowedDirs/);
+  assert.match(filesystem, /outside allowedDirectories after canonicalization/);
+  assert.match(filesystem, /if \(result\.isError\)/);
+  assert.match(patterns, /unsupported regex construct/);
+  assert.doesNotMatch(fallback, /catch \{[\s\S]*new RegExp\(esc/);
+  assert.match(fallback, /entries\.sort\(compareNames\)/);
+  assert.match(fallback, /assertSearchPattern/);
   assert.doesNotMatch(core, /from ['"]@vscode\/ripgrep['"]/);
   assert.doesNotMatch(core, /spawn\(.*\brg\b/);
-  assert.match(manager, /SEARCH_BACKEND/);
-  assert.match(manager, /node-transitional/);
+  assert.doesNotMatch(manager, /from ['"]@vscode\/ripgrep['"]/);
+  assert.doesNotMatch(manager, /spawn\(.*\brg\b/);
   assert.match(core, /handle\.read\(/);
   assert.doesNotMatch(core, /handle\.readFile\(/);
 });
 
-test('commanderd builds natively while search/snapshot remain transitional', () => {
+test('commanderd owns embedded search while snapshot remains the separate remainder', () => {
   const search = read('crates/commanderd/src/search.rs');
+  const main = read('crates/commanderd/src/main.rs');
   const snap = read('crates/commanderd/src/snapshot.rs');
-  const lib = read('crates/commanderd/src/lib.rs');
-  const cargo = read('crates/commanderd/Cargo.toml');
-  assert.match(search, /TRANSITIONAL Node/);
-  assert.match(search, /CHE-201/);
+  assert.match(search, /NativeSearchEngine/);
+  assert.match(search, /commanderd-native/);
+  assert.match(search, /assert_portable_pattern/);
+  assert.match(search, /normalize_max_results/);
+  assert.match(search, /empty search pattern/);
+  assert.match(main, /search-json/);
+  assert.match(search, /node_modules/);
+  assert.doesNotMatch(search, /TRANSITIONAL Node/);
   assert.match(snap, /native snapshot ownership is still pending/i);
-  assert.match(lib, /CHE-201/);
-  assert.match(cargo, /name = "commanderd"/);
 });

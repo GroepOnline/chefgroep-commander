@@ -13,8 +13,8 @@ Stacked on CHE-164 (`8b59632`, draft PR #5), which is stacked on CHE-163 (`b13a4
 | Content-addressed snapshots + selective/full revert | `packages/files/src/snapshot.js` |
 | mcp-compat write/edit seam | `filesystem.ts`, `edit.ts`, handlers; `wrapFileWrite` / `wrapFileEdit` / `wrapSnapshotRevert` |
 | Tests | `tests/files/*.test.mjs` (wired into `npm test` + CI) |
-| Search | still TRANSITIONAL Node `search-manager.ts` |
-| Rust search/snapshot stubs | `crates/commanderd/src/search.rs`, `snapshot.rs` (source only) |
+| Search at time of CHE-165 | TRANSITIONAL Node `search-manager.ts` |
+| Rust stubs at time of CHE-165 | `crates/commanderd/src/search.rs`, `snapshot.rs` (source only) |
 
 ## Invariants checked
 
@@ -28,6 +28,6 @@ Stacked on CHE-164 (`8b59632`, draft PR #5), which is stacked on CHE-163 (`b13a4
 - Snapshot/engine paths refuse live Desktop Commander home state dirs.
 - Search has no `@vscode/ripgrep` and no `rg` spawn.
 
-## Explicit remainder
+## Historical remainder status
 
-Embedded ignore-aware Rust search in `commanderd` is **not implemented yet**. CHE-201 makes the crate buildable, but the Node fallback remains until native search parity is green. Do not delete JS search pretending Rust is shipping.
+At CHE-165 landing time, embedded Rust search was not implemented. That remainder is superseded by CHE-213: native `commanderd search-json` is now the authoritative search path when native Commander is configured, while the Node walker remains only a compatibility fallback. Snapshot ownership is a separate seam.

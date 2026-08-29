@@ -1,13 +1,12 @@
 /**
- * TRANSITIONAL in-process Node search (CHE-162 / ADR-0004 / CHE-165 remainder).
- *
- * Embedded ignore-aware regex search in commanderd is source-stub only until
- * platform/CI builds the daemon. Do not delete this JS fallback. No vscode
- * search helper package, no external `rg` binary, no cargo/rustc on laptop joep.
- *
- * Walk kernel: `./search-core.js`. This class owns sessions and mcp-compat
- * `validatePath` (allowlist + realpath).
+ * Commander search facade. Native `commanderd search-json` is authoritative when
+ * COMMANDER_COMMANDERD_BIN is configured. The search-core worker remains the
+ * local compatibility fallback when native Commander is not configured.
+ * No vscode search helper package and no external `rg` binary.
  */
+import { searchWithCommanderd } from '../../jobs/src/native-search.js';
+import { normalizeMaxResults } from '../../jobs/src/search-limits.js';
+import { assertSearchPattern } from '../../jobs/src/search-pattern.js';
 import { validatePath } from './tools/filesystem.js';
 import {
   DEFAULT_MAX,
@@ -16,9 +15,8 @@ import {
 } from './search-core.js';
 import { Worker } from 'node:worker_threads';
 
-export const SEARCH_BACKEND = 'node-transitional' as const;
-export const SEARCH_RUST_REMAINDER =
-  'CHE-165 remainder: embedded ignore-aware regex search in commanderd waits for platform/CI builds. Keep this Node fallback.';
+export const SEARCH_BACKEND = 'commanderd-native-preferred' as const;
+export const SEARCH_COMPAT_FALLBACK = 'node-transitional';
 export const SEARCH_PREVIEW_RESULTS = 10;
 
 export interface SearchResult {
@@ -61,8 +59,6 @@ interface InternalSession {
 
 type SearchReadResult = {
   results: SearchResult[];
-  // The effective absolute offset. This is the preview cursor when the
-  // caller omits offset, and preserves explicit offset=0 for old clients.
   offset: number;
   nextOffset?: number;
   returnedCount: number;
@@ -76,9 +72,6 @@ type SearchReadResult = {
   wasIncomplete?: boolean;
 };
 
-// Keep the compatibility facade's untrusted regex off the MCP event loop.
-// The worker is deliberately killable: a catastrophic regexp or a FIFO raced
-// in after validation must not make the server unresponsive forever.
 const SEARCH_WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
 (async () => {
@@ -130,8 +123,6 @@ export class SearchManager {
             earlyTermination: options.earlyTermination,
             literalSearch: options.literalSearch,
             deadline,
-            // `maxFileBytes` is normalized before entering the worker. Keep
-            // the fallback here for callers that invoke runWorker directly.
             maxFileBytes: clampMaxFileBytes(options.maxFileBytes ?? DEFAULT_MAX_SEARCH_FILE_BYTES),
           },
         },
@@ -152,9 +143,6 @@ export class SearchManager {
       const stopWorker = () => {
         session.worker = undefined;
         session.cancelWorker = undefined;
-        // Do not wait for termination here. V8 can be inside a pathological
-        // regexp or a pending filesystem operation; the caller must still
-        // receive a bounded cancellation result immediately.
         worker.unref();
         void worker.terminate();
       };
@@ -169,9 +157,6 @@ export class SearchManager {
         if (settled) return;
         settled = true;
         if (timer) clearTimeout(timer);
-        // A result/error message does not guarantee that the worker's event
-        // loop has exited yet. Explicitly terminate it so a completed search
-        // can never leave a worker alive in the server process.
         stopWorker();
         fn();
       };
@@ -195,10 +180,15 @@ export class SearchManager {
   }
 
   async startSearch(options: SearchSessionOptions) {
+    assertSearchPattern(options.pattern, {
+      searchType: options.searchType,
+      literalSearch: options.literalSearch,
+    });
     const sessionId = `search_${++this.sessionCounter}_${Date.now()}`;
     const validPath = await validatePath(options.rootPath);
-    const maxResults = options.maxResults ?? DEFAULT_MAX;
+    const maxResults = normalizeMaxResults(options.maxResults);
     const maxFileBytes = clampMaxFileBytes(options.maxFileBytes);
+    const normalizedOptions = { ...options, rootPath: validPath, maxResults, maxFileBytes };
     const session: InternalSession = {
       id: sessionId,
       results: [],
@@ -206,12 +196,45 @@ export class SearchManager {
       isError: false,
       startTime: Date.now(),
       lastReadTime: Date.now(),
-      options: { ...options, rootPath: validPath, maxFileBytes },
+      options: normalizedOptions,
       totalMatches: 0,
       cursor: 0,
       cancelled: false,
     };
     this.sessions.set(sessionId, session);
+
+    const commanderdPath = process.env.COMMANDER_COMMANDERD_BIN;
+    if (commanderdPath) {
+      try {
+        const native = await searchWithCommanderd({
+          commanderdPath,
+          timeoutMs: normalizedOptions.timeout ?? 30_000,
+          request: normalizedOptions,
+        });
+        session.results = native.results;
+        session.totalMatches = native.totalResults;
+        session.isComplete = true;
+        session.cursor = Math.min(session.results.length, SEARCH_PREVIEW_RESULTS);
+        return {
+          sessionId,
+          isComplete: true,
+          isError: false,
+          results: session.results.slice(0, maxResults),
+          totalResults: session.totalMatches,
+          totalMatches: session.totalMatches,
+          nextOffset: Math.min(session.results.length, SEARCH_PREVIEW_RESULTS),
+          runtime: native.runtime,
+          backend: native.backend,
+          truncated: Boolean(native.truncated),
+          timedOut: Boolean(native.timedOut),
+        };
+      } catch (err) {
+        session.isError = true;
+        session.error = err instanceof Error ? err.message : String(err);
+        session.isComplete = true;
+        throw err;
+      }
+    }
 
     const timeoutMs = options.timeout != null && Number.isFinite(options.timeout)
       ? Math.max(1, options.timeout)
@@ -219,12 +242,9 @@ export class SearchManager {
     const deadline = timeoutMs == null ? null : Date.now() + timeoutMs;
 
     try {
-      const walked = await this.runWorker(session, { ...options, maxResults, maxFileBytes }, deadline);
+      const walked = await this.runWorker(session, normalizedOptions, deadline);
       session.results = walked.results;
       session.totalMatches = walked.totalMatches;
-      // start_search renders a ten-result preview. An omitted offset on the
-      // first follow-up continues after that preview; explicit offset=0 keeps
-      // the historical absolute first-page behavior.
       session.cursor = Math.min(session.results.length, SEARCH_PREVIEW_RESULTS);
       session.isComplete = true;
     } catch (err) {
@@ -245,6 +265,7 @@ export class SearchManager {
       nextOffset: Math.min(session.results.length, SEARCH_PREVIEW_RESULTS),
       error: session.error,
       runtime: Date.now() - session.startTime,
+      backend: SEARCH_COMPAT_FALLBACK,
     };
   }
 

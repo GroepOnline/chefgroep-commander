@@ -197,7 +197,9 @@ export const StartSearchArgsSchema = z.object({
   searchType: z.enum(['files', 'content']).default('files'),
   filePattern: z.string().optional(),
   ignoreCase: z.boolean().optional().default(true),
-  maxResults: z.number().optional(),
+  // Search backends share a positive integer contract. Rejecting malformed
+  // numbers here avoids JSON/usize coercion differences in commanderd.
+  maxResults: z.number().finite().int().min(1).optional(),
   includeHidden: z.boolean().optional().default(false),
   contextLines: z.number().optional().default(5),
   timeout_ms: z.number().optional(), // Match process naming convention

@@ -88,6 +88,21 @@ async function isPathAllowed(pathToCheck: string): Promise<boolean> {
   return filesIsPathAllowed(pathToCheck, allowedDirectories, { allowRoot });
 }
 
+async function getCanonicalAllowedDirs(): Promise<string[]> {
+  const dirs = await getAllowedDirs();
+  return Promise.all(dirs.map(async (dir) => {
+    const expanded = expandHome(dir);
+    const absolute = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(process.cwd(), expanded);
+    try {
+      return await fs.realpath(absolute);
+    } catch {
+      // Keep non-existent configured roots usable for create/write operations;
+      // an existing requested path is always checked against canonical roots.
+      return absolute;
+    }
+  }));
+}
+
 async function validateParentDirectories(directoryPath: string): Promise<boolean> {
   const parentDir = path.dirname(directoryPath);
   if (parentDir === directoryPath) return false;
@@ -114,19 +129,29 @@ export async function validatePath(requestedPath: string): Promise<string> {
     throw new Error(`Access denied: path outside allowedDirectories: ${absolute}`);
   }
 
+  let real: string;
   try {
-    const real = await withTimeout(
+    real = await withTimeout(
       fs.realpath(absolute),
       FILE_OPERATION_TIMEOUTS.PATH_VALIDATION,
       'Path validation',
     );
-    return real ?? absolute;
   } catch {
     if (await validateParentDirectories(absolute)) {
       return absolute;
     }
     throw new Error(`Path validation failed for path: ${requestedPath}`);
   }
+
+  // The lexical check above is insufficient for symlink roots. Re-resolve both
+  // sides and authorize the canonical root against canonical allowlist roots
+  // before handing it to native commanderd.
+  const canonicalAllowedDirs = await getCanonicalAllowedDirs();
+  const allowRoot = fileEngine?.policy?.worldOpen('read') === true;
+  if (!filesIsPathAllowed(real, canonicalAllowedDirs, { allowRoot })) {
+    throw new Error(`Access denied: path outside allowedDirectories after canonicalization: ${absolute}`);
+  }
+  return real;
 }
 
 async function getDefaultReadLength(): Promise<number> {
@@ -276,6 +301,10 @@ export async function searchFiles(rootPath: string, pattern: string): Promise<st
     maxResults: 5000,
     earlyTermination: true,
   });
+
+  if (result.isError) {
+    throw new Error('error' in result && result.error ? result.error : 'native search failed');
+  }
 
   const sessionId = result.sessionId;
   let allResults: string[] = result.results.filter((r) => r.type === 'file').map((r) => r.file);

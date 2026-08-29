@@ -78,7 +78,7 @@ Exit: long-lived canary daemon survives reconnects/restarts according to defined
 - atomic temp+fsync+rename writes;
 - content-addressed pre-image backup;
 - selective/full revert;
-- embedded Rust recursive regex/ignore-aware search;
+- [x] embedded Rust recursive regex/file search (`commanderd search-json`, CHE-213);
 - files_changed manifest generation.
 
 Exit: mutation crash/revert tests green.
