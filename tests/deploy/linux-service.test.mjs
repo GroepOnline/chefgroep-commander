@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
 const unit = fs.readFileSync('deploy/linux/chefgroep-commander.service', 'utf8');
+const ingressUnitPath = 'deploy/linux/chefgroep-commander-ingress-openai.service';
+const ingressUnit = fs.readFileSync(ingressUnitPath, 'utf8');
+const canary = fs.readFileSync('docs/CANARY.md', 'utf8');
 const install = fs.readFileSync('deploy/linux/install-user-service.sh', 'utf8');
 const doctor = fs.readFileSync('deploy/linux/doctor.sh', 'utf8');
 
@@ -30,10 +34,17 @@ test('linux deploy scripts parse with bash', () => {
 });
 
 test('optional openai ingress unit is not the Commander gateway and is not installed by default', () => {
-  const ingressUnit = fs.readFileSync('deploy/linux/chefgroep-commander-ingress-openai.service', 'utf8');
   assert.match(ingressUnit, /ingress-openai-tunnel\/src\/cli\.mjs start/);
   assert.doesNotMatch(ingressUnit, /0\.0\.0\.0/);
   assert.doesNotMatch(install, /chefgroep-commander-ingress-openai/);
   assert.match(doctor, /adapter_health_is_not_commander_health/);
   assert.doesNotMatch(unit, /ingress-openai-tunnel/);
+});
+
+test('OpenAI ingress rollback runbook names the shipped systemd unit', () => {
+  const shippedUnitName = path.basename(ingressUnitPath);
+  const escapedUnitName = shippedUnitName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  assert.match(canary, new RegExp(`systemctl --user disable --now ${escapedUnitName}`));
+  assert.doesNotMatch(canary, /chefgroep-commander-openai-ingress\.service/);
 });
