@@ -111,7 +111,7 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     const listed = await rpc(listening.url, init.sessionId, 2, 'tools/list');
     assert.deepEqual(
       listed.body.result.tools.map((tool) => tool.name),
-      ['machine.run', 'machine.task'],
+      ['machine.run', 'machine.screenshot', 'machine.task'],
     );
     const missingDevice = await rpc(listening.url, init.sessionId, 3, 'tools/call', {
       name: 'machine.run',

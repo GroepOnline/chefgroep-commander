@@ -29,10 +29,13 @@ export class Policy {
     this.rateLimits = {
       execPerMinute: opts.rateLimits?.execPerMinute ?? Infinity,
       writePerMinute: opts.rateLimits?.writePerMinute ?? Infinity,
+      screenPerMinute: opts.rateLimits?.screenPerMinute ?? opts.rateLimits?.capturePerMinute ?? Infinity,
     };
     this.budgets = {
       wallTimeMs: opts.budgets?.wallTimeMs ?? null,
       stepCount: opts.budgets?.stepCount ?? null,
+      captureFiles: opts.budgets?.captureFiles ?? null,
+      captureBytes: opts.budgets?.captureBytes ?? null,
     };
     this.broker = opts.broker instanceof SecretBroker ? opts.broker : opts.broker ?? null;
     this.now = opts.now ?? (() => Date.now());
@@ -94,9 +97,15 @@ export class Policy {
   }
 
   withAllowedDirectories(dirs) {
+    const extras = this.capabilities.filter((raw) => {
+      const parsed = parseCapability(raw);
+      return parsed.kind !== 'process.exec' && parsed.kind !== 'network.egress'
+        && parsed.kind !== 'fs.read' && parsed.kind !== 'fs.write';
+    });
     const cloneOpts = {
       principal: this.principal,
       allowedDirectories: dirs,
+      capabilities: extras,
       rateLimits: this.rateLimits,
       budgets: this.budgets,
       blockedCommands: this.blockedCommands,
@@ -206,6 +215,32 @@ export class Policy {
     return true;
   }
 
+  assertScreenCapture(usage) {
+    if (this.class !== 'trusted' || !this.has('screen.capture')) {
+      throw new PolicyDeniedError('denied screen.capture', {
+        capability: 'screen.capture',
+        principal: this.principal.id,
+        action: 'screen.capture',
+      });
+    }
+    if (usage) {
+      if (this.budgets.captureFiles != null && usage.files >= this.budgets.captureFiles) {
+        throw new PolicyDeniedError(
+          `capture file budget exceeded (${usage.files} >= ${this.budgets.captureFiles})`,
+          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' },
+        );
+      }
+      if (this.budgets.captureBytes != null && usage.bytes >= this.budgets.captureBytes) {
+        throw new PolicyDeniedError(
+          `capture byte budget exceeded (${usage.bytes} >= ${this.budgets.captureBytes})`,
+          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' },
+        );
+      }
+    }
+    this.consume('screen');
+    return true;
+  }
+
   assertService(spec) {
     if (this.class !== 'trusted') {
       throw new PolicyDeniedError('sandboxed class cannot use system.service', {
@@ -248,6 +283,14 @@ export class Policy {
         throw new PolicyDeniedError('write rate limit exceeded', {
           principal: this.principal.id,
           action: 'write',
+        });
+      }
+    }
+    if (action === 'screen' || action === 'capture') {
+      if (!this._limiter.tryConsume(`${this.principal.id}:screen`, this.rateLimits.screenPerMinute, 60_000, this.now())) {
+        throw new PolicyDeniedError('screen capture rate limit exceeded', {
+          principal: this.principal.id,
+          action: 'screen.capture',
         });
       }
     }

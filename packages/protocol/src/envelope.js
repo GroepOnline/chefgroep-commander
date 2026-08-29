@@ -1,4 +1,4 @@
-import { addressFromRecord, formatAddress, makeAddress } from './address.js';
+import { AddressError, addressFromRecord, assertSegment, formatAddress, makeAddress } from './address.js';
 import { canonicalize, sha256hex } from './canonical.js';
 
 export const PROTOCOL_ID = 'chefgroep.commander.protocol.v1';
@@ -36,6 +36,30 @@ const RUN_RESULT_REQUIRED = [
   'snapshot_id',
   'audit_id',
 ];
+
+export const SCREENSHOT_OMIT_REASONS = Object.freeze(['encoded_size_cap', 'caller_declined']);
+export const SCREENSHOT_OMIT_REASON = Object.freeze({
+  encoded_size_cap: 'encoded_size_cap',
+  caller_declined: 'caller_declined',
+});
+
+export const SCREENSHOT_RESULT_REQUIRED = Object.freeze([
+  'protocol',
+  'schema_version',
+  'device_id',
+  'mime_type',
+  'bytes',
+  'sha256',
+  'backend',
+  'captured_at',
+  'expires_at',
+  'file_ref',
+  'blob_ref',
+  'image_included',
+]);
+
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const SCREENSHOT_ALLOWED_KEYS = new Set([...SCREENSHOT_RESULT_REQUIRED, 'image_omit_reason']);
 
 export class ProtocolError extends Error {
   constructor(message) {
@@ -277,6 +301,152 @@ export function decodeRunResult(raw) {
 
 export function resultAddress(result) {
   return formatAddress(addressFromRecord(result));
+}
+
+function requireIsoTime(name, value) {
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    throw new ProtocolError(`${name} must be an ISO-8601 timestamp`);
+  }
+  return value;
+}
+
+function decodeFileRef(raw) {
+  if (!raw || typeof raw !== 'object') {
+    throw new ProtocolError('file_ref must be a local-path object');
+  }
+  if (raw.kind !== 'local-path' || typeof raw.path !== 'string' || raw.path.length === 0) {
+    throw new ProtocolError('file_ref must be a local-path');
+  }
+  return {
+    kind: 'local-path',
+    path: raw.path,
+    expires_at: requireIsoTime('file_ref.expires_at', raw.expires_at),
+  };
+}
+
+function decodeBlobRef(raw) {
+  if (!raw || typeof raw !== 'object') {
+    throw new ProtocolError('blob_ref must be a sha256 object');
+  }
+  if (raw.kind !== 'sha256' || typeof raw.id !== 'string' || !SHA256_RE.test(raw.sha256)) {
+    throw new ProtocolError('blob_ref must be sha256');
+  }
+  if (!Number.isInteger(raw.bytes) || raw.bytes < 0) {
+    throw new ProtocolError('blob_ref.bytes must be a non-negative integer');
+  }
+  if (raw.id !== `sha256:${raw.sha256}`) {
+    throw new ProtocolError('blob_ref.id must match sha256 digest');
+  }
+  return {
+    kind: 'sha256',
+    id: raw.id,
+    sha256: raw.sha256,
+    bytes: raw.bytes,
+  };
+}
+
+function protocolDeviceId(value) {
+  try {
+    return assertSegment('device_id', value);
+  } catch (err) {
+    if (err instanceof AddressError) throw new ProtocolError(err.message);
+    throw err;
+  }
+}
+
+export function createScreenshotResult(input = {}) {
+  const image_included = Boolean(input.image_included);
+  const result = {
+    protocol: PROTOCOL_ID,
+    schema_version: SCHEMA_VERSION,
+    device_id: input.device_id,
+    mime_type: input.mime_type,
+    bytes: input.bytes,
+    sha256: input.sha256,
+    backend: input.backend,
+    captured_at: input.captured_at,
+    expires_at: input.expires_at,
+    file_ref: input.file_ref,
+    blob_ref: input.blob_ref,
+    image_included,
+  };
+  if (!image_included && input.image_omit_reason != null) {
+    result.image_omit_reason = input.image_omit_reason;
+  }
+  return decodeScreenshotResult(result);
+}
+
+export function decodeScreenshotResult(raw) {
+  const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!value || typeof value !== 'object') {
+    throw new ProtocolError('ScreenshotResult must be an object');
+  }
+  if (value.protocol !== PROTOCOL_ID) {
+    throw new ProtocolError(`unsupported protocol ${JSON.stringify(value.protocol)}`);
+  }
+  if (value.schema_version !== SCHEMA_VERSION) {
+    throw new ProtocolError(`unsupported schema_version ${JSON.stringify(value.schema_version)}`);
+  }
+  for (const key of SCREENSHOT_RESULT_REQUIRED) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) {
+      throw new ProtocolError(`ScreenshotResult missing ${key}`);
+    }
+  }
+  for (const key of Object.keys(value)) {
+    if (!SCREENSHOT_ALLOWED_KEYS.has(key)) {
+      throw new ProtocolError(`ScreenshotResult unexpected ${key}`);
+    }
+  }
+  if (value.mime_type !== 'image/png') {
+    throw new ProtocolError('mime_type must be image/png');
+  }
+  if (!Number.isInteger(value.bytes) || value.bytes < 0) {
+    throw new ProtocolError('bytes must be a non-negative integer');
+  }
+  if (!SHA256_RE.test(value.sha256)) {
+    throw new ProtocolError('sha256 must be a 64-char hex digest');
+  }
+  if (typeof value.backend !== 'string' || value.backend.length === 0) {
+    throw new ProtocolError('backend is required');
+  }
+  if (typeof value.image_included !== 'boolean') {
+    throw new ProtocolError('image_included must be a boolean');
+  }
+  requireIsoTime('captured_at', value.captured_at);
+  requireIsoTime('expires_at', value.expires_at);
+  const file_ref = decodeFileRef(value.file_ref);
+  const blob_ref = decodeBlobRef(value.blob_ref);
+  if (blob_ref.sha256 !== value.sha256 || blob_ref.bytes !== value.bytes) {
+    throw new ProtocolError('blob_ref must match sha256 and bytes');
+  }
+  const device_id = protocolDeviceId(value.device_id);
+  const decoded = {
+    protocol: PROTOCOL_ID,
+    schema_version: SCHEMA_VERSION,
+    device_id,
+    mime_type: value.mime_type,
+    bytes: value.bytes,
+    sha256: value.sha256,
+    backend: value.backend,
+    captured_at: value.captured_at,
+    expires_at: value.expires_at,
+    file_ref,
+    blob_ref,
+    image_included: value.image_included,
+  };
+  if (value.image_included) {
+    if (value.image_omit_reason != null) {
+      throw new ProtocolError('image_omit_reason is only valid when the image is omitted');
+    }
+    return decoded;
+  }
+  if (value.image_omit_reason != null) {
+    if (!SCREENSHOT_OMIT_REASONS.includes(value.image_omit_reason)) {
+      throw new ProtocolError(`invalid image_omit_reason ${JSON.stringify(value.image_omit_reason)}`);
+    }
+    decoded.image_omit_reason = value.image_omit_reason;
+  }
+  return decoded;
 }
 
 export { RUN_RESULT_REQUIRED };
