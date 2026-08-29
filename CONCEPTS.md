@@ -38,7 +38,7 @@ Authorization unit (filesystem glob, process class, network egress, secret grant
 
 ### merge-gate
 
-Required CI job that fails closed unless the exact PR head satisfies Commander merge policy. Independent review must cover that same commit OID.
+Required CI job that fails closed unless the exact PR head satisfies Commander merge policy. Independent review must cover that same commit OID. GraphQL `reviewDecision` may stay empty or stale; the review's commit OID is the proof.
 
 ## Search
 
