@@ -16,6 +16,7 @@ This slice is the **ChatGPT transport contract**, not the full M2 remote mesh.
 ## Not this PR
 
 - Cloudflare Access/Tunnel public edge
+- OpenAI Secure MCP Tunnel ingress (ADR-0007, pin-only follow-up)
 - Tailscale gateway-to-device
 - OAuth Dynamic Client Registration
 - Durable `commanderd` PTY (CHE-164)
