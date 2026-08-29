@@ -393,7 +393,7 @@ fn glob_regex(pattern: &str) -> io::Result<Regex> {
 }
 
 fn regex_error(error: regex::Error) -> io::Error {
-    invalid_input(error)
+    invalid_input(error.to_string())
 }
 
 #[cfg(test)]
@@ -472,7 +472,7 @@ mod tests {
         let root = fixture("bounded");
         fs::write(root.join("literal.txt"), "[broken\n[broken\n").unwrap();
         let mut req = request(&root, SearchType::Content, "[broken");
-        req.max_results = Some(1);
+        req.max_results = Some(1.0);
         let err = NativeSearchEngine::search(&req).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         let _ = fs::remove_dir_all(root);
@@ -482,12 +482,12 @@ mod tests {
     fn truncation_requires_a_match_beyond_the_requested_bound() {
         let root = fixture("exact-bound");
         let mut req = request(&root, SearchType::Content, "needle");
-        req.max_results = Some(3);
+        req.max_results = Some(3.0);
         let exact = NativeSearchEngine::search(&req).unwrap();
         assert_eq!(exact.results.len(), 3);
         assert!(!exact.truncated);
 
-        req.max_results = Some(2);
+        req.max_results = Some(2.0);
         let overflow = NativeSearchEngine::search(&req).unwrap();
         assert_eq!(overflow.results.len(), 2);
         assert!(overflow.truncated);
