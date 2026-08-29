@@ -299,9 +299,28 @@ export function createGateway(options) {
       allowedDirectories: taskAllowedDirectories,
       budgets: options.taskBudgets,
     });
-  const taskSupervisor =
-    options.taskSupervisor ||
-    new JobSupervisor({ device_id: deviceId, host: deviceId, policy: taskPolicy, persistDir: options.persistDir });
+  let runtimeStartupError = false;
+  let taskSupervisor = options.taskSupervisor || null;
+  if (!taskSupervisor) {
+    try {
+      taskSupervisor = new JobSupervisor({
+        device_id: deviceId,
+        host: deviceId,
+        policy: taskPolicy,
+        persistDir: options.persistDir,
+      });
+    } catch {
+      // Keep diagnostics alive without mutating broken persistence. Local
+      // execution remains fail-closed until persistent state is repaired.
+      runtimeStartupError = true;
+      taskSupervisor = new JobSupervisor({
+        device_id: deviceId,
+        host: deviceId,
+        policy: taskPolicy,
+        persistDir: null,
+      });
+    }
+  }
   const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
   const nativeTaskStatePath = options.nativeTaskStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
@@ -643,6 +662,7 @@ export function createGateway(options) {
         deviceId,
         persistDir: options.persistDir || null,
         nativeCommanderdPath,
+        startupError: runtimeStartupError,
       });
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
