@@ -240,6 +240,12 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(workflow, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
   assert.match(workflow, /check-release-publish-gates\.mjs/);
   assert.match(workflow, /tags: \['v\*'\]/);
+  assert.match(workflow, /SOURCE_REF/);
+  assert.match(workflow, /rev-parse "\$\{SOURCE_REF\}\^\{commit\}"/);
+  assert.match(workflow, /rev-parse "\$\{GITHUB_SHA\}\^\{commit\}"/);
+  assert.match(workflow, /Reject non-semver tags before native build/);
+  assert.match(workflow, /http\.extraheader=AUTHORIZATION: bearer/);
+  assert.match(workflow, /write-release-notes\.mjs/);
   assert.match(builder, /git -C "\$ROOT" archive "\$SHA"/);
   assert.match(builder, /cargo build[^\n]*--release --locked -p commanderd/);
   assert.match(builder, /--remap-path-prefix/);

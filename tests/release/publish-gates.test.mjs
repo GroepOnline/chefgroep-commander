@@ -195,3 +195,48 @@ test('rollback printer prints none when no prior published semver tag exists', (
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout.trim(), 'none');
 });
+
+test('annotated tag object peels to a different commit SHA', () => {
+  const { dir, main } = initRepo();
+  try {
+    const tagged = git(dir, ['tag', '-a', 'v0.1.0', '-m', 'release']);
+    assert.equal(tagged.status, 0, tagged.stderr);
+    const tagObject = git(dir, ['rev-parse', 'v0.1.0']).stdout.trim();
+    const peeled = git(dir, ['rev-parse', `${tagObject}^{commit}`]).stdout.trim();
+    assert.match(tagObject, /^[0-9a-f]{40}$/);
+    assert.equal(peeled, main);
+    assert.notEqual(tagObject, peeled);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('release notes start at column 0 and include rollback plus donor pin', () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-notes-'));
+  try {
+    const manifest = path.join(scratch, 'release-manifest.json');
+    const notes = path.join(scratch, 'notes.md');
+    fs.writeFileSync(
+      manifest,
+      `${JSON.stringify({
+        git_sha: 'a'.repeat(40),
+        git_tree: 'b'.repeat(40),
+        native_target: 'x86_64-unknown-linux-gnu',
+        rustc_version: 'rustc 1.81',
+      })}\n`,
+    );
+    const r = spawnSync(
+      process.execPath,
+      [path.join(ROOT, 'scripts/write-release-notes.mjs'), manifest, notes, 'v0.1.0', 'none'],
+      { encoding: 'utf8' },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    const body = fs.readFileSync(notes, 'utf8');
+    assert.equal(body.startsWith(' '), false);
+    assert.match(body, /^Immutable native artifact for ChefGroep Commander v0\.1\.0\.\n/);
+    assert.match(body, /Rollback target: none/);
+    assert.match(body, /Donor pin: v0\.2\.47 /);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+});

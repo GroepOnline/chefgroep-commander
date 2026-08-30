@@ -13,9 +13,9 @@ Bump that one number, then let the check fail until every first-party package ma
 ## Cut sequence
 
 1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
-2. Wait until the `Immutable runtime artifact` workflow has succeeded on that SHA.
-3. Create an annotated tag on that same commit: `git tag -a v0.1.0 <sha> -m 'ChefGroep Commander 0.1.0'` and push the tag. The tag name must be `v` plus the manifest version.
-4. The `publish` job downloads the build-job tarball (no rebuild), runs `scripts/check-release-publish-gates.mjs`, and creates the GitHub Release.
+2. Create an annotated tag on that same commit: `git tag -a v0.1.0 <sha> -m 'ChefGroep Commander 0.1.0'` and push the tag. The tag name must be `v` plus the manifest version.
+3. The tag push starts a new workflow run. A cheap step rejects `vfoo` before any native build. The build peels the annotated tag to its commit (`git rev-parse SHA^{commit}`), then builds that tree twice. `publish` downloads that same run's tarball. It does not cargo-rebuild.
+4. A successful merge-push to `main` also builds a preview artifact. That is not the GitHub Release. Canary-to-stable promotion reuses the published tarball bytes. Do not rebuild between those stages.
 
 Gates that fail closed:
 
