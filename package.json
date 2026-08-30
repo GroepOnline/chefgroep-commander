@@ -1,14 +1,14 @@
 {
   "name": "chefgroep-commander",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "ChefGroep first-party execution substrate. Desktop Commander is a pinned donor, not the architecture.",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
   },
   "scripts": {
-    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/deploy/*.test.mjs tests/ingress/*.test.mjs tests/ci/*.test.mjs && npm run check:convergence",
+    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/deploy/*.test.mjs tests/ingress/*.test.mjs tests/ci/*.test.mjs tests/release/*.test.mjs && npm run check:convergence",
     "test:golden": "node --test --test-reporter spec tests/golden/*.test.mjs",
     "test:files": "node --test --test-reporter spec tests/files/*.test.mjs",
     "test:egress": "node --test --test-reporter spec tests/egress/*.test.mjs",
@@ -21,6 +21,7 @@
     "test:tasks": "node --test --test-reporter spec tests/tasks/*.test.mjs",
     "test:deploy": "node --test --test-reporter spec tests/deploy/*.test.mjs",
     "test:ingress": "node --test --test-reporter spec tests/ingress/*.test.mjs",
+    "test:release": "node --test --test-reporter spec tests/release/*.test.mjs",
     "check:convergence": "node scripts/convergence-contract.mjs",
     "audit:egress-scan": "node scripts/scan-donor-egress.mjs",
     "import:upstream": "bash scripts/import-upstream.sh",
