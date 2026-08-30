@@ -1,0 +1,41 @@
+# Cutting a Commander release
+
+A canary may start only from an immutable exact-SHA artifact with a semver, checksums, and an explicit rollback target. Canary-to-stable promotion reuses that artifact. Do not rebuild between stages.
+
+This document is the cut procedure. Install and activation live in `docs/MIGRATION.md`. Vendor-off proof lives in `docs/CANARY.md` and CHE-199.
+
+## Version SSOT
+
+`package.json` `version` is the product version. The Cargo workspace inherits the same value. `scripts/check-version-sync.mjs` fails CI when root npm, first-party `packages/*/package.json`, or `[workspace.package]` drift.
+
+Bump that one number, then let the check fail until every first-party package matches.
+
+## Cut sequence
+
+1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
+2. Wait until the `Immutable runtime artifact` workflow has succeeded on that SHA.
+3. Create an annotated tag on that same commit: `git tag -a v0.1.0 <sha> -m 'ChefGroep Commander 0.1.0'` and push the tag. The tag name must be `v` plus the manifest version.
+4. The `publish` job downloads the build-job tarball (no rebuild), runs `scripts/check-release-publish-gates.mjs`, and creates the GitHub Release.
+
+Gates that fail closed:
+
+- tag is `v<semver>`, not `vfoo`;
+- tagged commit is an ancestor of `origin/main`;
+- manifest `version` equals the tag;
+- manifest `git_sha` equals the tagged commit;
+- sidecar SHA-256 matches the tarball bytes.
+
+## What the Release contains
+
+- native tarball (`schema_version` 2);
+- `.sha256` sidecar;
+- inner `SHA256SUMS`;
+- provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`.
+
+Source-profile tarballs (`schema_version` 1) stay a development/compatibility bundle. They also carry `version`. They are not the production cutover artifact.
+
+Host rollback (`deploy/linux/rollback.sh --to=previous|vendor|<git-sha>`) is a different layer from the GitHub `Rollback target:` tag. The Release pointer names the previous published artifact. The host script moves `current` on a device.
+
+## After publish
+
+CHE-199 owns the vendor-off canary. Install the published tarball with `install-artifact.sh --require-native`. Do not retire vendor Desktop Commander until that canary and the rollback drill are green.

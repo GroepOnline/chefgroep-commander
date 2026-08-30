@@ -33,6 +33,8 @@ CHE-213 native embedded search is merged; CHE-203 native process/task ownership 
 
 Vendor Desktop Commander remains the production rollback path until the M4 vendor-off canary (CHE-199), rollback drill and staged fleet gates (CHE-200) are green.
 
+Product version is `0.1.0`. How to cut a tagged immutable release is in `docs/RELEASE.md`.
+
 Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
 
 Do **not** retire or overwrite the current vendor installation before CHE-199 proves the complete first-party contract with vendor stopped on a canary.
