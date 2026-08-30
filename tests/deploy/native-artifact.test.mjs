@@ -22,13 +22,13 @@ function artifactInfo(dir) {
   const hash = fs.readFileSync(path.join(dir, `${artifact}.sha256`), 'utf8').trim().split(/\s+/)[0];
   return { artifact: path.join(dir, artifact), hash };
 }
-function fakeBinary(dir) {
+function fakeBinary(dir, body = '#!/bin/sh\necho fake-commanderd\n') {
   const file = path.join(dir, 'commanderd');
-  fs.writeFileSync(file, '#!/bin/sh\necho fake-commanderd\n', { mode: 0o755 });
+  fs.writeFileSync(file, body, { mode: 0o755 });
   return file;
 }
-function buildNative(sha, dir, nativeTarget = target()) {
-  const binary = fakeBinary(dir);
+function buildNative(sha, dir, nativeTarget = target(), body) {
+  const binary = fakeBinary(dir, body);
   const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
     COMMANDER_NATIVE_BINARY: binary,
     COMMANDER_NATIVE_TARGET: nativeTarget,
@@ -290,6 +290,94 @@ test('env rewrite is atomic, preserves blank lines, and named manifest fields ig
     assert.doesNotMatch(rollback, /filter\(Boolean\)/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('same-SHA native reuse fail-closes when staged commanderd digest diverges', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const firstOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-reuse-a-'));
+  const secondOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-reuse-b-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-reuse-home-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    const first = buildNative(sha, firstOut, nativeTarget, '#!/bin/sh\necho fake-a\n');
+    let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${first.artifact}`, `--sha256=${first.hash}`, '--require-native', '--apply'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot,
+    });
+    assert.equal(result.status, 0, result.stderr);
+
+    const second = buildNative(sha, secondOut, nativeTarget, '#!/bin/sh\necho fake-b\n');
+    assert.notEqual(first.hash, second.hash);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${second.artifact}`, `--sha256=${second.hash}`, '--require-native', '--apply'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot,
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /staged native commanderd sha256 mismatch/);
+  } finally {
+    for (const dir of [firstOut, secondOut, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('installer rejects an artifact that contains a symlink member', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-art-'));
+  const unpack = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-unpack-'));
+  const packed = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-pack-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-home-'));
+  try {
+    const built = buildNative(sha, out, nativeTarget);
+    let result = run('tar', ['-xzf', built.artifact, '-C', unpack]);
+    assert.equal(result.status, 0, result.stderr);
+    fs.symlinkSync('/tmp/commanderd-evil', path.join(unpack, 'bin', 'commanderd.link'));
+    const artifact = path.join(packed, 'evil.tar.gz');
+    result = run('tar', ['-czf', artifact, '-C', unpack, '.']);
+    assert.equal(result.status, 0, result.stderr);
+    const hash = crypto.createHash('sha256').update(fs.readFileSync(artifact)).digest('hex');
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${artifact}`, `--sha256=${hash}`, '--require-native'], {
+      HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'),
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /unsafe artifact member|unsafe extracted member/);
+  } finally {
+    for (const dir of [out, unpack, packed, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('post-cutover user-service restart preserves native COMMANDER_COMMANDERD_BIN', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-svc-art-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-svc-home-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-svc-bin-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    const built = buildNative(sha, out, nativeTarget);
+    let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply', '--activate'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const envFile = path.join(configRoot, 'chefgroep-commander', 'env');
+    const before = fs.readFileSync(envFile, 'utf8');
+    assert.match(before, /^COMMANDER_COMMANDERD_BIN=/m);
+
+    result = run('bash', ['deploy/linux/install-user-service.sh', '--restart'], {
+      HOME: home,
+      XDG_CONFIG_HOME: configRoot,
+      PATH: `${bin}:${process.env.PATH}`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const after = fs.readFileSync(envFile, 'utf8');
+    assert.match(after, /^COMMANDER_COMMANDERD_BIN=/m);
+    const values = Object.fromEntries(after.split(/\r?\n/).filter((line) => line.includes('=')).map((line) => line.split(/=(.*)/s).slice(0, 2)));
+    assert.equal(values.COMMANDER_COMMANDERD_BIN, path.join(home, '.local/share/chefgroep-commander/current/bin/commanderd'));
+  } finally {
+    for (const dir of [out, home, bin]) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

@@ -62,7 +62,7 @@ NODE
 
 (
   cd "$STAGE/release"
-  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
   -C "$STAGE/release" -cf - . | gzip -n > "$OUT_DIR/$NAME"

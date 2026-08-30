@@ -48,6 +48,15 @@ assert_unit_install_root
 CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || true)"
 ln -sfn "$TARGET" "$INSTALL_ROOT/.current.new"; mv -Tf "$INSTALL_ROOT/.current.new" "$INSTALL_ROOT/current"
 [[ -z "$CURRENT" || "$CURRENT" == "$TARGET" ]] || ln -sfn "$CURRENT" "$INSTALL_ROOT/previous"
-node "$SCRIPT_DIR/rewrite-commander-env.mjs" "$CONFIG_ROOT/env" "$PROFILE" "$INSTALL_ROOT/current/bin/commanderd"
+node "$SCRIPT_DIR/rewrite-commander-env.mjs" "$CONFIG_ROOT/env" "$PROFILE" "$INSTALL_ROOT/current/bin/commanderd" || {
+  echo "env rewrite failed after current switch; restoring previous current" >&2
+  if [[ -n "$CURRENT" ]]; then
+    ln -sfn "$CURRENT" "$INSTALL_ROOT/.current.new"
+    mv -Tf "$INSTALL_ROOT/.current.new" "$INSTALL_ROOT/current"
+  else
+    rm -f "$INSTALL_ROOT/current"
+  fi
+  exit 1
+}
 if (( RESTART == 1 )); then systemctl --user restart chefgroep-commander.service; fi
 echo "current=$(readlink -f "$INSTALL_ROOT/current")"

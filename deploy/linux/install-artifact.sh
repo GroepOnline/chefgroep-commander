@@ -28,9 +28,15 @@ ACTUAL_HASH="$(sha256sum "$ARTIFACT" | awk '{print $1}')"
 if tar -tzf "$ARTIFACT" | awk 'BEGIN{bad=0} /^\//{bad=1} /(^|\/)\.\.($|\/)/{bad=1} END{exit bad?0:1}'; then
   echo "unsafe artifact path" >&2; exit 1
 fi
+if tar -tvzf "$ARTIFACT" | awk 'BEGIN{bad=0} /^[^-d]/ {bad=1} END{exit bad?0:1}'; then
+  echo "unsafe artifact member: only regular files and directories are allowed" >&2; exit 1
+fi
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 tar -xzf "$ARTIFACT" -C "$STAGE"
-[[ -f "$STAGE/release-manifest.json" && -f "$STAGE/SHA256SUMS" ]] || { echo "release manifest missing" >&2; exit 1; }
+if find "$STAGE" ! -type f ! -type d -print -quit | grep -q .; then
+  echo "unsafe extracted member: only regular files and directories are allowed" >&2; exit 1
+fi
+[[ -f "$STAGE/release-manifest.json" && ! -L "$STAGE/release-manifest.json" && -f "$STAGE/SHA256SUMS" && ! -L "$STAGE/SHA256SUMS" ]] || { echo "release manifest missing" >&2; exit 1; }
 (cd "$STAGE" && sha256sum -c SHA256SUMS >/dev/null)
 
 canonical_path() {
@@ -67,7 +73,7 @@ PROFILE=source
 if [[ "$SCHEMA" == 2 ]]; then
   PROFILE=native
   [[ "$COMMANDERD_PATH" == "bin/commanderd" && "$COMMANDERD_HASH" =~ ^[0-9a-f]{64}$ ]] || { echo "native manifest invalid" >&2; exit 1; }
-  [[ -f "$STAGE/$COMMANDERD_PATH" && -x "$STAGE/$COMMANDERD_PATH" ]] || { echo "native commanderd binary missing or not executable" >&2; exit 1; }
+  [[ -f "$STAGE/$COMMANDERD_PATH" && ! -L "$STAGE/$COMMANDERD_PATH" && -x "$STAGE/$COMMANDERD_PATH" ]] || { echo "native commanderd binary missing or not a regular executable file" >&2; exit 1; }
   ACTUAL_COMMANDERD_HASH="$(sha256sum "$STAGE/$COMMANDERD_PATH" | awk '{print $1}')"
   [[ "$ACTUAL_COMMANDERD_HASH" == "$COMMANDERD_HASH" ]] || { echo "native commanderd sha256 mismatch" >&2; exit 1; }
   case "$(uname -s):$(uname -m)" in
@@ -89,6 +95,17 @@ RELEASE="$INSTALL_ROOT/releases/$SHA"
 if [[ -d "$RELEASE" && "$PROFILE" == native && ! -x "$RELEASE/bin/commanderd" ]]; then
   echo "release $SHA exists without native binary; remove $RELEASE before native install" >&2
   exit 1
+fi
+if [[ -d "$RELEASE" && "$PROFILE" == native ]]; then
+  [[ -f "$RELEASE/bin/commanderd" && ! -L "$RELEASE/bin/commanderd" ]] || {
+    echo "release $SHA staged commanderd is not a regular file; remove $RELEASE before native install" >&2
+    exit 1
+  }
+  STAGED_COMMANDERD_HASH="$(sha256sum "$RELEASE/bin/commanderd" | awk '{print $1}')"
+  if [[ "$STAGED_COMMANDERD_HASH" != "$COMMANDERD_HASH" ]]; then
+    echo "staged native commanderd sha256 mismatch for $SHA; remove $RELEASE or use a distinct artifact" >&2
+    exit 1
+  fi
 fi
 if [[ -d "$RELEASE" && "$PROFILE" == source && -x "$RELEASE/bin/commanderd" ]]; then
   echo "release $SHA exists with native binary; remove $RELEASE before source install" >&2
@@ -121,11 +138,25 @@ set_native_config() {
   node "$SCRIPT_DIR/rewrite-commander-env.mjs" "$file" "$mode" "$value"
 }
 
+restore_current() {
+  local previous="$1"
+  if [[ -n "$previous" ]]; then
+    ln -sfn "$previous" "$INSTALL_ROOT/.current.new"
+    mv -Tf "$INSTALL_ROOT/.current.new" "$INSTALL_ROOT/current"
+  else
+    rm -f "$INSTALL_ROOT/current"
+  fi
+}
+
 if (( ACTIVATE == 1 )); then
   CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || true)"
   if [[ -n "$CURRENT" && "$CURRENT" != "$RELEASE" ]]; then ln -sfn "$CURRENT" "$INSTALL_ROOT/previous"; fi
   ln -sfn "$RELEASE" "$INSTALL_ROOT/.current.new"; mv -Tf "$INSTALL_ROOT/.current.new" "$INSTALL_ROOT/current"
-  set_native_config "$PROFILE"
+  set_native_config "$PROFILE" || {
+    echo "env rewrite failed after current switch; restoring previous current" >&2
+    restore_current "$CURRENT"
+    exit 1
+  }
 fi
 if [[ "$START_MODE" != none && $ACTIVATE -ne 1 ]]; then echo "--start/--restart requires --activate" >&2; exit 1; fi
 if [[ "$START_MODE" != none ]]; then
