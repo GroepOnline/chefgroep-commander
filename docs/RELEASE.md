@@ -2,7 +2,7 @@
 
 A canary may start only from an immutable exact-SHA artifact with a semver, checksums, and an explicit rollback target. Canary-to-stable promotion reuses that artifact. Do not rebuild between stages.
 
-This document is the cut procedure. Install and activation live in `docs/MIGRATION.md`. Vendor-off proof lives in `docs/CANARY.md` and CHE-199.
+This document is the cut procedure. Install and activation live in `docs/MIGRATION.md`. `docs/CANARY.md` is CHE-199's vendor-off procedure, not the install-source SSOT for a cut.
 
 ## Version SSOT
 
@@ -14,7 +14,7 @@ Bump that one number, then let the check fail until every first-party package ma
 
 1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
 2. Create an annotated tag on that same commit: `git tag -a v0.1.0 <sha> -m 'ChefGroep Commander 0.1.0'` and push the tag. The tag name must be `v` plus the manifest version.
-3. The tag push starts a new workflow run. A cheap step rejects `vfoo` before any native build. The build peels the annotated tag to its commit (`git rev-parse SHA^{commit}`), then builds that tree twice. `publish` downloads that same run's tarball. It does not cargo-rebuild.
+3. The tag push starts a new workflow run. One **Resolve commit identity** step rejects `vfoo` then peels the PR-head-or-event SHA to `SOURCE_SHA` before `setup-node`. Both jobs call that peeled commit `SOURCE_SHA`. Artifact upload/download names keep the raw event SHA so the pair matches. The job then builds that tree twice. `publish` downloads that same run's tarball. It does not cargo-rebuild.
 4. A successful merge-push to `main` also builds a preview artifact. That is not the GitHub Release. Canary-to-stable promotion reuses the published tarball bytes. Do not rebuild between those stages.
 
 Gates that fail closed:

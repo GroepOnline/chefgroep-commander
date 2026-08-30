@@ -16,8 +16,6 @@ concurrency:
 
 jobs:
   build:
-    env:
-      SOURCE_REF: ${{ github.event.pull_request.head.sha || github.sha }}
     runs-on: [self-hosted, Linux, X64, heavy]
     timeout-minutes: 30
     steps:
@@ -25,24 +23,21 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Reject non-semver tags before native build
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Resolve commit identity
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-            echo "tag is not v<semver>: $GITHUB_REF_NAME" >&2
-            exit 1
-          }
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+              echo "tag is not v<semver>: $GITHUB_REF_NAME" >&2
+              exit 1
+            }
+          fi
+          SOURCE_SHA="$(git rev-parse "${{ github.event.pull_request.head.sha || github.sha }}^{commit}")"
+          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
-      - name: Peel tag object to commit
-        shell: bash
-        run: |
-          set -euo pipefail
-          SOURCE_SHA="$(git rev-parse "${SOURCE_REF}^{commit}")"
-          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
       - name: Build exact-head native runtime artifact twice
         shell: bash
         run: |
@@ -54,21 +49,16 @@ jobs:
           mkdir -p dist
           cp dist-a/* dist/
           artifact="$(find dist -name '*.tar.gz' -print -quit)"
-          tar -xOf "$artifact" ./release-manifest.json | node -e '
-            let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>{
-              const m=JSON.parse(d);
-              if(m.schema_version!==2||m.artifact_format!=="runtime-native-tar-gzip-v2"||!m.commanderd_sha256||!m.native_target) process.exit(1);
-            });'
+          echo "ARTIFACT=$artifact" >> "$GITHUB_ENV"
       - name: Verify artifact installer dry-run
         shell: bash
         run: |
           set -euo pipefail
-          artifact="$(find dist -name '*.tar.gz' -print -quit)"
-          hash="$(sha256sum "$artifact" | awk '{print $1}')"
+          hash="$(awk '{print $1}' "${ARTIFACT}.sha256")"
           HOME="$RUNNER_TEMP/commander-artifact-home" \
             COMMANDER_INSTALL_ROOT="$RUNNER_TEMP/commander-artifact-install" \
             XDG_CONFIG_HOME="$RUNNER_TEMP/commander-artifact-config" \
-            deploy/linux/install-artifact.sh --artifact="$artifact" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native
+            deploy/linux/install-artifact.sh --artifact="$ARTIFACT" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}
@@ -106,19 +96,18 @@ jobs:
             git -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" fetch origin refs/heads/main:refs/remotes/origin/main
           fi
           TAG="${GITHUB_REF_NAME}"
-          COMMIT="$(git rev-parse "${GITHUB_SHA}^{commit}")"
+          SOURCE_SHA="$(git rev-parse "${GITHUB_SHA}^{commit}")"
           artifact="$(find dist -name '*.tar.gz' -print -quit)"
           sidecar="$(find dist -name '*.sha256' -print -quit)"
           mkdir -p "$RUNNER_TEMP/manifest"
-          tar -xOf "$artifact" ./release-manifest.json > "$RUNNER_TEMP/manifest/release-manifest.json"
+          tar -xzf "$artifact" -C "$RUNNER_TEMP/manifest" ./release-manifest.json ./SHA256SUMS
           node scripts/check-release-publish-gates.mjs \
             --tag="$TAG" \
-            --commit="$COMMIT" \
+            --commit="$SOURCE_SHA" \
             --main-ref=origin/main \
             --manifest="$RUNNER_TEMP/manifest/release-manifest.json" \
             --artifact="$artifact" \
             --sha256-file="$sidecar"
-          tar -xOf "$artifact" ./SHA256SUMS > "$RUNNER_TEMP/manifest/SHA256SUMS"
           RELEASES="$(gh release list --limit 50 --json tagName,isDraft,createdAt)"
           ROLLBACK="$(node scripts/check-release-publish-gates.mjs --print-rollback --tag="$TAG" --releases-json="$RELEASES")"
           MANIFEST="$RUNNER_TEMP/manifest/release-manifest.json"
