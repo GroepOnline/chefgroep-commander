@@ -50,6 +50,16 @@ Before probing a fleet host directly, use the repository execution contract as t
 
 Validation evidence is SHA-scoped. After any head change, do not reuse green tests, approvals, or runtime evidence from an older commit as exact-head proof; rerun the required gates and bind the evidence to the new head SHA.
 
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues is the repository tracker. Use `gh` from this clone, preserve the existing label vocabulary, and read `docs/agents/issue-tracker.md` before tracker automation.
+
+### Domain docs
+
+Commander is multi-package and may contain multiple domain contexts. Read relevant `CONTEXT-MAP.md` / `CONTEXT.md` files when present plus applicable system ADRs; missing context files are not a setup error. See `docs/agents/domain.md`.
+
 ## Quality gate
 
 Every lane should leave:
