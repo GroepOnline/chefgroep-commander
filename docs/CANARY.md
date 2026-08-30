@@ -2,6 +2,21 @@
 
 The canary must run next to the existing Desktop Commander service. It must not stop, restart, reconfigure, or reuse the vendor service.
 
+## Machine-readable gate
+
+Repository Outcome A produces a pass/fail JSON artifact without mutating vendor:
+
+```bash
+node scripts/canary-parity.mjs \
+  --release-sha <40hex-main-or-squash> \
+  --artifact-digest <64hex> \
+  --rollback-sha <40hex> \
+  --rollback-digest <64hex> \
+  --out docs/audit/canary-parity-latest.json
+```
+
+The artifact schema is `docs/canary-parity.schema.json`. Missing identities, `--stop-vendor`, or a non-loopback `COMMANDER_HOST` fail closed. This is not a live CHE-199 vendor-off run.
+
 ## Install
 
 From a clean checkout of the reviewed commit:
