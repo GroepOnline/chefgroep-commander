@@ -237,6 +237,9 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(workflow, /build-native-release-artifact\.sh "\$SOURCE_SHA" dist-b/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /runtime-native-tar-gzip-v2/);
+  assert.match(workflow, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(workflow, /check-release-publish-gates\.mjs/);
+  assert.match(workflow, /tags: \['v\*'\]/);
   assert.match(builder, /git -C "\$ROOT" archive "\$SHA"/);
   assert.match(builder, /cargo build[^\n]*--release --locked -p commanderd/);
   assert.match(builder, /--remap-path-prefix/);
