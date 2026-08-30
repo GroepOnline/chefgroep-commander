@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { evaluateAssignment, requiredSchemaKeys } from '../../scripts/fleet-assignment.mjs';
 
@@ -57,4 +60,48 @@ test('matching native assignment may promote', () => {
   });
   assert.equal(result.result, 'pass');
   assert.equal(result.promotion_blocked, false);
+});
+
+function matchingHealthyEntry(deviceId) {
+  return {
+    schema_version: 'fleet-assignment/v1',
+    device_id: deviceId,
+    desired,
+    observed: {
+      source_sha: desired.source_sha,
+      artifact_digest: desired.artifact_digest,
+      health: 'healthy',
+    },
+    state: 'verified',
+  };
+}
+
+test('missing or blank device_id fails closed', () => {
+  for (const deviceId of [undefined, null, '', '   ']) {
+    const entry = matchingHealthyEntry(deviceId);
+    if (deviceId === undefined) delete entry.device_id;
+    const result = evaluateAssignment(entry);
+    assert.equal(result.result, 'fail');
+    assert.equal(result.promotion_blocked, true);
+    assert.ok(result.reasons.includes('missing_device_id'), `device_id=${JSON.stringify(deviceId)}`);
+  }
+});
+
+test('CLI exits 2 when fixture omits device_id', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fleet-assignment-'));
+  const file = path.join(dir, 'entry.json');
+  try {
+    const entry = matchingHealthyEntry('dev-1');
+    delete entry.device_id;
+    fs.writeFileSync(file, JSON.stringify(entry));
+    const spawned = spawnSync(process.execPath, ['scripts/fleet-assignment.mjs', file], {
+      encoding: 'utf8',
+    });
+    assert.equal(spawned.status, 2);
+    const parsed = JSON.parse(spawned.stdout);
+    assert.equal(parsed.promotion_blocked, true);
+    assert.ok(parsed.reasons.includes('missing_device_id'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

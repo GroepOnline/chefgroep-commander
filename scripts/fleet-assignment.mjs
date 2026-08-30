@@ -19,6 +19,9 @@ export function evaluateAssignment(entry) {
     reasons.push('invalid_schema_version');
     return { result: 'fail', reasons, promotion_blocked: true };
   }
+  if (typeof entry.device_id !== 'string' || entry.device_id.trim() === '') {
+    reasons.push('missing_device_id');
+  }
   if (entry.observed?.health === 'offline') {
     reasons.push('offline_is_exception_not_success');
   }
