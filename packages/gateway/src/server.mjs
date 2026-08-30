@@ -7,6 +7,7 @@ import { bearerAuthorized } from './auth.mjs';
 import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
+import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -298,9 +299,28 @@ export function createGateway(options) {
       allowedDirectories: taskAllowedDirectories,
       budgets: options.taskBudgets,
     });
-  const taskSupervisor =
-    options.taskSupervisor ||
-    new JobSupervisor({ device_id: deviceId, host: deviceId, policy: taskPolicy, persistDir: options.persistDir });
+  let runtimeStartupError = false;
+  let taskSupervisor = options.taskSupervisor || null;
+  if (!taskSupervisor) {
+    try {
+      taskSupervisor = new JobSupervisor({
+        device_id: deviceId,
+        host: deviceId,
+        policy: taskPolicy,
+        persistDir: options.persistDir,
+      });
+    } catch {
+      // Keep diagnostics alive without mutating broken persistence. Local
+      // execution remains fail-closed until persistent state is repaired.
+      runtimeStartupError = true;
+      taskSupervisor = new JobSupervisor({
+        device_id: deviceId,
+        host: deviceId,
+        policy: taskPolicy,
+        persistDir: null,
+      });
+    }
+  }
   const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
   const nativeTaskStatePath = options.nativeTaskStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
@@ -517,6 +537,12 @@ export function createGateway(options) {
         });
       }
 
+      if (runtimeStartupError) {
+        return jsonRpcError(id, -32005, 'local runtime initialization failed', {
+          code: 'LOCAL_RUNTIME_UNHEALTHY',
+        });
+      }
+
       if (name === 'machine.task') {
         const action = typeof args.action === 'string' ? args.action : 'run';
         if (!['run', 'start', 'status', 'cancel'].includes(action)) {
@@ -632,14 +658,22 @@ export function createGateway(options) {
     }
 
     if (url.pathname === '/healthz' && req.method === 'GET') {
+      const runtime = runtimeHealthSnapshot({
+        deviceId,
+        persistDir: options.persistDir || null,
+        nativeCommanderdPath,
+        startupError: runtimeStartupError,
+      });
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
-        ok: true,
+        ok: runtime.ok,
+        status: runtime.status,
         service: 'chefgroep-commander-gateway',
         device_id: deviceId,
         protocol_version: PROTOCOL_VERSION,
         remote_routes: remoteRouter?.size || 0,
         auth_required: Boolean(bearerToken),
+        runtime,
       }));
       return;
     }

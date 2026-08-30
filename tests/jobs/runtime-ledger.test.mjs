@@ -46,3 +46,26 @@ test('runtime ledger refuses state from another device', async () => {
     await fs.rm(persistDir, { recursive: true, force: true });
   }
 });
+
+test('runtime ledger rejects structurally invalid persistence without rewriting it', async () => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-invalid-'));
+  const ledgerPath = path.join(persistDir, 'runtime.json');
+  const invalid = JSON.stringify({
+    schema_version: 1,
+    device_id: 'dev-invalid',
+    sessions: [],
+    jobs: 'not-an-array',
+    tasks: [],
+  });
+  await fs.writeFile(ledgerPath, invalid);
+  assert.throws(
+    () => new RuntimeLedgerAdapter({ device_id: 'dev-invalid', persistDir }),
+    /structurally invalid/,
+  );
+  assert.equal(await fs.readFile(ledgerPath, 'utf8'), invalid);
+  assert.throws(
+    () => new JobSupervisor({ device_id: 'dev-invalid', host: 'test', persistDir }),
+    /structurally invalid/,
+  );
+  assert.equal(await fs.readFile(ledgerPath, 'utf8'), invalid);
+});

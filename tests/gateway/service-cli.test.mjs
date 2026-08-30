@@ -65,6 +65,9 @@ test('gateway CLI runs as a fixed-port side-by-side service with health', async 
     assert.equal(health.ok, true);
     assert.equal(health.service, 'chefgroep-commander-gateway');
     assert.equal(health.device_id, 'dev-canary');
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.runtime.execution_mode, 'compatibility');
+    assert.ok(health.runtime.degraded_reasons.includes('native_execution_not_configured'));
   } finally {
     child.kill('SIGTERM');
     await new Promise((resolve) => child.once('exit', resolve));

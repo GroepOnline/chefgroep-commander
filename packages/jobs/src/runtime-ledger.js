@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { ensureStateDir } from './paths.js';
+import { parseRuntimeLedger } from './runtime-ledger-schema.js';
 
 const STATE_FILE = 'runtime.json';
 const TASK_STATE = Object.freeze({
@@ -42,18 +43,7 @@ export class RuntimeLedgerAdapter {
 
   _load() {
     if (!this.file || !fs.existsSync(this.file)) return this._empty();
-    const value = JSON.parse(fs.readFileSync(this.file, 'utf8'));
-    if (value.device_id && value.device_id !== this.device_id) {
-      throw new Error(`runtime state belongs to ${value.device_id}, not ${this.device_id}`);
-    }
-    return {
-      ...this._empty(),
-      ...value,
-      device_id: this.device_id,
-      sessions: Array.isArray(value.sessions) ? value.sessions : [],
-      jobs: Array.isArray(value.jobs) ? value.jobs : [],
-      tasks: Array.isArray(value.tasks) ? value.tasks : [],
-    };
+    return parseRuntimeLedger(fs.readFileSync(this.file, 'utf8'), this.device_id);
   }
 
   reload() {

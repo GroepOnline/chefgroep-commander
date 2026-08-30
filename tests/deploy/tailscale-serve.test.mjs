@@ -15,7 +15,8 @@ test('Tailscale Serve canary is explicit, private and non-conflicting by default
 });
 
 test('Serve change requires a healthy local Commander first', () => {
-  assert.match(script, /curl --fail[^\n]*\/healthz/);
+  assert.match(script, /\/healthz/);
+  assert.match(script, /j\.ok!==true/);
   assert.match(script, /funnel=disabled/);
 });
 

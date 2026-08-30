@@ -6,6 +6,7 @@ export { DEFAULT_RING_BYTES, OutputRing } from './ring.js';
 export { WAIT_POLICIES, WaitError, assertWaitPolicy, evaluateWait } from './wait.js';
 export { SessionStore } from './session.js';
 export { RuntimeLedgerAdapter } from './runtime-ledger.js';
+export { runtimeHealthSnapshot } from './runtime-health.js';
 export { runWithCommanderd, runWithCommanderdClient } from './native-runner.js';
 export { searchWithCommanderd } from './native-search.js';
 export { searchInProcess } from './node-search-fallback.js';

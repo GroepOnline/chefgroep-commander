@@ -9,6 +9,8 @@ From a clean checkout of the reviewed commit:
 ```bash
 bash deploy/linux/install-user-service.sh --start
 bash deploy/linux/doctor.sh
+# Production cutover gate (requires CHE-215 native artifact activation):
+bash deploy/linux/doctor.sh --require-native
 ```
 
 Defaults:
@@ -23,11 +25,12 @@ Defaults:
 ## Canary gates
 
 1. Vendor Desktop Commander remains running and unchanged.
-2. `/healthz` is green for the first-party service.
-3. Streamable HTTP initialize + tools/list works.
-4. `machine.run` and `machine.task` pass policy/evidence tests.
-5. Restart returns the same configured service and no live job is mis-routed.
-6. Rollback is proven before any client switches from the vendor runtime.
+2. `/healthz` reports runtime state explicitly; compatibility fallback is `degraded`, not silently green-as-native.
+3. `doctor.sh --require-native` passes with native execution + persistence and no unacknowledged lost runtime records.
+4. Streamable HTTP initialize + tools/list works.
+5. `machine.run` and `machine.task` pass policy/evidence tests.
+6. Restart returns the same configured service and no live job is mis-routed.
+7. Rollback is proven before any client switches from the vendor runtime.
 
 ## Rollback
 
@@ -57,7 +60,7 @@ systemctl --user disable --now chefgroep-commander-ingress-openai.service
 
 Otherwise unset adapter env (`CONTROL_PLANE_API_KEY`, `CONTROL_PLANE_TUNNEL_ID`, any `COMMANDER_INGRESS_OPENAI=1` flag) and stop only the `tunnel-client-runtime` process. Confirm:
 
-1. `curl -fsS http://127.0.0.1:18791/healthz` still succeeds;
+1. `curl -fsS http://127.0.0.1:18791/healthz | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{const j=JSON.parse(d);if(j.ok!==true)process.exit(1);});'` still succeeds;
 2. Streamable HTTP `initialize` + `tools/list` on loopback still works;
 3. no `tunnel-client` child remains;
 4. vendor Desktop Commander is still untouched.

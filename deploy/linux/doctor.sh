@@ -1,6 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+REQUIRE_NATIVE=0
+ALLOW_LOST=0
+usage(){ echo "usage: $0 [--require-native] [--allow-lost]" >&2; }
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --require-native) REQUIRE_NATIVE=1 ;;
+    --allow-lost) ALLOW_LOST=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) usage; exit 2 ;;
+  esac
+  shift
+done
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$HOME/.local/share/chefgroep-commander}"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
 if [[ -f "$CONFIG_ROOT/env" ]]; then
   set -a
@@ -19,12 +34,37 @@ fi
 
 ACTIVE="$(systemctl --user is-active chefgroep-commander.service 2>/dev/null || true)"
 ENABLED="$(systemctl --user is-enabled chefgroep-commander.service 2>/dev/null || true)"
-HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/healthz")"
+CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || echo missing)"
+DOCTOR_ARGS=()
+(( REQUIRE_NATIVE == 1 )) && DOCTOR_ARGS+=(--require-native)
+(( ALLOW_LOST == 1 )) && DOCTOR_ARGS+=(--allow-lost)
 
-printf 'service_active=%s\nservice_enabled=%s\nhealth=%s\n' "$ACTIVE" "$ENABLED" "$HEALTH"
+printf 'service_active=%s\nservice_enabled=%s\ncurrent=%s\n' "$ACTIVE" "$ENABLED" "$CURRENT"
+
+set +e
+HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/healthz")"
+CURL_STATUS=$?
+set -e
+
+GATE=0
+if [[ "$CURL_STATUS" -eq 0 && -n "${HEALTH:-}" ]]; then
+  printf 'health=%s\n' "$HEALTH"
+  set +eu
+  printf '%s' "$HEALTH" | node "$SCRIPT_DIR/doctor-health.mjs" "${DOCTOR_ARGS[@]}"
+  GATE=$?
+  set -eu
+else
+  printf 'health=unavailable\n'
+  set +eu
+  node "$SCRIPT_DIR/doctor-health.mjs" --offline "${DOCTOR_ARGS[@]}"
+  set -eu
+  # An unavailable live health endpoint is never cutover-ready, even when
+  # offline diagnostics themselves can be parsed successfully.
+  GATE=1
+fi
+
 printf 'listen='; ss -ltn "( sport = :$PORT )" | tail -n +2 || true
 printf 'vendor_desktop_commander='; pgrep -af 'desktop-commander/dist/index.js' || true
-
 ADAPTER_STATUS="${COMMANDER_INGRESS_STATUS_FILE:-}"
 if [[ -z "$ADAPTER_STATUS" ]]; then
   ADAPTER_STATUS="${XDG_STATE_HOME:-$HOME/.local/state}/chefgroep-commander/ingress-status.json"
@@ -57,3 +97,5 @@ JS
 else
   printf 'adapter_id=\nadapter_type=\nadapter_state=absent\nadapter_healthy=false\nadapter_ready=false\nadapter_health_is_not_commander_health=true\n'
 fi
+
+exit "$GATE"

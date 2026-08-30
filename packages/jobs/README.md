@@ -2,7 +2,7 @@
 
 Device-local session and job supervisor for ChefGroep Commander (CHE-164).
 
-This is the Node bootstrap of the PTY/job core that `commanderd` will own. No `node-pty`. Spawn uses `child_process` plus a process group (`detached: true` on POSIX). Do not compile native addons on laptop `joep`.
+This package is the provider-neutral Node compatibility/control seam around the native job core. When `COMMANDER_COMMANDERD_BIN` and durable state are configured, `commanderd` owns `machine.run` and `machine.task` child PID/process groups. The Node supervisor remains an explicit compatibility fallback. No `node-pty` or vendor Desktop Commander runtime is required.
 
 ## Identity
 
@@ -24,7 +24,7 @@ Child env is an **allowlist** plus an explicit overlay. Never `{...process.env}`
 
 ## Persistence
 
-Session cwd/overlay may be written to an isolated dir (`COMMANDER_JOBS_DIR`). Live jobs are in-memory: they die with the process. The store refuses `~/.claude-server-commander` and `~/.desktop-commander-device`.
+Session cwd/overlay and runtime ledgers may be written to an isolated dir (`COMMANDER_JOBS_DIR`). Native-owned jobs are reconciled fail-closed after daemon restart; compatibility Node jobs remain process-local. The store refuses `~/.claude-server-commander` and `~/.desktop-commander-device`.
 
 ## Runtime
 
