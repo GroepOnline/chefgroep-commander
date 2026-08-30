@@ -15,3 +15,7 @@ Compatibility mode remains usable and returns HTTP 200 with `ok=true`, but is ex
 ## Packaging blocker discovered
 
 The current CHE-198 immutable runtime tarball contains Rust source but no compiled `commanderd` binary, and existing installers do not set `COMMANDER_COMMANDERD_BIN`. Therefore a source/runtime install remains compatibility mode even though native code exists. CHE-215 owns platform-native immutable artifacts and activation. CHE-214 intentionally exposes this gap instead of hiding it.
+
+## Merge evidence
+
+PR #24 (CHE-214) merged 2026-08-30. Squash commit on main: `e96624f9cce958a06ea9bb6fa23d5e8cc3ff0cb0`. This merge evidence is source-landed only; canary proof requires separate CHE-199 execution evidence.
