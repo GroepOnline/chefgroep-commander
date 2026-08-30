@@ -95,6 +95,7 @@ test('corrupt or wrong-device ledgers fail health closed', async () => {
     await fs.writeFile(path.join(dir, 'runtime.json'), '{broken');
     let health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
     assert.equal(health.status, 'unhealthy');
+    assert.equal(health.execution_mode, 'compatibility');
     assert.equal(health.persistence.runtime_ledger, 'corrupt');
     await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-other')));
     health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
@@ -134,7 +135,7 @@ test('structurally incomplete or unsupported ledgers fail health closed', async 
         deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary,
       });
       assert.equal(health.status, 'unhealthy', JSON.stringify(value));
-      assert.equal(health.execution_mode, 'native', JSON.stringify(value));
+      assert.equal(health.execution_mode, 'compatibility', JSON.stringify(value));
       assert.equal(health.persistence.runtime_ledger, 'invalid', JSON.stringify(value));
       assert.ok(health.degraded_reasons.includes('runtime_ledger_invalid'));
     }

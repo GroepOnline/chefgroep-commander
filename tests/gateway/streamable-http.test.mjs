@@ -346,3 +346,49 @@ test('corrupt startup persistence keeps health alive and local execution fail-cl
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('parseable-invalid startup persistence keeps health alive and local execution fail-closed', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-invalid-startup-'));
+  const persistDir = path.join(cwd, 'state');
+  await fs.mkdir(persistDir, { recursive: true });
+  const runtimePath = path.join(persistDir, 'runtime.json');
+  const invalid = JSON.stringify({
+    schema_version: 1,
+    sessions: [],
+    jobs: [],
+    tasks: [],
+  });
+  await fs.writeFile(runtimePath, invalid);
+  const gw = createGateway({
+    deviceId: 'dev-invalid-startup', cwd, persistDir, allowedDirectories: [cwd],
+  });
+  const { url } = await gw.listen();
+  try {
+    const healthResponse = await fetch(url.replace(/\/mcp$/, '/healthz'));
+    const health = await healthResponse.json();
+    assert.equal(healthResponse.status, 200);
+    assert.equal(health.ok, false);
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.runtime.persistence.runtime_ledger, 'invalid');
+    assert.equal(health.runtime.execution_mode, 'compatibility');
+    assert.ok(health.runtime.degraded_reasons.includes('runtime_ledger_invalid'));
+    assert.ok(health.runtime.degraded_reasons.includes('runtime_initialization_failed'));
+
+    const init = await mcp(url, { body: {
+      jsonrpc: '2.0', id: 90, method: 'initialize', params: {
+        protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' },
+      },
+    } });
+    assert.equal(init.res.status, 200);
+    const run = await mcp(url, { sessionId: init.sessionId, body: {
+      jsonrpc: '2.0', id: 91, method: 'tools/call', params: { name: 'machine.run', arguments: {
+        device_id: 'dev-invalid-startup', session_id: 'blocked', command: 'true',
+      } },
+    } });
+    assert.equal(run.json.error.data.code, 'LOCAL_RUNTIME_UNHEALTHY');
+    assert.equal(await fs.readFile(runtimePath, 'utf8'), invalid);
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

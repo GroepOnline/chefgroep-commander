@@ -60,7 +60,7 @@ systemctl --user disable --now chefgroep-commander-ingress-openai.service
 
 Otherwise unset adapter env (`CONTROL_PLANE_API_KEY`, `CONTROL_PLANE_TUNNEL_ID`, any `COMMANDER_INGRESS_OPENAI=1` flag) and stop only the `tunnel-client-runtime` process. Confirm:
 
-1. `curl -fsS http://127.0.0.1:18791/healthz` still succeeds;
+1. `curl -fsS http://127.0.0.1:18791/healthz | node -e 'let d="";process.stdin.on("data",c=>d+=c);process.stdin.on("end",()=>{const j=JSON.parse(d);if(j.ok!==true)process.exit(1);});'` still succeeds;
 2. Streamable HTTP `initialize` + `tools/list` on loopback still works;
 3. no `tunnel-client` child remains;
 4. vendor Desktop Commander is still untouched.

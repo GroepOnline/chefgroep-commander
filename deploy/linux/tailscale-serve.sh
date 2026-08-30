@@ -43,7 +43,15 @@ if (( APPLY == 0 )); then
 fi
 
 command -v tailscale >/dev/null 2>&1 || { echo 'tailscale CLI missing' >&2; exit 1; }
-curl --fail --silent --show-error --max-time 2 "$TARGET/healthz" >/dev/null
+HEALTH="$(curl --silent --show-error --max-time 2 "$TARGET/healthz")" || {
+  echo 'commander health endpoint unreachable' >&2
+  exit 1
+}
+printf '%s' "$HEALTH" | node -e '
+let d=""; process.stdin.on("data",c=>d+=c); process.stdin.on("end",()=>{
+  let j; try { j=JSON.parse(d); } catch { console.error("health JSON invalid"); process.exit(1); }
+  if (j.ok!==true) { console.error("commander runtime not ready:", j.status||"unknown"); process.exit(1); }
+});'
 
 if (( OFF == 1 )); then
   tailscale serve --https="$HTTPS_PORT" off

@@ -1,45 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-
-const STATES = ['open', 'running', 'exited', 'signaled', 'failed', 'timeout', 'cancelled', 'lost'];
+import { LEDGER_STATES, ledgerStructureError } from './runtime-ledger-schema.js';
 
 function emptyCounts() {
-  return Object.fromEntries(STATES.map((state) => [state, 0]));
-}
-
-function isRecord(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isU64(value) {
-  return Number.isSafeInteger(value) && value >= 0;
-}
-
-function isI32OrNull(value) {
-  return value === undefined || value === null ||
-    (Number.isInteger(value) && value >= -2147483648 && value <= 2147483647);
-}
-
-function isStringOrNull(value) {
-  return value === undefined || value === null || typeof value === 'string';
-}
-
-function validSession(item) {
-  return isRecord(item) && typeof item.session_id === 'string' && typeof item.cwd === 'string' &&
-    STATES.includes(item.state) && isU64(item.updated_at_ms);
-}
-
-function validJob(item) {
-  return isRecord(item) && typeof item.job_id === 'string' && typeof item.session_id === 'string' &&
-    isI32OrNull(item.pid) && isI32OrNull(item.pgid) && STATES.includes(item.state) &&
-    isI32OrNull(item.exit_code) && isStringOrNull(item.signal) &&
-    isStringOrNull(item.runtime_owner) && isStringOrNull(item.reason) && isU64(item.updated_at_ms);
-}
-
-function validTask(item) {
-  return isRecord(item) && typeof item.task_id === 'string' && typeof item.session_id === 'string' &&
-    isStringOrNull(item.job_id) && isStringOrNull(item.agent_type) && isStringOrNull(item.cwd) &&
-    STATES.includes(item.state) && isStringOrNull(item.reason) && isU64(item.updated_at_ms);
+  return Object.fromEntries(LEDGER_STATES.map((state) => [state, 0]));
 }
 
 function summarizeLedger(file, deviceId) {
@@ -51,20 +15,8 @@ function summarizeLedger(file, deviceId) {
   } catch {
     return { status: 'corrupt', present: true, counts };
   }
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return { status: 'invalid', present: true, counts };
-  }
-  if (value.schema_version !== 1 ||
-      typeof value.device_id !== 'string' || value.device_id.length === 0 ||
-      !Array.isArray(value.sessions) || !Array.isArray(value.jobs) || !Array.isArray(value.tasks)) {
-    return { status: 'invalid', present: true, counts };
-  }
-  if (value.device_id !== deviceId) {
-    return { status: 'wrong_device', present: true, counts };
-  }
-  if (!value.sessions.every(validSession) || !value.jobs.every(validJob) || !value.tasks.every(validTask)) {
-    return { status: 'invalid', present: true, counts };
-  }
+  const structure = ledgerStructureError(value, deviceId);
+  if (structure) return { status: structure, present: true, counts };
   for (const [key, source] of [['jobs', value.jobs], ['tasks', value.tasks]]) {
     for (const item of source) {
       counts[key][item.state] += 1;
@@ -121,7 +73,9 @@ export function runtimeHealthSnapshot({
   return {
     status,
     ok: status !== 'unhealthy',
-    execution_mode: nativeConfigured && nativeAvailable && persistenceConfigured && !startupError ? 'native' : 'compatibility',
+    execution_mode: nativeConfigured && nativeAvailable && persistenceConfigured && !startupError && !ledgerErrors.length
+      ? 'native'
+      : 'compatibility',
     native: { configured: nativeConfigured, available: nativeAvailable },
     persistence: {
       configured: persistenceConfigured,
