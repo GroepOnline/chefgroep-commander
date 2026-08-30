@@ -78,4 +78,18 @@ Use the matching Linear issue in branch/PR titles where possible. Keep main depl
 
 Do not perform a fleet migration from a feature PR.
 
+## Cursor Cloud specific instructions
+
+Toolchain: this repo is a hybrid Node.js (ESM) + Rust (Cargo workspace) project. The Cloud Agent base image ships Node via nvm (`v22.22.x`, satisfies `engines.node` and `lint-staged`) and Rust `1.83` (satisfies `rust-version = "1.81"`). The environment `install` is `npm ci` followed by `cargo fetch --locked`.
+
+Node/FTS5 gotcha: the audit store (`packages/audit`) uses SQLite FTS5 through `node:sqlite`. The nvm Node has FTS5, but the ambient `node` in a Cloud Agent shell can resolve to `/exec-daemon/node` (a Cursor-internal build without FTS5), which makes the audit/protocol suites fail with `no such module: fts5`. Before running the Node suite, make sure nvm's Node is used, e.g. `export PATH="$(dirname "$(nvm which 22 2>/dev/null || echo /home/ubuntu/.nvm/versions/node/v22.22.2/bin/node)"):$PATH"`, then verify `node -e 'new (require("node:sqlite").DatabaseSync)(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")'` succeeds.
+
+Canonical local gates (mirror CI in `.github/workflows/ci.yml`):
+
+- `npm run lint`
+- `COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test`
+- `cargo test --workspace --locked`
+
+Known machine-speed-sensitive test: `SearchManager timeout kills a catastrophic regexp worker` (`tests/files/search-manager-runtime.test.mjs`) uses a 100 ms timeout against a catastrophic regex. It passes on the slower self-hosted CI runner but can finish before the timeout on a fast idle VM, reporting `isError=false`. Treat this single failure as environment timing noise, not a regression; CI at the exact head is authoritative.
+
 Compound Engineering overlay: `.compound-engineering/` (tracked `config.yaml`, gitignored `config.local.yaml`). Artifact root `.compound-engineering/artifacts/` (`solutions/`, `plans/`, YAML frontmatter `module` / `tags` / `problem_type`). Relevant when implementing or debugging in documented areas. `CONCEPTS.md` is shared domain vocabulary. Portable skills `~/.agents/skills/ce-*` and `lfg`. Project facts: `.cursor/skills/chefgroep-commander-compound-engineering`. Standing procedures: `/principle` → `principle-meta`. The native Cursor plugin is Cursor-only fallback when this overlay is absent — Pi, Codex, and Claude never enable it, never edit `.cursor/settings.json` for CE, never spawn `cursor-agent`, and never copy Cursor Task slugs (`cursor-grok-*`). Each CLI implements in-session with its own models (`work_engine_mode: off`).
