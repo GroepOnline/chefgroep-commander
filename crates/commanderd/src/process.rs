@@ -243,6 +243,15 @@ impl NativeProcessSupervisor {
         stdin.flush()
     }
 
+    pub fn close_stdin(&mut self, job_id: &str) -> io::Result<()> {
+        let job = self
+            .jobs
+            .get_mut(job_id)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+        job.child.stdin.take();
+        Ok(())
+    }
+
     pub fn refresh(&mut self, job_id: &str) -> io::Result<ProcessSnapshot> {
         if !self.jobs.contains_key(job_id) {
             return self
@@ -708,6 +717,30 @@ mod tests {
             )
             .unwrap();
         assert_eq!(result.snapshot.stdout, "got:hello-native");
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn native_stdin_can_be_closed_to_deliver_eof() {
+        let (mut supervisor, path) = supervisor("stdin-eof");
+        supervisor
+            .spawn(request("job_stdin_eof", "cat"))
+            .unwrap();
+        supervisor
+            .write_stdin("job_stdin_eof", "hello-eof")
+            .unwrap();
+        supervisor.close_stdin("job_stdin_eof").unwrap();
+        let result = supervisor
+            .wait_for(
+                "job_stdin_eof",
+                WaitPolicy::Exit,
+                Duration::from_secs(2),
+                None,
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        assert_eq!(result.snapshot.state, RuntimeState::Exited);
+        assert_eq!(result.snapshot.stdout, "hello-eof");
         let _ = fs::remove_file(path);
     }
 

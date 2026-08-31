@@ -80,9 +80,11 @@ export async function runWithCommanderdClient({
   pollMs = 20,
 } = {}) {
   if (!client) throw new Error('native commanderd client is required');
-  if (!prepared?.command) throw new Error('prepared command is required');
+  if (!prepared?.command && !prepared?.executable) throw new Error('prepared command or executable is required');
   const startedAt = Date.now();
   await client.spawn(prepared);
+  if (prepared.stdin != null) await client.writeStdin(prepared.job_id, prepared.stdin);
+  await client.closeStdin(prepared.job_id);
   for (;;) {
     const snapshot = await client.snapshot(prepared.job_id);
     const durationMs = Date.now() - startedAt;
@@ -116,7 +118,7 @@ export function runWithCommanderd({
 } = {}) {
   if (!commanderdPath) throw new Error('commanderdPath is required');
   if (!statePath) throw new Error('native commanderd run requires persistent runtime state');
-  if (!prepared?.command) throw new Error('prepared command is required');
+  if (!prepared?.command && !prepared?.executable) throw new Error('prepared command or executable is required');
 
   return new Promise((resolve, reject) => {
     const child = spawn(commanderdPath, ['run-json'], {
@@ -178,6 +180,9 @@ export function runWithCommanderd({
       session_id: prepared.session_id,
       job_id: prepared.job_id,
       command: prepared.command,
+      executable: prepared.executable,
+      args: prepared.args || [],
+      stdin: prepared.stdin ?? null,
       cwd: prepared.cwd,
       env: prepared.env,
       timeout_ms: timeoutMs,

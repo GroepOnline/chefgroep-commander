@@ -47,6 +47,11 @@ rl.on('line', (line) => {
     reply({ id: req.id, ok: true, snapshot: snapshots.get(req.job_id) });
     return;
   }
+  if (req.action === 'stdin_close') {
+    const snapshot = snapshots.get(req.job_id);
+    reply({ id: req.id, ok: true, snapshot });
+    return;
+  }
   if (req.action === 'cancel') {
     const snapshot = snapshots.get(req.job_id);
     if (snapshot) snapshot.state = 'cancelled';

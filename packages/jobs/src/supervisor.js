@@ -312,6 +312,12 @@ export class JobSupervisor {
 
   run(opts) {
     const job = this.spawnSync(opts);
+    if (opts?.stdin != null) {
+      if (typeof opts.stdin !== 'string') throw new Error('stdin must be a string');
+      job.child.stdin?.end(opts.stdin);
+    } else {
+      job.child.stdin?.end();
+    }
     return this.waitFor(job, opts).then((result) => ({ job, result }));
   }
 

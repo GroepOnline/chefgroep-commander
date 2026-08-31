@@ -245,7 +245,13 @@ function toolsList() {
           properties: {
             device_id: { type: 'string' },
             session_id: { type: 'string' },
-            command: { type: 'string' },
+            executable: { type: 'string', description: 'Typed executable path/name. Preferred control-contract v2 execution path.' },
+            argv: { type: 'array', items: { type: 'string' }, description: 'Literal argv; no shell expansion.' },
+            stdin: { type: 'string', description: 'Optional stdin written after spawn.' },
+            env_overlay: { type: 'object', additionalProperties: { type: 'string' }, description: 'Explicit child environment overlay; policy sealing still applies.' },
+            command: { type: 'string', description: 'Legacy shell command. For explicit v2 shell use execution_mode=shell and process.shell capability.' },
+            execution_mode: { type: 'string', enum: ['exec', 'shell'] },
+            wait: { type: 'string', enum: ['exit'], default: 'exit' },
             timeout_ms: { type: 'number' },
             request_id: { type: 'string', description: 'Stable request identity for safe retries.' },
             trace_id: { type: 'string', description: 'Optional distributed trace identity.' },
@@ -253,7 +259,7 @@ function toolsList() {
             parent_request_id: { type: 'string', description: 'Optional parent request identity.' },
             audit_correlation_id: { type: 'string', description: 'Optional cross-system audit correlation identity.' },
           },
-          required: ['device_id', 'command'],
+          required: ['device_id'],
         },
       },
       {
@@ -653,44 +659,56 @@ export function createGateway(options) {
         });
       }
 
-      const command = typeof args.command === 'string' ? args.command : '';
-      if (!command) {
-        return jsonRpcError(id, -32602, 'command is required');
+      const executable = typeof args.executable === 'string' && args.executable.trim() ? args.executable : '';
+      const command = typeof args.command === 'string' && args.command.trim() ? args.command : '';
+      const argv = args.argv == null ? [] : args.argv;
+      const explicitMode = args.execution_mode ?? null;
+      if (executable && command) return jsonRpcError(id, -32602, 'provide executable or command, not both');
+      if (!executable && !command) return jsonRpcError(id, -32602, 'executable is required for v2 exec; legacy command remains compatibility-only');
+      if (!Array.isArray(argv) || argv.some((value) => typeof value !== 'string')) {
+        return jsonRpcError(id, -32602, 'argv must be an array of strings');
       }
+      if (args.stdin != null && typeof args.stdin !== 'string') return jsonRpcError(id, -32602, 'stdin must be a string');
+      if (args.env_overlay != null && (!args.env_overlay || typeof args.env_overlay !== 'object' || Array.isArray(args.env_overlay)
+        || Object.values(args.env_overlay).some((value) => typeof value !== 'string'))) {
+        return jsonRpcError(id, -32602, 'env_overlay must be an object of string values');
+      }
+      if (args.wait != null && args.wait !== 'exit') return jsonRpcError(id, -32602, 'v2 typed execution currently requires wait=exit');
+      if (explicitMode === 'exec' && !executable) return jsonRpcError(id, -32602, 'execution_mode=exec requires executable');
+      if (explicitMode === 'shell' && !command) return jsonRpcError(id, -32602, 'execution_mode=shell requires command');
+      if (executable && explicitMode === 'shell') return jsonRpcError(id, -32602, 'execution_mode=shell cannot use executable');
+      const executionMode = executable ? 'argv' : explicitMode === 'shell' ? 'raw_shell' : 'legacy_shell';
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
         taskPolicy.assertFs('read', cwd);
+        if (executionMode === 'raw_shell') taskPolicy.assertShell();
         const runSession = taskSupervisor.openSession({
           session_id: addr.session_id,
           cwd,
           owner: 'machine.run',
         });
         const requestedTimeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
+        const executionSpec = {
+          session_id: runSession.session_id,
+          job_id: addr.job_id,
+          ...(executable ? { executable, args: argv } : { command }),
+          cwd,
+          envOverlay: args.env_overlay || {},
+        };
         let envelope;
         if (nativeRunClient) {
-          const prepared = taskSupervisor.prepareRun({
-            session_id: runSession.session_id,
-            job_id: addr.job_id,
-            command,
-            cwd,
-          });
+          const prepare = executable ? taskSupervisor.prepareExec.bind(taskSupervisor) : taskSupervisor.prepareRun.bind(taskSupervisor);
+          const prepared = prepare(executionSpec);
+          if (args.stdin != null) prepared.stdin = args.stdin;
           // The native path bounds the run by a single timeout, so fold the
-          // policy wall-time budget in here to match the Node supervisor, which
-          // stops on min(request timeout, remaining budget).
+          // policy wall-time budget in here to match the Node supervisor.
           const budgetMs = taskPolicy.remainingWallTimeMs();
           const timeoutMs = budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
-          envelope = await runWithCommanderdClient({
-            client: nativeRunClient,
-            prepared,
-            timeoutMs,
-            host: deviceId,
-          });
+          envelope = await runWithCommanderdClient({ client: nativeRunClient, prepared, timeoutMs, host: deviceId });
         } else {
           ({ result: envelope } = await taskSupervisor.run({
-            session_id: runSession.session_id,
-            job_id: addr.job_id,
-            command,
-            cwd,
+            ...executionSpec,
+            stdin: args.stdin,
             wait: 'exit',
             timeoutMs: requestedTimeoutMs,
           }));
@@ -708,7 +726,9 @@ export function createGateway(options) {
           }
           throw err;
         }
-        return jsonRpcResult(id, withRequestMeta(toolResult, requestIdentity, false));
+        const response = withRequestMeta(toolResult, requestIdentity, false);
+        response._meta.execution_mode = executionMode;
+        return jsonRpcResult(id, response);
       } catch (err) {
         if (err instanceof PolicyDeniedError) {
           return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
