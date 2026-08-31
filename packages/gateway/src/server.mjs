@@ -14,6 +14,7 @@ import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
 import {
+  createJobLifecycle,
   createRequestIdentity,
   createScreenshotResult,
   decodeScreenshotResult,
@@ -263,6 +264,21 @@ function toolsList() {
         },
       },
       {
+        name: 'machine.job',
+        description: 'Inspect and control a Commander job through one typed lifecycle surface. Actions: get, list, input, cancel.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            session_id: { type: 'string' },
+            job_id: { type: 'string' },
+            action: { type: 'string', enum: ['get', 'list', 'input', 'cancel'], default: 'get' },
+            input: { type: 'string' },
+          },
+          required: ['device_id'],
+        },
+      },
+      {
         name: 'machine.screenshot',
         description:
           'Capture the active desktop on an explicit Commander device. Requires a human XDG Desktop Portal grant on Wayland. interactive true asks the portal for interactive selection; default false captures the active desktop. Returns Commander protocol PNG metadata, a device-local file_ref.path, and a non-fetchable sha256 blob_ref. A typed MCP image is included only when its base64 data is at most 8 MiB; otherwise image_omit_reason is encoded_size_cap or caller_declined.',
@@ -442,6 +458,52 @@ export function createGateway(options) {
     };
   }
 
+  function lifecycleFromNodeJob(job) {
+    return createJobLifecycle({
+      device_id: job.device_id,
+      session_id: job.session_id,
+      job_id: job.job_id,
+      state: job.timeoutKilled ? 'timeout' : job.state,
+      pid: job.pid,
+      exit_code: job.exitCode,
+      signal: job.signal,
+      stdout_cursor: job.ring?.stdoutCursor,
+      stderr_cursor: job.ring?.stderrCursor,
+      created_at: job.created_at || (Number.isInteger(job.started) ? new Date(job.started).toISOString() : null),
+      updated_at: job.exited ? new Date().toISOString() : null,
+      owner: 'commanderd-node',
+    });
+  }
+
+  function lifecycleFromNativeRecord(record) {
+    return createJobLifecycle({
+      device_id: deviceId,
+      session_id: record.session_id,
+      job_id: record.job_id,
+      state: record.state,
+      pid: record.pid,
+      exit_code: record.exit_code,
+      signal: record.signal,
+      updated_at: Number.isFinite(record.updated_at_ms) ? new Date(record.updated_at_ms).toISOString() : null,
+      owner: record.runtime_owner || 'commanderd',
+    });
+  }
+
+  function lifecycleFromNativeSnapshot(snapshot) {
+    return createJobLifecycle({
+      ...snapshot,
+      owner: 'commanderd',
+    });
+  }
+
+  function jobToolResult(value) {
+    return {
+      content: [{ type: 'text', text: JSON.stringify(value) }],
+      structuredContent: value,
+      isError: false,
+    };
+  }
+
   async function handleRpc(msg, session) {
     const { id, method, params } = msg;
     if (method === 'initialize') {
@@ -465,7 +527,7 @@ export function createGateway(options) {
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
-      if (!['machine.run', 'machine.task', 'machine.screenshot'].includes(name)) {
+      if (!['machine.run', 'machine.job', 'machine.task', 'machine.screenshot'].includes(name)) {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
       let addr;
@@ -615,6 +677,68 @@ export function createGateway(options) {
         return jsonRpcError(id, -32005, 'local runtime initialization failed', {
           code: 'LOCAL_RUNTIME_UNHEALTHY',
         });
+      }
+
+      if (name === 'machine.job') {
+        const action = typeof args.action === 'string' ? args.action : 'get';
+        if (!['get', 'list', 'input', 'cancel'].includes(action)) {
+          return jsonRpcError(id, -32602, `invalid machine.job action: ${action}`);
+        }
+        if (action !== 'list' && (typeof args.job_id !== 'string' || !args.job_id.trim())) {
+          return jsonRpcError(id, -32602, 'job_id is required for get/input/cancel');
+        }
+        try {
+          if (nativeRunClient) {
+            if (action === 'list') {
+              const runtime = await nativeRunClient.runtime();
+              const jobs = (runtime.jobs || [])
+                .filter((job) => !args.session_id || job.session_id === args.session_id)
+                .map(lifecycleFromNativeRecord);
+              return jsonRpcResult(id, jobToolResult({ jobs }));
+            }
+            if (action === 'input') {
+              if (typeof args.input !== 'string') return jsonRpcError(id, -32602, 'input is required');
+              const snapshot = await nativeRunClient.writeStdin(args.job_id, args.input.endsWith('\n') ? args.input : `${args.input}\n`);
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
+            }
+            if (action === 'cancel') {
+              const snapshot = await nativeRunClient.cancel(args.job_id);
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
+            }
+            try {
+              const snapshot = await nativeRunClient.snapshot(args.job_id);
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
+            } catch {
+              const runtime = await nativeRunClient.runtime();
+              const record = (runtime.jobs || []).find((job) => job.job_id === args.job_id);
+              if (!record) return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, { code: 'UNKNOWN_JOB' });
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeRecord(record)));
+            }
+          }
+
+          if (action === 'list') {
+            const jobs = taskSupervisor.listJobs({ device_id: deviceId, session_id: args.session_id })
+              .map(lifecycleFromNodeJob);
+            return jsonRpcResult(id, jobToolResult({ jobs }));
+          }
+          const handle = { device_id: deviceId, session_id: args.session_id, job_id: args.job_id };
+          const job = taskSupervisor.getJob(handle);
+          if (!job) return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, { code: 'UNKNOWN_JOB' });
+          if (action === 'input') {
+            if (typeof args.input !== 'string') return jsonRpcError(id, -32602, 'input is required');
+            if (!taskSupervisor.writeStdin(handle, args.input)) {
+              return jsonRpcError(id, -32004, `job stdin unavailable: ${args.job_id}`, { code: 'JOB_STDIN_UNAVAILABLE' });
+            }
+          } else if (action === 'cancel') {
+            taskSupervisor.cancel(handle);
+            job.state = 'cancelled';
+          }
+          return jsonRpcResult(id, jobToolResult(lifecycleFromNodeJob(job)));
+        } catch (err) {
+          return jsonRpcError(id, -32004, err instanceof Error ? err.message : String(err), {
+            code: err?.code || 'JOB_CONTROL_FAILED',
+          });
+        }
       }
 
       if (name === 'machine.task') {

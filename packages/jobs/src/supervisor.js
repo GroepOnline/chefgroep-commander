@@ -302,7 +302,7 @@ export class JobSupervisor {
       job.exited = true;
       job.exitCode = code;
       job.signal = signal;
-      job.state = signal ? 'signaled' : 'exited';
+      if (job.state !== 'cancelled') job.state = signal ? 'signaled' : 'exited';
       if (pid != null && this.pidIndex.get(pid) === jid) {
         this.pidIndex.delete(pid);
       }

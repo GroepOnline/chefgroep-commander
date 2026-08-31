@@ -151,7 +151,7 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(listed.res.status, 200);
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.screenshot', 'machine.task'],
+      ['machine.run', 'machine.job', 'machine.screenshot', 'machine.task'],
     );
 
     const noDevice = await mcp(url, {
