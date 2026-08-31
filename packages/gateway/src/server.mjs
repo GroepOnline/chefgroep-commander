@@ -8,6 +8,8 @@ import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './for
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { IdempotencyConflictError, IdempotencyStore } from '../../jobs/src/idempotency-store.js';
+import { LeaseError, LeaseRegistry } from '../../jobs/src/lease-registry.js';
+import { WorkspaceError, WorkspaceGuard } from '../../files/src/workspace-guard.js';
 import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
@@ -279,6 +281,40 @@ function toolsList() {
         },
       },
       {
+        name: 'machine.lease',
+        description: 'Acquire, inspect, renew or release one finite owner lease for an existing Commander session or job.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            action: { type: 'string', enum: ['get', 'acquire', 'renew', 'release'], default: 'get' },
+            resource_type: { type: 'string', enum: ['session', 'job'] },
+            resource_id: { type: 'string' },
+            owner_id: { type: 'string' },
+            lease_id: { type: 'string' },
+            ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
+          },
+          required: ['device_id', 'resource_type', 'resource_id'],
+        },
+      },
+      {
+        name: 'machine.workspace',
+        description: 'Identify and lease one git workspace. Mutating callers assert both owner lease and expected git fingerprint; stale state fails WORKSPACE_CHANGED.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            action: { type: 'string', enum: ['identify', 'claim', 'renew', 'assert', 'release'], default: 'identify' },
+            root: { type: 'string' },
+            owner_id: { type: 'string' },
+            lease_id: { type: 'string' },
+            ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
+            expected_fingerprint: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+          },
+          required: ['device_id', 'root'],
+        },
+      },
+      {
         name: 'machine.screenshot',
         description:
           'Capture the active desktop on an explicit Commander device. Requires a human XDG Desktop Portal grant on Wayland. interactive true asks the portal for interactive selection; default false captures the active desktop. Returns Commander protocol PNG metadata, a device-local file_ref.path, and a non-fetchable sha256 blob_ref. A typed MCP image is included only when its base64 data is at most 8 MiB; otherwise image_omit_reason is encoded_size_cap or caller_declined.',
@@ -385,6 +421,12 @@ export function createGateway(options) {
     ...(options.idempotencyTtlMs == null ? {} : { ttlMs: options.idempotencyTtlMs }),
     ...(options.idempotencyMaxEntries == null ? {} : { maxEntries: options.idempotencyMaxEntries }),
   });
+  const leaseRegistry = options.leaseRegistry || new LeaseRegistry({
+    filePath: options.persistDir ? path.join(options.persistDir, 'control-leases.json') : null,
+    ...(options.leaseTtlMs == null ? {} : { defaultTtlMs: options.leaseTtlMs }),
+    ...(options.leaseMaxEntries == null ? {} : { maxEntries: options.leaseMaxEntries }),
+  });
+  const workspaceGuard = options.workspaceGuard || new WorkspaceGuard({ leases: leaseRegistry });
   const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
@@ -527,7 +569,7 @@ export function createGateway(options) {
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
-      if (!['machine.run', 'machine.job', 'machine.task', 'machine.screenshot'].includes(name)) {
+      if (!['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.task', 'machine.screenshot'].includes(name)) {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
       let addr;
@@ -738,6 +780,118 @@ export function createGateway(options) {
           return jsonRpcError(id, -32004, err instanceof Error ? err.message : String(err), {
             code: err?.code || 'JOB_CONTROL_FAILED',
           });
+        }
+      }
+
+      if (name === 'machine.lease') {
+        const action = typeof args.action === 'string' ? args.action : 'get';
+        const resourceType = typeof args.resource_type === 'string' ? args.resource_type : '';
+        const resourceId = typeof args.resource_id === 'string' ? args.resource_id.trim() : '';
+        if (!['get', 'acquire', 'renew', 'release'].includes(action)) {
+          return jsonRpcError(id, -32602, `invalid machine.lease action: ${action}`);
+        }
+        if (!['session', 'job'].includes(resourceType)) {
+          return jsonRpcError(id, -32602, 'resource_type must be session or job');
+        }
+        if (!resourceId) return jsonRpcError(id, -32602, 'resource_id is required');
+        const resourceKey = `${resourceType}:${resourceId}`;
+        try {
+          if (resourceType === 'session') {
+            const sessionRecord = taskSupervisor.sessionStore?.get?.({ device_id: deviceId, session_id: resourceId });
+            if (!sessionRecord) {
+              return jsonRpcError(id, -32004, `unknown session_id: ${resourceId}`, { code: 'UNKNOWN_SESSION' });
+            }
+          } else if (nativeRunClient) {
+            const runtime = await nativeRunClient.runtime();
+            if (!(runtime.jobs || []).some((job) => job.job_id === resourceId)) {
+              return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, { code: 'UNKNOWN_JOB' });
+            }
+          } else if (!taskSupervisor.getJob({ device_id: deviceId, job_id: resourceId })) {
+            return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, { code: 'UNKNOWN_JOB' });
+          }
+
+          let lease;
+          if (action === 'get') {
+            lease = leaseRegistry.get(resourceKey);
+          } else {
+            if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
+              return jsonRpcError(id, -32602, 'owner_id is required for acquire/renew/release');
+            }
+            if (action !== 'acquire' && (typeof args.lease_id !== 'string' || !args.lease_id.trim())) {
+              return jsonRpcError(id, -32602, 'lease_id is required for renew/release');
+            }
+            const common = { resource_id: resourceKey, owner_id: args.owner_id.trim() };
+            if (action === 'acquire') {
+              lease = leaseRegistry.acquire({ ...common, ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+            } else if (action === 'renew') {
+              lease = leaseRegistry.renew({ ...common, lease_id: args.lease_id, ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+            } else {
+              lease = leaseRegistry.release({ ...common, lease_id: args.lease_id });
+            }
+          }
+          return jsonRpcResult(id, jobToolResult({
+            resource_type: resourceType,
+            resource_id: resourceId,
+            active: Boolean(lease) && action !== 'release',
+            lease,
+          }));
+        } catch (err) {
+          if (err instanceof LeaseError) {
+            return jsonRpcError(id, -32008, err.message, { code: err.code });
+          }
+          return jsonRpcError(id, -32008, 'lease control failed', { code: 'LEASE_CONTROL_FAILED' });
+        }
+      }
+
+      if (name === 'machine.workspace') {
+        const action = typeof args.action === 'string' ? args.action : 'identify';
+        const root = typeof args.root === 'string' ? args.root.trim() : '';
+        if (!['identify', 'claim', 'renew', 'assert', 'release'].includes(action)) {
+          return jsonRpcError(id, -32602, `invalid machine.workspace action: ${action}`);
+        }
+        if (!root) return jsonRpcError(id, -32602, 'root is required');
+        try {
+          taskPolicy.assertFs('read', root);
+          if (action === 'identify') {
+            return jsonRpcResult(id, jobToolResult({ workspace: workspaceGuard.identify(root) }));
+          }
+          if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
+            return jsonRpcError(id, -32602, 'owner_id is required for claim/renew/assert/release');
+          }
+          let result;
+          if (action === 'claim') {
+            result = workspaceGuard.claim({ root, owner_id: args.owner_id.trim(), ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+          } else {
+            if (typeof args.lease_id !== 'string' || !args.lease_id.trim()) {
+              return jsonRpcError(id, -32602, 'lease_id is required for renew/assert/release');
+            }
+            if (action === 'renew') {
+              result = workspaceGuard.renew({ root, lease_id: args.lease_id, owner_id: args.owner_id.trim(), ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+            } else if (action === 'assert') {
+              if (typeof args.expected_fingerprint !== 'string' || !args.expected_fingerprint) {
+                return jsonRpcError(id, -32602, 'expected_fingerprint is required for assert');
+              }
+              result = workspaceGuard.assertMutation({
+                root,
+                lease_id: args.lease_id,
+                owner_id: args.owner_id.trim(),
+                expected_fingerprint: args.expected_fingerprint,
+              });
+            } else {
+              result = workspaceGuard.release({ root, lease_id: args.lease_id, owner_id: args.owner_id.trim() });
+            }
+          }
+          return jsonRpcResult(id, jobToolResult({ ...result, active: action !== 'release' }));
+        } catch (err) {
+          if (err instanceof PolicyDeniedError) {
+            return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+          }
+          if (err instanceof WorkspaceError || err instanceof LeaseError) {
+            const data = { code: err.code };
+            if (err.details && typeof err.details === 'object') Object.assign(data, err.details);
+            return jsonRpcError(id, -32008, err.message, data);
+          }
+          return jsonRpcError(id, -32008, 'workspace control failed', { code: 'WORKSPACE_CONTROL_FAILED' });
         }
       }
 
