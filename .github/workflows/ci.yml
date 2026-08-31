@@ -25,6 +25,10 @@ jobs:
           node-version: '22'
       - name: Provenance + license pin
         run: node --test tests/provenance/*.test.mjs
+      - name: Version sync (package.json ↔ Cargo workspace)
+        run: node scripts/check-version-sync.mjs
+      - name: Release integrity tests
+        run: node --test tests/release/*.test.mjs
       - name: Static unexpected-egress scan
         run: node --test tests/egress/*.test.mjs
       - name: Golden behavior (isolated HOME)

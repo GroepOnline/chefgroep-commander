@@ -38,15 +38,19 @@ git -C "$ROOT" archive "$SHA" -- \
   package.json Cargo.toml Cargo.lock packages crates deploy/linux \
   | tar -x -C "$STAGE/release"
 
+VERSION="$(node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const v=(typeof p.version==="string"?p.version:"").trim(); process.stdout.write(v);' "$STAGE/release/package.json")"
+[[ -n "$VERSION" ]] || { echo "missing or empty version in staged package.json ($STAGE/release/package.json)" >&2; exit 2; }
+
 mkdir -p "$STAGE/release/bin"
 install -m 0755 "$NATIVE_BINARY" "$STAGE/release/bin/commanderd"
 BINARY_HASH="$(sha256sum "$STAGE/release/bin/commanderd" | awk '{print $1}')"
-node - "$STAGE/release/release-manifest.json" "$SHA" "$TREE" "$EPOCH" "$NATIVE_TARGET" "$BINARY_HASH" "$RUSTC_VERSION" "$CARGO_VERSION" <<'NODE'
+node - "$STAGE/release/release-manifest.json" "$SHA" "$TREE" "$EPOCH" "$NATIVE_TARGET" "$BINARY_HASH" "$RUSTC_VERSION" "$CARGO_VERSION" "$VERSION" <<'NODE'
 const fs = require('node:fs');
-const [file, gitSha, gitTree, epoch, target, binarySha, rustc, cargo] = process.argv.slice(2);
+const [file, gitSha, gitTree, epoch, target, binarySha, rustc, cargo, version] = process.argv.slice(2);
 fs.writeFileSync(file, `${JSON.stringify({
   schema_version: 2,
   product: 'chefgroep-commander',
+  version,
   git_sha: gitSha,
   git_tree: gitTree,
   source_date_epoch: Number(epoch),
@@ -68,6 +72,6 @@ tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
   -C "$STAGE/release" -cf - . | gzip -n > "$OUT_DIR/$NAME"
 HASH="$(sha256sum "$OUT_DIR/$NAME" | awk '{print $1}')"
 printf '%s  %s\n' "$HASH" "$NAME" > "$OUT_DIR/$NAME.sha256"
-printf 'artifact=%s\nsha256=%s\ngit_sha=%s\ngit_tree=%s\nprofile=%s\n' \
-  "$OUT_DIR/$NAME" "$HASH" "$SHA" "$TREE" "$PROFILE"
+printf 'artifact=%s\nsha256=%s\ngit_sha=%s\ngit_tree=%s\nprofile=%s\nversion=%s\n' \
+  "$OUT_DIR/$NAME" "$HASH" "$SHA" "$TREE" "$PROFILE" "$VERSION"
 printf 'native_target=%s\ncommanderd_sha256=%s\n' "$NATIVE_TARGET" "$BINARY_HASH"

@@ -6,6 +6,8 @@ usage(){ echo "usage: $0 SOURCE_DIR GIT_SHA GIT_TREE SOURCE_DATE_EPOCH [OUT_DIR]
 for required in package.json Cargo.toml Cargo.lock packages crates deploy/linux; do
   [[ -e "$SOURCE_DIR/$required" ]] || { echo "missing runtime source path: $required" >&2; exit 1; }
 done
+VERSION="$(node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const v=(typeof p.version==="string"?p.version:"").trim(); process.stdout.write(v);' "$SOURCE_DIR/package.json")"
+[[ -n "$VERSION" ]] || { echo "missing or empty version in $SOURCE_DIR/package.json" >&2; exit 2; }
 SHORT="${SHA:0:12}"; NAME="chefgroep-commander-${SHORT}.tar.gz"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/release" "$OUT_DIR"
@@ -17,6 +19,7 @@ cat > "$STAGE/release/release-manifest.json" <<JSON
 {
   "schema_version": 1,
   "product": "chefgroep-commander",
+  "version": "$VERSION",
   "git_sha": "$SHA",
   "git_tree": "$TREE",
   "source_date_epoch": $EPOCH,
@@ -26,10 +29,10 @@ cat > "$STAGE/release/release-manifest.json" <<JSON
 JSON
 (
   cd "$STAGE/release"
-  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+  find . -type f ! -name SHA256SUMS -print0 | LC_ALL=C sort -z | xargs -0 sha256sum > SHA256SUMS
 )
 tar --sort=name --mtime="@$EPOCH" --owner=0 --group=0 --numeric-owner \
   -C "$STAGE/release" -cf - . | gzip -n > "$OUT_DIR/$NAME"
 HASH="$(sha256sum "$OUT_DIR/$NAME" | awk '{print $1}')"
 printf '%s  %s\n' "$HASH" "$NAME" > "$OUT_DIR/$NAME.sha256"
-printf 'artifact=%s\nsha256=%s\ngit_sha=%s\ngit_tree=%s\n' "$OUT_DIR/$NAME" "$HASH" "$SHA" "$TREE"
+printf 'artifact=%s\nsha256=%s\ngit_sha=%s\ngit_tree=%s\nversion=%s\n' "$OUT_DIR/$NAME" "$HASH" "$SHA" "$TREE" "$VERSION"
