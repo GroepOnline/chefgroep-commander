@@ -46,8 +46,13 @@ test('machine.job get/list/input/cancel controls one Node-owned job lifecycle', 
 
     const input=await rpc(url,call(deviceId,{action:'input',session_id:'ses-job',job_id:job.job_id,input:'hello'}),sid);
     assert.equal(input.json.result.structuredContent.state,'running');
-    await new Promise(r=>setTimeout(r,50));
-    const afterInput=await rpc(url,call(deviceId,{action:'get',session_id:'ses-job',job_id:job.job_id},4),sid);
+    const stdoutDeadline=Date.now()+1000;
+    let afterInput;
+    do {
+      afterInput=await rpc(url,call(deviceId,{action:'get',session_id:'ses-job',job_id:job.job_id},4),sid);
+      if (afterInput.json.result.structuredContent.stdout_cursor > 0) break;
+      await new Promise(r=>setTimeout(r,25));
+    } while (Date.now()<stdoutDeadline);
     assert.ok(afterInput.json.result.structuredContent.stdout_cursor > 0);
 
     const cancelled=await rpc(url,call(deviceId,{action:'cancel',session_id:'ses-job',job_id:job.job_id},5),sid);
