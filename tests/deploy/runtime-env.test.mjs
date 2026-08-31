@@ -84,3 +84,50 @@ test('both Linux installers enforce runtime identity persistence', () => {
   assert.match(source, /ensure-runtime-env\.mjs/);
   assert.match(artifact, /ensure-runtime-env\.mjs/);
 });
+
+function runCommand(command, args, env = {}) {
+  return spawnSync(command, args, {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, ...env },
+  });
+}
+
+test("ensure-runtime-env.mjs owns durable device identity and jobs-dir defaults", () => {
+  const script = "deploy/linux/ensure-runtime-env.mjs";
+  const source = fs.readFileSync(script, "utf8");
+  assert.match(source, /COMMANDER_DEVICE_ID/);
+  assert.match(source, /COMMANDER_JOBS_DIR/);
+  assert.match(source, /\.local\/state\/chefgroep-commander\/jobs/);
+  assert.match(source, /persisted ledger identity/);
+});
+
+test("rewrite-commander-env.mjs atomically rewrites only the native runtime path", () => {
+  const script = "deploy/linux/rewrite-commander-env.mjs";
+  const source = fs.readFileSync(script, "utf8");
+  assert.match(source, /startsWith\('COMMANDER_COMMANDERD_BIN='\)/);
+  assert.match(source, /fs\.renameSync\(tmp, file\)/);
+  assert.match(source, /fs\.fsyncSync/);
+  assert.doesNotMatch(source, /process\.env/);
+});
+
+test("artifact installer binds commanderd through the current release symlink", () => {
+  const script = "deploy/linux/install-artifact.sh";
+  const source = fs.readFileSync(script, "utf8");
+  assert.match(source, /current\/bin\/commanderd/);
+});
+
+test("runtime env scripts parse with node", () => {
+  const scripts = [
+    "deploy/linux/ensure-runtime-env.mjs",
+    "deploy/linux/rewrite-commander-env.mjs",
+  ].filter(fs.existsSync);
+  if (scripts.length === 0) {
+    console.log("SKIP: runtime env scripts do not exist yet");
+    return;
+  }
+  for (const script of scripts) {
+    const result = runCommand(process.execPath, ["--check", script]);
+    assert.equal(result.status, 0, `${script}: ${result.stderr}`);
+  }
+});
