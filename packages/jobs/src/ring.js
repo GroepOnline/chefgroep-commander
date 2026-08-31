@@ -18,7 +18,7 @@ export class OutputRing {
     this.stderrBuf = Buffer.alloc(0);
     this.stdoutCursor = 0;
     this.stderrCursor = 0;
-    this.lastOutputAt = Date.now();
+    this.lastOutputAt = null;
   }
 
   append(stream, chunk) {

@@ -32,6 +32,22 @@ test('evaluateWait covers exit, regex, idle, timeout', () => {
     'idle',
   );
   assert.equal(
+    evaluateWait({ wait: 'idle', started, lastOutputAt: null, idleMs: 20, now: 25, exited: false }).done,
+    false,
+  );
+  assert.equal(
+    evaluateWait({
+      wait: 'idle',
+      started,
+      lastOutputAt: null,
+      idleMs: 20,
+      timeoutMs: 40,
+      now: 50,
+      exited: false,
+    }).reason,
+    'timeout',
+  );
+  assert.equal(
     evaluateWait({ wait: 'timeout', started, now: 50, timeoutMs: 40, exited: false }).reason,
     'timeout',
   );

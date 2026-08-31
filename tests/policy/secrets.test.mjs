@@ -32,7 +32,8 @@ test('CHEF_FAKE_SERVICE_TOKEN in process.env never reaches children', async () =
       const { result } = await supervisor.run({
         device_id,
         session_id: session.session_id,
-        command: 'printf %s "${CHEF_FAKE_SERVICE_TOKEN-ABSENT}"',
+        executable: process.execPath,
+        args: ['-e', "process.stdout.write(process.env.CHEF_FAKE_SERVICE_TOKEN ?? 'ABSENT')"],
         wait: 'exit',
         timeoutMs: 5000,
       });
@@ -49,7 +50,8 @@ test('overlay cannot sneak CHEF_FAKE_SERVICE_TOKEN without secrets.use', async (
     const { result } = await supervisor.run({
       device_id,
       session_id: session.session_id,
-      command: 'printf %s "${CHEF_FAKE_SERVICE_TOKEN-ABSENT}"',
+      executable: process.execPath,
+      args: ['-e', "process.stdout.write(process.env.CHEF_FAKE_SERVICE_TOKEN ?? 'ABSENT')"],
       envOverlay: { CHEF_FAKE_SERVICE_TOKEN: 'sneak' },
       wait: 'exit',
       timeoutMs: 5000,
