@@ -10,6 +10,12 @@ export {
 } from './address.js';
 export { newId } from './ids.js';
 export {
+  RequestIdentityError,
+  createRequestIdentity,
+  idempotencyIdentity,
+  requestFingerprint,
+} from './request-identity.js';
+export {
   DEFAULT_WINDOW_BYTES,
   PROTOCOL_ID,
   ProtocolError,
