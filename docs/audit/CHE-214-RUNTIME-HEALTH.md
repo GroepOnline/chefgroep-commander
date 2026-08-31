@@ -1,6 +1,20 @@
 # CHE-214 runtime health and cutover diagnostics
 
-Issue: CHE-214. Stacked after CHE-203 process/task ownership and CHE-213 native search.
+Issue: [CHE-214](https://linear.app/chefgroepp/issue/CHE-214). Stacked after CHE-203 process/task ownership and CHE-213 native search.
+
+This document is **merged-source evidence**, not canary or fleet proof.
+
+## Latch tuple
+
+| Field | Value |
+| --- | --- |
+| PR | [#24](https://github.com/GroepOnline/chefgroep-commander/pull/24) |
+| State | MERGED 2026-08-30T17:14:24Z |
+| Latched PR-head OID | `2639591f7b579c0af25471ac112e6b38bc4a74c8` |
+| Squash on `main` | `e96624f9cce958a06ea9bb6fa23d5e8cc3ff0cb0` |
+| Runtime artifact selector | post-merge squash SHA or release digest — **not** `2639591` |
+
+The latched PR-head OID is merge evidence only. CHE-199/CHE-200 must pin `e96624f` (or a later Outcome A head) plus the immutable artifact digest.
 
 ## Contract
 
@@ -19,3 +33,9 @@ The current CHE-198 immutable runtime tarball contains Rust source but no compil
 ## Merge evidence
 
 PR #24 (CHE-214) merged 2026-08-30. Squash commit on main: `e96624f9cce958a06ea9bb6fa23d5e8cc3ff0cb0`. This merge evidence is source-landed only; canary proof requires separate CHE-199 execution evidence.
+
+## What this does not prove
+
+- Vendor-off on any host
+- Fleet convergence
+- CHE-196 completion
