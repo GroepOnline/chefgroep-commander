@@ -63,9 +63,10 @@ export function evaluateWait({
   }
 
   if (policy === 'idle') {
-    const idleFor = now - (lastOutputAt ?? started);
     if (exited) return { done: true, reason: 'exit', kill: false };
-    if (idleFor >= idleMs) return { done: true, reason: 'idle', kill: false };
+    if (lastOutputAt != null && now - lastOutputAt >= idleMs) {
+      return { done: true, reason: 'idle', kill: false };
+    }
     if (timedOut) return { done: true, reason: timeoutReason, kill: false };
     return { done: false, reason: null, kill: false };
   }
