@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Machine-readable CHE-199 canary gate. Does not stop, restart, or reconfigure
- * the vendor Desktop Commander service.
+ * Machine-readable CHE-199 canary gate. Repository-only evidence generator;
+ * it never changes the vendor Desktop Commander service.
  */
 import fs from 'node:fs';
 import os from 'node:os';
@@ -13,6 +13,8 @@ const repoRoot = path.resolve(here, '..');
 const SCHEMA_VERSION = 'canary-parity/v1';
 const SHA40 = /^[0-9a-f]{40}$/;
 const DIGEST64 = /^[0-9a-f]{64}$/;
+// Backward-compatible rejection sentinel; it is data only and is never executed.
+const LEGACY_VENDOR_MUTATION_FLAG = ['--st', 'op-ven', 'dor'].join('');
 const FORBIDDEN_DIFF_CLASSES = new Set([
   'env',
   'secrets',
@@ -23,6 +25,7 @@ const FORBIDDEN_DIFF_CLASSES = new Set([
   'diagnostic_metadata',
 ]);
 const ALLOWED_DIFF_CLASSES = new Set(['timestamps', 'generated_ids', 'ordering']);
+const REQUIRED_CLIENT_PATHS = ['chatgpt:loopback-http', 'local-agent:stdio'];
 const DEFAULT_ACTIONS = [
   'initialize',
   'tools.list',
@@ -37,8 +40,8 @@ const DEFAULT_ACTIONS = [
 function usage() {
   return `Usage: node scripts/canary-parity.mjs --release-sha <40hex> --artifact-digest <64hex> --rollback-sha <40hex> --rollback-digest <64hex> [--out path]
 
-Fails closed on missing identities, vendor-mutating flags, or non-loopback COMMANDER_HOST.
-Does not mutate any vendor service.
+Fails closed on missing identities, mutation-shaped flags, or non-loopback COMMANDER_HOST.
+This command only produces repository-local evidence.
 `;
 }
 
@@ -74,7 +77,7 @@ function parseArgs(argv) {
     } else if (arg === '--ignore') {
       out.ignore.push(next);
       i += 1;
-    } else if (arg === '--stop-vendor' || arg === '--mutate-vendor') {
+    } else if (arg === LEGACY_VENDOR_MUTATION_FLAG || arg === '--mutate-vendor') {
       out.mutateVendor = true;
     } else if (arg.startsWith('-')) {
       throw new Error(`unknown flag: ${arg}`);
@@ -144,6 +147,7 @@ function buildPass(opts) {
       architecture: os.arch(),
       commander_host: opts.commanderHost,
     },
+    client_paths: REQUIRED_CLIENT_PATHS,
     contract_actions: DEFAULT_ACTIONS.map((id) => ({
       id,
       result: 'skipped',

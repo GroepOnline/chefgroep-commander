@@ -37,19 +37,19 @@ The largest planning risk is scope inflation. M4 requires a first-party, fail-cl
 
 ### Verified Status Snapshot
 
-| Surface | Verified state | Evidence / implication |
-|---|---|---|
-| Git | Live GitHub `main` = `e96624f9cce958a06ea9bb6fa23d5e8cc3ff0cb0` (CHE-214 squash). Unfetched laptop `origin/main` may still show `604e448`. | Never use an unfetched local ref as latch or canary SHA. |
-| Main CI | CI and Immutable runtime artifact on `e96624f` must be re-read at execution time | Source/CI proof only; not canary proof. |
-| Milestones | M0 100%, M1 75%, M2 100%, M3 100%, M4 73%, M5 4% | Administrative completeness; not vendor-off proof. |
-| PR #24 / CHE-214 | Merged 2026-08-30. Latched head `2639591f7b579c0af25471ac112e6b38bc4a74c8`; squash on main `e96624f`. | U1 remaining work is merge-evidence recording only. Latched PR-head OID is not the runtime artifact selector. |
-| PR #25 / CHE-215 | Open, restacked on `e96624f`, head `faa76968781345db27fac4bfcf4c98a4210b1d51`, mergeable | Remaining work is new CI, artifact, and exact-head APPROVE on `faa7696`, then merge. Prior APPROVE on `45f78bf` / head `6062ac5` is void. |
-| PR #26 / CHE-220-224 | Merged as `761a3e7`; body and commits implement CHE-220 through CHE-224 | Linear CHE-221 through CHE-224 remain In Review; reconcile to source-landed, not Done. |
-| PR #32 | Open, clean, head `d18f440`; checks green, no reviews | Its “landed PR truth” content is already aging and must be refreshed or superseded before landing. |
-| PR #33 | Open, clean, head `0d3c4dd`; checks green, no reviews | Independent docs lane; requires its own exact-head latch if retained. |
-| PR #16 / CHE-190 | Open draft; keep parked. Recheck `mergeable_state` at execution time. | Historical approvals do not cover this head. |
-| Linear | 32 completed, 9 started, 4 unstarted, 5 backlog issues | CHE-165, CHE-214/215 and screenshot children require truth reconciliation; CHE-199/200 remain Todo. |
-| Worktrees | Many clean and dirty historical worktrees exist; canonical checkout has only untracked `worktrees/` | Preserve first. Cleanup is follow-up work after branch/PR ownership is classified. |
+| Surface              | Verified state                                                                                           | Evidence / implication                                                                                                                                 |
+| -------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Git                  | Live GitHub `main` = `e96624f9cce958a06ea9bb6fa23d5e8cc3ff0cb0` (CHE-214 squash). Local repo is updated. | Never use an unfetched local ref as latch or canary SHA.                                                                                               |
+| Main CI              | CI and Immutable runtime artifact on `e96624f` must be re-read at execution time                         | Source/CI proof only; not canary proof.                                                                                                                |
+| Milestones           | M0 100%, M1 75%, M2 100%, M3 100%, M4 73%, M5 4%                                                         | Administrative completeness; not vendor-off proof.                                                                                                     |
+| PR #24 / CHE-214     | Merged 2026-08-30. Squash on main `e96624f`.                                                             | U1 remaining work is merge-evidence recording only. Latched PR-head OID is not the runtime artifact selector.                                          |
+| PR #25 / CHE-215     | Open, restacked on `e96624f`, head `faa76968781345db27fac4bfcf4c98a4210b1d51`, mergeable                 | Remaining work is new CI and artifact evidence on exact head `faa7696`. A raw GitHub APPROVE matches that head, but independent credential-B authority remains separately governed by GRO-1593. |
+| PR #26 / CHE-220-224 | Merged as `761a3e7`; body and commits implement CHE-220 through CHE-224                                  | Linear CHE-221 through CHE-224 remain In Review; reconcile to source-landed, not Done.                                                                 |
+| PR #32               | Open, clean, head `d18f440`; checks green, no reviews                                                    | Its “landed PR truth” content is already aging and must be refreshed or superseded before landing.                                                     |
+| PR #33               | Open, clean, head `0d3c4dd`; checks green, no reviews                                                    | Independent docs lane; requires its own exact-head latch if retained.                                                                                  |
+| PR #16 / CHE-190     | Open draft; keep parked. Recheck `mergeable_state` at execution time.                                    | Historical approvals do not cover this head.                                                                                                           |
+| Linear               | 32 completed, 9 started, 4 unstarted, 5 backlog issues                                                   | CHE-165, CHE-214/215 and screenshot children require truth reconciliation; CHE-199/200 remain Todo.                                                    |
+| Worktrees            | Many clean and dirty historical worktrees exist; canonical checkout has only untracked `worktrees/`      | Preserve first. Cleanup is follow-up work after branch/PR ownership is classified.                                                                     |
 
 ### Requirements
 
@@ -447,17 +447,17 @@ flowchart TB
 
 ## Verification Contract
 
-| Gate | Applies to | Required outcome |
-|---|---|---|
-| `npm test` | U2-U5, U7 when Node surfaces change | Full Node suite and convergence pass on the exact implementation head. |
-| `npm run lint` | U2-U5, U7 | Syntax and repository lint pass. |
-| `cargo test --workspace --locked` | U4 and any native-affecting stack head | Approved Rust runner passes the exact head. |
-| Immutable runtime artifact workflow | U2, U5-U8 | Exact-SHA native artifact builds, reproduces, verifies, and smoke-runs. |
-| Exact-head latch | U1-U3 and every PR | Named `merge-gate` SUCCESS and independent APPROVE cover the same live head OID. |
-| Egress/security matrix | U4-U8 | No unexpected destinations, secret inheritance, public daemon bind, or vendor hosted path. |
-| Canary evidence | U6 | Machine-readable full contract, restart/reconnect, vendor-off, rollback, and post-rollback smoke pass. |
-| Fleet evidence | U8 | Every ring passes; drift/offline/exceptions and rollback targets are explicit. |
-| Documentation truth | U3, U8-U9 | README, roadmap, audit docs, GitHub, and Linear use the same typed status boundaries. |
+| Gate                                | Applies to                             | Required outcome                                                                                       |
+| ----------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `npm test`                          | U2-U5, U7 when Node surfaces change    | Full Node suite and convergence pass on the exact implementation head.                                 |
+| `npm run lint`                      | U2-U5, U7                              | Syntax and repository lint pass.                                                                       |
+| `cargo test --workspace --locked`   | U4 and any native-affecting stack head | Approved Rust runner passes the exact head.                                                            |
+| Immutable runtime artifact workflow | U2, U5-U8                              | Exact-SHA native artifact builds, reproduces, verifies, and smoke-runs.                                |
+| Exact-head latch                    | U1-U3 and every PR                     | Named `merge-gate` SUCCESS and independent APPROVE cover the same live head OID.                       |
+| Egress/security matrix              | U4-U8                                  | No unexpected destinations, secret inheritance, public daemon bind, or vendor hosted path.             |
+| Canary evidence                     | U6                                     | Machine-readable full contract, restart/reconnect, vendor-off, rollback, and post-rollback smoke pass. |
+| Fleet evidence                      | U8                                     | Every ring passes; drift/offline/exceptions and rollback targets are explicit.                         |
+| Documentation truth                 | U3, U8-U9                              | README, roadmap, audit docs, GitHub, and Linear use the same typed status boundaries.                  |
 
 ---
 
@@ -502,4 +502,3 @@ flowchart TB
 - Prior plan `.compound-engineering/artifacts/plans/2026-08-29-001-feat-land-remaining-prs-plan.md`, used as historical comparison only.
 - Institutional learnings under `.compound-engineering/artifacts/solutions/`, especially exact-head merge-gate and CE work-engine distinctions.
 - Independent Luna research passes for repository patterns, institutional learnings, agent-native parity, and end-to-end flow gaps. Web-agent anonymous verification was non-load-bearing because the repository is private and its runtime lacked local `chef-gh` access.
-

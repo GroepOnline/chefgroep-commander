@@ -25,9 +25,13 @@ Target properties:
 
 The compatibility/security foundation through `machine.run`, `machine.task`, Linux service packaging, Tailscale routing and edge auth is merged on `main`. The active replacement-critical lane is **CHE-196 / M4 — Production Cutover & Vendor Independence**.
 
+CHE-214 (runtime health and cutover diagnostics) is merged on main (`e96624f`). CHE-215 (platform-native immutable artifacts and activation) is open on restacked head `faa7696` with exact-head APPROVE.
+
 CHE-202 adds the trusted `machine.screenshot` / `screen.capture` path on top of that foundation without changing the vendor-off migration boundary.
 
-CHE-201 starts the compiled native `commanderd` runtime/reconciliation path. Node jobs/files/search are still transitional adapters until CHE-197 completes native ownership. Vendor Desktop Commander remains the production rollback path until the M4 vendor-off canary, rollback drill and staged fleet gates are green.
+CHE-213 native embedded search is merged; CHE-203 native process/task ownership is merged. CHE-197 (native durability/reconciliation) completion gates remain pending.
+
+Vendor Desktop Commander remains the production rollback path until the M4 vendor-off canary (CHE-199), rollback drill and staged fleet gates (CHE-200) are green.
 
 Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
 
