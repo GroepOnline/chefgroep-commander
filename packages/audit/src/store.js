@@ -33,6 +33,44 @@ export class AuditPathError extends Error {
   }
 }
 
+export class AuditConfigError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'AuditConfigError';
+  }
+}
+
+export class AuditWriteError extends Error {
+  constructor(message, { cause } = {}) {
+    super(message, { cause });
+    this.name = 'AuditWriteError';
+  }
+}
+
+/**
+ * Durable audit path. persistDir defaults to `$persistDir/audit.sqlite`.
+ * COMMANDER_AUDIT_PATH may override only a non-memory isolated filesystem path.
+ * `:memory:` with persistDir configured is a config failure.
+ */
+export function resolveAuditDbPath({ persistDir = null, env = process.env } = {}) {
+  const override = env?.COMMANDER_AUDIT_PATH;
+  const hasOverride = override != null && String(override).length > 0;
+  if (hasOverride) {
+    if (override === ':memory:') {
+      if (persistDir) {
+        throw new AuditConfigError(
+          'COMMANDER_AUDIT_PATH=:memory: is not allowed when persistDir is set',
+        );
+      }
+      return ':memory:';
+    }
+    assertIsolatedAuditPath(override);
+    return path.resolve(override);
+  }
+  if (!persistDir) return null;
+  return path.join(path.resolve(persistDir), 'audit.sqlite');
+}
+
 export function assertIsolatedAuditPath(dbPath) {
   if (!dbPath || dbPath === ':memory:') return;
   const resolved = path.resolve(dbPath);
@@ -74,6 +112,7 @@ export class AuditStore {
     assertIsolatedAuditPath(dbPath);
     this.path = dbPath;
     this.db = new DatabaseSync(dbPath);
+    this.db.exec('PRAGMA busy_timeout = 5000');
     this.db.exec('PRAGMA foreign_keys = ON');
     this.db.exec(SCHEMA_SQL);
   }
@@ -92,56 +131,67 @@ export class AuditStore {
       session_id: input.session_id,
       job_id: input.job_id,
     });
-    const previous = this.head();
-    const seq = previous ? Number(previous.seq) + 1 : 1;
-    const previous_hash = previous ? previous.event_hash : GENESIS_HASH;
-    const ts = input.ts ?? new Date().toISOString();
-    const redacted_summary = redact(input.redacted_summary ?? input.type ?? 'event');
-    const canonicalEvent = {
-      schema_version: 1,
-      seq,
-      ts,
-      type: input.type,
-      action: input.action ?? null,
-      status: input.status ?? null,
-      ...address,
-      principal: input.principal ?? null,
-      snapshot_id: input.snapshot_id ?? null,
-      redacted_summary,
-      files_changed: input.files_changed ?? [],
-      blob_refs: input.blob_refs ?? [],
-    };
-    if (!canonicalEvent.type) throw new Error('audit event type is required');
-    assertNoForbiddenKeys(canonicalEvent);
-    const canonical_json = canonicalize(canonicalEvent);
-    const event_hash = chainHash(previous_hash, canonical_json);
-    const audit_id = `aud_${event_hash.slice(0, 32)}`;
-    this.db
-      .prepare(
-        `INSERT INTO events (
-          seq, ts, type, action, status, audit_id,
-          device_id, session_id, job_id, principal, snapshot_id,
-          redacted_summary, canonical_json, previous_hash, event_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
+    if (!input.type) throw new Error('audit event type is required');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const previous = this.head();
+      const seq = previous ? Number(previous.seq) + 1 : 1;
+      const previous_hash = previous ? previous.event_hash : GENESIS_HASH;
+      const ts = input.ts ?? new Date().toISOString();
+      const redacted_summary = redact(input.redacted_summary ?? input.type ?? 'event');
+      const canonicalEvent = {
+        schema_version: 1,
         seq,
         ts,
-        canonicalEvent.type,
-        canonicalEvent.action,
-        canonicalEvent.status,
-        audit_id,
-        address.device_id,
-        address.session_id,
-        address.job_id,
-        canonicalEvent.principal,
-        canonicalEvent.snapshot_id,
+        type: input.type,
+        action: input.action ?? null,
+        status: input.status ?? null,
+        ...address,
+        principal: input.principal ?? null,
+        snapshot_id: input.snapshot_id ?? null,
         redacted_summary,
-        canonical_json,
-        previous_hash,
-        event_hash,
-      );
-    return { seq, audit_id, event_hash, previous_hash, ts };
+        files_changed: input.files_changed ?? [],
+        blob_refs: input.blob_refs ?? [],
+      };
+      assertNoForbiddenKeys(canonicalEvent);
+      const canonical_json = canonicalize(canonicalEvent);
+      const event_hash = chainHash(previous_hash, canonical_json);
+      const audit_id = `aud_${event_hash.slice(0, 32)}`;
+      this.db
+        .prepare(
+          `INSERT INTO events (
+            seq, ts, type, action, status, audit_id,
+            device_id, session_id, job_id, principal, snapshot_id,
+            redacted_summary, canonical_json, previous_hash, event_hash
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          seq,
+          ts,
+          canonicalEvent.type,
+          canonicalEvent.action,
+          canonicalEvent.status,
+          audit_id,
+          address.device_id,
+          address.session_id,
+          address.job_id,
+          canonicalEvent.principal,
+          canonicalEvent.snapshot_id,
+          redacted_summary,
+          canonical_json,
+          previous_hash,
+          event_hash,
+        );
+      this.db.exec('COMMIT');
+      return { seq, audit_id, event_hash, previous_hash, ts };
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // already rolled back or not in a transaction
+      }
+      throw err;
+    }
   }
 
   putBlob(content) {

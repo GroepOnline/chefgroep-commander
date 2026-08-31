@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createRunResult } from '../../protocol/src/index.js';
 import { buildChildEnv } from './env.js';
+import { appendRunAudit } from './run-audit.js';
 
 export function nativeStatus(snapshot, waitReason) {
   if (waitReason === 'timeout' || snapshot.state === 'timeout') return 'timeout';
@@ -16,9 +17,26 @@ export function nativeStatus(snapshot, waitReason) {
 }
 
 
-export function runResultFromNative(snapshot, { waitReason = 'snapshot', durationMs = 0, cwd = '', host = '' } = {}) {
+export function runResultFromNative(snapshot, {
+  waitReason = 'snapshot',
+  durationMs = 0,
+  cwd = '',
+  host = '',
+  auditStore = null,
+} = {}) {
+  const status = nativeStatus(snapshot, waitReason);
+  const recorded = appendRunAudit(auditStore, {
+    device_id: snapshot.device_id,
+    session_id: snapshot.session_id,
+    job_id: snapshot.job_id,
+    status,
+    command: snapshot.command,
+    exitCode: snapshot.exit_code,
+    principal: 'jobs',
+    waitReason,
+  });
   const result = createRunResult({
-    status: nativeStatus(snapshot, waitReason),
+    status,
     exit_code: snapshot.exit_code,
     signal: snapshot.signal,
     stdout: snapshot.stdout,
@@ -32,7 +50,7 @@ export function runResultFromNative(snapshot, { waitReason = 'snapshot', duratio
     pid: snapshot.pid,
     files_changed: [],
     snapshot_id: null,
-    audit_id: null,
+    audit_id: recorded?.audit_id ?? null,
   });
   if (Number.isInteger(snapshot?.stdout_cursor)) result.stdout_cursor = snapshot.stdout_cursor;
   if (Number.isInteger(snapshot?.stderr_cursor)) result.stderr_cursor = snapshot.stderr_cursor;
@@ -78,6 +96,7 @@ export async function runWithCommanderdClient({
   timeoutMs = 10_000,
   host = 'local',
   pollMs = 20,
+  auditStore = null,
 } = {}) {
   if (!client) throw new Error('native commanderd client is required');
   if (!prepared?.command) throw new Error('prepared command is required');
@@ -92,6 +111,7 @@ export async function runWithCommanderdClient({
         durationMs,
         cwd: prepared.cwd,
         host,
+        auditStore,
       });
     }
     if (durationMs >= timeoutMs) {
@@ -101,6 +121,7 @@ export async function runWithCommanderdClient({
         durationMs: Date.now() - startedAt,
         cwd: prepared.cwd,
         host,
+        auditStore,
       });
     }
     await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
@@ -113,6 +134,7 @@ export function runWithCommanderd({
   prepared,
   timeoutMs = 10_000,
   host = 'local',
+  auditStore = null,
 } = {}) {
   if (!commanderdPath) throw new Error('commanderdPath is required');
   if (!statePath) throw new Error('native commanderd run requires persistent runtime state');
@@ -167,6 +189,7 @@ export function runWithCommanderd({
           durationMs: native.duration_ms,
           cwd: prepared.cwd,
           host,
+          auditStore,
         }));
       } catch (error) {
         reject(error);

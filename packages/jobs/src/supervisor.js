@@ -8,6 +8,8 @@ import { SessionStore } from './session.js';
 import { evaluateWait } from './wait.js';
 import { Policy } from '../../policy/src/index.js';
 import { RuntimeLedgerAdapter } from './runtime-ledger.js';
+import { AuditStore, resolveAuditDbPath } from '../../audit/src/index.js';
+import { appendRunAudit } from './run-audit.js';
 
 export function killProcessGroup(pgid, signal = 'SIGTERM') {
   if (pgid == null) return false;
@@ -51,6 +53,7 @@ export class JobSupervisor {
     ringBytes,
     policy = null,
     runtimeLedger = null,
+    auditStore = null,
   } = {}) {
     const id = device_id || getLocalIdentity().device_id;
     this.device_id = id;
@@ -61,6 +64,16 @@ export class JobSupervisor {
       throw new AffinityError('session store device_id does not match supervisor');
     }
     this.runtimeLedger = runtimeLedger || new RuntimeLedgerAdapter({ device_id: id, persistDir });
+    this._ownsAuditStore = false;
+    if (auditStore) {
+      this.auditStore = auditStore;
+    } else if (persistDir) {
+      const dbPath = resolveAuditDbPath({ persistDir });
+      this.auditStore = new AuditStore({ path: dbPath });
+      this._ownsAuditStore = true;
+    } else {
+      this.auditStore = null;
+    }
     this.ringBytes = ringBytes;
     this.policy =
       policy ??
@@ -379,6 +392,16 @@ export class JobSupervisor {
     else if (job.exited) status = job.signal ? 'signaled' : 'exited';
     else status = 'running';
 
+    const recorded = appendRunAudit(this.auditStore, {
+      device_id: job.device_id,
+      session_id: job.session_id,
+      job_id: job.job_id,
+      status,
+      command: job.command,
+      exitCode: job.exitCode,
+      principal: this.policy?.principal?.id ?? 'jobs',
+      waitReason: decision.reason,
+    });
     const result = createRunResult({
       status,
       exit_code: job.exitCode,
@@ -394,7 +417,7 @@ export class JobSupervisor {
       pid: job.pid,
       files_changed: [],
       snapshot_id: null,
-      audit_id: null,
+      audit_id: recorded?.audit_id ?? null,
     });
     result.stdout_cursor = job.ring.stdoutCursor;
     result.stderr_cursor = job.ring.stderrCursor;
@@ -520,6 +543,14 @@ export class JobSupervisor {
 
   dispose() {
     this.forgetLiveJobs({ kill: true });
+    if (this._ownsAuditStore && this.auditStore) {
+      try {
+        this.auditStore.close();
+      } catch {
+        // already closed
+      }
+      this.auditStore = null;
+    }
   }
 }
 
