@@ -1,37 +1,123 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ARTIFACT=""; EXPECTED_HASH=""; EXPECTED_SHA=""; APPLY=0; ACTIVATE=0; START_MODE="none"
-INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$HOME/.local/share/chefgroep-commander}"
+ARTIFACT=""; EXPECTED_HASH=""; EXPECTED_SHA=""; APPLY=0; ACTIVATE=0; START_MODE="none"; REQUIRE_NATIVE=0
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UNIT_INSTALL_ROOT="$HOME/.local/share/chefgroep-commander"
+INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$UNIT_INSTALL_ROOT}"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
 UNIT_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-usage(){ echo "usage: $0 --artifact=FILE --sha256=HEX [--expected-sha=SHA] [--apply] [--activate] [--start|--restart]" >&2; }
+usage(){ echo "usage: $0 --artifact=FILE --sha256=HEX [--expected-sha=SHA] [--require-native] [--apply] [--activate] [--start|--restart]" >&2; }
 while [[ $# -gt 0 ]]; do
- case "$1" in
-  --artifact=*) ARTIFACT="${1#*=}";; --sha256=*) EXPECTED_HASH="${1#*=}";; --expected-sha=*) EXPECTED_SHA="${1#*=}";;
-  --apply) APPLY=1;; --activate) ACTIVATE=1;; --start) START_MODE=start;; --restart) START_MODE=restart;; -h|--help) usage; exit 0;; *) usage; exit 2;;
- esac; shift
+  case "$1" in
+    --artifact=*) ARTIFACT="${1#*=}";;
+    --sha256=*) EXPECTED_HASH="${1#*=}";;
+    --expected-sha=*) EXPECTED_SHA="${1#*=}";;
+    --require-native) REQUIRE_NATIVE=1;;
+    --apply) APPLY=1;;
+    --activate) ACTIVATE=1;;
+    --start) START_MODE=start;;
+    --restart) START_MODE=restart;;
+    -h|--help) usage; exit 0;;
+    *) usage; exit 2;;
+  esac
+  shift
 done
 [[ -f "$ARTIFACT" && "$EXPECTED_HASH" =~ ^[0-9a-fA-F]{64}$ ]] || { usage; exit 2; }
 ACTUAL_HASH="$(sha256sum "$ARTIFACT" | awk '{print $1}')"
 [[ "${ACTUAL_HASH,,}" == "${EXPECTED_HASH,,}" ]] || { echo "artifact sha256 mismatch" >&2; exit 1; }
-# Reject absolute/traversal members before extraction.
 if tar -tzf "$ARTIFACT" | awk 'BEGIN{bad=0} /^\//{bad=1} /(^|\/)\.\.($|\/)/{bad=1} END{exit bad?0:1}'; then
   echo "unsafe artifact path" >&2; exit 1
 fi
+if tar -tvzf "$ARTIFACT" | awk 'BEGIN{bad=0} /^[^-d]/ {bad=1} END{exit bad?0:1}'; then
+  echo "unsafe artifact member: only regular files and directories are allowed" >&2; exit 1
+fi
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 tar -xzf "$ARTIFACT" -C "$STAGE"
-[[ -f "$STAGE/release-manifest.json" && -f "$STAGE/SHA256SUMS" ]] || { echo "release manifest missing" >&2; exit 1; }
+if find "$STAGE" ! -type f ! -type d -print -quit | grep -q .; then
+  echo "unsafe extracted member: only regular files and directories are allowed" >&2; exit 1
+fi
+[[ -f "$STAGE/release-manifest.json" && ! -L "$STAGE/release-manifest.json" && -f "$STAGE/SHA256SUMS" && ! -L "$STAGE/SHA256SUMS" ]] || { echo "release manifest missing" >&2; exit 1; }
 (cd "$STAGE" && sha256sum -c SHA256SUMS >/dev/null)
-SHA="$(node -e "const m=require(process.argv[1]); if(m.schema_version!==1||m.product!=='chefgroep-commander')process.exit(2); process.stdout.write(m.git_sha)" "$STAGE/release-manifest.json")"
+
+canonical_path() {
+  node -e 'process.stdout.write(require("node:path").resolve(process.argv[1]))' "$1"
+}
+assert_unit_install_root() {
+  local expected actual
+  expected="$(canonical_path "$UNIT_INSTALL_ROOT")"
+  actual="$(canonical_path "$INSTALL_ROOT")"
+  if [[ "$actual" != "$expected" ]]; then
+    echo "COMMANDER_INSTALL_ROOT=$INSTALL_ROOT diverges from unit path $UNIT_INSTALL_ROOT; refusing to write a binary the unit will not exec" >&2
+    exit 1
+  fi
+}
+
+SCHEMA=""; SHA=""; FORMAT=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; PROFILE=""
+while IFS= read -r line; do
+  [[ "$line" == *=* ]] || continue
+  case "${line%%=*}" in
+    schema_version) SCHEMA="${line#schema_version=}";;
+    git_sha) SHA="${line#git_sha=}";;
+    artifact_format) FORMAT="${line#artifact_format=}";;
+    native_target) NATIVE_TARGET="${line#native_target=}";;
+    commanderd_path) COMMANDERD_PATH="${line#commanderd_path=}";;
+    commanderd_sha256) COMMANDERD_HASH="${line#commanderd_sha256=}";;
+    profile) PROFILE="${line#profile=}";;
+  esac
+done < <(node "$SCRIPT_DIR/read-release-manifest.mjs" "$STAGE/release-manifest.json")
+[[ -n "$SCHEMA" && -n "$PROFILE" ]] || { echo "release manifest invalid" >&2; exit 1; }
+[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "release git sha invalid" >&2; exit 1; }
 [[ -z "$EXPECTED_SHA" || "$SHA" == "$EXPECTED_SHA" ]] || { echo "release git sha mismatch" >&2; exit 1; }
+
+PROFILE=source
+if [[ "$SCHEMA" == 2 ]]; then
+  PROFILE=native
+  [[ "$COMMANDERD_PATH" == "bin/commanderd" && "$COMMANDERD_HASH" =~ ^[0-9a-f]{64}$ ]] || { echo "native manifest invalid" >&2; exit 1; }
+  [[ -f "$STAGE/$COMMANDERD_PATH" && ! -L "$STAGE/$COMMANDERD_PATH" && -x "$STAGE/$COMMANDERD_PATH" ]] || { echo "native commanderd binary missing or not a regular executable file" >&2; exit 1; }
+  ACTUAL_COMMANDERD_HASH="$(sha256sum "$STAGE/$COMMANDERD_PATH" | awk '{print $1}')"
+  [[ "$ACTUAL_COMMANDERD_HASH" == "$COMMANDERD_HASH" ]] || { echo "native commanderd sha256 mismatch" >&2; exit 1; }
+  case "$(uname -s):$(uname -m)" in
+    Linux:x86_64) HOST_TARGET=x86_64-unknown-linux-gnu;;
+    Linux:aarch64|Linux:arm64) HOST_TARGET=aarch64-unknown-linux-gnu;;
+    *) echo "unsupported native host: $(uname -s)/$(uname -m)" >&2; exit 1;;
+  esac
+  [[ "$NATIVE_TARGET" == "$HOST_TARGET" ]] || { echo "native target mismatch: artifact=$NATIVE_TARGET host=$HOST_TARGET" >&2; exit 1; }
+fi
+(( REQUIRE_NATIVE == 0 || SCHEMA == 2 )) || { echo "native artifact required for cutover" >&2; exit 1; }
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
 (( NODE_MAJOR >= 22 )) || { echo "node>=22 required (got $NODE_MAJOR)" >&2; exit 1; }
-printf 'verified_sha=%s\nartifact_sha256=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$APPLY" "$ACTIVATE" "$START_MODE"
+printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$APPLY" "$ACTIVATE" "$START_MODE"
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
+assert_unit_install_root
+
 mkdir -p "$INSTALL_ROOT/releases" "$CONFIG_ROOT" "$UNIT_ROOT"
 RELEASE="$INSTALL_ROOT/releases/$SHA"
+if [[ -d "$RELEASE" && "$PROFILE" == native && ! -x "$RELEASE/bin/commanderd" ]]; then
+  echo "release $SHA exists without native binary; remove $RELEASE before native install" >&2
+  exit 1
+fi
+if [[ -d "$RELEASE" && "$PROFILE" == native ]]; then
+  [[ -f "$RELEASE/bin/commanderd" && ! -L "$RELEASE/bin/commanderd" ]] || {
+    echo "release $SHA staged commanderd is not a regular file; remove $RELEASE before native install" >&2
+    exit 1
+  }
+  STAGED_COMMANDERD_HASH="$(sha256sum "$RELEASE/bin/commanderd" | awk '{print $1}')"
+  if [[ "$STAGED_COMMANDERD_HASH" != "$COMMANDERD_HASH" ]]; then
+    echo "staged native commanderd sha256 mismatch for $SHA; remove $RELEASE or use a distinct artifact" >&2
+    exit 1
+  fi
+fi
+if [[ -d "$RELEASE" && "$PROFILE" == source && -x "$RELEASE/bin/commanderd" ]]; then
+  echo "release $SHA exists with native binary; remove $RELEASE before source install" >&2
+  exit 1
+fi
 if [[ ! -d "$RELEASE" ]]; then
-  TMP_RELEASE="$INSTALL_ROOT/releases/.${SHA}.tmp.$$"; mkdir -p "$TMP_RELEASE"; cp -a "$STAGE/." "$TMP_RELEASE/"; chmod -R u+rwX,go-rwx "$TMP_RELEASE"; mv "$TMP_RELEASE" "$RELEASE"
+  TMP_RELEASE="$INSTALL_ROOT/releases/.${SHA}.tmp.$$"
+  mkdir -p "$TMP_RELEASE"
+  cp -a "$STAGE/." "$TMP_RELEASE/"
+  chmod -R u+rwX,go-rwx "$TMP_RELEASE"
+  [[ "$PROFILE" != native ]] || chmod 0755 "$TMP_RELEASE/bin/commanderd"
+  mv "$TMP_RELEASE" "$RELEASE"
 fi
 install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then
@@ -44,14 +130,42 @@ COMMANDER_JOBS_DIR=$HOME/.local/state/chefgroep-commander/jobs
 ENV
   chmod 0600 "$CONFIG_ROOT/env"
 fi
+
+node "$STAGE/deploy/linux/ensure-runtime-env.mjs" "$CONFIG_ROOT/env" "$HOME/.local/state/chefgroep-commander/jobs"
+
+set_native_config() {
+  local mode="$1" file="$CONFIG_ROOT/env" value="$INSTALL_ROOT/current/bin/commanderd"
+  node "$SCRIPT_DIR/rewrite-commander-env.mjs" "$file" "$mode" "$value"
+}
+
+restore_current() {
+  local previous="$1"
+  if [[ -n "$previous" ]]; then
+    ln -sfn "$previous" "$INSTALL_ROOT/.current.new"
+    mv -Tf "$INSTALL_ROOT/.current.new" "$INSTALL_ROOT/current"
+  else
+    rm -f "$INSTALL_ROOT/current"
+  fi
+}
+
 if (( ACTIVATE == 1 )); then
   CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || true)"
   if [[ -n "$CURRENT" && "$CURRENT" != "$RELEASE" ]]; then ln -sfn "$CURRENT" "$INSTALL_ROOT/previous"; fi
   ln -sfn "$RELEASE" "$INSTALL_ROOT/.current.new"; mv -Tf "$INSTALL_ROOT/.current.new" "$INSTALL_ROOT/current"
+  set_native_config "$PROFILE" || {
+    echo "env rewrite failed after current switch; restoring previous current" >&2
+    restore_current "$CURRENT"
+    exit 1
+  }
 fi
 if [[ "$START_MODE" != none && $ACTIVATE -ne 1 ]]; then echo "--start/--restart requires --activate" >&2; exit 1; fi
 if [[ "$START_MODE" != none ]]; then
   systemctl --user daemon-reload
-  if [[ "$START_MODE" == start ]]; then systemctl --user enable --now chefgroep-commander.service; else systemctl --user enable chefgroep-commander.service; systemctl --user restart chefgroep-commander.service; fi
+  if [[ "$START_MODE" == start ]]; then
+    systemctl --user enable --now chefgroep-commander.service
+  else
+    systemctl --user enable chefgroep-commander.service
+    systemctl --user restart chefgroep-commander.service
+  fi
 fi
-printf 'staged_sha=%s\ncurrent=%s\nprevious=%s\nvendor_desktop_commander=untouched\n' "$SHA" "$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || true)" "$(readlink -f "$INSTALL_ROOT/previous" 2>/dev/null || true)"
+printf 'staged_sha=%s\ncurrent=%s\nprevious=%s\nprofile=%s\nvendor_desktop_commander=untouched\n' "$SHA" "$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || true)" "$(readlink -f "$INSTALL_ROOT/previous" 2>/dev/null || true)" "$PROFILE"

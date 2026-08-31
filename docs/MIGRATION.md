@@ -14,11 +14,11 @@ Live PTYs/processes are device-local runtime state and are not migrated as runni
 
 ## Release migration
 
-1. Build `scripts/build-release-artifact.sh <sha>`.
-2. Verify/stage with `install-artifact.sh --artifact=... --sha256=... --expected-sha=... --apply`.
-3. Canary without cutover. `current` remains unchanged until `--activate`.
-4. Activate atomically; the old `current` becomes `previous`.
-5. Roll back with `rollback.sh --to=previous --apply --restart`, or stop only first-party with `--to=vendor` while the vendor canary still exists.
+1. CI/platform builds `scripts/build-native-release-artifact.sh <sha>` from the exact Git commit. Development may still build the source-only compatibility bundle with `build-release-artifact.sh`.
+2. Verify/stage production artifacts with `install-artifact.sh --artifact=... --sha256=... --expected-sha=... --require-native --apply`.
+3. Canary without cutover. `current` remains unchanged until `--activate`; native binary target and SHA-256 are verified before staging.
+4. Activate atomically. `COMMANDER_COMMANDERD_BIN` is normalized to `$COMMANDER_INSTALL_ROOT/current/bin/commanderd`, and the old `current` becomes `previous`.
+5. Roll back with `rollback.sh --to=previous --apply --restart`. The `current/bin/commanderd` indirection follows the selected native release; rollback to a source-only compatibility artifact removes the native setting. Vendor rollback remains `--to=vendor` while the vendor canary exists.
 
 ## Host migration
 

@@ -86,6 +86,6 @@ Do not treat a failed OpenAI poll (`/readyz` 503, stale `commands_poll_last_succ
 
 ## Immutable artifact path
 
-Fleet migration must prefer the content-addressed runtime artifact over copying a working tree. `scripts/build-release-artifact.sh` produces a deterministic tarball plus SHA-256 for an exact Git commit. `deploy/linux/install-artifact.sh` verifies both the outer checksum and the internal file manifest, stages without cutover by default, and requires explicit `--activate` before `current` moves.
+Fleet migration must prefer the platform-native content-addressed runtime artifact over copying a working tree. `scripts/build-native-release-artifact.sh` builds `commanderd` from the exact Git commit on an approved Rust runner, then packages `bin/commanderd` with target triple, binary SHA-256 and toolchain metadata. `deploy/linux/install-artifact.sh --require-native` verifies outer checksum, internal manifest, binary digest and host target before staging. Activation moves `current` atomically and points `COMMANDER_COMMANDERD_BIN` through `current/bin/commanderd`, so native-to-native rollback follows the release symlink deterministically. The source-only builder remains a development/compatibility artifact, not the production cutover artifact.
 
 Portable config/durable state migration is documented in [`MIGRATION.md`](MIGRATION.md). Device identity is never cloned implicitly to another host.
