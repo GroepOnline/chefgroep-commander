@@ -9,12 +9,12 @@
  * stay in filesystem.ts / terminal-manager.ts.
  */
 import {
-  boundWindow,
   createJob,
   createRunResult,
   formatAddress,
   newId,
 } from '../../protocol/src/index.js';
+import { redact } from '../../audit/src/index.js';
 import { AuditStore, AuditConfigError, resolveAuditDbPath } from '../../audit/src/index.js';
 import { getSharedSupervisor, peekSharedSupervisor } from '../../jobs/src/index.js';
 
@@ -62,15 +62,23 @@ export function setCompatAuditStore(store) {
   ownsAuditStore = false;
 }
 
+function assertDeviceMatchesSupervisor(device_id) {
+  const shared = peekSharedSupervisor();
+  if (device_id && shared && shared.device_id !== device_id) {
+    throw new CompatIdentityError('COMMANDER_DEVICE_ID does not match supervisor device');
+  }
+  return shared;
+}
+
 export function getCompatIdentity() {
+  const device_id = process.env.COMMANDER_DEVICE_ID;
+  const shared = assertDeviceMatchesSupervisor(device_id);
+  if (identity && device_id && identity.device_id !== device_id) {
+    throw new CompatIdentityError('COMMANDER_DEVICE_ID does not match cached identity');
+  }
   if (!identity) {
-    const device_id = process.env.COMMANDER_DEVICE_ID;
     if (!device_id) {
       throw new CompatIdentityError('COMMANDER_DEVICE_ID is required');
-    }
-    const shared = peekSharedSupervisor();
-    if (shared && shared.device_id !== device_id) {
-      throw new CompatIdentityError('COMMANDER_DEVICE_ID does not match supervisor device');
     }
     identity = {
       device_id,
@@ -80,6 +88,14 @@ export function getCompatIdentity() {
     };
   }
   return identity;
+}
+
+function auditStoreForSupervisor(supervisor) {
+  if (supervisor?.auditStore) {
+    setCompatAuditStore(supervisor.auditStore);
+    return supervisor.auditStore;
+  }
+  return getCompatAuditStore();
 }
 
 export function getCompatAuditStore() {
@@ -284,19 +300,13 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
     job_id: job.job_id,
   };
   const text = raw?.content?.[0]?.text ?? '';
-  const store = getCompatAuditStore();
-  const bounded = boundWindow(text);
-  const blob_refs = [];
-  if (bounded.truncated) {
-    blob_refs.push(store.putBlob(text));
-  }
+  const store = auditStoreForSupervisor(supervisor);
   const recorded = appendAudit(store, {
     type: isError ? 'job.fail' : 'job.start',
     action: 'start_process',
     status,
     address,
-    redacted_summary: `start_process ${String(command ?? '').slice(0, 80)}`,
-    blob_refs,
+    redacted_summary: redact(`start_process ${String(command ?? '').slice(0, 80)}`),
   });
   const result = createRunResult({
     ...address,

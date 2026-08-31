@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createJob, createRunResult, newId } from '../../protocol/src/index.js';
 import { AffinityError, assertDeviceAffinity, pickAddress } from './address.js';
 import { buildChildEnv } from './env.js';
-import { getLocalIdentity } from './identity.js';
+import { getLocalIdentity, IdentityError } from './identity.js';
 import { OutputRing } from './ring.js';
 import { SessionStore } from './session.js';
 import { evaluateWait } from './wait.js';
@@ -574,6 +574,10 @@ export function getSharedSupervisor() {
       session_id: id.session_id,
       cwd: process.cwd(),
     });
+  }
+  const envDevice = process.env.COMMANDER_DEVICE_ID;
+  if (envDevice && shared.device_id !== envDevice) {
+    throw new IdentityError('COMMANDER_DEVICE_ID does not match supervisor device');
   }
   return shared;
 }

@@ -46,11 +46,38 @@ test('COMMANDER_DEVICE_ID that disagrees with an installed supervisor fails clos
   resetCompatProtocolForTests();
   try {
     assert.throws(() => getCompatIdentity(), CompatIdentityError);
+    assert.throws(() => getSharedSupervisor(), IdentityError);
   } finally {
     if (previous === undefined) delete process.env.COMMANDER_DEVICE_ID;
     else process.env.COMMANDER_DEVICE_ID = previous;
     resetCompatProtocolForTests();
     resetSharedSupervisorForTests();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('getCompatIdentity re-validates after a later installSharedSupervisor', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-id-revalidate-'));
+  const device_id = newId('dev');
+  const previous = process.env.COMMANDER_DEVICE_ID;
+  process.env.COMMANDER_DEVICE_ID = device_id;
+  resetSharedSupervisorForTests();
+  resetIdentityForTests();
+  resetCompatProtocolForTests();
+  try {
+    getCompatIdentity();
+    const other = newId('dev');
+    const supervisor = new JobSupervisor({ device_id: other, host: 'test' });
+    supervisor.openSession({ device_id: other, cwd });
+    installSharedSupervisor(supervisor);
+    assert.throws(() => getCompatIdentity(), CompatIdentityError);
+    assert.throws(() => getSharedSupervisor(), IdentityError);
+  } finally {
+    if (previous === undefined) delete process.env.COMMANDER_DEVICE_ID;
+    else process.env.COMMANDER_DEVICE_ID = previous;
+    resetCompatProtocolForTests();
+    resetSharedSupervisorForTests();
+    resetIdentityForTests();
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });

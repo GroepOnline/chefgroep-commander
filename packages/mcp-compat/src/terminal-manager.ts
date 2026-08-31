@@ -9,6 +9,7 @@ import {
   getSharedSupervisor,
   killProcessGroup,
 } from '../../jobs/src/index.js';
+import { getCompatAuditStore, setCompatAuditStore } from './protocol-adapter.js';
 
 /**
  * Standard Windows PATHEXT value, used to repair a corrupted PATHEXT before
@@ -193,8 +194,13 @@ export class TerminalManager {
     collectTiming: boolean = false,
     address: { device_id?: string; session_id?: string; cwd?: string } = {},
   ): Promise<CommandExecutionResult> {
-    // Fail closed on missing device identity before any child is spawned (R13).
+    // Fail closed on missing device identity and audit store before any child is spawned (R13).
     const supervisor = getSharedSupervisor();
+    if (supervisor.auditStore) {
+      setCompatAuditStore(supervisor.auditStore);
+    } else {
+      getCompatAuditStore();
+    }
     // Get the shell from config if not specified
     let shellToUse: string | boolean | undefined = shell;
     if (!shellToUse) {
@@ -761,9 +767,11 @@ export class TerminalManager {
     const supervisor = getSharedSupervisor();
     const job = supervisor.resolveHandle(args);
     if (job) {
-      const session =
-        (job.job_id ? this.sessionsByJobId.get(job.job_id) : undefined) ||
-        (Number.isInteger(job.pid) ? this.sessions.get(job.pid as number) : undefined);
+      if (args.job_id) {
+        const session = this.sessionsByJobId.get(job.job_id);
+        return { job, session, pid: job.pid as number, job_id: job.job_id };
+      }
+      const session = Number.isInteger(job.pid) ? this.sessions.get(job.pid as number) : undefined;
       return { job, session, pid: job.pid as number, job_id: job.job_id };
     }
     if (Number.isInteger(args.pid) && !args.job_id && !args.device_id) {

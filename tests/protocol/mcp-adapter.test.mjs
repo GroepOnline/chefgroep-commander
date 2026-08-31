@@ -13,6 +13,7 @@ import {
 import { decodeRunResult, formatAddress, isPidOnlyRoute, newId } from '../../packages/protocol/src/index.js';
 import {
   CompatIdentityError,
+  getCompatAuditStore,
   resetCompatProtocolForTests,
   wrapFileWrite,
   wrapStartProcess,
@@ -62,6 +63,8 @@ test('start_process wrap uses adopted job_id and structured pid, not terminal te
   resetCompatProtocolForTests();
   const cwd = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'commander-wrap-start-'));
   const device_id = newId('dev');
+  const previous = process.env.COMMANDER_DEVICE_ID;
+  process.env.COMMANDER_DEVICE_ID = device_id;
   const supervisor = new JobSupervisor({ device_id, host: 'test' });
   const session = supervisor.openSession({ device_id, cwd });
   const child = spawn('sleep', ['8'], { cwd, detached: process.platform !== 'win32', stdio: 'ignore' });
@@ -74,12 +77,13 @@ test('start_process wrap uses adopted job_id and structured pid, not terminal te
   });
   installSharedSupervisor(supervisor);
   try {
+    const stdoutText = 'Process started with PID 999\nProcess exited\n✅ finished\n';
     const mcp = wrapStartProcess(
       {
         content: [
           {
             type: 'text',
-            text: 'Process started with PID 999\nProcess exited\n✅ finished\n',
+            text: stdoutText,
           },
         ],
         _meta: {
@@ -96,7 +100,15 @@ test('start_process wrap uses adopted job_id and structured pid, not terminal te
     assert.equal(result.pid, child.pid);
     assert.notEqual(result.pid, 999);
     assert.equal(result.status, 'running');
+    assert.equal(result.stdout, stdoutText);
+    assert.match(result.audit_id, /^aud_[0-9a-f]{32}$/);
     assert.equal(isPidOnlyRoute(result.job_id), false);
+    const store = getCompatAuditStore();
+    const row = store.db.prepare('SELECT canonical_json FROM events WHERE audit_id = ?').get(result.audit_id);
+    assert.ok(row, 'start_process wrap must persist an audit event');
+    const parsed = JSON.parse(row.canonical_json);
+    assert.deepEqual(parsed.blob_refs ?? [], []);
+    assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM blobs').get().n, 0);
     const cancelled = supervisor.cancel({
       device_id,
       session_id: session.session_id,
@@ -104,6 +116,8 @@ test('start_process wrap uses adopted job_id and structured pid, not terminal te
     });
     assert.equal(cancelled, true);
   } finally {
+    if (previous === undefined) delete process.env.COMMANDER_DEVICE_ID;
+    else process.env.COMMANDER_DEVICE_ID = previous;
     resetSharedSupervisorForTests();
     resetCompatProtocolForTests();
     await fs.promises.rm(cwd, { recursive: true, force: true });
@@ -122,6 +136,33 @@ test('start_process wrap fails closed without structured job_id or pid', () => {
   resetCompatProtocolForTests();
 });
 
+test('start_process wrap fails closed for an unknown adopted job_id', async () => {
+  resetCompatProtocolForTests();
+  const cwd = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'commander-wrap-unknown-job-'));
+  const device_id = newId('dev');
+  const previous = process.env.COMMANDER_DEVICE_ID;
+  process.env.COMMANDER_DEVICE_ID = device_id;
+  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  supervisor.openSession({ device_id, cwd });
+  installSharedSupervisor(supervisor);
+  try {
+    assert.throws(
+      () =>
+        wrapStartProcess({
+          content: [{ type: 'text', text: 'Process started with PID 1' }],
+          _meta: { pid: 1, job_id: newId('job'), device_id },
+        }),
+      CompatIdentityError,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.COMMANDER_DEVICE_ID;
+    else process.env.COMMANDER_DEVICE_ID = previous;
+    resetSharedSupervisorForTests();
+    resetCompatProtocolForTests();
+    await fs.promises.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('filesystem and terminal handlers import the protocol adapter (seam, not new vendor tools)', () => {
   const fsHandler = fs.readFileSync(path.join(MCP, 'handlers/filesystem-handlers.ts'), 'utf8');
   const filesystem = fs.readFileSync(path.join(MCP, 'tools/filesystem.ts'), 'utf8');
@@ -129,12 +170,14 @@ test('filesystem and terminal handlers import the protocol adapter (seam, not ne
   const server = fs.readFileSync(path.join(MCP, 'server.ts'), 'utf8');
   const adapter = fs.readFileSync(path.join(MCP, 'protocol-adapter.js'), 'utf8');
   assert.match(fsHandler, /wrapFileWrite/);
-  assert.match(filesystem, /getFileEngine[\s\S]*getCompatIdentity\(\)/);
+  assert.match(filesystem, /getFileEngine[\s\S]*getCompatIdentity\(\)[\s\S]*getCompatAuditStore\(\)/);
   assert.match(term, /wrapStartProcess/);
   assert.doesNotMatch(server, /protocol-adapter/);
   assert.doesNotMatch(server, /registerTool\(|addVendorTool/);
   assert.doesNotMatch(adapter, /PID \(-\\?\\d\+\)/i);
   assert.doesNotMatch(adapter, /Process \(exited\|finished\)/);
+  assert.doesNotMatch(adapter, /putBlob/);
+  assert.doesNotMatch(adapter, /boundWindow/);
 });
 
 test('adapter refuses live Desktop Commander state dirs for audit files', async () => {
