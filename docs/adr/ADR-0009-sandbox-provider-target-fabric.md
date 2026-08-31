@@ -1,4 +1,4 @@
-# ADR-0008 — Provider-neutral ephemeral targets
+# ADR-0009 — Provider-neutral ephemeral targets
 
 Status: Accepted for M5 foundation
 Date: 2026-08-27
@@ -6,7 +6,7 @@ Linear: CHE-190, parent CHE-188
 
 ## Context
 
-Commander must address persistent fleet devices and on-demand sandboxes through one target model without exposing provider credentials or provider-specific API calls to callers. M4 production cutover remains independent and higher priority; this M5 slice must not change fleet daemons, deploys, or merge authority.
+Commander must address persistent fleet devices and on-demand sandboxes through one target model without exposing provider credentials or provider-specific API calls to callers. M4 is landed on `main`; this M5 slice remains isolated from fleet daemons, production deploys, and GitHub merge authority.
 
 Daytona is the first managed sandbox provider. ChefGroep's own provider follows the same contract. Local self-hosted GitHub runners remain deterministic CI and merge-gate authority; Daytona is execution/staging capacity, not a runner-label replacement.
 
@@ -43,4 +43,4 @@ The provider SDK can change without changing callers. `@daytona/sdk` is exact-pi
 
 A live read-only composition probe on 2026-08-27 resolved `chef-ci-burst` through the official SDK as `stopped` without lifecycle mutation. The grant seam has a concrete local broker path: `CommandWorkloadGrantBroker` invokes ChefFactory `company-control-github-grant` without a shell. Public GroepOnline repositories may clone directly; private clones fail closed unless that helper is explicitly configured. A lease must expire within 15 minutes, is used only as `git.clone` credentials, and is always released; Commander never calls Daytona `dangerouslyAuthenticate` or persists clone credentials. Existing repositories are reused only after origin and requested branch verification.
 
-Remaining CHE-190 work is the ChefGroep provider plus wiring the real CHE-198 release resolver once M4 emits its immutable manifest/artifact. The bootstrap transport and verification contract are implemented, but no M5 code invents the M4 manifest or activates an unverified artifact. The GitHub App issuer path is implemented but not deployed by this feature PR. CHE-192 owns placement/pool selection above this contract.
+CHE-198 now emits the immutable Commander release artifact on `main`. Remaining CHE-190 work is the ChefGroep provider plus wiring that release output into the M5 artifact-resolver seam. The bootstrap transport and verification contract are implemented, but no M5 code invents the M4 manifest or activates an unverified artifact. The GitHub App issuer path is implemented but not deployed by this feature PR. CHE-192 owns placement/pool selection above this contract.
