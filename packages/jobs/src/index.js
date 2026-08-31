@@ -15,6 +15,7 @@ export { CommanderdClient } from './commanderd-client.js';
 export {
   JobSupervisor,
   getSharedSupervisor,
+  installSharedSupervisor,
   killProcessGroup,
   resetSharedSupervisorForTests,
 } from './supervisor.js';

@@ -24,7 +24,7 @@ test('mcp-compat process tools address jobs by job_id; pid is a local lookup', (
   assert.match(processTools, /refusing cross-device kill/);
   assert.match(handlers, /startProcess\(args\)/);
   assert.match(handlers, /wrapStartProcess/);
-  assert.match(handlers, /meta\?\.job_id/);
+  assert.doesNotMatch(handlers, /PID \(-\\?\\d\+\)/);
 });
 
 test('terminal-manager still uses buildChildEnv at spawn and process groups', () => {
@@ -32,6 +32,7 @@ test('terminal-manager still uses buildChildEnv at spawn and process groups', ()
   assert.match(tm, /function buildChildEnv/);
   assert.match(tm, /env: buildChildEnv\(\)/);
   assert.match(tm, /detached: process\.platform !== 'win32'/);
+  assert.match(tm, /sessionsByJobId/);
   assert.match(tm, /getSharedSupervisor/);
   assert.match(tm, /supervisor\.adopt/);
   assert.doesNotMatch(tm, /env:\s*\{[^}]*\.\.\.process\.env/s);

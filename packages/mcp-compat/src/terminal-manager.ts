@@ -155,7 +155,9 @@ function getShellSpawnArgs(shellPath: string, command: string): ShellSpawnConfig
 }
 
 export class TerminalManager {
+  /** Pid is a local secondary index. Prefer job_id via resolveHandle. */
   private sessions: Map<number, TerminalSession> = new Map();
+  private sessionsByJobId: Map<string, TerminalSession> = new Map();
   private completedSessions: Map<number, CompletedSession> = new Map();
   
   /**
@@ -309,6 +311,7 @@ export class TerminalManager {
     session.session_id = job.session_id;
 
     this.sessions.set(childProcess.pid, session);
+    this.sessionsByJobId.set(job.job_id, session);
 
     // Timing telemetry
     const startTime = Date.now();
@@ -473,6 +476,7 @@ export class TerminalManager {
           }
 
           this.sessions.delete(childProcess.pid);
+          if (session.job_id) this.sessionsByJobId.delete(session.job_id);
         }
         exitReason = 'process_exit';
         resolveOnce({
@@ -756,7 +760,9 @@ export class TerminalManager {
     const supervisor = getSharedSupervisor();
     const job = supervisor.resolveHandle(args);
     if (job) {
-      const session = this.sessions.get(job.pid as number);
+      const session =
+        (job.job_id ? this.sessionsByJobId.get(job.job_id) : undefined) ||
+        (Number.isInteger(job.pid) ? this.sessions.get(job.pid as number) : undefined);
       return { job, session, pid: job.pid as number, job_id: job.job_id };
     }
     if (Number.isInteger(args.pid) && !args.job_id && !args.device_id) {

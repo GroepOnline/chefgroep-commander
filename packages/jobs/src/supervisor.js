@@ -574,6 +574,10 @@ export function getSharedSupervisor() {
   return shared;
 }
 
+export function installSharedSupervisor(supervisor) {
+  shared = supervisor;
+}
+
 export function resetSharedSupervisorForTests() {
   if (shared) shared.dispose();
   shared = null;

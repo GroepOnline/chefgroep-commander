@@ -16,13 +16,24 @@ import {
   newId,
 } from '../../protocol/src/index.js';
 import { AuditStore } from '../../audit/src/index.js';
+import { getSharedSupervisor } from '../../jobs/src/index.js';
 
 let identity = null;
 let auditStore = null;
+let injectedAuditStore = null;
+let ownsAuditStore = true;
+
+export class CompatIdentityError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'CompatIdentityError';
+  }
+}
 
 export function resetCompatProtocolForTests() {
   identity = null;
-  if (auditStore) {
+  injectedAuditStore = null;
+  if (ownsAuditStore && auditStore) {
     try {
       auditStore.close();
     } catch {
@@ -30,6 +41,20 @@ export function resetCompatProtocolForTests() {
     }
   }
   auditStore = null;
+  ownsAuditStore = true;
+}
+
+export function setCompatAuditStore(store) {
+  if (ownsAuditStore && auditStore && auditStore !== store) {
+    try {
+      auditStore.close();
+    } catch {
+      // already closed
+    }
+  }
+  auditStore = store;
+  injectedAuditStore = store;
+  ownsAuditStore = false;
 }
 
 export function getCompatIdentity() {
@@ -45,17 +70,12 @@ export function getCompatIdentity() {
 }
 
 export function getCompatAuditStore() {
+  if (injectedAuditStore) return injectedAuditStore;
   if (auditStore) return auditStore;
   const filePath = process.env.COMMANDER_AUDIT_PATH;
   auditStore = filePath ? new AuditStore({ path: filePath }) : new AuditStore({ path: ':memory:' });
+  ownsAuditStore = true;
   return auditStore;
-}
-
-function pidFromMcpResult(raw) {
-  if (Number.isInteger(raw?._meta?.pid)) return raw._meta.pid;
-  const text = raw?.content?.[0]?.text ?? '';
-  const match = text.match(/PID (-?\d+)/i);
-  return match ? Number(match[1]) : null;
 }
 
 function mcpFromRunResult(result, { text, isError = false } = {}) {
@@ -211,19 +231,38 @@ export function wrapSnapshotRevert({
 }
 
 export function wrapStartProcess(raw, { command, cwd } = {}) {
-  const id = getCompatIdentity();
-  const job_id = newId('job');
-  const address = {
-    device_id: id.device_id,
-    session_id: id.session_id,
+  const meta = raw?._meta && typeof raw._meta === 'object' ? raw._meta : {};
+  const job_id = typeof meta.job_id === 'string' && meta.job_id ? meta.job_id : null;
+  const metaPid = Number.isInteger(meta.pid) ? meta.pid : null;
+  if (!job_id || metaPid == null || metaPid <= 0) {
+    if (raw?.isError) return raw;
+    throw new CompatIdentityError('start_process requires adopted job_id and structured pid');
+  }
+
+  const supervisor = getSharedSupervisor();
+  const job = supervisor.getJob({
+    device_id: meta.device_id || supervisor.device_id,
+    session_id: meta.session_id,
     job_id,
-  };
-  const text = raw?.content?.[0]?.text ?? '';
-  const pid = pidFromMcpResult(raw);
+  });
+  if (!job) {
+    throw new CompatIdentityError(`unknown adopted job ${job_id}`);
+  }
+
+  const pid = Number.isInteger(job.pid) ? job.pid : metaPid;
   const isError = Boolean(raw?.isError);
   let status = 'running';
   if (isError) status = 'failed';
-  else if (/Process (exited|finished)|✅/i.test(text)) status = 'exited';
+  else if (job.timeoutKilled) status = 'timeout';
+  else if (job.exited) status = job.signal ? 'signaled' : 'exited';
+
+  const address = {
+    device_id: job.device_id,
+    session_id: job.session_id,
+    job_id: job.job_id,
+  };
+  const text = raw?.content?.[0]?.text ?? '';
+  const id = getCompatIdentity();
   const store = getCompatAuditStore();
   const bounded = boundWindow(text);
   const blob_refs = [];
@@ -241,17 +280,16 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
   const result = createRunResult({
     ...address,
     status,
-    exit_code: isError ? 1 : null,
+    exit_code: isError ? 1 : job.exitCode,
     stdout: text,
     stderr: '',
     duration_ms: 0,
-    cwd: cwd ?? id.cwd,
+    cwd: cwd ?? job.cwd ?? id.cwd,
     host: id.host,
     pid,
     files_changed: [],
     snapshot_id: null,
     audit_id: recorded.audit_id,
   });
-  createJob({ ...address, pid, state: status });
   return mcpFromRunResult(result, { text, isError });
 }
