@@ -556,6 +556,10 @@ export class JobSupervisor {
 
 let shared = null;
 
+export function peekSharedSupervisor() {
+  return shared;
+}
+
 export function getSharedSupervisor() {
   if (!shared) {
     const id = getLocalIdentity();

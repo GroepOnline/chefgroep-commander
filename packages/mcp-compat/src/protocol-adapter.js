@@ -15,8 +15,8 @@ import {
   formatAddress,
   newId,
 } from '../../protocol/src/index.js';
-import { AuditStore } from '../../audit/src/index.js';
-import { getSharedSupervisor } from '../../jobs/src/index.js';
+import { AuditStore, AuditConfigError, resolveAuditDbPath } from '../../audit/src/index.js';
+import { getSharedSupervisor, peekSharedSupervisor } from '../../jobs/src/index.js';
 
 let identity = null;
 let auditStore = null;
@@ -30,7 +30,7 @@ export class CompatIdentityError extends Error {
   }
 }
 
-export function resetCompatProtocolForTests() {
+export function resetCompatProtocolForTests({ isolatedMemory = true } = {}) {
   identity = null;
   injectedAuditStore = null;
   if (ownsAuditStore && auditStore) {
@@ -40,8 +40,13 @@ export function resetCompatProtocolForTests() {
       // already closed
     }
   }
-  auditStore = null;
-  ownsAuditStore = true;
+  if (isolatedMemory) {
+    auditStore = new AuditStore({ path: ':memory:' });
+    ownsAuditStore = true;
+  } else {
+    auditStore = null;
+    ownsAuditStore = true;
+  }
 }
 
 export function setCompatAuditStore(store) {
@@ -59,10 +64,18 @@ export function setCompatAuditStore(store) {
 
 export function getCompatIdentity() {
   if (!identity) {
+    const device_id = process.env.COMMANDER_DEVICE_ID;
+    if (!device_id) {
+      throw new CompatIdentityError('COMMANDER_DEVICE_ID is required');
+    }
+    const shared = peekSharedSupervisor();
+    if (shared && shared.device_id !== device_id) {
+      throw new CompatIdentityError('COMMANDER_DEVICE_ID does not match supervisor device');
+    }
     identity = {
-      device_id: process.env.COMMANDER_DEVICE_ID || newId('dev'),
-      session_id: process.env.COMMANDER_SESSION_ID || newId('ses'),
-      host: process.env.COMMANDER_HOST || 'local',
+      device_id,
+      session_id: process.env.COMMANDER_SESSION_ID || shared?.defaultSession?.session_id || newId('ses'),
+      host: process.env.COMMANDER_HOST || shared?.host || 'local',
       cwd: process.cwd(),
     };
   }
@@ -72,8 +85,17 @@ export function getCompatIdentity() {
 export function getCompatAuditStore() {
   if (injectedAuditStore) return injectedAuditStore;
   if (auditStore) return auditStore;
-  const filePath = process.env.COMMANDER_AUDIT_PATH;
-  auditStore = filePath ? new AuditStore({ path: filePath }) : new AuditStore({ path: ':memory:' });
+  const persistDir = process.env.COMMANDER_JOBS_DIR || null;
+  const dbPath = resolveAuditDbPath({ persistDir });
+  if (!dbPath) {
+    throw new AuditConfigError(
+      'compat audit requires COMMANDER_JOBS_DIR or an isolated COMMANDER_AUDIT_PATH',
+    );
+  }
+  if (dbPath === ':memory:') {
+    throw new AuditConfigError('COMMANDER_AUDIT_PATH=:memory: is not allowed outside tests');
+  }
+  auditStore = new AuditStore({ path: dbPath });
   ownsAuditStore = true;
   return auditStore;
 }
@@ -262,7 +284,6 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
     job_id: job.job_id,
   };
   const text = raw?.content?.[0]?.text ?? '';
-  const id = getCompatIdentity();
   const store = getCompatAuditStore();
   const bounded = boundWindow(text);
   const blob_refs = [];
@@ -284,8 +305,8 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
     stdout: text,
     stderr: '',
     duration_ms: 0,
-    cwd: cwd ?? job.cwd ?? id.cwd,
-    host: id.host,
+    cwd: cwd ?? job.cwd,
+    host: supervisor.host,
     pid,
     files_changed: [],
     snapshot_id: null,

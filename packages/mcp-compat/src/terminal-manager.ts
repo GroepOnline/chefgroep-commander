@@ -193,6 +193,8 @@ export class TerminalManager {
     collectTiming: boolean = false,
     address: { device_id?: string; session_id?: string; cwd?: string } = {},
   ): Promise<CommandExecutionResult> {
+    // Fail closed on missing device identity before any child is spawned (R13).
+    const supervisor = getSharedSupervisor();
     // Get the shell from config if not specified
     let shellToUse: string | boolean | undefined = shell;
     if (!shellToUse) {
@@ -292,7 +294,6 @@ export class TerminalManager {
       evictedChars: 0
     };
 
-    const supervisor = getSharedSupervisor();
     const opened = supervisor.openSession({
       device_id: address.device_id,
       session_id: address.session_id || supervisor.defaultSession?.session_id,

@@ -35,5 +35,8 @@ test('terminal-manager still uses buildChildEnv at spawn and process groups', ()
   assert.match(tm, /sessionsByJobId/);
   assert.match(tm, /getSharedSupervisor/);
   assert.match(tm, /supervisor\.adopt/);
+  const identityIdx = tm.indexOf('const supervisor = getSharedSupervisor();');
+  const spawnIdx = tm.indexOf('const childProcess = spawn(');
+  assert.ok(identityIdx >= 0 && spawnIdx > identityIdx, 'getSharedSupervisor must run before spawn');
   assert.doesNotMatch(tm, /env:\s*\{[^}]*\.\.\.process\.env/s);
 });
