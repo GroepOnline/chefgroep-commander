@@ -62,6 +62,20 @@ test('matching native assignment may promote', () => {
   assert.equal(result.promotion_blocked, false);
 });
 
+test('missing required assignment structure fails closed', () => {
+  const cases = [
+    { schema_version: 'fleet-assignment/v1', device_id: 'dev-1' },
+    { ...matchingHealthyEntry('dev-1'), desired: null },
+    { ...matchingHealthyEntry('dev-1'), observed: null },
+    { ...matchingHealthyEntry('dev-1'), state: undefined },
+  ];
+  for (const entry of cases) {
+    const result = evaluateAssignment(entry);
+    assert.equal(result.result, 'fail');
+    assert.equal(result.promotion_blocked, true);
+  }
+});
+
 function matchingHealthyEntry(deviceId) {
   return {
     schema_version: 'fleet-assignment/v1',

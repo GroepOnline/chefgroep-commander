@@ -13,6 +13,47 @@ function loadSchema() {
   return JSON.parse(fs.readFileSync(path.join(repoRoot, 'docs/fleet-assignment.schema.json'), 'utf8'));
 }
 
+const VALID_HEALTH = new Set(['healthy', 'degraded', 'unhealthy', 'drifted', 'offline']);
+const VALID_STATE = new Set(['preflight', 'staged', 'activated', 'verified', 'rolled_back', 'exception']);
+
+function isRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateRequiredShape(entry, reasons) {
+  if (!isRecord(entry.desired)) {
+    reasons.push('missing_or_invalid_desired');
+  } else {
+    if (typeof entry.desired.source_sha !== 'string' || entry.desired.source_sha.length !== 40) {
+      reasons.push('missing_or_invalid_desired_source_sha');
+    }
+    if (typeof entry.desired.artifact_digest !== 'string' || entry.desired.artifact_digest.length !== 64) {
+      reasons.push('missing_or_invalid_desired_artifact_digest');
+    }
+    if (typeof entry.desired.native_profile !== 'boolean') {
+      reasons.push('missing_or_invalid_native_profile');
+    }
+  }
+
+  if (!isRecord(entry.observed)) {
+    reasons.push('missing_or_invalid_observed');
+  } else {
+    if (entry.observed.source_sha !== null && typeof entry.observed.source_sha !== 'string') {
+      reasons.push('invalid_observed_source_sha');
+    }
+    if (entry.observed.artifact_digest !== null && typeof entry.observed.artifact_digest !== 'string') {
+      reasons.push('invalid_observed_artifact_digest');
+    }
+    if (!VALID_HEALTH.has(entry.observed.health)) {
+      reasons.push('missing_or_invalid_observed_health');
+    }
+  }
+
+  if (!VALID_STATE.has(entry.state)) {
+    reasons.push('missing_or_invalid_state');
+  }
+}
+
 export function evaluateAssignment(entry) {
   const reasons = [];
   if (!entry || entry.schema_version !== 'fleet-assignment/v1') {
@@ -22,6 +63,7 @@ export function evaluateAssignment(entry) {
   if (typeof entry.device_id !== 'string' || entry.device_id.trim() === '') {
     reasons.push('missing_device_id');
   }
+  validateRequiredShape(entry, reasons);
   if (entry.observed?.health === 'offline') {
     reasons.push('offline_is_exception_not_success');
   }
