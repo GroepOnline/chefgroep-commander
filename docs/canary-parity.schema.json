@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chefgroep.online/schemas/canary-parity/v1.json",
+  "title": "Commander canary parity artifact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "result",
+    "release",
+    "rollback",
+    "host",
+    "client_paths",
+    "contract_actions",
+    "vendor_service_mutated"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "canary-parity/v1"
+    },
+    "result": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "fail"
+      ]
+    },
+    "fail_reasons": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "release": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_sha",
+        "artifact_digest"
+      ],
+      "properties": {
+        "source_sha": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 40
+        },
+        "artifact_digest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "native_component_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "activated_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protocol_schema_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "runtime_config_fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy_capability_fingerprint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "device_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "test_manifest_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "rollback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_sha",
+        "artifact_digest"
+      ],
+      "properties": {
+        "source_sha": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 40
+        },
+        "artifact_digest": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        }
+      }
+    },
+    "host": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "architecture",
+        "commander_host"
+      ],
+      "properties": {
+        "architecture": {
+          "type": "string"
+        },
+        "commander_host": {
+          "type": "string"
+        }
+      }
+    },
+    "contract_actions": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "result"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail",
+              "skipped"
+            ]
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "vendor_service_mutated": {
+      "type": "boolean",
+      "const": false
+    },
+    "ignored_difference_classes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "timestamps",
+          "generated_ids",
+          "ordering"
+        ]
+      }
+    },
+    "client_paths": {
+      "type": "array",
+      "minItems": 2,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "chatgpt:loopback-http",
+          "local-agent:stdio"
+        ]
+      }
+    }
+  },
+  "version": "canary-parity/v1"
+}

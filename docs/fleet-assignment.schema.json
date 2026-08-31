@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chefgroep.online/schemas/fleet-assignment/v1.json",
+  "title": "Commander CHE-200 assignment ledger entry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "device_id", "desired", "observed", "state"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "fleet-assignment/v1" },
+    "device_id": { "type": "string", "minLength": 1 },
+    "desired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_sha", "artifact_digest", "native_profile"],
+      "properties": {
+        "source_sha": { "type": "string", "minLength": 40, "maxLength": 40 },
+        "artifact_digest": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "native_profile": { "type": "boolean" }
+      }
+    },
+    "observed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_sha", "artifact_digest", "health"],
+      "properties": {
+        "source_sha": { "type": ["string", "null"] },
+        "artifact_digest": { "type": ["string", "null"] },
+        "health": {
+          "type": "string",
+          "enum": ["healthy", "degraded", "unhealthy", "drifted", "offline"]
+        }
+      }
+    },
+    "state": {
+      "type": "string",
+      "enum": ["preflight", "staged", "activated", "verified", "rolled_back", "exception"]
+    },
+    "abort_class": { "type": ["string", "null"] }
+  }
+}
