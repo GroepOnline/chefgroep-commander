@@ -24,3 +24,5 @@ export {
   killProcessGroup,
   resetSharedSupervisorForTests,
 } from './supervisor.js';
+
+export { LeaseRegistry, LeaseError, LEASE_DEFAULT_TTL_MS, LEASE_MAX_TTL_MS } from './lease-registry.js';
