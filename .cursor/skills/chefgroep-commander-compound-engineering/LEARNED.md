@@ -1,5 +1,9 @@
 # Learned — chefgroep-commander-compound-engineering
 
 - 2026-08-29 Joep: Pi must not pick up Cursor plugin, cursor-agent, or Task slugs.
-- 2026-08-29: `compound-engineering-meta` `satellites.repo` is this worktree
-  until #31 merges; then retarget symlink + meta repo to the canonical checkout.
+- 2026-08-29: #31 merged; satellite/meta pointers and the global symlink target
+  the canonical `/home/joep/Code/GroepOnline/chefgroep-commander/repo` checkout.
+- 2026-08-30: notify-first merge procedure lives in `compound-engineering-meta`.
+  `gh pr merge --auto` may merge immediately, so invoke it only after exact-head
+  approval plus `merge-gate`; otherwise wait for notification. Never copy plugin
+  cache into git; restore links with the CE relink procedure.
