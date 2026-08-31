@@ -1,45 +1,49 @@
 # ADR-0009: Control Contract v2 — Request Identity and Idempotency
 
-Status: Proposed
+Status: Accepted — Slice A
 Date: 2026-08-31
 Issue: RDC control-contract cutover
 
 ## Context
 
-Commander v1 provides fire-and-forget execution with job_id tracking but lacks:
-- Request-level identity across protocol boundaries
-- Safe retry semantics for duplicate calls
-- Trace correlation for debugging and audit
-- Parent-child linkage for nested workflows
+Commander protocol-v1 execution envelopes already provide device/session/job identity, but the agent-facing control boundary has no request-level identity. Network retries can therefore execute the same side effect twice, and audit/debugging cannot correlate nested requests cleanly.
 
-Agents may retry failed calls (network, timeout) or intentionally request idempotency for critical operations. Current implementation either executes twice (side effects) or fails with no guidance.
+Control-contract v2 is introduced incrementally. Slice A adds request identity and retry semantics at the MCP/gateway boundary while preserving protocol-v1 `RunResult` compatibility. Later slices may introduce a protocol-v2 execution envelope when argv-native execution and the expanded job lifecycle land.
 
 ## Decision
 
-Add typed request identity to the protocol:
+`machine.run` accepts five optional correlation fields:
 
-- `request_id`: UUID per request, stable across retries
-- `trace_id`: Optional parent trace for distributed tracing
-- `idempotency_key`: Client-provided key for semantic deduplication
-- `parent_request_id`: Links nested calls to their origin
-- `audit_correlation_id`: Cross-system audit trail pointer
+- `request_id`: stable request identity; generated server-side when omitted.
+- `trace_id`: optional distributed trace identity.
+- `idempotency_key`: client-controlled semantic retry identity.
+- `parent_request_id`: optional parent request identity.
+- `audit_correlation_id`: optional cross-system audit pointer.
 
-**Idempotency semantics:**
-- Runtime maintains bounded idempotency results (TTL per config)
-- Retry with same `request_id` returns cached canonical result
-- Different `idempotency_key` = new request (client controls semantic identity)
-- Side-effecting mutations require explicit `idempotency_key` or idempotency mode
-- Results include `from_cache: boolean` for observability
+The MCP tool result exposes these under `_meta.request_identity` together with `from_cache` and `cache_redacted`. The protocol-v1 `structuredContent` envelope stays unchanged.
 
-**Retention:**
-- Idempotency results expire after configured TTL (default 24h)
-- Sensitive data redacted from cached results
-- Failed requests cache error outcome to prevent retry storms
+## Idempotency semantics
+
+- If `idempotency_key` is present it is the semantic cache identity; otherwise `request_id` is used.
+- Correlation fields are excluded from the semantic fingerprint. Tool name and non-identity arguments are included.
+- Reusing an identity with the same fingerprint returns the canonical cached result and does not execute again.
+- Reusing an identity with a different fingerprint fails closed with `IDEMPOTENCY_CONFLICT`.
+- Invalid identity values fail before execution.
+- Calls that omit both client identities get a server-generated `request_id`; this gives observability but cannot deduplicate a response lost before the client learns that id. Clients needing safe retries must send `request_id` or `idempotency_key`.
+
+## Retention and restart
+
+- Default TTL: 24 hours.
+- Default bound: 1024 entries.
+- Persistent deployments store the ledger beside other Commander runtime state.
+- Raw idempotency keys are hashed before persistence.
+- In-process cache hits return the original result.
+- Persisted results remove MCP text content and redact stdout/stderr plus credential-shaped fields. After restart a duplicate remains non-executing but may return redacted cached output with `cache_redacted=true`.
+- Malformed persisted idempotency state fails closed during runtime construction; it is never silently reset.
 
 ## Consequences
 
-- Protocol v2 requires request identity (v1 remains for compatibility)
-- Runtime must maintain idempotency store (in-memory or SQLite)
-- Clients must provide or accept server-generated `request_id`
-- Audit trails gain correlation across devices and retries
-- Duplicate execution prevented for network flake scenarios
+- Safe retry semantics now exist without changing protocol-v1 result shape.
+- Restart does not cause duplicate execution for a known identity.
+- Persisted cache material is intentionally less complete than the in-memory canonical result to avoid turning the idempotency ledger into a secret/output archive.
+- Slice B can add argv-native execution without changing these identity rules.

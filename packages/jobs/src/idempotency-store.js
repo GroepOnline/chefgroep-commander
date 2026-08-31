@@ -34,6 +34,7 @@ function redactString(value) {
 }
 
 function persistedCopy(value, key = '') {
+  if (key === 'content') return [];
   if (SENSITIVE_KEY_RE.test(key)) return '[REDACTED]';
   if (typeof value === 'string') {
     if (key === 'stdout' || key === 'stderr') return value ? '[REDACTED_CACHED_OUTPUT]' : '';

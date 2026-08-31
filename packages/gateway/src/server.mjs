@@ -7,12 +7,22 @@ import { bearerAuthorized } from './auth.mjs';
 import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
+import { IdempotencyConflictError, IdempotencyStore } from '../../jobs/src/idempotency-store.js';
 import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
-import { createScreenshotResult, decodeScreenshotResult, SCREENSHOT_OMIT_REASON, sha256hex } from '../../protocol/src/index.js';
+import {
+  createRequestIdentity,
+  createScreenshotResult,
+  decodeScreenshotResult,
+  idempotencyIdentity,
+  requestFingerprint,
+  RequestIdentityError,
+  SCREENSHOT_OMIT_REASON,
+  sha256hex,
+} from '../../protocol/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
@@ -237,6 +247,11 @@ function toolsList() {
             session_id: { type: 'string' },
             command: { type: 'string' },
             timeout_ms: { type: 'number' },
+            request_id: { type: 'string', description: 'Stable request identity for safe retries.' },
+            trace_id: { type: 'string', description: 'Optional distributed trace identity.' },
+            idempotency_key: { type: 'string', description: 'Semantic retry key; reuse with different arguments fails closed.' },
+            parent_request_id: { type: 'string', description: 'Optional parent request identity.' },
+            audit_correlation_id: { type: 'string', description: 'Optional cross-system audit correlation identity.' },
           },
           required: ['device_id', 'command'],
         },
@@ -343,6 +358,11 @@ export function createGateway(options) {
           statePath: nativeTaskStatePath,
         })
       : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
+  const idempotencyStore = options.idempotencyStore || new IdempotencyStore({
+    filePath: options.persistDir ? path.join(options.persistDir, 'idempotency.json') : null,
+    ...(options.idempotencyTtlMs == null ? {} : { ttlMs: options.idempotencyTtlMs }),
+    ...(options.idempotencyMaxEntries == null ? {} : { maxEntries: options.idempotencyMaxEntries }),
+  });
   const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
@@ -392,6 +412,29 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
+
+
+  function requestMeta(identity, fromCache, cacheRedacted = false) {
+    return {
+      request_id: identity.request_id,
+      trace_id: identity.trace_id,
+      idempotency_key: identity.idempotency_key,
+      parent_request_id: identity.parent_request_id,
+      audit_correlation_id: identity.audit_correlation_id,
+      from_cache: fromCache,
+      cache_redacted: cacheRedacted,
+    };
+  }
+
+  function withRequestMeta(result, identity, fromCache, cacheRedacted = false) {
+    return {
+      ...result,
+      _meta: {
+        ...(result?._meta && typeof result._meta === 'object' ? result._meta : {}),
+        request_identity: requestMeta(identity, fromCache, cacheRedacted),
+      },
+    };
+  }
 
   async function handleRpc(msg, session) {
     const { id, method, params } = msg;
@@ -444,6 +487,31 @@ export function createGateway(options) {
           return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {
             code: err?.code || 'REMOTE_DEVICE_UNAVAILABLE',
           });
+        }
+      }
+
+      let requestIdentity = null;
+      let requestCacheKey = null;
+      let requestSemanticFingerprint = null;
+      if (name === 'machine.run') {
+        try {
+          requestIdentity = createRequestIdentity(args);
+          requestCacheKey = idempotencyIdentity(requestIdentity);
+          requestSemanticFingerprint = requestFingerprint(name, args);
+          const cached = idempotencyStore.get(requestCacheKey, requestSemanticFingerprint);
+          if (cached) {
+            return jsonRpcResult(id, withRequestMeta(
+              cached.result,
+              requestIdentity,
+              true,
+              cached.persisted_redacted,
+            ));
+          }
+        } catch (err) {
+          if (err instanceof IdempotencyConflictError || err instanceof RequestIdentityError) {
+            return jsonRpcError(id, -32602, err.message, { code: err.code });
+          }
+          throw err;
         }
       }
 
@@ -627,11 +695,20 @@ export function createGateway(options) {
             timeoutMs: requestedTimeoutMs,
           }));
         }
-        return jsonRpcResult(id, {
+        const toolResult = {
           content: [{ type: 'text', text: JSON.stringify(envelope) }],
           structuredContent: envelope,
           isError: envelope.status !== 'exited' || envelope.exit_code !== 0,
-        });
+        };
+        try {
+          idempotencyStore.put(requestCacheKey, requestSemanticFingerprint, toolResult);
+        } catch (err) {
+          if (err instanceof IdempotencyConflictError) {
+            return jsonRpcError(id, -32602, err.message, { code: err.code });
+          }
+          throw err;
+        }
+        return jsonRpcResult(id, withRequestMeta(toolResult, requestIdentity, false));
       } catch (err) {
         if (err instanceof PolicyDeniedError) {
           return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
