@@ -70,11 +70,21 @@ function assertDeviceMatchesSupervisor(device_id) {
   return shared;
 }
 
-export function getCompatIdentity() {
+export function getCompatIdentity({ requireAuthoritativeSession = false } = {}) {
   const device_id = process.env.COMMANDER_DEVICE_ID;
   const shared = assertDeviceMatchesSupervisor(device_id);
+  const authoritativeSession =
+    process.env.COMMANDER_SESSION_ID || shared?.defaultSession?.session_id || null;
   if (identity && device_id && identity.device_id !== device_id) {
     throw new CompatIdentityError('COMMANDER_DEVICE_ID does not match cached identity');
+  }
+  if (identity && authoritativeSession && identity.session_id !== authoritativeSession) {
+    throw new CompatIdentityError('COMMANDER_SESSION_ID does not match cached identity');
+  }
+  if (requireAuthoritativeSession && !authoritativeSession) {
+    throw new CompatIdentityError(
+      'file mutation requires COMMANDER_SESSION_ID or a supervisor-owned session',
+    );
   }
   if (!identity) {
     if (!device_id) {
@@ -82,7 +92,7 @@ export function getCompatIdentity() {
     }
     identity = {
       device_id,
-      session_id: process.env.COMMANDER_SESSION_ID || shared?.defaultSession?.session_id || newId('ses'),
+      session_id: authoritativeSession || newId('ses'),
       host: process.env.COMMANDER_HOST || shared?.host || 'local',
       cwd: process.cwd(),
     };
@@ -158,7 +168,7 @@ function wrapFileMutation({
   text,
   redacted_summary,
 } = {}) {
-  const id = getCompatIdentity();
+  const id = getCompatIdentity({ requireAuthoritativeSession: true });
   const job_id = newId('job');
   const address = {
     device_id: id.device_id,
@@ -312,7 +322,9 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
     ...address,
     status,
     exit_code: isError ? 1 : job.exitCode,
-    stdout: text,
+    // Donor terminal text is presentation-only. It may contain human-formatted
+    // PID/status lines and is not structured process stdout.
+    stdout: '',
     stderr: '',
     duration_ms: 0,
     cwd: cwd ?? job.cwd,

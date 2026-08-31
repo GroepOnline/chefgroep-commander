@@ -23,6 +23,7 @@ export function runResultFromNative(snapshot, {
   cwd = '',
   host = '',
   auditStore = null,
+  principal = 'jobs',
 } = {}) {
   const status = nativeStatus(snapshot, waitReason);
   const recorded = appendRunAudit(auditStore, {
@@ -32,7 +33,7 @@ export function runResultFromNative(snapshot, {
     status,
     command: snapshot.command,
     exitCode: snapshot.exit_code,
-    principal: 'jobs',
+    principal,
     waitReason,
   });
   const result = createRunResult({
@@ -97,6 +98,7 @@ export async function runWithCommanderdClient({
   host = 'local',
   pollMs = 20,
   auditStore = null,
+  principal = 'jobs',
 } = {}) {
   if (!client) throw new Error('native commanderd client is required');
   if (!prepared?.command) throw new Error('prepared command is required');
@@ -112,6 +114,7 @@ export async function runWithCommanderdClient({
         cwd: prepared.cwd,
         host,
         auditStore,
+        principal,
       });
     }
     if (durationMs >= timeoutMs) {
@@ -122,6 +125,7 @@ export async function runWithCommanderdClient({
         cwd: prepared.cwd,
         host,
         auditStore,
+        principal,
       });
     }
     await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
@@ -135,6 +139,7 @@ export function runWithCommanderd({
   timeoutMs = 10_000,
   host = 'local',
   auditStore = null,
+  principal = 'jobs',
 } = {}) {
   if (!commanderdPath) throw new Error('commanderdPath is required');
   if (!statePath) throw new Error('native commanderd run requires persistent runtime state');
@@ -190,6 +195,7 @@ export function runWithCommanderd({
           cwd: prepared.cwd,
           host,
           auditStore,
+          principal,
         }));
       } catch (error) {
         reject(error);

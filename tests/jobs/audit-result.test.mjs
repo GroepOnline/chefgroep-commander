@@ -116,8 +116,16 @@ test('runResultFromNative with persistDir store returns non-null audit_id', asyn
       signal: null,
       stdout: 'native-ok',
       stderr: '',
-    }, { waitReason: 'exit', durationMs: 3, cwd: '/tmp', host: 'test', auditStore: store });
+    }, {
+      waitReason: 'exit',
+      durationMs: 3,
+      cwd: '/tmp',
+      host: 'test',
+      auditStore: store,
+      principal: 'gateway-machine-task',
+    });
     assert.match(result.audit_id, /^aud_[0-9a-f]{32}$/);
+    assert.equal(store.head().principal, 'gateway-machine-task');
     assert.equal(store.searchFts('native').length, 0);
     assert.equal(store.searchFts('exited').length, 1);
   } finally {

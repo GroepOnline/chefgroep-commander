@@ -402,7 +402,7 @@ export function createGateway(options) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. Treat tool result structuredContent as the protocol truth; content text is display-only and must not be scraped for PID, status, or addresses. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -618,6 +618,7 @@ export function createGateway(options) {
             timeoutMs,
             host: deviceId,
             auditStore: taskSupervisor.auditStore,
+            principal: taskPolicy.principal.id,
           });
         } else {
           ({ result: envelope } = await taskSupervisor.run({

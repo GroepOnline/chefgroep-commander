@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { AuditConfigError } from '../../packages/audit/src/index.js';
+import { resetSharedSupervisorForTests } from '../../packages/jobs/src/index.js';
 import { decodeRunResult } from '../../packages/protocol/src/index.js';
 import {
   CompatIdentityError,
@@ -16,15 +17,20 @@ import {
 } from '../../packages/mcp-compat/src/protocol-adapter.js';
 
 const TEST_DEVICE = 'dev_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const TEST_SESSION = 'ses_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 function withDevice(fn) {
-  const previous = process.env.COMMANDER_DEVICE_ID;
+  const previousDevice = process.env.COMMANDER_DEVICE_ID;
+  const previousSession = process.env.COMMANDER_SESSION_ID;
   process.env.COMMANDER_DEVICE_ID = TEST_DEVICE;
+  process.env.COMMANDER_SESSION_ID = TEST_SESSION;
   try {
     return fn();
   } finally {
-    if (previous === undefined) delete process.env.COMMANDER_DEVICE_ID;
-    else process.env.COMMANDER_DEVICE_ID = previous;
+    if (previousDevice === undefined) delete process.env.COMMANDER_DEVICE_ID;
+    else process.env.COMMANDER_DEVICE_ID = previousDevice;
+    if (previousSession === undefined) delete process.env.COMMANDER_SESSION_ID;
+    else process.env.COMMANDER_SESSION_ID = previousSession;
   }
 }
 
@@ -106,6 +112,28 @@ test('wrapFileEdit and wrapSnapshotRevert are file wrappers, not process wrapper
       resetCompatProtocolForTests();
     }
   });
+});
+
+test('file mutation fails closed instead of minting a session without authority', () => {
+  resetCompatProtocolForTests();
+  resetSharedSupervisorForTests();
+  const previousDevice = process.env.COMMANDER_DEVICE_ID;
+  const previousSession = process.env.COMMANDER_SESSION_ID;
+  process.env.COMMANDER_DEVICE_ID = TEST_DEVICE;
+  delete process.env.COMMANDER_SESSION_ID;
+  try {
+    assert.throws(
+      () => wrapFileWrite({ path: '/tmp/note.txt', mode: 'rewrite', cwd: '/tmp', host: 'test' }),
+      /requires COMMANDER_SESSION_ID or a supervisor-owned session/,
+    );
+  } finally {
+    if (previousDevice === undefined) delete process.env.COMMANDER_DEVICE_ID;
+    else process.env.COMMANDER_DEVICE_ID = previousDevice;
+    if (previousSession === undefined) delete process.env.COMMANDER_SESSION_ID;
+    else process.env.COMMANDER_SESSION_ID = previousSession;
+    resetSharedSupervisorForTests();
+    resetCompatProtocolForTests();
+  }
 });
 
 test('unset COMMANDER_DEVICE_ID fails closed before a file wrap mints a device', () => {

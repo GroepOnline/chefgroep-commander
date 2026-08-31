@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { AuditStore } from '../../packages/audit/src/index.js';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { Policy, capabilitiesFromAllowlist } from '../../packages/policy/src/index.js';
 import { decodeRunResult, RUN_RESULT_REQUIRED } from '../../packages/protocol/src/index.js';
@@ -304,6 +305,12 @@ test('Node fallback and native machine.run share RunResult fields; pid may diffe
     assert.equal(typeof native.stderr_cursor, 'number');
     assert.match(node.audit_id, /^aud_[0-9a-f]{32}$/);
     assert.match(native.audit_id, /^aud_[0-9a-f]{32}$/);
+    const nativeAudit = new AuditStore({ path: path.join(nativePersist, 'audit.sqlite') });
+    try {
+      assert.equal(nativeAudit.head().principal, 'gateway-machine-task');
+    } finally {
+      nativeAudit.close();
+    }
     assert.equal(typeof node.pid, 'number');
     assert.equal(typeof native.pid, 'number');
   } finally {

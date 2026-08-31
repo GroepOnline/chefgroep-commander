@@ -22,15 +22,20 @@ import {
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const MCP = path.join(ROOT, 'packages/mcp-compat/src');
 const TEST_DEVICE = 'dev_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+const TEST_SESSION = 'ses_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
 function withDevice(fn) {
-  const previous = process.env.COMMANDER_DEVICE_ID;
+  const previousDevice = process.env.COMMANDER_DEVICE_ID;
+  const previousSession = process.env.COMMANDER_SESSION_ID;
   process.env.COMMANDER_DEVICE_ID = TEST_DEVICE;
+  process.env.COMMANDER_SESSION_ID = TEST_SESSION;
   try {
     return fn();
   } finally {
-    if (previous === undefined) delete process.env.COMMANDER_DEVICE_ID;
-    else process.env.COMMANDER_DEVICE_ID = previous;
+    if (previousDevice === undefined) delete process.env.COMMANDER_DEVICE_ID;
+    else process.env.COMMANDER_DEVICE_ID = previousDevice;
+    if (previousSession === undefined) delete process.env.COMMANDER_SESSION_ID;
+    else process.env.COMMANDER_SESSION_ID = previousSession;
   }
 }
 
@@ -100,7 +105,8 @@ test('start_process wrap uses adopted job_id and structured pid, not terminal te
     assert.equal(result.pid, child.pid);
     assert.notEqual(result.pid, 999);
     assert.equal(result.status, 'running');
-    assert.equal(result.stdout, stdoutText);
+    assert.equal(result.stdout, '');
+    assert.equal(mcp.content[0].text, stdoutText);
     assert.match(result.audit_id, /^aud_[0-9a-f]{32}$/);
     assert.equal(isPidOnlyRoute(result.job_id), false);
     const store = getCompatAuditStore();
