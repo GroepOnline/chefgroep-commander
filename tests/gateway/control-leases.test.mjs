@@ -113,3 +113,52 @@ test('machine.workspace enforces Commander filesystem policy before git inspecti
     assert.equal(denied.json.error.data.code,'POLICY_DENIED');
   } finally { await gw.close(); await fs.rm(allowed,{recursive:true,force:true}); await fs.rm(outside,{recursive:true,force:true}); }
 });
+
+test('machine.workspace exposes transactional read/search/snapshot/patch/revert', async () => {
+  const root=await repo();
+  const snapshotDir=`${root}-snapshots`;
+  const deviceId='dev-workspace-tx';
+  const policy=Policy.sandboxed({allowedDirectories:[root]});
+  const gw=createGateway({
+    deviceId,cwd:root,allowedDirectories:[root],taskPolicy:policy,
+    workspaceSnapshotDir:snapshotDir,
+  });
+  const {url}=await gw.listen();
+  try {
+    const sid=await init(url);
+    const claim=await rpc(url,call('machine.workspace',deviceId,{action:'claim',root,owner_id:'agent:a'},2),sid);
+    const workspace=claim.json.result.structuredContent.workspace;
+    const lease=claim.json.result.structuredContent.lease;
+    const read=await rpc(url,call('machine.workspace',deviceId,{action:'read',root,path:'tracked.txt',max_bytes:64},3),sid);
+    assert.equal(read.json.result.structuredContent.content,'one\n');
+    const search=await rpc(url,call('machine.workspace',deviceId,{action:'search',root,query:'one'},4),sid);
+    assert.equal(search.json.result.structuredContent.matches[0].path,'tracked.txt');
+    const snap=await rpc(url,call('machine.workspace',deviceId,{
+      action:'snapshot',root,owner_id:'agent:a',lease_id:lease.lease_id,
+      expected_fingerprint:workspace.fingerprint,paths:['tracked.txt'],
+    },5),sid);
+    const snapshotId=snap.json.result.structuredContent.snapshot_id;
+    assert.match(snapshotId,/^snap_[0-9a-f]{32}$/);
+    const patched=await rpc(url,call('machine.workspace',deviceId,{
+      action:'patch',root,owner_id:'agent:a',lease_id:lease.lease_id,
+      expected_fingerprint:workspace.fingerprint,path:'tracked.txt',old_string:'one',new_string:'two',
+    },6),sid);
+    const nextFingerprint=patched.json.result.structuredContent.workspace.fingerprint;
+    assert.equal(await fs.readFile(path.join(root,'tracked.txt'),'utf8'),'two\n');
+    const stale=await rpc(url,call('machine.workspace',deviceId,{
+      action:'patch',root,owner_id:'agent:a',lease_id:lease.lease_id,
+      expected_fingerprint:workspace.fingerprint,path:'tracked.txt',old_string:'two',new_string:'three',
+    },7),sid);
+    assert.equal(stale.json.error.data.code,'WORKSPACE_CHANGED');
+    const reverted=await rpc(url,call('machine.workspace',deviceId,{
+      action:'revert',root,owner_id:'agent:a',lease_id:lease.lease_id,
+      expected_fingerprint:nextFingerprint,snapshot_id:snapshotId,
+    },8),sid);
+    assert.equal(reverted.json.result.structuredContent.mutation.files_changed[0].path,'tracked.txt');
+    assert.equal(await fs.readFile(path.join(root,'tracked.txt'),'utf8'),'one\n');
+  } finally {
+    await gw.close();
+    await fs.rm(root,{recursive:true,force:true});
+    await fs.rm(snapshotDir,{recursive:true,force:true});
+  }
+});

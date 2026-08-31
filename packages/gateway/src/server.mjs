@@ -10,6 +10,9 @@ import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { IdempotencyConflictError, IdempotencyStore } from '../../jobs/src/idempotency-store.js';
 import { LeaseError, LeaseRegistry } from '../../jobs/src/lease-registry.js';
 import { WorkspaceError, WorkspaceGuard } from '../../files/src/workspace-guard.js';
+import { FileEngine } from '../../files/src/engine.js';
+import { FileEngineError } from '../../files/src/errors.js';
+import { WorkspaceTransactionEngine, WorkspaceTransactionError } from '../../files/src/workspace-transaction.js';
 import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
@@ -304,12 +307,25 @@ function toolsList() {
           type: 'object',
           properties: {
             device_id: { type: 'string' },
-            action: { type: 'string', enum: ['identify', 'claim', 'renew', 'assert', 'release'], default: 'identify' },
+            action: { type: 'string', enum: ['identify', 'claim', 'renew', 'assert', 'release', 'read', 'list', 'search', 'patch', 'snapshot', 'revert'], default: 'identify' },
             root: { type: 'string' },
             owner_id: { type: 'string' },
             lease_id: { type: 'string' },
             ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
             expected_fingerprint: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+            path: { type: 'string', description: 'Repo-relative path for read/list/patch.' },
+            paths: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+            query: { type: 'string', maxLength: 500 },
+            ignore_case: { type: 'boolean', default: false },
+            max_results: { type: 'integer', minimum: 1, maximum: 500 },
+            max_bytes: { type: 'integer', minimum: 1, maximum: 1048576 },
+            max_entries: { type: 'integer', minimum: 1, maximum: 1000 },
+            old_string: { type: 'string' },
+            new_string: { type: 'string' },
+            expected_count: { type: 'integer', minimum: 1 },
+            expected_hash: { type: 'string' },
+            snapshot_id: { type: 'string', pattern: '^snap_[0-9a-f]{32}$' },
+            dry_run: { type: 'boolean', default: false },
           },
           required: ['device_id', 'root'],
         },
@@ -427,6 +443,19 @@ export function createGateway(options) {
     ...(options.leaseMaxEntries == null ? {} : { maxEntries: options.leaseMaxEntries }),
   });
   const workspaceGuard = options.workspaceGuard || new WorkspaceGuard({ leases: leaseRegistry });
+  const workspaceSnapshotDir = options.workspaceSnapshotDir ||
+    (options.persistDir ? path.join(options.persistDir, 'workspace-snapshots') : null);
+  const workspaceFileEngine = options.workspaceFileEngine || (workspaceSnapshotDir
+    ? new FileEngine({
+        allowedDirectories: taskAllowedDirectories,
+        snapshotDir: workspaceSnapshotDir,
+        cwd: cwd || process.cwd(),
+        policy: taskPolicy,
+      })
+    : null);
+  const workspaceTransactions = options.workspaceTransactions || (workspaceFileEngine
+    ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine, workspaceGuard })
+    : null);
   const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
@@ -846,7 +875,7 @@ export function createGateway(options) {
       if (name === 'machine.workspace') {
         const action = typeof args.action === 'string' ? args.action : 'identify';
         const root = typeof args.root === 'string' ? args.root.trim() : '';
-        if (!['identify', 'claim', 'renew', 'assert', 'release'].includes(action)) {
+        if (!['identify', 'claim', 'renew', 'assert', 'release', 'read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
           return jsonRpcError(id, -32602, `invalid machine.workspace action: ${action}`);
         }
         if (!root) return jsonRpcError(id, -32602, 'root is required');
@@ -854,6 +883,30 @@ export function createGateway(options) {
           taskPolicy.assertFs('read', root);
           if (action === 'identify') {
             return jsonRpcResult(id, jobToolResult({ workspace: workspaceGuard.identify(root) }));
+          }
+          if (['read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
+            if (!workspaceTransactions) {
+              return jsonRpcError(id, -32008, 'workspace transaction engine is unavailable', { code: 'WORKSPACE_MUTATION_UNAVAILABLE' });
+            }
+            if (['patch', 'snapshot', 'revert'].includes(action)) {
+              if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
+                return jsonRpcError(id, -32602, 'owner_id is required for patch/snapshot/revert');
+              }
+              if (typeof args.lease_id !== 'string' || !args.lease_id.trim()) {
+                return jsonRpcError(id, -32602, 'lease_id is required for patch/snapshot/revert');
+              }
+              if (typeof args.expected_fingerprint !== 'string' || !args.expected_fingerprint) {
+                return jsonRpcError(id, -32602, 'expected_fingerprint is required for patch/snapshot/revert');
+              }
+            }
+            const txInput = { ...args, root, owner_id: typeof args.owner_id === 'string' ? args.owner_id.trim() : args.owner_id };
+            const result = action === 'read' ? await workspaceTransactions.read(txInput)
+              : action === 'list' ? await workspaceTransactions.list(txInput)
+              : action === 'search' ? await workspaceTransactions.search(txInput)
+              : action === 'patch' ? await workspaceTransactions.patch(txInput)
+              : action === 'snapshot' ? await workspaceTransactions.snapshot(txInput)
+              : await workspaceTransactions.revert(txInput);
+            return jsonRpcResult(id, jobToolResult(result));
           }
           if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
             return jsonRpcError(id, -32602, 'owner_id is required for claim/renew/assert/release');
@@ -886,12 +939,18 @@ export function createGateway(options) {
           if (err instanceof PolicyDeniedError) {
             return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
           }
-          if (err instanceof WorkspaceError || err instanceof LeaseError) {
+          if (err instanceof WorkspaceError || err instanceof LeaseError || err instanceof WorkspaceTransactionError) {
             const data = { code: err.code };
             if (err.details && typeof err.details === 'object') Object.assign(data, err.details);
             return jsonRpcError(id, -32008, err.message, data);
           }
-          return jsonRpcError(id, -32008, 'workspace control failed', { code: 'WORKSPACE_CONTROL_FAILED' });
+          if (err instanceof FileEngineError) {
+            const data = { code: err.code };
+            if (typeof err.expected === 'string') data.expected = err.expected;
+            if (typeof err.actual === 'string' || err.actual === null) data.actual = err.actual;
+            return jsonRpcError(id, -32008, 'workspace transaction rejected', data);
+          }
+          return jsonRpcError(id, -32008, 'workspace control failed', { code: err?.code || 'WORKSPACE_CONTROL_FAILED' });
         }
       }
 
