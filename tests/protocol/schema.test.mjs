@@ -51,6 +51,17 @@ test('encoded RunResult covers every schema-required field and no extras', () =>
   }
 });
 
+test('RunResult required keys include address plus audit_id; ScreenshotResult does not', () => {
+  for (const key of ['device_id', 'session_id', 'job_id', 'audit_id']) {
+    assert.equal(RUN_RESULT_REQUIRED.includes(key), true, `RunResult missing required ${key}`);
+    assert.equal(
+      SCREENSHOT_RESULT_REQUIRED.includes(key),
+      key === 'device_id',
+      `ScreenshotResult must not require ${key} except device_id`,
+    );
+  }
+});
+
 test('encoded ScreenshotResult covers every schema-required field and no extras', () => {
   const sha256 = 'b'.repeat(64);
   const result = createScreenshotResult({
