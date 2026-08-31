@@ -9,6 +9,7 @@ const root = process.cwd();
 const scripts = [
   'scripts/build-release-artifact.sh',
   'scripts/build-runtime-from-source.sh',
+  'scripts/build-native-release-artifact.sh',
   'deploy/linux/install-artifact.sh',
   'deploy/linux/rollback.sh',
   'deploy/linux/export-state.sh',
@@ -23,6 +24,8 @@ test('migration shell entrypoints parse with bash', () => {
     const result = run('bash', ['-n', script]);
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
+  const sourceBuilder = fs.readFileSync('scripts/build-runtime-from-source.sh', 'utf8');
+  assert.match(sourceBuilder, /cp -a "\$SOURCE_DIR\/\$path" "\$STAGE\/release\/\$path"/);
 });
 
 test('artifact installer requires checksum and explicit activation', () => {

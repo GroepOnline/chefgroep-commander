@@ -26,6 +26,24 @@ EOF
   chmod 0600 "$CONFIG_ROOT/env"
 fi
 
+node "$ROOT/deploy/linux/ensure-runtime-env.mjs" "$CONFIG_ROOT/env" "$HOME/.local/state/chefgroep-commander/jobs"
+CURRENT_PROFILE=source
+if [[ -f "$INSTALL_ROOT/current/release-manifest.json" && ! -L "$INSTALL_ROOT/current/release-manifest.json" ]]; then
+  CURRENT_PROFILE=""
+  while IFS= read -r line; do
+    [[ "$line" == *=* ]] || continue
+    case "${line%%=*}" in
+      profile) CURRENT_PROFILE="${line#profile=}";;
+    esac
+  done < <(node "$ROOT/deploy/linux/read-release-manifest.mjs" "$INSTALL_ROOT/current/release-manifest.json")
+  [[ "$CURRENT_PROFILE" == native || "$CURRENT_PROFILE" == source ]] || { echo "current release manifest invalid" >&2; exit 1; }
+fi
+if [[ "$CURRENT_PROFILE" == native ]]; then
+  node "$ROOT/deploy/linux/rewrite-commander-env.mjs" "$CONFIG_ROOT/env" native "$INSTALL_ROOT/current/bin/commanderd"
+else
+  node "$ROOT/deploy/linux/rewrite-commander-env.mjs" "$CONFIG_ROOT/env" source
+fi
+
 systemctl --user daemon-reload
 case "${1:-}" in
   --start) systemctl --user enable --now chefgroep-commander.service ;;

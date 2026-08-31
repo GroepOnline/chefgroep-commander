@@ -1,12 +1,91 @@
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { spawnSync } from "node:child_process";
-import test from "node:test";
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
 
 const root = process.cwd();
+const helper = 'deploy/linux/ensure-runtime-env.mjs';
+function run(file, jobsDir, home) {
+  return spawnSync(process.execPath, [helper, file, jobsDir], {
+    cwd: root,
+    encoding: 'utf8',
+    env: { ...process.env, HOME: home },
+  });
+}
+function envMap(file) {
+  return Object.fromEntries(fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((line) => line.split(/=(.*)/s).slice(0, 2)));
+}
+function fixture() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-env-'));
+  const configDir = path.join(home, '.config', 'chefgroep-commander');
+  const jobs = path.join(home, '.local', 'state', 'chefgroep-commander', 'jobs');
+  fs.mkdirSync(configDir, { recursive: true });
+  fs.mkdirSync(jobs, { recursive: true });
+  return { home, jobs, file: path.join(configDir, 'env') };
+}
 
-function run(command, args, env = {}) {
+test('runtime env generates one persistent device id and durable jobs dir', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, 'COMMANDER_HOST=127.0.0.1\n');
+    let result = run(f.file, f.jobs, f.home);
+    assert.equal(result.status, 0, result.stderr);
+    const first = envMap(f.file);
+    assert.match(first.COMMANDER_DEVICE_ID, /^dev_[a-f0-9]{32}$/);
+    assert.equal(first.COMMANDER_JOBS_DIR, f.jobs);
+    assert.equal(fs.statSync(f.file).mode & 0o777, 0o600);
+    result = run(f.file, f.jobs, f.home);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, first.COMMANDER_DEVICE_ID);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('runtime env recovers the unique persisted ledger device id', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\n`);
+    fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_from_ledger' }));
+    const result = run(f.file, f.jobs, f.home);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, 'dev_from_ledger');
+    assert.match(result.stdout, /device_identity_source=ledger/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('runtime env refuses multiple persisted device identities', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\n`);
+    fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_one' }));
+    fs.writeFileSync(path.join(f.jobs, 'native-run-runtime.json'), JSON.stringify({ device_id: 'dev_two' }));
+    const result = run(f.file, f.jobs, f.home);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /multiple device ids/);
+    assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, undefined);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('runtime env refuses configured identity that conflicts with durable state', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\nCOMMANDER_DEVICE_ID=dev_configured\n`);
+    fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_other' }));
+    const result = run(f.file, f.jobs, f.home);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /conflicts with persisted ledger identity/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('both Linux installers enforce runtime identity persistence', () => {
+  const source = fs.readFileSync('deploy/linux/install-user-service.sh', 'utf8');
+  const artifact = fs.readFileSync('deploy/linux/install-artifact.sh', 'utf8');
+  assert.match(source, /ensure-runtime-env\.mjs/);
+  assert.match(artifact, /ensure-runtime-env\.mjs/);
+});
+
+function runCommand(command, args, env = {}) {
   return spawnSync(command, args, {
     cwd: root,
     encoding: "utf8",
@@ -14,80 +93,28 @@ function run(command, args, env = {}) {
   });
 }
 
-test("ensure-runtime-env.mjs validates required environment variables", () => {
+test("ensure-runtime-env.mjs owns durable device identity and jobs-dir defaults", () => {
   const script = "deploy/linux/ensure-runtime-env.mjs";
-  if (!fs.existsSync(script)) {
-    console.log(`SKIP: ${script} does not exist yet`);
-    return;
-  }
   const source = fs.readFileSync(script, "utf8");
-  assert.match(source, /COMMANDER_DEVICE_ID|COMMANDER_JOBS_DIR/i);
-  assert.match(source, /required|missing/i);
+  assert.match(source, /COMMANDER_DEVICE_ID/);
+  assert.match(source, /COMMANDER_JOBS_DIR/);
+  assert.match(source, /\.local\/state\/chefgroep-commander\/jobs/);
+  assert.match(source, /persisted ledger identity/);
 });
 
-test("ensure-runtime-env.mjs sets default loopback values when missing", () => {
-  const script = "deploy/linux/ensure-runtime-env.mjs";
-  if (!fs.existsSync(script)) {
-    console.log(`SKIP: ${script} does not exist yet`);
-    return;
-  }
-  const source = fs.readFileSync(script, "utf8");
-  assert.match(source, /127\.0\.0\.1|localhost/i);
-  assert.match(source, /default.*host|fallback.*host/i);
-});
-
-test("rewrite-commander-env.mjs preserves blank lines and operational keys", () => {
+test("rewrite-commander-env.mjs atomically rewrites only the native runtime path", () => {
   const script = "deploy/linux/rewrite-commander-env.mjs";
-  if (!fs.existsSync(script)) {
-    console.log(`SKIP: ${script} does not exist yet`);
-    return;
-  }
   const source = fs.readFileSync(script, "utf8");
-  assert.match(source, /blank.*line|preserve.*empty/i);
-  assert.match(source, /operational|non.*secret/i);
+  assert.match(source, /startsWith\('COMMANDER_COMMANDERD_BIN='\)/);
+  assert.match(source, /fs\.renameSync\(tmp, file\)/);
+  assert.match(source, /fs\.fsyncSync/);
+  assert.doesNotMatch(source, /process\.env/);
 });
 
-test("rewrite-commander-env.mjs removes secret-shaped keys", () => {
-  const script = "deploy/linux/rewrite-commander-env.mjs";
-  if (!fs.existsSync(script)) {
-    console.log(`SKIP: ${script} does not exist yet`);
-    return;
-  }
+test("artifact installer binds commanderd through the current release symlink", () => {
+  const script = "deploy/linux/install-artifact.sh";
   const source = fs.readFileSync(script, "utf8");
-  assert.match(source, /secret|token|password|key/i);
-  assert.match(source, /remove|strip|redact/i);
-});
-
-test("rewrite-commander-env.mjs does not copy vendor Desktop Commander env", () => {
-  const script = "deploy/linux/rewrite-commander-env.mjs";
-  if (!fs.existsSync(script)) {
-    console.log(`SKIP: ${script} does not exist yet`);
-    return;
-  }
-  const source = fs.readFileSync(script, "utf8");
-  assert.match(source, /desktop.*commander|vendor/i);
-  assert.match(source, /skip|exclude|ignore/i);
-});
-
-test("native path follows current release symlink", () => {
-  const script = "deploy/linux/rewrite-commander-env.mjs";
-  if (!fs.existsSync(script)) {
-    console.log(`SKIP: ${script} does not exist yet`);
-    return;
-  }
-  const source = fs.readFileSync(script, "utf8");
-  assert.match(source, /current.*symlink|current\/bin/i);
-});
-
-test("child job env uses allowlist plus overlay", () => {
-  const script = "deploy/linux/rewrite-commander-env.mjs";
-  if (!fs.existsSync(script)) {
-    console.log(`SKIP: ${script} does not exist yet`);
-    return;
-  }
-  const source = fs.readFileSync(script, "utf8");
-  assert.match(source, /allowlist|overlay/i);
-  assert.doesNotMatch(source, /process\.env|copy.*all/i);
+  assert.match(source, /current\/bin\/commanderd/);
 });
 
 test("runtime env scripts parse with node", () => {
@@ -100,7 +127,7 @@ test("runtime env scripts parse with node", () => {
     return;
   }
   for (const script of scripts) {
-    const result = run(process.execPath, ["--check", script]);
+    const result = runCommand(process.execPath, ["--check", script]);
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });

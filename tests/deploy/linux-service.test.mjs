@@ -14,6 +14,7 @@ const doctor = fs.readFileSync('deploy/linux/doctor.sh', 'utf8');
 test('first-party unit is side-by-side and hardened', () => {
   assert.match(unit, /chefgroep-commander\/current\/packages\/gateway\/src\/cli\.mjs/);
   assert.match(unit, /NoNewPrivileges=true/);
+  assert.doesNotMatch(unit, /ProtectKernelModules=true/);
   assert.match(unit, /Restart=on-failure/);
   assert.doesNotMatch(unit, /mcp\.desktopcommander\.app|@wonderwhy-er/);
 });
@@ -22,6 +23,8 @@ test('installer defaults to loopback canary and never manipulates vendor service
   assert.match(install, /COMMANDER_HOST=127\.0\.0\.1/);
   assert.match(install, /COMMANDER_PORT=18791/);
   assert.match(install, /vendor_desktop_commander=untouched/);
+  assert.match(install, /rewrite-commander-env\.mjs[^\n]*native/);
+  assert.match(install, /rewrite-commander-env\.mjs[^\n]*source/);
   assert.doesNotMatch(install, /systemctl[^\n]*desktop-commander/);
 });
 

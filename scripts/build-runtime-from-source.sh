@@ -9,7 +9,10 @@ done
 SHORT="${SHA:0:12}"; NAME="chefgroep-commander-${SHORT}.tar.gz"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/release" "$OUT_DIR"
-for path in package.json Cargo.toml Cargo.lock packages crates deploy/linux; do cp -a "$SOURCE_DIR/$path" "$STAGE/release/"; done
+for path in package.json Cargo.toml Cargo.lock packages crates deploy/linux; do
+  mkdir -p "$STAGE/release/$(dirname "$path")"
+  cp -a "$SOURCE_DIR/$path" "$STAGE/release/$path"
+done
 cat > "$STAGE/release/release-manifest.json" <<JSON
 {
   "schema_version": 1,
