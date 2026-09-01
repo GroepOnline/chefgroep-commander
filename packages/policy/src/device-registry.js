@@ -1,13 +1,25 @@
 import { PolicyDeniedError } from './errors.js';
 
 export const DEVICE_LIFECYCLES = Object.freeze([
-  'active', 'maintenance', 'offline-expected', 'retired', 'revoked',
+  'active',
+  'maintenance',
+  'offline-expected',
+  'retired',
+  'revoked',
 ]);
 export const DEVICE_HEALTH = Object.freeze([
-  'healthy', 'degraded', 'unhealthy', 'offline', 'unknown',
+  'healthy',
+  'degraded',
+  'unhealthy',
+  'offline',
+  'unknown',
 ]);
 export const ADAPTER_CREDENTIAL_STATES = Object.freeze([
-  'valid', 'missing', 'expired', 'revoked', 'unknown',
+  'valid',
+  'missing',
+  'expired',
+  'revoked',
+  'unknown',
 ]);
 
 function normalizeAdapter(name, input) {
@@ -52,14 +64,16 @@ function normalizeDevice(input) {
   if (!DEVICE_HEALTH.includes(health)) {
     throw new PolicyDeniedError(`invalid device health ${health}`);
   }
-  if (input.adapters !== undefined && (
-    !input.adapters || typeof input.adapters !== 'object' || Array.isArray(input.adapters)
-  )) {
+  if (
+    input.adapters !== undefined &&
+    (!input.adapters || typeof input.adapters !== 'object' || Array.isArray(input.adapters))
+  ) {
     throw new PolicyDeniedError('device adapters must be an object');
   }
-  if (input.priority !== undefined && (
-    typeof input.priority !== 'number' || !Number.isFinite(input.priority)
-  )) {
+  if (
+    input.priority !== undefined &&
+    (typeof input.priority !== 'number' || !Number.isFinite(input.priority))
+  ) {
     throw new PolicyDeniedError('device priority must be a finite number');
   }
   const adapters = Object.create(null);
@@ -86,6 +100,15 @@ function hasCapability(device, required) {
   if (!required.includes(':')) {
     return device.capabilities.some((value) => value.startsWith(`${required}:`));
   }
+  if (required.startsWith('system.service:')) {
+    const requiredSpec = required.slice('system.service:'.length);
+    return device.capabilities.some((value) => {
+      if (!value.startsWith('system.service:')) return false;
+      const grantedSpec = value.slice('system.service:'.length);
+      if (grantedSpec === '*') return true;
+      return grantedSpec.endsWith('*') && requiredSpec.startsWith(grantedSpec.slice(0, -1));
+    });
+  }
   return false;
 }
 
@@ -101,8 +124,12 @@ export class DeviceRegistry {
     }
   }
 
-  get(deviceId) { return this.devices.get(deviceId) || null; }
-  list() { return [...this.devices.values()]; }
+  get(deviceId) {
+    return this.devices.get(deviceId) || null;
+  }
+  list() {
+    return [...this.devices.values()];
+  }
 
   check(deviceId, { adapter = null, requiredCapabilities = [], requireOnline = true } = {}) {
     if (!Array.isArray(requiredCapabilities)) {
@@ -146,12 +173,14 @@ export class DeviceRegistry {
   select({ role = null, adapter = null, requiredCapabilities = [], requireOnline = true } = {}) {
     const eligible = this.list().filter((device) => {
       if (role && !device.roles.includes(role)) return false;
-      return this.check(device.device_id, { adapter, requiredCapabilities, requireOnline }).eligible;
+      return this.check(device.device_id, { adapter, requiredCapabilities, requireOnline })
+        .eligible;
     });
     eligible.sort((a, b) => a.priority - b.priority || a.device_id.localeCompare(b.device_id));
     if (!eligible.length) {
       throw new PolicyDeniedError('no eligible device matches requested role/capabilities', {
-        capability: [...requiredCapabilities].join(','), action: 'device.select',
+        capability: [...requiredCapabilities].join(','),
+        action: 'device.select',
       });
     }
     return eligible[0];

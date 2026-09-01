@@ -21,17 +21,16 @@ async function post(url, body, sessionId) {
 
 test('device routes require explicit secure endpoints', () => {
   assert.deepEqual(parseDeviceRoutes(''), {});
-  assert.deepEqual(
-    parseDeviceRoutes('{"dev_remote":"https://remote.tailnet.example"}'),
-    { dev_remote: 'https://remote.tailnet.example' },
-  );
+  assert.deepEqual(parseDeviceRoutes('{"dev_remote":"https://remote.tailnet.example"}'), {
+    dev_remote: 'https://remote.tailnet.example',
+  });
   assert.throws(
     () => parseDeviceRoutes('{"dev_remote":"http://10.0.0.2:18791"}'),
-    (err) => err instanceof RemoteRouteError && err.code === 'INVALID_ROUTE',
+    (err) => err instanceof RemoteRouteError && err.code === 'INVALID_ROUTE'
   );
   assert.throws(
     () => parseDeviceRoutes('{"remote":"https://remote.tailnet.example"}'),
-    /invalid device route key/,
+    /invalid device route key/
   );
 });
 
@@ -59,22 +58,29 @@ function jsonResponse(body, { status = 200, sessionId = null } = {}) {
 test('remote router fail-closes when the selected execution adapter is offline', async () => {
   const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
   let fetchCalls = 0;
-  const registry = new DeviceRegistry({ devices: [{
-    device_id: 'dev_remote',
-    lifecycle: 'active',
-    health: 'healthy',
-    capabilities: ['process.exec:trusted'],
-    adapters: { rdc: { health: 'offline', credential_state: 'valid' } },
-  }] });
+  const registry = new DeviceRegistry({
+    devices: [
+      {
+        device_id: 'dev_remote',
+        lifecycle: 'active',
+        health: 'healthy',
+        capabilities: ['process.exec:trusted'],
+        adapters: { rdc: { health: 'offline', credential_state: 'valid' } },
+      },
+    ],
+  });
   const router = new RemoteDeviceRouter({
     routes: { dev_remote: 'https://remote.tailnet.example' },
-    fetchImpl: async () => { fetchCalls += 1; throw new Error('must not fetch'); },
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      throw new Error('must not fetch');
+    },
     deviceRegistry: registry,
     adapterName: 'rdc',
   });
   await assert.rejects(
     () => router.forward('dev_remote', { jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE',
+    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE'
   );
   assert.equal(fetchCalls, 0);
 });
@@ -82,24 +88,36 @@ test('remote router fail-closes when the selected execution adapter is offline',
 test('remote router forwards only when registry lifecycle, host and adapter state are eligible', async () => {
   const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
   let call = 0;
-  const registry = new DeviceRegistry({ devices: [{
-    device_id: 'dev_remote',
-    lifecycle: 'active',
-    health: 'degraded',
-    capabilities: ['process.exec:trusted'],
-    adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
-  }] });
+  const registry = new DeviceRegistry({
+    devices: [
+      {
+        device_id: 'dev_remote',
+        lifecycle: 'active',
+        health: 'degraded',
+        capabilities: ['process.exec:trusted'],
+        adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+      },
+    ],
+  });
   const router = new RemoteDeviceRouter({
     routes: { dev_remote: 'https://remote.tailnet.example' },
     deviceRegistry: registry,
     adapterName: 'rdc',
     fetchImpl: async () => {
       call += 1;
-      if (call === 1) return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 's1' });
+      if (call === 1)
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 's1' }
+        );
       return jsonResponse({ jsonrpc: '2.0', id: 2, result: { routed: true } });
     },
   });
-  const result = await router.forward('dev_remote', { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  const result = await router.forward('dev_remote', {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/list',
+  });
   assert.equal(result.result.routed, true);
   assert.equal(call, 2);
 });
@@ -107,25 +125,334 @@ test('remote router forwards only when registry lifecycle, host and adapter stat
 test('remote router requires the device capability implied by the requested tool', async () => {
   const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
   let fetchCalls = 0;
-  const registry = new DeviceRegistry({ devices: [{
-    device_id: 'dev_remote', lifecycle: 'active', health: 'healthy',
-    capabilities: ['process.exec:trusted'],
-    adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
-  }] });
+  const registry = new DeviceRegistry({
+    devices: [
+      {
+        device_id: 'dev_remote',
+        lifecycle: 'active',
+        health: 'healthy',
+        capabilities: ['process.exec:trusted'],
+        adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+      },
+    ],
+  });
   const router = new RemoteDeviceRouter({
     routes: { dev_remote: 'https://remote.tailnet.example' },
-    fetchImpl: async () => { fetchCalls += 1; throw new Error('must not fetch'); },
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      throw new Error('must not fetch');
+    },
     deviceRegistry: registry,
     adapterName: 'rdc',
   });
   await assert.rejects(
-    () => router.forward('dev_remote', {
-      jsonrpc: '2.0', id: 3, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
-    }),
-    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE',
+    () =>
+      router.forward('dev_remote', {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
+      }),
+    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE'
   );
   assert.equal(fetchCalls, 0);
+});
+
+test('remote router fail-closes privileged forwarded actions before network dispatch', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  const cases = [
+    [
+      'machine.workspace',
+      { action: 'patch', root: '/srv/repo', path: 'a.txt', old_string: 'a', new_string: 'b' },
+    ],
+    ['machine.workspace', { action: 'snapshot', root: '/srv/repo' }],
+    [
+      'machine.workspace',
+      { action: 'revert', root: '/srv/repo', snapshot_id: 'snap_00000000000000000000000000000000' },
+    ],
+    [
+      'machine.service',
+      { action: 'restart', scope: 'user', unit: 'commander.service', apply: true },
+    ],
+  ];
+
+  for (const [name, args] of cases) {
+    let fetchCalls = 0;
+    const registry = new DeviceRegistry({
+      devices: [
+        {
+          device_id: 'dev_remote',
+          lifecycle: 'active',
+          health: 'healthy',
+          capabilities: ['process.exec:trusted'],
+          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+        },
+      ],
+    });
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        throw new Error('must not fetch');
+      },
+      deviceRegistry: registry,
+      adapterName: 'rdc',
+    });
+    await assert.rejects(
+      () =>
+        router.forward('dev_remote', {
+          jsonrpc: '2.0',
+          id: 30,
+          method: 'tools/call',
+          params: { name, arguments: { device_id: 'dev_remote', ...args } },
+        }),
+      (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE',
+      `${name}:${args.action}`
+    );
+    assert.equal(fetchCalls, 0, `${name}:${args.action} must fail before fetch`);
+  }
+});
+
+test('remote router maps read/control forwarded actions to their minimum device capability', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  const cases = [
+    ['machine.run', { command: 'true' }, ['process.exec:trusted']],
+    ['machine.task', { action: 'status', task_id: 'task_x' }, ['process.exec:trusted']],
+    ['machine.job', { action: 'get', job_id: 'job_x' }, ['process.exec:trusted']],
+    [
+      'machine.lease',
+      { action: 'get', resource_type: 'job', resource_id: 'job_x' },
+      ['process.exec:trusted'],
+    ],
+    [
+      'machine.workspace',
+      { action: 'read', root: '/srv/repo', path: 'README.md' },
+      ['fs.read:/srv/repo'],
+    ],
+    [
+      'machine.service',
+      { action: 'status', scope: 'user', unit: 'commander.service' },
+      ['system.service:status:user:commander.service'],
+    ],
+    ['machine.screenshot', {}, ['screen.capture']],
+  ];
+
+  for (const [name, args, capabilities] of cases) {
+    let call = 0;
+    const registry = new DeviceRegistry({
+      devices: [
+        {
+          device_id: 'dev_remote',
+          lifecycle: 'active',
+          health: 'healthy',
+          capabilities,
+          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+        },
+      ],
+    });
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      deviceRegistry: registry,
+      adapterName: 'rdc',
+      fetchImpl: async () => {
+        call += 1;
+        if (call == 1)
+          return jsonResponse(
+            { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+            { sessionId: 's1' }
+          );
+        return jsonResponse({ jsonrpc: '2.0', id: 31, result: { routed: true } });
+      },
+    });
+    const result = await router.forward('dev_remote', {
+      jsonrpc: '2.0',
+      id: 31,
+      method: 'tools/call',
+      params: { name, arguments: { device_id: 'dev_remote', ...args } },
+    });
+    assert.equal(result.result.routed, true, name);
+    assert.equal(call, 2, name);
+  }
+});
+
+test('remote router denies every forwarded tool action when inventory grants no matching capability', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  const calls = [
+    ['machine.run', { command: 'true' }],
+    ['machine.run', { execution_mode: 'shell', command: 'true' }],
+    ...['run', 'start', 'status', 'cancel'].map((action) => [
+      'machine.task',
+      { action, task_id: 'task_x', cwd: '/srv/repo' },
+    ]),
+    ...['get', 'list', 'input', 'cancel'].map((action) => [
+      'machine.job',
+      { action, job_id: 'job_x', input: 'x' },
+    ]),
+    ...['get', 'acquire', 'renew', 'release'].map((action) => [
+      'machine.lease',
+      {
+        action,
+        resource_type: 'job',
+        resource_id: 'job_x',
+        owner_id: 'agent:x',
+        lease_id: 'lease_x',
+      },
+    ]),
+    ...[
+      'identify',
+      'claim',
+      'renew',
+      'assert',
+      'release',
+      'read',
+      'list',
+      'search',
+      'patch',
+      'snapshot',
+      'revert',
+    ].map((action) => ['machine.workspace', { action, root: '/srv/repo', path: 'README.md' }]),
+    ...['status', 'start', 'stop', 'restart', 'enable', 'disable'].map((action) => [
+      'machine.service',
+      { action, scope: 'user', unit: 'commander.service' },
+    ]),
+    ['machine.screenshot', {}],
+  ];
+
+  for (const [name, args] of calls) {
+    let fetchCalls = 0;
+    const registry = new DeviceRegistry({
+      devices: [
+        {
+          device_id: 'dev_remote',
+          lifecycle: 'active',
+          health: 'healthy',
+          capabilities: [],
+          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+        },
+      ],
+    });
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        throw new Error('must not fetch');
+      },
+      deviceRegistry: registry,
+      adapterName: 'rdc',
+    });
+    await assert.rejects(
+      () =>
+        router.forward('dev_remote', {
+          jsonrpc: '2.0',
+          id: 34,
+          method: 'tools/call',
+          params: { name, arguments: { device_id: 'dev_remote', ...args } },
+        }),
+      (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE',
+      `${name}:${args.action || args.execution_mode || 'default'}`
+    );
+    assert.equal(fetchCalls, 0, `${name}:${args.action || 'default'}`);
+  }
+});
+
+test('remote router capability preflight is action-sensitive for shell, workspace writes and services', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  const cases = [
+    ['machine.run', { execution_mode: 'shell', command: 'echo hi' }, ['process.exec:trusted']],
+    [
+      'machine.workspace',
+      { action: 'patch', root: '/srv/repo', path: 'a.txt', old_string: 'a', new_string: 'b' },
+      ['fs.read:/srv/repo'],
+    ],
+    [
+      'machine.service',
+      { action: 'restart', scope: 'user', unit: 'commander.service', apply: true },
+      ['system.service:status:user:commander.service'],
+    ],
+  ];
+
+  for (const [name, args, capabilities] of cases) {
+    let fetchCalls = 0;
+    const registry = new DeviceRegistry({
+      devices: [
+        {
+          device_id: 'dev_remote',
+          lifecycle: 'active',
+          health: 'healthy',
+          capabilities,
+          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+        },
+      ],
+    });
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: async () => {
+        fetchCalls += 1;
+        throw new Error('must not fetch');
+      },
+      deviceRegistry: registry,
+      adapterName: 'rdc',
+    });
+    await assert.rejects(
+      () =>
+        router.forward('dev_remote', {
+          jsonrpc: '2.0',
+          id: 32,
+          method: 'tools/call',
+          params: { name, arguments: { device_id: 'dev_remote', ...args } },
+        }),
+      (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE',
+      `${name}:${args.action || args.execution_mode}`
+    );
+    assert.equal(fetchCalls, 0);
+  }
+});
+
+test('remote router accepts wildcard service inventory grants for matching actions only', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  let call = 0;
+  const registry = new DeviceRegistry({
+    devices: [
+      {
+        device_id: 'dev_remote',
+        lifecycle: 'active',
+        health: 'healthy',
+        capabilities: ['system.service:restart:user:commander-*'],
+        adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+      },
+    ],
+  });
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    deviceRegistry: registry,
+    adapterName: 'rdc',
+    fetchImpl: async () => {
+      call += 1;
+      if (call === 1)
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 's1' }
+        );
+      return jsonResponse({ jsonrpc: '2.0', id: 33, result: { routed: true } });
+    },
+  });
+  const result = await router.forward('dev_remote', {
+    jsonrpc: '2.0',
+    id: 33,
+    method: 'tools/call',
+    params: {
+      name: 'machine.service',
+      arguments: {
+        device_id: 'dev_remote',
+        action: 'restart',
+        scope: 'user',
+        unit: 'commander-api.service',
+        apply: true,
+      },
+    },
+  });
+  assert.equal(result.result.routed, true);
+  assert.equal(call, 2);
 });
 
 test('forward abort uses constructor timeoutMs by default', async () => {
@@ -135,7 +462,10 @@ test('forward abort uses constructor timeoutMs by default', async () => {
     const fakeFetch = async () => {
       call += 1;
       if (call === 1) {
-        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'remote-session-1' });
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'remote-session-1' }
+        );
       }
       return jsonResponse({ jsonrpc: '2.0', id: 42, result: { routed: true } });
     };
@@ -163,7 +493,10 @@ test('forward accepts per-call timeoutMs override for screenshot tool posts', as
     const fakeFetch = async () => {
       call += 1;
       if (call === 1) {
-        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'remote-session-1' });
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'remote-session-1' }
+        );
       }
       return jsonResponse({ jsonrpc: '2.0', id: 99, result: { routed: true } });
     };
@@ -180,7 +513,7 @@ test('forward accepts per-call timeoutMs override for screenshot tool posts', as
         method: 'tools/call',
         params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
       },
-      { timeoutMs: 40_000 },
+      { timeoutMs: 40_000 }
     );
     assert.deepEqual(delays, [15_000, 40_000]);
   } finally {
@@ -195,7 +528,10 @@ test('initialize hop keeps constructor timeout when forward override is set', as
     const fakeFetch = async () => {
       call += 1;
       if (call === 1) {
-        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'remote-session-1' });
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'remote-session-1' }
+        );
       }
       return jsonResponse({ jsonrpc: '2.0', id: 1, result: { routed: true } });
     };
@@ -206,8 +542,13 @@ test('initialize hop keeps constructor timeout when forward override is set', as
     });
     await router.forward(
       'dev_remote',
-      { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'machine.screenshot', arguments: {} } },
-      { timeoutMs: 40_000 },
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: {} },
+      },
+      { timeoutMs: 40_000 }
     );
     assert.deepEqual(delays, [15_000, 40_000]);
   } finally {
@@ -222,13 +563,22 @@ test('404 retry tools/call post keeps per-call timeoutMs and re-initialize stays
     const fakeFetch = async () => {
       call += 1;
       if (call === 1) {
-        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'stale-session' });
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'stale-session' }
+        );
       }
       if (call === 2) {
-        return jsonResponse({ jsonrpc: '2.0', id: 7, error: { code: -32001, message: 'gone' } }, { status: 404 });
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 7, error: { code: -32001, message: 'gone' } },
+          { status: 404 }
+        );
       }
       if (call === 3) {
-        return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 'fresh-session' });
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'fresh-session' }
+        );
       }
       return jsonResponse({ jsonrpc: '2.0', id: 7, result: { routed: true } });
     };
@@ -245,7 +595,7 @@ test('404 retry tools/call post keeps per-call timeoutMs and re-initialize stays
         method: 'tools/call',
         params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
       },
-      { timeoutMs: 40_000 },
+      { timeoutMs: 40_000 }
     );
     assert.deepEqual(delays, [15_000, 40_000, 15_000, 40_000]);
   } finally {
@@ -265,7 +615,7 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
     }
     return new Response(
       JSON.stringify({ jsonrpc: '2.0', id: calls.at(-1).body.id, result: { routed: true } }),
-      { status: 200, headers: { 'content-type': 'application/json' } },
+      { status: 200, headers: { 'content-type': 'application/json' } }
     );
   };
   const router = new RemoteDeviceRouter({
@@ -337,7 +687,7 @@ test('gateway forwards explicit non-local device calls through injected router',
           arguments: { device_id: 'dev_remote', command: 'true' },
         },
       },
-      init.sessionId,
+      init.sessionId
     );
     assert.equal(routed.status, 200);
     assert.equal(routed.body.result.structuredContent.device_id, 'dev_remote');
@@ -387,7 +737,7 @@ test('unauthenticated machine.run does not remote-forward when gateway auth is r
           arguments: { device_id: 'dev_remote', command: 'true' },
         },
       },
-      init.sessionId,
+      init.sessionId
     );
     assert.equal(routed.status, 200);
     assert.equal(routed.body.error.code, -32007);

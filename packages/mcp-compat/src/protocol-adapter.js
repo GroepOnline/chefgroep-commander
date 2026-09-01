@@ -8,12 +8,7 @@
  * Does not add vendor tools to server.ts. Fail-closed path/env allowlists
  * stay in filesystem.ts / terminal-manager.ts.
  */
-import {
-  createJob,
-  createRunResult,
-  formatAddress,
-  newId,
-} from '../../protocol/src/index.js';
+import { createJob, createRunResult, formatAddress, newId } from '../../protocol/src/index.js';
 import { redact } from '../../audit/src/index.js';
 import { AuditStore, AuditConfigError, resolveAuditDbPath } from '../../audit/src/index.js';
 import { getSharedSupervisor, peekSharedSupervisor } from '../../jobs/src/index.js';
@@ -83,7 +78,7 @@ export function getCompatIdentity({ requireAuthoritativeSession = false } = {}) 
   }
   if (requireAuthoritativeSession && !authoritativeSession) {
     throw new CompatIdentityError(
-      'file mutation requires COMMANDER_SESSION_ID or a supervisor-owned session',
+      'file mutation requires COMMANDER_SESSION_ID or a supervisor-owned session'
     );
   }
   if (!identity) {
@@ -115,7 +110,7 @@ export function getCompatAuditStore() {
   const dbPath = resolveAuditDbPath({ persistDir });
   if (!dbPath) {
     throw new AuditConfigError(
-      'compat audit requires COMMANDER_JOBS_DIR or an isolated COMMANDER_AUDIT_PATH',
+      'compat audit requires COMMANDER_JOBS_DIR or an isolated COMMANDER_AUDIT_PATH'
     );
   }
   if (dbPath === ':memory:') {
@@ -141,7 +136,10 @@ function mcpFromRunResult(result, { text, isError = false } = {}) {
   };
 }
 
-function appendAudit(store, { type, action, status, address, redacted_summary, files_changed, blob_refs, snapshot_id }) {
+function appendAudit(
+  store,
+  { type, action, status, address, redacted_summary, files_changed, blob_refs, snapshot_id }
+) {
   return store.append({
     type,
     action,
@@ -175,9 +173,7 @@ function wrapFileMutation({
     session_id: id.session_id,
     job_id,
   };
-  const files = files_changed ?? [
-    hash ? { path: filePath, op, hash } : { path: filePath, op },
-  ];
+  const files = files_changed ?? [hash ? { path: filePath, op, hash } : { path: filePath, op }];
   const store = getCompatAuditStore();
   const recorded = appendAudit(store, {
     type,
@@ -257,13 +253,7 @@ export function wrapFileEdit({
   });
 }
 
-export function wrapSnapshotRevert({
-  snapshot_id,
-  files_changed = [],
-  cwd,
-  host,
-  text,
-} = {}) {
+export function wrapSnapshotRevert({ snapshot_id, files_changed = [], cwd, host, text } = {}) {
   return wrapFileMutation({
     type: 'file.revert',
     action: 'revert',
@@ -297,31 +287,34 @@ function executionMetadata({
     repo: repo ?? process.env.COMMANDER_EXECUTION_REPO ?? null,
     principal: principal ?? process.env.COMMANDER_EXECUTION_PRINCIPAL ?? null,
     capabilities: capabilities ?? null,
-    duration_ms: durationMs ?? 0,
+    duration_ms: durationMs ?? null,
   };
 }
 
 function executionWithSupervisor(execution, supervisor) {
+  const supervisorPrincipal = supervisor?.policy?.principal?.id ?? null;
+  const supervisorCapabilities = supervisor?.policy?.capabilities;
   return {
     ...execution,
-    principal: execution.principal ?? supervisor?.policy?.principal?.id ?? 'mcp-compat',
-    capabilities: execution.capabilities ?? supervisor?.policy?.capabilities ?? [],
+    principal: supervisorPrincipal ?? execution.principal ?? 'mcp-compat',
+    capabilities: Array.isArray(supervisorCapabilities)
+      ? supervisorCapabilities
+      : (execution.capabilities ?? []),
   };
 }
 
-export function wrapStartProcess(raw, {
-  command,
-  cwd,
-  adapter,
-  correlationId,
-  intent,
-  repo,
-  principal,
-  capabilities,
-  durationMs,
-} = {}) {
+export function wrapStartProcess(
+  raw,
+  { command, cwd, adapter, correlationId, intent, repo, principal, capabilities, durationMs } = {}
+) {
   const execution = executionMetadata({
-    adapter, correlationId, intent, repo, principal, capabilities, durationMs,
+    adapter,
+    correlationId,
+    intent,
+    repo,
+    principal,
+    capabilities,
+    durationMs,
   });
   const meta = raw?._meta && typeof raw._meta === 'object' ? raw._meta : {};
   const job_id = typeof meta.job_id === 'string' && meta.job_id ? meta.job_id : null;
@@ -382,6 +375,9 @@ export function wrapStartProcess(raw, {
     job_id: job.job_id,
   };
   const text = raw?.content?.[0]?.text ?? '';
+  const measuredDurationMs = Number.isFinite(job.started)
+    ? Math.max(0, Date.now() - job.started)
+    : execution.duration_ms;
   const store = auditStoreForSupervisor(supervisor);
   const recorded = store.appendExecution({
     ...address,
@@ -390,6 +386,7 @@ export function wrapStartProcess(raw, {
     command,
     cwd: cwd ?? job.cwd,
     ...executionWithSupervisor(execution, supervisor),
+    duration_ms: measuredDurationMs,
     redacted_summary: `${execution.adapter} start_process ${status}`,
   });
   const result = createRunResult({
@@ -400,7 +397,7 @@ export function wrapStartProcess(raw, {
     // PID/status lines and is not structured process stdout.
     stdout: '',
     stderr: '',
-    duration_ms: 0,
+    duration_ms: measuredDurationMs ?? 0,
     cwd: cwd ?? job.cwd,
     host: supervisor.host,
     pid,
