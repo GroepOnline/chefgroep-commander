@@ -5,7 +5,7 @@ import { createGateway } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
 import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
-import { Policy } from '../../policy/src/index.js';
+import { Policy, parseDeviceInventory } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
 import { CommandWorkloadGrantBroker, createDaytonaTargetFabric } from '../../targets/src/index.js';
 
@@ -47,6 +47,16 @@ function loadTokenFile(envName) {
   return normalizeBearerToken(fs.readFileSync(path.resolve(file), 'utf8'));
 }
 
+function loadDeviceInventory() {
+  const file = process.env.COMMANDER_DEVICE_INVENTORY_FILE;
+  const inline = process.env.COMMANDER_DEVICE_INVENTORY;
+  if (file && inline) {
+    throw new Error('set only one of COMMANDER_DEVICE_INVENTORY_FILE or COMMANDER_DEVICE_INVENTORY');
+  }
+  const raw = file ? fs.readFileSync(path.resolve(file), 'utf8') : inline;
+  return parseDeviceInventory(raw);
+}
+
 const identity = getLocalIdentity();
 const deviceId = process.env.COMMANDER_DEVICE_ID || identity.device_id;
 const cwd = path.resolve(process.env.COMMANDER_CWD || process.cwd());
@@ -58,6 +68,7 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .filter(Boolean)
   .map((value) => path.resolve(value));
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
+const deviceRegistry = loadDeviceInventory();
 const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE');
 const routeBearerToken = loadTokenFile('COMMANDER_ROUTE_BEARER_TOKEN_FILE');
 const persistDir = process.env.COMMANDER_JOBS_DIR ? path.resolve(process.env.COMMANDER_JOBS_DIR) : null;
@@ -90,6 +101,8 @@ const targetFabric = daytonaTargetsEnabled ? await createDaytonaTargetFabric({ g
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,
+  deviceRegistry,
+  adapterName: 'commander-http',
 });
 
 const gateway = createGateway({

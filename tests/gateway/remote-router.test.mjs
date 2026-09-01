@@ -56,6 +56,54 @@ function jsonResponse(body, { status = 200, sessionId = null } = {}) {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
+test('remote router fail-closes when the selected execution adapter is offline', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  let fetchCalls = 0;
+  const registry = new DeviceRegistry({ devices: [{
+    device_id: 'dev_remote',
+    lifecycle: 'active',
+    health: 'healthy',
+    capabilities: ['process.exec:trusted'],
+    adapters: { rdc: { health: 'offline', credential_state: 'valid' } },
+  }] });
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async () => { fetchCalls += 1; throw new Error('must not fetch'); },
+    deviceRegistry: registry,
+    adapterName: 'rdc',
+  });
+  await assert.rejects(
+    () => router.forward('dev_remote', { jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE',
+  );
+  assert.equal(fetchCalls, 0);
+});
+
+test('remote router forwards only when registry lifecycle, host and adapter state are eligible', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  let call = 0;
+  const registry = new DeviceRegistry({ devices: [{
+    device_id: 'dev_remote',
+    lifecycle: 'active',
+    health: 'degraded',
+    capabilities: ['process.exec:trusted'],
+    adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+  }] });
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    deviceRegistry: registry,
+    adapterName: 'rdc',
+    fetchImpl: async () => {
+      call += 1;
+      if (call === 1) return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} }, { sessionId: 's1' });
+      return jsonResponse({ jsonrpc: '2.0', id: 2, result: { routed: true } });
+    },
+  });
+  const result = await router.forward('dev_remote', { jsonrpc: '2.0', id: 2, method: 'tools/list' });
+  assert.equal(result.result.routed, true);
+  assert.equal(call, 2);
+});
+
 test('forward abort uses constructor timeoutMs by default', async () => {
   const { delays, restore } = trackSetTimeoutDelays();
   try {

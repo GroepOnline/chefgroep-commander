@@ -52,12 +52,16 @@ export class RemoteDeviceRouter {
     protocolVersion = DEFAULT_PROTOCOL_VERSION,
     timeoutMs = 15_000,
     bearerToken = null,
+    deviceRegistry = null,
+    adapterName = 'commander-http',
   } = {}) {
     if (typeof fetchImpl !== 'function') throw new TypeError('RemoteDeviceRouter requires fetch');
     this.fetchImpl = fetchImpl;
     this.protocolVersion = protocolVersion;
     this.timeoutMs = timeoutMs;
     this.bearerToken = bearerToken || null;
+    this.deviceRegistry = deviceRegistry || null;
+    this.adapterName = String(adapterName || 'commander-http');
     this.routes = new Map();
     this.sessions = new Map();
     for (const [deviceId, route] of Object.entries(routes)) {
@@ -80,6 +84,16 @@ export class RemoteDeviceRouter {
   async forward(deviceId, request, options = {}) {
     const baseUrl = this.routeFor(deviceId);
     if (!baseUrl) throw new RemoteRouteError(`unknown remote device: ${deviceId}`, 'UNKNOWN_DEVICE');
+    if (this.deviceRegistry) {
+      try {
+        this.deviceRegistry.assertEligible(deviceId, { adapter: this.adapterName });
+      } catch {
+        throw new RemoteRouteError(
+          `remote device ${deviceId} is not eligible for adapter ${this.adapterName}`,
+          'DEVICE_ROUTE_INELIGIBLE',
+        );
+      }
+    }
 
     const callTimeoutMs = options.timeoutMs ?? this.timeoutMs;
 

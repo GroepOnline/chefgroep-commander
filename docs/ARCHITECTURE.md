@@ -16,7 +16,8 @@ Stateless control-plane service. Responsibilities:
 - enforce request-level policy;
 - expose MCP/HTTP adapters;
 - stream progress/results;
-- never own shell/process state.
+- never own shell/process state;
+- maintain device inventory that separates host health from execution-adapter health and rejects lifecycle/capability-ineligible routes.
 
 The gateway may scale horizontally. A request must carry explicit `device_id` and stable session/job identifiers; implicit default-host routing is forbidden for durable sessions.
 
