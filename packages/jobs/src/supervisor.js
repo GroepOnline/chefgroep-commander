@@ -60,8 +60,7 @@ export class JobSupervisor {
     const id = device_id || getLocalIdentity().device_id;
     this.device_id = id;
     this.host = host;
-    this.sessionStore =
-      sessionStore || new SessionStore({ device_id: id, host, persistDir });
+    this.sessionStore = sessionStore || new SessionStore({ device_id: id, host, persistDir });
     if (this.sessionStore.device_id !== this.device_id) {
       throw new AffinityError('session store device_id does not match supervisor');
     }
@@ -551,6 +550,10 @@ export class JobSupervisor {
 
   dispose() {
     this.forgetLiveJobs({ kill: true });
+    // forgetLiveJobs records the terminal supervisor_dispose state before
+    // killing children. Late close/error events must not write persistence
+    // after disposal, because the owner may immediately tear down persistDir.
+    this.runtimeLedger = null;
     if (this._ownsAuditStore && this.auditStore) {
       try {
         this.auditStore.close();
