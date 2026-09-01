@@ -12,6 +12,10 @@ async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
 const fs = require('node:fs');
 const readline = require('node:readline');
 const args = process.argv.slice(2);
+if (args.length === 0) {
+  process.stderr.write('usage: commanderd <command>' + String.fromCharCode(10));
+  process.exit(2);
+}
 const statePath = args[args.indexOf('--state') + 1];
 const deviceId = args[args.indexOf('--device') + 1];
 let runtime = { schema_version: 1, device_id: deviceId, sessions: [], jobs: [], tasks: [] };
@@ -45,6 +49,11 @@ rl.on('line', (line) => {
   }
   if (req.action === 'snapshot') {
     reply({ id: req.id, ok: true, snapshot: snapshots.get(req.job_id) });
+    return;
+  }
+  if (req.action === 'stdin_close') {
+    const snapshot = snapshots.get(req.job_id);
+    reply({ id: req.id, ok: true, snapshot });
     return;
   }
   if (req.action === 'cancel') {
@@ -147,7 +156,7 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(listed.res.status, 200);
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.screenshot', 'machine.task'],
+      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
 
     const noDevice = await mcp(url, {

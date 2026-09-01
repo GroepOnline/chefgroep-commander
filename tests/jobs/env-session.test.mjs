@@ -45,6 +45,37 @@ test('spawned job does not inherit unrelated secrets', async () => {
   }
 });
 
+test('non-interactive jobs do not source login profiles', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-profile-'));
+  const device_id = newId('dev');
+  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  try {
+    await fs.writeFile(
+      path.join(home, '.profile'),
+      'export PROFILE_LEAK=from-profile\nprintf profile-loaded >&2\n',
+    );
+    const session = supervisor.openSession({
+      device_id,
+      cwd: home,
+      envOverlay: { HOME: home },
+    });
+    const { result } = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      shell: '/bin/sh',
+      command: 'printf %s "${PROFILE_LEAK:-clean}"',
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    assert.equal(result.status, 'exited');
+    assert.equal(result.stdout, 'clean');
+    assert.equal(result.stderr, '');
+  } finally {
+    supervisor.dispose();
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
 test('session cwd persists across commands on the same session', async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-cwd-'));
   const nested = path.join(root, 'nested');

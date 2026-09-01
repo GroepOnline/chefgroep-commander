@@ -7,6 +7,7 @@ export const CAPABILITY_KINDS = Object.freeze([
   'fs.read',
   'fs.write',
   'process.exec',
+  'process.shell',
   'network.egress',
   'secrets.use',
   'system.service',

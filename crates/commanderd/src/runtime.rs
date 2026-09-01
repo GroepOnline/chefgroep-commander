@@ -410,7 +410,7 @@ mod tests {
 
         let mut child = unsafe {
             let mut command = Command::new("/bin/sh");
-            command.arg("-lc").arg("/bin/sleep 30");
+            command.arg("-c").arg("/bin/sleep 30");
             command.pre_exec(|| {
                 if libc::setpgid(0, 0) == -1 {
                     return Err(io::Error::last_os_error());

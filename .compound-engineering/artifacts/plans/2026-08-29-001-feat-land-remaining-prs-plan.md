@@ -10,6 +10,14 @@ execution: code
 
 # Land remaining Commander PRs toward M4 - Plan
 
+## Execution update — 2026-08-30
+
+- #31 merged as `b77e260ca1ea0f4b9aa5a066602d70459798be07`; the satellite now targets the canonical checkout.
+- #26 was already merged as `761a3e7`; #23 merged as `604e448fd0107563de87e3f932407bbb4c688c55`.
+- #24 is rebased onto that main. The malformed-ledger cutover gaps were resolved and the PR landed on 2026-08-30 as merge commit on `main`, final head `2639591f7b579c0af25471ac112e6b38bc4a74c8` (PR #24 closed, merged_at `2026-08-30T17:14:24Z`). The historical fix candidate `18fba5ab0b0739617b252f698ade80bbf3873127` is superseded; it documents the early validation work, not the merged head.
+- #25 remains downstream of #24 and must be rebased once #24's final head lands. #16 remains draft-parked for M5.
+- The requirements and old SHAs below are the implementation-ready snapshot that governed the landing start, not current PR status.
+
 ## Goal Capsule
 
 - **Objective:** Empty the M4-critical open-PR queue on GroepOnline/chefgroep-commander. Overlay and screenshot P3 land on `main`. Native search, health, and artifacts land in stack order. Daytona stays parked.

@@ -6,6 +6,12 @@ export { DEFAULT_RING_BYTES, OutputRing } from './ring.js';
 export { WAIT_POLICIES, WaitError, assertWaitPolicy, evaluateWait } from './wait.js';
 export { SessionStore } from './session.js';
 export { RuntimeLedgerAdapter } from './runtime-ledger.js';
+export {
+  IdempotencyConflictError,
+  IdempotencyStore,
+  IDEMPOTENCY_DEFAULT_MAX_ENTRIES,
+  IDEMPOTENCY_DEFAULT_TTL_MS,
+} from './idempotency-store.js';
 export { runtimeHealthSnapshot } from './runtime-health.js';
 export { runWithCommanderd, runWithCommanderdClient } from './native-runner.js';
 export { searchWithCommanderd } from './native-search.js';
@@ -20,3 +26,5 @@ export {
   killProcessGroup,
   resetSharedSupervisorForTests,
 } from './supervisor.js';
+
+export { LeaseRegistry, LeaseError, LEASE_DEFAULT_TTL_MS, LEASE_MAX_TTL_MS } from './lease-registry.js';

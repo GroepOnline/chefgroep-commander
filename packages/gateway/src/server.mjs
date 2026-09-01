@@ -7,13 +7,30 @@ import { bearerAuthorized } from './auth.mjs';
 import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
-import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
+import { IdempotencyConflictError, IdempotencyStore } from '../../jobs/src/idempotency-store.js';
+import { LeaseError, LeaseRegistry } from '../../jobs/src/lease-registry.js';
+import { WorkspaceError, WorkspaceGuard } from '../../files/src/workspace-guard.js';
+import { FileEngine } from '../../files/src/engine.js';
+import { FileEngineError } from '../../files/src/errors.js';
+import { WorkspaceTransactionEngine, WorkspaceTransactionError } from '../../files/src/workspace-transaction.js';
+import { ServiceControlError, SystemdServiceController } from './service-control.mjs';
+import { probeNativeCommanderd, runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 import { AuditConfigError, AuditWriteError } from '../../audit/src/index.js';
 import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
-import { createScreenshotResult, decodeScreenshotResult, SCREENSHOT_OMIT_REASON, sha256hex } from '../../protocol/src/index.js';
+import {
+  createJobLifecycle,
+  createRequestIdentity,
+  createScreenshotResult,
+  decodeScreenshotResult,
+  idempotencyIdentity,
+  requestFingerprint,
+  RequestIdentityError,
+  SCREENSHOT_OMIT_REASON,
+  sha256hex,
+} from '../../protocol/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
 const MAX_BODY = 1_000_000;
@@ -235,10 +252,98 @@ function toolsList({ targetFabric = null } = {}) {
           properties: {
             device_id: { type: 'string' },
             session_id: { type: 'string' },
-            command: { type: 'string' },
+            executable: { type: 'string', description: 'Typed executable path/name. Preferred control-contract v2 execution path.' },
+            argv: { type: 'array', items: { type: 'string' }, description: 'Literal argv; no shell expansion.' },
+            stdin: { type: 'string', description: 'Optional stdin written after spawn.' },
+            env_overlay: { type: 'object', additionalProperties: { type: 'string' }, description: 'Explicit child environment overlay; policy sealing still applies.' },
+            command: { type: 'string', description: 'Legacy shell command. For explicit v2 shell use execution_mode=shell and process.shell capability.' },
+            execution_mode: { type: 'string', enum: ['exec', 'shell'] },
+            wait: { type: 'string', enum: ['exit'], default: 'exit' },
             timeout_ms: { type: 'number' },
+            request_id: { type: 'string', description: 'Stable request identity for safe retries.' },
+            trace_id: { type: 'string', description: 'Optional distributed trace identity.' },
+            idempotency_key: { type: 'string', description: 'Semantic retry key; reuse with different arguments fails closed.' },
+            parent_request_id: { type: 'string', description: 'Optional parent request identity.' },
+            audit_correlation_id: { type: 'string', description: 'Optional cross-system audit correlation identity.' },
           },
-          required: ['device_id', 'command'],
+          required: ['device_id'],
+        },
+      },
+      {
+        name: 'machine.job',
+        description: 'Inspect and control a Commander job through one typed lifecycle surface. Actions: get, list, input, cancel.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            session_id: { type: 'string' },
+            job_id: { type: 'string' },
+            action: { type: 'string', enum: ['get', 'list', 'input', 'cancel'], default: 'get' },
+            input: { type: 'string' },
+          },
+          required: ['device_id'],
+        },
+      },
+      {
+        name: 'machine.lease',
+        description: 'Acquire, inspect, renew or release one finite owner lease for an existing Commander session or job.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            action: { type: 'string', enum: ['get', 'acquire', 'renew', 'release'], default: 'get' },
+            resource_type: { type: 'string', enum: ['session', 'job'] },
+            resource_id: { type: 'string' },
+            owner_id: { type: 'string' },
+            lease_id: { type: 'string' },
+            ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
+          },
+          required: ['device_id', 'resource_type', 'resource_id'],
+        },
+      },
+      {
+        name: 'machine.workspace',
+        description: 'Identify and lease one git workspace. Mutating callers assert both owner lease and expected git fingerprint; stale state fails WORKSPACE_CHANGED.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            action: { type: 'string', enum: ['identify', 'claim', 'renew', 'assert', 'release', 'read', 'list', 'search', 'patch', 'snapshot', 'revert'], default: 'identify' },
+            root: { type: 'string' },
+            owner_id: { type: 'string' },
+            lease_id: { type: 'string' },
+            ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
+            expected_fingerprint: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+            path: { type: 'string', description: 'Repo-relative path for read/list/patch.' },
+            paths: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+            query: { type: 'string', maxLength: 500 },
+            ignore_case: { type: 'boolean', default: false },
+            max_results: { type: 'integer', minimum: 1, maximum: 500 },
+            max_bytes: { type: 'integer', minimum: 1, maximum: 1048576 },
+            max_entries: { type: 'integer', minimum: 1, maximum: 1000 },
+            old_string: { type: 'string' },
+            new_string: { type: 'string' },
+            expected_count: { type: 'integer', minimum: 1 },
+            expected_hash: { type: 'string' },
+            snapshot_id: { type: 'string', pattern: '^snap_[0-9a-f]{32}$' },
+            dry_run: { type: 'boolean', default: false },
+          },
+          required: ['device_id', 'root'],
+        },
+      },
+      {
+        name: 'machine.service',
+        description: 'Capability-gated systemd user/system service status or mutation. Mutating actions plan by default and require apply=true to execute.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            device_id: { type: 'string' },
+            action: { type: 'string', enum: ['status', 'start', 'stop', 'restart', 'enable', 'disable'], default: 'status' },
+            scope: { type: 'string', enum: ['user', 'system'], default: 'user' },
+            unit: { type: 'string' },
+            apply: { type: 'boolean', default: false },
+          },
+          required: ['device_id', 'unit'],
         },
       },
       {
@@ -360,6 +465,9 @@ export function createGateway(options) {
     }
   }
   const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
+  const nativeCommanderdProbe = nativeCommanderdPath
+    ? probeNativeCommanderd(nativeCommanderdPath)
+    : null;
   const nativeTaskStatePath = options.nativeTaskStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
   const nativeRunStatePath = options.nativeRunStatePath ||
@@ -381,6 +489,35 @@ export function createGateway(options) {
           statePath: nativeTaskStatePath,
         })
       : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
+  const idempotencyStore = options.idempotencyStore || new IdempotencyStore({
+    filePath: options.persistDir ? path.join(options.persistDir, 'idempotency.json') : null,
+    ...(options.idempotencyTtlMs == null ? {} : { ttlMs: options.idempotencyTtlMs }),
+    ...(options.idempotencyMaxEntries == null ? {} : { maxEntries: options.idempotencyMaxEntries }),
+  });
+  const leaseRegistry = options.leaseRegistry || new LeaseRegistry({
+    filePath: options.persistDir ? path.join(options.persistDir, 'control-leases.json') : null,
+    ...(options.leaseTtlMs == null ? {} : { defaultTtlMs: options.leaseTtlMs }),
+    ...(options.leaseMaxEntries == null ? {} : { maxEntries: options.leaseMaxEntries }),
+  });
+  const workspaceGuard = options.workspaceGuard || new WorkspaceGuard({ leases: leaseRegistry });
+  const workspaceSnapshotDir = options.workspaceSnapshotDir ||
+    (options.persistDir ? path.join(options.persistDir, 'workspace-snapshots') : null);
+  const workspaceFileEngine = options.workspaceFileEngine || (workspaceSnapshotDir
+    ? new FileEngine({
+        allowedDirectories: taskAllowedDirectories,
+        snapshotDir: workspaceSnapshotDir,
+        cwd: cwd || process.cwd(),
+        policy: taskPolicy,
+      })
+    : null);
+  const workspaceTransactions = options.workspaceTransactions || (workspaceFileEngine
+    ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine, workspaceGuard })
+    : null);
+  const serviceController = options.serviceController || new SystemdServiceController({
+    policy: taskPolicy,
+    ...(options.systemctlPath ? { systemctlPath: options.systemctlPath } : {}),
+    ...(options.serviceTimeoutMs == null ? {} : { timeoutMs: options.serviceTimeoutMs }),
+  });
   const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
@@ -432,6 +569,75 @@ export function createGateway(options) {
 
   const mcpSessions = new Map();
 
+
+  function requestMeta(identity, fromCache, cacheRedacted = false) {
+    return {
+      request_id: identity.request_id,
+      trace_id: identity.trace_id,
+      idempotency_key: identity.idempotency_key,
+      parent_request_id: identity.parent_request_id,
+      audit_correlation_id: identity.audit_correlation_id,
+      from_cache: fromCache,
+      cache_redacted: cacheRedacted,
+    };
+  }
+
+  function withRequestMeta(result, identity, fromCache, cacheRedacted = false) {
+    return {
+      ...result,
+      _meta: {
+        ...(result?._meta && typeof result._meta === 'object' ? result._meta : {}),
+        request_identity: requestMeta(identity, fromCache, cacheRedacted),
+      },
+    };
+  }
+
+  function lifecycleFromNodeJob(job) {
+    return createJobLifecycle({
+      device_id: job.device_id,
+      session_id: job.session_id,
+      job_id: job.job_id,
+      state: job.timeoutKilled ? 'timeout' : job.state,
+      pid: job.pid,
+      exit_code: job.exitCode,
+      signal: job.signal,
+      stdout_cursor: job.ring?.stdoutCursor,
+      stderr_cursor: job.ring?.stderrCursor,
+      created_at: job.created_at || (Number.isInteger(job.started) ? new Date(job.started).toISOString() : null),
+      updated_at: job.exited ? new Date().toISOString() : null,
+      owner: 'commanderd-node',
+    });
+  }
+
+  function lifecycleFromNativeRecord(record) {
+    return createJobLifecycle({
+      device_id: deviceId,
+      session_id: record.session_id,
+      job_id: record.job_id,
+      state: record.state,
+      pid: record.pid,
+      exit_code: record.exit_code,
+      signal: record.signal,
+      updated_at: Number.isFinite(record.updated_at_ms) ? new Date(record.updated_at_ms).toISOString() : null,
+      owner: record.runtime_owner || 'commanderd',
+    });
+  }
+
+  function lifecycleFromNativeSnapshot(snapshot) {
+    return createJobLifecycle({
+      ...snapshot,
+      owner: 'commanderd',
+    });
+  }
+
+  function jobToolResult(value) {
+    return {
+      content: [{ type: 'text', text: JSON.stringify(value) }],
+      structuredContent: value,
+      isError: false,
+    };
+  }
+
   async function handleRpc(msg, session) {
     const { id, method, params } = msg;
     if (method === 'initialize') {
@@ -474,7 +680,7 @@ export function createGateway(options) {
           );
         }
       }
-      if (!['machine.run', 'machine.task', 'machine.screenshot'].includes(name)) {
+      if (!['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.task', 'machine.screenshot'].includes(name)) {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
       let addr;
@@ -502,6 +708,31 @@ export function createGateway(options) {
           return jsonRpcError(id, -32002, err instanceof Error ? err.message : String(err), {
             code: err?.code || 'REMOTE_DEVICE_UNAVAILABLE',
           });
+        }
+      }
+
+      let requestIdentity = null;
+      let requestCacheKey = null;
+      let requestSemanticFingerprint = null;
+      if (name === 'machine.run') {
+        try {
+          requestIdentity = createRequestIdentity(args);
+          requestCacheKey = idempotencyIdentity(requestIdentity);
+          requestSemanticFingerprint = requestFingerprint(name, args);
+          const cached = idempotencyStore.get(requestCacheKey, requestSemanticFingerprint);
+          if (cached) {
+            return jsonRpcResult(id, withRequestMeta(
+              cached.result,
+              requestIdentity,
+              true,
+              cached.persisted_redacted,
+            ));
+          }
+        } catch (err) {
+          if (err instanceof IdempotencyConflictError || err instanceof RequestIdentityError) {
+            return jsonRpcError(id, -32602, err.message, { code: err.code });
+          }
+          throw err;
         }
       }
 
@@ -601,6 +832,230 @@ export function createGateway(options) {
         });
       }
 
+      if (name === 'machine.job') {
+        const action = typeof args.action === 'string' ? args.action : 'get';
+        if (!['get', 'list', 'input', 'cancel'].includes(action)) {
+          return jsonRpcError(id, -32602, `invalid machine.job action: ${action}`);
+        }
+        if (action !== 'list' && (typeof args.job_id !== 'string' || !args.job_id.trim())) {
+          return jsonRpcError(id, -32602, 'job_id is required for get/input/cancel');
+        }
+        try {
+          if (nativeRunClient) {
+            if (action === 'list') {
+              const runtime = await nativeRunClient.runtime();
+              const jobs = (runtime.jobs || [])
+                .filter((job) => !args.session_id || job.session_id === args.session_id)
+                .map(lifecycleFromNativeRecord);
+              return jsonRpcResult(id, jobToolResult({ jobs }));
+            }
+            if (action === 'input') {
+              if (typeof args.input !== 'string') return jsonRpcError(id, -32602, 'input is required');
+              const snapshot = await nativeRunClient.writeStdin(args.job_id, args.input.endsWith('\n') ? args.input : `${args.input}\n`);
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
+            }
+            if (action === 'cancel') {
+              const snapshot = await nativeRunClient.cancel(args.job_id);
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
+            }
+            try {
+              const snapshot = await nativeRunClient.snapshot(args.job_id);
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
+            } catch {
+              const runtime = await nativeRunClient.runtime();
+              const record = (runtime.jobs || []).find((job) => job.job_id === args.job_id);
+              if (!record) return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, { code: 'UNKNOWN_JOB' });
+              return jsonRpcResult(id, jobToolResult(lifecycleFromNativeRecord(record)));
+            }
+          }
+
+          if (action === 'list') {
+            const jobs = taskSupervisor.listJobs({ device_id: deviceId, session_id: args.session_id })
+              .map(lifecycleFromNodeJob);
+            return jsonRpcResult(id, jobToolResult({ jobs }));
+          }
+          const handle = { device_id: deviceId, session_id: args.session_id, job_id: args.job_id };
+          const job = taskSupervisor.getJob(handle);
+          if (!job) return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, { code: 'UNKNOWN_JOB' });
+          if (action === 'input') {
+            if (typeof args.input !== 'string') return jsonRpcError(id, -32602, 'input is required');
+            if (!taskSupervisor.writeStdin(handle, args.input)) {
+              return jsonRpcError(id, -32004, `job stdin unavailable: ${args.job_id}`, { code: 'JOB_STDIN_UNAVAILABLE' });
+            }
+          } else if (action === 'cancel') {
+            taskSupervisor.cancel(handle);
+            job.state = 'cancelled';
+          }
+          return jsonRpcResult(id, jobToolResult(lifecycleFromNodeJob(job)));
+        } catch (err) {
+          return jsonRpcError(id, -32004, err instanceof Error ? err.message : String(err), {
+            code: err?.code || 'JOB_CONTROL_FAILED',
+          });
+        }
+      }
+
+      if (name === 'machine.lease') {
+        const action = typeof args.action === 'string' ? args.action : 'get';
+        const resourceType = typeof args.resource_type === 'string' ? args.resource_type : '';
+        const resourceId = typeof args.resource_id === 'string' ? args.resource_id.trim() : '';
+        if (!['get', 'acquire', 'renew', 'release'].includes(action)) {
+          return jsonRpcError(id, -32602, `invalid machine.lease action: ${action}`);
+        }
+        if (!['session', 'job'].includes(resourceType)) {
+          return jsonRpcError(id, -32602, 'resource_type must be session or job');
+        }
+        if (!resourceId) return jsonRpcError(id, -32602, 'resource_id is required');
+        const resourceKey = `${resourceType}:${resourceId}`;
+        try {
+          if (resourceType === 'session') {
+            const sessionRecord = taskSupervisor.sessionStore?.get?.({ device_id: deviceId, session_id: resourceId });
+            if (!sessionRecord) {
+              return jsonRpcError(id, -32004, `unknown session_id: ${resourceId}`, { code: 'UNKNOWN_SESSION' });
+            }
+          } else if (nativeRunClient) {
+            const runtime = await nativeRunClient.runtime();
+            if (!(runtime.jobs || []).some((job) => job.job_id === resourceId)) {
+              return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, { code: 'UNKNOWN_JOB' });
+            }
+          } else if (!taskSupervisor.getJob({ device_id: deviceId, job_id: resourceId })) {
+            return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, { code: 'UNKNOWN_JOB' });
+          }
+
+          let lease;
+          if (action === 'get') {
+            lease = leaseRegistry.get(resourceKey);
+          } else {
+            if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
+              return jsonRpcError(id, -32602, 'owner_id is required for acquire/renew/release');
+            }
+            if (action !== 'acquire' && (typeof args.lease_id !== 'string' || !args.lease_id.trim())) {
+              return jsonRpcError(id, -32602, 'lease_id is required for renew/release');
+            }
+            const common = { resource_id: resourceKey, owner_id: args.owner_id.trim() };
+            if (action === 'acquire') {
+              lease = leaseRegistry.acquire({ ...common, ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+            } else if (action === 'renew') {
+              lease = leaseRegistry.renew({ ...common, lease_id: args.lease_id, ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+            } else {
+              lease = leaseRegistry.release({ ...common, lease_id: args.lease_id });
+            }
+          }
+          return jsonRpcResult(id, jobToolResult({
+            resource_type: resourceType,
+            resource_id: resourceId,
+            active: Boolean(lease) && action !== 'release',
+            lease,
+          }));
+        } catch (err) {
+          if (err instanceof LeaseError) {
+            return jsonRpcError(id, -32008, err.message, { code: err.code });
+          }
+          return jsonRpcError(id, -32008, 'lease control failed', { code: 'LEASE_CONTROL_FAILED' });
+        }
+      }
+
+      if (name === 'machine.workspace') {
+        const action = typeof args.action === 'string' ? args.action : 'identify';
+        const root = typeof args.root === 'string' ? args.root.trim() : '';
+        if (!['identify', 'claim', 'renew', 'assert', 'release', 'read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
+          return jsonRpcError(id, -32602, `invalid machine.workspace action: ${action}`);
+        }
+        if (!root) return jsonRpcError(id, -32602, 'root is required');
+        try {
+          taskPolicy.assertFs('read', root);
+          if (action === 'identify') {
+            return jsonRpcResult(id, jobToolResult({ workspace: workspaceGuard.identify(root) }));
+          }
+          if (['read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
+            if (!workspaceTransactions) {
+              return jsonRpcError(id, -32008, 'workspace transaction engine is unavailable', { code: 'WORKSPACE_MUTATION_UNAVAILABLE' });
+            }
+            if (['patch', 'snapshot', 'revert'].includes(action)) {
+              if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
+                return jsonRpcError(id, -32602, 'owner_id is required for patch/snapshot/revert');
+              }
+              if (typeof args.lease_id !== 'string' || !args.lease_id.trim()) {
+                return jsonRpcError(id, -32602, 'lease_id is required for patch/snapshot/revert');
+              }
+              if (typeof args.expected_fingerprint !== 'string' || !args.expected_fingerprint) {
+                return jsonRpcError(id, -32602, 'expected_fingerprint is required for patch/snapshot/revert');
+              }
+            }
+            const txInput = { ...args, root, owner_id: typeof args.owner_id === 'string' ? args.owner_id.trim() : args.owner_id };
+            const result = action === 'read' ? await workspaceTransactions.read(txInput)
+              : action === 'list' ? await workspaceTransactions.list(txInput)
+              : action === 'search' ? await workspaceTransactions.search(txInput)
+              : action === 'patch' ? await workspaceTransactions.patch(txInput)
+              : action === 'snapshot' ? await workspaceTransactions.snapshot(txInput)
+              : await workspaceTransactions.revert(txInput);
+            return jsonRpcResult(id, jobToolResult(result));
+          }
+          if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
+            return jsonRpcError(id, -32602, 'owner_id is required for claim/renew/assert/release');
+          }
+          let result;
+          if (action === 'claim') {
+            result = workspaceGuard.claim({ root, owner_id: args.owner_id.trim(), ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+          } else {
+            if (typeof args.lease_id !== 'string' || !args.lease_id.trim()) {
+              return jsonRpcError(id, -32602, 'lease_id is required for renew/assert/release');
+            }
+            if (action === 'renew') {
+              result = workspaceGuard.renew({ root, lease_id: args.lease_id, owner_id: args.owner_id.trim(), ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+            } else if (action === 'assert') {
+              if (typeof args.expected_fingerprint !== 'string' || !args.expected_fingerprint) {
+                return jsonRpcError(id, -32602, 'expected_fingerprint is required for assert');
+              }
+              result = workspaceGuard.assertMutation({
+                root,
+                lease_id: args.lease_id,
+                owner_id: args.owner_id.trim(),
+                expected_fingerprint: args.expected_fingerprint,
+              });
+            } else {
+              result = workspaceGuard.release({ root, lease_id: args.lease_id, owner_id: args.owner_id.trim() });
+            }
+          }
+          return jsonRpcResult(id, jobToolResult({ ...result, active: action !== 'release' }));
+        } catch (err) {
+          if (err instanceof PolicyDeniedError) {
+            return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+          }
+          if (err instanceof WorkspaceError || err instanceof LeaseError || err instanceof WorkspaceTransactionError) {
+            const data = { code: err.code };
+            if (err.details && typeof err.details === 'object') Object.assign(data, err.details);
+            return jsonRpcError(id, -32008, err.message, data);
+          }
+          if (err instanceof FileEngineError) {
+            const data = { code: err.code };
+            if (typeof err.expected === 'string') data.expected = err.expected;
+            if (typeof err.actual === 'string' || err.actual === null) data.actual = err.actual;
+            return jsonRpcError(id, -32008, 'workspace transaction rejected', data);
+          }
+          return jsonRpcError(id, -32008, 'workspace control failed', { code: err?.code || 'WORKSPACE_CONTROL_FAILED' });
+        }
+      }
+
+      if (name === 'machine.service') {
+        try {
+          const result = serviceController.execute({
+            action: typeof args.action === 'string' ? args.action : 'status',
+            scope: typeof args.scope === 'string' ? args.scope : 'user',
+            unit: args.unit,
+            apply: args.apply === true,
+          });
+          return jsonRpcResult(id, jobToolResult(result));
+        } catch (err) {
+          if (err instanceof PolicyDeniedError) {
+            return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+          }
+          if (err instanceof ServiceControlError) {
+            return jsonRpcError(id, -32009, err.message, { code: err.code, ...(err.details || {}) });
+          }
+          return jsonRpcError(id, -32009, 'service control failed', { code: 'SERVICE_CONTROL_FAILED' });
+        }
+      }
+
       if (name === 'machine.task') {
         const action = typeof args.action === 'string' ? args.action : 'run';
         if (!['run', 'start', 'status', 'cancel'].includes(action)) {
@@ -643,30 +1098,49 @@ export function createGateway(options) {
         });
       }
 
-      const command = typeof args.command === 'string' ? args.command : '';
-      if (!command) {
-        return jsonRpcError(id, -32602, 'command is required');
+      const executable = typeof args.executable === 'string' && args.executable.trim() ? args.executable : '';
+      const command = typeof args.command === 'string' && args.command.trim() ? args.command : '';
+      const argv = args.argv == null ? [] : args.argv;
+      const explicitMode = args.execution_mode ?? null;
+      if (executable && command) return jsonRpcError(id, -32602, 'provide executable or command, not both');
+      if (!executable && !command) return jsonRpcError(id, -32602, 'executable is required for v2 exec; legacy command remains compatibility-only');
+      if (!Array.isArray(argv) || argv.some((value) => typeof value !== 'string')) {
+        return jsonRpcError(id, -32602, 'argv must be an array of strings');
       }
+      if (args.stdin != null && typeof args.stdin !== 'string') return jsonRpcError(id, -32602, 'stdin must be a string');
+      if (args.env_overlay != null && (!args.env_overlay || typeof args.env_overlay !== 'object' || Array.isArray(args.env_overlay)
+        || Object.values(args.env_overlay).some((value) => typeof value !== 'string'))) {
+        return jsonRpcError(id, -32602, 'env_overlay must be an object of string values');
+      }
+      if (args.wait != null && args.wait !== 'exit') return jsonRpcError(id, -32602, 'v2 typed execution currently requires wait=exit');
+      if (explicitMode === 'exec' && !executable) return jsonRpcError(id, -32602, 'execution_mode=exec requires executable');
+      if (explicitMode === 'shell' && !command) return jsonRpcError(id, -32602, 'execution_mode=shell requires command');
+      if (executable && explicitMode === 'shell') return jsonRpcError(id, -32602, 'execution_mode=shell cannot use executable');
+      const executionMode = executable ? 'argv' : explicitMode === 'shell' ? 'raw_shell' : 'legacy_shell';
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
         taskPolicy.assertFs('read', cwd);
+        if (executionMode === 'raw_shell') taskPolicy.assertShell();
         const runSession = taskSupervisor.openSession({
           session_id: addr.session_id,
           cwd,
           owner: 'machine.run',
         });
         const requestedTimeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
+        const executionSpec = {
+          session_id: runSession.session_id,
+          job_id: addr.job_id,
+          ...(executable ? { executable, args: argv } : { command }),
+          cwd,
+          envOverlay: args.env_overlay || {},
+        };
         let envelope;
         if (nativeRunClient) {
-          const prepared = taskSupervisor.prepareRun({
-            session_id: runSession.session_id,
-            job_id: addr.job_id,
-            command,
-            cwd,
-          });
+          const prepare = executable ? taskSupervisor.prepareExec.bind(taskSupervisor) : taskSupervisor.prepareRun.bind(taskSupervisor);
+          const prepared = prepare(executionSpec);
+          if (args.stdin != null) prepared.stdin = args.stdin;
           // The native path bounds the run by a single timeout, so fold the
-          // policy wall-time budget in here to match the Node supervisor, which
-          // stops on min(request timeout, remaining budget).
+          // policy wall-time budget in here to match the Node supervisor.
           const budgetMs = taskPolicy.remainingWallTimeMs();
           const timeoutMs = budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
           envelope = await runWithCommanderdClient({
@@ -679,19 +1153,28 @@ export function createGateway(options) {
           });
         } else {
           ({ result: envelope } = await taskSupervisor.run({
-            session_id: runSession.session_id,
-            job_id: addr.job_id,
-            command,
-            cwd,
+            ...executionSpec,
+            stdin: args.stdin,
             wait: 'exit',
             timeoutMs: requestedTimeoutMs,
           }));
         }
-        return jsonRpcResult(id, {
+        const toolResult = {
           content: [{ type: 'text', text: JSON.stringify(envelope) }],
           structuredContent: envelope,
           isError: envelope.status !== 'exited' || envelope.exit_code !== 0,
-        });
+        };
+        try {
+          idempotencyStore.put(requestCacheKey, requestSemanticFingerprint, toolResult);
+        } catch (err) {
+          if (err instanceof IdempotencyConflictError) {
+            return jsonRpcError(id, -32602, err.message, { code: err.code });
+          }
+          throw err;
+        }
+        const response = withRequestMeta(toolResult, requestIdentity, false);
+        response._meta.execution_mode = executionMode;
+        return jsonRpcResult(id, response);
       } catch (err) {
         if (err instanceof PolicyDeniedError) {
           return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
@@ -726,6 +1209,7 @@ export function createGateway(options) {
         persistDir: options.persistDir || null,
         nativeCommanderdPath,
         startupError: runtimeStartupError,
+        nativeProbe: nativeCommanderdProbe,
       });
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({

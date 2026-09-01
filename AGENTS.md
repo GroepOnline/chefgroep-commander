@@ -50,6 +50,16 @@ Before probing a fleet host directly, use the repository execution contract as t
 
 Validation evidence is SHA-scoped. After any head change, do not reuse green tests, approvals, or runtime evidence from an older commit as exact-head proof; rerun the required gates and bind the evidence to the new head SHA.
 
+## Agent skills
+
+### Issue tracker
+
+GitHub Issues is the repository tracker. Use `gh` from this clone, preserve the existing label vocabulary, and read `docs/agents/issue-tracker.md` before tracker automation.
+
+### Domain docs
+
+Commander is multi-package and may contain multiple domain contexts. Read relevant `CONTEXT-MAP.md` / `CONTEXT.md` files when present plus applicable system ADRs; missing context files are not a setup error. See `docs/agents/domain.md`.
+
 ## Quality gate
 
 Every lane should leave:
@@ -70,12 +80,12 @@ Do not perform a fleet migration from a feature PR.
 
 ## Cursor Cloud specific instructions
 
-Cloud Agent environment config lives in `.cursor/environment.json` (repo-file managed, highest precedence) with the idempotent bootstrap in `scripts/cloud-agent-install.sh`. It uses the default base image; no Dockerfile.
+The repo-managed environment is `.cursor/environment.json` (highest precedence). `scripts/cloud-agent-install.sh` is the idempotent Build bootstrap and `npm run doctor:cloud-agent` is the fail-closed runtime check. Detailed lifecycle, invariants, and recovery steps live in `docs/CLOUD_AGENT.md`.
 
-- Node/SQLite FTS5: the audit store (`packages/audit`) and embedded search use the `node:sqlite` FTS5 virtual table. Cursor's bundled `/exec-daemon/node` is built without FTS5, so `bare` node fails with `no such module: fts5`. The install script shims an FTS5-capable official Node (nvm) into `/usr/local/cargo/bin` (first on `PATH`, ahead of `/exec-daemon`); the default `node` must resolve there and print `v22.x` from nvm, not `/exec-daemon/node`. If a check fails with FTS5 errors, re-run `bash scripts/cloud-agent-install.sh` and confirm `command -v node` is the shim.
-- Run the Node suite with the same env CI uses: `DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 COMMANDER_TEST_ISOLATED=1 npm test`. Run the native engine tests with `export PATH="$HOME/.cargo/bin:$PATH"; cargo test --workspace --locked`.
-- Do not export `COMMANDER_*` vars in a shell before running `npm test`: `tests/gateway/service-cli.test.mjs` inherits the ambient env, so a leaked `COMMANDER_COMMANDERD_BIN`/`COMMANDER_JOBS_DIR` flips its expected `compatibility` health assertion. The `terminals` gateway sets those inline, so it does not leak.
-- Applications: the gateway (`packages/gateway/src/cli.mjs`) is a loopback-only Streamable-HTTP MCP server (ADR-0006) on `127.0.0.1:18791` (`/healthz`, `/mcp`). It fails closed unless `COMMANDER_DEVICE_ID` is set (`getLocalIdentity`), so start it with a stable id (the `terminals` entry uses `dev-cloud-$(hostname)`). Wire it to the native engine with `COMMANDER_COMMANDERD_BIN="$PWD/target/release/commanderd"` for `execution_mode: native`; without it the gateway runs the Node compatibility supervisor.
-- `packages/targets` grant helpers spawn `#!/usr/bin/env node` with a sanitized PATH (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`). The install script mirrors the FTS5 node into `/usr/local/bin` so those `tests/targets` cases resolve `node` (otherwise they fail `exit-127`). Branches that pin `rust-toolchain.toml` (e.g. the CI hardening lane) are materialized up front by the install script.
+- Use the Node 22 shim prepared by the install script. Both the ambient PATH and the sanitized `packages/targets` helper PATH must resolve a Node 22.13+ build with `node:sqlite` FTS5; `/exec-daemon/node` is not acceptable.
+- Canonical gates: `npm run lint`, `COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test`, and `cargo test --workspace --locked`. Do not waive the search timeout test as machine-speed noise; the Cloud-specific version is deterministic.
+- Do not export `COMMANDER_*` vars before the Node suite. Gateway service tests inherit ambient env. `.cursor/environment.json` sets gateway-only values inline so they do not leak into test shells.
+- The shared `commander-gateway` terminal must stay loopback-only on `127.0.0.1:18791`, use `COMMANDER_DEVICE_ID=dev-cloud-$(hostname)`, and point `COMMANDER_COMMANDERD_BIN` at `target/release/commanderd` so `/healthz` reports `execution_mode: native`.
+- Branches with `rust-toolchain.toml` are supported: the install materializes the pinned toolchain before building. If dependencies/toolchains change on a feature branch, rerun `bash scripts/cloud-agent-install.sh` before verification.
 
 Compound Engineering overlay: `.compound-engineering/` (tracked `config.yaml`, gitignored `config.local.yaml`). Artifact root `.compound-engineering/artifacts/` (`solutions/`, `plans/`, YAML frontmatter `module` / `tags` / `problem_type`). Relevant when implementing or debugging in documented areas. `CONCEPTS.md` is shared domain vocabulary. Portable skills `~/.agents/skills/ce-*` and `lfg`. Project facts: `.cursor/skills/chefgroep-commander-compound-engineering`. Standing procedures: `/principle` → `principle-meta`. The native Cursor plugin is Cursor-only fallback when this overlay is absent — Pi, Codex, and Claude never enable it, never edit `.cursor/settings.json` for CE, never spawn `cursor-agent`, and never copy Cursor Task slugs (`cursor-grok-*`). Each CLI implements in-session with its own models (`work_engine_mode: off`).

@@ -8,7 +8,7 @@ import { runtimeHealthSnapshot } from '../../packages/jobs/src/runtime-health.js
 async function fixture() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-health-'));
   const binary = path.join(dir, 'commanderd-secret-name');
-  await fs.writeFile(binary, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+  await fs.writeFile(binary, '#!/bin/sh\necho \"usage: commanderd <command>\" >&2\nexit 2\n', { mode: 0o700 });
   return { dir, binary };
 }
 
@@ -47,6 +47,35 @@ test('native executable plus valid persistence is healthy and path-free', async 
     assert.equal(health.execution_mode, 'native');
     assert.equal(health.native.available, true);
     assert.equal(JSON.stringify(health).includes(binary), false);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('present executable that cannot start fails native health closed', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-health-loader-'));
+  const binary = path.join(dir, 'commanderd-loader-fail');
+  try {
+    await fs.writeFile(binary, '#!/bin/sh\necho \"libc.so.6: version GLIBC_2.39 not found\" >&2\nexit 1\n', { mode: 0o700 });
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health')));
+    const health = runtimeHealthSnapshot({ deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.execution_mode, 'compatibility');
+    assert.equal(health.native.available, false);
+    assert.ok(health.degraded_reasons.includes('native_binary_unusable'));
+    assert.equal(JSON.stringify(health).includes('GLIBC_2.39'), false);
+    assert.equal(JSON.stringify(health).includes(binary), false);
+  } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('native probe can be cached by gateway without re-executing the binary', async () => {
+  const { dir, binary } = await fixture();
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health')));
+    const health = runtimeHealthSnapshot({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary,
+      nativeProbe: { available: true, reason: null },
+    });
+    assert.equal(health.status, 'healthy');
+    assert.equal(health.execution_mode, 'native');
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
 });
 

@@ -1,0 +1,84 @@
+# Cursor Cloud Agent environment
+
+ChefGroep Commander uses a repo-managed Cursor Cloud environment. `.cursor/environment.json` is the source of truth; do not depend on a dashboard-only install command for repository behavior.
+
+## Lifecycle
+
+Cursor creates a Build from the repository configuration and runs `bash scripts/cloud-agent-install.sh`. The install is idempotent and prepares disk state only: Node dependencies, the Rust toolchain/dependencies, and the release `commanderd` binary. At agent runtime, Cursor starts the configured `commander-gateway` terminal in shared tmux.
+
+Feature branches that change dependencies or `rust-toolchain.toml` should rerun the install script before verification. A failed install must fail the Build rather than snapshotting a partially usable environment.
+
+## Required invariants
+
+1. The default agent Node is Node 22.13+ and supports SQLite FTS5 through `node:sqlite`.
+2. The sanitized helper PATH used by `packages/targets` also resolves Node 22.13+ with FTS5.
+3. `npm ci` has completed from the committed lockfile.
+4. `cargo metadata --locked` succeeds with the branch-selected toolchain.
+5. `target/release/commanderd` exists and is executable after install.
+6. The gateway binds only to `127.0.0.1:18791` and receives a stable per-VM `COMMANDER_DEVICE_ID`.
+7. The gateway points to the native Rust binary, so `/healthz` reports `execution_mode: native`.
+
+`scripts/cloud-agent-doctor.mjs` enforces these invariants. The install runs it with `--build` as its final gate.
+
+## Commands
+
+Bootstrap or repair the environment:
+
+```bash
+bash scripts/cloud-agent-install.sh
+```
+
+Verify the prepared Cloud Agent runtime:
+
+```bash
+npm run doctor:cloud-agent
+```
+
+Run the canonical Node and Rust gates:
+
+```bash
+npm run lint
+COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test
+cargo test --workspace --locked
+```
+
+Do not export `COMMANDER_*` variables globally before `npm test`. Gateway service tests inherit ambient variables; the runtime terminal sets gateway-only values inline to avoid contaminating test shells.
+
+## Node and FTS5
+
+Cursor's `/exec-daemon/node` may not include SQLite FTS5. The install therefore selects an official nvm-managed Node 22 build, mirrors it into `/usr/local/cargo/bin` for the normal agent PATH, and mirrors Node/npm/npx into `/usr/local/bin` for the sanitized helper PATH.
+
+The install deliberately targets Node 22 instead of `--lts`. This keeps Cloud Agents aligned with Commander's Node compatibility/CI lane even if the newest LTS changes.
+
+A missing or non-FTS5 Node on either PATH is a hard failure. Do not downgrade it to a warning; `packages/audit`, embedded search, and target grant helpers depend on this behavior.
+
+## Native gateway
+
+`.cursor/environment.json` starts the first-party Streamable-HTTP MCP gateway with:
+
+- `COMMANDER_HOST=127.0.0.1`
+- `COMMANDER_PORT=18791`
+- `COMMANDER_DEVICE_ID=dev-cloud-$(hostname)`
+- `COMMANDER_COMMANDERD_BIN=$PWD/target/release/commanderd`
+- `COMMANDER_JOBS_DIR=$HOME/.commander/jobs`
+
+Health: `http://127.0.0.1:18791/healthz`
+
+MCP: `http://127.0.0.1:18791/mcp`
+
+If health reports compatibility mode, rerun the install and then the doctor; do not accept a missing native binary as normal Cloud behavior.
+
+## Change checklist
+
+When changing the Cloud Agent environment:
+
+1. Keep `.cursor/environment.json` repo-managed and loopback-only.
+2. Keep `scripts/cloud-agent-install.sh` idempotent and non-interactive.
+3. Add or update a test in `tests/ci/cloud-agent-environment.test.mjs` before changing an invariant.
+4. Run the doctor after the release build.
+5. Run the canonical Node/Rust gates and a real gateway health/MCP smoke on a fresh Cloud Agent Build.
+6. Record the exact branch head and Build identifier in the PR evidence.
+
+## Security boundary
+
+The environment does not place secrets in git or in terminal commands. Runtime secrets, if ever required, belong in Cursor's environment secret mechanism. The gateway remains loopback-only. Build-time dependency/toolchain downloads must come from the repository lockfiles or official Node/Rust distribution paths already required by the bootstrap.

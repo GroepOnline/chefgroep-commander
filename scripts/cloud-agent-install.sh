@@ -35,14 +35,15 @@ node_has_fts5() {
 
 find_fts5_node() {
   local nvm_dir="${NVM_DIR:-$HOME/.nvm}" candidate
-  # Prefer newest nvm-managed official build that has FTS5.
-  for candidate in $(ls -d "$nvm_dir"/versions/node/*/bin/node 2>/dev/null | sort -Vr); do
+  # Stay on Node 22, matching the repo's CI/runtime compatibility lane. Do not
+  # silently drift to a newer LTS just because Cursor updates its base image.
+  while IFS= read -r candidate; do
     [ -x "$candidate" ] || continue
     if node_has_fts5 "$candidate"; then
       echo "$candidate"
       return 0
     fi
-  done
+  done < <(find "$nvm_dir/versions/node" -mindepth 3 -maxdepth 3 -type f -path '*/v22.*/bin/node' -print 2>/dev/null | sort -Vr)
   return 1
 }
 
@@ -55,9 +56,9 @@ ensure_fts5_node() {
   local nvm_dir="${NVM_DIR:-$HOME/.nvm}"
   if [ -s "$nvm_dir/nvm.sh" ]; then
     echo "No FTS5-capable Node found; installing one via nvm..." >&2
-    # shellcheck disable=SC1090
+    # shellcheck disable=SC1091
     . "$nvm_dir/nvm.sh" >/dev/null 2>&1 || true
-    { nvm install --lts >/dev/null 2>&1 || nvm install 22 >/dev/null 2>&1; } || true
+    nvm install 22 >/dev/null 2>&1 || true
   fi
   find_fts5_node || true
 }
@@ -113,10 +114,16 @@ if [ -n "${fts5_node:-}" ]; then
   }
   mirror_into_usr_local_bin || true
 fi
-if ! env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
-  sh -c 'command -v node >/dev/null 2>&1'; then
-  echo "WARN: node is not resolvable on the sanitized subprocess PATH; packages/targets grant-helper tests may fail." >&2
+sanitized_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+sanitized_node_has_fts5() {
+  env -i PATH="$sanitized_path" node -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")' >/dev/null 2>&1
+}
+
+if ! sanitized_node_has_fts5; then
+  echo "ERROR: sanitized subprocess PATH node must provide SQLite FTS5 for packages/targets grant helpers." >&2
+  exit 1
 fi
+echo "sanitized node: $(env -i PATH="$sanitized_path" sh -c 'command -v node') $(env -i PATH="$sanitized_path" node -v) (SQLite FTS5 available)"
 
 # ---------------------------------------------------------------------------
 # 2. Install Node dependencies from the lockfile.
@@ -139,6 +146,8 @@ if [ -f rust-toolchain.toml ] && command -v rustup >/dev/null 2>&1; then
 fi
 cargo fetch --locked
 cargo build --release --locked -p commanderd
-echo "commanderd: $(./target/release/commanderd 2>&1 | head -1)"
+
+# Fail the Build instead of snapshotting a subtly broken agent environment.
+node scripts/cloud-agent-doctor.mjs --build
 
 echo "ChefGroep Commander cloud-agent install complete."

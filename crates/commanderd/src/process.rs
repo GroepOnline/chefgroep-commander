@@ -175,8 +175,10 @@ impl NativeProcessSupervisor {
             command.args(&request.args);
             command
         } else {
+            // Non-interactive jobs must not source user login profiles: the
+            // explicit allowlisted request.env is the execution authority.
             let mut command = Command::new("/bin/sh");
-            command.arg("-lc").arg(&request.command);
+            command.arg("-c").arg(&request.command);
             command
         };
         command
@@ -241,6 +243,15 @@ impl NativeProcessSupervisor {
             .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed"))?;
         stdin.write_all(input.as_bytes())?;
         stdin.flush()
+    }
+
+    pub fn close_stdin(&mut self, job_id: &str) -> io::Result<()> {
+        let job = self
+            .jobs
+            .get_mut(job_id)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+        job.child.stdin.take();
+        Ok(())
     }
 
     pub fn refresh(&mut self, job_id: &str) -> io::Result<ProcessSnapshot> {
@@ -690,6 +701,39 @@ mod tests {
     }
 
     #[test]
+    fn native_run_does_not_source_login_profile() {
+        let (mut supervisor, path) = supervisor("no-login-profile");
+        let home = env::temp_dir().join(format!(
+            "commanderd-profile-home-{}-{}",
+            std::process::id(),
+            now_ms()
+        ));
+        fs::create_dir_all(&home).unwrap();
+        fs::write(
+            home.join(".profile"),
+            "export PROFILE_LEAK=from-profile\nprintf profile-loaded >&2\n",
+        )
+        .unwrap();
+        let mut req = request("job_no_login_profile", r#"printf '%s' "${PROFILE_LEAK:-clean}""#);
+        req.env.insert("HOME".into(), home.display().to_string());
+        req.env.insert("PATH".into(), "/usr/bin:/bin".into());
+        supervisor.spawn(req).unwrap();
+        let result = supervisor
+            .wait_for(
+                "job_no_login_profile",
+                WaitPolicy::Exit,
+                Duration::from_secs(2),
+                None,
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        assert_eq!(result.snapshot.stdout, "clean");
+        assert_eq!(result.snapshot.stderr, "");
+        let _ = fs::remove_file(path);
+        let _ = fs::remove_dir_all(home);
+    }
+
+    #[test]
     fn native_stdin_round_trip() {
         let (mut supervisor, path) = supervisor("stdin");
         supervisor
@@ -708,6 +752,30 @@ mod tests {
             )
             .unwrap();
         assert_eq!(result.snapshot.stdout, "got:hello-native");
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn native_stdin_can_be_closed_to_deliver_eof() {
+        let (mut supervisor, path) = supervisor("stdin-eof");
+        supervisor
+            .spawn(request("job_stdin_eof", "cat"))
+            .unwrap();
+        supervisor
+            .write_stdin("job_stdin_eof", "hello-eof")
+            .unwrap();
+        supervisor.close_stdin("job_stdin_eof").unwrap();
+        let result = supervisor
+            .wait_for(
+                "job_stdin_eof",
+                WaitPolicy::Exit,
+                Duration::from_secs(2),
+                None,
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        assert_eq!(result.snapshot.state, RuntimeState::Exited);
+        assert_eq!(result.snapshot.stdout, "hello-eof");
         let _ = fs::remove_file(path);
     }
 

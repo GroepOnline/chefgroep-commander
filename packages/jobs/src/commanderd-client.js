@@ -127,6 +127,11 @@ export class CommanderdClient {
     return response.snapshot;
   }
 
+  async closeStdin(jobId) {
+    const response = await this.request('stdin_close', { job_id: jobId });
+    return response.snapshot;
+  }
+
   async recordTask(task) {
     await this.request('task', task);
   }

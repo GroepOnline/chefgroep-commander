@@ -36,7 +36,9 @@ function shellArgs(shell, command) {
   if (name === 'cmd' || name === 'cmd.exe') return ['/c', command];
   if (name === 'powershell' || name === 'powershell.exe') return ['-Command', command];
   if (name === 'pwsh' || name === 'pwsh.exe') return ['-Command', command];
-  return ['-lc', command];
+  // Child env is explicit/allowlisted; a login shell could source user profiles
+  // and silently reintroduce credentials or mutate PATH outside that contract.
+  return ['-c', command];
 }
 
 /**
@@ -315,7 +317,7 @@ export class JobSupervisor {
       job.exited = true;
       job.exitCode = code;
       job.signal = signal;
-      job.state = signal ? 'signaled' : 'exited';
+      if (job.state !== 'cancelled') job.state = signal ? 'signaled' : 'exited';
       if (pid != null && this.pidIndex.get(pid) === jid) {
         this.pidIndex.delete(pid);
       }
@@ -325,6 +327,12 @@ export class JobSupervisor {
 
   run(opts) {
     const job = this.spawnSync(opts);
+    if (opts?.stdin != null) {
+      if (typeof opts.stdin !== 'string') throw new Error('stdin must be a string');
+      job.child.stdin?.end(opts.stdin);
+    } else {
+      job.child.stdin?.end();
+    }
     return this.waitFor(job, opts).then((result) => ({ job, result }));
   }
 

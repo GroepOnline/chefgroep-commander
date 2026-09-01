@@ -82,6 +82,9 @@ export class SnapshotStore {
   }
 
   async load(snapshotId) {
+    if (typeof snapshotId !== 'string' || !/^snap_[0-9a-f]{32}$/.test(snapshotId)) {
+      throw new SnapshotNotFoundError(snapshotId);
+    }
     const metaPath = path.join(this.metaDir, `${snapshotId}.json`);
     try {
       const raw = await fsp.readFile(metaPath, 'utf8');

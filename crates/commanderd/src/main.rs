@@ -23,7 +23,12 @@ struct RunJsonInput {
     device_id: String,
     session_id: String,
     job_id: String,
+    #[serde(default)]
     command: String,
+    executable: Option<String>,
+    #[serde(default)]
+    args: Vec<String>,
+    stdin: Option<String>,
     cwd: String,
     #[serde(default)]
     env: HashMap<String, String>,
@@ -98,15 +103,22 @@ fn run_json() -> Result<(), Box<dyn Error>> {
     let ledger = RuntimeLedger::load_or_new(PathBuf::from(&input.state_path), &input.device_id)?;
     let mut supervisor = NativeProcessSupervisor::new(&input.device_id, ledger);
     let started = Instant::now();
+    if input.executable.is_none() && input.command.is_empty() {
+        return Err("run-json requires command or executable".into());
+    }
     supervisor.spawn(SpawnRequest {
         session_id: input.session_id,
         job_id: input.job_id.clone(),
         command: input.command,
-        executable: None,
-        args: Vec::new(),
+        executable: input.executable,
+        args: input.args,
         cwd: input.cwd,
         env: input.env,
     })?;
+    if let Some(stdin) = input.stdin.as_deref() {
+        supervisor.write_stdin(&input.job_id, stdin)?;
+    }
+    supervisor.close_stdin(&input.job_id)?;
     let result = supervisor.wait_for(
         &input.job_id,
         wait,

@@ -1,10 +1,8 @@
 node_modules/
+target/
 dist/
 coverage/
 *.log
-
-# Rust / Cargo build output (workspace target dir)
-target/
 .DS_Store
 .tmp/
 .home-isolated/
