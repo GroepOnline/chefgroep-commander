@@ -71,6 +71,12 @@ test('first-party workflows pin third-party actions to immutable commits', () =>
   }
 });
 
+test('node compatibility gate proves the SQLite FTS5 capability Commander requires', () => {
+  const compat = jobBlock(workflow, 'node-compat');
+  assert.match(compat, /CREATE VIRTUAL TABLE .* USING fts5/);
+  assert.match(compat, /FTS5_OK/);
+});
+
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {
   assert.match(workflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(workflow, /pull_request_target/);

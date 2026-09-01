@@ -110,6 +110,12 @@ jobs:
       - name: Verify minimum supported Node runtime
         run: |
           node --version | grep -F 'v22.13.0'
+          node - <<'NODE'
+          const { DatabaseSync } = require('node:sqlite');
+          const db = new DatabaseSync(':memory:');
+          db.exec('CREATE VIRTUAL TABLE commander_fts5_probe USING fts5(content)');
+          console.log('FTS5_OK');
+          NODE
           npm test
 
   native:
