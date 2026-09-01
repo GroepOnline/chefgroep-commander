@@ -82,15 +82,11 @@ impl NativeSearchEngine {
         }
         let ignore_case = request.ignore_case.unwrap_or(true);
         let literal_search = request.literal_search.unwrap_or(false);
-        assert_portable_pattern(
-            &request.pattern,
-            &request.search_type,
-            literal_search,
-        )?;
+        assert_portable_pattern(&request.pattern, &request.search_type, literal_search)?;
         let file_regex = request
             .file_pattern
             .as_deref()
-            .map(|pattern| glob_regex(pattern))
+            .map(glob_regex)
             .transpose()?;
         let content_regex = if request.search_type == SearchType::Content {
             Some(content_regex(
@@ -276,9 +272,7 @@ fn normalize_max_results(raw: Option<f64>) -> io::Result<usize> {
         }
         Some(value) => {
             let truncated = value.trunc() as i64;
-            let clamped = truncated
-                .max(1)
-                .min(MAX_SAFE_SEARCH_RESULTS as i64);
+            let clamped = truncated.max(1).min(MAX_SAFE_SEARCH_RESULTS as i64);
             Ok(clamped as usize)
         }
     }
@@ -288,24 +282,25 @@ fn has_non_portable_construct(pattern: &str) -> bool {
     let bytes = pattern.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'(' && i + 1 < bytes.len() && bytes[i + 1] == b'?' {
-            if i + 2 < bytes.len() {
-                let third = bytes[i + 2];
-                if third == b'=' || third == b'!' {
-                    return true;
-                }
-                if third == b'<' {
-                    return true;
-                }
-                if third == b'#' {
-                    return true;
-                }
-                if third == b'P' && i + 3 < bytes.len() && bytes[i + 3] == b'<' {
-                    return true;
-                }
-                if matches!(third, b'i' | b'm' | b's' | b'x' | b'U' | b'n' | b'R' | b'u' | b'-') {
-                    return true;
-                }
+        if bytes[i] == b'(' && i + 1 < bytes.len() && bytes[i + 1] == b'?' && i + 2 < bytes.len() {
+            let third = bytes[i + 2];
+            if third == b'=' || third == b'!' {
+                return true;
+            }
+            if third == b'<' {
+                return true;
+            }
+            if third == b'#' {
+                return true;
+            }
+            if third == b'P' && i + 3 < bytes.len() && bytes[i + 3] == b'<' {
+                return true;
+            }
+            if matches!(
+                third,
+                b'i' | b'm' | b's' | b'x' | b'U' | b'n' | b'R' | b'u' | b'-'
+            ) {
+                return true;
             }
         }
         if bytes[i] == b'\\' {
@@ -363,8 +358,8 @@ fn assert_portable_pattern(
 
 fn has_unknown_escape(pattern: &str) -> bool {
     const PORTABLE_ESCAPES: &[char] = &[
-        '\\', 'b', 'B', 'd', 'D', 'f', 'n', 'r', 's', 'S', 't', 'w', 'W', '0', 'x', 'u', 'c',
-        '/', '.', '^', '$', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|', '-',
+        '\\', 'b', 'B', 'd', 'D', 'f', 'n', 'r', 's', 'S', 't', 'w', 'W', '0', 'x', 'u', 'c', '/',
+        '.', '^', '$', '*', '+', '?', '(', ')', '[', ']', '{', '}', '|', '-',
     ];
     let chars: Vec<char> = pattern.chars().collect();
     let mut i = 0;
