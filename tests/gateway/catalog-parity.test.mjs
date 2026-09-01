@@ -77,6 +77,17 @@ rl.on('line', (line) => {
     reply({ id: req.id, ok: true, snapshot: snapshots.get(req.job_id) });
     return;
   }
+  if (req.action === 'stdin_close') {
+    const snapshot = snapshots.get(req.job_id);
+    reply({ id: req.id, ok: true, snapshot });
+    return;
+  }
+  if (req.action === 'cancel') {
+    const snapshot = snapshots.get(req.job_id);
+    if (snapshot) snapshot.state = 'cancelled';
+    reply({ id: req.id, ok: true, snapshot });
+    return;
+  }
   if (req.action === 'runtime') {
     reply({ id: req.id, ok: true, runtime });
     return;
@@ -92,7 +103,7 @@ rl.on('line', (line) => {
   return binary;
 }
 
-test('tools/list stays the three production names and unknown tools fail', async () => {
+test('tools/list stays on the first-party production catalog and unknown donor tools fail', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-catalog-'));
   const gw = createGateway({ deviceId: 'dev-catalog', cwd, allowedDirectories: [cwd] });
   const { url } = await gw.listen();
@@ -104,7 +115,7 @@ test('tools/list stays the three production names and unknown tools fail', async
     });
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.screenshot', 'machine.task'],
+      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
     const unknown = await mcp(url, {
       sessionId,

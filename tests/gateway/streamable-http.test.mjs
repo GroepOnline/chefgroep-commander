@@ -51,6 +51,11 @@ rl.on('line', (line) => {
     reply({ id: req.id, ok: true, snapshot: snapshots.get(req.job_id) });
     return;
   }
+  if (req.action === 'stdin_close') {
+    const snapshot = snapshots.get(req.job_id);
+    reply({ id: req.id, ok: true, snapshot });
+    return;
+  }
   if (req.action === 'cancel') {
     const snapshot = snapshots.get(req.job_id);
     if (snapshot) snapshot.state = 'cancelled';
@@ -151,7 +156,7 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(listed.res.status, 200);
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.screenshot', 'machine.task'],
+      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
 
     const noDevice = await mcp(url, {

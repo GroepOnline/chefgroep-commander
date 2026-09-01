@@ -105,6 +105,10 @@ fn handle_request(
             supervisor.write_stdin(job_id, request.input.as_deref().unwrap_or(""))?;
             supervisor.refresh(job_id).map(ResponsePayload::Snapshot)
         }),
+        "stdin_close" => required(&request.job_id, "job_id").and_then(|job_id| {
+            supervisor.close_stdin(job_id)?;
+            supervisor.refresh(job_id).map(ResponsePayload::Snapshot)
+        }),
         "task" => record_task(supervisor, &request).map(|_| ResponsePayload::Runtime),
         "runtime" => Ok(ResponsePayload::Runtime),
         "shutdown" => Ok(ResponsePayload::Cancelled(supervisor.shutdown_all())),

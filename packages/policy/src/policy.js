@@ -178,6 +178,18 @@ export class Policy {
     return true;
   }
 
+  assertShell() {
+    const ok = this._parsed.some((c) => c.kind === 'process.shell');
+    if (!ok) {
+      throw new PolicyDeniedError(`denied process.shell for principal ${this.principal.id}`, {
+        capability: 'process.shell',
+        principal: this.principal.id,
+        action: 'shell',
+      });
+    }
+    return true;
+  }
+
   assertNetwork(mode = 'none') {
     if (mode === 'none') return true;
     if (this.class === 'sandboxed') {

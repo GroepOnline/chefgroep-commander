@@ -46,7 +46,7 @@ test('target.prepare is exposed only when a target fabric is explicitly injected
     const listed = await rpc(url, init.sessionId, 2, 'tools/list');
     assert.deepEqual(
       listed.json.result.tools.map((tool) => tool.name),
-      ['machine.run', 'machine.screenshot', 'machine.task', 'target.prepare'],
+      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task', 'target.prepare'],
     );
 
     const prepared = await rpc(url, init.sessionId, 3, 'tools/call', {
@@ -74,7 +74,7 @@ test('target.prepare remains absent when no target fabric is configured', async 
   try {
     const init = await rpc(url, null, 1, 'initialize', {});
     const listed = await rpc(url, init.sessionId, 2, 'tools/list');
-    assert.deepEqual(listed.json.result.tools.map((tool) => tool.name), ['machine.run', 'machine.screenshot', 'machine.task']);
+    assert.deepEqual(listed.json.result.tools.map((tool) => tool.name), ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task']);
   } finally {
     await gateway.close();
   }

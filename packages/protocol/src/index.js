@@ -9,6 +9,13 @@ export {
   parseAddress,
 } from './address.js';
 export { newId } from './ids.js';
+export { JOB_LIFECYCLE_STATES, createJobLifecycle, normalizeJobState } from './job-lifecycle.js';
+export {
+  RequestIdentityError,
+  createRequestIdentity,
+  idempotencyIdentity,
+  requestFingerprint,
+} from './request-identity.js';
 export {
   DEFAULT_WINDOW_BYTES,
   PROTOCOL_ID,

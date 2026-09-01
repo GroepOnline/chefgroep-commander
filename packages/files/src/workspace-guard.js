@@ -1,0 +1,143 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+
+const SHA_RE = /^[0-9a-f]{40}$/;
+const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+
+export class WorkspaceError extends Error {
+  constructor(message, code, details = {}) {
+    super(message);
+    this.name = 'WorkspaceError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export class WorkspaceChangedError extends WorkspaceError {
+  constructor(expected, actual) {
+    super('workspace git state changed since the expected fingerprint', 'WORKSPACE_CHANGED', {
+      expected_fingerprint: expected,
+      actual_fingerprint: actual,
+    });
+  }
+}
+
+function sha256(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function git(root, args, { allowFailure = false } = {}) {
+  const result = spawnSync('git', ['-C', root, ...args], {
+    encoding: args.includes('-z') ? null : 'utf8',
+    maxBuffer: 8 * 1024 * 1024,
+    windowsHide: true,
+  });
+  if (result.error) throw new WorkspaceError('git executable unavailable', 'WORKSPACE_GIT_UNAVAILABLE');
+  if (result.status !== 0) {
+    if (allowFailure) return null;
+    throw new WorkspaceError('workspace git inspection failed', 'WORKSPACE_GIT_FAILED');
+  }
+  return result.stdout;
+}
+
+function realExistingDirectory(root) {
+  if (typeof root !== 'string' || !root.trim()) throw new WorkspaceError('workspace root is required', 'WORKSPACE_INVALID');
+  let resolved;
+  try { resolved = fs.realpathSync(path.resolve(root)); }
+  catch { throw new WorkspaceError('workspace root does not exist', 'WORKSPACE_NOT_FOUND'); }
+  if (!fs.statSync(resolved).isDirectory()) throw new WorkspaceError('workspace root must be a directory', 'WORKSPACE_INVALID');
+  return resolved;
+}
+
+export function inspectWorkspace(root) {
+  const requestedRoot = realExistingDirectory(root);
+  const topLevelRaw = git(requestedRoot, ['rev-parse', '--show-toplevel']);
+  const topLevel = fs.realpathSync(String(topLevelRaw).trim());
+  if (topLevel !== requestedRoot) {
+    throw new WorkspaceError('workspace root must be the git top-level directory', 'WORKSPACE_ROOT_MISMATCH', {
+      workspace_root: requestedRoot,
+      git_top_level: topLevel,
+    });
+  }
+  const headRaw = git(topLevel, ['rev-parse', '--verify', 'HEAD'], { allowFailure: true });
+  const head_sha = headRaw == null ? null : String(headRaw).trim();
+  if (head_sha != null && !SHA_RE.test(head_sha)) throw new WorkspaceError('git HEAD is invalid', 'WORKSPACE_GIT_FAILED');
+  const status = git(topLevel, ['status', '--porcelain=v2', '-z', '--untracked-files=all', '--ignore-submodules=none']);
+  const statusBuffer = Buffer.isBuffer(status) ? status : Buffer.from(status || '');
+  const status_sha256 = sha256(statusBuffer);
+  const identityDigest = sha256(topLevel);
+  const workspace_id = `ws_${identityDigest.slice(0, 32)}`;
+  const fingerprint = sha256(JSON.stringify({ workspace_id, head_sha, status_sha256 }));
+  return {
+    workspace_id,
+    root: topLevel,
+    head_sha,
+    dirty: statusBuffer.length > 0,
+    fingerprint,
+  };
+}
+
+export function assertWorkspaceFingerprint(root, expectedFingerprint) {
+  if (typeof expectedFingerprint !== 'string' || !FINGERPRINT_RE.test(expectedFingerprint)) {
+    throw new WorkspaceError('expected_fingerprint must be 64 lowercase hex chars', 'WORKSPACE_INVALID');
+  }
+  const observed = inspectWorkspace(root);
+  if (observed.fingerprint !== expectedFingerprint) {
+    throw new WorkspaceChangedError(expectedFingerprint, observed.fingerprint);
+  }
+  return observed;
+}
+
+export class WorkspaceGuard {
+  constructor({ leases } = {}) {
+    if (!leases) throw new WorkspaceError('WorkspaceGuard requires a lease registry', 'WORKSPACE_INVALID');
+    this.leases = leases;
+  }
+
+  identify(root) {
+    return inspectWorkspace(root);
+  }
+
+  claim({ root, owner_id, ttl_ms } = {}) {
+    const workspace = inspectWorkspace(root);
+    const lease = this.leases.acquire({
+      resource_id: `workspace:${workspace.workspace_id}`,
+      owner_id,
+      ...(ttl_ms == null ? {} : { ttl_ms }),
+    });
+    return { workspace, lease };
+  }
+
+  renew({ root, lease_id, owner_id, ttl_ms } = {}) {
+    const workspace = inspectWorkspace(root);
+    const lease = this.leases.renew({
+      resource_id: `workspace:${workspace.workspace_id}`,
+      lease_id,
+      owner_id,
+      ...(ttl_ms == null ? {} : { ttl_ms }),
+    });
+    return { workspace, lease };
+  }
+
+  assertMutation({ root, lease_id, owner_id, expected_fingerprint } = {}) {
+    const workspace = assertWorkspaceFingerprint(root, expected_fingerprint);
+    const lease = this.leases.assertOwned({
+      resource_id: `workspace:${workspace.workspace_id}`,
+      lease_id,
+      owner_id,
+    });
+    return { workspace, lease };
+  }
+
+  release({ root, lease_id, owner_id } = {}) {
+    const workspace = inspectWorkspace(root);
+    const lease = this.leases.release({
+      resource_id: `workspace:${workspace.workspace_id}`,
+      lease_id,
+      owner_id,
+    });
+    return { workspace, lease };
+  }
+}
