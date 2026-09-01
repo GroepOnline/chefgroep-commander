@@ -33,7 +33,7 @@ That latch is easy to miss-prove. Combined commit statuses, `gh pr list --json r
 
 This is workflow knowledge, not a code defect. The fail-closed job already exists. The gap is how agents **read** the latch when the usual helpers are down or lie by omission.
 
-Do not treat GroepOnline/chefgroep-commander#31 as landed. As of this writing it is still OPEN on `main`. A review on a SHA is not a merge.
+Do not treat GroepOnline/chefgroep-commander#31 as landed as of 2026-08-29. It was merged 2026-08-29T22:26Z; the pre-merge "still OPEN" claim in the original draft was stale within hours. A review on a SHA is not a merge; verify mergedAt on the live object before citing a land.
 
 ## Guidance
 
@@ -41,7 +41,7 @@ Prove the latch from GitHub's **Checks API** plus **review objects**, then squas
 
 ### 1. Read `merge-gate` from check-runs on the live head
 
-The required job is named `merge-gate` (`.github/workflows/ci.yml:76-77`). Filter check-runs on the PR's current `headRefOid`:
+The required job is named `merge-gate` (`.github/workflows/ci.yml:80-81`). Filter check-runs on the PR's current `headRefOid`:
 
 ```bash
 chef-gh api "repos/GroepOnline/chefgroep-commander/commits/${HEAD}/check-runs" \
@@ -76,13 +76,13 @@ The job is written to **post a conclusion even when `baseline` failed**, then re
           echo "merge-gate passed: baseline result was success"
 ```
 
-Fail-closed pieces pinned by `tests/ci/merge-gate.test.mjs:32-35`:
+Fail-closed pieces pinned by `tests/ci/merge-gate.test.mjs:28-35`:
 
-- `if: always()` (`.github/workflows/ci.yml:78`) — the job still runs when `baseline` fails or is cancelled, so the required check is a real failure instead of a skip.
-- `needs: [baseline]` (`.github/workflows/ci.yml:79`) — it waits for the mandatory job.
-- `BASELINE_RESULT != "success"` (`.github/workflows/ci.yml:88`, test `:35`) — any non-success `needs.baseline.result` (`failure`, `cancelled`, `skipped`) blocks the gate.
+- `if: always()` (`.github/workflows/ci.yml:82`) — the job still runs when `baseline` fails or is cancelled, so the required check is a real failure instead of a skip.
+- `needs: [baseline]` (`.github/workflows/ci.yml:83`) — it waits for the mandatory job.
+- `BASELINE_RESULT != "success"` (`.github/workflows/ci.yml:92`, test `:35`) — any non-success `needs.baseline.result` (`failure`, `cancelled`, `skipped`) blocks the gate.
 
-The job then `exit 1` (`.github/workflows/ci.yml:90`). That line is in the workflow, not asserted by the test.
+The job then `exit 1` (`.github/workflows/ci.yml:94`). That line is in the workflow, not asserted by the test.
 
 A skipped `merge-gate` is not SUCCESS. Pending is not SUCCESS. Combined-status silence is not SUCCESS.
 
@@ -120,7 +120,7 @@ The workflow's `always()` + explicit `exit 1` only helps if someone **looks at t
 - `gh pr view` / `gh pr list` shows empty or stale `reviewDecision`, but reviews exist.
 - GitHub MCP `get_status` or `GET /commits/{sha}/status` disagrees with Actions (typical: third-party apps on statuses, Actions on check-runs).
 - After rebase onto `main` or onto the live feature-branch tip: old `merge-gate` SUCCESS and old APPROVE OIDs are invalid.
-- Overlay or stacked PRs (including #31, still OPEN as of this writing): an APPROVE on a SHA without `merge-gate` SUCCESS on **that** SHA is not merge-ready.
+- Overlay or stacked PRs (like #31, merged 2026-08-29): an APPROVE on a SHA without `merge-gate` SUCCESS on **that** SHA is not merge-ready.
 
 ## Examples
 
@@ -128,14 +128,14 @@ The workflow's `always()` + explicit `exit 1` only helps if someone **looks at t
 
 GroepOnline/chefgroep-commander#26 squash-merged 2026-08-29. Per this session:
 
-| Probe | Result | Use? |
-| --- | --- | --- |
-| Kater `kater_pr_gate` | JSON-RPC `Session not found` | No — overlay down |
-| `gh pr list --json reviewDecision` | empty | No — not a no-review |
-| Combined statuses / GitHub MCP `get_status` | only CodeRabbit | No — not Actions |
-| `chef-gh api …/commits/<head>/check-runs` filtered to `name=="merge-gate"` | `conclusion: success` on the live head | Yes |
-| Reviews API APPROVE `commit_id` == `headRefOid` | independent APPROVE on that head (session evidence) | Yes |
-| Squash | allowed (#26 did not touch `.github/workflows`) | Yes |
+| Probe                                                                      | Result                                              | Use?                 |
+| -------------------------------------------------------------------------- | --------------------------------------------------- | -------------------- |
+| Kater `kater_pr_gate`                                                      | JSON-RPC `Session not found`                        | No — overlay down    |
+| `gh pr list --json reviewDecision`                                         | empty                                               | No — not a no-review |
+| Combined statuses / GitHub MCP `get_status`                                | only CodeRabbit                                     | No — not Actions     |
+| `chef-gh api …/commits/<head>/check-runs` filtered to `name=="merge-gate"` | `conclusion: success` on the live head              | Yes                  |
+| Reviews API APPROVE `commit_id` == `headRefOid`                            | independent APPROVE on that head (session evidence) | Yes                  |
+| Squash                                                                     | allowed (#26 did not touch `.github/workflows`)     | Yes                  |
 
 Prefer "#26 squash-merged" as the land citation. Still filter to `merge-gate` for the latch even when other check-run names are present.
 
@@ -166,9 +166,9 @@ chef-gh api "repos/GroepOnline/chefgroep-commander/commits/${HEAD}/check-runs" \
 # then squash; cite #26, not the pre-squash SHA
 ```
 
-### #31 — do not claim merged (as of this writing)
+### #31 — merged 2026-08-29 (previously cited as OPEN in the draft)
 
-Overlay PR GroepOnline/chefgroep-commander#31 is OPEN on `main` as of this writing (`mergedAt` null; branch not on `origin/main`). Treat it as not landed. A half-latch (APPROVE without live-head `merge-gate` SUCCESS) is still not merge-ready; do not infer that snapshot from this paragraph.
+Overlay PR GroepOnline/chefgroep-commander#31 merged 2026-08-29T22:26:18Z (`mergedAt` set, branch on `origin/main`). The original draft cited it as OPEN to illustrate a half-latch; that example is historical now — treat it as landed and verify any future PR the same way. A half-latch (APPROVE without live-head `merge-gate` SUCCESS) is still not merge-ready.
 
 ## Related
 
@@ -177,5 +177,5 @@ Overlay PR GroepOnline/chefgroep-commander#31 is OPEN on `main` as of this writi
 - `.github/workflows/ci.yml` — `merge-gate` job (`if: always()`, `needs: [baseline]`, non-success `exit 1`)
 - `tests/ci/merge-gate.test.mjs` — pins the fail-closed aggregator contract
 - GroepOnline/chefgroep-commander#26 — squash-merged 2026-08-29; this session's verified Kater-down land
-- GroepOnline/chefgroep-commander#31 — OPEN as of this writing; a half-latch is not merge-ready
+- GroepOnline/chefgroep-commander#31 — merged 2026-08-29; the draft's "OPEN" example is historical
 - `.compound-engineering/artifacts/solutions/tooling-decisions/ce-work-engine-is-not-cursor-grok.md` — same overlay campaign, different problem (grok-cli vs Cursor Grok)
