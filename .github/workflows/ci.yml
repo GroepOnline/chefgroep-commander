@@ -88,6 +88,30 @@ jobs:
             node --test tests/jobs/restart.test.mjs
           done
 
+  node-compat:
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    timeout-minutes: 15
+    env:
+      COMMANDER_TEST_ISOLATED: '1'
+      DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.13.0'
+      - name: Install locked Node dependencies
+        env:
+          HUSKY: '0'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify minimum supported Node runtime
+        run: |
+          node --version | grep -F 'v22.13.0'
+          npm test
+
   native:
     runs-on: [self-hosted, Linux, X64, heavy]
     timeout-minutes: 20
@@ -177,11 +201,18 @@ jobs:
               --sha256="$ARTIFACT_SHA" \
               --expected-sha="$SOURCE_SHA" \
               --require-native
+          EXTRACTED="$RUNNER_TEMP/commander-artifact-extracted"
+          rm -rf "$EXTRACTED"
+          mkdir -p "$EXTRACTED"
+          tar -xzf "$ARTIFACT" -C "$EXTRACTED"
+          COMMANDERD="$EXTRACTED/bin/commanderd"
+          test -x "$COMMANDERD"
+          node scripts/ci/native-gateway-smoke.mjs "$COMMANDERD"
 
   merge-gate:
     name: merge-gate
     if: always()
-    needs: [quality, node-tests, native, security, artifact-smoke]
+    needs: [quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 5
     steps:
@@ -189,12 +220,13 @@ jobs:
         env:
           QUALITY_RESULT: ${{ needs.quality.result }}
           NODE_RESULT: ${{ needs.node-tests.result }}
+          NODE_COMPAT_RESULT: ${{ needs.node-compat.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
           ARTIFACT_RESULT: ${{ needs.artifact-smoke.result }}
         run: |
           set -euo pipefail
-          for result in "$QUALITY_RESULT" "$NODE_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
+          for result in "$QUALITY_RESULT" "$NODE_RESULT" "$NODE_COMPAT_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "merge-gate blocked: mandatory job result was $result"
               exit 1

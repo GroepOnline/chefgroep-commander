@@ -27,13 +27,13 @@ function jobBlock(source, id) {
 }
 
 test('CI exposes independent quality, Node and native gates behind one merge-gate', () => {
-  assert.deepEqual(topLevelJobIds(workflow), ['quality', 'node-tests', 'native', 'security', 'artifact-smoke', 'merge-gate']);
+  assert.deepEqual(topLevelJobIds(workflow), ['quality', 'node-tests', 'node-compat', 'native', 'security', 'artifact-smoke', 'merge-gate']);
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
   assert.match(gate, /^    if: always\(\)\s*$/m);
-  assert.match(gate, /^    needs: \[quality, node-tests, native, security, artifact-smoke\]\s*$/m);
-  for (const name of ['QUALITY_RESULT', 'NODE_RESULT', 'NATIVE_RESULT', 'SECURITY_RESULT', 'ARTIFACT_RESULT']) {
+  assert.match(gate, /^    needs: \[quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m);
+  for (const name of ['QUALITY_RESULT', 'NODE_RESULT', 'NODE_COMPAT_RESULT', 'NATIVE_RESULT', 'SECURITY_RESULT', 'ARTIFACT_RESULT']) {
     assert.match(gate, new RegExp(`${name}:`));
   }
 });
@@ -56,6 +56,9 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /npm audit --audit-level=high/);
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
+  assert.match(workflow, /node-compat:/);
+  assert.match(workflow, /node-version: '22\.13\.0'/);
+  assert.match(workflow, /node scripts\/ci\/native-gateway-smoke\.mjs \"\$COMMANDERD\"/);
 });
 
 test('first-party workflows pin third-party actions to immutable commits', () => {

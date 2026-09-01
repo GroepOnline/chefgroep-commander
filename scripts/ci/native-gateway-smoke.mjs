@@ -1,0 +1,126 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createGateway } from '../../packages/gateway/src/server.mjs';
+
+async function mcp(url, body, sessionId = null) {
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  };
+  if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error(`native gateway smoke returned non-JSON response (${response.status})`);
+  }
+  return { response, json, sessionId: response.headers.get('mcp-session-id') };
+}
+
+export async function runNativeGatewaySmoke(commanderdPath) {
+  const binary = path.resolve(commanderdPath || '');
+  if (!commanderdPath) throw new Error('usage: native-gateway-smoke.mjs <commanderd-path>');
+  await fs.access(binary, fs.constants.X_OK);
+
+  const scratchRoot = process.env.RUNNER_TEMP || os.tmpdir();
+  const cwd = await fs.mkdtemp(path.join(scratchRoot, 'commander-native-gateway-smoke-'));
+  const persistDir = path.join(cwd, 'state');
+  await fs.mkdir(persistDir, { recursive: true });
+
+  const gateway = createGateway({
+    deviceId: 'ci-native-gateway',
+    cwd,
+    host: '127.0.0.1',
+    port: 0,
+    persistDir,
+    nativeCommanderdPath: binary,
+    allowedDirectories: [cwd],
+  });
+
+  try {
+    const { url, healthUrl } = await gateway.listen();
+    const init = await mcp(url, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'commander-ci', version: '1' },
+      },
+    });
+    assert.equal(init.response.status, 200);
+    assert.ok(init.sessionId);
+    assert.equal(init.json.result.serverInfo.name, 'chefgroep-commander-gateway');
+
+    const listed = await mcp(url, {
+      jsonrpc: '2.0', id: 2, method: 'tools/list', params: {},
+    }, init.sessionId);
+    assert.equal(listed.response.status, 200);
+    assert.deepEqual(
+      listed.json.result.tools.map((tool) => tool.name),
+      ['machine.run', 'machine.screenshot', 'machine.task'],
+    );
+
+    const run = await mcp(url, {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'machine.run',
+        arguments: {
+          device_id: 'ci-native-gateway',
+          session_id: 'ci-native-session',
+          command: "printf '%s' ci-native-ok",
+        },
+      },
+    }, init.sessionId);
+    assert.equal(run.response.status, 200);
+    const result = run.json.result.structuredContent;
+    assert.equal(result.status, 'exited');
+    assert.equal(result.exit_code, 0);
+    assert.equal(result.stdout, 'ci-native-ok');
+    assert.equal(result.device_id, 'ci-native-gateway');
+    assert.equal(result.session_id, 'ci-native-session');
+    assert.match(result.job_id, /^job_[0-9a-f]{32}$/);
+
+    const healthResponse = await fetch(healthUrl);
+    assert.equal(healthResponse.status, 200);
+    const health = await healthResponse.json();
+    assert.equal(health.status, 'healthy');
+    assert.equal(health.runtime.execution_mode, 'native');
+    assert.equal(health.runtime.native.configured, true);
+    assert.equal(health.runtime.native.available, true);
+    assert.equal(JSON.stringify(health).includes(binary), false);
+
+    return {
+      event: 'commander.ci.native_gateway_smoke',
+      result: 'pass',
+      execution_mode: health.runtime.execution_mode,
+      tool_count: listed.json.result.tools.length,
+    };
+  } finally {
+    await gateway.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
+if (isMain) {
+  try {
+    const result = await runNativeGatewaySmoke(process.argv[2]);
+    process.stdout.write(`${JSON.stringify(result)}\n`);
+  } catch (error) {
+    process.stderr.write(`native gateway smoke failed: ${error.message}\n`);
+    process.exitCode = 1;
+  }
+}
