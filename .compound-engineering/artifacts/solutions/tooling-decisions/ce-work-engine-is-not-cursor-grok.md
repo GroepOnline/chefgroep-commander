@@ -76,4 +76,4 @@ Same-host Grok still collapses to native when the Cursor session already is that
 - Overlay README: `.compound-engineering/README.md`
 - Tracked defaults: `.compound-engineering/config.yaml`
 - Provenance guard: `tests/provenance/ce-overlay.test.mjs`
-- Open overlay PR: GroepOnline/chefgroep-commander#31
+- Open overlay PR: GroepOnline/chefgroep-commander#31 — merged 2026-08-29; the overlay-config guard it carried is now on `main`

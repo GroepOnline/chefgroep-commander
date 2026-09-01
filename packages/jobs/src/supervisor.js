@@ -36,7 +36,9 @@ function shellArgs(shell, command) {
   if (name === 'cmd' || name === 'cmd.exe') return ['/c', command];
   if (name === 'powershell' || name === 'powershell.exe') return ['-Command', command];
   if (name === 'pwsh' || name === 'pwsh.exe') return ['-Command', command];
-  return ['-lc', command];
+  // Child env is explicit/allowlisted; a login shell could source user profiles
+  // and silently reintroduce credentials or mutate PATH outside that contract.
+  return ['-c', command];
 }
 
 /**

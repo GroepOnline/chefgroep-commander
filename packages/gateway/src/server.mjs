@@ -14,7 +14,7 @@ import { FileEngine } from '../../files/src/engine.js';
 import { FileEngineError } from '../../files/src/errors.js';
 import { WorkspaceTransactionEngine, WorkspaceTransactionError } from '../../files/src/workspace-transaction.js';
 import { ServiceControlError, SystemdServiceController } from './service-control.mjs';
-import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
+import { probeNativeCommanderd, runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -465,6 +465,9 @@ export function createGateway(options) {
     }
   }
   const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
+  const nativeCommanderdProbe = nativeCommanderdPath
+    ? probeNativeCommanderd(nativeCommanderdPath)
+    : null;
   const nativeTaskStatePath = options.nativeTaskStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
   const nativeRunStatePath = options.nativeRunStatePath ||
@@ -1206,6 +1209,7 @@ export function createGateway(options) {
         persistDir: options.persistDir || null,
         nativeCommanderdPath,
         startupError: runtimeStartupError,
+        nativeProbe: nativeCommanderdProbe,
       });
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify({

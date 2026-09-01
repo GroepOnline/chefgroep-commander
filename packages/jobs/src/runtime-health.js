@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { LEDGER_STATES, ledgerStructureError } from './runtime-ledger-schema.js';
 
 function emptyCounts() {
@@ -35,6 +36,26 @@ function executable(file) {
   }
 }
 
+export function probeNativeCommanderd(file, { timeoutMs = 2_000, spawn = spawnSync } = {}) {
+  if (!executable(file)) return { available: false, reason: 'native_binary_unavailable' };
+  let result;
+  try {
+    result = spawn(file, [], {
+      encoding: 'utf8',
+      timeout: timeoutMs,
+      env: { PATH: process.env.PATH || '/usr/bin:/bin' },
+    });
+  } catch {
+    return { available: false, reason: 'native_binary_unusable' };
+  }
+  const output = `${result?.stdout || ''}
+${result?.stderr || ''}`;
+  if (result?.error || result?.status !== 2 || !output.includes('usage: commanderd')) {
+    return { available: false, reason: 'native_binary_unusable' };
+  }
+  return { available: true, reason: null };
+}
+
 function sum(ledgers, kind, state) {
   return ledgers.reduce((total, ledger) => total + (ledger.counts?.[kind]?.[state] || 0), 0);
 }
@@ -44,10 +65,12 @@ export function runtimeHealthSnapshot({
   persistDir = null,
   nativeCommanderdPath = null,
   startupError = false,
+  nativeProbe = null,
 } = {}) {
   const persistenceConfigured = Boolean(persistDir);
   const nativeConfigured = Boolean(nativeCommanderdPath);
-  const nativeAvailable = executable(nativeCommanderdPath);
+  const probe = nativeConfigured ? (nativeProbe || probeNativeCommanderd(nativeCommanderdPath)) : null;
+  const nativeAvailable = Boolean(probe?.available);
   const ledgers = persistenceConfigured
     ? [
         summarizeLedger(path.join(persistDir, 'runtime.json'), deviceId),
@@ -60,7 +83,7 @@ export function runtimeHealthSnapshot({
   const tasksLost = sum(ledgers, 'tasks', 'lost');
   const reasons = [];
   if (!nativeConfigured) reasons.push('native_execution_not_configured');
-  if (nativeConfigured && !nativeAvailable) reasons.push('native_binary_unavailable');
+  if (nativeConfigured && !nativeAvailable) reasons.push(probe?.reason || 'native_binary_unavailable');
   if (!persistenceConfigured) reasons.push('runtime_persistence_disabled');
   if (ledgerErrors.length) reasons.push('runtime_ledger_invalid');
   if (startupError) reasons.push('runtime_initialization_failed');

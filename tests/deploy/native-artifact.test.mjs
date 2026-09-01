@@ -22,18 +22,20 @@ function artifactInfo(dir) {
   const hash = fs.readFileSync(path.join(dir, `${artifact}.sha256`), 'utf8').trim().split(/\s+/)[0];
   return { artifact: path.join(dir, artifact), hash };
 }
-function fakeBinary(dir, body = '#!/bin/sh\necho fake-commanderd\n') {
+function fakeBinary(dir, body = '#!/bin/sh\necho \"usage: commanderd <command>\" >&2\nexit 2\n') {
   const file = path.join(dir, 'commanderd');
   fs.writeFileSync(file, body, { mode: 0o755 });
   return file;
 }
-function buildNative(sha, dir, nativeTarget = target(), body) {
+function buildNative(sha, dir, nativeTarget = target(), body, glibcRequired = '2.17') {
   const binary = fakeBinary(dir, body);
   const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
     COMMANDER_NATIVE_BINARY: binary,
     COMMANDER_NATIVE_TARGET: nativeTarget,
     COMMANDER_RUSTC_VERSION: 'rustc test',
     COMMANDER_CARGO_VERSION: 'cargo test',
+    COMMANDER_GLIBC_REQUIRED: glibcRequired,
+    COMMANDER_NATIVE_BUILD_IMAGE: `rust:test@sha256:${'a'.repeat(64)}`,
   });
   assert.equal(result.status, 0, result.stderr);
   return { ...artifactInfo(dir), binary };
@@ -57,6 +59,8 @@ test('native artifact carries target, exact binary digest and deterministic pack
     assert.equal(manifest.artifact_format, 'runtime-native-tar-gzip-v2');
     assert.equal(manifest.native_target, nativeTarget);
     assert.equal(manifest.commanderd_path, 'bin/commanderd');
+    assert.equal(manifest.linux_glibc_required, '2.17');
+    assert.match(manifest.native_build_image, /^rust:test@sha256:[a-f0-9]{64}$/);
     const bytes = fs.readFileSync(path.join(unpack, 'bin/commanderd'));
     assert.equal(manifest.commanderd_sha256, crypto.createHash('sha256').update(bytes).digest('hex'));
     assert.ok(fs.statSync(path.join(unpack, 'bin/commanderd')).mode & 0o100);
@@ -93,6 +97,29 @@ test('native activation preserves config and points through current symlink', ()
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('cutover rejects native artifact above host GLIBC and loader-unusable binary', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const glibcOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-glibc-art-'));
+  const loaderOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-loader-art-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-compat-home-'));
+  try {
+    let built = buildNative(sha, glibcOut, nativeTarget, undefined, '99.99');
+    let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native'], { HOME: home });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /glibc requirement exceeds host compatibility/);
+
+    built = buildNative(sha, loaderOut, nativeTarget, '#!/bin/sh\necho loader-failed >&2\nexit 1\n');
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`], { HOME: home });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /native commanderd startup probe failed/);
+    assert.doesNotMatch(result.stderr, /loader-failed/);
+  } finally {
+    for (const dir of [glibcOut, loaderOut, home]) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -235,6 +262,8 @@ test('artifact workflow is locked to exact-head native build and strict installe
   const builder = fs.readFileSync('scripts/build-native-release-artifact.sh', 'utf8');
   assert.match(workflow, /build-native-release-artifact\.sh "\$SOURCE_SHA" dist-a/);
   assert.match(workflow, /build-native-release-artifact\.sh "\$SOURCE_SHA" dist-b/);
+  assert.match(workflow, /rust:1\.98\.0-bookworm@sha256:[a-f0-9]{64}/);
+  assert.match(workflow, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /install-artifact\.sh/);
   assert.match(workflow, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
@@ -257,6 +286,9 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.ok(workflow.indexOf('Resolve commit identity') < workflow.indexOf('build-native-release-artifact.sh'));
   assert.match(builder, /git -C "\$ROOT" archive "\$SHA"/);
   assert.match(builder, /cargo build[^\n]*--release --locked -p commanderd/);
+  assert.match(builder, /native build image must be pinned by sha256 digest/);
+  assert.match(builder, /objdump -T/);
+  assert.match(builder, /above supported GLIBC_/);
   assert.match(builder, /--remap-path-prefix/);
 });
 
@@ -320,13 +352,13 @@ test('same-SHA native reuse fail-closes when staged commanderd digest diverges',
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-reuse-home-'));
   const configRoot = path.join(home, '.config');
   try {
-    const first = buildNative(sha, firstOut, nativeTarget, '#!/bin/sh\necho fake-a\n');
+    const first = buildNative(sha, firstOut, nativeTarget, '#!/bin/sh\necho \"usage: commanderd fake-a\" >&2\nexit 2\n');
     let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${first.artifact}`, `--sha256=${first.hash}`, '--require-native', '--apply'], {
       HOME: home, XDG_CONFIG_HOME: configRoot,
     });
     assert.equal(result.status, 0, result.stderr);
 
-    const second = buildNative(sha, secondOut, nativeTarget, '#!/bin/sh\necho fake-b\n');
+    const second = buildNative(sha, secondOut, nativeTarget, '#!/bin/sh\necho \"usage: commanderd fake-b\" >&2\nexit 2\n');
     assert.notEqual(first.hash, second.hash);
     result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${second.artifact}`, `--sha256=${second.hash}`, '--require-native', '--apply'], {
       HOME: home, XDG_CONFIG_HOME: configRoot,
