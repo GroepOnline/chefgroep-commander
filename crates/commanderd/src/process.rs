@@ -715,7 +715,10 @@ mod tests {
             "export PROFILE_LEAK=from-profile\nprintf profile-loaded >&2\n",
         )
         .unwrap();
-        let mut req = request("job_no_login_profile", r#"printf '%s' "${PROFILE_LEAK:-clean}""#);
+        let mut req = request(
+            "job_no_login_profile",
+            r#"printf '%s' "${PROFILE_LEAK:-clean}""#,
+        );
         req.env.insert("HOME".into(), home.display().to_string());
         req.env.insert("PATH".into(), "/usr/bin:/bin".into());
         supervisor.spawn(req).unwrap();
@@ -759,9 +762,7 @@ mod tests {
     #[test]
     fn native_stdin_can_be_closed_to_deliver_eof() {
         let (mut supervisor, path) = supervisor("stdin-eof");
-        supervisor
-            .spawn(request("job_stdin_eof", "cat"))
-            .unwrap();
+        supervisor.spawn(request("job_stdin_eof", "cat")).unwrap();
         supervisor
             .write_stdin("job_stdin_eof", "hello-eof")
             .unwrap();
