@@ -9,53 +9,121 @@
  * stay in filesystem.ts / terminal-manager.ts.
  */
 import {
-  boundWindow,
   createJob,
   createRunResult,
   formatAddress,
   newId,
 } from '../../protocol/src/index.js';
-import { AuditStore } from '../../audit/src/index.js';
+import { redact } from '../../audit/src/index.js';
+import { AuditStore, AuditConfigError, resolveAuditDbPath } from '../../audit/src/index.js';
+import { getSharedSupervisor, peekSharedSupervisor } from '../../jobs/src/index.js';
 
 let identity = null;
 let auditStore = null;
+let injectedAuditStore = null;
+let ownsAuditStore = true;
 
-export function resetCompatProtocolForTests() {
+export class CompatIdentityError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'CompatIdentityError';
+  }
+}
+
+export function resetCompatProtocolForTests({ isolatedMemory = true } = {}) {
   identity = null;
-  if (auditStore) {
+  injectedAuditStore = null;
+  if (ownsAuditStore && auditStore) {
     try {
       auditStore.close();
     } catch {
       // already closed
     }
   }
-  auditStore = null;
+  if (isolatedMemory) {
+    auditStore = new AuditStore({ path: ':memory:' });
+    ownsAuditStore = true;
+  } else {
+    auditStore = null;
+    ownsAuditStore = true;
+  }
 }
 
-export function getCompatIdentity() {
+export function setCompatAuditStore(store) {
+  if (ownsAuditStore && auditStore && auditStore !== store) {
+    try {
+      auditStore.close();
+    } catch {
+      // already closed
+    }
+  }
+  auditStore = store;
+  injectedAuditStore = store;
+  ownsAuditStore = false;
+}
+
+function assertDeviceMatchesSupervisor(device_id) {
+  const shared = peekSharedSupervisor();
+  if (device_id && shared && shared.device_id !== device_id) {
+    throw new CompatIdentityError('COMMANDER_DEVICE_ID does not match supervisor device');
+  }
+  return shared;
+}
+
+export function getCompatIdentity({ requireAuthoritativeSession = false } = {}) {
+  const device_id = process.env.COMMANDER_DEVICE_ID;
+  const shared = assertDeviceMatchesSupervisor(device_id);
+  const authoritativeSession =
+    process.env.COMMANDER_SESSION_ID || shared?.defaultSession?.session_id || null;
+  if (identity && device_id && identity.device_id !== device_id) {
+    throw new CompatIdentityError('COMMANDER_DEVICE_ID does not match cached identity');
+  }
+  if (identity && authoritativeSession && identity.session_id !== authoritativeSession) {
+    throw new CompatIdentityError('COMMANDER_SESSION_ID does not match cached identity');
+  }
+  if (requireAuthoritativeSession && !authoritativeSession) {
+    throw new CompatIdentityError(
+      'file mutation requires COMMANDER_SESSION_ID or a supervisor-owned session',
+    );
+  }
   if (!identity) {
+    if (!device_id) {
+      throw new CompatIdentityError('COMMANDER_DEVICE_ID is required');
+    }
     identity = {
-      device_id: process.env.COMMANDER_DEVICE_ID || newId('dev'),
-      session_id: process.env.COMMANDER_SESSION_ID || newId('ses'),
-      host: process.env.COMMANDER_HOST || 'local',
+      device_id,
+      session_id: authoritativeSession || newId('ses'),
+      host: process.env.COMMANDER_HOST || shared?.host || 'local',
       cwd: process.cwd(),
     };
   }
   return identity;
 }
 
-export function getCompatAuditStore() {
-  if (auditStore) return auditStore;
-  const filePath = process.env.COMMANDER_AUDIT_PATH;
-  auditStore = filePath ? new AuditStore({ path: filePath }) : new AuditStore({ path: ':memory:' });
-  return auditStore;
+function auditStoreForSupervisor(supervisor) {
+  if (supervisor?.auditStore) {
+    setCompatAuditStore(supervisor.auditStore);
+    return supervisor.auditStore;
+  }
+  return getCompatAuditStore();
 }
 
-function pidFromMcpResult(raw) {
-  if (Number.isInteger(raw?._meta?.pid)) return raw._meta.pid;
-  const text = raw?.content?.[0]?.text ?? '';
-  const match = text.match(/PID (-?\d+)/i);
-  return match ? Number(match[1]) : null;
+export function getCompatAuditStore() {
+  if (injectedAuditStore) return injectedAuditStore;
+  if (auditStore) return auditStore;
+  const persistDir = process.env.COMMANDER_JOBS_DIR || null;
+  const dbPath = resolveAuditDbPath({ persistDir });
+  if (!dbPath) {
+    throw new AuditConfigError(
+      'compat audit requires COMMANDER_JOBS_DIR or an isolated COMMANDER_AUDIT_PATH',
+    );
+  }
+  if (dbPath === ':memory:') {
+    throw new AuditConfigError('COMMANDER_AUDIT_PATH=:memory: is not allowed outside tests');
+  }
+  auditStore = new AuditStore({ path: dbPath });
+  ownsAuditStore = true;
+  return auditStore;
 }
 
 function mcpFromRunResult(result, { text, isError = false } = {}) {
@@ -100,7 +168,7 @@ function wrapFileMutation({
   text,
   redacted_summary,
 } = {}) {
-  const id = getCompatIdentity();
+  const id = getCompatIdentity({ requireAuthoritativeSession: true });
   const job_id = newId('job');
   const address = {
     device_id: id.device_id,
@@ -211,47 +279,88 @@ export function wrapSnapshotRevert({
 }
 
 export function wrapStartProcess(raw, { command, cwd } = {}) {
-  const id = getCompatIdentity();
-  const job_id = newId('job');
-  const address = {
-    device_id: id.device_id,
-    session_id: id.session_id,
+  const meta = raw?._meta && typeof raw._meta === 'object' ? raw._meta : {};
+  const job_id = typeof meta.job_id === 'string' && meta.job_id ? meta.job_id : null;
+  const metaPid = Number.isInteger(meta.pid) ? meta.pid : null;
+  if (!job_id || metaPid == null || metaPid <= 0) {
+    if (raw?.isError) {
+      // Fail-closed audit doctrine: rejected start_process attempts must be
+      // recorded. Adopt the supervisor's authoritative device_id and write a
+      // synthetic audit row before returning the raw donor error envelope,
+      // so the security chain sees the rejection. Without this, every error
+      // path inside startProcess (Zod failure, commandManager.validateCommand
+      // reject, terminalManager pid=-1, blocked-Command UX) silently escapes
+      // the audit chain.
+      try {
+        const supervisor = peekSharedSupervisor();
+        const store = auditStoreForSupervisor(supervisor);
+        appendAudit(store, {
+          type: 'job.fail',
+          action: 'start_process',
+          status: 'rejected',
+          address: {
+            device_id: supervisor?.device_id || meta.device_id || null,
+            session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
+            job_id: newId('job'),
+          },
+          redacted_summary: redact(`start_process rejected: ${String(command ?? '').slice(0, 80)}`),
+        });
+      } catch (auditErr) {
+        if (!(auditErr instanceof AuditConfigError)) throw auditErr;
+        // No audit store configured — fall through and return raw so the
+        // donor's rejection envelope still reaches the caller.
+      }
+      return raw;
+    }
+    throw new CompatIdentityError('start_process requires adopted job_id and structured pid');
+  }
+
+  const supervisor = getSharedSupervisor();
+  const job = supervisor.getJob({
+    device_id: meta.device_id || supervisor.device_id,
+    session_id: meta.session_id,
     job_id,
-  };
-  const text = raw?.content?.[0]?.text ?? '';
-  const pid = pidFromMcpResult(raw);
+  });
+  if (!job) {
+    throw new CompatIdentityError(`unknown adopted job ${job_id}`);
+  }
+
+  const pid = Number.isInteger(job.pid) ? job.pid : metaPid;
   const isError = Boolean(raw?.isError);
   let status = 'running';
   if (isError) status = 'failed';
-  else if (/Process (exited|finished)|✅/i.test(text)) status = 'exited';
-  const store = getCompatAuditStore();
-  const bounded = boundWindow(text);
-  const blob_refs = [];
-  if (bounded.truncated) {
-    blob_refs.push(store.putBlob(text));
-  }
+  else if (job.timeoutKilled) status = 'timeout';
+  else if (job.exited) status = job.signal ? 'signaled' : 'exited';
+
+  const address = {
+    device_id: job.device_id,
+    session_id: job.session_id,
+    job_id: job.job_id,
+  };
+  const text = raw?.content?.[0]?.text ?? '';
+  const store = auditStoreForSupervisor(supervisor);
   const recorded = appendAudit(store, {
     type: isError ? 'job.fail' : 'job.start',
     action: 'start_process',
     status,
     address,
-    redacted_summary: `start_process ${String(command ?? '').slice(0, 80)}`,
-    blob_refs,
+    redacted_summary: redact(`start_process ${String(command ?? '').slice(0, 80)}`),
   });
   const result = createRunResult({
     ...address,
     status,
-    exit_code: isError ? 1 : null,
-    stdout: text,
+    exit_code: isError ? 1 : job.exitCode,
+    // Donor terminal text is presentation-only. It may contain human-formatted
+    // PID/status lines and is not structured process stdout.
+    stdout: '',
     stderr: '',
     duration_ms: 0,
-    cwd: cwd ?? id.cwd,
-    host: id.host,
+    cwd: cwd ?? job.cwd,
+    host: supervisor.host,
     pid,
     files_changed: [],
     snapshot_id: null,
     audit_id: recorded.audit_id,
   });
-  createJob({ ...address, pid, state: status });
   return mcpFromRunResult(result, { text, isError });
 }

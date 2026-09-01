@@ -11,6 +11,7 @@ import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
+import { AuditConfigError, AuditWriteError } from '../../audit/src/index.js';
 import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
 import { createScreenshotResult, decodeScreenshotResult, SCREENSHOT_OMIT_REASON, sha256hex } from '../../protocol/src/index.js';
 
@@ -439,7 +440,7 @@ export function createGateway(options) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. Treat tool result structuredContent as the protocol truth; content text is display-only and must not be scraped for PID, status, or addresses. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -673,6 +674,8 @@ export function createGateway(options) {
             prepared,
             timeoutMs,
             host: deviceId,
+            auditStore: taskSupervisor.auditStore,
+            principal: taskPolicy.principal.id,
           });
         } else {
           ({ result: envelope } = await taskSupervisor.run({
@@ -692,6 +695,9 @@ export function createGateway(options) {
       } catch (err) {
         if (err instanceof PolicyDeniedError) {
           return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+        }
+        if (err instanceof AuditWriteError || err instanceof AuditConfigError) {
+          return jsonRpcError(id, -32006, err.message, { code: 'AUDIT_UNAVAILABLE' });
         }
         throw err;
       }
@@ -862,6 +868,7 @@ export function createGateway(options) {
         taskRunner.dispose?.(),
         nativeRunClient?.close?.(),
       ]);
+      taskSupervisor.dispose?.();
     },
   };
 }

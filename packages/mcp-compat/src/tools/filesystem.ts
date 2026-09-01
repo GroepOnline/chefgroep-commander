@@ -11,6 +11,7 @@ import { configManager } from '../config-manager.js';
 import type { FileResult, MultiFileResult, ReadOptions } from '../utils/file-types.js';
 import { FileEngine, isPathAllowed as filesIsPathAllowed } from '../../../files/src/index.js';
 import { Policy } from '../../../policy/src/index.js';
+import { getCompatAuditStore, getCompatIdentity } from '../protocol-adapter.js';
 
 export type { FileResult, MultiFileResult, ReadOptions } from '../utils/file-types.js';
 
@@ -60,6 +61,8 @@ export function peekMutationFlags(args: unknown): { expectedHash?: string; dryRu
 }
 
 export async function getFileEngine(): Promise<FileEngine> {
+  getCompatIdentity();
+  getCompatAuditStore();
   const allowedDirectories = await getAllowedDirs();
   const snapshotDir =
     process.env.COMMANDER_SNAPSHOT_DIR

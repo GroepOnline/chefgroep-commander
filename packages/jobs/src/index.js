@@ -1,6 +1,6 @@
 export { ENV_ALLOWLIST, buildChildEnv, repairedPathExt } from './env.js';
 export { AffinityError, assertDeviceAffinity, pickAddress } from './address.js';
-export { getLocalIdentity, resetIdentityForTests } from './identity.js';
+export { getLocalIdentity, IdentityError, resetIdentityForTests } from './identity.js';
 export { BANNED_HOME_DIRS, JobsPathError, assertIsolatedStatePath } from './paths.js';
 export { DEFAULT_RING_BYTES, OutputRing } from './ring.js';
 export { WAIT_POLICIES, WaitError, assertWaitPolicy, evaluateWait } from './wait.js';
@@ -15,6 +15,8 @@ export { CommanderdClient } from './commanderd-client.js';
 export {
   JobSupervisor,
   getSharedSupervisor,
+  installSharedSupervisor,
+  peekSharedSupervisor,
   killProcessGroup,
   resetSharedSupervisorForTests,
 } from './supervisor.js';
