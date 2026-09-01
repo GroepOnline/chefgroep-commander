@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Install pinned runtime dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Provenance + license pin
         run: node --test tests/provenance/*.test.mjs
       - name: Version sync (package.json ↔ Cargo workspace)
@@ -58,6 +60,10 @@ jobs:
         env:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/gateway/*.test.mjs
+      - name: Target fabric + Daytona runtime composition
+        env:
+          COMMANDER_TEST_ISOLATED: '1'
+        run: node --test tests/targets/*.test.mjs
       - name: Capability policy (isolated tmp)
         env:
           COMMANDER_TEST_ISOLATED: '1'
