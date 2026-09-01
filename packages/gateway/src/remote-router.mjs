@@ -45,6 +45,14 @@ export function parseDeviceRoutes(raw) {
   return out;
 }
 
+function requiredCapabilitiesForRequest(request) {
+  if (request?.method !== 'tools/call') return [];
+  const tool = request?.params?.name;
+  if (tool === 'machine.run' || tool === 'machine.task') return ['process.exec'];
+  if (tool === 'machine.screenshot') return ['screen.capture'];
+  return [];
+}
+
 export class RemoteDeviceRouter {
   constructor({
     routes = {},
@@ -86,7 +94,10 @@ export class RemoteDeviceRouter {
     if (!baseUrl) throw new RemoteRouteError(`unknown remote device: ${deviceId}`, 'UNKNOWN_DEVICE');
     if (this.deviceRegistry) {
       try {
-        this.deviceRegistry.assertEligible(deviceId, { adapter: this.adapterName });
+        this.deviceRegistry.assertEligible(deviceId, {
+          adapter: this.adapterName,
+          requiredCapabilities: requiredCapabilitiesForRequest(request),
+        });
       } catch {
         throw new RemoteRouteError(
           `remote device ${deviceId} is not eligible for adapter ${this.adapterName}`,

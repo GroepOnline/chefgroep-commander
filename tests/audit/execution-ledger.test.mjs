@@ -63,3 +63,21 @@ test("execution queries filter before limit and counts are exact", () => {
     store.close();
   }
 });
+
+test("execution filters use dedicated indexes instead of scanning the full audit chain", () => {
+  const store = new AuditStore();
+  try {
+    const adapterFilter = store._executionWhere({ adapter: 'rdc' });
+    const adapterPlan = store.db.prepare(
+      `EXPLAIN QUERY PLAN SELECT COUNT(*) FROM events WHERE ${adapterFilter.where}`,
+    ).all(...adapterFilter.params).map((row) => row.detail).join('\n');
+    const deviceFilter = store._executionWhere({ device_id: 'dev_build' });
+    const devicePlan = store.db.prepare(
+      `EXPLAIN QUERY PLAN SELECT COUNT(*) FROM events WHERE ${deviceFilter.where}`,
+    ).all(...deviceFilter.params).map((row) => row.detail).join('\n');
+    assert.match(adapterPlan, /events_execution_adapter_idx/);
+    assert.match(devicePlan, /events_type_device_idx/);
+  } finally {
+    store.close();
+  }
+});

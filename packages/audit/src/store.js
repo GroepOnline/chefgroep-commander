@@ -228,7 +228,9 @@ export class AuditStore {
     if (duration != null && (!Number.isFinite(duration) || duration < 0)) {
       throw new Error('execution duration_ms must be a non-negative number');
     }
-    const capabilities = Array.isArray(input.capabilities) ? input.capabilities.map(String) : [];
+    const capabilities = Array.isArray(input.capabilities)
+      ? input.capabilities.map((value) => redact(String(value)))
+      : [];
     if (capabilities.length > 64 || capabilities.some((value) => value.length > 256)) {
       throw new Error('execution capabilities exceed bounds');
     }
@@ -269,7 +271,8 @@ export class AuditStore {
       ['repo', repo],
     ]) {
       if (value == null || value === '') continue;
-      clauses.push(`json_extract(canonical_json, '$.${field}') = ?`);
+      if (field === 'device_id' || field === 'principal') clauses.push(`${field} = ?`);
+      else clauses.push(`json_extract(canonical_json, '$.${field}') = ?`);
       params.push(String(value));
     }
     return { where: clauses.join(' AND '), params };

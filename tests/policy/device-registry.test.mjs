@@ -119,3 +119,39 @@ test("assertEligible reports lifecycle and adapter health as separate fail-close
   assert.throws(() => registry.assertEligible("dev_maint", { adapter: "rdc" }), /lifecycle_maintenance/);
   assert.throws(() => registry.assertEligible("dev_agent_down", { adapter: "rdc" }), /adapter_offline/);
 });
+
+test("device inventory rejects coerced collection and priority shapes", () => {
+  for (const device of [
+    { device_id: "dev_bad_roles", roles: "build" },
+    { device_id: "dev_bad_caps", capabilities: "process.exec" },
+    { device_id: "dev_bad_roots", allowed_roots: "/srv" },
+    { device_id: "dev_bad_adapters", adapters: [] },
+    { device_id: "dev_bad_priority", priority: "10" },
+  ]) {
+    assert.throws(
+      () => new policy.DeviceRegistry({ devices: [device] }),
+      /device (roles|capabilities|allowed_roots|adapters|priority)/,
+    );
+  }
+});
+
+test("device registry rejects a non-array requiredCapabilities query", () => {
+  const registry = new policy.DeviceRegistry({ devices: [
+    { device_id: "dev_build", lifecycle: "active", health: "healthy" },
+  ] });
+  assert.throws(
+    () => registry.check("dev_build", { requiredCapabilities: "process.exec" }),
+    /requiredCapabilities must be an array/,
+  );
+});
+
+test("device inventory rejects coerced device ids and unsafe adapter names", () => {
+  assert.throws(
+    () => new policy.DeviceRegistry({ devices: [{ device_id: 42 }] }),
+    /device_id must be a non-empty string/,
+  );
+  assert.throws(
+    () => policy.parseDeviceInventory('{"devices":[{"device_id":"dev_build","adapters":{"__proto__":{"health":"healthy","credential_state":"valid"}}}]}'),
+    /invalid adapter name/,
+  );
+});

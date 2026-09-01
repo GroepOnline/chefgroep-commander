@@ -287,14 +287,25 @@ function executionMetadata({
   capabilities,
   durationMs,
 } = {}) {
+  if (capabilities != null && !Array.isArray(capabilities)) {
+    throw new CompatIdentityError('execution capabilities must be an array');
+  }
   return {
     adapter: adapter ?? process.env.COMMANDER_EXECUTION_ADAPTER ?? 'mcp-compat',
     correlation_id: correlationId ?? process.env.COMMANDER_CORRELATION_ID ?? null,
     intent: intent ?? process.env.COMMANDER_EXECUTION_INTENT ?? 'start_process',
     repo: repo ?? process.env.COMMANDER_EXECUTION_REPO ?? null,
-    principal: principal ?? process.env.COMMANDER_EXECUTION_PRINCIPAL ?? 'mcp-compat',
-    capabilities: Array.isArray(capabilities) ? capabilities : [],
+    principal: principal ?? process.env.COMMANDER_EXECUTION_PRINCIPAL ?? null,
+    capabilities: capabilities ?? null,
     duration_ms: durationMs ?? 0,
+  };
+}
+
+function executionWithSupervisor(execution, supervisor) {
+  return {
+    ...execution,
+    principal: execution.principal ?? supervisor?.policy?.principal?.id ?? 'mcp-compat',
+    capabilities: execution.capabilities ?? supervisor?.policy?.capabilities ?? [],
   };
 }
 
@@ -335,7 +346,7 @@ export function wrapStartProcess(raw, {
           job_id: newId('job'),
           command,
           cwd,
-          ...execution,
+          ...executionWithSupervisor(execution, supervisor),
           redacted_summary: `${execution.adapter} start_process rejected`,
         });
       } catch (auditErr) {
@@ -378,7 +389,7 @@ export function wrapStartProcess(raw, {
     status,
     command,
     cwd: cwd ?? job.cwd,
-    ...execution,
+    ...executionWithSupervisor(execution, supervisor),
     redacted_summary: `${execution.adapter} start_process ${status}`,
   });
   const result = createRunResult({

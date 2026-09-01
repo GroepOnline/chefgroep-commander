@@ -96,3 +96,16 @@ test('Address / AuditEvent / Session defs exist', () => {
   assert.match(SCHEMA.$defs.Session.properties.env_keys.description, /Never values/);
   assert.match(SCHEMA.$defs.Job.properties.pid.description, /Never a cross-device route key/);
 });
+
+
+test('AuditEvent schema documents optional execution provenance fields', () => {
+  const audit = SCHEMA.$defs.AuditEvent;
+  for (const key of [
+    'adapter', 'correlation_id', 'intent', 'repo', 'cwd',
+    'duration_ms', 'command_sha256', 'capabilities',
+  ]) {
+    assert.ok(audit.properties[key], `missing AuditEvent property ${key}`);
+  }
+  assert.equal(audit.properties.command_sha256.pattern, '^[0-9a-f]{64}$');
+  assert.equal(audit.properties.capabilities.type, 'array');
+});

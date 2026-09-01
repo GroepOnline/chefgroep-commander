@@ -25,12 +25,25 @@ function normalizeAdapter(name, input) {
   return Object.freeze({ health, credential_state });
 }
 
+function normalizeStringArray(name, value) {
+  if (value === undefined) return Object.freeze([]);
+  if (!Array.isArray(value)) {
+    throw new PolicyDeniedError(`device ${name} must be an array`);
+  }
+  if (value.some((item) => typeof item !== 'string' || item.length === 0)) {
+    throw new PolicyDeniedError(`device ${name} must contain non-empty strings`);
+  }
+  return Object.freeze([...value]);
+}
+
 function normalizeDevice(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new PolicyDeniedError('device record is required');
   }
-  const device_id = String(input.device_id || '').trim();
-  if (!device_id) throw new PolicyDeniedError('device_id is required');
+  if (typeof input.device_id !== 'string' || input.device_id.trim().length === 0) {
+    throw new PolicyDeniedError('device_id must be a non-empty string');
+  }
+  const device_id = input.device_id.trim();
   const lifecycle = input.lifecycle ?? 'active';
   const health = input.health ?? 'unknown';
   if (!DEVICE_LIFECYCLES.includes(lifecycle)) {
@@ -39,20 +52,41 @@ function normalizeDevice(input) {
   if (!DEVICE_HEALTH.includes(health)) {
     throw new PolicyDeniedError(`invalid device health ${health}`);
   }
-  const adapters = {};
+  if (input.adapters !== undefined && (
+    !input.adapters || typeof input.adapters !== 'object' || Array.isArray(input.adapters)
+  )) {
+    throw new PolicyDeniedError('device adapters must be an object');
+  }
+  if (input.priority !== undefined && (
+    typeof input.priority !== 'number' || !Number.isFinite(input.priority)
+  )) {
+    throw new PolicyDeniedError('device priority must be a finite number');
+  }
+  const adapters = Object.create(null);
   for (const [name, state] of Object.entries(input.adapters || {})) {
-    adapters[String(name)] = normalizeAdapter(name, state);
+    if (!/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/.test(name)) {
+      throw new PolicyDeniedError(`invalid adapter name ${name}`);
+    }
+    adapters[name] = normalizeAdapter(name, state);
   }
   return Object.freeze({
     device_id,
     lifecycle,
     health,
-    roles: Object.freeze([...(input.roles || [])].map(String)),
-    capabilities: Object.freeze([...(input.capabilities || [])].map(String)),
-    allowed_roots: Object.freeze([...(input.allowed_roots || [])].map(String)),
+    roles: normalizeStringArray('roles', input.roles),
+    capabilities: normalizeStringArray('capabilities', input.capabilities),
+    allowed_roots: normalizeStringArray('allowed_roots', input.allowed_roots),
     adapters: Object.freeze(adapters),
-    priority: Number.isFinite(input.priority) ? Number(input.priority) : 100,
+    priority: input.priority ?? 100,
   });
+}
+
+function hasCapability(device, required) {
+  if (device.capabilities.includes(required)) return true;
+  if (!required.includes(':')) {
+    return device.capabilities.some((value) => value.startsWith(`${required}:`));
+  }
+  return false;
 }
 
 export class DeviceRegistry {
@@ -71,6 +105,9 @@ export class DeviceRegistry {
   list() { return [...this.devices.values()]; }
 
   check(deviceId, { adapter = null, requiredCapabilities = [], requireOnline = true } = {}) {
+    if (!Array.isArray(requiredCapabilities)) {
+      throw new PolicyDeniedError('requiredCapabilities must be an array');
+    }
     const device = this.get(deviceId);
     if (!device) return { eligible: false, reason: 'unknown_device', device: null };
     if (device.lifecycle !== 'active') {
@@ -90,7 +127,7 @@ export class DeviceRegistry {
       }
     }
     const required = [...requiredCapabilities].map(String);
-    const missing = required.find((capability) => !device.capabilities.includes(capability));
+    const missing = required.find((capability) => !hasCapability(device, capability));
     if (missing) return { eligible: false, reason: `missing_capability:${missing}`, device };
     return { eligible: true, reason: 'eligible', device };
   }

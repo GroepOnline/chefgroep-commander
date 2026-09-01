@@ -104,6 +104,30 @@ test('remote router forwards only when registry lifecycle, host and adapter stat
   assert.equal(call, 2);
 });
 
+test('remote router requires the device capability implied by the requested tool', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  let fetchCalls = 0;
+  const registry = new DeviceRegistry({ devices: [{
+    device_id: 'dev_remote', lifecycle: 'active', health: 'healthy',
+    capabilities: ['process.exec:trusted'],
+    adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+  }] });
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async () => { fetchCalls += 1; throw new Error('must not fetch'); },
+    deviceRegistry: registry,
+    adapterName: 'rdc',
+  });
+  await assert.rejects(
+    () => router.forward('dev_remote', {
+      jsonrpc: '2.0', id: 3, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
+    }),
+    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE',
+  );
+  assert.equal(fetchCalls, 0);
+});
+
 test('forward abort uses constructor timeoutMs by default', async () => {
   const { delays, restore } = trackSetTimeoutDelays();
   try {

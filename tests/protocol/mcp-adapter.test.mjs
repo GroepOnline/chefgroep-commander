@@ -288,3 +288,46 @@ test('AuditStore.searchFts rejects oversized and malformed queries with structur
     await fs.promises.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('start_process execution provenance inherits supervisor principal and capabilities by default', async () => {
+  resetCompatProtocolForTests();
+  const cwd = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'commander-wrap-provenance-'));
+  const device_id = newId('dev');
+  const previousPrincipal = process.env.COMMANDER_EXECUTION_PRINCIPAL;
+  const previousDevice = process.env.COMMANDER_DEVICE_ID;
+  delete process.env.COMMANDER_EXECUTION_PRINCIPAL;
+  process.env.COMMANDER_DEVICE_ID = device_id;
+  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  const session = supervisor.openSession({ device_id, cwd });
+  const child = spawn('sleep', ['8'], { cwd, detached: process.platform !== 'win32', stdio: 'ignore' });
+  const job = supervisor.adopt({ child, device_id, session_id: session.session_id, command: 'sleep 8', cwd });
+  installSharedSupervisor(supervisor);
+  try {
+    const mcp = wrapStartProcess({
+      content: [{ type: 'text', text: 'started' }],
+      _meta: { pid: child.pid, job_id: job.job_id, device_id, session_id: session.session_id },
+    }, { command: 'sleep 8', cwd });
+    const row = getCompatAuditStore().db
+      .prepare('SELECT canonical_json FROM events WHERE audit_id = ?')
+      .get(mcp.structuredContent.audit_id);
+    const parsed = JSON.parse(row.canonical_json);
+    assert.equal(parsed.principal, 'jobs');
+    assert.ok(parsed.capabilities.includes('process.exec:sandboxed'));
+    supervisor.cancel({ device_id, session_id: session.session_id, job_id: job.job_id });
+  } finally {
+    if (previousPrincipal === undefined) delete process.env.COMMANDER_EXECUTION_PRINCIPAL;
+    else process.env.COMMANDER_EXECUTION_PRINCIPAL = previousPrincipal;
+    if (previousDevice === undefined) delete process.env.COMMANDER_DEVICE_ID;
+    else process.env.COMMANDER_DEVICE_ID = previousDevice;
+    resetSharedSupervisorForTests();
+    resetCompatProtocolForTests();
+    await fs.promises.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('start_process execution metadata rejects non-array capability provenance', () => {
+  assert.throws(
+    () => wrapStartProcess({}, { command: 'true', capabilities: 'process.exec:trusted' }),
+    /execution capabilities must be an array/,
+  );
+});
