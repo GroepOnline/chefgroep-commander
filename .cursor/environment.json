@@ -1,0 +1,12 @@
+{
+  "name": "ChefGroep Commander",
+  "install": "bash scripts/cloud-agent-install.sh",
+  "ports": [{ "name": "commander-gateway", "port": 18791 }],
+  "terminals": [
+    {
+      "name": "commander-gateway",
+      "description": "First-party Streamable-HTTP MCP gateway (loopback only, ADR-0006) wired to the native Rust commanderd engine. Health: http://127.0.0.1:18791/healthz, MCP: http://127.0.0.1:18791/mcp.",
+      "command": "export PATH=\"/usr/local/cargo/bin:$PATH\"; mkdir -p \"$HOME/.commander/jobs\"; COMMANDER_DEVICE_ID=\"dev-cloud-$(hostname)\" COMMANDER_HOST=127.0.0.1 COMMANDER_PORT=18791 COMMANDER_JOBS_DIR=\"$HOME/.commander/jobs\" COMMANDER_COMMANDERD_BIN=\"$PWD/target/release/commanderd\" node packages/gateway/src/cli.mjs"
+    }
+  ]
+}

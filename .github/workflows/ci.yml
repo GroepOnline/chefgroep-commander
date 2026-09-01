@@ -83,20 +83,56 @@ jobs:
           COMMANDER_TEST_ISOLATED: '1'
         run: node --test tests/ingress/*.test.mjs
 
+  node-compat:
+    name: node-compat
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    timeout-minutes: 15
+    env:
+      COMMANDER_TEST_ISOLATED: '1'
+      DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.22.1'
+      - name: Install locked Node dependencies
+        env:
+          HUSKY: '0'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify supported Node runtime and SQLite FTS5
+        run: |
+          node --version | grep -F 'v22.22.1'
+          node - <<'NODE'
+          const { DatabaseSync } = require('node:sqlite');
+          const db = new DatabaseSync(':memory:');
+          db.exec('CREATE VIRTUAL TABLE commander_fts5_probe USING fts5(content)');
+          console.log('FTS5_OK');
+          NODE
+          npm test
+
   merge-gate:
     name: merge-gate
     if: always()
-    needs: [baseline]
+    needs: [baseline, node-compat]
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 5
     steps:
       - name: Require every mandatory job to succeed
         env:
           BASELINE_RESULT: ${{ needs.baseline.result }}
+          NODE_COMPAT_RESULT: ${{ needs.node-compat.result }}
         run: |
           set -euo pipefail
           if [ "$BASELINE_RESULT" != "success" ]; then
             echo "merge-gate blocked: baseline result was $BASELINE_RESULT"
             exit 1
           fi
-          echo "merge-gate passed: baseline result was success"
+          if [ "$NODE_COMPAT_RESULT" != "success" ]; then
+            echo "merge-gate blocked: node-compat result was $NODE_COMPAT_RESULT"
+            exit 1
+          fi
+          echo "merge-gate passed: baseline and node-compat succeeded"

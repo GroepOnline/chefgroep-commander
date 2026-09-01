@@ -50,16 +50,15 @@ async function waitForSession(manager) {
 
 test('SearchManager timeout kills a catastrophic regexp worker', async () => {
   await withCorpus(async (root) => {
-    // This is intentionally pathological, but bounded so the test itself
-    // does not leave a V8 regexp running for seconds after the worker is
-    // terminated.
-    await fs.writeFile(path.join(root, 'catastrophic.txt'), `${'a'.repeat(20)}X`);
+    // Keep the regexp pathological enough that the parent deadline wins even
+    // on a fast Cloud VM, while remaining bounded if worker termination regresses.
+    await fs.writeFile(path.join(root, 'catastrophic.txt'), `${'a'.repeat(24)}X`);
     const manager = new SearchManager();
     const result = await manager.startSearch({
       rootPath: root,
       pattern: '(a+)+$',
       searchType: 'content',
-      timeout: 100,
+      timeout: 20,
       maxResults: 10,
     });
 
