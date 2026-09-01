@@ -45,6 +45,8 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /scripts\/ci\/install-ci-tool\.sh actionlint/);
   assert.match(workflow, /actionlint .*\.github\/workflows\/\*\.yml/);
   assert.match(workflow, /shellcheck --severity=warning -x/);
+  assert.match(workflow, /rustup\" toolchain list \| grep -F '1\.98\.0-'/);
+  assert.match(workflow, /printf '%s\\n' \"\$HOME\/\.cargo\/bin\" >> \"\$GITHUB_PATH\"/);
   assert.match(workflow, /cargo fmt --all -- --check/);
   assert.match(workflow, /cargo clippy --workspace --all-targets --locked -- -D warnings/);
   assert.match(workflow, /cargo test --workspace --locked/);
@@ -71,6 +73,7 @@ test('CI validates pull requests without unsafe trigger or credential persistenc
   assert.doesNotMatch(workflow, /pull_request_target/);
   assert.match(workflow, /^permissions:\n  contents: read\s*$/m);
   assert.doesNotMatch(workflow, /persist-credentials:\s*true/);
+  assert.doesNotMatch(workflow, /^\s+cache:\s*npm\s*$/m);
 
   const push = workflow.match(/^  push:\n([\s\S]*?)(?=^  pull_request:)/m)?.[1] ?? '';
   assert.match(push, /^    branches: \[main\]\s*$/m);

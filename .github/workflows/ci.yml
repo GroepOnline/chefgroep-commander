@@ -25,7 +25,6 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
-          cache: npm
       - name: Install pinned workflow linter
         run: scripts/ci/install-ci-tool.sh actionlint
       - name: Verify quality toolchain
@@ -76,7 +75,6 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
-          cache: npm
       - name: Install locked Node dependencies
         env:
           HUSKY: '0'
@@ -99,6 +97,12 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
+      - name: Activate pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          test -x "$HOME/.cargo/bin/rustup"
+          "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
+          printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Verify pinned Rust toolchain
         run: |
           rustc --version | grep -F 'rustc 1.98.0'
@@ -124,7 +128,6 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
-          cache: npm
       - name: Install pinned security scanners
         run: scripts/ci/install-ci-tool.sh gitleaks zizmor
       - name: Verify security scanner versions
@@ -150,7 +153,12 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
-          cache: npm
+      - name: Activate pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          test -x "$HOME/.cargo/bin/rustup"
+          "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
+          printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build one exact-head native artifact
         run: |
           set -euo pipefail
