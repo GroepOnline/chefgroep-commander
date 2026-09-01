@@ -10,8 +10,8 @@ Feature branches that change dependencies or `rust-toolchain.toml` should rerun 
 
 ## Required invariants
 
-1. The default agent Node is Node 22.13+ and supports SQLite FTS5 through `node:sqlite`.
-2. The sanitized helper PATH used by `packages/targets` also resolves Node 22.13+ with FTS5.
+1. The default agent Node is Node 22.22.1+ and supports SQLite FTS5 through `node:sqlite`.
+2. The sanitized helper PATH used by `packages/targets` also resolves Node 22.22.1+ with FTS5.
 3. `npm ci` has completed from the committed lockfile.
 4. `cargo metadata --locked` succeeds with the branch-selected toolchain.
 5. `target/release/commanderd` exists and is executable after install.
@@ -48,7 +48,7 @@ Do not export `COMMANDER_*` variables globally before `npm test`. Gateway servic
 
 Cursor's `/exec-daemon/node` may not include SQLite FTS5. The install therefore selects an official nvm-managed Node 22 build, mirrors it into `/usr/local/cargo/bin` for the normal agent PATH, and mirrors Node/npm/npx into `/usr/local/bin` for the sanitized helper PATH.
 
-The install deliberately targets Node 22 instead of `--lts`. This keeps Cloud Agents aligned with Commander's Node compatibility/CI lane even if the newest LTS changes.
+The install deliberately targets the Commander-supported Node 22 line instead of `--lts`. The compatibility authority is currently **>=22.22.1 plus an explicit SQLite FTS5 probe**; a version string alone is not sufficient. This keeps Cloud Agents aligned with the CI/runtime contract even if another Node build lacks the required SQLite features.
 
 A missing or non-FTS5 Node on either PATH is a hard failure. Do not downgrade it to a warning; `packages/audit`, embedded search, and target grant helpers depend on this behavior.
 

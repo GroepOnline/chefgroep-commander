@@ -51,6 +51,22 @@ test('in-sync fixture passes', () => {
   }
 });
 
+test('package-lock version drift exits non-zero', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-version-sync-'));
+  try {
+    writeFixture(dir, { packageVersion: '0.1.0', cargoVersion: '0.1.0' });
+    fs.writeFileSync(
+      path.join(dir, 'package-lock.json'),
+      `${JSON.stringify({ version: '0.0.9', packages: { '': { version: '0.0.9' } } }, null, 2)}\n`,
+    );
+    const r = runCheck(dir);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /version sync mismatch: package-lock\.json=0\.0\.9 root package\.json=0\.1\.0/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('mismatch exits non-zero and names both values', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-version-sync-'));
   try {

@@ -6,7 +6,7 @@
   "description": "Optional OpenAI Secure MCP Tunnel ingress adapter around commander-gateway loopback MCP. Not Commander core.",
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.22.1"
   },
   "exports": {
     ".": "./src/index.mjs"

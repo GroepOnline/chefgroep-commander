@@ -13,78 +13,82 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  baseline:
-    # GitHub-hosted ubuntu-latest never starts on this org (spending limit /
-    # failed payments). Same company-control labels as chefgroep-share.
+  quality:
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Install pinned workflow linter
+        run: scripts/ci/install-ci-tool.sh actionlint
+      - name: Verify quality toolchain
+        run: |
+          test "$(actionlint -version | head -n1)" = "1.7.11"
+          command -v shellcheck >/dev/null
+          shellcheck --version
+      - name: Install locked Node dependencies
+        env:
+          HUSKY: '0'
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: JavaScript syntax lint
+        run: npm run lint
+      - name: Version and convergence preflight
+        run: |
+          node scripts/check-version-sync.mjs
+          node scripts/convergence-contract.mjs
+      - name: Patch hygiene against exact event range
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          ZERO_SHA=0000000000000000000000000000000000000000
+          test "$(git rev-parse 'HEAD^{commit}')" = "$HEAD_SHA"
+          if [[ -z "$BASE_SHA" || "$BASE_SHA" == "$ZERO_SHA" ]]; then
+            BASE_SHA="$(git rev-parse "${HEAD_SHA}^")"
+          fi
+          git cat-file -e "${BASE_SHA}^{commit}"
+          git diff --check "$BASE_SHA" "$HEAD_SHA"
+      - name: Workflow lint
+        run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
+      - name: Shell lint
+        run: find scripts deploy -type f -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning -x
+
+  node-tests:
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 15
+    env:
+      COMMANDER_TEST_ISOLATED: '1'
+      DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          node-version: '22'
-      - name: Install pinned runtime dependencies
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Install locked Node dependencies
+        env:
+          HUSKY: '0'
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Provenance + license pin
-        run: node --test tests/provenance/*.test.mjs
-      - name: Version sync (package.json ↔ Cargo workspace)
-        run: node scripts/check-version-sync.mjs
-      - name: Release integrity tests
-        run: node --test tests/release/*.test.mjs
-      - name: Static unexpected-egress scan
-        run: node --test tests/egress/*.test.mjs
-      - name: Golden behavior (isolated HOME)
-        env:
-          DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/golden/*.test.mjs
-      - name: Protocol types
-        run: node --test tests/protocol/*.test.mjs
-      - name: Native commanderd runtime
+      - name: Canonical Node test suite
+        run: npm test
+      - name: Restart persistence race regression
         run: |
-          export PATH="$HOME/.cargo/bin:$PATH"
-          cargo test --workspace --locked
-      - name: Audit store (isolated tmp)
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/audit/*.test.mjs
-      - name: Job supervisor (isolated HOME)
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/jobs/*.test.mjs
-      - name: Transactional file engine (isolated tmp)
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/files/*.test.mjs
-      - name: Gateway Streamable HTTP (loopback)
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/gateway/*.test.mjs
-      - name: Target fabric + Daytona runtime composition
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/targets/*.test.mjs
-      - name: Capability policy (isolated tmp)
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/policy/*.test.mjs
-      - name: Agent tasks + convergence contract
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: |
-          node --test tests/tasks/*.test.mjs
-          node scripts/convergence-contract.mjs
-      - name: Linux service packaging
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/deploy/*.test.mjs
-      - name: Optional ingress adapters
-        env:
-          COMMANDER_TEST_ISOLATED: '1'
-        run: node --test tests/ingress/*.test.mjs
+          for attempt in 1 2 3 4 5; do
+            echo "restart regression attempt $attempt"
+            node --test tests/jobs/restart.test.mjs
+          done
 
   node-compat:
-    name: node-compat
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 15
     env:
@@ -103,7 +107,7 @@ jobs:
         env:
           HUSKY: '0'
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Verify supported Node runtime and SQLite FTS5
+      - name: Verify minimum supported Node runtime
         run: |
           node --version | grep -F 'v22.22.1'
           node - <<'NODE'
@@ -114,25 +118,127 @@ jobs:
           NODE
           npm test
 
+  native:
+    runs-on: [self-hosted, Linux, X64, heavy]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Activate pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          test -x "$HOME/.cargo/bin/rustup"
+          "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
+          printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Verify pinned Rust toolchain
+        run: |
+          rustc --version | grep -F 'rustc 1.98.0'
+          cargo --version | grep -F 'cargo 1.98.0'
+          cargo fmt --version
+          cargo clippy --version
+      - name: Rust formatting
+        run: cargo fmt --all -- --check
+      - name: Rust clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Rust tests
+        run: cargo test --workspace --locked
+
+  security:
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Install pinned security scanners
+        run: scripts/ci/install-ci-tool.sh gitleaks zizmor
+      - name: Verify security scanner versions
+        run: |
+          test "$(gitleaks version)" = "8.24.2"
+          test "$(zizmor --version)" = "zizmor 0.10.0"
+      - name: Dependency vulnerability gate
+        run: npm audit --audit-level=high
+      - name: Working-tree secret scan
+        run: gitleaks dir . --no-banner --redact --exit-code 1
+      - name: GitHub Actions security audit
+        run: zizmor --no-online-audits .github/workflows/*.yml
+
+  artifact-smoke:
+    runs-on: [self-hosted, Linux, X64, heavy]
+    timeout-minutes: 20
+    env:
+      COMMANDER_NATIVE_BUILD_IMAGE: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+      COMMANDER_NATIVE_GLIBC_MAX: '2.36'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Activate pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          test -x "$HOME/.cargo/bin/rustup"
+          "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
+          printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Build one exact-head native artifact
+        run: |
+          set -euo pipefail
+          SOURCE_SHA="$(git rev-parse 'HEAD^{commit}')"
+          rm -rf dist-ci
+          scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-ci
+          ARTIFACT="$(find dist-ci -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+          test -n "$ARTIFACT"
+          ARTIFACT_SHA="$(awk '{print $1}' "$ARTIFACT.sha256")"
+          test -n "$ARTIFACT_SHA"
+          HOME="$RUNNER_TEMP/commander-artifact-home" \
+          XDG_CONFIG_HOME="$RUNNER_TEMP/commander-artifact-config" \
+          XDG_STATE_HOME="$RUNNER_TEMP/commander-artifact-state" \
+            deploy/linux/install-artifact.sh \
+              --artifact="$ARTIFACT" \
+              --sha256="$ARTIFACT_SHA" \
+              --expected-sha="$SOURCE_SHA" \
+              --require-native
+          EXTRACTED="$RUNNER_TEMP/commander-artifact-extracted"
+          rm -rf "$EXTRACTED"
+          mkdir -p "$EXTRACTED"
+          tar -xzf "$ARTIFACT" -C "$EXTRACTED"
+          COMMANDERD="$EXTRACTED/bin/commanderd"
+          test -x "$COMMANDERD"
+          node scripts/ci/native-gateway-smoke.mjs "$COMMANDERD"
+
   merge-gate:
     name: merge-gate
     if: always()
-    needs: [baseline, node-compat]
+    needs: [quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 5
     steps:
       - name: Require every mandatory job to succeed
         env:
-          BASELINE_RESULT: ${{ needs.baseline.result }}
+          QUALITY_RESULT: ${{ needs.quality.result }}
+          NODE_RESULT: ${{ needs.node-tests.result }}
           NODE_COMPAT_RESULT: ${{ needs.node-compat.result }}
+          NATIVE_RESULT: ${{ needs.native.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+          ARTIFACT_RESULT: ${{ needs.artifact-smoke.result }}
         run: |
           set -euo pipefail
-          if [ "$BASELINE_RESULT" != "success" ]; then
-            echo "merge-gate blocked: baseline result was $BASELINE_RESULT"
-            exit 1
-          fi
-          if [ "$NODE_COMPAT_RESULT" != "success" ]; then
-            echo "merge-gate blocked: node-compat result was $NODE_COMPAT_RESULT"
-            exit 1
-          fi
-          echo "merge-gate passed: baseline and node-compat succeeded"
+          for result in "$QUALITY_RESULT" "$NODE_RESULT" "$NODE_COMPAT_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
+            if [ "$result" != "success" ]; then
+              echo "merge-gate blocked: mandatory job result was $result"
+              exit 1
+            fi
+          done
+          echo "merge-gate passed: all mandatory jobs succeeded"

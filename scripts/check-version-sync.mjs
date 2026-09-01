@@ -31,6 +31,23 @@ function readPackageVersion(root) {
   return { value: pkg.version };
 }
 
+function readPackageLockVersion(root) {
+  const lockPath = path.join(root, 'package-lock.json');
+  if (!fs.existsSync(lockPath)) return { value: null };
+  let lock;
+  try {
+    lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  } catch {
+    return { error: 'malformed root package-lock.json' };
+  }
+  const top = typeof lock.version === 'string' ? lock.version : '';
+  const rootPackage = lock.packages?.[''];
+  const nested = typeof rootPackage?.version === 'string' ? rootPackage.version : '';
+  if (!top || !nested) return { error: 'missing root package-lock.json version' };
+  if (top !== nested) return { error: `package-lock version mismatch: top=${top} packages[""]=${nested}` };
+  return { value: top };
+}
+
 function readWorkspacePackageVersion(root) {
   const cargoPath = path.join(root, 'Cargo.toml');
   if (!fs.existsSync(cargoPath)) {
@@ -79,6 +96,17 @@ if (pkg.error) {
   console.error(pkg.error);
   process.exit(1);
 }
+
+const lock = readPackageLockVersion(ROOT);
+if (lock.error) {
+  console.error(lock.error);
+  process.exit(1);
+}
+if (lock.value !== null && lock.value !== pkg.value) {
+  console.error(`version sync mismatch: package-lock.json=${lock.value} root package.json=${pkg.value}`);
+  process.exit(1);
+}
+
 
 const cargo = readWorkspacePackageVersion(ROOT);
 if (cargo.error) {

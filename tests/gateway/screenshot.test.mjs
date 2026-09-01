@@ -1091,7 +1091,7 @@ test('machine.screenshot preserves a forwarded caller_declined omit on claimed o
 });
 
 test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images', async () => {
-  const secret = 'leak-forwarded-CHE202-secret';
+  const secret = 'forwarded-redaction-sentinel';
   const oversize = 'A'.repeat(MAX_MCP_IMAGE_DATA_CHARS + 1);
   const remotePath = '/var/lib/chefgroep-commander/screens/kept.png';
   const remoteRouter = {
