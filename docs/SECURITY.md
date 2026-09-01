@@ -19,9 +19,16 @@ Commander exposes code execution. A shell is not made safe by checking command s
 
 Daytona runtime egress is destination-allowlisted: the default HTTPS API host is
 `app.daytona.io`. Self-hosted/private deployments must explicitly configure
-`COMMANDER_DAYTONA_APPROVED_API_HOSTS` with comma-separated hostnames. The
+`COMMANDER_DAYTONA_APPROVED_API_HOSTS` with comma-separated hostnames; the
+aliases `COMMANDER_DAYTONA_APPROVED_HOSTS`, `DAYTONA_API_ALLOWED_HOSTS` and
+`DAYTONA_ALLOWED_API_HOSTS` are accepted for deployment compatibility. The
 runtime rejects malformed URLs, non-HTTPS URLs, credentials/query fragments,
 and hosts absent from that allowlist before loading the provider SDK.
+
+SDK telemetry is fail-closed: `otelEnabled` is forced to `false` in the
+Daytona config, and the runtime additionally rejects `DAYTONA_OTEL_ENABLED`
+or `DAYTONA_EXPERIMENTAL_OTEL_ENABLED` set to `true` before the SDK loads,
+because the SDK honours those environment variables independently.
 
 ## Capability examples
 

@@ -304,6 +304,11 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         const params = {
           name: request.name,
           image: this.imageFactory(this.image),
+          // Commander runs `commanderd` via process.exec rather than the SDK
+          // language toolbox. We pick `python` explicitly so the runtime does
+          // not depend on an SDK default, and so any future SDK change that
+          // tightens the language enum cannot silently rename our labels.
+        language: 'python',
           labels: {
             ...request.labels,
             'chef.lifecycle': 'ephemeral',

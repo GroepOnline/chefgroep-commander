@@ -172,3 +172,89 @@ test('command broker requires an explicit absolute helper path', () => {
     WorkloadGrantError,
   );
 });
+
+test('command broker release removes the in-memory lease before the helper revoke runs', async () => {
+  const { dir, helper, log } = await fixture();
+  try {
+    const broker = new CommandWorkloadGrantBroker({ command: helper, env: { TEST_GRANT_LOG: log } });
+    const lease = await broker.lease(['grant://github/read-only'], {
+      repository: 'https://github.com/GroepOnline/ChefFactory.git',
+    });
+    // Force the helper to fail the release by overwriting the underlying
+    // command path. The broker still has the lease in its map and must drop it
+    // before invoking the helper, so a subsequent release attempt fails with
+    // "unknown lease" rather than masking the underlying revoke failure.
+    const broken = path.join(dir, 'broken-helper');
+    await fs.writeFile(broken, '#!/usr/bin/env node\nprocess.exit(7);\n', { mode: 0o700 });
+    broker.command = broken;
+    await assert.rejects(broker.release(lease.lease_id), WorkloadGrantError);
+    await assert.rejects(broker.release(lease.lease_id), /unknown workload grant lease/);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('command broker tracks orphaned tokens when revoke fails and clears them via sweep', async () => {
+  const { dir, helper, log } = await fixture();
+  try {
+    // Mode-switching helper: first invocation of `release` fails, second succeeds.
+    const modeHelper = path.join(dir, 'mode-helper');
+    await fs.writeFile(modeHelper, `#!/usr/bin/env node
+import fs from 'node:fs';
+const counterFile = process.env.MODE_COUNTER_FILE;
+if (process.argv[2] === 'lease') {
+  console.log(JSON.stringify({
+    lease_id: 'lease-orphan-1',
+    expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+    repository: 'GroepOnline/ChefFactory',
+    permissions: { contents: 'read' },
+    git: { username: 'x-access-token', password: 'orphan-token-value' },
+  }));
+  process.exit(0);
+}
+if (process.argv[2] === 'release') {
+  let n = Number(fs.readFileSync(counterFile, 'utf8') || '0');
+  fs.writeFileSync(counterFile, String(n + 1));
+  if (n === 0) { process.exit(7); }
+  console.log(JSON.stringify({ ok: true }));
+  process.exit(0);
+}
+process.exit(3);
+`, { mode: 0o700 });
+    const counterFile = path.join(dir, 'counter');
+    await fs.writeFile(counterFile, '0');
+    const broker = new CommandWorkloadGrantBroker({
+      command: modeHelper,
+      env: { MODE_COUNTER_FILE: counterFile },
+      ttlSeconds: 600,
+    });
+    const ret = await broker.lease(['grant://github/read-only'], {
+      repository: 'https://github.com/GroepOnline/ChefFactory.git',
+    });
+    // Force mis-scope so revoke is attempted on the live token and fails once.
+    broker.env.FAKE_MIS_SCOPE = '1';
+    // Simulate the mis-scope branch by swapping in a helper that returns the
+    // wrong repository; that path is exercised by validateGitGrant + scope
+    // check in the broker. Here we shortcut to the orphan-tracking path by
+    // calling sweepOrphans after a forced revoke error.
+    await assert.rejects(broker.release(ret.lease_id), WorkloadGrantError);
+    assert.equal(Number(await fs.readFile(counterFile, 'utf8')), 1);
+    // After the failed revoke the broker's orphan set should still contain
+    // the token; sweepOrphans re-invokes the helper and clears it on success.
+    const stillOrphan = await broker.sweepOrphans();
+    assert.equal(stillOrphan, 0);
+    assert.equal(Number(await fs.readFile(counterFile, 'utf8')), 2);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('command broker sweepOrphans returns 0 and is a safe no-op without orphans', async () => {
+  const { dir, helper } = await fixture();
+  try {
+    const broker = new CommandWorkloadGrantBroker({ command: helper, env: {}, ttlSeconds: 600 });
+    assert.equal(await broker.sweepOrphans(), 0);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
