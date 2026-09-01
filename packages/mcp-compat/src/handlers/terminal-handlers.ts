@@ -16,7 +16,6 @@ import {
 
 import { ServerResult } from '../types.js';
 import { wrapStartProcess } from '../protocol-adapter.js';
-import { createRunResult, formatAddress } from '../../../protocol/src/index.js';
 import { pickAddress } from '../../../jobs/src/index.js';
 
 /**
@@ -25,27 +24,7 @@ import { pickAddress } from '../../../jobs/src/index.js';
 export async function handleStartProcess(args: unknown): Promise<ServerResult> {
     const parsed = StartProcessArgsSchema.parse(args);
     const raw = await startProcess(args);
-    const wrapped = wrapStartProcess(raw, { command: parsed.command, cwd: parsed.cwd });
-    const meta = (raw as { _meta?: { job_id?: string; device_id?: string; session_id?: string; pid?: number } })._meta;
-    if (meta?.job_id && wrapped.structuredContent) {
-        const result = createRunResult({
-            ...wrapped.structuredContent,
-            device_id: meta.device_id || wrapped.structuredContent.device_id,
-            session_id: meta.session_id || wrapped.structuredContent.session_id,
-            job_id: meta.job_id,
-            pid: meta.pid ?? wrapped.structuredContent.pid,
-        });
-        return {
-            ...wrapped,
-            structuredContent: result,
-            _meta: {
-                ...wrapped._meta,
-                address: formatAddress(result),
-                pid: result.pid,
-            },
-        };
-    }
-    return wrapped;
+    return wrapStartProcess(raw, { command: parsed.command, cwd: parsed.cwd });
 }
 
 /**

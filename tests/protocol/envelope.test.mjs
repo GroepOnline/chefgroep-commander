@@ -141,7 +141,7 @@ function screenshotInput(overrides = {}) {
   };
 }
 
-test('ScreenshotResult factory round-trips protocol identity without session or job', () => {
+test('ScreenshotResult factory round-trips protocol identity without session, job, or audit', () => {
   const result = createScreenshotResult(screenshotInput());
   assert.equal(result.protocol, PROTOCOL_ID);
   assert.equal(result.schema_version, SCHEMA_VERSION);
@@ -149,9 +149,19 @@ test('ScreenshotResult factory round-trips protocol identity without session or 
   assert.equal(result.image_omit_reason, undefined);
   assert.equal(result.session_id, undefined);
   assert.equal(result.job_id, undefined);
+  assert.equal(result.audit_id, undefined);
   const decoded = decodeScreenshotResult(JSON.stringify(result));
   assert.equal(decoded.sha256, result.sha256);
   assert.equal(decoded.file_ref.kind, 'local-path');
+});
+
+test('ScreenshotResult decode rejects job_id and audit_id extras', () => {
+  const withJob = createScreenshotResult(screenshotInput());
+  withJob.job_id = newId('job');
+  assert.throws(() => decodeScreenshotResult(withJob), /unexpected job_id/);
+  const withAudit = createScreenshotResult(screenshotInput());
+  withAudit.audit_id = 'aud_test';
+  assert.throws(() => decodeScreenshotResult(withAudit), /unexpected audit_id/);
 });
 
 test('ScreenshotResult decode rejects missing schema_version', () => {

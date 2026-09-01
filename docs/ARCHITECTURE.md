@@ -46,7 +46,17 @@ Idle mode must be cheap. No Electron/browser runtime and no document-processing 
 
 `machine.screenshot` is a narrow trusted, bearer-authenticated device capability for active-desktop capture. Wayland stays under XDG Desktop Portal authority and never falls back to X11 after denial/cancellation; X11 capture is selected only for an explicitly reported X11 session. Responses return verified PNG metadata/references plus an optional typed MCP image whose base64 `data` is at most 8 MiB characters. Managed local files use private permissions, bounded retention with restart TTL re-arm, and a capture rate limit plus live disk budget. See ADR-0008.
 
-### 4. Session model
+### 4. Target fabric and sandbox providers
+
+Commander resolves execution destinations as targets rather than exposing SSH, Daytona, Docker or other provider details to callers. Persistent fleet devices remain the current production path; M5 adds ephemeral targets through `@chefgroep/commander-targets`.
+
+`target.prepare` accepts a provider-neutral request (`provider`, profile, name, TTL, workspace metadata and opaque secret references). `TargetFabric` selects a `SandboxProvider` and returns normalized target identity, lifecycle state, capabilities, resources and provider evidence. Raw provider credentials are rejected before dispatch.
+
+The first adapter is Daytona. Runtime composition exact-pins `@daytona/sdk` and reads Daytona authentication only from the Commander service environment; caller/MCP arguments never carry provider credentials. The default API destination is HTTPS `app.daytona.io`; any self-hosted/private HTTPS endpoint must be explicitly allowlisted with `COMMANDER_DAYTONA_APPROVED_API_HOSTS` (comma-separated hostnames), and arbitrary HTTPS hosts fail before SDK loading. Gateway exposure is explicit (`COMMANDER_DAYTONA_TARGETS=1`) and otherwise remains absent. Named boxes are not disposable by default. Destruction is fail-closed unless the target was explicitly prepared as disposable. Partial provisioning cleans up disposable targets and preserves named targets. Optional workspace preparation uses Daytona filesystem APIs on validated relative paths. GroepOnline GitHub repositories can be materialized through Daytona native Git: private clones require one short-lived service-side workload grant (max 15 minutes), never a caller token or persisted auth. Existing checkouts require matching origin and requested branch. Runtime may inject `CommandWorkloadGrantBroker`, which talks only to the local ChefFactory `company-control-github-grant` helper. That helper owns the existing GitHub App signing material and returns one-repository `contents:read` credentials; Commander never reads the PEM. `commanderd` bootstrap accepts only an opaque artifact ref pinning source SHA + SHA-256. An injected artifact resolver must return in-memory bytes, immutable semver metadata and `provenance_verified=true`; Commander verifies the digest before Daytona lookup, uploads to fixed `.chef/bin/commanderd`, sets mode `755`, downloads the remote file back and verifies the digest again. CHE-198 now provides the immutable release artifact; until its output is wired into the M5 resolver seam, bootstrap fails before sandbox creation rather than fetching or building mutable code.
+
+Local self-hosted GitHub runners remain CI/merge-gate authority. Daytona is isolated execution/staging capacity and must not inherit GitHub runner labels. M4 is landed; this M5 package does not alter its production or merge authority. See ADR-0009.
+
+### 5. Session model
 
 A session is bound to exactly one device for its lifetime and contains shell/PTy state, cwd, env overlay, owner, creation time and TTL.
 
@@ -60,7 +70,7 @@ Canonical identity:
 
 No PID-only routing across devices.
 
-### 5. Result envelope
+### 6. Result envelope
 
 Every execution result should be structured:
 
