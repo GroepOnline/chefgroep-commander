@@ -154,4 +154,13 @@ Exit: Commander is usable as ChefGroep's first-party execution substrate.
 - placement/pools and capability-aware routing (CHE-192);
 - warm pools only after reset/isolation proof.
 
-M4 is landed. M5 must not move GitHub merge authority away from the existing local self-hosted runner fleet or mutate the proven M4 production path implicitly.
+The M4 execution core is substantially landed, but **M4 cutover is not complete** until CHE-199 vendor-off canary + rollback and CHE-200 staged fleet rollout/retirement are proven. M5 must not move GitHub merge authority away from the existing local self-hosted runner fleet or mutate the proven M4 production path implicitly.
+
+
+## Current convergence — 2026-09-01
+
+- Landed in the current wave: PRs #16, #33, #38, #40, #41 and #42.
+- Active blocker: PR #44 CI/runtime hardening. Minimum Node is `>=22.22.1` plus an explicit SQLite FTS5 capability probe. Native artifact smoke and immutable artifact workflows must share pinned build-image/glibc provenance when `--require-native` is enforced.
+- Next lane: PR #45 durable adapter-aware execution provenance and explicit device/adapter lifecycle + capability eligibility. This reuses the existing hash-chained audit and finite lease authorities.
+- Explicit `device_id` remains required for durable machine execution; registry eligibility is fail-closed filtering, not generalized placement.
+- CHE-199 and CHE-200 remain the hard vendor-retirement gates. Green PRs do not by themselves make M4 complete.
