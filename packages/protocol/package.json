@@ -9,6 +9,6 @@
     "./schema/v1.json": "./schema/v1.json"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.22.1"
   }
 }

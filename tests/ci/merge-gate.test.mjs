@@ -57,7 +57,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /node-compat:/);
-  assert.match(workflow, /node-version: '22\.13\.0'/);
+  assert.match(workflow, /node-version: '22\.22\.1'/);
   assert.match(workflow, /node scripts\/ci\/native-gateway-smoke\.mjs \"\$COMMANDERD\"/);
 });
 
@@ -75,6 +75,22 @@ test('node compatibility gate proves the SQLite FTS5 capability Commander requir
   const compat = jobBlock(workflow, 'node-compat');
   assert.match(compat, /CREATE VIRTUAL TABLE .* USING fts5/);
   assert.match(compat, /FTS5_OK/);
+});
+
+test('minimum Node compatibility gate matches package and release runtime authority', () => {
+  const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(rootPackage.engines.node, '>=22.22.1');
+
+  for (const pkg of ['policy', 'files', 'audit', 'jobs', 'ingress', 'protocol', 'ingress-openai-tunnel']) {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', pkg, 'package.json'), 'utf8'));
+    assert.equal(manifest.engines.node, rootPackage.engines.node, `${pkg} Node engine drift`);
+  }
+
+  const sourceBuilder = fs.readFileSync(path.join(ROOT, 'scripts/build-runtime-from-source.sh'), 'utf8');
+  const releaseBuilder = fs.readFileSync(path.join(ROOT, 'scripts/build-release-artifact.sh'), 'utf8');
+  assert.match(sourceBuilder, /\"node_min\": \"22\.22\.1\"/);
+  assert.match(releaseBuilder, /node_min: '22\.22\.1'/);
+  assert.match(jobBlock(workflow, 'node-compat'), /node-version: '22\.22\.1'/);
 });
 
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {

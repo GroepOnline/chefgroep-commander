@@ -56,7 +56,7 @@ fs.writeFileSync(file, `${JSON.stringify({
   git_sha: gitSha,
   git_tree: gitTree,
   source_date_epoch: Number(epoch),
-  node_min: '22.13.0',
+  node_min: '22.22.1',
   artifact_format: 'runtime-native-tar-gzip-v2',
   native_target: target,
   commanderd_path: 'bin/commanderd',

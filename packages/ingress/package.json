@@ -6,7 +6,7 @@
   "description": "Generic optional ingress adapter registry. Commander core does not require any adapter.",
   "license": "UNLICENSED",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.22.1"
   },
   "exports": {
     ".": "./src/registry.mjs"
