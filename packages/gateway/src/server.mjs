@@ -18,6 +18,7 @@ import { runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
+import { AuditConfigError, AuditWriteError } from '../../audit/src/index.js';
 import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
 import {
   createJobLifecycle,
@@ -240,9 +241,8 @@ function readBody(req) {
   });
 }
 
-function toolsList() {
-  return {
-    tools: [
+function toolsList({ targetFabric = null } = {}) {
+  const tools = [
       {
         name: 'machine.run',
         description:
@@ -378,8 +378,46 @@ function toolsList() {
           required: ['device_id'],
         },
       },
-    ],
-  };
+  ];
+  if (targetFabric) {
+    tools.push({
+      name: 'target.prepare',
+      description:
+        'Prepare an ephemeral Commander target through a provider-neutral fabric. Provider credentials are not accepted; pass only opaque secret_refs.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          request_id: { type: 'string' },
+          provider: { type: 'string' },
+          profile: { type: 'string' },
+          name: { type: 'string' },
+          ttl_minutes: { type: 'integer', minimum: 1, maximum: 1440 },
+          disposable: { type: 'boolean' },
+          labels: { type: 'object', additionalProperties: { type: 'string' } },
+          workspace: {
+            type: 'object',
+            properties: {
+              path: { type: 'string' },
+              mode: { type: 'string', enum: ['700', '750', '755'] },
+              repo_url: { type: 'string' },
+              branch: { type: 'string' },
+              depth: { type: 'integer', minimum: 1, maximum: 100 },
+            },
+            required: ['path'],
+          },
+          bootstrap: {
+            type: 'object',
+            properties: { artifact_ref: { type: 'string' } },
+            required: ['artifact_ref'],
+            additionalProperties: false,
+          },
+          secret_refs: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['request_id', 'provider', 'profile', 'name'],
+      },
+    });
+  }
+  return { tools };
 }
 
 export function createGateway(options) {
@@ -483,6 +521,7 @@ export function createGateway(options) {
     requireAuth: screenRequireAuth,
     bearerConfigured: Boolean(bearerToken),
   });
+  const targetFabric = options.targetFabric || null;
   const screenCapture = options.screenCapture || captureScreen;
   const measureScreenshots = options.measureScreenshots || measureManagedScreenshots;
   const screenPolicy = options.screenPolicy || null;
@@ -604,7 +643,7 @@ export function createGateway(options) {
         capabilities: { tools: { listChanged: false } },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. Treat tool result structuredContent as the protocol truth; content text is display-only and must not be scraped for PID, status, or addresses. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -614,11 +653,30 @@ export function createGateway(options) {
       return jsonRpcResult(id, {});
     }
     if (method === 'tools/list') {
-      return jsonRpcResult(id, toolsList());
+      return jsonRpcResult(id, toolsList({ targetFabric }));
     }
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
+      if (name === 'target.prepare') {
+        if (!targetFabric) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        try {
+          const target = await targetFabric.prepare(args);
+          return jsonRpcResult(id, {
+            content: [{ type: 'text', text: JSON.stringify(target) }],
+            structuredContent: target,
+            isError: false,
+          });
+        } catch (err) {
+          const policyDenied = err?.name === 'TargetPolicyError';
+          return jsonRpcError(
+            id,
+            policyDenied ? -32003 : -32602,
+            err instanceof Error ? err.message : String(err),
+            policyDenied ? { code: 'POLICY_DENIED' } : undefined,
+          );
+        }
+      }
       if (!['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.task', 'machine.screenshot'].includes(name)) {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
@@ -1082,7 +1140,14 @@ export function createGateway(options) {
           // policy wall-time budget in here to match the Node supervisor.
           const budgetMs = taskPolicy.remainingWallTimeMs();
           const timeoutMs = budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
-          envelope = await runWithCommanderdClient({ client: nativeRunClient, prepared, timeoutMs, host: deviceId });
+          envelope = await runWithCommanderdClient({
+            client: nativeRunClient,
+            prepared,
+            timeoutMs,
+            host: deviceId,
+            auditStore: taskSupervisor.auditStore,
+            principal: taskPolicy.principal.id,
+          });
         } else {
           ({ result: envelope } = await taskSupervisor.run({
             ...executionSpec,
@@ -1110,6 +1175,9 @@ export function createGateway(options) {
       } catch (err) {
         if (err instanceof PolicyDeniedError) {
           return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
+        }
+        if (err instanceof AuditWriteError || err instanceof AuditConfigError) {
+          return jsonRpcError(id, -32006, err.message, { code: 'AUDIT_UNAVAILABLE' });
         }
         throw err;
       }
@@ -1280,6 +1348,7 @@ export function createGateway(options) {
         taskRunner.dispose?.(),
         nativeRunClient?.close?.(),
       ]);
+      taskSupervisor.dispose?.();
     },
   };
 }
