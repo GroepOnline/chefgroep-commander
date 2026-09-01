@@ -52,7 +52,7 @@ assert_unit_install_root() {
   fi
 }
 
-SCHEMA=""; SHA=""; FORMAT=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; PROFILE=""
+SCHEMA=""; SHA=""; FORMAT=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; GLIBC_REQUIRED=""; NATIVE_BUILD_IMAGE=""; PROFILE=""
 while IFS= read -r line; do
   [[ "$line" == *=* ]] || continue
   case "${line%%=*}" in
@@ -62,6 +62,8 @@ while IFS= read -r line; do
     native_target) NATIVE_TARGET="${line#native_target=}";;
     commanderd_path) COMMANDERD_PATH="${line#commanderd_path=}";;
     commanderd_sha256) COMMANDERD_HASH="${line#commanderd_sha256=}";;
+    linux_glibc_required) GLIBC_REQUIRED="${line#linux_glibc_required=}";;
+    native_build_image) NATIVE_BUILD_IMAGE="${line#native_build_image=}";;
     profile) PROFILE="${line#profile=}";;
   esac
 done < <(node "$SCRIPT_DIR/read-release-manifest.mjs" "$STAGE/release-manifest.json")
@@ -82,11 +84,29 @@ if [[ "$SCHEMA" == 2 ]]; then
     *) echo "unsupported native host: $(uname -s)/$(uname -m)" >&2; exit 1;;
   esac
   [[ "$NATIVE_TARGET" == "$HOST_TARGET" ]] || { echo "native target mismatch: artifact=$NATIVE_TARGET host=$HOST_TARGET" >&2; exit 1; }
+  if (( REQUIRE_NATIVE == 1 )); then
+    [[ "$GLIBC_REQUIRED" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "native artifact lacks glibc compatibility evidence" >&2; exit 1; }
+    [[ "$NATIVE_BUILD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "native artifact lacks pinned build-image provenance" >&2; exit 1; }
+  fi
+  if [[ -n "$GLIBC_REQUIRED" ]]; then
+    HOST_GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
+    [[ "$HOST_GLIBC" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "unable to determine host glibc version" >&2; exit 1; }
+    HIGHEST_GLIBC="$(printf '%s\n%s\n' "$GLIBC_REQUIRED" "$HOST_GLIBC" | sort -Vu | tail -1)"
+    [[ "$HIGHEST_GLIBC" == "$HOST_GLIBC" ]] || { echo "native glibc requirement exceeds host compatibility" >&2; exit 1; }
+  fi
+  set +e
+  COMMANDERD_SMOKE_OUTPUT="$("$STAGE/$COMMANDERD_PATH" 2>&1)"
+  COMMANDERD_SMOKE_STATUS=$?
+  set -e
+  [[ $COMMANDERD_SMOKE_STATUS -eq 2 && "$COMMANDERD_SMOKE_OUTPUT" == *"usage: commanderd"* ]] || {
+    echo "native commanderd startup probe failed" >&2
+    exit 1
+  }
 fi
 (( REQUIRE_NATIVE == 0 || SCHEMA == 2 )) || { echo "native artifact required for cutover" >&2; exit 1; }
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
 (( NODE_MAJOR >= 22 )) || { echo "node>=22 required (got $NODE_MAJOR)" >&2; exit 1; }
-printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$APPLY" "$ACTIVATE" "$START_MODE"
+printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux_glibc_required=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$GLIBC_REQUIRED" "$APPLY" "$ACTIVATE" "$START_MODE"
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
 assert_unit_install_root
 

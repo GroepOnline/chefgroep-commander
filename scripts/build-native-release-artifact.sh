@@ -3,25 +3,63 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 SHA="${1:-$(git -C "$ROOT" rev-parse HEAD)}"
 OUT_DIR="${2:-$ROOT/dist}"
+BUILD_IMAGE="${COMMANDER_NATIVE_BUILD_IMAGE:-}"
+GLIBC_MAX="${COMMANDER_NATIVE_GLIBC_MAX:-}"
+
 git -C "$ROOT" cat-file -e "$SHA^{commit}"
-command -v cargo >/dev/null 2>&1 || { echo "cargo is required on the native build runner" >&2; exit 1; }
-command -v rustc >/dev/null 2>&1 || { echo "rustc is required on the native build runner" >&2; exit 1; }
+command -v docker >/dev/null 2>&1 || [[ -z "$BUILD_IMAGE" ]] || { echo "docker is required for pinned native build image" >&2; exit 1; }
 
 BUILD="$(mktemp -d)"
 trap 'rm -rf "$BUILD"' EXIT
 mkdir -p "$BUILD/src" "$BUILD/target"
 git -C "$ROOT" archive "$SHA" -- Cargo.toml Cargo.lock crates | tar -x -C "$BUILD/src"
-TARGET="$(rustc -vV | sed -n 's/^host: //p')"
-[[ -n "$TARGET" ]] || { echo "unable to determine rust target" >&2; exit 1; }
-RUSTC_VERSION="$(rustc -Vv | tr '\n' ';' | sed 's/;*$//')"
-CARGO_VERSION="$(cargo -V)"
-SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")" \
-CARGO_INCREMENTAL=0 \
-RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$BUILD/src=/workspace/chefgroep-commander" \
-CARGO_TARGET_DIR="$BUILD/target" \
-cargo build --manifest-path "$BUILD/src/Cargo.toml" --release --locked -p commanderd
+
+if [[ -n "$BUILD_IMAGE" ]]; then
+  [[ "$BUILD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "native build image must be pinned by sha256 digest" >&2; exit 1; }
+  [[ "$GLIBC_MAX" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "COMMANDER_NATIVE_GLIBC_MAX is required with pinned build image" >&2; exit 1; }
+  RUSTC_VERSION="$(docker run --rm "$BUILD_IMAGE" /usr/local/cargo/bin/rustc -Vv | tr '\n' ';' | sed 's/;*$//')"
+  CARGO_VERSION="$(docker run --rm "$BUILD_IMAGE" /usr/local/cargo/bin/cargo -V)"
+  TARGET="$(docker run --rm "$BUILD_IMAGE" /usr/local/cargo/bin/rustc -vV | sed -n 's/^host: //p')"
+  [[ -n "$TARGET" ]] || { echo "unable to determine rust target from build image" >&2; exit 1; }
+  docker run --rm \
+    --user "$(id -u):$(id -g)" \
+    -e HOME=/tmp \
+    -e CARGO_HOME=/tmp/cargo-home \
+    -e CARGO_INCREMENTAL=0 \
+    -e SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")" \
+    -e RUSTFLAGS="--remap-path-prefix=/workspace/src=/workspace/chefgroep-commander" \
+    -e CARGO_TARGET_DIR=/workspace/target \
+    -v "$BUILD/src:/workspace/src:ro" \
+    -v "$BUILD/target:/workspace/target" \
+    "$BUILD_IMAGE" \
+    /usr/local/cargo/bin/cargo build --manifest-path /workspace/src/Cargo.toml --release --locked -p commanderd
+else
+  command -v cargo >/dev/null 2>&1 || { echo "cargo is required on the native build runner" >&2; exit 1; }
+  command -v rustc >/dev/null 2>&1 || { echo "rustc is required on the native build runner" >&2; exit 1; }
+  TARGET="$(rustc -vV | sed -n 's/^host: //p')"
+  [[ -n "$TARGET" ]] || { echo "unable to determine rust target" >&2; exit 1; }
+  RUSTC_VERSION="$(rustc -Vv | tr '\n' ';' | sed 's/;*$//')"
+  CARGO_VERSION="$(cargo -V)"
+  SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")" \
+  CARGO_INCREMENTAL=0 \
+  RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$BUILD/src=/workspace/chefgroep-commander" \
+  CARGO_TARGET_DIR="$BUILD/target" \
+  cargo build --manifest-path "$BUILD/src/Cargo.toml" --release --locked -p commanderd
+fi
+
 BINARY="$BUILD/target/release/commanderd"
 [[ -x "$BINARY" ]] || { echo "commanderd binary missing after build" >&2; exit 1; }
+command -v objdump >/dev/null 2>&1 || { echo "objdump is required to verify native ABI" >&2; exit 1; }
+GLIBC_REQUIRED="$(objdump -T "$BINARY" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -Vu | tail -1)"
+[[ "$GLIBC_REQUIRED" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "unable to determine commanderd GLIBC requirement" >&2; exit 1; }
+if [[ -n "$GLIBC_MAX" ]]; then
+  HIGHEST="$(printf '%s\n%s\n' "$GLIBC_REQUIRED" "$GLIBC_MAX" | sort -Vu | tail -1)"
+  [[ "$HIGHEST" == "$GLIBC_MAX" ]] || {
+    echo "commanderd requires GLIBC_$GLIBC_REQUIRED, above supported GLIBC_$GLIBC_MAX" >&2
+    exit 1
+  }
+fi
+
 set +e
 SMOKE_OUTPUT="$("$BINARY" 2>&1)"
 SMOKE_STATUS=$?
@@ -34,4 +72,6 @@ COMMANDER_NATIVE_BINARY="$BINARY" \
 COMMANDER_NATIVE_TARGET="$TARGET" \
 COMMANDER_RUSTC_VERSION="$RUSTC_VERSION" \
 COMMANDER_CARGO_VERSION="$CARGO_VERSION" \
+COMMANDER_GLIBC_REQUIRED="$GLIBC_REQUIRED" \
+COMMANDER_NATIVE_BUILD_IMAGE="$BUILD_IMAGE" \
   "$ROOT/scripts/build-release-artifact.sh" "$SHA" "$OUT_DIR"

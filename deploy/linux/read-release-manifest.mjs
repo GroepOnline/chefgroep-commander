@@ -30,6 +30,8 @@ const fields = {
   native_target: manifest.native_target || '',
   commanderd_path: manifest.commanderd_path || '',
   commanderd_sha256: manifest.commanderd_sha256 || '',
+  linux_glibc_required: manifest.linux_glibc_required || '',
+  native_build_image: manifest.native_build_image || '',
   profile: native ? 'native' : 'source',
 };
 

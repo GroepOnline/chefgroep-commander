@@ -7,6 +7,8 @@ NATIVE_BINARY="${COMMANDER_NATIVE_BINARY:-}"
 NATIVE_TARGET="${COMMANDER_NATIVE_TARGET:-}"
 RUSTC_VERSION="${COMMANDER_RUSTC_VERSION:-}"
 CARGO_VERSION="${COMMANDER_CARGO_VERSION:-}"
+GLIBC_REQUIRED="${COMMANDER_GLIBC_REQUIRED:-}"
+NATIVE_BUILD_IMAGE="${COMMANDER_NATIVE_BUILD_IMAGE:-}"
 
 git -C "$ROOT" cat-file -e "$SHA^{commit}"
 SHA="$(git -C "$ROOT" rev-parse "$SHA^{commit}")"
@@ -44,9 +46,9 @@ VERSION="$(node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileS
 mkdir -p "$STAGE/release/bin"
 install -m 0755 "$NATIVE_BINARY" "$STAGE/release/bin/commanderd"
 BINARY_HASH="$(sha256sum "$STAGE/release/bin/commanderd" | awk '{print $1}')"
-node - "$STAGE/release/release-manifest.json" "$SHA" "$TREE" "$EPOCH" "$NATIVE_TARGET" "$BINARY_HASH" "$RUSTC_VERSION" "$CARGO_VERSION" "$VERSION" <<'NODE'
+node - "$STAGE/release/release-manifest.json" "$SHA" "$TREE" "$EPOCH" "$NATIVE_TARGET" "$BINARY_HASH" "$RUSTC_VERSION" "$CARGO_VERSION" "$VERSION" "$GLIBC_REQUIRED" "$NATIVE_BUILD_IMAGE" <<'NODE'
 const fs = require('node:fs');
-const [file, gitSha, gitTree, epoch, target, binarySha, rustc, cargo, version] = process.argv.slice(2);
+const [file, gitSha, gitTree, epoch, target, binarySha, rustc, cargo, version, glibcRequired, nativeBuildImage] = process.argv.slice(2);
 fs.writeFileSync(file, `${JSON.stringify({
   schema_version: 2,
   product: 'chefgroep-commander',
@@ -61,6 +63,8 @@ fs.writeFileSync(file, `${JSON.stringify({
   commanderd_sha256: binarySha,
   rustc_version: rustc || null,
   cargo_version: cargo || null,
+  linux_glibc_required: glibcRequired || null,
+  native_build_image: nativeBuildImage || null,
 }, null, 2)}\n`);
 NODE
 
