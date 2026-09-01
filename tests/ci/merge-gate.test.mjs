@@ -93,6 +93,12 @@ test('minimum Node compatibility gate matches package and release runtime author
   assert.match(jobBlock(workflow, 'node-compat'), /node-version: '22\.22\.1'/);
 });
 
+test('artifact smoke carries pinned native build provenance required by installer', () => {
+  const smoke = jobBlock(workflow, 'artifact-smoke');
+  assert.match(smoke, /COMMANDER_NATIVE_BUILD_IMAGE: rust:1\.98\.0-bookworm@sha256:[0-9a-f]{64}/);
+  assert.match(smoke, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
+});
+
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {
   assert.match(workflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(workflow, /pull_request_target/);
