@@ -1,3 +1,9 @@
 npx lint-staged
+
+# Git exports repository-local GIT_* variables to hooks. Clear them before the
+# full suite because several tests intentionally create/rename fixture repos;
+# otherwise those fixture git commands can target the parent worktree/index.
+unset $(git rev-parse --local-env-vars)
+
 npm run typecheck
 npm run test
