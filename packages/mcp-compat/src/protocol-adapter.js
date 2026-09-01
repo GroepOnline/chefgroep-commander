@@ -303,6 +303,35 @@ function executionWithSupervisor(execution, supervisor) {
   };
 }
 
+function recordRejectedStartProcess(raw, meta, command, cwd, execution) {
+  if (!raw?.isError) return false;
+  try {
+    const supervisor = peekSharedSupervisor();
+    const store = auditStoreForSupervisor(supervisor);
+    store.appendExecution({
+      action: 'start_process',
+      status: 'rejected',
+      device_id: supervisor?.device_id || meta.device_id || null,
+      session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
+      job_id: newId('job'),
+      command,
+      cwd,
+      ...executionWithSupervisor(execution, supervisor),
+      redacted_summary: `${execution.adapter} start_process rejected`,
+    });
+  } catch (auditErr) {
+    if (!(auditErr instanceof AuditConfigError)) throw auditErr;
+  }
+  return true;
+}
+
+function processStatus(raw, job) {
+  if (raw?.isError) return 'failed';
+  if (job.timeoutKilled) return 'timeout';
+  if (job.exited) return job.signal ? 'signaled' : 'exited';
+  return 'running';
+}
+
 export function wrapStartProcess(
   raw,
   { command, cwd, adapter, correlationId, intent, repo, principal, capabilities, durationMs } = {}
@@ -320,35 +349,7 @@ export function wrapStartProcess(
   const job_id = typeof meta.job_id === 'string' && meta.job_id ? meta.job_id : null;
   const metaPid = Number.isInteger(meta.pid) ? meta.pid : null;
   if (!job_id || metaPid == null || metaPid <= 0) {
-    if (raw?.isError) {
-      // Fail-closed audit doctrine: rejected start_process attempts must be
-      // recorded. Adopt the supervisor's authoritative device_id and write a
-      // synthetic audit row before returning the raw donor error envelope,
-      // so the security chain sees the rejection. Without this, every error
-      // path inside startProcess (Zod failure, commandManager.validateCommand
-      // reject, terminalManager pid=-1, blocked-Command UX) silently escapes
-      // the audit chain.
-      try {
-        const supervisor = peekSharedSupervisor();
-        const store = auditStoreForSupervisor(supervisor);
-        store.appendExecution({
-          action: 'start_process',
-          status: 'rejected',
-          device_id: supervisor?.device_id || meta.device_id || null,
-          session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
-          job_id: newId('job'),
-          command,
-          cwd,
-          ...executionWithSupervisor(execution, supervisor),
-          redacted_summary: `${execution.adapter} start_process rejected`,
-        });
-      } catch (auditErr) {
-        if (!(auditErr instanceof AuditConfigError)) throw auditErr;
-        // No audit store configured — fall through and return raw so the
-        // donor's rejection envelope still reaches the caller.
-      }
-      return raw;
-    }
+    if (recordRejectedStartProcess(raw, meta, command, cwd, execution)) return raw;
     throw new CompatIdentityError('start_process requires adopted job_id and structured pid');
   }
 
@@ -364,10 +365,7 @@ export function wrapStartProcess(
 
   const pid = Number.isInteger(job.pid) ? job.pid : metaPid;
   const isError = Boolean(raw?.isError);
-  let status = 'running';
-  if (isError) status = 'failed';
-  else if (job.timeoutKilled) status = 'timeout';
-  else if (job.exited) status = job.signal ? 'signaled' : 'exited';
+  const status = processStatus(raw, job);
 
   const address = {
     device_id: job.device_id,

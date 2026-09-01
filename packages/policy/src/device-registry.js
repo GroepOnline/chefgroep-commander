@@ -48,6 +48,30 @@ function normalizeStringArray(name, value) {
   return Object.freeze([...value]);
 }
 
+function assertSupportedDeviceFields(input) {
+  for (const field of ['roles', 'priority', 'allowed_roots']) {
+    if (Object.prototype.hasOwnProperty.call(input, field)) {
+      throw new PolicyDeniedError(
+        `unsupported device field ${field}: placement is not part of explicit routing`
+      );
+    }
+  }
+}
+
+function normalizeAdapters(input) {
+  if (input !== undefined && (!input || typeof input !== 'object' || Array.isArray(input))) {
+    throw new PolicyDeniedError('device adapters must be an object');
+  }
+  const adapters = Object.create(null);
+  for (const [name, state] of Object.entries(input || {})) {
+    if (!/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/.test(name)) {
+      throw new PolicyDeniedError(`invalid adapter name ${name}`);
+    }
+    adapters[name] = normalizeAdapter(name, state);
+  }
+  return Object.freeze(adapters);
+}
+
 function normalizeDevice(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     throw new PolicyDeniedError('device record is required');
@@ -64,26 +88,8 @@ function normalizeDevice(input) {
   if (!DEVICE_HEALTH.includes(health)) {
     throw new PolicyDeniedError(`invalid device health ${health}`);
   }
-  if (
-    input.adapters !== undefined &&
-    (!input.adapters || typeof input.adapters !== 'object' || Array.isArray(input.adapters))
-  ) {
-    throw new PolicyDeniedError('device adapters must be an object');
-  }
-  for (const field of ['roles', 'priority', 'allowed_roots']) {
-    if (Object.prototype.hasOwnProperty.call(input, field)) {
-      throw new PolicyDeniedError(
-        `unsupported device field ${field}: placement is not part of explicit routing`
-      );
-    }
-  }
-  const adapters = Object.create(null);
-  for (const [name, state] of Object.entries(input.adapters || {})) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/.test(name)) {
-      throw new PolicyDeniedError(`invalid adapter name ${name}`);
-    }
-    adapters[name] = normalizeAdapter(name, state);
-  }
+  assertSupportedDeviceFields(input);
+  const adapters = normalizeAdapters(input.adapters);
   return Object.freeze({
     device_id,
     lifecycle,

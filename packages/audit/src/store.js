@@ -14,7 +14,7 @@ import { assertNoForbiddenKeys, redact } from './redact.js';
 
 const SCHEMA_SQL = fs.readFileSync(
   path.join(path.dirname(fileURLToPath(import.meta.url)), 'schema.sql'),
-  'utf8',
+  'utf8'
 );
 
 const BANNED_HOME_DIRS = ['.claude-server-commander', '.desktop-commander-device'];
@@ -59,7 +59,7 @@ export function resolveAuditDbPath({ persistDir = null, env = process.env } = {}
     if (override === ':memory:') {
       if (persistDir) {
         throw new AuditConfigError(
-          'COMMANDER_AUDIT_PATH=:memory: is not allowed when persistDir is set',
+          'COMMANDER_AUDIT_PATH=:memory: is not allowed when persistDir is set'
         );
       }
       return ':memory:';
@@ -79,7 +79,7 @@ export function assertIsolatedAuditPath(dbPath) {
     const banned = path.join(home, name);
     if (resolved === banned || resolved.startsWith(banned + path.sep)) {
       throw new AuditPathError(
-        `refusing to write audit DB under ${banned}; pass an isolated tmp path`,
+        `refusing to write audit DB under ${banned}; pass an isolated tmp path`
       );
     }
   }
@@ -116,6 +116,38 @@ function boundedExecutionText(name, value, max) {
  * - hash-chains events: sha256(previous_hash + "\\n" + canonical_event);
  * - indexes FTS5 over redacted metadata/summaries only.
  */
+function validateAuditInput(input) {
+  if (!input || typeof input !== 'object') throw new Error('audit event is required');
+  assertNoForbiddenKeys(input);
+  if (typeof input.type !== 'string' || input.type.length === 0 || input.type.length > 64) {
+    throw new Error('audit event type is required and must be <=64 chars');
+  }
+  if (typeof (input.redacted_summary ?? '') !== 'string' || input.redacted_summary.length > 256) {
+    throw new Error('audit redacted_summary must be <=256 chars');
+  }
+}
+
+function executionFields(input) {
+  const adapter = boundedExecutionText('adapter', input.adapter ?? 'unknown', 64);
+  if (!adapter) throw new Error('execution adapter is required');
+  const duration = input.duration_ms == null ? null : Number(input.duration_ms);
+  if (duration != null && (!Number.isFinite(duration) || duration < 0)) {
+    throw new Error('execution duration_ms must be a non-negative number');
+  }
+  const capabilities = Array.isArray(input.capabilities)
+    ? input.capabilities.map((value) => redact(String(value)))
+    : [];
+  if (capabilities.length > 64 || capabilities.some((value) => value.length > 256)) {
+    throw new Error('execution capabilities exceed bounds');
+  }
+  return {
+    adapter,
+    duration,
+    capabilities,
+    command: input.command == null ? null : String(input.command),
+  };
+}
+
 export class AuditStore {
   /**
    * @param {{ path?: string, dir?: string }} [opts]
@@ -140,21 +172,12 @@ export class AuditStore {
   }
 
   append(input) {
-    if (!input || typeof input !== 'object') {
-      throw new Error('audit event is required');
-    }
-    assertNoForbiddenKeys(input);
+    validateAuditInput(input);
     const address = makeAddress({
       device_id: input.device_id,
       session_id: input.session_id,
       job_id: input.job_id,
     });
-    if (typeof input.type !== 'string' || input.type.length === 0 || input.type.length > 64) {
-      throw new Error('audit event type is required and must be <=64 chars');
-    }
-    if (typeof (input.redacted_summary ?? '') !== 'string' || input.redacted_summary.length > 256) {
-      throw new Error('audit redacted_summary must be <=256 chars');
-    }
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const previous = this.head();
@@ -189,7 +212,7 @@ export class AuditStore {
             seq, ts, type, action, status, audit_id,
             device_id, session_id, job_id, principal, snapshot_id,
             redacted_summary, canonical_json, previous_hash, event_hash
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           seq,
@@ -206,7 +229,7 @@ export class AuditStore {
           redacted_summary,
           canonical_json,
           previous_hash,
-          event_hash,
+          event_hash
         );
       this.db.exec('COMMIT');
       return { seq, audit_id, event_hash, previous_hash, ts };
@@ -222,19 +245,7 @@ export class AuditStore {
 
   appendExecution(input) {
     if (!input || typeof input !== 'object') throw new Error('execution event is required');
-    const adapter = boundedExecutionText('adapter', input.adapter ?? 'unknown', 64);
-    if (!adapter) throw new Error('execution adapter is required');
-    const duration = input.duration_ms == null ? null : Number(input.duration_ms);
-    if (duration != null && (!Number.isFinite(duration) || duration < 0)) {
-      throw new Error('execution duration_ms must be a non-negative number');
-    }
-    const capabilities = Array.isArray(input.capabilities)
-      ? input.capabilities.map((value) => redact(String(value)))
-      : [];
-    if (capabilities.length > 64 || capabilities.some((value) => value.length > 256)) {
-      throw new Error('execution capabilities exceed bounds');
-    }
-    const command = input.command == null ? null : String(input.command);
+    const { adapter, duration, capabilities, command } = executionFields(input);
     return this.append({
       type: 'execution',
       action: input.action ?? 'process.exec',
@@ -243,11 +254,12 @@ export class AuditStore {
       session_id: input.session_id,
       job_id: input.job_id,
       principal: input.principal ?? null,
-      redacted_summary: boundedExecutionText(
-        'summary',
-        input.redacted_summary ?? `${adapter} execution ${input.intent ?? ''}`.trim(),
-        256,
-      ) ?? 'execution',
+      redacted_summary:
+        boundedExecutionText(
+          'summary',
+          input.redacted_summary ?? `${adapter} execution ${input.intent ?? ''}`.trim(),
+          256
+        ) ?? 'execution',
       adapter,
       correlation_id: boundedExecutionText('correlation_id', input.correlation_id, 128),
       intent: boundedExecutionText('intent', input.intent, 256),
@@ -285,14 +297,18 @@ export class AuditStore {
       throw new Error('execution query limit must be an integer between 1 and 10000');
     }
     const rows = this.db
-      .prepare(`SELECT audit_id, canonical_json FROM events WHERE ${where} ORDER BY seq DESC LIMIT ?`)
+      .prepare(
+        `SELECT audit_id, canonical_json FROM events WHERE ${where} ORDER BY seq DESC LIMIT ?`
+      )
       .all(...params, rawLimit);
     return rows.map((item) => ({ audit_id: item.audit_id, ...JSON.parse(item.canonical_json) }));
   }
 
   countExecutions(filter = {}) {
     const { where, params } = this._executionWhere(filter);
-    const got = this.db.prepare(`SELECT COUNT(*) AS count FROM events WHERE ${where}`).get(...params);
+    const got = this.db
+      .prepare(`SELECT COUNT(*) AS count FROM events WHERE ${where}`)
+      .get(...params);
     return Number(got?.count ?? 0);
   }
 
@@ -302,18 +318,18 @@ export class AuditStore {
     const id = `sha256:${sha256}`;
     const existing = row(this.db.prepare('SELECT id, bytes FROM blobs WHERE id = ?'), id);
     if (!existing) {
-      this.db.prepare('INSERT INTO blobs (id, sha256, bytes, content) VALUES (?, ?, ?, ?)').run(
-        id,
-        sha256,
-        buf.length,
-        buf,
-      );
+      this.db
+        .prepare('INSERT INTO blobs (id, sha256, bytes, content) VALUES (?, ?, ?, ?)')
+        .run(id, sha256, buf.length, buf);
     }
     return { id, sha256, bytes: buf.length };
   }
 
   getBlob(id) {
-    const got = row(this.db.prepare('SELECT id, sha256, bytes, content FROM blobs WHERE id = ?'), id);
+    const got = row(
+      this.db.prepare('SELECT id, sha256, bytes, content FROM blobs WHERE id = ?'),
+      id
+    );
     if (!got) return null;
     return {
       id: got.id,
@@ -368,9 +384,7 @@ export class AuditStore {
     }
     const created_at = new Date().toISOString();
     const result = this.db
-      .prepare(
-        'INSERT INTO checkpoints (event_seq, event_hash, created_at) VALUES (?, ?, ?)',
-      )
+      .prepare('INSERT INTO checkpoints (event_seq, event_hash, created_at) VALUES (?, ?, ?)')
       .run(head.seq, head.event_hash, created_at);
     return {
       seq: Number(result.lastInsertRowid),
@@ -382,10 +396,7 @@ export class AuditStore {
   }
 
   verifyCheckpoint(checkpointSeq) {
-    const cp = row(
-      this.db.prepare('SELECT * FROM checkpoints WHERE seq = ?'),
-      checkpointSeq,
-    );
+    const cp = row(this.db.prepare('SELECT * FROM checkpoints WHERE seq = ?'), checkpointSeq);
     if (!cp) throw new TamperError(`checkpoint ${checkpointSeq} not found`);
     const verified = this.verifyChain();
     const event = row(this.db.prepare('SELECT * FROM events WHERE seq = ?'), cp.event_seq);
@@ -402,12 +413,12 @@ export class AuditStore {
     if (q.length > 256) throw new Error('audit search query exceeds 256 chars');
     try {
       return this.db
-        .prepare(
-          'SELECT audit_id, type, redacted_summary FROM events_fts WHERE events_fts MATCH ?',
-        )
+        .prepare('SELECT audit_id, type, redacted_summary FROM events_fts WHERE events_fts MATCH ?')
         .all(q);
     } catch (err) {
-      throw new Error(`audit FTS5 query rejected: ${err instanceof Error ? err.message : String(err)}`);
+      throw new Error(
+        `audit FTS5 query rejected: ${err instanceof Error ? err.message : String(err)}`
+      );
     }
   }
 
