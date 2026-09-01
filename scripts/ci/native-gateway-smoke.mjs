@@ -68,7 +68,7 @@ export async function runNativeGatewaySmoke(commanderdPath) {
     assert.equal(listed.response.status, 200);
     assert.deepEqual(
       listed.json.result.tools.map((tool) => tool.name),
-      ['machine.run', 'machine.screenshot', 'machine.task'],
+      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
 
     const run = await mcp(url, {
