@@ -79,6 +79,7 @@ test('target.prepare creates Daytona CI profile without caller-side Daytona cred
   assert.equal(client.created[0].autoDeleteInterval, -1);
   assert.deepEqual(client.created[0].resources, { cpu: 2, memory: 4, disk: 8 });
   assert.deepEqual(client.created[0].image, { base: 'ubuntu:24.04' });
+  assert.equal(client.created[0].language, 'python');
   assert.equal(target.evidence.profile_match, true);
   assert.equal(JSON.stringify(client.created[0]).includes('grant://github/read-only'), false);
 });

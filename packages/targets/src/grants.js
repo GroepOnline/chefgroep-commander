@@ -96,6 +96,7 @@ function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 }
 
 export class CommandWorkloadGrantBroker {
   #leases = new Map();
+  #orphans = new Set();
 
   constructor({ command, env = {}, ttlSeconds = 600, timeoutMs = 10_000 } = {}) {
     if (typeof command !== 'string' || !path.isAbsolute(command)) {
@@ -130,15 +131,17 @@ export class CommandWorkloadGrantBroker {
       lease = validateGitGrant(parsed);
     } catch (error) {
       // The helper has already issued the credential at this point. Never
-      // leave a token live merely because its metadata failed validation.
+      // leave a token live merely because its metadata failed validation. If
+      // the helper cannot revoke it synchronously, track the token so a
+      // subsequent sweep can finish the cleanup.
       if (typeof parsed?.git?.password === 'string' && parsed.git.password.trim()) {
-        await this.#revokeToken(parsed.git.password);
+        await this.#revokeOrphan(parsed.git.password);
       }
       throw error;
     }
     if (parsed.repository !== repository || parsed.permissions?.contents !== 'read') {
       try {
-        await this.#revokeToken(lease.git.password);
+        await this.#revokeOrphan(lease.git.password);
       } catch {
         throw new WorkloadGrantError('mis-scoped workload grant could not be revoked');
       }
@@ -146,6 +149,18 @@ export class CommandWorkloadGrantBroker {
     }
     this.#leases.set(lease.lease_id, lease.git.password);
     return parsed;
+  }
+
+  // Revoke a token whose lease_id we never persisted. Used for tokens issued
+  // for the wrong scope or that failed validation, where the helper has
+  // already produced a credential before our checks could reject the request.
+  async #revokeOrphan(token) {
+    try {
+      await this.#revokeToken(token);
+    } catch (error) {
+      this.#orphans.add(token);
+      throw error;
+    }
   }
 
   async #revokeToken(token) {
@@ -158,10 +173,40 @@ export class CommandWorkloadGrantBroker {
     }
   }
 
+  // Best-effort retry pass for tokens whose synchronous revoke failed. The
+  // helper is the system of record for GitHub App tokens; we keep retrying
+  // until every tracked orphan succeeds or a fresh revoke error is surfaced.
+  // Returns the number of tokens that were still orphaned after the sweep.
+  async sweepOrphans() {
+    if (!this.#orphans.size) return 0;
+    const remaining = new Set();
+    for (const token of this.#orphans) {
+      try {
+        await this.#revokeToken(token);
+      } catch {
+        remaining.add(token);
+      }
+    }
+    this.#orphans = remaining;
+    return remaining.size;
+  }
+
   async release(leaseId) {
     const token = this.#leases.get(leaseId);
     if (!token) throw new WorkloadGrantError('unknown workload grant lease');
-    await this.#revokeToken(token);
+    // Drop the in-memory lease *before* attempting the helper revoke. The
+    // helper's release endpoint must be idempotent; if the revoke fails the
+    // caller's only safe recourse is to retry with the same lease_id, and the
+    // helper is the system of record for the GitHub App token. Keeping the
+    // in-memory entry after a failed revoke would mask the actual failure and
+    // prevent retry from surfacing a fresh error. We *do* still track the
+    // orphan token so a later sweepOrphans() call can finish the revoke.
     this.#leases.delete(leaseId);
+    try {
+      await this.#revokeToken(token);
+    } catch (error) {
+      this.#orphans.add(token);
+      throw error;
+    }
   }
 }

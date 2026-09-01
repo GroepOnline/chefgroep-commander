@@ -173,3 +173,35 @@ test('pinned official Daytona SDK exposes the runtime seam', async () => {
   assert.equal(typeof sdk.Daytona, 'function');
   assert.equal(typeof sdk.Image?.base, 'function');
 });
+test('runtime composition rejects DAYTONA_OTEL_ENABLED=true before SDK load', async () => {
+  let loaded = false;
+  await assert.rejects(
+    createDaytonaTargetFabric({
+      env: {
+        COMMANDER_DAYTONA_TARGETS: '1',
+        DAYTONA_API_KEY: KEY,
+        DAYTONA_TARGET: 'eu',
+        DAYTONA_OTEL_ENABLED: 'true',
+      },
+      loadSdk: async () => { loaded = true; return fakeSdk({}); },
+    }),
+    /DAYTONA_OTEL_ENABLED=true is rejected/,
+  );
+  assert.equal(loaded, false);
+});
+test('runtime composition rejects DAYTONA_EXPERIMENTAL_OTEL_ENABLED=true before SDK load', async () => {
+  let loaded = false;
+  await assert.rejects(
+    createDaytonaTargetFabric({
+      env: {
+        COMMANDER_DAYTONA_TARGETS: '1',
+        DAYTONA_API_KEY: KEY,
+        DAYTONA_TARGET: 'eu',
+        DAYTONA_EXPERIMENTAL_OTEL_ENABLED: 'TRUE',
+      },
+      loadSdk: async () => { loaded = true; return fakeSdk({}); },
+    }),
+    /DAYTONA_EXPERIMENTAL_OTEL_ENABLED=true is rejected/,
+  );
+  assert.equal(loaded, false);
+});
