@@ -132,7 +132,7 @@ export function normalizePrepareRequest(request) {
     name,
     ttl_minutes: ttlMinutes,
     disposable: request.disposable === true,
-    labels: { ...(request.labels ?? {}) },
+    labels: { ...request.labels },
     workspace: normalizeWorkspace(request.workspace),
     bootstrap: normalizeBootstrap(request.bootstrap),
     secret_refs: secretRefs.map((ref) => ref.trim()),

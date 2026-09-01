@@ -1050,7 +1050,7 @@ export function createGateway(options) {
             return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
           }
           if (err instanceof ServiceControlError) {
-            return jsonRpcError(id, -32009, err.message, { code: err.code, ...(err.details || {}) });
+            return jsonRpcError(id, -32009, err.message, { code: err.code, ...err.details });
           }
           return jsonRpcError(id, -32009, 'service control failed', { code: 'SERVICE_CONTROL_FAILED' });
         }

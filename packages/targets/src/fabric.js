@@ -41,7 +41,7 @@ export class TargetFabric {
       workspace: prepared.workspace ?? request.workspace,
       bootstrap: prepared.bootstrap ?? null,
       provider_ref: Object.freeze({ ...prepared.provider_ref }),
-      evidence: Object.freeze({ ...(prepared.evidence ?? {}) }),
+      evidence: Object.freeze({ ...prepared.evidence }),
     });
   }
 
