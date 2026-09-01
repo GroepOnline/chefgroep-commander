@@ -273,7 +273,9 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(workflow, /github\.event\.pull_request\.head\.sha \|\| github\.sha/);
   assert.match(workflow, /\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/);
   assert.match(workflow, /tag is not v<semver>/);
-  assert.match(workflow, /rev-parse "\$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}\^\{commit\}"/);
+  assert.match(workflow, /EVENT_SOURCE_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  assert.match(workflow, /rev-parse "\$\{EVENT_SOURCE_SHA\}\^\{commit\}"/);
+  assert.doesNotMatch(workflow, /rev-parse "[^"\n]*\$\{\{/);
   assert.match(workflow, /rev-parse "\$\{GITHUB_SHA\}\^\{commit\}"/);
   assert.match(workflow, /--commit="\$SOURCE_SHA"/);
   assert.match(workflow, /if ! git rev-parse --verify origin\/main/);

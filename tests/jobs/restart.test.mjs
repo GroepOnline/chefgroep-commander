@@ -29,8 +29,12 @@ test('in-memory jobs die on restart; durable session identity stays on the devic
       wait: 'exit',
       timeoutMs: 5000,
     });
+    const childClosed = job.exited
+      ? Promise.resolve()
+      : new Promise((resolve) => job.child.once('close', () => resolve()));
     assert.ok(first.getJob({ device_id, job_id: job.job_id }));
     first.forgetLiveJobs({ kill: true });
+    await childClosed;
     assert.equal(first.listJobs().length, 0);
     assert.equal(first.getJob({ device_id, job_id: job.job_id }), null);
 

@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+BIN_DIR="${COMMANDER_CI_BIN_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/commander-ci-tools}"
+mkdir -p "$BIN_DIR"
+
+fetch() {
+  local url="$1" output="$2" sha256="$3"
+  curl --retry 4 --retry-all-errors --connect-timeout 15 --max-time 180 -fsSL "$url" -o "$output"
+  printf '%s  %s\n' "$sha256" "$output" | sha256sum --check --status
+}
+
+install_actionlint() {
+  local version=1.7.11 archive tmp
+  archive="actionlint_${version}_linux_amd64.tar.gz"
+  tmp="$(mktemp -d)"
+  fetch "https://github.com/rhysd/actionlint/releases/download/v${version}/${archive}" \
+    "$tmp/$archive" 900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a
+  tar -xzf "$tmp/$archive" -C "$tmp" actionlint
+  install -m 0755 "$tmp/actionlint" "$BIN_DIR/actionlint"
+  rm -rf "$tmp"
+  [[ "$($BIN_DIR/actionlint -version | head -n1)" == 1.7.11 ]]
+}
+
+install_gitleaks() {
+  local version=8.24.2 archive tmp
+  archive="gitleaks_${version}_linux_x64.tar.gz"
+  tmp="$(mktemp -d)"
+  fetch "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}" \
+    "$tmp/$archive" fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e
+  tar -xzf "$tmp/$archive" -C "$tmp" gitleaks
+  install -m 0755 "$tmp/gitleaks" "$BIN_DIR/gitleaks"
+  rm -rf "$tmp"
+  [[ "$($BIN_DIR/gitleaks version)" == 8.24.2 ]]
+}
+
+install_zizmor() {
+  local wheel tmp
+  wheel="zizmor-0.10.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+  tmp="$(mktemp -d)"
+  fetch "https://files.pythonhosted.org/packages/d3/b3/8768f5bcdaaaf48dd9e250400926cae30b02bddd1f5e294fda5d65e79da8/${wheel}" \
+    "$tmp/$wheel" 01743f434d8dacd3d4009999e92ddf2952c2138bfc10ab2eb1e2e592f31cb0a2
+  python3 - "$tmp/$wheel" "$BIN_DIR/zizmor" <<'PY'
+import os
+import sys
+import zipfile
+wheel, output = sys.argv[1:]
+member = 'zizmor-0.10.0.data/scripts/zizmor'
+with zipfile.ZipFile(wheel) as archive:
+    payload = archive.read(member)
+with open(output, 'wb') as handle:
+    handle.write(payload)
+os.chmod(output, 0o755)
+PY
+  rm -rf "$tmp"
+  [[ "$($BIN_DIR/zizmor --version)" == 'zizmor 0.10.0' ]]
+}
+
+[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor [...]" >&2; exit 2; }
+for tool in "$@"; do
+  case "$tool" in
+    actionlint) install_actionlint ;;
+    gitleaks) install_gitleaks ;;
+    zizmor) install_zizmor ;;
+    *) echo "unsupported CI tool: $tool" >&2; exit 2 ;;
+  esac
+done
+
+if [[ -n "${GITHUB_PATH:-}" ]]; then
+  printf '%s\n' "$BIN_DIR" >> "$GITHUB_PATH"
+else
+  printf 'export PATH=%q:$PATH\n' "$BIN_DIR"
+fi

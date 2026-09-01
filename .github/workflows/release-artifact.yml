@@ -27,6 +27,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Resolve commit identity
+        env:
+          EVENT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -36,7 +38,7 @@ jobs:
               exit 1
             }
           fi
-          SOURCE_SHA="$(git rev-parse "${{ github.event.pull_request.head.sha || github.sha }}^{commit}")"
+          SOURCE_SHA="$(git rev-parse "${EVENT_SOURCE_SHA}^{commit}")"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:

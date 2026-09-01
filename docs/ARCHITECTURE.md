@@ -54,7 +54,7 @@ Commander resolves execution destinations as targets rather than exposing SSH, D
 
 The first adapter is Daytona. Runtime composition exact-pins `@daytona/sdk` and reads Daytona authentication only from the Commander service environment; caller/MCP arguments never carry provider credentials. The default API destination is HTTPS `app.daytona.io`; any self-hosted/private HTTPS endpoint must be explicitly allowlisted with `COMMANDER_DAYTONA_APPROVED_API_HOSTS` (comma-separated hostnames), and arbitrary HTTPS hosts fail before SDK loading. Gateway exposure is explicit (`COMMANDER_DAYTONA_TARGETS=1`) and otherwise remains absent. Named boxes are not disposable by default. Destruction is fail-closed unless the target was explicitly prepared as disposable. Partial provisioning cleans up disposable targets and preserves named targets. Optional workspace preparation uses Daytona filesystem APIs on validated relative paths. GroepOnline GitHub repositories can be materialized through Daytona native Git: private clones require one short-lived service-side workload grant (max 15 minutes), never a caller token or persisted auth. Existing checkouts require matching origin and requested branch. Runtime may inject `CommandWorkloadGrantBroker`, which talks only to the local ChefFactory `company-control-github-grant` helper. That helper owns the existing GitHub App signing material and returns one-repository `contents:read` credentials; Commander never reads the PEM. `commanderd` bootstrap accepts only an opaque artifact ref pinning source SHA + SHA-256. An injected artifact resolver must return in-memory bytes, immutable semver metadata and `provenance_verified=true`; Commander verifies the digest before Daytona lookup, uploads to fixed `.chef/bin/commanderd`, sets mode `755`, downloads the remote file back and verifies the digest again. CHE-198 now provides the immutable release artifact; until its output is wired into the M5 resolver seam, bootstrap fails before sandbox creation rather than fetching or building mutable code.
 
-Local self-hosted GitHub runners remain CI/merge-gate authority. Daytona is isolated execution/staging capacity and must not inherit GitHub runner labels. M4 is landed; this M5 package does not alter its production or merge authority. See ADR-0009.
+Local self-hosted GitHub runners remain CI/merge-gate authority. Daytona is isolated execution/staging capacity and must not inherit GitHub runner labels. The M4 execution core is substantially landed, but M4 cutover remains open until CHE-199 vendor-off canary/rollback and CHE-200 staged fleet retirement gates are executed. This M5 package does not alter production or merge authority. See ADR-0009.
 
 ### 5. Session model
 
@@ -69,6 +69,14 @@ Canonical identity:
 ```
 
 No PID-only routing across devices.
+
+### 5.1 Device and adapter eligibility (next control-plane lane)
+
+PR #45 extends routing policy without changing the explicit-addressing contract. A provider-neutral registry tracks device lifecycle, host health, adapter health, credential state, roles and capabilities. The registry may reject a `retired`, `revoked`, unhealthy or capability-ineligible route before forwarding, but durable execution still requires the caller's explicit `device_id`; there is no implicit host placement in `machine.run`.
+
+Host health and adapter health are separate facts. A reachable host does not make an RDC, SSH or future execution adapter eligible. The remote gateway/daemon remains a second authorization boundary after registry filtering.
+
+The same lane adds durable adapter-aware execution provenance to the existing hash-chained audit store: adapter, correlation id, principal, repository/cwd metadata, duration, granted capabilities and a command hash where needed. Raw command text and secrets are not durable provenance fields. The finite lease authority already present in the control contract remains canonical.
 
 ### 6. Result envelope
 

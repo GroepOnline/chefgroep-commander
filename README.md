@@ -23,21 +23,19 @@ Target properties:
 
 ## Repository status
 
-The compatibility/security foundation through `machine.run`, `machine.task`, Linux service packaging, Tailscale routing and edge auth is merged on `main`. The active replacement-critical lane is **CHE-196 / M4 — Production Cutover & Vendor Independence**.
+The first-party foundation is now substantially converged on `main`: target fabric/grants, native process/task/search ownership, runtime health, typed control contracts, immutable native artifacts, transactional workspaces and portable release-health hardening have landed through the current M4/M5 convergence wave.
 
-CHE-214 (runtime health and cutover diagnostics) is merged on main (`e96624f`). CHE-215 (platform-native immutable artifacts and activation) is open on restacked head `faa7696` with exact-head APPROVE.
+The active runtime/CI hardening lane is **PR #44**. Commander requires **Node >=22.22.1 with SQLite FTS5**; CI proves the capability explicitly instead of trusting a Node major/minor label. Native `--require-native` artifact verification also requires target/checksum plus glibc and pinned build-image provenance, and smoke/release workflows must use the same authority.
 
-CHE-202 adds the trusted `machine.screenshot` / `screen.capture` path on top of that foundation without changing the vendor-off migration boundary.
+**PR #45** is the next control-plane slice: durable adapter-aware execution provenance plus explicit device/adapter lifecycle and capability routing. It reuses the existing audit and finite-lease authorities rather than creating a second ownership system. Durable machine execution keeps explicit `device_id`; registry policy may reject an ineligible route but must not silently move a request to another host.
 
-CHE-213 native embedded search is merged; CHE-203 native process/task ownership is merged. CHE-197 (native durability/reconciliation) completion gates remain pending.
+M4 remains governed by **CHE-196 — Production Cutover & Vendor Independence**. Green code/CI is necessary but not sufficient: vendor Desktop Commander remains the rollback path until **CHE-199** proves the full vendor-off canary + rollback drill and **CHE-200** proves staged fleet rollout, drift/version inventory and retirement gates.
 
-Vendor Desktop Commander remains the production rollback path until the M4 vendor-off canary (CHE-199), rollback drill and staged fleet gates (CHE-200) are green.
+Product version is `0.1.0`. Tagged immutable release procedure: `docs/RELEASE.md`. Current architecture and migration truth: `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, Linear project **ChefGroep Commander**, and the M4/M5 Notion runbooks.
 
-Product version is `0.1.0`. How to cut a tagged immutable release is in `docs/RELEASE.md`.
+Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. It is a behavioral donor/reference, not a runtime dependency or control-plane authority. Evidence: `docs/audit/`. Canonical gates: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
 
-Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. Evidence: `docs/audit/`. Tests: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
-
-Do **not** retire or overwrite the current vendor installation before CHE-199 proves the complete first-party contract with vendor stopped on a canary.
+Do **not** retire or overwrite the current vendor installation before CHE-199/CHE-200 prove the complete first-party replacement and rollback contract.
 
 ## Architecture
 

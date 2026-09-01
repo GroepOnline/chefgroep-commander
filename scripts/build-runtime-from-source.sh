@@ -23,7 +23,7 @@ cat > "$STAGE/release/release-manifest.json" <<JSON
   "git_sha": "$SHA",
   "git_tree": "$TREE",
   "source_date_epoch": $EPOCH,
-  "node_min": "22.13.0",
+  "node_min": "22.22.1",
   "artifact_format": "runtime-tar-gzip-v1"
 }
 JSON

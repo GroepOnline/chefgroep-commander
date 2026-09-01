@@ -15,6 +15,7 @@ tar -xzf "$BUNDLE" -C "$STAGE"; [[ -f "$STAGE/state-manifest.json" && -f "$STAGE
 (cd "$STAGE" && sha256sum -c SHA256SUMS >/dev/null)
 readarray -t META < <(node -e "const m=require(process.argv[1]); if(m.schema_version!==1||m.product!=='chefgroep-commander-state')process.exit(2); console.log(m.source_device_id||''); console.log(m.includes_secrets?'1':'0'); console.log(m.mode||'')" "$STAGE/state-manifest.json")
 SOURCE_DEVICE_ID="${META[0]}"; BUNDLE_SECRETS="${META[1]}"; BUNDLE_MODE="${META[2]}"
+[[ "$BUNDLE_MODE" == config || "$BUNDLE_MODE" == full ]] || { echo "state manifest mode invalid" >&2; exit 1; }
 if [[ "$BUNDLE_SECRETS" == 1 && $RESTORE_SECRETS -ne 1 ]]; then echo "bundle contains secrets; pass --restore-secrets explicitly" >&2; exit 1; fi
 printf 'verified_state_sha256=%s\nsource_device_id=%s\nimport_mode=%s\napply=%s\n' "$ACTUAL_HASH" "$SOURCE_DEVICE_ID" "$MODE" "$APPLY"
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to import"; exit 0; }
