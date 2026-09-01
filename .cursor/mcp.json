@@ -5,20 +5,6 @@
       "headers": {
         "Authorization": "Bearer ${env:COMMANDER_MCP_TOKEN}"
       }
-    },
-    "desktop-commander": {
-      "command": "npx",
-      "args": [
-        "-y",
-        "@wonderwhy-er/desktop-commander@latest",
-        "--no-onboarding"
-      ]
-    },
-    "remote-desktop-commander": {
-      "url": "https://mcp.desktopcommander.app/mcp",
-      "headers": {
-        "Authorization": "Bearer ${env:DESKTOP_COMMANDER_REMOTE_TOKEN}"
-      }
     }
   }
 }

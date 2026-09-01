@@ -53,12 +53,11 @@ test("Cloud install runs a first-party doctor after preparing the native binary"
   );
 });
 
-test("Project MCP config registers the Commander gateway and Desktop Commander servers", () => {
-  const mcp = JSON.parse(
-    fs.readFileSync(path.join(ROOT, ".cursor/mcp.json"), "utf8")
-  );
+test("Project MCP config is first-party-only and vendor-independent", () => {
+  const mcpPath = path.join(ROOT, ".cursor/mcp.json");
+  const mcp = JSON.parse(fs.readFileSync(mcpPath, "utf8"));
   const servers = mcp.mcpServers ?? {};
-  // First-party Commander gateway over the loopback Streamable-HTTP endpoint.
+  assert.deepEqual(Object.keys(servers).sort(), ["chefgroep-commander"]);
   assert.equal(
     servers["chefgroep-commander"]?.url,
     "http://127.0.0.1:18791/mcp"
@@ -67,19 +66,11 @@ test("Project MCP config registers the Commander gateway and Desktop Commander s
     servers["chefgroep-commander"]?.headers?.Authorization ?? "",
     /Bearer \$\{env:COMMANDER_MCP_TOKEN\}/
   );
-  // Donor Desktop Commander (in-VM stdio) and its hosted remote endpoint.
-  assert.equal(servers["desktop-commander"]?.command, "npx");
-  assert.ok(
-    servers["desktop-commander"]?.args?.includes(
-      "@wonderwhy-er/desktop-commander@latest"
-    )
+  const raw = fs.readFileSync(mcpPath, "utf8");
+  assert.doesNotMatch(
+    raw,
+    /desktopcommander|wonderwhy|DESKTOP_COMMANDER_REMOTE_TOKEN/i
   );
-  assert.equal(
-    servers["remote-desktop-commander"]?.url,
-    "https://mcp.desktopcommander.app/mcp"
-  );
-  // No secret values are committed; auth is env-interpolated only.
-  const raw = fs.readFileSync(path.join(ROOT, ".cursor/mcp.json"), "utf8");
   assert.doesNotMatch(raw, /Bearer\s+[A-Za-z0-9._-]{16,}/);
 });
 

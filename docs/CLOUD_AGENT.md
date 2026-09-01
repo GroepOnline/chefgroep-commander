@@ -74,15 +74,15 @@ If health reports compatibility mode, rerun the install and then the doctor; do 
 
 > Verified caveat: a Cloud Agent does **not** auto-load project `.cursor/mcp.json` into its tool namespaces (checked on a fresh Build: none of the servers below appeared as agent namespaces). `.cursor/mcp.json` is the committed source of truth for IDE/desktop Cursor. To expose these servers to **Cloud Agents**, register them in the dashboard (Team MCP under Integrations & MCP, or personal MCP at cursor.com/agents) using the same definitions and secrets. `mcpServerAllowlist` is only a policy gate; it does not register servers.
 
-Registered servers:
+Registered project server:
 
-- `chefgroep-commander` — the first-party gateway over Streamable HTTP at `http://127.0.0.1:18791/mcp`, with `Authorization: Bearer ${env:COMMANDER_MCP_TOKEN}`. This is the intended in-VM/IDE surface. Note: a `127.0.0.1` HTTP MCP URL is reached from Cursor's backend, not the VM loopback, so remote (non-IDE) consumers must front the gateway with an ingress adapter (ADR-0007: OpenAI Secure MCP Tunnel / Cloudflare / direct HTTP) rather than the loopback URL.
-- `desktop-commander` — the donor Desktop Commander MCP (`npx -y @wonderwhy-er/desktop-commander@latest`), stdio, kept as a reference/comparison surface. stdio servers run inside the VM.
-- `remote-desktop-commander` — the hosted Desktop Commander endpoint `https://mcp.desktopcommander.app/mcp`. It relays to a paired developer device, so it does not grant the Cloud Agent shell/FS on the VM; it is registered for parity/reference and is OAuth/token gated via `${env:DESKTOP_COMMANDER_REMOTE_TOKEN}`.
+- `chefgroep-commander` — the first-party gateway over Streamable HTTP at `http://127.0.0.1:18791/mcp`, with `Authorization: Bearer ${env:COMMANDER_MCP_TOKEN}`. This is the intended in-VM/IDE surface. Note: a `127.0.0.1` HTTP MCP URL is reached from Cursor's backend, not the VM loopback, so remote (non-IDE) consumers must front the gateway with an approved ingress adapter (ADR-0007: OpenAI Secure MCP Tunnel / Cloudflare / direct HTTP) rather than the loopback URL.
+
+Vendor Desktop Commander donor/hosted MCP surfaces are intentionally **not** part of repo-managed project desired state. They may be used externally for bounded parity research where policy permits, but Commander operation, Cloud-Agent setup and release/cutover evidence must not depend on them. This preserves CHE-196 vendor-independence and avoids an unpinned `@latest` project dependency.
 
 ### MCP auth
 
-The gateway runs loopback-open by default. When a `COMMANDER_MCP_TOKEN` environment secret is present, the `commander-gateway` terminal writes it to `$HOME/.commander/gateway.token` (mode 600) and sets `COMMANDER_BEARER_TOKEN_FILE`, so `/mcp` requires `Authorization: Bearer <token>` (matching the `chefgroep-commander` header). Provide `COMMANDER_MCP_TOKEN` (and, if used, `DESKTOP_COMMANDER_REMOTE_TOKEN`) via Cursor environment secrets — never in git. Tokens must be at least 24 characters with no whitespace.
+The gateway runs loopback-open by default. When a `COMMANDER_MCP_TOKEN` environment secret is present, the `commander-gateway` terminal writes it to `$HOME/.commander/gateway.token` (mode 600) and sets `COMMANDER_BEARER_TOKEN_FILE`, so `/mcp` requires `Authorization: Bearer <token>` (matching the `chefgroep-commander` header). Provide `COMMANDER_MCP_TOKEN` via Cursor environment secrets — never in git. Tokens must be at least 24 characters with no whitespace.
 
 ## Change checklist
 
