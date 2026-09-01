@@ -91,14 +91,52 @@ fi
 echo "node: $(command -v node) $(node -v) (SQLite FTS5 available)"
 
 # ---------------------------------------------------------------------------
-# 2. Install Node dev dependencies (husky/lint-staged/prettier) from the lock.
+# 1b. Mirror the FTS5 node into a system bin dir on the sanitized subprocess
+# PATH. packages/targets spawns workload-grant helpers (`#!/usr/bin/env node`)
+# with a scrubbed PATH of /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:
+# /sbin:/bin (packages/targets/src/grants.js). /usr/local/cargo/bin is not on
+# that list, so without a node there those helpers fail with exit-127 and the
+# tests/targets grant-broker suite fails. /usr/local/bin is on that PATH.
+# ---------------------------------------------------------------------------
+if [ -n "${fts5_node:-}" ]; then
+  mirror_dir_node="$(dirname "$fts5_node")"
+  mirror_into_usr_local_bin() {
+    local name
+    for name in node npm npx; do
+      [ -e "$mirror_dir_node/$name" ] || continue
+      if [ -w /usr/local/bin ]; then
+        ln -sf "$mirror_dir_node/$name" "/usr/local/bin/$name"
+      elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+        sudo ln -sf "$mirror_dir_node/$name" "/usr/local/bin/$name"
+      fi
+    done
+  }
+  mirror_into_usr_local_bin || true
+fi
+if ! env -i PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \
+  sh -c 'command -v node >/dev/null 2>&1'; then
+  echo "WARN: node is not resolvable on the sanitized subprocess PATH; packages/targets grant-helper tests may fail." >&2
+fi
+
+# ---------------------------------------------------------------------------
+# 2. Install Node dependencies from the lockfile.
 # ---------------------------------------------------------------------------
 npm ci
 
 # ---------------------------------------------------------------------------
 # 3. Fetch Rust deps and build the native commanderd release binary so the
 #    gateway's native execution path is ready on first boot.
+#
+#    If a branch pins a Rust toolchain (rust-toolchain.toml, e.g. the CI
+#    hardening lane), materialize it up front so it is baked into the snapshot
+#    and cargo does not stall on a first-use rustup download. cargo is a rustup
+#    proxy, so the build below would install it lazily too; doing it explicitly
+#    keeps the install log clear and pulls the pinned components (rustfmt/clippy).
 # ---------------------------------------------------------------------------
+if [ -f rust-toolchain.toml ] && command -v rustup >/dev/null 2>&1; then
+  echo "Materializing pinned Rust toolchain from rust-toolchain.toml..."
+  rustup show >/dev/null 2>&1 || true
+fi
 cargo fetch --locked
 cargo build --release --locked -p commanderd
 echo "commanderd: $(./target/release/commanderd 2>&1 | head -1)"
