@@ -52,13 +52,12 @@ assert_unit_install_root() {
   fi
 }
 
-SCHEMA=""; SHA=""; FORMAT=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; GLIBC_REQUIRED=""; NATIVE_BUILD_IMAGE=""; PROFILE=""
+SCHEMA=""; SHA=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; GLIBC_REQUIRED=""; NATIVE_BUILD_IMAGE=""; PROFILE=""
 while IFS= read -r line; do
   [[ "$line" == *=* ]] || continue
   case "${line%%=*}" in
     schema_version) SCHEMA="${line#schema_version=}";;
     git_sha) SHA="${line#git_sha=}";;
-    artifact_format) FORMAT="${line#artifact_format=}";;
     native_target) NATIVE_TARGET="${line#native_target=}";;
     commanderd_path) COMMANDERD_PATH="${line#commanderd_path=}";;
     commanderd_sha256) COMMANDERD_HASH="${line#commanderd_sha256=}";;
