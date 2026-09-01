@@ -68,6 +68,20 @@ MCP: `http://127.0.0.1:18791/mcp`
 
 If health reports compatibility mode, rerun the install and then the doctor; do not accept a missing native binary as normal Cloud behavior.
 
+## MCP servers
+
+`.cursor/mcp.json` registers the project MCP servers (additive; it does not replace team/user policy). `.cursor/environment.json` intentionally leaves `mcpServerAllowlist` unset so the environment inherits the team/user MCP policy instead of filtering it down — a non-empty allowlist is a restrictive filter, not an additive registration.
+
+Registered servers:
+
+- `chefgroep-commander` — the first-party gateway over Streamable HTTP at `http://127.0.0.1:18791/mcp`, with `Authorization: Bearer ${env:COMMANDER_MCP_TOKEN}`. This is the intended in-VM/IDE surface. Note: a `127.0.0.1` HTTP MCP URL is reached from Cursor's backend, not the VM loopback, so remote (non-IDE) consumers must front the gateway with an ingress adapter (ADR-0007: OpenAI Secure MCP Tunnel / Cloudflare / direct HTTP) rather than the loopback URL.
+- `desktop-commander` — the donor Desktop Commander MCP (`npx -y @wonderwhy-er/desktop-commander@latest`), stdio, kept as a reference/comparison surface. stdio servers run inside the VM.
+- `remote-desktop-commander` — the hosted Desktop Commander endpoint `https://mcp.desktopcommander.app/mcp`. It relays to a paired developer device, so it does not grant the Cloud Agent shell/FS on the VM; it is registered for parity/reference and is OAuth/token gated via `${env:DESKTOP_COMMANDER_REMOTE_TOKEN}`.
+
+### MCP auth
+
+The gateway runs loopback-open by default. When a `COMMANDER_MCP_TOKEN` environment secret is present, the `commander-gateway` terminal writes it to `$HOME/.commander/gateway.token` (mode 600) and sets `COMMANDER_BEARER_TOKEN_FILE`, so `/mcp` requires `Authorization: Bearer <token>` (matching the `chefgroep-commander` header). Provide `COMMANDER_MCP_TOKEN` (and, if used, `DESKTOP_COMMANDER_REMOTE_TOKEN`) via Cursor environment secrets — never in git. Tokens must be at least 24 characters with no whitespace.
+
 ## Change checklist
 
 When changing the Cloud Agent environment:
