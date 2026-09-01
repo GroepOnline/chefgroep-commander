@@ -18,6 +18,9 @@ jobs:
   build:
     runs-on: [self-hosted, Linux, X64, heavy]
     timeout-minutes: 30
+    env:
+      COMMANDER_NATIVE_BUILD_IMAGE: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
+      COMMANDER_NATIVE_GLIBC_MAX: '2.36'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
