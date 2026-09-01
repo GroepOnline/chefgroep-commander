@@ -98,7 +98,16 @@ test('start_process wrap uses adopted job_id and structured pid, not terminal te
           session_id: session.session_id,
         },
       },
-      { command: 'sleep 8', cwd },
+      {
+        command: 'sleep 8',
+        cwd,
+        adapter: 'rdc',
+        correlationId: 'run_test_123',
+        intent: 'verify commander',
+        repo: 'GroepOnline/chefgroep-commander',
+        principal: 'chatgpt:test',
+        capabilities: ['process.exec:trusted'],
+      },
     );
     const result = decodeRunResult(mcp.structuredContent);
     assert.equal(result.job_id, job.job_id);
@@ -114,6 +123,13 @@ test('start_process wrap uses adopted job_id and structured pid, not terminal te
     assert.ok(row, 'start_process wrap must persist an audit event');
     const parsed = JSON.parse(row.canonical_json);
     assert.deepEqual(parsed.blob_refs ?? [], []);
+    assert.equal(parsed.type, 'execution');
+    assert.equal(parsed.adapter, 'rdc');
+    assert.equal(parsed.correlation_id, 'run_test_123');
+    assert.equal(parsed.repo, 'GroepOnline/chefgroep-commander');
+    assert.equal(parsed.principal, 'chatgpt:test');
+    assert.equal(parsed.command_sha256.length, 64);
+    assert.equal(row.canonical_json.includes('sleep 8'), false);
     assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM blobs').get().n, 0);
     const cancelled = supervisor.cancel({
       device_id,
@@ -223,12 +239,14 @@ test('wrapStartProcess audits rejected attempts before returning raw isError', a
     assert.ok(supervisor.auditStore, 'supervisor.auditStore must be configured for the audit chain');
     const head = supervisor.auditStore.head();
     assert.ok(head, 'audit chain must contain a head row');
-    assert.equal(head.type, 'job.fail');
+    assert.equal(head.type, 'execution');
     assert.equal(head.action, 'start_process');
     assert.equal(head.status, 'rejected');
     assert.equal(head.device_id, device_id);
     assert.equal(head.session_id, session.session_id);
     assert.match(head.redacted_summary, /start_process rejected/);
+    assert.equal(head.canonical_json.includes('rm -rf /'), false);
+    assert.equal(JSON.parse(head.canonical_json).command_sha256.length, 64);
   } finally {
     resetSharedSupervisorForTests();
     resetCompatProtocolForTests();

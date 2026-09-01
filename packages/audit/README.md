@@ -21,3 +21,9 @@ Tests and adapters must pass an isolated tmp dir. The store refuses to write und
 Uses `node:sqlite` (Node `>=22.13`). No native addons.
 
 `commanderd` will call `append` / `verifyChain` / `checkpoint` later (CHE-164+). This package is the Node bootstrap of that API.
+
+## Execution ledger
+
+`appendExecution()` records structured execution provenance (`adapter`, correlation id, principal, repo, cwd, duration and granted capability names). Raw command text is never stored in the event; only `command_sha256` is persisted. `listExecutions()` and `countExecutions()` query the durable hash-chained stream, so RDC/SSH/native usage does not depend on in-memory tool history.
+
+Query a durable audit DB with `npm run audit:executions -- --path /path/to/audit.sqlite --adapter rdc --repo GroepOnline/chefgroep-commander`. The returned `count` is exact for executions recorded in that durable Commander audit stream; it does not reconstruct pre-instrumentation RDC memory history. The recent list is bounded.

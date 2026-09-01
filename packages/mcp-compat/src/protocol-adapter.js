@@ -278,7 +278,40 @@ export function wrapSnapshotRevert({
   });
 }
 
-export function wrapStartProcess(raw, { command, cwd } = {}) {
+function executionMetadata({
+  adapter,
+  correlationId,
+  intent,
+  repo,
+  principal,
+  capabilities,
+  durationMs,
+} = {}) {
+  return {
+    adapter: adapter ?? process.env.COMMANDER_EXECUTION_ADAPTER ?? 'mcp-compat',
+    correlation_id: correlationId ?? process.env.COMMANDER_CORRELATION_ID ?? null,
+    intent: intent ?? process.env.COMMANDER_EXECUTION_INTENT ?? 'start_process',
+    repo: repo ?? process.env.COMMANDER_EXECUTION_REPO ?? null,
+    principal: principal ?? process.env.COMMANDER_EXECUTION_PRINCIPAL ?? 'mcp-compat',
+    capabilities: Array.isArray(capabilities) ? capabilities : [],
+    duration_ms: durationMs ?? 0,
+  };
+}
+
+export function wrapStartProcess(raw, {
+  command,
+  cwd,
+  adapter,
+  correlationId,
+  intent,
+  repo,
+  principal,
+  capabilities,
+  durationMs,
+} = {}) {
+  const execution = executionMetadata({
+    adapter, correlationId, intent, repo, principal, capabilities, durationMs,
+  });
   const meta = raw?._meta && typeof raw._meta === 'object' ? raw._meta : {};
   const job_id = typeof meta.job_id === 'string' && meta.job_id ? meta.job_id : null;
   const metaPid = Number.isInteger(meta.pid) ? meta.pid : null;
@@ -294,16 +327,16 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
       try {
         const supervisor = peekSharedSupervisor();
         const store = auditStoreForSupervisor(supervisor);
-        appendAudit(store, {
-          type: 'job.fail',
+        store.appendExecution({
           action: 'start_process',
           status: 'rejected',
-          address: {
-            device_id: supervisor?.device_id || meta.device_id || null,
-            session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
-            job_id: newId('job'),
-          },
-          redacted_summary: redact(`start_process rejected: ${String(command ?? '').slice(0, 80)}`),
+          device_id: supervisor?.device_id || meta.device_id || null,
+          session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
+          job_id: newId('job'),
+          command,
+          cwd,
+          ...execution,
+          redacted_summary: `${execution.adapter} start_process rejected`,
         });
       } catch (auditErr) {
         if (!(auditErr instanceof AuditConfigError)) throw auditErr;
@@ -339,12 +372,14 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
   };
   const text = raw?.content?.[0]?.text ?? '';
   const store = auditStoreForSupervisor(supervisor);
-  const recorded = appendAudit(store, {
-    type: isError ? 'job.fail' : 'job.start',
+  const recorded = store.appendExecution({
+    ...address,
     action: 'start_process',
     status,
-    address,
-    redacted_summary: redact(`start_process ${String(command ?? '').slice(0, 80)}`),
+    command,
+    cwd: cwd ?? job.cwd,
+    ...execution,
+    redacted_summary: `${execution.adapter} start_process ${status}`,
   });
   const result = createRunResult({
     ...address,

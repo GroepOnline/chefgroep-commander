@@ -90,6 +90,24 @@ function row(stmt, ...params) {
   return got ?? null;
 }
 
+const EXECUTION_METADATA_KEYS = Object.freeze([
+  'adapter',
+  'correlation_id',
+  'intent',
+  'repo',
+  'cwd',
+  'duration_ms',
+  'command_sha256',
+  'capabilities',
+]);
+
+function boundedExecutionText(name, value, max) {
+  if (value == null || value === '') return null;
+  const text = redact(String(value));
+  if (text.length > max) throw new Error(`execution ${name} must be <=${max} chars`);
+  return text;
+}
+
 /**
  * Local SQLite audit log.
  *
@@ -158,6 +176,9 @@ export class AuditStore {
         files_changed: input.files_changed ?? [],
         blob_refs: input.blob_refs ?? [],
       };
+      for (const key of EXECUTION_METADATA_KEYS) {
+        if (input[key] !== undefined && input[key] !== null) canonicalEvent[key] = input[key];
+      }
       assertNoForbiddenKeys(canonicalEvent);
       const canonical_json = canonicalize(canonicalEvent);
       const event_hash = chainHash(previous_hash, canonical_json);
@@ -197,6 +218,79 @@ export class AuditStore {
       }
       throw err;
     }
+  }
+
+  appendExecution(input) {
+    if (!input || typeof input !== 'object') throw new Error('execution event is required');
+    const adapter = boundedExecutionText('adapter', input.adapter ?? 'unknown', 64);
+    if (!adapter) throw new Error('execution adapter is required');
+    const duration = input.duration_ms == null ? null : Number(input.duration_ms);
+    if (duration != null && (!Number.isFinite(duration) || duration < 0)) {
+      throw new Error('execution duration_ms must be a non-negative number');
+    }
+    const capabilities = Array.isArray(input.capabilities) ? input.capabilities.map(String) : [];
+    if (capabilities.length > 64 || capabilities.some((value) => value.length > 256)) {
+      throw new Error('execution capabilities exceed bounds');
+    }
+    const command = input.command == null ? null : String(input.command);
+    return this.append({
+      type: 'execution',
+      action: input.action ?? 'process.exec',
+      status: input.status ?? null,
+      device_id: input.device_id,
+      session_id: input.session_id,
+      job_id: input.job_id,
+      principal: input.principal ?? null,
+      redacted_summary: boundedExecutionText(
+        'summary',
+        input.redacted_summary ?? `${adapter} execution ${input.intent ?? ''}`.trim(),
+        256,
+      ) ?? 'execution',
+      adapter,
+      correlation_id: boundedExecutionText('correlation_id', input.correlation_id, 128),
+      intent: boundedExecutionText('intent', input.intent, 256),
+      repo: boundedExecutionText('repo', input.repo, 256),
+      cwd: boundedExecutionText('cwd', input.cwd, 1024),
+      duration_ms: duration,
+      command_sha256: command == null ? null : sha256hex(command),
+      capabilities,
+      files_changed: input.files_changed ?? [],
+      blob_refs: input.blob_refs ?? [],
+    });
+  }
+
+  _executionWhere({ adapter = null, device_id = null, principal = null, repo = null } = {}) {
+    const clauses = ["type = 'execution'"];
+    const params = [];
+    for (const [field, value] of [
+      ['adapter', adapter],
+      ['device_id', device_id],
+      ['principal', principal],
+      ['repo', repo],
+    ]) {
+      if (value == null || value === '') continue;
+      clauses.push(`json_extract(canonical_json, '$.${field}') = ?`);
+      params.push(String(value));
+    }
+    return { where: clauses.join(' AND '), params };
+  }
+
+  listExecutions(filter = {}) {
+    const { where, params } = this._executionWhere(filter);
+    const rawLimit = filter.limit == null ? 1000 : Number(filter.limit);
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 10_000) {
+      throw new Error('execution query limit must be an integer between 1 and 10000');
+    }
+    const rows = this.db
+      .prepare(`SELECT audit_id, canonical_json FROM events WHERE ${where} ORDER BY seq DESC LIMIT ?`)
+      .all(...params, rawLimit);
+    return rows.map((item) => ({ audit_id: item.audit_id, ...JSON.parse(item.canonical_json) }));
+  }
+
+  countExecutions(filter = {}) {
+    const { where, params } = this._executionWhere(filter);
+    const got = this.db.prepare(`SELECT COUNT(*) AS count FROM events WHERE ${where}`).get(...params);
+    return Number(got?.count ?? 0);
   }
 
   putBlob(content) {
