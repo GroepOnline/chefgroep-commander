@@ -17,11 +17,17 @@ cd "$repo_root"
 #
 # Commander's audit store (packages/audit) and embedded search rely on the
 # node:sqlite FTS5 virtual table. Cursor's bundled /exec-daemon/node is built
-# without FTS5, and it precedes the nvm bin dir on PATH, so tests and the
-# gateway audit path fail with "no such module: fts5". An official Node build
-# (installed via nvm) does include FTS5. /usr/local/cargo/bin is the first,
-# writable PATH entry, so shimming node/npm/npx there makes the FTS5-capable
-# build the default without editing the platform-managed PATH.
+# without FTS5, and at agent runtime it is the first `node` on PATH, so tests
+# and the gateway audit path fail with "no such module: fts5". An official Node
+# build (installed via nvm) does include FTS5.
+#
+# /usr/local/cargo/bin is the first PATH entry and precedes /exec-daemon (and it
+# is writable), so a node/npm/npx shim there becomes the default `node` for
+# agents without editing the platform-managed PATH. The shim is created
+# UNCONDITIONALLY (whenever an FTS5-capable build exists): during an environment
+# build the install phase can already resolve to the nvm build, but a freshly
+# booted agent resolves bare `node` to /exec-daemon/node, so the shim must be
+# baked into the snapshot regardless of what `node` resolves to right now.
 # ---------------------------------------------------------------------------
 node_has_fts5() {
   "$1" -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")' >/dev/null 2>&1
@@ -41,12 +47,14 @@ find_fts5_node() {
 }
 
 shim_dir="/usr/local/cargo/bin"
-if ! node_has_fts5 "$(command -v node)"; then
-  fts5_node="$(find_fts5_node || true)"
-  if [ -z "${fts5_node:-}" ]; then
+fts5_node="$(find_fts5_node || true)"
+if [ -z "${fts5_node:-}" ]; then
+  # Nothing to shim to. Only fatal if the current default also lacks FTS5.
+  if ! node_has_fts5 "$(command -v node)"; then
     echo "ERROR: no FTS5-capable Node.js build found (needed by node:sqlite audit/search)." >&2
     exit 1
   fi
+else
   node_bin_dir="$(dirname "$fts5_node")"
   if [ -w "$shim_dir" ]; then
     ln -sf "$node_bin_dir/node" "$shim_dir/node"
@@ -54,7 +62,7 @@ if ! node_has_fts5 "$(command -v node)"; then
     ln -sf "$node_bin_dir/npx" "$shim_dir/npx"
     [ -e "$node_bin_dir/corepack" ] && ln -sf "$node_bin_dir/corepack" "$shim_dir/corepack"
     hash -r || true
-  else
+  elif ! node_has_fts5 "$(command -v node)"; then
     echo "ERROR: FTS5 node found at $fts5_node but shim dir $shim_dir is not writable." >&2
     exit 1
   fi
