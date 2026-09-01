@@ -72,6 +72,8 @@ If health reports compatibility mode, rerun the install and then the doctor; do 
 
 `.cursor/mcp.json` registers the project MCP servers (additive; it does not replace team/user policy). `.cursor/environment.json` intentionally leaves `mcpServerAllowlist` unset so the environment inherits the team/user MCP policy instead of filtering it down — a non-empty allowlist is a restrictive filter, not an additive registration.
 
+> Verified caveat: a Cloud Agent does **not** auto-load project `.cursor/mcp.json` into its tool namespaces (checked on a fresh Build: none of the servers below appeared as agent namespaces). `.cursor/mcp.json` is the committed source of truth for IDE/desktop Cursor. To expose these servers to **Cloud Agents**, register them in the dashboard (Team MCP under Integrations & MCP, or personal MCP at cursor.com/agents) using the same definitions and secrets. `mcpServerAllowlist` is only a policy gate; it does not register servers.
+
 Registered servers:
 
 - `chefgroep-commander` — the first-party gateway over Streamable HTTP at `http://127.0.0.1:18791/mcp`, with `Authorization: Bearer ${env:COMMANDER_MCP_TOKEN}`. This is the intended in-VM/IDE surface. Note: a `127.0.0.1` HTTP MCP URL is reached from Cursor's backend, not the VM loopback, so remote (non-IDE) consumers must front the gateway with an ingress adapter (ADR-0007: OpenAI Secure MCP Tunnel / Cloudflare / direct HTTP) rather than the loopback URL.
