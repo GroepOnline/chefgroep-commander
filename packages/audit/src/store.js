@@ -131,7 +131,12 @@ export class AuditStore {
       session_id: input.session_id,
       job_id: input.job_id,
     });
-    if (!input.type) throw new Error('audit event type is required');
+    if (typeof input.type !== 'string' || input.type.length === 0 || input.type.length > 64) {
+      throw new Error('audit event type is required and must be <=64 chars');
+    }
+    if (typeof (input.redacted_summary ?? '') !== 'string' || input.redacted_summary.length > 256) {
+      throw new Error('audit redacted_summary must be <=256 chars');
+    }
     this.db.exec('BEGIN IMMEDIATE');
     try {
       const previous = this.head();
@@ -295,11 +300,18 @@ export class AuditStore {
   }
 
   searchFts(query) {
-    return this.db
-      .prepare(
-        'SELECT audit_id, type, redacted_summary FROM events_fts WHERE events_fts MATCH ?',
-      )
-      .all(query);
+    const q = typeof query === 'string' ? query : '';
+    if (q.length === 0) return [];
+    if (q.length > 256) throw new Error('audit search query exceeds 256 chars');
+    try {
+      return this.db
+        .prepare(
+          'SELECT audit_id, type, redacted_summary FROM events_fts WHERE events_fts MATCH ?',
+        )
+        .all(q);
+    } catch (err) {
+      throw new Error(`audit FTS5 query rejected: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /**

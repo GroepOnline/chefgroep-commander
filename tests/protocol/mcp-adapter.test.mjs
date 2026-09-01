@@ -205,3 +205,68 @@ test('adapter refuses live Desktop Commander state dirs for audit files', async 
     await fs.promises.rm(home, { recursive: true, force: true });
   }
 });
+
+
+test('wrapStartProcess audits rejected attempts before returning raw isError', async () => {
+  const cwd = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'commander-wrap-reject-'));
+  const persistDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'commander-wrap-reject-persist-'));
+  const device_id = newId('dev');
+  const supervisor = new JobSupervisor({ device_id, host: 'test', persistDir });
+  const session = supervisor.openSession({ device_id, cwd });
+  installSharedSupervisor(supervisor);
+  try {
+    const mcp = wrapStartProcess(
+      { content: [{ type: 'text', text: 'Error: Command not allowed' }], isError: true, _meta: { device_id, session_id: session.session_id } },
+      { command: 'rm -rf /', cwd },
+    );
+    assert.equal(mcp.isError, true);
+    assert.ok(supervisor.auditStore, 'supervisor.auditStore must be configured for the audit chain');
+    const head = supervisor.auditStore.head();
+    assert.ok(head, 'audit chain must contain a head row');
+    assert.equal(head.type, 'job.fail');
+    assert.equal(head.action, 'start_process');
+    assert.equal(head.status, 'rejected');
+    assert.equal(head.device_id, device_id);
+    assert.equal(head.session_id, session.session_id);
+    assert.match(head.redacted_summary, /start_process rejected/);
+  } finally {
+    resetSharedSupervisorForTests();
+    resetCompatProtocolForTests();
+    await fs.promises.rm(cwd, { recursive: true, force: true });
+    await fs.promises.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('AuditStore.append rejects oversized type and redacted_summary with structured errors', async () => {
+  const { AuditStore } = await import('../../packages/audit/src/index.js');
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'commander-audit-bounds-'));
+  const store = new AuditStore({ path: path.join(dir, 'audit.sqlite') });
+  try {
+    assert.throws(
+      () => store.append({ device_id: newId('dev'), session_id: newId('ses'), job_id: newId('job'), type: 'x'.repeat(10_000), action: 'a', status: 'ok', redacted_summary: 'ok' }),
+      /type is required and must be <=64 chars/,
+    );
+    assert.throws(
+      () => store.append({ device_id: newId('dev'), session_id: newId('ses'), job_id: newId('job'), type: 'job.fail', action: 'a', status: 'ok', redacted_summary: 'x'.repeat(1024) }),
+      /redacted_summary must be <=256 chars/,
+    );
+  } finally {
+    store.close();
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('AuditStore.searchFts rejects oversized and malformed queries with structured errors', async () => {
+  const { AuditStore } = await import('../../packages/audit/src/index.js');
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'commander-audit-fts-'));
+  const store = new AuditStore({ path: path.join(dir, 'audit.sqlite') });
+  try {
+    store.append({ device_id: newId('dev'), session_id: newId('ses'), job_id: newId('job'), type: 'job.start', status: 'ok', redacted_summary: 'normal event' });
+    assert.throws(() => store.searchFts('x'.repeat(1024)), /exceeds 256 chars/);
+    assert.throws(() => store.searchFts('"unbalanced'), /FTS5 query rejected/);
+    assert.deepEqual(store.searchFts(''), []);
+  } finally {
+    store.close();
+    await fs.promises.rm(dir, { recursive: true, force: true });
+  }
+});

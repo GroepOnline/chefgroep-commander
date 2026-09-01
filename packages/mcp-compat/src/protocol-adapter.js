@@ -283,7 +283,35 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
   const job_id = typeof meta.job_id === 'string' && meta.job_id ? meta.job_id : null;
   const metaPid = Number.isInteger(meta.pid) ? meta.pid : null;
   if (!job_id || metaPid == null || metaPid <= 0) {
-    if (raw?.isError) return raw;
+    if (raw?.isError) {
+      // Fail-closed audit doctrine: rejected start_process attempts must be
+      // recorded. Adopt the supervisor's authoritative device_id and write a
+      // synthetic audit row before returning the raw donor error envelope,
+      // so the security chain sees the rejection. Without this, every error
+      // path inside startProcess (Zod failure, commandManager.validateCommand
+      // reject, terminalManager pid=-1, blocked-Command UX) silently escapes
+      // the audit chain.
+      try {
+        const supervisor = peekSharedSupervisor();
+        const store = auditStoreForSupervisor(supervisor);
+        appendAudit(store, {
+          type: 'job.fail',
+          action: 'start_process',
+          status: 'rejected',
+          address: {
+            device_id: supervisor?.device_id || meta.device_id || null,
+            session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
+            job_id: newId('job'),
+          },
+          redacted_summary: redact(`start_process rejected: ${String(command ?? '').slice(0, 80)}`),
+        });
+      } catch (auditErr) {
+        if (!(auditErr instanceof AuditConfigError)) throw auditErr;
+        // No audit store configured — fall through and return raw so the
+        // donor's rejection envelope still reaches the caller.
+      }
+      return raw;
+    }
     throw new CompatIdentityError('start_process requires adopted job_id and structured pid');
   }
 
