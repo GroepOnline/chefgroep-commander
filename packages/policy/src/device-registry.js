@@ -70,11 +70,12 @@ function normalizeDevice(input) {
   ) {
     throw new PolicyDeniedError('device adapters must be an object');
   }
-  if (
-    input.priority !== undefined &&
-    (typeof input.priority !== 'number' || !Number.isFinite(input.priority))
-  ) {
-    throw new PolicyDeniedError('device priority must be a finite number');
+  for (const field of ['roles', 'priority', 'allowed_roots']) {
+    if (Object.prototype.hasOwnProperty.call(input, field)) {
+      throw new PolicyDeniedError(
+        `unsupported device field ${field}: placement is not part of explicit routing`
+      );
+    }
   }
   const adapters = Object.create(null);
   for (const [name, state] of Object.entries(input.adapters || {})) {
@@ -87,11 +88,8 @@ function normalizeDevice(input) {
     device_id,
     lifecycle,
     health,
-    roles: normalizeStringArray('roles', input.roles),
     capabilities: normalizeStringArray('capabilities', input.capabilities),
-    allowed_roots: normalizeStringArray('allowed_roots', input.allowed_roots),
     adapters: Object.freeze(adapters),
-    priority: input.priority ?? 100,
   });
 }
 
@@ -168,22 +166,6 @@ export class DeviceRegistry {
       });
     }
     return result.device;
-  }
-
-  select({ role = null, adapter = null, requiredCapabilities = [], requireOnline = true } = {}) {
-    const eligible = this.list().filter((device) => {
-      if (role && !device.roles.includes(role)) return false;
-      return this.check(device.device_id, { adapter, requiredCapabilities, requireOnline })
-        .eligible;
-    });
-    eligible.sort((a, b) => a.priority - b.priority || a.device_id.localeCompare(b.device_id));
-    if (!eligible.length) {
-      throw new PolicyDeniedError('no eligible device matches requested role/capabilities', {
-        capability: [...requiredCapabilities].join(','),
-        action: 'device.select',
-      });
-    }
-    return eligible[0];
   }
 }
 

@@ -73,9 +73,9 @@ No PID-only routing across devices.
 
 ### 5.1 Device and adapter eligibility (next control-plane lane)
 
-PR #45 extends routing policy without changing the explicit-addressing contract. A provider-neutral registry tracks device lifecycle, host health, adapter health, credential state, roles and capabilities. The registry may reject a `retired`, `revoked`, unhealthy or capability-ineligible route before forwarding, but durable execution still requires the caller's explicit `device_id`; there is no implicit host placement in `machine.run`.
+PR #45 extends routing policy without changing the explicit-addressing contract. A provider-neutral registry tracks only facts used to gate an explicit route: device lifecycle, host health, capabilities, and route-adapter health/credential state. Placement-only fields such as roles and priorities are intentionally outside this registry. The registry may reject a `retired`, `revoked`, unhealthy or capability-ineligible route before forwarding, but durable execution still requires the caller's explicit `device_id`; there is no implicit host placement in `machine.run`.
 
-Host health and adapter health are separate facts. A reachable host does not make an RDC, SSH or future execution adapter eligible. The remote gateway/daemon remains a second authorization boundary after registry filtering.
+Host health and route-adapter health are separate facts. The current remote route is the first-party Commander HTTP gateway and its inventory adapter key is `commander-http`; RDC may still appear as execution provenance for compatibility calls, but it is not the remote HTTP route adapter. A reachable host does not make its Commander HTTP endpoint eligible. The remote gateway/daemon remains a second authorization boundary after registry filtering. Registry denial is returned with a bounded eligibility category, not raw inventory or capability payloads.
 
 The same lane adds durable adapter-aware execution provenance to the existing hash-chained audit store: adapter, correlation id, principal, repository/cwd metadata, duration, granted capabilities and a command hash where needed. Raw command text and secrets are not durable provenance fields. The finite lease authority already present in the control contract remains canonical.
 
@@ -132,11 +132,11 @@ Tailscale is gateway-to-device / private fleet, never ChatGPT-to-`commanderd`.
 
 ### Client transports (ADR-0006 / ADR-0007)
 
-| Client | MCP transport | Ingress |
-| --- | --- | --- |
-| ChatGPT (Developer Mode connector) | Streamable HTTP `POST /mcp` on the gateway | Optional OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel, or direct HTTPS. Never vendor `mcp.desktopcommander.app`. |
-| Cursor / Codex (laptop) | stdio `mcp-compat` **or** the same HTTP gateway | Stdio is local-only compatibility. |
-| Kater / Herdr / CI | HTTP MCP to gateway (private) | Compact adapter; no 30 native tools. |
+| Client                             | MCP transport                                   | Ingress                                                                                                                |
+| ---------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| ChatGPT (Developer Mode connector) | Streamable HTTP `POST /mcp` on the gateway      | Optional OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel, or direct HTTPS. Never vendor `mcp.desktopcommander.app`. |
+| Cursor / Codex (laptop)            | stdio `mcp-compat` **or** the same HTTP gateway | Stdio is local-only compatibility.                                                                                     |
+| Kater / Herdr / CI                 | HTTP MCP to gateway (private)                   | Compact adapter; no 30 native tools.                                                                                   |
 
 Every `tools/call` includes `device_id`. PID is not a cross-device route key. Gateway bootstrap bind is loopback-only.
 

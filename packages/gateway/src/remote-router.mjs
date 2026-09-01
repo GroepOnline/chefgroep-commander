@@ -1,11 +1,25 @@
 const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
 
 export class RemoteRouteError extends Error {
-  constructor(message, code = 'REMOTE_ROUTE_ERROR') {
+  constructor(message, code = 'REMOTE_ROUTE_ERROR', { eligibilityReason = null } = {}) {
     super(message);
     this.name = 'RemoteRouteError';
     this.code = code;
+    this.eligibilityReason = eligibilityReason;
   }
+}
+
+function publicEligibilityReason(reason) {
+  if (typeof reason !== 'string') return 'ineligible';
+  if (reason.startsWith('missing_capability:')) return 'missing_capability';
+  if (
+    /^(unknown_device|lifecycle_[a-z-]+|host_[a-z-]+|adapter_(?:missing|[a-z-]+)|credential_[a-z-]+)$/.test(
+      reason
+    )
+  ) {
+    return reason;
+  }
+  return 'ineligible';
 }
 
 function normalizeBaseUrl(raw) {
@@ -119,15 +133,16 @@ export class RemoteDeviceRouter {
     if (!baseUrl)
       throw new RemoteRouteError(`unknown remote device: ${deviceId}`, 'UNKNOWN_DEVICE');
     if (this.deviceRegistry) {
-      try {
-        this.deviceRegistry.assertEligible(deviceId, {
-          adapter: this.adapterName,
-          requiredCapabilities: requiredCapabilitiesForRequest(request),
-        });
-      } catch {
+      const eligibility = this.deviceRegistry.check(deviceId, {
+        adapter: this.adapterName,
+        requiredCapabilities: requiredCapabilitiesForRequest(request),
+      });
+      if (!eligibility.eligible) {
+        const eligibilityReason = publicEligibilityReason(eligibility.reason);
         throw new RemoteRouteError(
-          `remote device ${deviceId} is not eligible for adapter ${this.adapterName}`,
-          'DEVICE_ROUTE_INELIGIBLE'
+          `remote device ${deviceId} is not eligible for adapter ${this.adapterName}: ${eligibilityReason}`,
+          'DEVICE_ROUTE_INELIGIBLE',
+          { eligibilityReason }
         );
       }
     }

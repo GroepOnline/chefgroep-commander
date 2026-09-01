@@ -65,7 +65,7 @@ test('remote router fail-closes when the selected execution adapter is offline',
         lifecycle: 'active',
         health: 'healthy',
         capabilities: ['process.exec:trusted'],
-        adapters: { rdc: { health: 'offline', credential_state: 'valid' } },
+        adapters: { 'commander-http': { health: 'offline', credential_state: 'valid' } },
       },
     ],
   });
@@ -76,11 +76,13 @@ test('remote router fail-closes when the selected execution adapter is offline',
       throw new Error('must not fetch');
     },
     deviceRegistry: registry,
-    adapterName: 'rdc',
   });
   await assert.rejects(
     () => router.forward('dev_remote', { jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE'
+    (err) =>
+      err instanceof RemoteRouteError &&
+      err.code === 'DEVICE_ROUTE_INELIGIBLE' &&
+      err.eligibilityReason === 'adapter_offline'
   );
   assert.equal(fetchCalls, 0);
 });
@@ -95,14 +97,13 @@ test('remote router forwards only when registry lifecycle, host and adapter stat
         lifecycle: 'active',
         health: 'degraded',
         capabilities: ['process.exec:trusted'],
-        adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+        adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
       },
     ],
   });
   const router = new RemoteDeviceRouter({
     routes: { dev_remote: 'https://remote.tailnet.example' },
     deviceRegistry: registry,
-    adapterName: 'rdc',
     fetchImpl: async () => {
       call += 1;
       if (call === 1)
@@ -132,7 +133,7 @@ test('remote router requires the device capability implied by the requested tool
         lifecycle: 'active',
         health: 'healthy',
         capabilities: ['process.exec:trusted'],
-        adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+        adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
       },
     ],
   });
@@ -143,7 +144,6 @@ test('remote router requires the device capability implied by the requested tool
       throw new Error('must not fetch');
     },
     deviceRegistry: registry,
-    adapterName: 'rdc',
   });
   await assert.rejects(
     () =>
@@ -153,7 +153,10 @@ test('remote router requires the device capability implied by the requested tool
         method: 'tools/call',
         params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
       }),
-    (err) => err instanceof RemoteRouteError && err.code === 'DEVICE_ROUTE_INELIGIBLE'
+    (err) =>
+      err instanceof RemoteRouteError &&
+      err.code === 'DEVICE_ROUTE_INELIGIBLE' &&
+      err.eligibilityReason === 'missing_capability'
   );
   assert.equal(fetchCalls, 0);
 });
@@ -185,7 +188,7 @@ test('remote router fail-closes privileged forwarded actions before network disp
           lifecycle: 'active',
           health: 'healthy',
           capabilities: ['process.exec:trusted'],
-          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+          adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
         },
       ],
     });
@@ -196,7 +199,6 @@ test('remote router fail-closes privileged forwarded actions before network disp
         throw new Error('must not fetch');
       },
       deviceRegistry: registry,
-      adapterName: 'rdc',
     });
     await assert.rejects(
       () =>
@@ -246,14 +248,13 @@ test('remote router maps read/control forwarded actions to their minimum device 
           lifecycle: 'active',
           health: 'healthy',
           capabilities,
-          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+          adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
         },
       ],
     });
     const router = new RemoteDeviceRouter({
       routes: { dev_remote: 'https://remote.tailnet.example' },
       deviceRegistry: registry,
-      adapterName: 'rdc',
       fetchImpl: async () => {
         call += 1;
         if (call == 1)
@@ -327,7 +328,7 @@ test('remote router denies every forwarded tool action when inventory grants no 
           lifecycle: 'active',
           health: 'healthy',
           capabilities: [],
-          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+          adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
         },
       ],
     });
@@ -338,7 +339,6 @@ test('remote router denies every forwarded tool action when inventory grants no 
         throw new Error('must not fetch');
       },
       deviceRegistry: registry,
-      adapterName: 'rdc',
     });
     await assert.rejects(
       () =>
@@ -380,7 +380,7 @@ test('remote router capability preflight is action-sensitive for shell, workspac
           lifecycle: 'active',
           health: 'healthy',
           capabilities,
-          adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+          adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
         },
       ],
     });
@@ -391,7 +391,6 @@ test('remote router capability preflight is action-sensitive for shell, workspac
         throw new Error('must not fetch');
       },
       deviceRegistry: registry,
-      adapterName: 'rdc',
     });
     await assert.rejects(
       () =>
@@ -418,14 +417,13 @@ test('remote router accepts wildcard service inventory grants for matching actio
         lifecycle: 'active',
         health: 'healthy',
         capabilities: ['system.service:restart:user:commander-*'],
-        adapters: { rdc: { health: 'healthy', credential_state: 'valid' } },
+        adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
       },
     ],
   });
   const router = new RemoteDeviceRouter({
     routes: { dev_remote: 'https://remote.tailnet.example' },
     deviceRegistry: registry,
-    adapterName: 'rdc',
     fetchImpl: async () => {
       call += 1;
       if (call === 1)
@@ -697,6 +695,62 @@ test('gateway forwards explicit non-local device calls through injected router',
 
     const health = await fetch(listening.healthUrl).then((response) => response.json());
     assert.equal(health.remote_routes, 1);
+  } finally {
+    await gateway.close();
+  }
+});
+
+test('gateway returns bounded device eligibility reason without attempting remote fetch', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  let fetchCalls = 0;
+  const remoteRouter = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    deviceRegistry: new DeviceRegistry({
+      devices: [
+        {
+          device_id: 'dev_remote',
+          lifecycle: 'active',
+          health: 'healthy',
+          capabilities: ['process.exec:trusted'],
+          adapters: { 'commander-http': { health: 'offline', credential_state: 'valid' } },
+        },
+      ],
+    }),
+    fetchImpl: async () => {
+      fetchCalls += 1;
+      throw new Error('must not fetch');
+    },
+  });
+  const gateway = createGateway({
+    deviceId: 'dev_local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenRequireAuth: false,
+  });
+  const listening = await gateway.listen();
+  try {
+    const init = await post(listening.url, {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {} },
+    });
+    const routed = await post(
+      listening.url,
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
+      },
+      init.sessionId
+    );
+    assert.equal(routed.status, 200);
+    assert.equal(routed.body.error.code, -32002);
+    assert.equal(routed.body.error.data.code, 'DEVICE_ROUTE_INELIGIBLE');
+    assert.match(routed.body.error.message, /adapter_offline/);
+    assert.equal(fetchCalls, 0);
   } finally {
     await gateway.close();
   }
