@@ -68,4 +68,13 @@ Use the matching Linear issue in branch/PR titles where possible. Keep main depl
 
 Do not perform a fleet migration from a feature PR.
 
+## Cursor Cloud specific instructions
+
+Cloud Agent environment config lives in `.cursor/environment.json` (repo-file managed, highest precedence) with the idempotent bootstrap in `scripts/cloud-agent-install.sh`. It uses the default base image; no Dockerfile.
+
+- Node/SQLite FTS5: the audit store (`packages/audit`) and embedded search use the `node:sqlite` FTS5 virtual table. Cursor's bundled `/exec-daemon/node` is built without FTS5, so `bare` node fails with `no such module: fts5`. The install script shims an FTS5-capable official Node (nvm) into `/usr/local/cargo/bin` (first on `PATH`, ahead of `/exec-daemon`); the default `node` must resolve there and print `v22.x` from nvm, not `/exec-daemon/node`. If a check fails with FTS5 errors, re-run `bash scripts/cloud-agent-install.sh` and confirm `command -v node` is the shim.
+- Run the Node suite with the same env CI uses: `DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 COMMANDER_TEST_ISOLATED=1 npm test`. Run the native engine tests with `export PATH="$HOME/.cargo/bin:$PATH"; cargo test --workspace --locked`.
+- Do not export `COMMANDER_*` vars in a shell before running `npm test`: `tests/gateway/service-cli.test.mjs` inherits the ambient env, so a leaked `COMMANDER_COMMANDERD_BIN`/`COMMANDER_JOBS_DIR` flips its expected `compatibility` health assertion. The `terminals` gateway sets those inline, so it does not leak.
+- Applications: the gateway (`packages/gateway/src/cli.mjs`) is a loopback-only Streamable-HTTP MCP server (ADR-0006) on `127.0.0.1:18791` (`/healthz`, `/mcp`). Wire it to the native engine with `COMMANDER_COMMANDERD_BIN="$PWD/target/release/commanderd"` for `execution_mode: native`; without it the gateway runs the Node compatibility supervisor.
+
 Compound Engineering overlay: `.compound-engineering/` (tracked `config.yaml`, gitignored `config.local.yaml`). Artifact root `.compound-engineering/artifacts/` (`solutions/`, `plans/`, YAML frontmatter `module` / `tags` / `problem_type`). Relevant when implementing or debugging in documented areas. `CONCEPTS.md` is shared domain vocabulary. Portable skills `~/.agents/skills/ce-*` and `lfg`. Project facts: `.cursor/skills/chefgroep-commander-compound-engineering`. Standing procedures: `/principle` → `principle-meta`. The native Cursor plugin is Cursor-only fallback when this overlay is absent — Pi, Codex, and Claude never enable it, never edit `.cursor/settings.json` for CE, never spawn `cursor-agent`, and never copy Cursor Task slugs (`cursor-grok-*`). Each CLI implements in-session with its own models (`work_engine_mode: off`).

@@ -46,8 +46,24 @@ find_fts5_node() {
   return 1
 }
 
+ensure_fts5_node() {
+  local found
+  found="$(find_fts5_node || true)"
+  if [ -n "$found" ]; then echo "$found"; return 0; fi
+  # Resilience against base-image drift: if no nvm-managed build has FTS5,
+  # install an official Node via nvm (needs egress to nodejs.org) and re-check.
+  local nvm_dir="${NVM_DIR:-$HOME/.nvm}"
+  if [ -s "$nvm_dir/nvm.sh" ]; then
+    echo "No FTS5-capable Node found; installing one via nvm..." >&2
+    # shellcheck disable=SC1090
+    . "$nvm_dir/nvm.sh" >/dev/null 2>&1 || true
+    { nvm install --lts >/dev/null 2>&1 || nvm install 22 >/dev/null 2>&1; } || true
+  fi
+  find_fts5_node || true
+}
+
 shim_dir="/usr/local/cargo/bin"
-fts5_node="$(find_fts5_node || true)"
+fts5_node="$(ensure_fts5_node)"
 if [ -z "${fts5_node:-}" ]; then
   # Nothing to shim to. Only fatal if the current default also lacks FTS5.
   if ! node_has_fts5 "$(command -v node)"; then

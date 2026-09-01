@@ -1,23 +1,24 @@
-import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import fs from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { promisify } from 'node:util';
-import test from 'node:test';
-import { register } from 'node:module';
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+import test from "node:test";
+import { register } from "node:module";
 
 const execFileAsync = promisify(execFile);
-register('./search-manager-runtime-loader.mjs', import.meta.url);
-const { SearchManager } = await import('../../packages/mcp-compat/src/search-manager.ts');
+register("./search-manager-runtime-loader.mjs", import.meta.url);
+const { SearchManager } =
+  await import("../../packages/mcp-compat/src/search-manager.ts");
 
 function tmpRoot() {
-  return process.env.TMPDIR || path.join(os.homedir(), 'tmp');
+  return process.env.TMPDIR || path.join(os.homedir(), "tmp");
 }
 
 async function withCorpus(fn) {
   await fs.mkdir(tmpRoot(), { recursive: true });
-  const root = await fs.mkdtemp(path.join(tmpRoot(), 'search-manager-'));
+  const root = await fs.mkdtemp(path.join(tmpRoot(), "search-manager-"));
   try {
     await fn(root);
   } finally {
@@ -26,7 +27,8 @@ async function withCorpus(fn) {
 }
 
 function activeWorkers(manager) {
-  return [...manager.sessions.values()].filter((session) => session.worker).length;
+  return [...manager.sessions.values()].filter((session) => session.worker)
+    .length;
 }
 
 async function waitForWorker(manager, sessionId) {
@@ -35,7 +37,7 @@ async function waitForWorker(manager, sessionId) {
     if (manager.sessions.get(sessionId)?.worker) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  throw new Error('search worker did not start');
+  throw new Error("search worker did not start");
 }
 
 async function waitForSession(manager) {
@@ -45,21 +47,26 @@ async function waitForSession(manager) {
     if (session) return session.sessionId;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  throw new Error('search session did not start');
+  throw new Error("search session did not start");
 }
 
-test('SearchManager timeout kills a catastrophic regexp worker', async () => {
+test("SearchManager timeout kills a catastrophic regexp worker", async () => {
   await withCorpus(async (root) => {
-    // This is intentionally pathological, but bounded so the test itself
-    // does not leave a V8 regexp running for seconds after the worker is
-    // terminated.
-    await fs.writeFile(path.join(root, 'catastrophic.txt'), `${'a'.repeat(20)}X`);
+    // Deterministic across CPU speeds: the worker blocks in a single
+    // catastrophic `(a+)+$` backtrack that far outlasts the short timeout on
+    // any realistic hardware, so the parent-side deadline always fires first.
+    // Kept bounded (24 `a`s ≈ hundreds of ms, not seconds) so that even if
+    // worker termination ever regressed the stray V8 regexp cannot run away.
+    await fs.writeFile(
+      path.join(root, "catastrophic.txt"),
+      `${"a".repeat(24)}X`
+    );
     const manager = new SearchManager();
     const result = await manager.startSearch({
       rootPath: root,
-      pattern: '(a+)+$',
-      searchType: 'content',
-      timeout: 100,
+      pattern: "(a+)+$",
+      searchType: "content",
+      timeout: 20,
       maxResults: 10,
     });
 
@@ -70,16 +77,19 @@ test('SearchManager timeout kills a catastrophic regexp worker', async () => {
   });
 });
 
-test('SearchManager termination stops the worker and does not report an error', async () => {
+test("SearchManager termination stops the worker and does not report an error", async () => {
   await withCorpus(async (root) => {
     for (let i = 0; i < 40; i += 1) {
-      await fs.writeFile(path.join(root, `slow-${i}.txt`), 'no match\n'.repeat(32_768));
+      await fs.writeFile(
+        path.join(root, `slow-${i}.txt`),
+        "no match\n".repeat(32_768)
+      );
     }
     const manager = new SearchManager();
     const pending = manager.startSearch({
       rootPath: root,
-      pattern: '(a+)+$',
-      searchType: 'content',
+      pattern: "(a+)+$",
+      searchType: "content",
       timeout: 5_000,
       maxResults: 10,
     });
@@ -95,15 +105,15 @@ test('SearchManager termination stops the worker and does not report an error', 
   });
 });
 
-test('SearchManager skips a FIFO without blocking the runtime', async () => {
+test("SearchManager skips a FIFO without blocking the runtime", async () => {
   await withCorpus(async (root) => {
-    const fifo = path.join(root, 'input.pipe');
-    await execFileAsync('mkfifo', [fifo]);
+    const fifo = path.join(root, "input.pipe");
+    await execFileAsync("mkfifo", [fifo]);
     const manager = new SearchManager();
     const result = await manager.startSearch({
       rootPath: root,
-      pattern: 'anything',
-      searchType: 'content',
+      pattern: "anything",
+      searchType: "content",
       timeout: 500,
       maxResults: 10,
     });
@@ -114,14 +124,14 @@ test('SearchManager skips a FIFO without blocking the runtime', async () => {
   });
 });
 
-test('SearchManager cleans its worker after a successful search', async () => {
+test("SearchManager cleans its worker after a successful search", async () => {
   await withCorpus(async (root) => {
-    await fs.writeFile(path.join(root, 'match.txt'), 'needle\n');
+    await fs.writeFile(path.join(root, "match.txt"), "needle\n");
     const manager = new SearchManager();
     const result = await manager.startSearch({
       rootPath: root,
-      pattern: 'needle',
-      searchType: 'content',
+      pattern: "needle",
+      searchType: "content",
       maxResults: 10,
     });
 
@@ -131,16 +141,19 @@ test('SearchManager cleans its worker after a successful search', async () => {
   });
 });
 
-test('SearchManager continuation starts after the start-search preview', async () => {
+test("SearchManager continuation starts after the start-search preview", async () => {
   await withCorpus(async (root) => {
     for (let i = 0; i < 12; i += 1) {
-      await fs.writeFile(path.join(root, `result-${String(i).padStart(2, '0')}.txt`), 'ok\n');
+      await fs.writeFile(
+        path.join(root, `result-${String(i).padStart(2, "0")}.txt`),
+        "ok\n"
+      );
     }
     const manager = new SearchManager();
     const started = await manager.startSearch({
       rootPath: root,
-      pattern: 'result-',
-      searchType: 'files',
+      pattern: "result-",
+      searchType: "files",
       maxResults: 20,
     });
 
@@ -149,7 +162,11 @@ test('SearchManager continuation starts after the start-search preview', async (
     const continuation = manager.readSearchResults(started.sessionId);
     assert.equal(continuation.offset, 10);
     assert.equal(continuation.results.length, 2);
-    assert.ok(continuation.results.every((result) => !result.file.endsWith('result-00.txt')));
+    assert.ok(
+      continuation.results.every(
+        (result) => !result.file.endsWith("result-00.txt")
+      )
+    );
 
     // An explicit offset remains an absolute, backwards-compatible page read.
     const firstPage = manager.readSearchResults(started.sessionId, 0, 1);
