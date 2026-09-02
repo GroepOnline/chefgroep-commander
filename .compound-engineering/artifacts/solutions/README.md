@@ -4,4 +4,9 @@ Learnings from verified Commander bugs and design traps. YAML frontmatter uses `
 
 Capture with `/ce-compound` after a real fix. Refresh with `/ce-compound-refresh`.
 
-First learning: `tooling-decisions/ce-work-engine-is-not-cursor-grok.md` — yaml `grok` is grok-cli, not Cursor Grok. Product incidents (search-core walk, screenshot hop-auth, Daytona destroy) still belong in their own captures after those PRs land.
+Learnings:
+
+- `tooling-decisions/ce-work-engine-is-not-cursor-grok.md` — yaml `grok` is grok-cli, not Cursor Grok
+- `conventions/merge-gate-is-not-review-decision-or-combined-status.md` — latch is Checks API `merge-gate` plus a newly minted exact-head APPROVE
+- `conventions/product-git-is-nested-repo-fast-forward-origin-main.md` — product git is the nested clone; fast-forward by naming `origin/main`
+- `environment/node-test-suite-needs-fts5-node-not-exec-daemon-node.md` — Cloud PATH must resolve an FTS5 Node, not `/exec-daemon/node`
