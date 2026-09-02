@@ -1,30 +1,30 @@
 ---
 name: chefgroep-commander-compound-engineering
-description: "ChefGroep Commander CE overlay facts: artifacts root, pulse ChefGroep Commander, work engine off, no grok-cli, Pi never Cursor plugin or cursor-agent. Chains to compound-engineering-meta."
+description: 'ChefGroep Commander CE overlay facts: artifacts root, pulse ChefGroep Commander, work engine off, no grok-cli, Pi never Cursor plugin or cursor-agent. Chains to compound-engineering-meta.'
 role: satellite
 ambient: true
 extends: compound-engineering-meta
 invocable-by:
-- user
-- agent
-- subagent
-disable-model-invocation: false
+  - user
+  - agent
+  - subagent
+disable-model-invocation: true
 context:
   project_types:
-  - chefgroep-commander
-  - company-control
+    - chefgroep-commander
+    - company-control
   file_patterns:
-  - ".compound-engineering/**"
+    - '.compound-engineering/**'
   tools: []
   repos:
-  - /home/joep/Code/GroepOnline/chefgroep-commander/repo
+    - /home/joep/Code/GroepOnline/chefgroep-commander/repo
   signals:
-  - pattern: "ce-plan|ce-work|/lfg|/ce-compound|/principle|compound-engineering"
-    weight: 0.9
+    - pattern: 'ce-plan|ce-work|/lfg|/ce-compound|/principle|compound-engineering'
+      weight: 0.9
 chains:
   skills:
-  - compound-engineering-meta
-  - principle-meta
+    - compound-engineering-meta
+    - principle-meta
 owner: chefgroep
 plane: company-control
 domain: agent-runtime
