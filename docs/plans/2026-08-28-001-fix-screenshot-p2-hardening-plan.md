@@ -49,7 +49,7 @@ ChatGPT and other MCP callers consume `content[]` plus `structuredContent`. Toda
 
 **Consent and retention**
 
-- R7. Wayland/unknown `auto` never invokes X11 after helper codes `TIMEOUT` or `PORTAL_DENIED` (same as existing `CANCELLED`).
+- R7. Wayland and unknown (empty or non-`x11`) `auto` never invoke X11 after helper codes `TIMEOUT` or `PORTAL_DENIED` (same as existing `CANCELLED`).
 - R8. The per-file gateway timer unlinks the managed PNG when remaining TTL elapses, including after listen re-arm.
 
 **Local refs (settled product)**
