@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "chefgroep-commander": {
+      "url": "http://127.0.0.1:18791/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:COMMANDER_MCP_TOKEN}"
+      }
+    }
+  }
+}
