@@ -42,7 +42,7 @@ Required CI job that fails closed unless the exact PR head satisfies Commander m
 
 ### exact-head latch
 
-Merge-ready proof: required merge-gate SUCCESS and an independent APPROVE covering the same PR-head commit OID. Both conjuncts must match today's head after rebase or a new push. A review on an ungated SHA is not the latch.
+Merge-ready proof: required merge-gate SUCCESS and an independent APPROVE covering the same PR-head commit OID. Both conjuncts must match today's head after rebase or a new push. A review on an ungated SHA is not the latch. GitHub may rewrite an old APPROVE onto a newer head OID without minting a new review; that retarget is not exact-head proof. Mint a new APPROVE after merge-gate succeeds on today's head.
 
 ### peeled commit
 
@@ -74,4 +74,4 @@ Grok served through Cursor's agent CLI as an intermediary. Distinct from grok-cl
 
 ## Flagged ambiguities
 
-*"Grok" in Compound Engineering yaml had been used as if it were Cursor chat Grok — harness and review-peer `grok` mean grok-cli; in-session Grok is Cursor Task; Grok through cursor-agent is grok-cursor; Pi Laguna is none of those. The native Cursor plugin is not Pi's CE fallback."*
+_"Grok" in Compound Engineering yaml had been used as if it were Cursor chat Grok — harness and review-peer `grok` mean grok-cli; in-session Grok is Cursor Task; Grok through cursor-agent is grok-cursor; Pi Laguna is none of those. The native Cursor plugin is not Pi's CE fallback."_

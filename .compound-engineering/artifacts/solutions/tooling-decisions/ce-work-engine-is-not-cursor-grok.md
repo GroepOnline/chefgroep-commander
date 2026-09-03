@@ -1,7 +1,7 @@
 ---
 title: CE work engine grok is grok-cli, not Cursor Grok
 date: 2026-08-29
-last_updated: 2026-08-29
+last_updated: 2026-09-02
 category: tooling-decisions
 module: compound-engineering
 problem_type: tooling_decision
@@ -30,10 +30,10 @@ Compound Engineering overlay keys look like they pick "Grok" the way Cursor chat
 
 Treat four Grok/implement paths as distinct:
 
-1. **In-session Cursor Grok** — Cursor chat and Cursor Task (`cursor-grok-4.6-xhigh` / `cursor-grok-4.6-high-fast`). Dirigent workers. No CE yaml required. Pi does not have these slugs.
+1. **In-session Cursor Grok** — Cursor chat and Cursor Task. Dirigent workers inherit the parent session or use a **listed** Task slug. The picker rejects `cursor-grok-4.6-xhigh`; do not put that string in yaml or Task `model`. No CE yaml required. Pi does not have these slugs.
 2. **In-session Pi** — Laguna / north-mini from `~/.pi/agent/AGENTS.md` and `models.json`. Overlay present; engine off; no `cursor-agent`.
 3. **grok-cli** — yaml `harness: grok` and review peer `grok`. Native `grok` binary. ChefGroep does not have this subscription on laptop `joep`.
-4. **grok-cursor** — `{ harness: cursor, model: cursor-grok-4.6-xhigh }` for `ce-work`, or an explicitly sanctioned `grok-cursor` review route. Detached `cursor-agent`, not Task, not Pi. Vendor grok-cursor default model is a 4.5-high slug; pin 4.6 only from a Cursor session.
+4. **grok-cursor** — `{ harness: cursor }` for `ce-work` with a listed Cursor model, or an explicitly sanctioned `grok-cursor` review route. Detached `cursor-agent`, not Task, not Pi. Do not copy Cursor Task slugs into tracked yaml. Pin the live Cursor model only from a Cursor session.
 
 ChefGroep Commander tracked overlay keeps `work_engine_mode: off` and does **not** set `cross_model_peer`. CE review reads that peer key from `config.local.yaml` only; leave it unset so Pi cannot farm cursor-agent. Cursor may name a composer peer in conversation. The native Cursor plugin is Cursor-only fallback when the overlay directory is absent — Pi never enables it.
 
@@ -64,7 +64,6 @@ Cursor-only farm through cursor-agent (do not commit this; do not leave it in a 
 work_engine_mode: prefer
 work_engine_preferences:
   - harness: cursor
-    model: cursor-grok-4.6-xhigh
   - harness: cursor
     model: composer
 ```
@@ -76,4 +75,4 @@ Same-host Grok still collapses to native when the Cursor session already is that
 - Overlay README: `.compound-engineering/README.md`
 - Tracked defaults: `.compound-engineering/config.yaml`
 - Provenance guard: `tests/provenance/ce-overlay.test.mjs`
-- Open overlay PR: GroepOnline/chefgroep-commander#31 — merged 2026-08-29; the overlay-config guard it carried is now on `main`
+- Overlay PR: GroepOnline/chefgroep-commander#31 — merged 2026-08-29; the overlay-config guard it carried is now on `main`
