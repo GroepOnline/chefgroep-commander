@@ -226,7 +226,19 @@
         "snapshot_id": { "type": ["string", "null"] },
         "redacted_summary": { "type": "string" },
         "files_changed": { "type": "array" },
-        "blob_refs": { "type": "array" }
+        "blob_refs": { "type": "array" },
+        "adapter": { "type": "string", "maxLength": 64 },
+        "correlation_id": { "type": "string", "maxLength": 128 },
+        "intent": { "type": "string", "maxLength": 256 },
+        "repo": { "type": "string", "maxLength": 256 },
+        "cwd": { "type": "string", "maxLength": 1024 },
+        "duration_ms": { "type": "number", "minimum": 0 },
+        "command_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "capabilities": {
+          "type": "array",
+          "maxItems": 64,
+          "items": { "type": "string", "maxLength": 256 }
+        }
       }
     }
   }

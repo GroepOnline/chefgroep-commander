@@ -51,7 +51,7 @@ A regex/command denylist may remain as a UX guard, but it is not authorization.
 
 Every request must resolve to a principal. Principals may represent a human, ChatGPT client, Cursor worker, Kater chain, CI identity or service account.
 
-Audit events record principal, device, session, action, result, timestamps and mutation references.
+Audit events record principal, device, session, action, result, timestamps and mutation references. Execution events additionally record adapter/correlation/repo metadata and a command hash; raw command strings are not retained as execution metadata. Device routing treats host health, adapter health and credential lifecycle as separate fail-closed inputs.
 
 ## Secrets
 

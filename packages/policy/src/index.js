@@ -17,3 +17,10 @@ export {
 } from './secrets.js';
 export { uxCommandBlocked } from './ux-blocked.js';
 export { detectLinuxIsolation, tryApplyLinuxSandbox } from './linux.js';
+export {
+  DeviceRegistry,
+  DEVICE_HEALTH,
+  DEVICE_LIFECYCLES,
+  ADAPTER_CREDENTIAL_STATES,
+  parseDeviceInventory,
+} from './device-registry.js';

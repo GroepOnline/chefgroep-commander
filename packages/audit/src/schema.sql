@@ -20,6 +20,13 @@ CREATE TABLE IF NOT EXISTS events (
   CHECK (length(event_hash) = 64)
 ) STRICT;
 
+CREATE INDEX IF NOT EXISTS events_type_device_idx ON events(type, device_id);
+CREATE INDEX IF NOT EXISTS events_type_principal_idx ON events(type, principal);
+CREATE INDEX IF NOT EXISTS events_execution_adapter_idx
+  ON events(json_extract(canonical_json, '$.adapter')) WHERE type = 'execution';
+CREATE INDEX IF NOT EXISTS events_execution_repo_idx
+  ON events(json_extract(canonical_json, '$.repo')) WHERE type = 'execution';
+
 CREATE TABLE IF NOT EXISTS blobs (
   id TEXT PRIMARY KEY,
   sha256 TEXT NOT NULL,

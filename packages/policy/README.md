@@ -4,10 +4,10 @@ Authorization is identity + capabilities + isolation (ADR-0003). `blockedCommand
 
 ## Classes
 
-| Class | Default | Network | Secrets | `fs.read:/` |
-| --- | --- | --- | --- | --- |
-| `sandboxed` | MCP / ChatGPT | `network.egress:none` | none | denied |
-| `trusted` | explicit host-admin | `network.egress:restricted` optional | `secrets.use:*` optional | only with `fs.read:/` **and** `allowedDirectories` containing `'/'` |
+| Class       | Default             | Network                              | Secrets                  | `fs.read:/`                                                         |
+| ----------- | ------------------- | ------------------------------------ | ------------------------ | ------------------------------------------------------------------- |
+| `sandboxed` | MCP / ChatGPT       | `network.egress:none`                | none                     | denied                                                              |
+| `trusted`   | explicit host-admin | `network.egress:restricted` optional | `secrets.use:*` optional | only with `fs.read:/` **and** `allowedDirectories` containing `'/'` |
 
 Empty `allowedDirectories` is fail-closed. `'/'` is not donor world-open.
 
@@ -16,3 +16,7 @@ Empty `allowedDirectories` is fail-closed. `'/'` is not donor world-open.
 `FileEngine` and `JobSupervisor` take a `policy`. Missing policy defaults to sandboxed so existing local tests still run `process.exec:sandboxed` with an allowlisted child env.
 
 Trusted `screen.capture` consumes `rateLimits.screenPerMinute` (alias `capturePerMinute`) and live `budgets.captureFiles` / `captureBytes`. The gateway CLI default is 12 captures/min (`COMMANDER_SCREEN_PER_MINUTE`), 32 live files and 256 MiB.
+
+## Device registry
+
+`DeviceRegistry` separates host health from route-adapter health for explicit device routing. The current remote route adapter is `commander-http`: a healthy host whose Commander HTTP adapter is offline or has invalid credentials is not eligible for forwarding. Inventory contains routing facts only (`device_id`, lifecycle, host health, capabilities and adapter observations); placement-only fields such as roles, priorities and allowed roots are rejected because `machine.run` still requires an explicit `device_id` and Commander does not silently select a host. Gateway inventory can be supplied with `COMMANDER_DEVICE_INVENTORY` JSON or `COMMANDER_DEVICE_INVENTORY_FILE`; setting both is rejected. Rejections expose a bounded eligibility reason such as `adapter_offline` or `missing_capability` without exposing capability payloads.

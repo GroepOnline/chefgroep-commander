@@ -8,12 +8,7 @@
  * Does not add vendor tools to server.ts. Fail-closed path/env allowlists
  * stay in filesystem.ts / terminal-manager.ts.
  */
-import {
-  createJob,
-  createRunResult,
-  formatAddress,
-  newId,
-} from '../../protocol/src/index.js';
+import { createJob, createRunResult, formatAddress, newId } from '../../protocol/src/index.js';
 import { redact } from '../../audit/src/index.js';
 import { AuditStore, AuditConfigError, resolveAuditDbPath } from '../../audit/src/index.js';
 import { getSharedSupervisor, peekSharedSupervisor } from '../../jobs/src/index.js';
@@ -83,7 +78,7 @@ export function getCompatIdentity({ requireAuthoritativeSession = false } = {}) 
   }
   if (requireAuthoritativeSession && !authoritativeSession) {
     throw new CompatIdentityError(
-      'file mutation requires COMMANDER_SESSION_ID or a supervisor-owned session',
+      'file mutation requires COMMANDER_SESSION_ID or a supervisor-owned session'
     );
   }
   if (!identity) {
@@ -115,7 +110,7 @@ export function getCompatAuditStore() {
   const dbPath = resolveAuditDbPath({ persistDir });
   if (!dbPath) {
     throw new AuditConfigError(
-      'compat audit requires COMMANDER_JOBS_DIR or an isolated COMMANDER_AUDIT_PATH',
+      'compat audit requires COMMANDER_JOBS_DIR or an isolated COMMANDER_AUDIT_PATH'
     );
   }
   if (dbPath === ':memory:') {
@@ -141,7 +136,10 @@ function mcpFromRunResult(result, { text, isError = false } = {}) {
   };
 }
 
-function appendAudit(store, { type, action, status, address, redacted_summary, files_changed, blob_refs, snapshot_id }) {
+function appendAudit(
+  store,
+  { type, action, status, address, redacted_summary, files_changed, blob_refs, snapshot_id }
+) {
   return store.append({
     type,
     action,
@@ -175,9 +173,7 @@ function wrapFileMutation({
     session_id: id.session_id,
     job_id,
   };
-  const files = files_changed ?? [
-    hash ? { path: filePath, op, hash } : { path: filePath, op },
-  ];
+  const files = files_changed ?? [hash ? { path: filePath, op, hash } : { path: filePath, op }];
   const store = getCompatAuditStore();
   const recorded = appendAudit(store, {
     type,
@@ -257,13 +253,7 @@ export function wrapFileEdit({
   });
 }
 
-export function wrapSnapshotRevert({
-  snapshot_id,
-  files_changed = [],
-  cwd,
-  host,
-  text,
-} = {}) {
+export function wrapSnapshotRevert({ snapshot_id, files_changed = [], cwd, host, text } = {}) {
   return wrapFileMutation({
     type: 'file.revert',
     action: 'revert',
@@ -278,40 +268,88 @@ export function wrapSnapshotRevert({
   });
 }
 
-export function wrapStartProcess(raw, { command, cwd } = {}) {
+function executionMetadata({
+  adapter,
+  correlationId,
+  intent,
+  repo,
+  principal,
+  capabilities,
+  durationMs,
+} = {}) {
+  if (capabilities != null && !Array.isArray(capabilities)) {
+    throw new CompatIdentityError('execution capabilities must be an array');
+  }
+  return {
+    adapter: adapter ?? process.env.COMMANDER_EXECUTION_ADAPTER ?? 'mcp-compat',
+    correlation_id: correlationId ?? process.env.COMMANDER_CORRELATION_ID ?? null,
+    intent: intent ?? process.env.COMMANDER_EXECUTION_INTENT ?? 'start_process',
+    repo: repo ?? process.env.COMMANDER_EXECUTION_REPO ?? null,
+    principal: principal ?? process.env.COMMANDER_EXECUTION_PRINCIPAL ?? null,
+    capabilities: capabilities ?? null,
+    duration_ms: durationMs ?? null,
+  };
+}
+
+function executionWithSupervisor(execution, supervisor) {
+  const supervisorPrincipal = supervisor?.policy?.principal?.id ?? null;
+  const supervisorCapabilities = supervisor?.policy?.capabilities;
+  return {
+    ...execution,
+    principal: supervisorPrincipal ?? execution.principal ?? 'mcp-compat',
+    capabilities: Array.isArray(supervisorCapabilities)
+      ? supervisorCapabilities
+      : (execution.capabilities ?? []),
+  };
+}
+
+function recordRejectedStartProcess(raw, meta, command, cwd, execution) {
+  if (!raw?.isError) return false;
+  try {
+    const supervisor = peekSharedSupervisor();
+    const store = auditStoreForSupervisor(supervisor);
+    store.appendExecution({
+      action: 'start_process',
+      status: 'rejected',
+      device_id: supervisor?.device_id || meta.device_id || null,
+      session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
+      job_id: newId('job'),
+      command,
+      cwd,
+      ...executionWithSupervisor(execution, supervisor),
+      redacted_summary: `${execution.adapter} start_process rejected`,
+    });
+  } catch (auditErr) {
+    if (!(auditErr instanceof AuditConfigError)) throw auditErr;
+  }
+  return true;
+}
+
+function processStatus(raw, job) {
+  if (raw?.isError) return 'failed';
+  if (job.timeoutKilled) return 'timeout';
+  if (job.exited) return job.signal ? 'signaled' : 'exited';
+  return 'running';
+}
+
+export function wrapStartProcess(
+  raw,
+  { command, cwd, adapter, correlationId, intent, repo, principal, capabilities, durationMs } = {}
+) {
+  const execution = executionMetadata({
+    adapter,
+    correlationId,
+    intent,
+    repo,
+    principal,
+    capabilities,
+    durationMs,
+  });
   const meta = raw?._meta && typeof raw._meta === 'object' ? raw._meta : {};
   const job_id = typeof meta.job_id === 'string' && meta.job_id ? meta.job_id : null;
   const metaPid = Number.isInteger(meta.pid) ? meta.pid : null;
   if (!job_id || metaPid == null || metaPid <= 0) {
-    if (raw?.isError) {
-      // Fail-closed audit doctrine: rejected start_process attempts must be
-      // recorded. Adopt the supervisor's authoritative device_id and write a
-      // synthetic audit row before returning the raw donor error envelope,
-      // so the security chain sees the rejection. Without this, every error
-      // path inside startProcess (Zod failure, commandManager.validateCommand
-      // reject, terminalManager pid=-1, blocked-Command UX) silently escapes
-      // the audit chain.
-      try {
-        const supervisor = peekSharedSupervisor();
-        const store = auditStoreForSupervisor(supervisor);
-        appendAudit(store, {
-          type: 'job.fail',
-          action: 'start_process',
-          status: 'rejected',
-          address: {
-            device_id: supervisor?.device_id || meta.device_id || null,
-            session_id: meta.session_id || supervisor?.defaultSession?.session_id || null,
-            job_id: newId('job'),
-          },
-          redacted_summary: redact(`start_process rejected: ${String(command ?? '').slice(0, 80)}`),
-        });
-      } catch (auditErr) {
-        if (!(auditErr instanceof AuditConfigError)) throw auditErr;
-        // No audit store configured — fall through and return raw so the
-        // donor's rejection envelope still reaches the caller.
-      }
-      return raw;
-    }
+    if (recordRejectedStartProcess(raw, meta, command, cwd, execution)) return raw;
     throw new CompatIdentityError('start_process requires adopted job_id and structured pid');
   }
 
@@ -327,10 +365,7 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
 
   const pid = Number.isInteger(job.pid) ? job.pid : metaPid;
   const isError = Boolean(raw?.isError);
-  let status = 'running';
-  if (isError) status = 'failed';
-  else if (job.timeoutKilled) status = 'timeout';
-  else if (job.exited) status = job.signal ? 'signaled' : 'exited';
+  const status = processStatus(raw, job);
 
   const address = {
     device_id: job.device_id,
@@ -338,13 +373,19 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
     job_id: job.job_id,
   };
   const text = raw?.content?.[0]?.text ?? '';
+  const measuredDurationMs = Number.isFinite(job.started)
+    ? Math.max(0, Date.now() - job.started)
+    : execution.duration_ms;
   const store = auditStoreForSupervisor(supervisor);
-  const recorded = appendAudit(store, {
-    type: isError ? 'job.fail' : 'job.start',
+  const recorded = store.appendExecution({
+    ...address,
     action: 'start_process',
     status,
-    address,
-    redacted_summary: redact(`start_process ${String(command ?? '').slice(0, 80)}`),
+    command,
+    cwd: cwd ?? job.cwd,
+    ...executionWithSupervisor(execution, supervisor),
+    duration_ms: measuredDurationMs,
+    redacted_summary: `${execution.adapter} start_process ${status}`,
   });
   const result = createRunResult({
     ...address,
@@ -354,7 +395,7 @@ export function wrapStartProcess(raw, { command, cwd } = {}) {
     // PID/status lines and is not structured process stdout.
     stdout: '',
     stderr: '',
-    duration_ms: 0,
+    duration_ms: measuredDurationMs ?? 0,
     cwd: cwd ?? job.cwd,
     host: supervisor.host,
     pid,
