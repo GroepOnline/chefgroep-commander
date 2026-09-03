@@ -4,7 +4,7 @@ The canary must run next to the existing Desktop Commander service. It must not 
 
 ## Machine-readable gate
 
-Repository Outcome A produces a pass/fail JSON artifact without mutating vendor:
+Repository Outcome A produces a fail-closed preflight artifact without mutating vendor:
 
 ```bash
 node scripts/canary-parity.mjs \
@@ -15,7 +15,9 @@ node scripts/canary-parity.mjs \
   --out docs/audit/canary-parity-latest.json
 ```
 
-The artifact schema is `docs/canary-parity.schema.json`. Missing identities, `--stop-vendor`, or a non-loopback `COMMANDER_HOST` fail closed. This is not a live CHE-199 vendor-off run.
+The artifact schema is `docs/canary-parity.schema.json`. Missing identities, missing behavioral evidence, `--stop-vendor`, or a non-loopback `COMMANDER_HOST` fail closed. Identity-only preflight can never emit `result: pass`; this is not a live CHE-199 vendor-off run.
+
+The later authorized runtime collector must bind non-null runtime identity/fingerprints, both declared client paths, every contract action, vendor-off state, rollback execution, and post-rollback smoke. Until that collector exists and runs, this preflight remains red by design.
 
 ## Install
 

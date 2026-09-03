@@ -41,7 +41,8 @@ function usage() {
   return `Usage: node scripts/canary-parity.mjs --release-sha <40hex> --artifact-digest <64hex> --rollback-sha <40hex> --rollback-digest <64hex> [--out path]
 
 Fails closed on missing identities, mutation-shaped flags, or non-loopback COMMANDER_HOST.
-This command only produces repository-local evidence.
+This command emits a failing preflight artifact until the separate authorized
+runtime collector can supply complete CHE-199 behavioral evidence.
 `;
 }
 
@@ -103,6 +104,7 @@ function failClosed(reasons) {
     result: 'fail',
     fail_reasons: reasons.map(redact),
     vendor_service_mutated: false,
+    vendor_service_state: 'unknown',
   };
   return artifact;
 }
@@ -123,11 +125,11 @@ function validateIdentities(opts) {
   return reasons;
 }
 
-function buildPass(opts) {
+function buildPreflight(opts) {
   return {
     schema_version: SCHEMA_VERSION,
-    result: 'pass',
-    fail_reasons: [],
+    result: 'fail',
+    fail_reasons: ['behavioral_evidence_missing'],
     release: {
       source_sha: opts.releaseSha,
       artifact_digest: opts.artifactDigest,
@@ -154,6 +156,7 @@ function buildPass(opts) {
       detail: 'identity_gate_only',
     })),
     vendor_service_mutated: false,
+    vendor_service_state: 'unknown',
     ignored_difference_classes: opts.ignore.filter((cls) => ALLOWED_DIFF_CLASSES.has(cls)),
   };
 }
@@ -183,7 +186,12 @@ export function runCanaryParity(argv = process.argv.slice(2), env = process.env)
   }
   const schema = loadSchema();
   const reasons = validateIdentities(opts);
-  const artifact = reasons.length ? failClosed(reasons) : buildPass(opts);
+  let artifact;
+  if (reasons.length) {
+    artifact = failClosed(reasons);
+  } else {
+    artifact = buildPreflight(opts);
+  }
   if (!requiredKeysPresent(artifact, schema)) {
     throw new Error('artifact_missing_required_keys');
   }
@@ -192,7 +200,7 @@ export function runCanaryParity(argv = process.argv.slice(2), env = process.env)
     fs.mkdirSync(path.dirname(path.resolve(opts.out)), { recursive: true });
     fs.writeFileSync(opts.out, text);
   }
-  return { status: reasons.length ? 2 : 0, stdout: text, artifact };
+  return { status: artifact.result === 'pass' ? 0 : 2, stdout: text, artifact };
 }
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

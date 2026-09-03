@@ -157,10 +157,12 @@ Exit: Commander is usable as ChefGroep's first-party execution substrate.
 The M4 execution core is substantially landed, but **M4 cutover is not complete** until CHE-199 vendor-off canary + rollback and CHE-200 staged fleet rollout/retirement are proven. M5 must not move GitHub merge authority away from the existing local self-hosted runner fleet or mutate the proven M4 production path implicitly.
 
 
-## Current convergence — 2026-09-01
+## Current convergence — 2026-09-03
 
-- Landed in the current wave: PRs #16, #33, #38, #40, #41 and #42.
-- Active blocker: PR #44 CI/runtime hardening. Minimum Node is `>=22.22.1` plus an explicit SQLite FTS5 capability probe. Native artifact smoke and immutable artifact workflows must share pinned build-image/glibc provenance when `--require-native` is enforced.
-- Next lane: PR #45 durable adapter-aware execution provenance and explicit device/adapter lifecycle + capability eligibility. This reuses the existing hash-chained audit and finite lease authorities.
+- Landed in the current wave: PRs #16, #33, #38, #40, #41, #42, #44, #45, #46, #50 and #51.
+- PR #44's Node/SQLite FTS5, native-artifact provenance, and CI/runtime hardening are now baseline on `main`.
+- PR #45's durable execution provenance and explicit device/adapter route inventory are now baseline on `main`.
+- PRs #50 and #51 refreshed exact-head validation and nested-product-Git documentation.
+- The next production-facing work is CHE-199's vendor-off canary and rollback evidence, followed by CHE-200's staged fleet rollout, drift/version inventory, and retirement gates.
 - Explicit `device_id` remains required for durable machine execution; registry eligibility is fail-closed filtering, not generalized placement.
 - CHE-199 and CHE-200 remain the hard vendor-retirement gates. Green PRs do not by themselves make M4 complete.
