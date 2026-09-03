@@ -19,6 +19,39 @@ The artifact schema is `docs/canary-parity.schema.json`. Missing identities, mis
 
 The later authorized runtime collector must bind non-null runtime identity/fingerprints, both declared client paths, every contract action, vendor-off state, rollback execution, and post-rollback smoke. Until that collector exists and runs, this preflight remains red by design.
 
+### Side-by-side runtime collection
+
+`scripts/canary-runtime-collector.mjs` is the executable, non-vendor-mutating
+side-by-side probe. It talks only to a loopback Streamable HTTP endpoint and an
+explicit absolute stdio launcher, executes the declared contract actions, and
+emits `pass` only when every action completed. Runtime config and capability
+inputs are stored as SHA-256 fingerprints; their raw values are not written to
+the artifact.
+
+```bash
+node scripts/canary-runtime-collector.mjs \
+  --release-sha <40hex> --artifact-digest <64hex> \
+  --native-digest <64hex> --activated-path <absolute-release-path> \
+  --rollback-sha <40hex> --rollback-digest <64hex> \
+  --device-id <device-id> --runtime-config <canonical-non-secret-config> \
+  --policy-capabilities <canonical-policy-summary> \
+  --workspace <dedicated-canary-workspace> --probe-file <tracked-probe-file> \
+  --probe-needle <known-text> --http-url http://127.0.0.1:18791/mcp \
+  --stdio-command <absolute-local-mcp-launcher> --task-agent codex \
+  --out <evidence.json>
+```
+
+The probe snapshots, patches, reads, searches, and restores only the declared
+workspace probe file. Use a dedicated canary workspace. It reconnects the MCP
+session but does not restart a service. Consequently its
+`vendor_service_state` remains `unknown`: this artifact proves executable
+side-by-side behavior, not the separately authorized vendor-off, service
+restart, rollback, or post-rollback phases in U6.
+
+`--task-agent` accepts only `codex`, `cursor`, or `cline`; it defaults to
+`codex`. The selected agent binary must already be installed and permitted on
+the canary. The collector never substitutes a shell command for `machine.task`.
+
 ## Install
 
 From a clean checkout of the reviewed commit:
