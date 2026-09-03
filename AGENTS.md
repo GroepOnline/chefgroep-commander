@@ -50,6 +50,8 @@ Before probing a fleet host directly, use the repository execution contract as t
 
 Validation evidence is SHA-scoped. After any head change, do not reuse green tests, approvals, or runtime evidence from an older commit as exact-head proof; rerun the required gates and bind the evidence to the new head SHA.
 
+Use `merge-gate` SUCCESS plus an independent APPROVE on the same PR-head commit OID as the `exact-head latch` (see `CONCEPTS.md`). A review on an ungated SHA is not the latch. Combined commit status and GraphQL `reviewDecision` are not the latch.
+
 ## Agent skills
 
 ### Issue tracker
