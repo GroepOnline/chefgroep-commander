@@ -41,8 +41,9 @@ function loopbackUrl(value) {
 }
 
 export class HttpMcpClient {
-  constructor(url) {
+  constructor(url, { timeoutMs = 10_000 } = {}) {
     this.url = loopbackUrl(url);
+    this.timeoutMs = timeoutMs;
     this.sessionId = null;
     this.id = 0;
   }
@@ -52,11 +53,22 @@ export class HttpMcpClient {
       accept: 'application/json, text/event-stream',
     };
     if (this.sessionId) headers['mcp-session-id'] = this.sessionId;
-    const response = await fetch(this.url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({ jsonrpc: '2.0', id: ++this.id, method, params }),
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
+    let response;
+    try {
+      response = await fetch(this.url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ jsonrpc: '2.0', id: ++this.id, method, params }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error('http_probe_timeout');
+      throw error;
+    } finally {
+      clearTimeout(timeout);
+    }
     const json = await response.json();
     this.sessionId ||= response.headers.get('mcp-session-id');
     if (!response.ok || json.error)
