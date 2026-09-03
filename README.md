@@ -1,6 +1,6 @@
 # ChefGroep Commander
 
-> **Current truth · 2026-09-02.** Repository `main` and exact-head GitHub PR/CI evidence are code authority; Linear is execution authority; live fleet/cutover claims require direct runtime evidence. Target architecture below is not deployment proof. PR #44 is merged. Current open convergence lanes include #45 (`16242af6bc12e1112cfa8bc2ccfa44a0a830e099`) and #46 (`30440bb7bc80e43c6447fbdd7aa36f6ad4ecd751`), both mergeable at this reconciliation point; their review/CI authority must still be evaluated on the exact current head.
+> **Current truth · 2026-09-03.** Repository `main` and exact-head GitHub PR/CI evidence are code authority; Linear is execution authority; live fleet/cutover claims require direct runtime evidence. Target architecture below is not deployment proof. PRs #44, #45 and #46 are merged into `main`; the remaining M4 production-retirement gates are CHE-199 and CHE-200, which are not claimed complete here.
 
 ChefGroep Commander is a private, first-party distributed execution substrate for secure local and remote machine control. It starts from the workflows proven by Desktop Commander MCP, but is intentionally designed to outgrow the upstream implementation rather than remain a cosmetic privacy fork.
 
@@ -25,11 +25,11 @@ Target properties:
 
 ## Repository status
 
-The first-party foundation is now substantially converged on `main`: target fabric/grants, native process/task/search ownership, runtime health, typed control contracts, immutable native artifacts, transactional workspaces and portable release-health hardening have landed through the current M4/M5 convergence wave.
+The first-party foundation is now substantially converged on `main`: target fabric/grants, native process/task/search ownership, runtime health, typed control contracts, immutable native artifacts, transactional workspaces, portable release-health hardening, and durable control-plane provenance/device routing have landed. M4 production cutover remains gated separately by CHE-199 and CHE-200.
 
 **PR #44 is merged** and its runtime/CI hardening is now baseline on `main`. Commander requires **Node >=22.22.1 with SQLite FTS5**; CI proves the capability explicitly instead of trusting a Node major/minor label. Native `--require-native` artifact verification also requires target/checksum plus glibc and pinned build-image provenance, and smoke/release workflows must use the same authority.
 
-**PR #45** is an open control-plane slice for durable adapter-aware execution provenance plus explicit device/adapter lifecycle and capability routing. **PR #46** is a separate open Cloud-Agent/MCP environment slice. Neither open PR is part of `main` until merged; exact-head GitHub evidence and independent-review policy decide readiness. #45 preserves explicit `device_id` routing and reuses existing audit/finite-lease authority rather than creating a second ownership system.
+**PR #45** landed durable adapter-aware execution provenance plus explicit device/adapter lifecycle and capability routing. **PR #46** landed the Cloud-Agent/MCP environment slice, including first-party MCP registration and opt-in gateway bearer authentication. Both are now part of `main`; exact-head GitHub evidence remains the authority for future changes, while live fleet/cutover claims still require direct runtime evidence.
 
 M4 remains governed by **CHE-196 — Production Cutover & Vendor Independence**. Green code/CI is necessary but not sufficient: vendor Desktop Commander remains the rollback path until **CHE-199** proves the full vendor-off canary + rollback drill and **CHE-200** proves staged fleet rollout, drift/version inventory and retirement gates.
 

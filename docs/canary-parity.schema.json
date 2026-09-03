@@ -12,7 +12,8 @@
     "host",
     "client_paths",
     "contract_actions",
-    "vendor_service_mutated"
+    "vendor_service_mutated",
+    "vendor_service_state"
   ],
   "properties": {
     "schema_version": {
@@ -161,6 +162,10 @@
     "vendor_service_mutated": {
       "type": "boolean",
       "const": false
+    },
+    "vendor_service_state": {
+      "type": "string",
+      "enum": ["unknown", "running", "stopped"]
     },
     "ignored_difference_classes": {
       "type": "array",

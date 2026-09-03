@@ -25,11 +25,14 @@ test('canary parity schema exists and names identity fields', () => {
   assert.equal(schema.properties.vendor_service_mutated.const, false);
 });
 
-test('identity gate passes without mutating vendor', () => {
+test('identity-only preflight fails closed without behavioral evidence', () => {
   const result = runCanaryParity(baseArgs, { COMMANDER_HOST: '127.0.0.1' });
-  assert.equal(result.status, 0);
-  assert.equal(result.artifact.result, 'pass');
+  assert.equal(result.status, 2);
+  assert.equal(result.artifact.result, 'fail');
+  assert.ok(result.artifact.fail_reasons.includes('behavioral_evidence_missing'));
   assert.equal(result.artifact.vendor_service_mutated, false);
+  assert.equal(result.artifact.vendor_service_state, 'unknown');
+  assert.ok(result.artifact.contract_actions.every((action) => action.result === 'skipped'));
   assert.equal(result.artifact.release.source_sha, SHA);
   assert.equal(result.artifact.rollback.source_sha, ROLLBACK_SHA);
 });
