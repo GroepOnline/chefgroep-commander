@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { collectRuntimeEvidence, StdioMcpClient } from '../../scripts/canary-runtime-collector.mjs';
+import { collectRuntimeEvidence, HttpMcpClient, StdioMcpClient } from '../../scripts/canary-runtime-collector.mjs';
 
 const options = {
   releaseSha: 'a'.repeat(40),
@@ -133,4 +133,19 @@ test('stdio client converts a launch failure into a bounded probe error', async 
   const client = new StdioMcpClient('/definitely/not/a/commander-launcher');
   await assert.rejects(client.initialize(), /stdio_spawn_failed/);
   client.close();
+});
+
+
+test('HTTP client aborts a stalled loopback request with a bounded error', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (_url, { signal }) =>
+    new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+    });
+  try {
+    const client = new HttpMcpClient(options.httpUrl, { timeoutMs: 1 });
+    await assert.rejects(client.initialize(), /http_probe_timeout/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
