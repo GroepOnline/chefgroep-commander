@@ -13,11 +13,11 @@ dependencies = [
 
 [[package]]
 name = "chefgroep-commander-protocol"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "commanderd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chefgroep-commander-protocol",
  "libc",

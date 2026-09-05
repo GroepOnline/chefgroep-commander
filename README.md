@@ -33,7 +33,7 @@ The first-party foundation is now substantially converged on `main`: target fabr
 
 M4 remains governed by **CHE-196 — Production Cutover & Vendor Independence**. Green code/CI is necessary but not sufficient: vendor Desktop Commander remains the rollback path until **CHE-199** proves the full vendor-off canary + rollback drill and **CHE-200** proves staged fleet rollout, drift/version inventory and retirement gates.
 
-Product version is `0.1.0`. Tagged immutable release procedure: `docs/RELEASE.md`. Current architecture and migration truth: `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, Linear project **ChefGroep Commander**, and the M4/M5 Notion runbooks.
+Product version is `0.2.0` (release candidate; not publication or deployment evidence). Candidate scope and pending gates: `docs/releases/v0.2.0-rc.md`. Tagged immutable release procedure: `docs/RELEASE.md`. Current architecture and migration truth: `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, Linear project **ChefGroep Commander**, and the M4/M5 Notion runbooks.
 
 Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. It is a behavioral donor/reference, not a runtime dependency or control-plane authority. Evidence: `docs/audit/`. Canonical gates: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
 
