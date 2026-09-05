@@ -4,7 +4,10 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
-import { GatewayForwardAuthError, adaptRemoteRouterWithGatewayAuth } from './forward-auth-adapter.mjs';
+import {
+  GatewayForwardAuthError,
+  adaptRemoteRouterWithGatewayAuth,
+} from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
 import { IdempotencyConflictError, IdempotencyStore } from '../../jobs/src/idempotency-store.js';
@@ -12,14 +15,24 @@ import { LeaseError, LeaseRegistry } from '../../jobs/src/lease-registry.js';
 import { WorkspaceError, WorkspaceGuard } from '../../files/src/workspace-guard.js';
 import { FileEngine } from '../../files/src/engine.js';
 import { FileEngineError } from '../../files/src/errors.js';
-import { WorkspaceTransactionEngine, WorkspaceTransactionError } from '../../files/src/workspace-transaction.js';
+import {
+  WorkspaceTransactionEngine,
+  WorkspaceTransactionError,
+} from '../../files/src/workspace-transaction.js';
 import { ServiceControlError, SystemdServiceController } from './service-control.mjs';
 import { probeNativeCommanderd, runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
 import { AuditConfigError, AuditWriteError } from '../../audit/src/index.js';
-import { captureScreen, defaultScreenOutputDir, ScreenCaptureError, reconcileScreenshotRetention, measureManagedScreenshots, TYPED_CAPTURE_CODE_RE } from '../../screen/src/index.js';
+import {
+  captureScreen,
+  defaultScreenOutputDir,
+  ScreenCaptureError,
+  reconcileScreenshotRetention,
+  measureManagedScreenshots,
+  TYPED_CAPTURE_CODE_RE,
+} from '../../screen/src/index.js';
 import {
   createJobLifecycle,
   createRequestIdentity,
@@ -107,9 +120,10 @@ function screenshotErrorMessage(code) {
 }
 
 function screenshotErrorData(err) {
-  const code = typeof err?.code === 'string' && TYPED_CAPTURE_CODE_RE.test(err.code)
-    ? err.code
-    : 'SCREEN_CAPTURE_FAILED';
+  const code =
+    typeof err?.code === 'string' && TYPED_CAPTURE_CODE_RE.test(err.code)
+      ? err.code
+      : 'SCREEN_CAPTURE_FAILED';
   const src = err?.details && typeof err.details === 'object' ? err.details : {};
   const details = {};
   if (typeof src.backend === 'string') details.backend = src.backend;
@@ -142,9 +156,11 @@ function omitScreenshotImage(result, reason) {
 function screenshotAlreadyOmitted(result, reason) {
   const structured = result?.structuredContent;
   const content = Array.isArray(result?.content) ? result.content : [];
-  return structured?.image_included === false
-    && structured?.image_omit_reason === reason
-    && !content.some((item) => item?.type === 'image');
+  return (
+    structured?.image_included === false &&
+    structured?.image_omit_reason === reason &&
+    !content.some((item) => item?.type === 'image')
+  );
 }
 
 function applyScreenshotImageCap(result, wantImage) {
@@ -155,9 +171,10 @@ function applyScreenshotImageCap(result, wantImage) {
   }
   const content = Array.isArray(result.content) ? result.content : [];
   const payloadOversize = !mcpImagePayloadFits(content);
-  const structured = result.structuredContent && typeof result.structuredContent === 'object'
-    ? result.structuredContent
-    : {};
+  const structured =
+    result.structuredContent && typeof result.structuredContent === 'object'
+      ? result.structuredContent
+      : {};
   if (screenshotAlreadyOmitted(result, SCREENSHOT_OMIT_REASON.caller_declined)) return result;
   const claimedOversize = Number.isInteger(structured.bytes) && !mcpImageFits(structured.bytes);
   if (payloadOversize || claimedOversize) {
@@ -174,7 +191,8 @@ function sanitizeForwardedScreenshot(id, body, args) {
     });
   }
   if (body.error) {
-    const typed = typeof body.error.data?.code === 'string' ? body.error.data.code : 'SCREEN_CAPTURE_FAILED';
+    const typed =
+      typeof body.error.data?.code === 'string' ? body.error.data.code : 'SCREEN_CAPTURE_FAILED';
     const rpc = body.error.code;
     if (rpc === -32003 || typed === 'POLICY_DENIED') {
       return jsonRpcError(id, -32003, 'screen capture denied by policy', { code: 'POLICY_DENIED' });
@@ -243,141 +261,187 @@ function readBody(req) {
 
 function toolsList({ targetFabric = null } = {}) {
   const tools = [
-      {
-        name: 'machine.run',
-        description:
-          'Run a command on an explicit Commander device. Requires device_id. Returns a structured envelope (not raw terminal dump). PID is not a route key.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            device_id: { type: 'string' },
-            session_id: { type: 'string' },
-            executable: { type: 'string', description: 'Typed executable path/name. Preferred control-contract v2 execution path.' },
-            argv: { type: 'array', items: { type: 'string' }, description: 'Literal argv; no shell expansion.' },
-            stdin: { type: 'string', description: 'Optional stdin written after spawn.' },
-            env_overlay: { type: 'object', additionalProperties: { type: 'string' }, description: 'Explicit child environment overlay; policy sealing still applies.' },
-            command: { type: 'string', description: 'Legacy shell command. For explicit v2 shell use execution_mode=shell and process.shell capability.' },
-            execution_mode: { type: 'string', enum: ['exec', 'shell'] },
-            wait: { type: 'string', enum: ['exit'], default: 'exit' },
-            timeout_ms: { type: 'number' },
-            request_id: { type: 'string', description: 'Stable request identity for safe retries.' },
-            trace_id: { type: 'string', description: 'Optional distributed trace identity.' },
-            idempotency_key: { type: 'string', description: 'Semantic retry key; reuse with different arguments fails closed.' },
-            parent_request_id: { type: 'string', description: 'Optional parent request identity.' },
-            audit_correlation_id: { type: 'string', description: 'Optional cross-system audit correlation identity.' },
+    {
+      name: 'machine.run',
+      description:
+        'Run a command on an explicit Commander device. Requires device_id. Returns a structured envelope (not raw terminal dump). PID is not a route key.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          device_id: { type: 'string' },
+          session_id: { type: 'string' },
+          executable: {
+            type: 'string',
+            description:
+              'Typed executable path/name. Preferred control-contract v2 execution path.',
           },
-          required: ['device_id'],
-        },
-      },
-      {
-        name: 'machine.job',
-        description: 'Inspect and control a Commander job through one typed lifecycle surface. Actions: get, list, input, cancel.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            device_id: { type: 'string' },
-            session_id: { type: 'string' },
-            job_id: { type: 'string' },
-            action: { type: 'string', enum: ['get', 'list', 'input', 'cancel'], default: 'get' },
-            input: { type: 'string' },
+          argv: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Literal argv; no shell expansion.',
           },
-          required: ['device_id'],
-        },
-      },
-      {
-        name: 'machine.lease',
-        description: 'Acquire, inspect, renew or release one finite owner lease for an existing Commander session or job.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            device_id: { type: 'string' },
-            action: { type: 'string', enum: ['get', 'acquire', 'renew', 'release'], default: 'get' },
-            resource_type: { type: 'string', enum: ['session', 'job'] },
-            resource_id: { type: 'string' },
-            owner_id: { type: 'string' },
-            lease_id: { type: 'string' },
-            ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
+          stdin: { type: 'string', description: 'Optional stdin written after spawn.' },
+          env_overlay: {
+            type: 'object',
+            additionalProperties: { type: 'string' },
+            description: 'Explicit child environment overlay; policy sealing still applies.',
           },
-          required: ['device_id', 'resource_type', 'resource_id'],
-        },
-      },
-      {
-        name: 'machine.workspace',
-        description: 'Identify and lease one git workspace. Mutating callers assert both owner lease and expected git fingerprint; stale state fails WORKSPACE_CHANGED.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            device_id: { type: 'string' },
-            action: { type: 'string', enum: ['identify', 'claim', 'renew', 'assert', 'release', 'read', 'list', 'search', 'patch', 'snapshot', 'revert'], default: 'identify' },
-            root: { type: 'string' },
-            owner_id: { type: 'string' },
-            lease_id: { type: 'string' },
-            ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
-            expected_fingerprint: { type: 'string', pattern: '^[0-9a-f]{64}$' },
-            path: { type: 'string', description: 'Repo-relative path for read/list/patch.' },
-            paths: { type: 'array', items: { type: 'string' }, maxItems: 100 },
-            query: { type: 'string', maxLength: 500 },
-            ignore_case: { type: 'boolean', default: false },
-            max_results: { type: 'integer', minimum: 1, maximum: 500 },
-            max_bytes: { type: 'integer', minimum: 1, maximum: 1048576 },
-            max_entries: { type: 'integer', minimum: 1, maximum: 1000 },
-            old_string: { type: 'string' },
-            new_string: { type: 'string' },
-            expected_count: { type: 'integer', minimum: 1 },
-            expected_hash: { type: 'string' },
-            snapshot_id: { type: 'string', pattern: '^snap_[0-9a-f]{32}$' },
-            dry_run: { type: 'boolean', default: false },
+          command: {
+            type: 'string',
+            description:
+              'Legacy shell command. For explicit v2 shell use execution_mode=shell and process.shell capability.',
           },
-          required: ['device_id', 'root'],
-        },
-      },
-      {
-        name: 'machine.service',
-        description: 'Capability-gated systemd user/system service status or mutation. Mutating actions plan by default and require apply=true to execute.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            device_id: { type: 'string' },
-            action: { type: 'string', enum: ['status', 'start', 'stop', 'restart', 'enable', 'disable'], default: 'status' },
-            scope: { type: 'string', enum: ['user', 'system'], default: 'user' },
-            unit: { type: 'string' },
-            apply: { type: 'boolean', default: false },
+          execution_mode: { type: 'string', enum: ['exec', 'shell'] },
+          wait: { type: 'string', enum: ['exit'], default: 'exit' },
+          timeout_ms: { type: 'number' },
+          request_id: { type: 'string', description: 'Stable request identity for safe retries.' },
+          trace_id: { type: 'string', description: 'Optional distributed trace identity.' },
+          idempotency_key: {
+            type: 'string',
+            description: 'Semantic retry key; reuse with different arguments fails closed.',
           },
-          required: ['device_id', 'unit'],
-        },
-      },
-      {
-        name: 'machine.screenshot',
-        description:
-          'Capture the active desktop on an explicit Commander device. Requires a human XDG Desktop Portal grant on Wayland. interactive true asks the portal for interactive selection; default false captures the active desktop. Returns Commander protocol PNG metadata, a device-local file_ref.path, and a non-fetchable sha256 blob_ref. A typed MCP image is included only when its base64 data is at most 8 MiB; otherwise image_omit_reason is encoded_size_cap or caller_declined.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            device_id: { type: 'string' },
-            interactive: { type: 'boolean', default: false },
-            include_image: { type: 'boolean', default: true },
+          parent_request_id: { type: 'string', description: 'Optional parent request identity.' },
+          audit_correlation_id: {
+            type: 'string',
+            description: 'Optional cross-system audit correlation identity.',
           },
-          required: ['device_id'],
         },
+        required: ['device_id'],
       },
-      {
-        name: 'machine.task',
-        description:
-          'Run or control one bounded Cursor, Codex, or Cline task through the first-party Commander task/job/policy runtime.',
-        inputSchema: {
-          type: 'object',
-          properties: {
-            device_id: { type: 'string' },
-            action: { type: 'string', enum: ['run', 'start', 'status', 'cancel'], default: 'run' },
-            task_id: { type: 'string' },
-            agent_type: { type: 'string', enum: ['cursor', 'codex', 'cline'] },
-            prompt: { type: 'string', maxLength: 20000 },
-            cwd: { type: 'string' },
-            timeout_ms: { type: 'integer', minimum: 1 },
+    },
+    {
+      name: 'machine.job',
+      description:
+        'Inspect and control a Commander job through one typed lifecycle surface. Actions: get, list, input, cancel.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          device_id: { type: 'string' },
+          session_id: { type: 'string' },
+          job_id: { type: 'string' },
+          action: { type: 'string', enum: ['get', 'list', 'input', 'cancel'], default: 'get' },
+          input: { type: 'string' },
+        },
+        required: ['device_id'],
+      },
+    },
+    {
+      name: 'machine.lease',
+      description:
+        'Acquire, inspect, renew or release one finite owner lease for an existing Commander session or job.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          device_id: { type: 'string' },
+          action: { type: 'string', enum: ['get', 'acquire', 'renew', 'release'], default: 'get' },
+          resource_type: { type: 'string', enum: ['session', 'job'] },
+          resource_id: { type: 'string' },
+          owner_id: { type: 'string' },
+          lease_id: { type: 'string' },
+          ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
+        },
+        required: ['device_id', 'resource_type', 'resource_id'],
+      },
+    },
+    {
+      name: 'machine.workspace',
+      description:
+        'Identify and lease one git workspace. Mutating callers assert both owner lease and expected git fingerprint; stale state fails WORKSPACE_CHANGED.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          device_id: { type: 'string' },
+          action: {
+            type: 'string',
+            enum: [
+              'identify',
+              'claim',
+              'renew',
+              'assert',
+              'release',
+              'read',
+              'list',
+              'search',
+              'patch',
+              'snapshot',
+              'revert',
+            ],
+            default: 'identify',
           },
-          required: ['device_id'],
+          root: { type: 'string' },
+          owner_id: { type: 'string' },
+          lease_id: { type: 'string' },
+          ttl_ms: { type: 'integer', minimum: 1, maximum: 86400000 },
+          expected_fingerprint: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+          path: { type: 'string', description: 'Repo-relative path for read/list/patch.' },
+          paths: { type: 'array', items: { type: 'string' }, maxItems: 100 },
+          query: { type: 'string', maxLength: 500 },
+          ignore_case: { type: 'boolean', default: false },
+          max_results: { type: 'integer', minimum: 1, maximum: 500 },
+          max_bytes: { type: 'integer', minimum: 1, maximum: 1048576 },
+          max_entries: { type: 'integer', minimum: 1, maximum: 1000 },
+          old_string: { type: 'string' },
+          new_string: { type: 'string' },
+          expected_count: { type: 'integer', minimum: 1 },
+          expected_hash: { type: 'string' },
+          snapshot_id: { type: 'string', pattern: '^snap_[0-9a-f]{32}$' },
+          dry_run: { type: 'boolean', default: false },
         },
+        required: ['device_id', 'root'],
       },
+    },
+    {
+      name: 'machine.service',
+      description:
+        'Capability-gated systemd user/system service status or mutation. Mutating actions plan by default and require apply=true to execute.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          device_id: { type: 'string' },
+          action: {
+            type: 'string',
+            enum: ['status', 'start', 'stop', 'restart', 'enable', 'disable'],
+            default: 'status',
+          },
+          scope: { type: 'string', enum: ['user', 'system'], default: 'user' },
+          unit: { type: 'string' },
+          apply: { type: 'boolean', default: false },
+        },
+        required: ['device_id', 'unit'],
+      },
+    },
+    {
+      name: 'machine.screenshot',
+      description:
+        'Capture the active desktop on an explicit Commander device. Requires a human XDG Desktop Portal grant on Wayland. interactive true asks the portal for interactive selection; default false captures the active desktop. Returns Commander protocol PNG metadata, a device-local file_ref.path, and a non-fetchable sha256 blob_ref. A typed MCP image is included only when its base64 data is at most 8 MiB; otherwise image_omit_reason is encoded_size_cap or caller_declined.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          device_id: { type: 'string' },
+          interactive: { type: 'boolean', default: false },
+          include_image: { type: 'boolean', default: true },
+        },
+        required: ['device_id'],
+      },
+    },
+    {
+      name: 'machine.task',
+      description:
+        'Run or control one bounded Cursor, Codex, or Cline task through the first-party Commander task/job/policy runtime.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          device_id: { type: 'string' },
+          action: { type: 'string', enum: ['run', 'start', 'status', 'cancel'], default: 'run' },
+          task_id: { type: 'string' },
+          agent_type: { type: 'string', enum: ['cursor', 'codex', 'cline'] },
+          prompt: { type: 'string', maxLength: 20000 },
+          cwd: { type: 'string' },
+          timeout_ms: { type: 'integer', minimum: 1 },
+        },
+        required: ['device_id'],
+      },
+    },
   ];
   if (targetFabric) {
     tools.push({
@@ -464,15 +528,19 @@ export function createGateway(options) {
       });
     }
   }
-  const nativeCommanderdPath = options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
+  const nativeCommanderdPath =
+    options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
   const nativeCommanderdProbe = nativeCommanderdPath
     ? probeNativeCommanderd(nativeCommanderdPath)
     : null;
-  const nativeTaskStatePath = options.nativeTaskStatePath ||
+  const nativeTaskStatePath =
+    options.nativeTaskStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
-  const nativeRunStatePath = options.nativeRunStatePath ||
+  const nativeRunStatePath =
+    options.nativeRunStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-run-runtime.json') : null);
-  const nativeRunClient = options.nativeRunClient ||
+  const nativeRunClient =
+    options.nativeRunClient ||
     (nativeCommanderdPath && nativeRunStatePath
       ? new CommanderdClient({
           commanderdPath: nativeCommanderdPath,
@@ -480,7 +548,8 @@ export function createGateway(options) {
           deviceId,
         })
       : null);
-  const taskRunner = options.taskRunner ||
+  const taskRunner =
+    options.taskRunner ||
     (nativeCommanderdPath && nativeTaskStatePath
       ? new NativeTaskRunner({
           supervisor: taskSupervisor,
@@ -489,35 +558,48 @@ export function createGateway(options) {
           statePath: nativeTaskStatePath,
         })
       : new TaskRunner({ supervisor: taskSupervisor, binaries: options.agentBinaries || {} }));
-  const idempotencyStore = options.idempotencyStore || new IdempotencyStore({
-    filePath: options.persistDir ? path.join(options.persistDir, 'idempotency.json') : null,
-    ...(options.idempotencyTtlMs == null ? {} : { ttlMs: options.idempotencyTtlMs }),
-    ...(options.idempotencyMaxEntries == null ? {} : { maxEntries: options.idempotencyMaxEntries }),
-  });
-  const leaseRegistry = options.leaseRegistry || new LeaseRegistry({
-    filePath: options.persistDir ? path.join(options.persistDir, 'control-leases.json') : null,
-    ...(options.leaseTtlMs == null ? {} : { defaultTtlMs: options.leaseTtlMs }),
-    ...(options.leaseMaxEntries == null ? {} : { maxEntries: options.leaseMaxEntries }),
-  });
+  const idempotencyStore =
+    options.idempotencyStore ||
+    new IdempotencyStore({
+      filePath: options.persistDir ? path.join(options.persistDir, 'idempotency.json') : null,
+      ...(options.idempotencyTtlMs == null ? {} : { ttlMs: options.idempotencyTtlMs }),
+      ...(options.idempotencyMaxEntries == null
+        ? {}
+        : { maxEntries: options.idempotencyMaxEntries }),
+    });
+  const leaseRegistry =
+    options.leaseRegistry ||
+    new LeaseRegistry({
+      filePath: options.persistDir ? path.join(options.persistDir, 'control-leases.json') : null,
+      ...(options.leaseTtlMs == null ? {} : { defaultTtlMs: options.leaseTtlMs }),
+      ...(options.leaseMaxEntries == null ? {} : { maxEntries: options.leaseMaxEntries }),
+    });
   const workspaceGuard = options.workspaceGuard || new WorkspaceGuard({ leases: leaseRegistry });
-  const workspaceSnapshotDir = options.workspaceSnapshotDir ||
+  const workspaceSnapshotDir =
+    options.workspaceSnapshotDir ||
     (options.persistDir ? path.join(options.persistDir, 'workspace-snapshots') : null);
-  const workspaceFileEngine = options.workspaceFileEngine || (workspaceSnapshotDir
-    ? new FileEngine({
-        allowedDirectories: taskAllowedDirectories,
-        snapshotDir: workspaceSnapshotDir,
-        cwd: cwd || process.cwd(),
-        policy: taskPolicy,
-      })
-    : null);
-  const workspaceTransactions = options.workspaceTransactions || (workspaceFileEngine
-    ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine, workspaceGuard })
-    : null);
-  const serviceController = options.serviceController || new SystemdServiceController({
-    policy: taskPolicy,
-    ...(options.systemctlPath ? { systemctlPath: options.systemctlPath } : {}),
-    ...(options.serviceTimeoutMs == null ? {} : { timeoutMs: options.serviceTimeoutMs }),
-  });
+  const workspaceFileEngine =
+    options.workspaceFileEngine ||
+    (workspaceSnapshotDir
+      ? new FileEngine({
+          allowedDirectories: taskAllowedDirectories,
+          snapshotDir: workspaceSnapshotDir,
+          cwd: cwd || process.cwd(),
+          policy: taskPolicy,
+        })
+      : null);
+  const workspaceTransactions =
+    options.workspaceTransactions ||
+    (workspaceFileEngine
+      ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine, workspaceGuard })
+      : null);
+  const serviceController =
+    options.serviceController ||
+    new SystemdServiceController({
+      policy: taskPolicy,
+      ...(options.systemctlPath ? { systemctlPath: options.systemctlPath } : {}),
+      ...(options.serviceTimeoutMs == null ? {} : { timeoutMs: options.serviceTimeoutMs }),
+    });
   const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
@@ -536,7 +618,10 @@ export function createGateway(options) {
 
   function serializeCapture(work) {
     const run = captureGate.then(work, work);
-    captureGate = run.then(() => {}, () => {});
+    captureGate = run.then(
+      () => {},
+      () => {}
+    );
     return run;
   }
 
@@ -563,12 +648,13 @@ export function createGateway(options) {
 
   async function reconcileScreenshotExpiry() {
     if (!screenPolicy || !screenOutputDir) return;
-    const rec = await reconcileScreenshotRetention(screenOutputDir, { olderThanMs: screenRetentionMs });
+    const rec = await reconcileScreenshotRetention(screenOutputDir, {
+      olderThanMs: screenRetentionMs,
+    });
     for (const item of rec.live) armScreenshotExpiry(item.path, item.remainingMs);
   }
 
   const mcpSessions = new Map();
-
 
   function requestMeta(identity, fromCache, cacheRedacted = false) {
     return {
@@ -603,7 +689,9 @@ export function createGateway(options) {
       signal: job.signal,
       stdout_cursor: job.ring?.stdoutCursor,
       stderr_cursor: job.ring?.stderrCursor,
-      created_at: job.created_at || (Number.isInteger(job.started) ? new Date(job.started).toISOString() : null),
+      created_at:
+        job.created_at ||
+        (Number.isInteger(job.started) ? new Date(job.started).toISOString() : null),
       updated_at: job.exited ? new Date().toISOString() : null,
       owner: 'commanderd-node',
     });
@@ -618,7 +706,9 @@ export function createGateway(options) {
       pid: record.pid,
       exit_code: record.exit_code,
       signal: record.signal,
-      updated_at: Number.isFinite(record.updated_at_ms) ? new Date(record.updated_at_ms).toISOString() : null,
+      updated_at: Number.isFinite(record.updated_at_ms)
+        ? new Date(record.updated_at_ms).toISOString()
+        : null,
       owner: record.runtime_owner || 'commanderd',
     });
   }
@@ -676,11 +766,21 @@ export function createGateway(options) {
             id,
             policyDenied ? -32003 : -32602,
             err instanceof Error ? err.message : String(err),
-            policyDenied ? { code: 'POLICY_DENIED' } : undefined,
+            policyDenied ? { code: 'POLICY_DENIED' } : undefined
           );
         }
       }
-      if (!['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.task', 'machine.screenshot'].includes(name)) {
+      if (
+        ![
+          'machine.run',
+          'machine.job',
+          'machine.lease',
+          'machine.workspace',
+          'machine.service',
+          'machine.task',
+          'machine.screenshot',
+        ].includes(name)
+      ) {
         return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
       }
       let addr;
@@ -697,9 +797,12 @@ export function createGateway(options) {
         }
         const sanitizeForwarded = FORWARD_SANITIZERS[name];
         try {
-          const forwarded = name === 'machine.screenshot'
-            ? await remoteRouter.forward(addr.device_id, msg, { timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS })
-            : await remoteRouter.forward(addr.device_id, msg);
+          const forwarded =
+            name === 'machine.screenshot'
+              ? await remoteRouter.forward(addr.device_id, msg, {
+                  timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
+                })
+              : await remoteRouter.forward(addr.device_id, msg);
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
           if (err instanceof GatewayForwardAuthError) {
@@ -721,12 +824,10 @@ export function createGateway(options) {
           requestSemanticFingerprint = requestFingerprint(name, args);
           const cached = idempotencyStore.get(requestCacheKey, requestSemanticFingerprint);
           if (cached) {
-            return jsonRpcResult(id, withRequestMeta(
-              cached.result,
-              requestIdentity,
-              true,
-              cached.persisted_redacted,
-            ));
+            return jsonRpcResult(
+              id,
+              withRequestMeta(cached.result, requestIdentity, true, cached.persisted_redacted)
+            );
           }
         } catch (err) {
           if (err instanceof IdempotencyConflictError || err instanceof RequestIdentityError) {
@@ -772,14 +873,14 @@ export function createGateway(options) {
               if (stat.size !== shot.bytes) {
                 throw new ScreenCaptureError(
                   'captured image changed before embedding',
-                  'SCREEN_CAPTURE_INTEGRITY_FAILED',
+                  'SCREEN_CAPTURE_INTEGRITY_FAILED'
                 );
               }
               const bytes = await fs.readFile(shot.path);
               if (sha256hex(bytes) !== shot.sha256) {
                 throw new ScreenCaptureError(
                   'captured image hash changed before embedding',
-                  'SCREEN_CAPTURE_INTEGRITY_FAILED',
+                  'SCREEN_CAPTURE_INTEGRITY_FAILED'
                 );
               }
               const data = bytes.toString('base64');
@@ -817,7 +918,12 @@ export function createGateway(options) {
               return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
             }
             if (err instanceof ScreenCaptureError) {
-              return jsonRpcError(id, -32006, screenshotErrorMessage(err.code), screenshotErrorData(err));
+              return jsonRpcError(
+                id,
+                -32006,
+                screenshotErrorMessage(err.code),
+                screenshotErrorData(err)
+              );
             }
             return jsonRpcError(id, -32006, screenshotErrorMessage('SCREEN_CAPTURE_FAILED'), {
               code: 'SCREEN_CAPTURE_FAILED',
@@ -850,8 +956,12 @@ export function createGateway(options) {
               return jsonRpcResult(id, jobToolResult({ jobs }));
             }
             if (action === 'input') {
-              if (typeof args.input !== 'string') return jsonRpcError(id, -32602, 'input is required');
-              const snapshot = await nativeRunClient.writeStdin(args.job_id, args.input.endsWith('\n') ? args.input : `${args.input}\n`);
+              if (typeof args.input !== 'string')
+                return jsonRpcError(id, -32602, 'input is required');
+              const snapshot = await nativeRunClient.writeStdin(
+                args.job_id,
+                args.input.endsWith('\n') ? args.input : `${args.input}\n`
+              );
               return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
             }
             if (action === 'cancel') {
@@ -864,23 +974,33 @@ export function createGateway(options) {
             } catch {
               const runtime = await nativeRunClient.runtime();
               const record = (runtime.jobs || []).find((job) => job.job_id === args.job_id);
-              if (!record) return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, { code: 'UNKNOWN_JOB' });
+              if (!record)
+                return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, {
+                  code: 'UNKNOWN_JOB',
+                });
               return jsonRpcResult(id, jobToolResult(lifecycleFromNativeRecord(record)));
             }
           }
 
           if (action === 'list') {
-            const jobs = taskSupervisor.listJobs({ device_id: deviceId, session_id: args.session_id })
+            const jobs = taskSupervisor
+              .listJobs({ device_id: deviceId, session_id: args.session_id })
               .map(lifecycleFromNodeJob);
             return jsonRpcResult(id, jobToolResult({ jobs }));
           }
           const handle = { device_id: deviceId, session_id: args.session_id, job_id: args.job_id };
           const job = taskSupervisor.getJob(handle);
-          if (!job) return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, { code: 'UNKNOWN_JOB' });
+          if (!job)
+            return jsonRpcError(id, -32004, `unknown job_id: ${args.job_id}`, {
+              code: 'UNKNOWN_JOB',
+            });
           if (action === 'input') {
-            if (typeof args.input !== 'string') return jsonRpcError(id, -32602, 'input is required');
+            if (typeof args.input !== 'string')
+              return jsonRpcError(id, -32602, 'input is required');
             if (!taskSupervisor.writeStdin(handle, args.input)) {
-              return jsonRpcError(id, -32004, `job stdin unavailable: ${args.job_id}`, { code: 'JOB_STDIN_UNAVAILABLE' });
+              return jsonRpcError(id, -32004, `job stdin unavailable: ${args.job_id}`, {
+                code: 'JOB_STDIN_UNAVAILABLE',
+              });
             }
           } else if (action === 'cancel') {
             taskSupervisor.cancel(handle);
@@ -908,17 +1028,26 @@ export function createGateway(options) {
         const resourceKey = `${resourceType}:${resourceId}`;
         try {
           if (resourceType === 'session') {
-            const sessionRecord = taskSupervisor.sessionStore?.get?.({ device_id: deviceId, session_id: resourceId });
+            const sessionRecord = taskSupervisor.sessionStore?.get?.({
+              device_id: deviceId,
+              session_id: resourceId,
+            });
             if (!sessionRecord) {
-              return jsonRpcError(id, -32004, `unknown session_id: ${resourceId}`, { code: 'UNKNOWN_SESSION' });
+              return jsonRpcError(id, -32004, `unknown session_id: ${resourceId}`, {
+                code: 'UNKNOWN_SESSION',
+              });
             }
           } else if (nativeRunClient) {
             const runtime = await nativeRunClient.runtime();
             if (!(runtime.jobs || []).some((job) => job.job_id === resourceId)) {
-              return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, { code: 'UNKNOWN_JOB' });
+              return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, {
+                code: 'UNKNOWN_JOB',
+              });
             }
           } else if (!taskSupervisor.getJob({ device_id: deviceId, job_id: resourceId })) {
-            return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, { code: 'UNKNOWN_JOB' });
+            return jsonRpcError(id, -32004, `unknown job_id: ${resourceId}`, {
+              code: 'UNKNOWN_JOB',
+            });
           }
 
           let lease;
@@ -928,24 +1057,37 @@ export function createGateway(options) {
             if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
               return jsonRpcError(id, -32602, 'owner_id is required for acquire/renew/release');
             }
-            if (action !== 'acquire' && (typeof args.lease_id !== 'string' || !args.lease_id.trim())) {
+            if (
+              action !== 'acquire' &&
+              (typeof args.lease_id !== 'string' || !args.lease_id.trim())
+            ) {
               return jsonRpcError(id, -32602, 'lease_id is required for renew/release');
             }
             const common = { resource_id: resourceKey, owner_id: args.owner_id.trim() };
             if (action === 'acquire') {
-              lease = leaseRegistry.acquire({ ...common, ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+              lease = leaseRegistry.acquire({
+                ...common,
+                ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }),
+              });
             } else if (action === 'renew') {
-              lease = leaseRegistry.renew({ ...common, lease_id: args.lease_id, ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+              lease = leaseRegistry.renew({
+                ...common,
+                lease_id: args.lease_id,
+                ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }),
+              });
             } else {
               lease = leaseRegistry.release({ ...common, lease_id: args.lease_id });
             }
           }
-          return jsonRpcResult(id, jobToolResult({
-            resource_type: resourceType,
-            resource_id: resourceId,
-            active: Boolean(lease) && action !== 'release',
-            lease,
-          }));
+          return jsonRpcResult(
+            id,
+            jobToolResult({
+              resource_type: resourceType,
+              resource_id: resourceId,
+              active: Boolean(lease) && action !== 'release',
+              lease,
+            })
+          );
         } catch (err) {
           if (err instanceof LeaseError) {
             return jsonRpcError(id, -32008, err.message, { code: err.code });
@@ -957,7 +1099,21 @@ export function createGateway(options) {
       if (name === 'machine.workspace') {
         const action = typeof args.action === 'string' ? args.action : 'identify';
         const root = typeof args.root === 'string' ? args.root.trim() : '';
-        if (!['identify', 'claim', 'renew', 'assert', 'release', 'read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
+        if (
+          ![
+            'identify',
+            'claim',
+            'renew',
+            'assert',
+            'release',
+            'read',
+            'list',
+            'search',
+            'patch',
+            'snapshot',
+            'revert',
+          ].includes(action)
+        ) {
           return jsonRpcError(id, -32602, `invalid machine.workspace action: ${action}`);
         }
         if (!root) return jsonRpcError(id, -32602, 'root is required');
@@ -968,7 +1124,9 @@ export function createGateway(options) {
           }
           if (['read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
             if (!workspaceTransactions) {
-              return jsonRpcError(id, -32008, 'workspace transaction engine is unavailable', { code: 'WORKSPACE_MUTATION_UNAVAILABLE' });
+              return jsonRpcError(id, -32008, 'workspace transaction engine is unavailable', {
+                code: 'WORKSPACE_MUTATION_UNAVAILABLE',
+              });
             }
             if (['patch', 'snapshot', 'revert'].includes(action)) {
               if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
@@ -978,16 +1136,30 @@ export function createGateway(options) {
                 return jsonRpcError(id, -32602, 'lease_id is required for patch/snapshot/revert');
               }
               if (typeof args.expected_fingerprint !== 'string' || !args.expected_fingerprint) {
-                return jsonRpcError(id, -32602, 'expected_fingerprint is required for patch/snapshot/revert');
+                return jsonRpcError(
+                  id,
+                  -32602,
+                  'expected_fingerprint is required for patch/snapshot/revert'
+                );
               }
             }
-            const txInput = { ...args, root, owner_id: typeof args.owner_id === 'string' ? args.owner_id.trim() : args.owner_id };
-            const result = action === 'read' ? await workspaceTransactions.read(txInput)
-              : action === 'list' ? await workspaceTransactions.list(txInput)
-              : action === 'search' ? await workspaceTransactions.search(txInput)
-              : action === 'patch' ? await workspaceTransactions.patch(txInput)
-              : action === 'snapshot' ? await workspaceTransactions.snapshot(txInput)
-              : await workspaceTransactions.revert(txInput);
+            const txInput = {
+              ...args,
+              root,
+              owner_id: typeof args.owner_id === 'string' ? args.owner_id.trim() : args.owner_id,
+            };
+            const result =
+              action === 'read'
+                ? await workspaceTransactions.read(txInput)
+                : action === 'list'
+                  ? await workspaceTransactions.list(txInput)
+                  : action === 'search'
+                    ? await workspaceTransactions.search(txInput)
+                    : action === 'patch'
+                      ? await workspaceTransactions.patch(txInput)
+                      : action === 'snapshot'
+                        ? await workspaceTransactions.snapshot(txInput)
+                        : await workspaceTransactions.revert(txInput);
             return jsonRpcResult(id, jobToolResult(result));
           }
           if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
@@ -995,13 +1167,22 @@ export function createGateway(options) {
           }
           let result;
           if (action === 'claim') {
-            result = workspaceGuard.claim({ root, owner_id: args.owner_id.trim(), ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+            result = workspaceGuard.claim({
+              root,
+              owner_id: args.owner_id.trim(),
+              ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }),
+            });
           } else {
             if (typeof args.lease_id !== 'string' || !args.lease_id.trim()) {
               return jsonRpcError(id, -32602, 'lease_id is required for renew/assert/release');
             }
             if (action === 'renew') {
-              result = workspaceGuard.renew({ root, lease_id: args.lease_id, owner_id: args.owner_id.trim(), ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }) });
+              result = workspaceGuard.renew({
+                root,
+                lease_id: args.lease_id,
+                owner_id: args.owner_id.trim(),
+                ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }),
+              });
             } else if (action === 'assert') {
               if (typeof args.expected_fingerprint !== 'string' || !args.expected_fingerprint) {
                 return jsonRpcError(id, -32602, 'expected_fingerprint is required for assert');
@@ -1013,7 +1194,11 @@ export function createGateway(options) {
                 expected_fingerprint: args.expected_fingerprint,
               });
             } else {
-              result = workspaceGuard.release({ root, lease_id: args.lease_id, owner_id: args.owner_id.trim() });
+              result = workspaceGuard.release({
+                root,
+                lease_id: args.lease_id,
+                owner_id: args.owner_id.trim(),
+              });
             }
           }
           return jsonRpcResult(id, jobToolResult({ ...result, active: action !== 'release' }));
@@ -1021,7 +1206,11 @@ export function createGateway(options) {
           if (err instanceof PolicyDeniedError) {
             return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
           }
-          if (err instanceof WorkspaceError || err instanceof LeaseError || err instanceof WorkspaceTransactionError) {
+          if (
+            err instanceof WorkspaceError ||
+            err instanceof LeaseError ||
+            err instanceof WorkspaceTransactionError
+          ) {
             const data = { code: err.code };
             if (err.details && typeof err.details === 'object') Object.assign(data, err.details);
             return jsonRpcError(id, -32008, err.message, data);
@@ -1032,7 +1221,9 @@ export function createGateway(options) {
             if (typeof err.actual === 'string' || err.actual === null) data.actual = err.actual;
             return jsonRpcError(id, -32008, 'workspace transaction rejected', data);
           }
-          return jsonRpcError(id, -32008, 'workspace control failed', { code: err?.code || 'WORKSPACE_CONTROL_FAILED' });
+          return jsonRpcError(id, -32008, 'workspace control failed', {
+            code: err?.code || 'WORKSPACE_CONTROL_FAILED',
+          });
         }
       }
 
@@ -1050,9 +1241,14 @@ export function createGateway(options) {
             return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
           }
           if (err instanceof ServiceControlError) {
-            return jsonRpcError(id, -32009, err.message, { code: err.code, ...(err.details || {}) });
+            return jsonRpcError(id, -32009, err.message, {
+              code: err.code,
+              ...(err.details || {}),
+            });
           }
-          return jsonRpcError(id, -32009, 'service control failed', { code: 'SERVICE_CONTROL_FAILED' });
+          return jsonRpcError(id, -32009, 'service control failed', {
+            code: 'SERVICE_CONTROL_FAILED',
+          });
         }
       }
 
@@ -1067,9 +1263,14 @@ export function createGateway(options) {
             if (typeof args.task_id !== 'string' || !args.task_id) {
               return jsonRpcError(id, -32602, 'task_id is required for status/cancel');
             }
-            task = action === 'status' ? await taskRunner.status(args.task_id) : await taskRunner.cancel(args.task_id);
+            task =
+              action === 'status'
+                ? await taskRunner.status(args.task_id)
+                : await taskRunner.cancel(args.task_id);
             if (!task) {
-              return jsonRpcError(id, -32004, `unknown task_id: ${args.task_id}`, { code: 'UNKNOWN_TASK' });
+              return jsonRpcError(id, -32004, `unknown task_id: ${args.task_id}`, {
+                code: 'UNKNOWN_TASK',
+              });
             }
           } else {
             const taskCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd : cwd;
@@ -1083,8 +1284,11 @@ export function createGateway(options) {
               throw err;
             }
             const input = {
-              task_id: args.task_id, agent_type: args.agent_type, prompt: args.prompt,
-              cwd: taskCwd, timeout_ms: args.timeout_ms,
+              task_id: args.task_id,
+              agent_type: args.agent_type,
+              prompt: args.prompt,
+              cwd: taskCwd,
+              timeout_ms: args.timeout_ms,
             };
             task = action === 'start' ? await taskRunner.start(input) : await taskRunner.run(input);
           }
@@ -1098,25 +1302,46 @@ export function createGateway(options) {
         });
       }
 
-      const executable = typeof args.executable === 'string' && args.executable.trim() ? args.executable : '';
+      const executable =
+        typeof args.executable === 'string' && args.executable.trim() ? args.executable : '';
       const command = typeof args.command === 'string' && args.command.trim() ? args.command : '';
       const argv = args.argv == null ? [] : args.argv;
       const explicitMode = args.execution_mode ?? null;
-      if (executable && command) return jsonRpcError(id, -32602, 'provide executable or command, not both');
-      if (!executable && !command) return jsonRpcError(id, -32602, 'executable is required for v2 exec; legacy command remains compatibility-only');
+      if (executable && command)
+        return jsonRpcError(id, -32602, 'provide executable or command, not both');
+      if (!executable && !command)
+        return jsonRpcError(
+          id,
+          -32602,
+          'executable is required for v2 exec; legacy command remains compatibility-only'
+        );
       if (!Array.isArray(argv) || argv.some((value) => typeof value !== 'string')) {
         return jsonRpcError(id, -32602, 'argv must be an array of strings');
       }
-      if (args.stdin != null && typeof args.stdin !== 'string') return jsonRpcError(id, -32602, 'stdin must be a string');
-      if (args.env_overlay != null && (!args.env_overlay || typeof args.env_overlay !== 'object' || Array.isArray(args.env_overlay)
-        || Object.values(args.env_overlay).some((value) => typeof value !== 'string'))) {
+      if (args.stdin != null && typeof args.stdin !== 'string')
+        return jsonRpcError(id, -32602, 'stdin must be a string');
+      if (
+        args.env_overlay != null &&
+        (!args.env_overlay ||
+          typeof args.env_overlay !== 'object' ||
+          Array.isArray(args.env_overlay) ||
+          Object.values(args.env_overlay).some((value) => typeof value !== 'string'))
+      ) {
         return jsonRpcError(id, -32602, 'env_overlay must be an object of string values');
       }
-      if (args.wait != null && args.wait !== 'exit') return jsonRpcError(id, -32602, 'v2 typed execution currently requires wait=exit');
-      if (explicitMode === 'exec' && !executable) return jsonRpcError(id, -32602, 'execution_mode=exec requires executable');
-      if (explicitMode === 'shell' && !command) return jsonRpcError(id, -32602, 'execution_mode=shell requires command');
-      if (executable && explicitMode === 'shell') return jsonRpcError(id, -32602, 'execution_mode=shell cannot use executable');
-      const executionMode = executable ? 'argv' : explicitMode === 'shell' ? 'raw_shell' : 'legacy_shell';
+      if (args.wait != null && args.wait !== 'exit')
+        return jsonRpcError(id, -32602, 'v2 typed execution currently requires wait=exit');
+      if (explicitMode === 'exec' && !executable)
+        return jsonRpcError(id, -32602, 'execution_mode=exec requires executable');
+      if (explicitMode === 'shell' && !command)
+        return jsonRpcError(id, -32602, 'execution_mode=shell requires command');
+      if (executable && explicitMode === 'shell')
+        return jsonRpcError(id, -32602, 'execution_mode=shell cannot use executable');
+      const executionMode = executable
+        ? 'argv'
+        : explicitMode === 'shell'
+          ? 'raw_shell'
+          : 'legacy_shell';
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
         taskPolicy.assertFs('read', cwd);
@@ -1136,13 +1361,17 @@ export function createGateway(options) {
         };
         let envelope;
         if (nativeRunClient) {
-          const prepare = executable ? taskSupervisor.prepareExec.bind(taskSupervisor) : taskSupervisor.prepareRun.bind(taskSupervisor);
+          const prepare = executable
+            ? taskSupervisor.prepareExec.bind(taskSupervisor)
+            : taskSupervisor.prepareRun.bind(taskSupervisor);
           const prepared = prepare(executionSpec);
           if (args.stdin != null) prepared.stdin = args.stdin;
           // The native path bounds the run by a single timeout, so fold the
-          // policy wall-time budget in here to match the Node supervisor.
-          const budgetMs = taskPolicy.remainingWallTimeMs();
-          const timeoutMs = budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
+          // request-scoped policy wall-time budget (fresh lease, not the
+          // gateway-lifetime remaining) in here to match the Node supervisor.
+          const budgetMs = taskPolicy.lease().remainingWallTimeMs();
+          const timeoutMs =
+            budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
           envelope = await runWithCommanderdClient({
             client: nativeRunClient,
             prepared,
@@ -1212,16 +1441,18 @@ export function createGateway(options) {
         nativeProbe: nativeCommanderdProbe,
       });
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        ok: runtime.ok,
-        status: runtime.status,
-        service: 'chefgroep-commander-gateway',
-        device_id: deviceId,
-        protocol_version: PROTOCOL_VERSION,
-        remote_routes: remoteRouter?.size || 0,
-        auth_required: Boolean(bearerToken),
-        runtime,
-      }));
+      res.end(
+        JSON.stringify({
+          ok: runtime.ok,
+          status: runtime.status,
+          service: 'chefgroep-commander-gateway',
+          device_id: deviceId,
+          protocol_version: PROTOCOL_VERSION,
+          remote_routes: remoteRouter?.size || 0,
+          auth_required: Boolean(bearerToken),
+          runtime,
+        })
+      );
       return;
     }
 
@@ -1287,7 +1518,9 @@ export function createGateway(options) {
       if (!sessionId || !mcpSessions.has(sessionId)) {
         const status = sessionId ? 404 : 400;
         res.writeHead(status, { ...headers, 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' }));
+        res.end(
+          JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' })
+        );
         return;
       }
     } else {
@@ -1348,10 +1581,7 @@ export function createGateway(options) {
       await new Promise((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
       });
-      await Promise.all([
-        taskRunner.dispose?.(),
-        nativeRunClient?.close?.(),
-      ]);
+      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
       taskSupervisor.dispose?.();
     },
   };

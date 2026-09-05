@@ -24,11 +24,13 @@ export class NativeTaskRunner {
     if (!supervisor) throw new Error('NativeTaskRunner requires supervisor');
     this.supervisor = supervisor;
     this.binaries = { ...binaries };
-    this.client = client || new CommanderdClient({
-      commanderdPath,
-      statePath,
-      deviceId: supervisor.device_id,
-    });
+    this.client =
+      client ||
+      new CommanderdClient({
+        commanderdPath,
+        statePath,
+        deviceId: supervisor.device_id,
+      });
     this.tasks = new Map();
   }
 
@@ -73,9 +75,15 @@ export class NativeTaskRunner {
     const request = normalizeTaskRequest(input);
     const existing = this.tasks.get(request.task_id);
     if (existing) return this._snapshot(existing);
-    const session = this.supervisor.openSession({ cwd: request.cwd, owner: `task:${request.task_id}` });
+    const session = this.supervisor.openSession({
+      cwd: request.cwd,
+      owner: `task:${request.task_id}`,
+    });
     const invocation = buildAgentInvocation({
-      agentType: request.agent_type, prompt: request.prompt, cwd: request.cwd, binaries: this.binaries,
+      agentType: request.agent_type,
+      prompt: request.prompt,
+      cwd: request.cwd,
+      binaries: this.binaries,
     });
     const prepared = this.supervisor.prepareExec({
       session_id: session.session_id,
@@ -83,12 +91,12 @@ export class NativeTaskRunner {
       args: invocation.args,
       cwd: request.cwd,
     });
-    // Capture the policy wall-time budget once, relative to the start of the
-    // watch, matching the Node supervisor's waitFor which reads
-    // remainingWallTimeMs at wait-start. The native poll loop must stop on
-    // min(request timeout, remaining budget) or a long-lived agent child would
-    // outlive the policy budget the legacy path enforces.
-    const budgetMs = this.supervisor.policy?.remainingWallTimeMs?.() ?? null;
+    // Capture the request-scoped wall-time budget once at task start. The
+    // supervisor's policy is gateway-lifetime, so lease a fresh budget here:
+    // it must shrink with the task's own lifetime, never with gateway uptime
+    // (#56). The native poll loop stops on min(request timeout, task budget)
+    // or a long-lived agent child would outlive the enforced budget.
+    const budgetMs = this.supervisor.leasePolicy?.().remainingWallTimeMs() ?? null;
     const meta = {
       request,
       session_id: session.session_id,
@@ -105,13 +113,17 @@ export class NativeTaskRunner {
       await this.client.spawn(prepared);
     } catch (error) {
       meta.error = error instanceof Error ? error.message : String(error);
-      try { await this._record(meta, 'failed', meta.error); } catch {}
+      try {
+        await this._record(meta, 'failed', meta.error);
+      } catch {}
       return this._snapshot(meta);
     }
     // The child is now owned by the supervisor. Poll it regardless of whether
     // the running-state ledger write succeeds; otherwise a throwing _record
     // would leave a live agent process with nobody watching it to completion.
-    try { await this._record(meta, 'running'); } catch {}
+    try {
+      await this._record(meta, 'running');
+    } catch {}
     meta.waiter = this._watch(meta);
     return this._snapshot(meta);
   }
@@ -119,21 +131,26 @@ export class NativeTaskRunner {
   async _watch(meta) {
     // Stop on whichever bound is tighter: the request timeout or the policy
     // wall-time budget captured at start. Mirrors the Node supervisor.
-    const deadlineMs = meta.budgetMs == null
-      ? meta.request.timeout_ms
-      : Math.min(meta.request.timeout_ms, meta.budgetMs);
+    const deadlineMs =
+      meta.budgetMs == null
+        ? meta.request.timeout_ms
+        : Math.min(meta.request.timeout_ms, meta.budgetMs);
     while (!meta.cancelled && !meta.finalResult && !meta.error) {
       const elapsed = Date.now() - meta.startedAt;
       if (elapsed >= deadlineMs) {
-        const reason = meta.budgetMs != null && deadlineMs === meta.budgetMs
-          && meta.budgetMs < meta.request.timeout_ms
-          ? 'budget'
-          : 'timeout';
+        const reason =
+          meta.budgetMs != null &&
+          deadlineMs === meta.budgetMs &&
+          meta.budgetMs < meta.request.timeout_ms
+            ? 'budget'
+            : 'timeout';
         try {
           const snapshot = await this.client.cancel(meta.job_id);
           meta.finalResult = runResultFromNative(snapshot, {
-            waitReason: 'timeout', durationMs: Date.now() - meta.startedAt,
-            cwd: meta.request.cwd, host: this.supervisor.host,
+            waitReason: 'timeout',
+            durationMs: Date.now() - meta.startedAt,
+            cwd: meta.request.cwd,
+            host: this.supervisor.host,
           });
           meta.error = reason;
           await this._record(meta, 'failed', reason);
@@ -168,7 +185,9 @@ export class NativeTaskRunner {
         } catch {}
         if (!meta.error) meta.error = error instanceof Error ? error.message : String(error);
         if (!lost) {
-          try { await this._record(meta, 'failed', meta.error); } catch {}
+          try {
+            await this._record(meta, 'failed', meta.error);
+          } catch {}
         }
         break;
       }
@@ -196,7 +215,8 @@ export class NativeTaskRunner {
       cwd: task.cwd || null,
       status: recoveredStatus(task.state),
       result: null,
-      error: task.reason || (task.state === 'lost' ? 'native task lost after commanderd restart' : null),
+      error:
+        task.reason || (task.state === 'lost' ? 'native task lost after commanderd restart' : null),
       evidence: {
         device_id: runtime.device_id,
         session_id: task.session_id || null,
@@ -215,8 +235,10 @@ export class NativeTaskRunner {
       try {
         const snapshot = await this.client.cancel(meta.job_id);
         meta.finalResult = runResultFromNative(snapshot, {
-          waitReason: 'cancel', durationMs: Date.now() - meta.startedAt,
-          cwd: meta.request.cwd, host: this.supervisor.host,
+          waitReason: 'cancel',
+          durationMs: Date.now() - meta.startedAt,
+          cwd: meta.request.cwd,
+          host: this.supervisor.host,
         });
         await this._record(meta, 'rejected', 'cancelled');
       } catch (error) {
