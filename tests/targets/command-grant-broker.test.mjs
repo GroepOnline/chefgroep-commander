@@ -16,7 +16,7 @@ async function fixture() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-grant-helper-'));
   const helper = path.join(dir, 'grant-helper');
   const log = path.join(dir, 'calls.jsonl');
-  const source = `#!/usr/bin/env node
+  const source = `#!${process.execPath}
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const log = process.env.TEST_GRANT_LOG;
@@ -61,7 +61,7 @@ async function invalidLeaseFixture({ expiresAt = 'invalid' } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-grant-invalid-'));
   const helper = path.join(dir, 'grant-helper');
   const log = path.join(dir, 'calls.jsonl');
-  const source = `#!/usr/bin/env node
+  const source = `#!${process.execPath}
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const log = process.env.TEST_GRANT_LOG;
@@ -211,7 +211,7 @@ test('command broker keeps a failed release retryable by lease id', async () => 
       repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
     });
     const broken = path.join(dir, 'broken-helper');
-    await fs.writeFile(broken, '#!/usr/bin/env node\nprocess.exit(7);\n', { mode: 0o700 });
+    await fs.writeFile(broken, `#!${process.execPath}\nprocess.exit(7);\n`, { mode: 0o700 });
     broker.command = broken;
     await assert.rejects(broker.release(lease.lease_id), WorkloadGrantError);
 
@@ -231,7 +231,7 @@ test('mapped lease revoke failures remain retryable and are not misclassified as
   try {
     // Mode-switching helper: first invocation of `release` fails, second succeeds.
     const modeHelper = path.join(dir, 'mode-helper');
-    await fs.writeFile(modeHelper, `#!/usr/bin/env node
+    await fs.writeFile(modeHelper, `#!${process.execPath}
 import fs from 'node:fs';
 const counterFile = process.env.MODE_COUNTER_FILE;
 if (process.argv[2] === 'lease') {

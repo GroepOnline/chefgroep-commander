@@ -93,10 +93,25 @@ test('minimum Node compatibility gate matches package and release runtime author
   assert.match(jobBlock(workflow, 'node-compat'), /node-version: '22\.22\.1'/);
 });
 
-test('artifact smoke carries pinned native build provenance required by installer', () => {
+test('artifact smoke separates untrusted PR and trusted container lanes', () => {
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(smoke, /COMMANDER_NATIVE_BUILD_IMAGE: rust:1\.98\.0-bookworm@sha256:[0-9a-f]{64}/);
+  assert.match(smoke, /artifact-pr/);
+  assert.match(smoke, /artifact-builder/);
+  assert.match(smoke, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
+  assert.match(smoke, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ github\.event_name == 'pull_request'/);
   assert.match(smoke, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
+  assert.match(smoke, /zig version/);
+  assert.match(smoke, /cargo-zigbuild -V/);
+});
+
+test('pull-request CI never routes native execution through a generic heavy lane', () => {
+  const native = jobBlock(workflow, 'native');
+  assert.match(native, /github\.event_name == 'pull_request'.*pr-isolated.*heavy/);
+  assert.doesNotMatch(native, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
+
+  const smoke = jobBlock(workflow, 'artifact-smoke');
+  assert.match(smoke, /github\.event_name == 'pull_request'.*artifact-pr.*artifact-builder/);
+  assert.doesNotMatch(smoke, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 });
 
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {

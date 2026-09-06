@@ -11,15 +11,14 @@ permissions:
   contents: read
 
 concurrency:
-  group: commander-artifact-${{ github.sha }}
-  cancel-in-progress: false
+  group: commander-artifact-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
-    runs-on: [self-hosted, Linux, X64, heavy]
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","artifact-pr"]') || fromJSON('["self-hosted","Linux","X64","artifact-builder"]') }}
     timeout-minutes: 30
     env:
-      COMMANDER_NATIVE_BUILD_IMAGE: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -45,9 +44,17 @@ jobs:
           node-version: '22'
       - name: Build exact-head native runtime artifact twice
         shell: bash
+        env:
+          COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
+          COMMANDER_NATIVE_ZIG_TARGET: ${{ github.event_name == 'pull_request' && 'x86_64-unknown-linux-gnu.2.36' || '' }}
         run: |
           set -euo pipefail
-          export PATH="$HOME/.cargo/bin:$PATH"
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$(rustc -V | awk '{print $2}')" == 1.98.0 ]]
+            [[ "$(zig version)" == 0.16.0 ]]
+            [[ "$(cargo-zigbuild -V | awk '{print $2}')" == 0.23.4 ]]
+          fi
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-a
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-b
           diff -u dist-a/*.sha256 dist-b/*.sha256
@@ -75,7 +82,7 @@ jobs:
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: [self-hosted, Linux, X64, heavy]
+    runs-on: [self-hosted, Linux, X64, artifact-builder]
     timeout-minutes: 10
     permissions:
       contents: write

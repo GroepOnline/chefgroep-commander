@@ -32,6 +32,10 @@ const fields = {
   commanderd_sha256: manifest.commanderd_sha256 || '',
   linux_glibc_required: manifest.linux_glibc_required || '',
   native_build_image: manifest.native_build_image || '',
+  native_build_backend: manifest.native_build_backend || '',
+  native_zig_version: manifest.native_zig_version || '',
+  native_cargo_zigbuild_version: manifest.native_cargo_zigbuild_version || '',
+  native_zig_target: manifest.native_zig_target || '',
   profile: native ? 'native' : 'source',
 };
 
