@@ -119,6 +119,15 @@
         }
       }
     },
+    "client_results": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chatgpt:loopback-http", "local-agent:stdio"],
+      "properties": {
+        "chatgpt:loopback-http": { "$ref": "#/properties/contract_actions" },
+        "local-agent:stdio": { "$ref": "#/properties/contract_actions" }
+      }
+    },
     "vendor_service_mutated": {
       "type": "boolean",
       "const": false
@@ -163,6 +172,18 @@
     }
   },
   "allOf": [
+    {
+      "if": {
+        "required": ["release"],
+        "properties": {
+          "release": {
+            "required": ["test_manifest_version"],
+            "properties": { "test_manifest_version": { "const": "canary-runtime/v3" } }
+          }
+        }
+      },
+      "then": { "required": ["client_results"] }
+    },
     {
       "if": {
         "properties": { "result": { "const": "pass" } },

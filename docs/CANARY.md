@@ -66,7 +66,14 @@ Other probes remain bounded separately. These budgets never override the
 gateway's capabilities, rate limits or task policy.
 
 The probe executes each behavioral action through **both** HTTP and stdio,
-sequentially. It snapshots, patches, reads, searches, and restores only the declared
+sequentially. Runtime manifest `canary-runtime/v3` records each path's observations
+in `client_results`. The compatible `contract_actions` summary is conservative:
+an action passes only when both paths passed; a failure wins over a skipped path,
+and otherwise any unexecuted path keeps the action skipped. A successful HTTP
+probe cannot stand in for skipped stdio work. Both transports initialize and list
+tools before workspace mutations; after a failure, later probes remain skipped
+while cleanup of an already-owned probe/lease is still attempted.
+It snapshots, patches, reads, searches, and restores only the declared
 workspace probe file. Use a dedicated canary workspace. It reconnects the MCP
 session but does not restart a service. Consequently its
 `vendor_service_state` remains `unknown`: this artifact proves executable

@@ -109,6 +109,15 @@ test('collector generates a pass only from completed executable probes', async (
   assert.equal(artifact.result, 'pass');
   assert.deepEqual(artifact.fail_reasons, []);
   assert.ok(artifact.contract_actions.every((action) => action.result === 'pass'));
+  assert.equal(artifact.release.test_manifest_version, 'canary-runtime/v3');
+  assert.deepEqual(Object.keys(artifact.client_results), artifact.client_paths);
+  for (const actions of Object.values(artifact.client_results)) {
+    assert.deepEqual(
+      actions.map(({ id }) => id),
+      artifact.contract_actions.map(({ id }) => id)
+    );
+    assert.ok(actions.every((action) => action.result === 'pass'));
+  }
   assert.equal(artifact.release.runtime_config_fingerprint.length, 64);
   assert.equal(artifact.release.policy_capability_fingerprint.length, 64);
   assert.equal(artifact.vendor_service_mutated, false);
@@ -171,6 +180,68 @@ test('stdio behavioral failure cannot be masked by a passing HTTP path', async (
   });
   assert.equal(artifact.result, 'fail');
   assert.equal(artifact.contract_actions.find((a) => a.id === 'machine.run').result, 'fail');
+});
+
+test('HTTP passes never mask skipped stdio actions after an early failure', async () => {
+  const http = new FakeClient();
+  const stdio = new FakeClient();
+  const call = stdio.call.bind(stdio);
+  stdio.call = async (method, params, callOptions) => {
+    if (params?.arguments?.action === 'claim') throw new Error('stdio_claim_failed');
+    return call(method, params, callOptions);
+  };
+  const artifact = await collectRuntimeEvidence(options, { http, stdio });
+  assert.equal(artifact.result, 'fail');
+  assert.equal(artifact.contract_actions.find((a) => a.id === 'search').result, 'skipped');
+  assert.ok(artifact.client_results['chatgpt:loopback-http'].every((a) => a.result === 'pass'));
+  const stdioActions = artifact.client_results['local-agent:stdio'];
+  assert.equal(stdioActions.find((a) => a.id === 'files.read_write').result, 'fail');
+  for (const id of [
+    'search',
+    'machine.run',
+    'machine.task',
+    'restart_reconnect',
+    'security_matrix',
+  ]) {
+    assert.equal(stdioActions.find((a) => a.id === id).result, 'skipped');
+    assert.equal(artifact.contract_actions.find((a) => a.id === id).result, 'skipped');
+  }
+  assert.equal(artifact.contract_actions.find((a) => a.id === 'files.read_write').result, 'fail');
+  assert.ok(!stdio.calls.includes('tools/call:machine.run'));
+  assert.ok(artifact.fail_reasons.includes('incomplete_behavioral_evidence'));
+});
+
+test('runtime v3 schema requires both named client result sets without breaking older artifacts', async () => {
+  const schema = JSON.parse(await fs.readFile('docs/canary-parity.schema.json', 'utf8'));
+  const runtimeRule = schema.allOf.find(
+    (rule) =>
+      rule.if?.properties?.release?.properties?.test_manifest_version?.const === 'canary-runtime/v3'
+  );
+  assert.deepEqual(runtimeRule.then.required, ['client_results']);
+  assert.ok(!schema.required.includes('client_results'));
+  assert.equal(schema.properties.client_results.additionalProperties, false);
+  assert.deepEqual(schema.properties.client_results.required, [
+    'chatgpt:loopback-http',
+    'local-agent:stdio',
+  ]);
+  for (const contract of Object.values(schema.properties.client_results.properties)) {
+    assert.equal(contract.$ref, '#/properties/contract_actions');
+  }
+});
+
+test('failed stdio initialization does not erase successful HTTP initialization', async () => {
+  const http = new FakeClient();
+  const stdio = new FakeClient();
+  stdio.initialize = async () => {
+    throw new Error('stdio_initialize_failed');
+  };
+  const artifact = await collectRuntimeEvidence(options, { http, stdio });
+  assert.equal(artifact.result, 'fail');
+  assert.equal(artifact.client_results['chatgpt:loopback-http'][0].result, 'pass');
+  assert.equal(artifact.client_results['local-agent:stdio'][0].result, 'fail');
+  assert.equal(artifact.contract_actions[0].result, 'fail');
+  assert.ok(artifact.contract_actions.slice(1).every((a) => a.result === 'skipped'));
+  assert.deepEqual(http.workspaceRequests, []);
 });
 
 test('missing launcher provenance fails before probing', async () => {

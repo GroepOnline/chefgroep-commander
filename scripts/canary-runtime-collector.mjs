@@ -9,7 +9,8 @@ import { HttpMcpClient } from '../packages/mcp-compat/src/loopback-client.mjs';
 export { HttpMcpClient };
 
 const SCHEMA_VERSION = 'canary-parity/v1';
-const MANIFEST_VERSION = 'canary-runtime/v2';
+const MANIFEST_VERSION = 'canary-runtime/v3';
+const CLIENT_PATHS = ['chatgpt:loopback-http', 'local-agent:stdio'];
 const DEFAULT_TASK_TIMEOUT_MS = 60_000;
 const MAX_TASK_TIMEOUT_MS = 300_000;
 const SHA40 = /^[0-9a-f]{40}$/;
@@ -213,10 +214,8 @@ function validate(options) {
   return failures;
 }
 
-export async function collectRuntimeEvidence(options, clients) {
-  const actions = new Map(REQUIRED.map((id) => [id, { id, result: 'skipped', detail: 'not_run' }]));
-  const failures = validate(options);
-  const record = async (id, fn) => {
+function createActionRecorder(actions, failures) {
+  return async (id, fn) => {
     if (failures.length) return;
     try {
       await fn();
@@ -227,16 +226,44 @@ export async function collectRuntimeEvidence(options, clients) {
       actions.set(id, { id, result: 'fail', detail: reason });
     }
   };
+}
+
+function aggregateActions(clientActions) {
+  return REQUIRED.map((id) => {
+    const observations = [...clientActions.values()].map((actions) => actions.get(id));
+    const failed = observations.find((action) => action.result === 'fail');
+    if (failed) return { ...failed };
+    if (observations.some((action) => action.result !== 'pass'))
+      return { id, result: 'skipped', detail: 'not_completed_on_both_client_paths' };
+    return { id, result: 'pass', detail: 'both_client_paths_completed' };
+  });
+}
+
+export async function collectRuntimeEvidence(options, clients) {
+  const clientActions = new Map(
+    CLIENT_PATHS.map((clientPath) => [
+      clientPath,
+      new Map(REQUIRED.map((id) => [id, { id, result: 'skipped', detail: 'not_run' }])),
+    ])
+  );
+  const failures = validate(options);
   const http = clients?.http;
   const stdio = clients?.stdio;
+  const clientEntries = [
+    [CLIENT_PATHS[0], http],
+    [CLIENT_PATHS[1], stdio],
+  ];
   if (!failures.length && (!http || !stdio)) failures.push('both_client_paths_required');
-  await record('initialize', async () => {
-    await http.initialize();
-    await stdio.initialize();
-  });
-  await record('tools.list', async () => {
-    const [a, b] = await Promise.all([http.call('tools/list'), stdio.call('tools/list')]);
-    for (const listed of [a, b])
+  // Prove both transports before any workspace mutation. Each observation is
+  // recorded separately even when fail-closed sequencing skips the other path.
+  for (const [clientPath, client] of clientEntries) {
+    await createActionRecorder(clientActions.get(clientPath), failures)('initialize', () =>
+      client.initialize()
+    );
+  }
+  for (const [clientPath, client] of clientEntries) {
+    await createActionRecorder(clientActions.get(clientPath), failures)('tools.list', async () => {
+      const listed = await client.call('tools/list');
       if (
         !Array.isArray(listed.tools) ||
         !['machine.workspace', 'machine.run', 'machine.task'].every((name) =>
@@ -244,8 +271,10 @@ export async function collectRuntimeEvidence(options, clients) {
         )
       )
         throw new Error('required_tools_missing');
-  });
-  for (const client of [http, stdio]) {
+    });
+  }
+  for (const [clientPath, client] of clientEntries) {
+    const record = createActionRecorder(clientActions.get(clientPath), failures);
     const ownerId = `canary-runtime-${crypto.randomUUID()}`;
     const tool = async (name, args, callOptions) => {
       const result = await client.call(
@@ -431,7 +460,7 @@ export async function collectRuntimeEvidence(options, clients) {
       }
     }
   }
-  const contractActions = [...actions.values()];
+  const contractActions = aggregateActions(clientActions);
   if (contractActions.some((a) => a.result !== 'pass'))
     failures.push('incomplete_behavioral_evidence');
   return {
@@ -451,7 +480,10 @@ export async function collectRuntimeEvidence(options, clients) {
     },
     rollback: { source_sha: options.rollbackSha, artifact_digest: options.rollbackDigest },
     host: { architecture: os.arch(), commander_host: new URL(options.httpUrl).hostname },
-    client_paths: ['chatgpt:loopback-http', 'local-agent:stdio'],
+    client_paths: [...CLIENT_PATHS],
+    client_results: Object.fromEntries(
+      [...clientActions].map(([clientPath, actions]) => [clientPath, [...actions.values()]])
+    ),
     collector: {
       task_timeout_ms: options.taskTimeoutMs ?? DEFAULT_TASK_TIMEOUT_MS,
       stdio_launcher: options.launcherIdentity ?? null,
