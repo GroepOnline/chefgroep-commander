@@ -131,8 +131,12 @@ export class HttpMcpClient {
     return json.result;
   }
 
-  async reconnect() {
+  resetSession() {
     this.sessionId = null;
+  }
+
+  async reconnect() {
+    this.resetSession();
     return this.initialize();
   }
 

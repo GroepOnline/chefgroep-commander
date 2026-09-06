@@ -64,6 +64,7 @@ async function forward(line) {
   try {
     // Shared transport retains the numeric RPC error but strips untrusted error
     // text/data, including configured-token reflection, before stdout forwarding.
+    if (message.method === 'initialize') client.resetSession();
     const response = await client.request(message, { timeoutMs });
     if (!notification) await output(response);
   } catch (error) {
