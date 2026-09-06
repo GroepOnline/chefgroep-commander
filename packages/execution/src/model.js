@@ -41,55 +41,65 @@ function normalizeStringList(value, field) {
   return [...new Set(value)];
 }
 
-function normalizeRollback(raw, effectClass) {
-  const rollback = raw && typeof raw === 'object' ? raw : {};
-  const mode =
-    rollback.mode ??
-    (effectClass === 'reversible'
-      ? 'pre_image'
-      : effectClass === 'compensatable'
-        ? 'compensation'
-        : 'none');
-  if (effectClass === 'reversible' && mode !== 'pre_image') {
+const ROLLBACK_MODE_BY_EFFECT = Object.freeze({
+  reversible: 'pre_image',
+  compensatable: 'compensation',
+  irreversible: 'none',
+});
+
+function optionalString(value) {
+  return typeof value === 'string' && value ? value : null;
+}
+
+function assertReversibleRollback(mode) {
+  if (mode !== 'pre_image') {
     throw new InvalidExecutionError('reversible operations require rollback.mode=pre_image');
   }
-  if (effectClass === 'compensatable' && mode !== 'compensation') {
+}
+
+function assertCompensatableRollback(mode, compensationAction) {
+  if (mode !== 'compensation') {
     throw new InvalidExecutionError('compensatable operations require rollback.mode=compensation');
   }
-  if (
-    effectClass === 'compensatable' &&
-    (typeof rollback.compensation_action !== 'string' || !rollback.compensation_action)
-  ) {
+  if (!compensationAction) {
     throw new InvalidExecutionError(
       'compensatable operations require rollback.compensation_action'
     );
   }
-  if (effectClass === 'irreversible' && mode !== 'none') {
-    throw new InvalidExecutionError('irreversible operations require rollback.mode=none');
-  }
-  return {
-    mode,
-    compensation_action:
-      typeof rollback.compensation_action === 'string' && rollback.compensation_action
-        ? rollback.compensation_action
-        : null,
-  };
 }
 
-export function normalizeOperation(input = {}) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new InvalidExecutionError('operation must be an object');
+function assertIrreversibleRollback(mode) {
+  if (mode !== 'none') {
+    throw new InvalidExecutionError('irreversible operations require rollback.mode=none');
   }
-  const effectClass = input.side_effect?.class;
+}
+
+const ROLLBACK_VALIDATORS = Object.freeze({
+  reversible: (mode) => assertReversibleRollback(mode),
+  compensatable: (mode, action) => assertCompensatableRollback(mode, action),
+  irreversible: (mode) => assertIrreversibleRollback(mode),
+});
+
+function normalizeRollback(raw, effectClass) {
+  const rollback = raw && typeof raw === 'object' ? raw : {};
+  const mode = rollback.mode ?? ROLLBACK_MODE_BY_EFFECT[effectClass];
+  const compensationAction = optionalString(rollback.compensation_action);
+  ROLLBACK_VALIDATORS[effectClass](mode, compensationAction);
+  return { mode, compensation_action: compensationAction };
+}
+
+function normalizeEffectClass(sideEffect) {
+  const effectClass = sideEffect?.class;
   if (!SIDE_EFFECT_CLASSES.includes(effectClass)) {
     throw new InvalidExecutionError(
       `side_effect.class must be one of: ${SIDE_EFFECT_CLASSES.join(', ')}`
     );
   }
-  const speculativeAllowed =
-    effectClass !== 'irreversible' && input.side_effect?.speculative_allowed !== false;
-  const dependencyRequirement =
-    input.dependency_requirement ?? (speculativeAllowed ? 'applied' : 'verified');
+  return effectClass;
+}
+
+function normalizeDependencyRequirement(value, speculativeAllowed) {
+  const dependencyRequirement = value ?? (speculativeAllowed ? 'applied' : 'verified');
   if (!DEPENDENCY_REQUIREMENTS.includes(dependencyRequirement)) {
     throw new InvalidExecutionError(
       `dependency_requirement must be one of: ${DEPENDENCY_REQUIREMENTS.join(', ')}`
@@ -100,32 +110,52 @@ export function normalizeOperation(input = {}) {
       'non-speculative operations require dependency_requirement=verified'
     );
   }
-  const operationId =
-    typeof input.operation_id === 'string' && input.operation_id ? input.operation_id : newId('op');
-  const dependsOn = normalizeStringList(input.depends_on, 'depends_on');
-  if (dependsOn.includes(operationId))
+  return dependencyRequirement;
+}
+
+function normalizeOperationId(value) {
+  return typeof value === 'string' && value ? value : newId('op');
+}
+
+function normalizeTarget(value) {
+  return value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : null;
+}
+
+function assertOperationInput(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new InvalidExecutionError('operation must be an object');
+  }
+}
+
+function assertNoSelfDependency(operationId, dependsOn) {
+  if (dependsOn.includes(operationId)) {
     throw new InvalidExecutionError(`operation ${operationId} cannot depend on itself`);
-  const target =
-    input.target && typeof input.target === 'object' && !Array.isArray(input.target)
-      ? { ...input.target }
-      : null;
+  }
+}
+
+export function normalizeOperation(input = {}) {
+  assertOperationInput(input);
+  const effectClass = normalizeEffectClass(input.side_effect);
+  const speculativeAllowed =
+    effectClass !== 'irreversible' && input.side_effect?.speculative_allowed !== false;
+  const dependencyRequirement = normalizeDependencyRequirement(
+    input.dependency_requirement,
+    speculativeAllowed
+  );
+  const operationId = normalizeOperationId(input.operation_id);
+  const dependsOn = normalizeStringList(input.depends_on, 'depends_on');
+  assertNoSelfDependency(operationId, dependsOn);
   return {
     operation_id: operationId,
     action: requiredString(input.action, 'action'),
-    target,
+    target: normalizeTarget(input.target),
     depends_on: dependsOn,
     dependency_requirement: dependencyRequirement,
-    side_effect: {
-      class: effectClass,
-      speculative_allowed: speculativeAllowed,
-    },
+    side_effect: { class: effectClass, speculative_allowed: speculativeAllowed },
     rollback: normalizeRollback(input.rollback, effectClass),
-    verifier: typeof input.verifier === 'string' && input.verifier ? input.verifier : null,
-    input_ref: typeof input.input_ref === 'string' && input.input_ref ? input.input_ref : null,
-    idempotency_key:
-      typeof input.idempotency_key === 'string' && input.idempotency_key
-        ? input.idempotency_key
-        : null,
+    verifier: optionalString(input.verifier),
+    input_ref: optionalString(input.input_ref),
+    idempotency_key: optionalString(input.idempotency_key),
   };
 }
 
