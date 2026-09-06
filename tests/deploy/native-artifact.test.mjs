@@ -463,6 +463,47 @@ test('same-SHA native reuse fail-closes when staged commanderd digest diverges',
   }
 });
 
+test('same-SHA native reuse rejects release-tree provenance divergence even when commanderd matches', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const firstOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-tree-reuse-a-'));
+  const secondOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-tree-reuse-b-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-tree-reuse-home-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    const binary = fakeBinary(firstOut);
+    let result = run('bash', ['scripts/build-release-artifact.sh', sha, firstOut], {
+      COMMANDER_NATIVE_BINARY: binary, COMMANDER_NATIVE_TARGET: nativeTarget,
+      COMMANDER_RUSTC_VERSION: 'rustc test', COMMANDER_CARGO_VERSION: 'cargo test',
+      COMMANDER_GLIBC_REQUIRED: '2.17', COMMANDER_NATIVE_BUILD_BACKEND: 'container',
+      COMMANDER_NATIVE_BUILD_IMAGE: `rust:first@sha256:${'a'.repeat(64)}`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const first = artifactInfo(firstOut);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${first.artifact}`, `--sha256=${first.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
+    assert.equal(result.status, 0, result.stderr);
+
+    const secondBinary = fakeBinary(secondOut);
+    fs.writeFileSync(secondBinary, fs.readFileSync(binary));
+    fs.chmodSync(secondBinary, 0o755);
+    result = run('bash', ['scripts/build-release-artifact.sh', sha, secondOut], {
+      COMMANDER_NATIVE_BINARY: secondBinary, COMMANDER_NATIVE_TARGET: nativeTarget,
+      COMMANDER_RUSTC_VERSION: 'rustc test', COMMANDER_CARGO_VERSION: 'cargo test',
+      COMMANDER_GLIBC_REQUIRED: '2.17', COMMANDER_NATIVE_BUILD_BACKEND: 'container',
+      COMMANDER_NATIVE_BUILD_IMAGE: `rust:second@sha256:${'b'.repeat(64)}`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const second = artifactInfo(secondOut);
+    assert.notEqual(first.hash, second.hash);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${second.artifact}`, `--sha256=${second.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /staged release tree differs/);
+  } finally {
+    for (const dir of [firstOut, secondOut, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('installer rejects an artifact that contains a symlink member', () => {
   const nativeTarget = target();
   if (!nativeTarget) return;
