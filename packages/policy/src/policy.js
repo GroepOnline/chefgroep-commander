@@ -24,12 +24,15 @@ export class Policy {
     }
     this.principal = asPrincipal(opts.principal);
     this.class = policyClass;
-    this.allowedDirectories = Array.isArray(opts.allowedDirectories) ? [...opts.allowedDirectories] : [];
+    this.allowedDirectories = Array.isArray(opts.allowedDirectories)
+      ? [...opts.allowedDirectories]
+      : [];
     this.blockedCommands = Array.isArray(opts.blockedCommands) ? [...opts.blockedCommands] : [];
     this.rateLimits = {
       execPerMinute: opts.rateLimits?.execPerMinute ?? Infinity,
       writePerMinute: opts.rateLimits?.writePerMinute ?? Infinity,
-      screenPerMinute: opts.rateLimits?.screenPerMinute ?? opts.rateLimits?.capturePerMinute ?? Infinity,
+      screenPerMinute:
+        opts.rateLimits?.screenPerMinute ?? opts.rateLimits?.capturePerMinute ?? Infinity,
     };
     this.budgets = {
       wallTimeMs: opts.budgets?.wallTimeMs ?? null,
@@ -37,7 +40,7 @@ export class Policy {
       captureFiles: opts.budgets?.captureFiles ?? null,
       captureBytes: opts.budgets?.captureBytes ?? null,
     };
-    this.broker = opts.broker instanceof SecretBroker ? opts.broker : opts.broker ?? null;
+    this.broker = opts.broker instanceof SecretBroker ? opts.broker : (opts.broker ?? null);
     this.now = opts.now ?? (() => Date.now());
     this._limiter = new RateLimiter();
     this._steps = 0;
@@ -99,8 +102,12 @@ export class Policy {
   withAllowedDirectories(dirs) {
     const extras = this.capabilities.filter((raw) => {
       const parsed = parseCapability(raw);
-      return parsed.kind !== 'process.exec' && parsed.kind !== 'network.egress'
-        && parsed.kind !== 'fs.read' && parsed.kind !== 'fs.write';
+      return (
+        parsed.kind !== 'process.exec' &&
+        parsed.kind !== 'network.egress' &&
+        parsed.kind !== 'fs.read' &&
+        parsed.kind !== 'fs.write'
+      );
     });
     const cloneOpts = {
       principal: this.principal,
@@ -116,6 +123,31 @@ export class Policy {
     next._limiter = this._limiter;
     next._steps = this._steps;
     next._startedAt = this._startedAt;
+    return next;
+  }
+
+  /**
+   * Request-scoped lease: identical capabilities, class, rate limits, broker,
+   * and clock as this policy, but a fresh step count and wall-time start. The
+   * _limiter is shared so per-principal rate limits still apply across
+   * concurrent requests; _steps and _startedAt are fresh so gateway uptime
+   * does not starve new tasks (#56). Unlike withAllowedDirectories this must
+   * NOT rebuild capability defaults: a policy without process.exec must stay
+   * without it.
+   */
+  lease() {
+    const next = new Policy({
+      class: this.class,
+      principal: this.principal,
+      allowedDirectories: this.allowedDirectories,
+      capabilities: this.capabilities,
+      blockedCommands: this.blockedCommands,
+      rateLimits: this.rateLimits,
+      budgets: this.budgets,
+      broker: this.broker,
+      now: this.now,
+    });
+    next._limiter = this._limiter;
     return next;
   }
 
@@ -153,7 +185,7 @@ export class Policy {
     if (!covered) {
       throw new PolicyDeniedError(
         `denied ${kind} on ${abs} for principal ${this.principal.id} (${this.class})`,
-        { capability: kind, principal: this.principal.id, action },
+        { capability: kind, principal: this.principal.id, action }
       );
     }
     if (action === 'write') this.consume('write');
@@ -168,11 +200,14 @@ export class Policy {
       return c.qualifier === 'trusted';
     });
     if (!ok) {
-      throw new PolicyDeniedError(`denied process.exec:${needed} for principal ${this.principal.id}`, {
-        capability: `process.exec:${needed}`,
-        principal: this.principal.id,
-        action: 'exec',
-      });
+      throw new PolicyDeniedError(
+        `denied process.exec:${needed} for principal ${this.principal.id}`,
+        {
+          capability: `process.exec:${needed}`,
+          principal: this.principal.id,
+          action: 'exec',
+        }
+      );
     }
     this.consume('exec');
     return true;
@@ -216,7 +251,7 @@ export class Policy {
       });
     }
     const ok = this._parsed.some(
-      (c) => c.kind === 'secrets.use' && (c.qualifier === '*' || c.qualifier === name),
+      (c) => c.kind === 'secrets.use' && (c.qualifier === '*' || c.qualifier === name)
     );
     if (!ok) {
       throw new PolicyDeniedError(`denied secrets.use:${name}`, {
@@ -239,13 +274,13 @@ export class Policy {
       if (this.budgets.captureFiles != null && usage.files >= this.budgets.captureFiles) {
         throw new PolicyDeniedError(
           `capture file budget exceeded (${usage.files} >= ${this.budgets.captureFiles})`,
-          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' },
+          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' }
         );
       }
       if (this.budgets.captureBytes != null && usage.bytes >= this.budgets.captureBytes) {
         throw new PolicyDeniedError(
           `capture byte budget exceeded (${usage.bytes} >= ${this.budgets.captureBytes})`,
-          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' },
+          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' }
         );
       }
     }
@@ -263,7 +298,9 @@ export class Policy {
     const ok = this._parsed.some((c) => {
       if (c.kind !== 'system.service') return false;
       if (c.qualifier === '*') return true;
-      return spec === c.qualifier || String(spec).startsWith(String(c.qualifier).replace(/\*$/, ''));
+      return (
+        spec === c.qualifier || String(spec).startsWith(String(c.qualifier).replace(/\*$/, ''))
+      );
     });
     if (!ok) {
       throw new PolicyDeniedError(`denied system.service:${spec}`, {
@@ -276,7 +313,14 @@ export class Policy {
 
   consume(action) {
     if (action === 'exec') {
-      if (!this._limiter.tryConsume(`${this.principal.id}:exec`, this.rateLimits.execPerMinute, 60_000, this.now())) {
+      if (
+        !this._limiter.tryConsume(
+          `${this.principal.id}:exec`,
+          this.rateLimits.execPerMinute,
+          60_000,
+          this.now()
+        )
+      ) {
         throw new PolicyDeniedError('exec rate limit exceeded', {
           principal: this.principal.id,
           action: 'exec',
@@ -284,14 +328,24 @@ export class Policy {
       }
       this._steps += 1;
       if (this.budgets.stepCount != null && this._steps > this.budgets.stepCount) {
-        throw new PolicyDeniedError(`step budget exceeded (${this._steps} > ${this.budgets.stepCount})`, {
-          principal: this.principal.id,
-          action: 'exec',
-        });
+        throw new PolicyDeniedError(
+          `step budget exceeded (${this._steps} > ${this.budgets.stepCount})`,
+          {
+            principal: this.principal.id,
+            action: 'exec',
+          }
+        );
       }
     }
     if (action === 'write') {
-      if (!this._limiter.tryConsume(`${this.principal.id}:write`, this.rateLimits.writePerMinute, 60_000, this.now())) {
+      if (
+        !this._limiter.tryConsume(
+          `${this.principal.id}:write`,
+          this.rateLimits.writePerMinute,
+          60_000,
+          this.now()
+        )
+      ) {
         throw new PolicyDeniedError('write rate limit exceeded', {
           principal: this.principal.id,
           action: 'write',
@@ -299,7 +353,14 @@ export class Policy {
       }
     }
     if (action === 'screen' || action === 'capture') {
-      if (!this._limiter.tryConsume(`${this.principal.id}:screen`, this.rateLimits.screenPerMinute, 60_000, this.now())) {
+      if (
+        !this._limiter.tryConsume(
+          `${this.principal.id}:screen`,
+          this.rateLimits.screenPerMinute,
+          60_000,
+          this.now()
+        )
+      ) {
         throw new PolicyDeniedError('screen capture rate limit exceeded', {
           principal: this.principal.id,
           action: 'screen.capture',
