@@ -1,15 +1,25 @@
 # Roadmap
 
-## Current execution order — M4 before M5
+## Current execution order — runtime acceptance before broad M5 rollout
 
-The original phases below describe architectural buildup. Production replacement is now governed by Linear M4 gates:
+The original phases below describe architectural buildup. Production replacement remains governed by the runtime acceptance/retirement gates:
 
-1. CHE-197 native durability/reconciliation, CHE-198 immutable releases and CHE-195 direct ChatGPT access;
-2. CHE-199 real vendor-off canary plus rollback proof;
-3. CHE-200 staged fleet rollout, drift detection and vendor retirement;
-4. only then M5 target fabric, sandboxes, placement, ChefShare/Brain productization and ChefApp expansion.
+1. prove the real installed-agent canary and rollback contract against an exact immutable release identity;
+2. perform staged fleet rollout, drift detection and vendor retirement only after that proof;
+3. continue M5 target fabric, sandboxes, placement, ChefShare/Brain productization and ChefApp expansion without changing Commander core boundaries implicitly.
 
-A completed bootstrap phase is not evidence that vendor Desktop Commander can be retired. CHE-196 is the retirement authority.
+A completed bootstrap phase or green source PR is not evidence that vendor Desktop Commander can be retired. Runtime/cutover truth requires fresh execution evidence.
+
+## Architectural invariants for every roadmap phase
+
+- Commander is model- and harness-agnostic. ChatGPT, Codex, Pi, Claude, ChefApp, CI and future clients terminate on the same execution contracts.
+- Commander has no required Astra, Sol, Terra or other LLM and does not perform model/provider routing.
+- Natural-language planning may happen in a caller/harness or ChefFactory; prompts express intent, never authority.
+- Durable existing-device execution remains explicitly addressed where `device_id` is required. Commander must not silently move an explicit host request to another host or to Daytona.
+- Daytona is one optional `SandboxProvider` that provisions new separate compute. It is not a sandbox layer around existing ChefGroep servers.
+- Generalized placement/pools may resolve target requirements using ordinary policy, inventory, lifecycle, health, capabilities and resources. An LLM inside Commander is not a prerequisite.
+
+See `docs/OPERATING-MODEL.md` for the operator-facing version of these boundaries.
 
 ## Phase 0 — Freeze and evidence
 
@@ -44,7 +54,7 @@ Exit: tests pass; egress test proves no unexpected destinations.
 
 ## Phase 2 — Protocol and audit foundation
 
-Landed in CHE-163 (this branch):
+Landed in CHE-163:
 
 - versioned internal protocol independent of MCP (`packages/protocol`, `docs/protocol/v1.md`);
 - structured result envelope with bounded windows, cursors, blob refs, `snapshot_id` / `audit_id`;
@@ -98,24 +108,24 @@ Exit: threat-model test matrix green on canary.
 ## Phase 6 — Gateway and remote transport
 
 - stateless `commander-gateway`;
-- Streamable HTTP MCP so **ChatGPT** (and other cloud agents) can call Commander without vendor remote/Supabase;
+- Streamable HTTP MCP so **ChatGPT** and other cloud agents can call Commander without vendor remote/Supabase;
 - **multiple ingress adapters** (ADR-0007): OpenAI Secure MCP Tunnel (optional OpenAI-specific private ingress), Cloudflare Access/Tunnel (alternative/fallback), direct Streamable HTTP, stdio; future adapters allowed;
 - Tailscale private gateway-to-device path (not an ingress adapter, not ChatGPT-to-device);
 - device keypairs/authenticated channels;
 - no public daemon ports — `commanderd` has no OpenAI dependency and no public inbound from the OpenAI adapter;
 - reconnect-safe routing and health inventory;
-- OpenAI adapter pin: `third_party/openai-tunnel-client.lock.json` (exact release, never `latest`). Runtime supervision is a later lane. OpenAI is not required for Commander health.
+- OpenAI adapter pin: `third_party/openai-tunnel-client.lock.json` (exact release, never `latest`). OpenAI is not required for Commander health.
 
-Exit: ChatGPT Developer Mode connector + two-host remote execution with stable device routing and no Supabase/vendor dependency. At least one ingress adapter can reach the gateway; disabling OpenAI ingress must not fail the canary.
+Exit: first-party cloud-agent access + two-host remote execution with stable device routing and no Supabase/vendor dependency. At least one ingress adapter can reach the gateway; disabling OpenAI ingress must not fail the canary.
 
 ## Phase 7 — One-call task execution
 
 - `machine.run` wait policies and progress streaming;
 - `machine.task` bounded autonomous worker loop;
 - completion conditions;
-- step/time/resource/path budgets;
-- task evidence bundle and summary.
-- trusted `machine.screenshot` / `screen.capture` path using desktop authority (ADR-0008);
+- request-scoped step/time/resource/path budgets;
+- task evidence bundle and summary;
+- trusted `machine.screenshot` / `screen.capture` path using desktop authority (ADR-0008).
 
 Exit: a caller can request a bounded fix/test task without repeated external terminal polling calls.
 
@@ -133,10 +143,12 @@ Exit: Commander is usable as ChefGroep's first-party execution substrate.
 
 - canary host;
 - side-by-side run with upstream Desktop Commander;
-- behavioral comparison;
+- real installed-agent comparison over first-party HTTP and stdio paths;
+- immutable activated-release SHA/provenance evidence;
+- vendor-off proof;
 - rollback drill;
 - staged device migration;
-- only then retire upstream remote service process.
+- only then retire upstream remote service/processes.
 
 ## Explicitly deferred
 
@@ -144,9 +156,10 @@ Exit: Commander is usable as ChefGroep's first-party execution substrate.
 - rich document processing inside the daemon;
 - fuzzy/indexed code search unrelated to basic execution needs;
 - public multi-tenant SaaS behavior;
-- automatic upstream merges.
+- automatic upstream merges;
+- embedding an LLM/model router into Commander core.
 
-## M5 — Target fabric (unparked after M4)
+## M5 — Target fabric
 
 - provider-neutral `target.prepare` and `SandboxProvider` contract (CHE-190);
 - Daytona first adapter, ChefGroep provider second;
@@ -154,15 +167,19 @@ Exit: Commander is usable as ChefGroep's first-party execution substrate.
 - placement/pools and capability-aware routing (CHE-192);
 - warm pools only after reset/isolation proof.
 
-The M4 execution core is substantially landed, but **M4 cutover is not complete** until CHE-199 vendor-off canary + rollback and CHE-200 staged fleet rollout/retirement are proven. M5 must not move GitHub merge authority away from the existing local self-hosted runner fleet or mutate the proven M4 production path implicitly.
+### Existing devices versus provisioned targets
 
+Existing devices already exist and remain explicitly routable. Daytona creates separate new sandbox compute through `TargetFabric`; it does not modify or virtualize an existing ChefGroep host. A future pool scheduler may choose among eligible target classes only when the caller/workflow uses a placement-capable contract. It must not reinterpret an explicit `device_id` request.
 
-## Current convergence — 2026-09-03
+The M4 execution core is substantially landed, but production retirement is not complete until the real vendor-off canary, rollback and staged fleet retirement are proven. M5 must not move GitHub merge authority away from the existing local self-hosted runner fleet or mutate the proven production path implicitly.
 
-- Landed in the current wave: PRs #16, #33, #38, #40, #41, #42, #44, #45, #46, #50 and #51.
-- PR #44's Node/SQLite FTS5, native-artifact provenance, and CI/runtime hardening are now baseline on `main`.
-- PR #45's durable execution provenance and explicit device/adapter route inventory are now baseline on `main`.
-- PRs #50 and #51 refreshed exact-head validation and nested-product-Git documentation.
-- The next production-facing work is CHE-199's vendor-off canary and rollback evidence, followed by CHE-200's staged fleet rollout, drift/version inventory, and retirement gates.
+## Current convergence — 2026-09-06
+
+- At the start of this documentation refresh, `main` is `96e3b29701adfdc68253e4bc20c776a9b5cbfd45` and the open PR queue is empty.
+- Request-scoped policy budget/lease semantics are landed.
+- First-party bounded canary collection is landed over HTTP and stdio, including true reconnect coverage, launcher provenance and activated-release SHA binding.
+- Invalid HTTP requests in RPC fixtures are rejected by the latest merged test hardening (#60).
 - Explicit `device_id` remains required for durable machine execution; registry eligibility is fail-closed filtering, not generalized placement.
-- CHE-199 and CHE-200 remain the hard vendor-retirement gates. Green PRs do not by themselves make M4 complete.
+- Daytona remains optional isolated execution/staging capacity behind the target-provider abstraction.
+- The next production-facing work is live installed-agent/vendor-off canary + rollback evidence, followed by staged fleet rollout/drift/retirement evidence.
+- Green source/CI state does not by itself prove runtime cutover.
