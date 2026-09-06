@@ -164,6 +164,10 @@ if [[ -d "$RELEASE" ]] && find "$RELEASE" ! -type f ! -type d -print -quit | gre
   echo "release tree contains non-regular member for $SHA; remove $RELEASE before reuse" >&2
   exit 1
 fi
+if [[ -d "$RELEASE" ]] && find "$RELEASE" -type f -links +1 -print -quit | grep -q .; then
+  echo "release tree contains hardlinked file for $SHA; remove $RELEASE before reuse" >&2
+  exit 1
+fi
 if [[ -d "$RELEASE" ]] && ! cmp -s <(release_tree_metadata "$STAGE") <(release_tree_metadata "$RELEASE"); then
   echo "release tree permissions differ for $SHA; remove $RELEASE before reuse" >&2
   exit 1
