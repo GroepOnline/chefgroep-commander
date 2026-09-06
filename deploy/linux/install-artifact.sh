@@ -128,6 +128,17 @@ printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
 assert_unit_install_root
 
+normalize_release_modes() {
+  local root="$1"
+  chmod -R u+rwX,go-rwx "$root"
+  [[ "$PROFILE" != native ]] || chmod 0755 "$root/bin/commanderd"
+}
+release_tree_metadata() {
+  local root="$1"
+  (cd "$root" && find . -printf '%P\0%m\0%y\0' | sort -z)
+}
+
+normalize_release_modes "$STAGE"
 mkdir -p "$INSTALL_ROOT/releases" "$CONFIG_ROOT" "$UNIT_ROOT"
 RELEASE="$INSTALL_ROOT/releases/$SHA"
 if [[ -d "$RELEASE" && "$PROFILE" == native && ! -x "$RELEASE/bin/commanderd" ]]; then
@@ -151,6 +162,10 @@ if [[ -d "$RELEASE" && "$PROFILE" == source && -x "$RELEASE/bin/commanderd" ]]; 
 fi
 if [[ -d "$RELEASE" ]] && find "$RELEASE" ! -type f ! -type d -print -quit | grep -q .; then
   echo "release tree contains non-regular member for $SHA; remove $RELEASE before reuse" >&2
+  exit 1
+fi
+if [[ -d "$RELEASE" ]] && ! cmp -s <(release_tree_metadata "$STAGE") <(release_tree_metadata "$RELEASE"); then
+  echo "release tree permissions differ for $SHA; remove $RELEASE before reuse" >&2
   exit 1
 fi
 if [[ -d "$RELEASE" ]] && ! diff -qr -- "$STAGE" "$RELEASE" >/dev/null; then
