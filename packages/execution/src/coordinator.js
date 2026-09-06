@@ -1,0 +1,240 @@
+import { OPERATION_STATES, normalizeExecutionPlan } from './model.js';
+
+const SPECULATIVE_STATES = new Set(['dispatched', 'applied', 'verifying']);
+const APPLIED_STATES = new Set(['applied', 'verifying', 'verified']);
+const TERMINAL_RECOVERY_STATES = new Set(['rollback_verified', 'cancelled']);
+
+function nowIso() {
+  return new Date().toISOString();
+}
+
+function clone(value) {
+  return structuredClone(value);
+}
+
+function assertState(record, allowed, action) {
+  if (!allowed.includes(record.state)) {
+    throw new Error(`${action} cannot run for ${record.operation_id} in state ${record.state}`);
+  }
+}
+
+function receiptRef(receipt, fields) {
+  if (!receipt || typeof receipt !== 'object') return null;
+  for (const field of fields) {
+    if (typeof receipt[field] === 'string' && receipt[field]) return receipt[field];
+  }
+  return null;
+}
+export class ExecutionCoordinator {
+  constructor({ plan, ledger = null } = {}) {
+    this.plan = normalizeExecutionPlan(plan);
+    this.ledger = ledger;
+    this.records = new Map();
+    for (const operation of this.plan.operations) {
+      this.records.set(operation.operation_id, {
+        ...clone(operation),
+        state: 'admitted',
+        applied_receipt: null,
+        verification: null,
+        rollback_receipt: null,
+        tainted_by: [],
+        updated_at: nowIso(),
+      });
+    }
+    this._persist();
+  }
+
+  get executionId() {
+    return this.plan.execution_id;
+  }
+
+  get(operationId) {
+    const record = this.records.get(operationId);
+    if (!record) throw new Error(`unknown operation_id: ${operationId}`);
+    return record;
+  }
+  speculativeDepth() {
+    let count = 0;
+    for (const record of this.records.values()) {
+      if (SPECULATIVE_STATES.has(record.state)) count += 1;
+    }
+    return count;
+  }
+
+  dependenciesSatisfied(operationId) {
+    const record = this.get(operationId);
+    for (const dependencyId of record.depends_on) {
+      const dependency = this.get(dependencyId);
+      if (record.dependency_requirement === 'verified') {
+        if (dependency.state !== 'verified') return false;
+      } else if (!APPLIED_STATES.has(dependency.state)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  canDispatch(operationId) {
+    const record = this.get(operationId);
+    if (record.state !== 'admitted' || !this.dependenciesSatisfied(operationId)) return false;
+    if (this.speculativeDepth() >= this.plan.max_speculative_depth) return false;
+    return true;
+  }
+
+  ready() {
+    return this.plan.operations
+      .map((item) => item.operation_id)
+      .filter((id) => this.canDispatch(id));
+  }
+  dispatch(operationId) {
+    const record = this.get(operationId);
+    if (!this.canDispatch(operationId))
+      throw new Error(`operation ${operationId} is not dispatchable`);
+    record.state = 'dispatched';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
+  applied(operationId, receipt = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['dispatched'], 'applied');
+    if (record.side_effect.class === 'reversible') {
+      const preImage = receiptRef(receipt, ['snapshot_id', 'pre_image_ref']);
+      if (!preImage)
+        throw new Error(
+          `reversible operation ${operationId} requires snapshot_id or pre_image_ref`
+        );
+    }
+    if (record.side_effect.class === 'compensatable' && !record.rollback.compensation_action) {
+      throw new Error(`compensatable operation ${operationId} requires compensation_action`);
+    }
+    record.applied_receipt = clone(receipt);
+    record.state = 'applied';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
+  startVerification(operationId) {
+    const record = this.get(operationId);
+    assertState(record, ['applied'], 'startVerification');
+    record.state = 'verifying';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+  completeVerification(operationId, { ok, evidence = null, reason = null } = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['applied', 'verifying'], 'completeVerification');
+    record.verification = {
+      ok: Boolean(ok),
+      evidence: evidence == null ? null : clone(evidence),
+      reason: typeof reason === 'string' && reason ? reason : null,
+      verified_at: nowIso(),
+    };
+    record.state = ok ? 'verified' : 'verify_failed';
+    record.updated_at = nowIso();
+    if (!ok) this._taintDescendants(operationId);
+    this._persist();
+    return clone(record);
+  }
+
+  startRollback(operationId) {
+    const record = this.get(operationId);
+    if (record.side_effect.class === 'irreversible') {
+      throw new Error(`irreversible operation ${operationId} cannot be rolled back automatically`);
+    }
+    assertState(record, ['verify_failed', 'tainted'], 'startRollback');
+    if (record.state === 'tainted' && !record.applied_receipt) {
+      throw new Error(
+        `tainted operation ${operationId} was never applied and must be cancelled, not rolled back`
+      );
+    }
+    record.state = 'rolling_back';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
+  completeRollback(operationId, receipt = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['rolling_back'], 'completeRollback');
+    if (
+      !receiptRef(receipt, ['snapshot_id', 'pre_image_ref', 'compensation_receipt', 'audit_id'])
+    ) {
+      throw new Error(`rollback for ${operationId} requires a durable receipt reference`);
+    }
+    record.rollback_receipt = clone(receipt);
+    record.state = 'rolled_back';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+  verifyRollback(operationId, { ok, evidence = null } = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['rolled_back'], 'verifyRollback');
+    if (!ok) throw new Error(`rollback verification failed for ${operationId}`);
+    record.rollback_verification = {
+      ok: true,
+      evidence: evidence == null ? null : clone(evidence),
+      verified_at: nowIso(),
+    };
+    record.state = 'rollback_verified';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
+  cancel(operationId) {
+    const record = this.get(operationId);
+    if (TERMINAL_RECOVERY_STATES.has(record.state) || record.state === 'verified')
+      return clone(record);
+    const unappliedTaint = record.state === 'tainted' && !record.applied_receipt;
+    if (!['admitted', 'dispatched'].includes(record.state) && !unappliedTaint) {
+      throw new Error(
+        `operation ${operationId} requires rollback/compensation instead of cancellation`
+      );
+    }
+    record.state = 'cancelled';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
+  _taintDescendants(failedId) {
+    const queue = [failedId];
+    const seen = new Set(queue);
+    while (queue.length) {
+      const parent = queue.shift();
+      for (const record of this.records.values()) {
+        if (!record.depends_on.includes(parent) || seen.has(record.operation_id)) continue;
+        seen.add(record.operation_id);
+        queue.push(record.operation_id);
+        if (TERMINAL_RECOVERY_STATES.has(record.state) || record.state === 'cancelled') continue;
+        record.state = 'tainted';
+        record.tainted_by = [...new Set([...(record.tainted_by || []), failedId])];
+        record.updated_at = nowIso();
+      }
+    }
+  }
+  snapshot() {
+    const operations = this.plan.operations.map((item) => clone(this.get(item.operation_id)));
+    const counts = Object.fromEntries(OPERATION_STATES.map((state) => [state, 0]));
+    for (const operation of operations)
+      counts[operation.state] = (counts[operation.state] || 0) + 1;
+    return {
+      schema_version: 1,
+      execution_id: this.executionId,
+      max_speculative_depth: this.plan.max_speculative_depth,
+      speculative_depth: this.speculativeDepth(),
+      counts,
+      operations,
+      updated_at: nowIso(),
+    };
+  }
+
+  _persist() {
+    if (this.ledger) this.ledger.save(this.snapshot());
+  }
+}
