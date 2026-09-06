@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { RepositoryPolicyError, requireRepositoryPolicy } from './repository-policy.js';
 
 const MAX_LEASE_MS = 15 * 60 * 1000;
 
@@ -8,6 +9,11 @@ export class WorkloadGrantError extends Error {
     super(message);
     this.name = 'WorkloadGrantError';
   }
+}
+
+export class WorkloadGrantBroker {
+  async lease() { throw new WorkloadGrantError('WorkloadGrantBroker.lease not implemented'); }
+  async release() { throw new WorkloadGrantError('WorkloadGrantBroker.release not implemented'); }
 }
 
 function requiredText(value, name) {
@@ -47,11 +53,26 @@ export function requireGrantBroker(broker) {
 }
 
 
-function repoIdentity(repoUrl) {
-  const normalized = String(repoUrl || '').replace(/\.git$/, '');
-  const match = /^https:\/\/github\.com\/(GroepOnline\/[A-Za-z0-9._-]+)$/.exec(normalized);
-  if (!match) throw new WorkloadGrantError('grant repository must be a GroepOnline GitHub HTTPS URL');
-  return match[1];
+function authorizedRepository(policy, repoUrl) {
+  try {
+    const authorized = requireRepositoryPolicy(policy).authorize(repoUrl);
+    if (typeof authorized?.identity !== 'string' || !authorized.identity.trim()) {
+      throw new WorkloadGrantError('repository policy returned no identity');
+    }
+    return authorized.identity.trim();
+  } catch (error) {
+    if (error instanceof WorkloadGrantError) throw error;
+    if (error instanceof RepositoryPolicyError) throw new WorkloadGrantError(error.message);
+    throw error;
+  }
+}
+
+function hasLeastPrivilegeGitPermissions(permissions) {
+  if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) return false;
+  const entries = Object.entries(permissions);
+  if (!entries.length || permissions.contents !== 'read') return false;
+  const allowed = new Set(['contents', 'metadata']);
+  return entries.every(([name, level]) => allowed.has(name) && level === 'read');
 }
 
 function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 } = {}) {
@@ -60,8 +81,8 @@ function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 }
       shell: false,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: {
-        PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
         ...env,
+        PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
       },
     });
     let stdout = '';
@@ -94,17 +115,19 @@ function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 }
   });
 }
 
-export class CommandWorkloadGrantBroker {
+export class CommandWorkloadGrantBroker extends WorkloadGrantBroker {
   #leases = new Map();
   #orphans = new Set();
 
-  constructor({ command, env = {}, ttlSeconds = 600, timeoutMs = 10_000 } = {}) {
+  constructor({ command, repositoryPolicy, env = {}, ttlSeconds = 600, timeoutMs = 10_000 } = {}) {
+    super();
     if (typeof command !== 'string' || !path.isAbsolute(command)) {
       throw new WorkloadGrantError('workload grant helper command must be an absolute path');
     }
     if (!Number.isInteger(ttlSeconds) || ttlSeconds < 60 || ttlSeconds > 900) {
       throw new WorkloadGrantError('workload grant ttl must be between 60 and 900 seconds');
     }
+    this.repositoryPolicy = requireRepositoryPolicy(repositoryPolicy);
     this.command = command;
     this.env = { ...env };
     this.ttlSeconds = ttlSeconds;
@@ -115,7 +138,7 @@ export class CommandWorkloadGrantBroker {
     if (!Array.isArray(refs) || refs.length !== 1 || refs[0] !== 'grant://github/read-only') {
       throw new WorkloadGrantError('unsupported workload grant reference');
     }
-    const repository = repoIdentity(context?.repository);
+    const repository = authorizedRepository(this.repositoryPolicy, context?.repository);
     let parsed;
     try {
       const raw = await runHelper(this.command, [
@@ -139,7 +162,7 @@ export class CommandWorkloadGrantBroker {
       }
       throw error;
     }
-    if (parsed.repository !== repository || parsed.permissions?.contents !== 'read') {
+    if (parsed.repository !== repository || !hasLeastPrivilegeGitPermissions(parsed.permissions)) {
       try {
         await this.#revokeOrphan(lease.git.password);
       } catch {
@@ -194,19 +217,11 @@ export class CommandWorkloadGrantBroker {
   async release(leaseId) {
     const token = this.#leases.get(leaseId);
     if (!token) throw new WorkloadGrantError('unknown workload grant lease');
-    // Drop the in-memory lease *before* attempting the helper revoke. The
-    // helper's release endpoint must be idempotent; if the revoke fails the
-    // caller's only safe recourse is to retry with the same lease_id, and the
-    // helper is the system of record for the GitHub App token. Keeping the
-    // in-memory entry after a failed revoke would mask the actual failure and
-    // prevent retry from surfacing a fresh error. We *do* still track the
-    // orphan token so a later sweepOrphans() call can finish the revoke.
+    // Keep the lease addressable until revocation succeeds. A transient helper
+    // failure must not destroy the only lease_id the caller can safely retry.
+    // Orphan tracking is reserved for credentials that never acquired a valid
+    // lease mapping (for example malformed or mis-scoped helper responses).
+    await this.#revokeToken(token);
     this.#leases.delete(leaseId);
-    try {
-      await this.#revokeToken(token);
-    } catch (error) {
-      this.#orphans.add(token);
-      throw error;
-    }
   }
 }
