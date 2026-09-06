@@ -5,6 +5,9 @@
   "description": "Transitional stripped MCP runtime derived from Desktop Commander 0.2.47 (MIT, commit 9bd8422).",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "commander-stdio": "bin/commander-stdio.mjs"
+  },
   "engines": {
     "node": ">=20"
   },

@@ -28,3 +28,18 @@ See `docs/audit/CHE-162-STRIP.md`.
 ## Do not wire to live Desktop Commander
 
 Do not point production MCP clients at this package while the live `~/.local/bin/desktop-commander` service remains the operator default.
+
+## First-party gateway stdio launcher
+
+`bin/commander-stdio.mjs` is a separate, dependency-free executable facade for
+the existing Commander gateway's `machine.*` contract. It does **not** execute
+the source-only donor TypeScript entrypoint or claim donor-tool equivalence.
+The gateway still owns authentication, policy and device routing; the launcher
+starts no service and keeps stdout exclusively for newline JSON-RPC.
+
+Set `COMMANDER_MCP_URL` to the explicit loopback HTTP `/mcp` endpoint, and
+`COMMANDER_MCP_TOKEN` through the existing secret mechanism when authentication
+is enabled. Invoke the absolute release-owned path to `bin/commander-stdio.mjs`.
+No vendor service, npm install or generated wrapper is required. Redirects,
+non-loopback URLs and credential-bearing URLs are rejected. See
+`docs/CANARY.md` for bounded two-client probes and launcher identity evidence.
