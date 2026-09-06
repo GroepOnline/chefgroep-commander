@@ -17,7 +17,7 @@ node scripts/canary-parity.mjs \
 
 The artifact schema is `docs/canary-parity.schema.json`. Missing identities, missing behavioral evidence, `--stop-vendor`, or a non-loopback `COMMANDER_HOST` fail closed. Identity-only preflight can never emit `result: pass`; this is not a live CHE-199 vendor-off run.
 
-The later authorized runtime collector must bind non-null runtime identity/fingerprints, both declared client paths, every contract action, vendor-off state, rollback execution, and post-rollback smoke. Until that collector exists and runs, this preflight remains red by design.
+The later authorized vendor-off collector must bind non-null runtime identity/fingerprints, both declared client paths, every contract action, vendor-off state, rollback execution, and post-rollback smoke. The side-by-side collector below does not complete those gates; this identity-only preflight remains red by design.
 
 ### Side-by-side runtime collection
 
@@ -37,11 +37,36 @@ node scripts/canary-runtime-collector.mjs \
   --policy-capabilities <canonical-policy-summary> \
   --workspace <dedicated-canary-workspace> --probe-file <tracked-probe-file> \
   --probe-needle <known-text> --http-url http://127.0.0.1:18791/mcp \
-  --stdio-command <absolute-local-mcp-launcher> --task-agent codex \
+  --task-agent codex --task-timeout-ms 60000 \
   --out <evidence.json>
 ```
 
-The probe snapshots, patches, reads, searches, and restores only the declared
+The stdio executable is shipped at
+`<activated-path>/packages/mcp-compat/bin/commander-stdio.mjs` in both source
+and native artifacts. The collector resolves that exact executable automatically;
+an explicit `--stdio-command` must resolve to the same release-owned path. It
+records its real path, SHA-256 and package version in `collector.stdio_launcher`.
+No generated shell wrapper, package installation, donor service or TypeScript
+build is needed. Node must satisfy the release's Node requirement.
+
+This is a first-party **Commander gateway stdio facade**: it exposes the gateway's
+`machine.*` catalog over newline JSON-RPC, not the source-only donor-compatible
+TypeScript tool catalog. It forwards only to the existing loopback gateway and
+does not start a daemon. The collector sets `COMMANDER_MCP_URL` for it and, when
+present, passes `COMMANDER_MCP_TOKEN` for the gateway Authorization header. Tokens
+are never command-line arguments or evidence fields. Both client paths target the
+same configured device; neither is proof of a public ChatGPT connector session.
+
+Task deadline defaults to 60 seconds; `--task-timeout-ms` accepts integers from
+1000 through 300000. Each task's transport deadline is that value plus five
+seconds, so a successful real 13–16 second task is not cut off by a ten-second
+transport timer. The timeout is recorded in `collector.task_timeout_ms`; both
+clients must observe `status: done` and exact trimmed stdout `canary-task-ok`.
+Other probes remain bounded separately. These budgets never override the
+gateway's capabilities, rate limits or task policy.
+
+The probe executes each behavioral action through **both** HTTP and stdio,
+sequentially. It snapshots, patches, reads, searches, and restores only the declared
 workspace probe file. Use a dedicated canary workspace. It reconnects the MCP
 session but does not restart a service. Consequently its
 `vendor_service_state` remains `unknown`: this artifact proves executable

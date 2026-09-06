@@ -22,10 +22,7 @@
     },
     "result": {
       "type": "string",
-      "enum": [
-        "pass",
-        "fail"
-      ]
+      "enum": ["pass", "fail"]
     },
     "fail_reasons": {
       "type": "array",
@@ -36,10 +33,7 @@
     "release": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "source_sha",
-        "artifact_digest"
-      ],
+      "required": ["source_sha", "artifact_digest"],
       "properties": {
         "source_sha": {
           "type": "string",
@@ -52,56 +46,32 @@
           "maxLength": 64
         },
         "native_component_digest": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "activated_path": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "protocol_schema_version": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "runtime_config_fingerprint": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "policy_capability_fingerprint": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "device_id": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         },
         "test_manifest_version": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "type": ["string", "null"]
         }
       }
     },
     "rollback": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "source_sha",
-        "artifact_digest"
-      ],
+      "required": ["source_sha", "artifact_digest"],
       "properties": {
         "source_sha": {
           "type": "string",
@@ -118,10 +88,7 @@
     "host": {
       "type": "object",
       "additionalProperties": false,
-      "required": [
-        "architecture",
-        "commander_host"
-      ],
+      "required": ["architecture", "commander_host"],
       "properties": {
         "architecture": {
           "type": "string"
@@ -137,21 +104,14 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": [
-          "id",
-          "result"
-        ],
+        "required": ["id", "result"],
         "properties": {
           "id": {
             "type": "string"
           },
           "result": {
             "type": "string",
-            "enum": [
-              "pass",
-              "fail",
-              "skipped"
-            ]
+            "enum": ["pass", "fail", "skipped"]
           },
           "detail": {
             "type": "string"
@@ -171,11 +131,25 @@
       "type": "array",
       "items": {
         "type": "string",
-        "enum": [
-          "timestamps",
-          "generated_ids",
-          "ordering"
-        ]
+        "enum": ["timestamps", "generated_ids", "ordering"]
+      }
+    },
+    "collector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task_timeout_ms", "stdio_launcher"],
+      "properties": {
+        "task_timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 300000 },
+        "stdio_launcher": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["path", "sha256", "version"],
+          "properties": {
+            "path": { "type": "string", "pattern": "^/" },
+            "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+            "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" }
+          }
+        }
       }
     },
     "client_paths": {
@@ -184,10 +158,7 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "enum": [
-          "chatgpt:loopback-http",
-          "local-agent:stdio"
-        ]
+        "enum": ["chatgpt:loopback-http", "local-agent:stdio"]
       }
     }
   },
