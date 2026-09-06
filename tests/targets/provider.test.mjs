@@ -63,7 +63,7 @@ const request = {
   profile: 'ci',
   name: 'ci-req-1',
   ttl_minutes: 30,
-  labels: { repo: 'GroepOnline/example' },
+  labels: { repo: 'ExampleOrg/example' },
   secret_refs: [],
 };
 

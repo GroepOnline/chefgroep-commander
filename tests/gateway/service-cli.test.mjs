@@ -143,3 +143,65 @@ test('gateway CLI rejects ambiguous inline and file device inventory sources', a
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('gateway CLI grant helper fails closed without an explicit repository owner policy', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-service-grant-policy-'));
+  const port = await reservePort();
+  const child = spawn(process.execPath, ['packages/gateway/src/cli.mjs'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      COMMANDER_DEVICE_ID: 'dev-grant-policy-cli',
+      COMMANDER_CWD: cwd,
+      COMMANDER_ALLOWED_DIRS: cwd,
+      COMMANDER_HOST: '127.0.0.1',
+      COMMANDER_PORT: String(port),
+      COMMANDER_GITHUB_GRANT_HELPER: '/bin/true',
+      COMMANDER_GITHUB_ALLOWED_OWNERS: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
+  try {
+    const code = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('gateway CLI did not fail closed')), 4000);
+      child.once('exit', (exitCode) => { clearTimeout(timer); resolve(exitCode); });
+      child.once('error', (error) => { clearTimeout(timer); reject(error); });
+    });
+    assert.notEqual(code, 0);
+    assert.match(stderr, /repository materialization requires an explicit repository policy/);
+  } finally {
+    if (!child.killed) child.kill('SIGTERM');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gateway CLI accepts generic repository owner policy without ChefGroep grant env knowledge', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-service-generic-policy-'));
+  const port = await reservePort();
+  const child = spawn(process.execPath, ['packages/gateway/src/cli.mjs'], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      COMMANDER_DEVICE_ID: 'dev-generic-policy-cli',
+      COMMANDER_CWD: cwd,
+      COMMANDER_ALLOWED_DIRS: cwd,
+      COMMANDER_HOST: '127.0.0.1',
+      COMMANDER_PORT: String(port),
+      COMMANDER_GITHUB_ALLOWED_OWNERS: 'ExampleOrg',
+      COMMANDER_GITHUB_ALLOWED_HOSTS: 'github.com',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+  try {
+    await waitForReady(child);
+    const response = await fetch(`http://127.0.0.1:${port}/healthz`);
+    assert.equal(response.status, 200);
+  } finally {
+    child.kill('SIGTERM');
+    await new Promise((resolve) => child.once('exit', resolve));
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

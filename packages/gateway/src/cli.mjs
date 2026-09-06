@@ -7,7 +7,11 @@ import { normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy, parseDeviceInventory } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
-import { CommandWorkloadGrantBroker, createDaytonaTargetFabric } from '../../targets/src/index.js';
+import {
+  CommandWorkloadGrantBroker,
+  GitHubRepositoryPolicy,
+  createDaytonaTargetFabric,
+} from '../../targets/src/index.js';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
 const SCREEN_CAPTURE_MAX_BYTES = 256 * 1024 * 1024;
@@ -57,6 +61,44 @@ function loadDeviceInventory() {
   return parseDeviceInventory(raw);
 }
 
+function csvConfig(raw, name, { required = false, fallback = [] } = {}) {
+  if (raw == null || String(raw).trim() === '') {
+    if (required) throw new Error(`${name} must contain at least one value`);
+    return [...fallback];
+  }
+  const values = String(raw).split(',').map((value) => value.trim()).filter(Boolean);
+  if (!values.length) throw new Error(`${name} must contain at least one value`);
+  return values;
+}
+
+function githubRepositoryPolicy() {
+  const ownersRaw = process.env.COMMANDER_GITHUB_ALLOWED_OWNERS;
+  if (ownersRaw == null || String(ownersRaw).trim() === '') return null;
+  return new GitHubRepositoryPolicy({
+    allowedOwners: csvConfig(ownersRaw, 'COMMANDER_GITHUB_ALLOWED_OWNERS', { required: true }),
+    allowedHosts: csvConfig(
+      process.env.COMMANDER_GITHUB_ALLOWED_HOSTS,
+      'COMMANDER_GITHUB_ALLOWED_HOSTS',
+      { fallback: ['github.com'] },
+    ),
+  });
+}
+
+function grantHelperEnv() {
+  const keys = csvConfig(
+    process.env.COMMANDER_GITHUB_GRANT_HELPER_ENV_KEYS,
+    'COMMANDER_GITHUB_GRANT_HELPER_ENV_KEYS',
+  );
+  const out = {};
+  for (const key of keys) {
+    if (!/^[A-Z_][A-Z0-9_]{0,127}$/.test(key)) {
+      throw new Error('COMMANDER_GITHUB_GRANT_HELPER_ENV_KEYS contains an invalid environment key');
+    }
+    if (process.env[key] !== undefined) out[key] = process.env[key];
+  }
+  return out;
+}
+
 const identity = getLocalIdentity();
 const deviceId = process.env.COMMANDER_DEVICE_ID || identity.device_id;
 const cwd = path.resolve(process.env.COMMANDER_CWD || process.cwd());
@@ -87,17 +129,17 @@ const screenPolicy = screenCaptureEnabled
     })
   : null;
 const daytonaTargetsEnabled = process.env.COMMANDER_DAYTONA_TARGETS === '1';
+const repositoryPolicy = githubRepositoryPolicy();
 const grantHelper = process.env.COMMANDER_GITHUB_GRANT_HELPER || '';
 const grantBroker = grantHelper ? new CommandWorkloadGrantBroker({
   command: grantHelper,
-  env: {
-    ...(process.env.CHEF_GITHUB_APP_ENV ? { CHEF_GITHUB_APP_ENV: process.env.CHEF_GITHUB_APP_ENV } : {}),
-    ...(process.env.CHEF_GITHUB_APP_PRIVATE_KEY_FILE
-      ? { CHEF_GITHUB_APP_PRIVATE_KEY_FILE: process.env.CHEF_GITHUB_APP_PRIVATE_KEY_FILE } : {}),
-  },
+  repositoryPolicy,
+  env: grantHelperEnv(),
   ttlSeconds: Number(process.env.COMMANDER_GITHUB_GRANT_TTL_SECONDS || 600),
 }) : null;
-const targetFabric = daytonaTargetsEnabled ? await createDaytonaTargetFabric({ grantBroker }) : null;
+const targetFabric = daytonaTargetsEnabled
+  ? await createDaytonaTargetFabric({ grantBroker, repositoryPolicy })
+  : null;
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,

@@ -9,5 +9,6 @@ export {
   normalizePrepareRequest,
 } from './provider.js';
 export { SANDBOX_PROFILES, SANDBOX_PROFILE_NAMES, sandboxProfile } from './profiles.js';
-export { CommandWorkloadGrantBroker, WorkloadGrantError, requireGrantBroker, validateGitGrant } from './grants.js';
+export { WorkloadGrantBroker, CommandWorkloadGrantBroker, WorkloadGrantError, requireGrantBroker, validateGitGrant } from './grants.js';
+export { RepositoryPolicy, RepositoryPolicyError, GitHubRepositoryPolicy, requireRepositoryPolicy } from './repository-policy.js';
 export { ArtifactResolutionError, parseCommanderdArtifactRef, requireArtifactResolver, resolveCommanderdArtifact } from './artifacts.js';

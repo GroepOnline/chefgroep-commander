@@ -6,6 +6,7 @@ import {
   TargetPolicyError,
   TargetProvisionError,
   WorkloadGrantError,
+  GitHubRepositoryPolicy,
   validateGitGrant,
 } from '../../packages/targets/src/index.js';
 
@@ -78,8 +79,11 @@ class GitClient {
   }
 }
 
-function targetFabric(client, { grantBroker = null } = {}) {
+const repositoryPolicy = new GitHubRepositoryPolicy({ allowedOwners: ['ExampleOrg'] });
+
+function targetFabric(client, { grantBroker = null, policy = repositoryPolicy } = {}) {
   return new TargetFabric({
+    repositoryPolicy: policy,
     providers: [new DaytonaSandboxProvider({
       client,
       grantBroker,
@@ -100,19 +104,19 @@ function request(overrides = {}) {
     secret_refs: [],
     workspace: {
       path: 'workspace/repo',
-      repo_url: 'https://github.com/GroepOnline/ChefFactory.git',
+      repo_url: 'https://github.com/ExampleOrg/ExampleRepo.git',
       branch: 'main',
       depth: 1,
     },
     ...overrides,
   };
 }
-test('public GroepOnline repository materializes without a workload grant', async () => {
+test('allowlisted public repository materializes without a workload grant', async () => {
   const client = new GitClient(new GitSandbox());
   const target = await targetFabric(client).prepare(request());
   const clone = client.box.calls.find((call) => Array.isArray(call) && call[0] === 'clone');
   assert.deepEqual(clone.slice(1, 5), [
-    'https://github.com/GroepOnline/ChefFactory.git',
+    'https://github.com/ExampleOrg/ExampleRepo.git',
     'workspace/repo',
     'main',
     undefined,
@@ -120,7 +124,7 @@ test('public GroepOnline repository materializes without a workload grant', asyn
   assert.equal(clone[5], undefined);
   assert.equal(clone[6], undefined);
   assert.equal(target.workspace.action, 'repo-cloned');
-  assert.equal(target.workspace.repository, 'https://github.com/GroepOnline/ChefFactory.git');
+  assert.equal(target.workspace.repository, 'https://github.com/ExampleOrg/ExampleRepo.git');
 });
 
 test('private clone leases credentials only inside the provider and releases them', async () => {
@@ -176,11 +180,21 @@ test('expired or overlong workload grants fail closed', () => {
     WorkloadGrantError,
   );
 });
-test('repository URL outside GroepOnline GitHub is rejected before provider dispatch', async () => {
+test('repository materialization without an explicit policy fails before provider dispatch', async () => {
+  const client = new GitClient();
+  await assert.rejects(
+    targetFabric(client, { policy: null }).prepare(request()),
+    TargetPolicyError,
+  );
+  assert.equal(client.getCalls, 0);
+  assert.equal(client.created.length, 0);
+});
+
+test('repository owner outside configured policy is rejected before provider dispatch', async () => {
   const client = new GitClient();
   await assert.rejects(
     targetFabric(client).prepare(request({
-      workspace: { path: 'workspace/repo', repo_url: 'https://github.com/other/repo.git' },
+      workspace: { path: 'workspace/repo', repo_url: 'https://github.com/OtherOrg/repo.git' },
     })),
     TargetPolicyError,
   );
@@ -190,7 +204,7 @@ test('repository URL outside GroepOnline GitHub is rejected before provider disp
 test('existing checkout is reused only when origin and branch match', async () => {
   const box = new GitSandbox({
     exists: true,
-    origin: 'https://github.com/GroepOnline/ChefFactory.git',
+    origin: 'https://github.com/ExampleOrg/ExampleRepo.git',
     branch: 'main',
   });
   const target = await targetFabric(new GitClient(box)).prepare(request());
@@ -212,7 +226,7 @@ test('existing checkout with an absent Daytona remote fails closed', async () =>
 test('existing checkout with wrong origin fails closed', async () => {
   const box = new GitSandbox({
     exists: true,
-    origin: 'https://github.com/GroepOnline/Other.git',
+    origin: 'https://github.com/ExampleOrg/Other.git',
     branch: 'main',
   });
   let failure;
