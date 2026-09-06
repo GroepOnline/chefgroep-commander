@@ -2,7 +2,17 @@ import { OPERATION_STATES, normalizeExecutionPlan } from './model.js';
 
 const SPECULATIVE_STATES = new Set(['dispatched', 'applied', 'verifying']);
 const APPLIED_STATES = new Set(['applied', 'verifying', 'verified']);
-const TERMINAL_RECOVERY_STATES = new Set(['rollback_verified', 'cancelled']);
+const ACTIVE_RECOVERY_STATES = new Set(['rolling_back', 'rolled_back']);
+const TERMINAL_RECOVERY_STATES = new Set([
+  'apply_failed',
+  'apply_unknown',
+  'verify_unknown',
+  'rollback_verified',
+  'rollback_failed',
+  'rollback_verify_failed',
+  'rollback_verify_unknown',
+  'cancelled',
+]);
 
 function nowIso() {
   return new Date().toISOString();
@@ -33,6 +43,16 @@ function receiptRefs(receipt, fields) {
       .filter((field) => typeof receipt[field] === 'string' && receipt[field])
       .map((field) => [field, receipt[field]])
   );
+}
+
+function durableFailureEvidence(evidence) {
+  return receiptRefs(evidence, [
+    'code',
+    'audit_id',
+    'snapshot_id',
+    'pre_image_ref',
+    'compensation_receipt',
+  ]);
 }
 export class ExecutionCoordinator {
   constructor({ plan, ledger = null } = {}) {
@@ -105,9 +125,25 @@ export class ExecutionCoordinator {
     return clone(record);
   }
 
+  failApply(operationId, { knownNotApplied = false, reason = null, evidence = null } = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['dispatched', 'tainted'], 'failApply');
+    record.apply_failure = {
+      known_not_applied: Boolean(knownNotApplied),
+      reason: typeof reason === 'string' && reason ? reason : null,
+      evidence: evidence == null ? null : durableFailureEvidence(evidence),
+      failed_at: nowIso(),
+    };
+    record.state = knownNotApplied ? 'apply_failed' : 'apply_unknown';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
   applied(operationId, receipt = {}) {
     const record = this.get(operationId);
-    assertState(record, ['dispatched'], 'applied');
+    assertState(record, ['dispatched', 'tainted'], 'applied');
+    const remainTainted = record.state === 'tainted';
     if (record.side_effect.class === 'reversible') {
       const preImage = receiptRef(receipt, ['snapshot_id', 'pre_image_ref']);
       if (!preImage)
@@ -119,7 +155,7 @@ export class ExecutionCoordinator {
       throw new Error(`compensatable operation ${operationId} requires compensation_action`);
     }
     record.applied_receipt = receiptRefs(receipt, ['snapshot_id', 'pre_image_ref', 'audit_id']);
-    record.state = 'applied';
+    record.state = remainTainted ? 'tainted' : 'applied';
     record.updated_at = nowIso();
     this._persist();
     return clone(record);
@@ -145,6 +181,23 @@ export class ExecutionCoordinator {
     record.state = ok ? 'verified' : 'verify_failed';
     record.updated_at = nowIso();
     if (!ok) this._taintDescendants(operationId);
+    this._persist();
+    return clone(record);
+  }
+
+  markVerificationUnknown(operationId, { evidence = null, reason = null } = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['applied', 'verifying'], 'markVerificationUnknown');
+    record.verification = {
+      ok: null,
+      unknown: true,
+      evidence: evidence == null ? null : clone(evidence),
+      reason: typeof reason === 'string' && reason ? reason : null,
+      verified_at: nowIso(),
+    };
+    record.state = 'verify_unknown';
+    record.updated_at = nowIso();
+    this._taintDescendants(operationId);
     this._persist();
     return clone(record);
   }
@@ -185,6 +238,37 @@ export class ExecutionCoordinator {
     this._persist();
     return clone(record);
   }
+  failRollback(operationId, { unknown = true, reason = null, evidence = null } = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['rolling_back'], 'failRollback');
+    record.rollback_failure = {
+      unknown: Boolean(unknown),
+      reason: typeof reason === 'string' && reason ? reason : null,
+      evidence: evidence == null ? null : durableFailureEvidence(evidence),
+      failed_at: nowIso(),
+    };
+    record.state = 'rollback_failed';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
+  failRollbackVerification(operationId, { unknown = false, reason = null, evidence = null } = {}) {
+    const record = this.get(operationId);
+    assertState(record, ['rolled_back'], 'failRollbackVerification');
+    record.rollback_verification = {
+      ok: false,
+      unknown: Boolean(unknown),
+      reason: typeof reason === 'string' && reason ? reason : null,
+      evidence: evidence == null ? null : durableFailureEvidence(evidence),
+      verified_at: nowIso(),
+    };
+    record.state = unknown ? 'rollback_verify_unknown' : 'rollback_verify_failed';
+    record.updated_at = nowIso();
+    this._persist();
+    return clone(record);
+  }
+
   verifyRollback(operationId, { ok, evidence = null } = {}) {
     const record = this.get(operationId);
     assertState(record, ['rolled_back'], 'verifyRollback');
@@ -229,9 +313,13 @@ export class ExecutionCoordinator {
         // may verify while an applied-only ancestor is still unverified; if that ancestor
         // later fails verification, the descendant must recover even after local success.
         if (TERMINAL_RECOVERY_STATES.has(record.state) || record.state === 'cancelled') continue;
-        record.state = 'tainted';
         record.tainted_by = [...new Set([...(record.tainted_by || []), failedId])];
         record.updated_at = nowIso();
+        // A second failing ancestor may be discovered while this descendant is already
+        // being recovered for the first one. Preserve rollback state so the in-flight
+        // receipt/verifier can complete; the additional cause is still recorded above.
+        if (ACTIVE_RECOVERY_STATES.has(record.state)) continue;
+        record.state = 'tainted';
       }
     }
   }

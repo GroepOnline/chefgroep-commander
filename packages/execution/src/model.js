@@ -5,18 +5,26 @@ export const SIDE_EFFECT_CLASSES = Object.freeze(['reversible', 'compensatable',
 export const DEPENDENCY_REQUIREMENTS = Object.freeze(['applied', 'verified']);
 export const DEFAULT_MAX_SPECULATIVE_DEPTH = 5;
 export const MAX_SPECULATIVE_DEPTH = 32;
+export const DEFAULT_VERIFICATION_TIMEOUT_MS = 30_000;
+export const MAX_VERIFICATION_TIMEOUT_MS = 5 * 60 * 1000;
 
 export const OPERATION_STATES = Object.freeze([
   'admitted',
   'dispatched',
+  'apply_failed',
+  'apply_unknown',
   'applied',
   'verifying',
   'verified',
   'verify_failed',
+  'verify_unknown',
   'tainted',
   'rolling_back',
   'rolled_back',
+  'rollback_failed',
   'rollback_verified',
+  'rollback_verify_failed',
+  'rollback_verify_unknown',
   'cancelled',
 ]);
 
@@ -133,6 +141,23 @@ function assertNoSelfDependency(operationId, dependsOn) {
   }
 }
 
+function normalizeVerificationTimeout(input) {
+  const verificationTimeout =
+    input.verification?.timeout_ms ??
+    input.verification_timeout_ms ??
+    DEFAULT_VERIFICATION_TIMEOUT_MS;
+  if (
+    !Number.isInteger(verificationTimeout) ||
+    verificationTimeout < 1 ||
+    verificationTimeout > MAX_VERIFICATION_TIMEOUT_MS
+  ) {
+    throw new InvalidExecutionError(
+      `verification.timeout_ms must be between 1 and ${MAX_VERIFICATION_TIMEOUT_MS}`
+    );
+  }
+  return verificationTimeout;
+}
+
 export function normalizeOperation(input = {}) {
   assertOperationInput(input);
   const effectClass = normalizeEffectClass(input.side_effect);
@@ -145,6 +170,7 @@ export function normalizeOperation(input = {}) {
   const operationId = normalizeOperationId(input.operation_id);
   const dependsOn = normalizeStringList(input.depends_on, 'depends_on');
   assertNoSelfDependency(operationId, dependsOn);
+  const verificationTimeout = normalizeVerificationTimeout(input);
   return {
     operation_id: operationId,
     action: requiredString(input.action, 'action'),
@@ -154,6 +180,7 @@ export function normalizeOperation(input = {}) {
     side_effect: { class: effectClass, speculative_allowed: speculativeAllowed },
     rollback: normalizeRollback(input.rollback, effectClass),
     verifier: optionalString(input.verifier),
+    verification_policy: { timeout_ms: verificationTimeout },
     input_ref: optionalString(input.input_ref),
     idempotency_key: optionalString(input.idempotency_key),
   };

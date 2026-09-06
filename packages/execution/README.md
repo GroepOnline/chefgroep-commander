@@ -20,3 +20,17 @@ Side effects are explicit and fail closed:
 The ledger is durable evidence storage, not yet crash-resume authority. A later
 reconcile slice must validate persisted records against observed world state
 before resuming execution after a daemon restart.
+
+`ExecutionRuntime` is the first scheduler over that coordinator. Apply and
+verification handlers are injected by capability adapters; the runtime itself
+never owns transport or concrete mutation code. It pipelines `applied`
+dependencies up to the speculative bound, keeps independent DAG branches moving,
+and recovers definitive verification failures in reverse topological order.
+
+Uncertainty is intentionally stricter than ordinary failure. Any apply exception
+after dispatch is `apply_unknown` unless the handler explicitly raises
+`OperationNotAppliedError`. Verifier exceptions become `verify_unknown`. Unknown
+world state halts new dispatch and requires reconciliation instead of guessed
+automatic recovery.
+Verification is time-bounded by `verification_policy.timeout_ms` (30 seconds by
+default, five-minute hard cap); deadline expiry is verification uncertainty.
