@@ -1,4 +1,4 @@
-# ADR-0010: Async verification and bounded speculative execution
+# ADR-0011: Async verification and bounded speculative execution
 
 Status: accepted
 Date: 2026-09-06
