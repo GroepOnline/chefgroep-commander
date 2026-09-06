@@ -243,7 +243,7 @@ export class ExecutionCoordinator {
     record.rollback_failure = {
       unknown: Boolean(unknown),
       reason: typeof reason === 'string' && reason ? reason : null,
-      evidence: evidence == null ? null : clone(evidence),
+      evidence: evidence == null ? null : durableFailureEvidence(evidence),
       failed_at: nowIso(),
     };
     record.state = 'rollback_failed';
@@ -259,7 +259,7 @@ export class ExecutionCoordinator {
       ok: false,
       unknown: Boolean(unknown),
       reason: typeof reason === 'string' && reason ? reason : null,
-      evidence: evidence == null ? null : clone(evidence),
+      evidence: evidence == null ? null : durableFailureEvidence(evidence),
       verified_at: nowIso(),
     };
     record.state = unknown ? 'rollback_verify_unknown' : 'rollback_verify_failed';

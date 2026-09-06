@@ -267,6 +267,22 @@ test('failed rollback verification stops reverse recovery explicitly', async () 
   assert.equal(result.operations[0].state, 'rollback_verify_failed');
   assert.match(result.halt_reason, /^rollback_verify_failed:op_a$/);
 });
+test('rollback verification failure persists only allowlisted durable evidence', async () => {
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a')] },
+    handlers: {
+      apply: async () => ({ pre_image_ref: 'pre:a' }),
+      verify: async () => ({ ok: false, reason: 'bad state' }),
+      rollback: async () => ({ pre_image_ref: 'restore:a' }),
+      verifyRollback: async () => ({ ok: false, reason: 'restore mismatch', evidence: { audit_id: 'audit_safe', token: 'secret-token', raw_payload: 'secret-bytes' } }),
+    },
+  });
+  const result = await runtime.run();
+  assert.deepEqual(result.operations[0].rollback_verification.evidence, { audit_id: 'audit_safe' });
+  assert.equal(JSON.stringify(result).includes('secret-token'), false);
+  assert.equal(JSON.stringify(result).includes('secret-bytes'), false);
+});
+
 test('a descendant already applying may land its receipt after taint and is then rolled back', async () => {
   const failA = deferred();
   const finishC = deferred();
