@@ -149,6 +149,10 @@ if [[ -d "$RELEASE" && "$PROFILE" == source && -x "$RELEASE/bin/commanderd" ]]; 
   echo "release $SHA exists with native binary; remove $RELEASE before source install" >&2
   exit 1
 fi
+if [[ -d "$RELEASE" ]] && find "$RELEASE" ! -type f ! -type d -print -quit | grep -q .; then
+  echo "release tree contains non-regular member for $SHA; remove $RELEASE before reuse" >&2
+  exit 1
+fi
 if [[ -d "$RELEASE" ]] && ! diff -qr -- "$STAGE" "$RELEASE" >/dev/null; then
   echo "staged release tree differs for $SHA; remove $RELEASE or use the identical immutable artifact" >&2
   exit 1

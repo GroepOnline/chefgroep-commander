@@ -507,6 +507,40 @@ test('same-SHA native reuse rejects release-tree provenance divergence even when
   }
 });
 
+test('same-SHA native reuse rejects an on-disk symlink substitution even when bytes match', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-reuse-out-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-reuse-home-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    const binary = fakeBinary(out);
+    let result = run('bash', ['scripts/build-release-artifact.sh', sha, out], {
+      COMMANDER_NATIVE_BINARY: binary, COMMANDER_NATIVE_TARGET: nativeTarget,
+      COMMANDER_RUSTC_VERSION: 'rustc test', COMMANDER_CARGO_VERSION: 'cargo test',
+      COMMANDER_GLIBC_REQUIRED: '2.17', COMMANDER_NATIVE_BUILD_BACKEND: 'container',
+      COMMANDER_NATIVE_BUILD_IMAGE: `rust:test@sha256:${'a'.repeat(64)}`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const artifact = artifactInfo(out);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${artifact.artifact}`, `--sha256=${artifact.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
+    assert.equal(result.status, 0, result.stderr);
+
+    const releaseFile = path.join(home, '.local', 'share', 'chefgroep-commander', 'releases', sha, 'deploy', 'linux', 'chefgroep-commander.service');
+    const external = path.join(home, 'same-service-copy');
+    fs.copyFileSync(releaseFile, external);
+    fs.rmSync(releaseFile);
+    fs.symlinkSync(external, releaseFile);
+
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${artifact.artifact}`, `--sha256=${artifact.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /release tree contains non-regular member/);
+  } finally {
+    for (const dir of [out, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('installer rejects an artifact that contains a symlink member', () => {
   const nativeTarget = target();
   if (!nativeTarget) return;
