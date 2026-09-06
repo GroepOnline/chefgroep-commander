@@ -2,6 +2,7 @@ import { OPERATION_STATES, normalizeExecutionPlan } from './model.js';
 
 const SPECULATIVE_STATES = new Set(['dispatched', 'applied', 'verifying']);
 const APPLIED_STATES = new Set(['applied', 'verifying', 'verified']);
+const ACTIVE_RECOVERY_STATES = new Set(['rolling_back', 'rolled_back']);
 const TERMINAL_RECOVERY_STATES = new Set([
   'apply_failed',
   'apply_unknown',
@@ -312,9 +313,13 @@ export class ExecutionCoordinator {
         // may verify while an applied-only ancestor is still unverified; if that ancestor
         // later fails verification, the descendant must recover even after local success.
         if (TERMINAL_RECOVERY_STATES.has(record.state) || record.state === 'cancelled') continue;
-        record.state = 'tainted';
         record.tainted_by = [...new Set([...(record.tainted_by || []), failedId])];
         record.updated_at = nowIso();
+        // A second failing ancestor may be discovered while this descendant is already
+        // being recovered for the first one. Preserve rollback state so the in-flight
+        // receipt/verifier can complete; the additional cause is still recorded above.
+        if (ACTIVE_RECOVERY_STATES.has(record.state)) continue;
+        record.state = 'tainted';
       }
     }
   }
