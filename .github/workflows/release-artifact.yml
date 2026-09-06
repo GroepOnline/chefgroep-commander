@@ -16,12 +16,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on:
-      - self-hosted
-      - Linux
-      - X64
-      - heavy
-      - "${{ github.event_name == 'pull_request' && 'artifact-pr' || 'artifact-builder' }}"
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","artifact-pr"]') || fromJSON('["self-hosted","Linux","X64","artifact-builder"]') }}
     timeout-minutes: 30
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -87,7 +82,7 @@ jobs:
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: [self-hosted, Linux, X64, heavy, artifact-builder]
+    runs-on: [self-hosted, Linux, X64, artifact-builder]
     timeout-minutes: 10
     permissions:
       contents: write

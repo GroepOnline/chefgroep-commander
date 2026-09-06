@@ -119,7 +119,7 @@ jobs:
           npm test
 
   native:
-    runs-on: [self-hosted, Linux, X64, heavy]
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -172,10 +172,9 @@ jobs:
         run: zizmor --no-online-audits .github/workflows/*.yml
 
   artifact-smoke:
-    runs-on: [self-hosted, Linux, X64, heavy]
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","artifact-pr"]') || fromJSON('["self-hosted","Linux","X64","artifact-builder"]') }}
     timeout-minutes: 20
     env:
-      COMMANDER_NATIVE_BUILD_IMAGE: rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -193,8 +192,17 @@ jobs:
           "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
           printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build one exact-head native artifact
+        env:
+          COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
+          COMMANDER_NATIVE_ZIG_TARGET: ${{ github.event_name == 'pull_request' && 'x86_64-unknown-linux-gnu.2.36' || '' }}
         run: |
           set -euo pipefail
+          export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$(rustc -V | awk '{print $2}')" == 1.98.0 ]]
+            [[ "$(zig version)" == 0.16.0 ]]
+            [[ "$(cargo-zigbuild -V | awk '{print $2}')" == 0.23.4 ]]
+          fi
           SOURCE_SHA="$(git rev-parse 'HEAD^{commit}')"
           rm -rf dist-ci
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-ci
