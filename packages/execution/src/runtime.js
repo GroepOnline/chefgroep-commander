@@ -140,9 +140,11 @@ export class ExecutionRuntime {
     this._emit({ type: 'operation.dispatched', operation_id: operationId });
     try {
       const receipt = await handler(this._context(record));
-      const applied = this.coordinator.applied(operationId, receipt || {});
+      this.coordinator.applied(operationId, receipt || {});
       this._emit({ type: 'operation.applied', operation_id: operationId });
-      if (applied.state !== 'tainted') this._launchVerify(operationId);
+      // onEvent is synchronous and may re-enter coordinator state. Re-read instead
+      // of trusting the pre-event applied snapshot before launching verification.
+      if (this.coordinator.get(operationId).state === 'applied') this._launchVerify(operationId);
     } catch (error) {
       const knownNotApplied = error?.known_not_applied === true;
       const failed = this.coordinator.failApply(operationId, {
@@ -167,6 +169,10 @@ export class ExecutionRuntime {
   }
 
   async _verifyOne(operationId) {
+    if (this.coordinator.get(operationId).state === 'tainted') {
+      this._emit({ type: 'operation.verification_superseded', operation_id: operationId });
+      return null;
+    }
     const record = this.coordinator.startVerification(operationId);
     const handler = this._handler('verify', record);
     this._emit({ type: 'operation.verifying', operation_id: operationId });
