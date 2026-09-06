@@ -74,6 +74,7 @@ export class ExecutionRuntime {
     this.applyPromises = new Map();
     this.verifyPromises = new Map();
     this.recoveryPromises = new Map();
+    this.rollbackPromises = new Map();
     this.halted = false;
     this.halt_reason = null;
     this.topology = topologicalOrder(this.coordinator.plan);
@@ -252,10 +253,19 @@ export class ExecutionRuntime {
         this._halt(`irreversible_verification_failure:${operationId}`);
         return;
       }
-      const recovered = await this._rollbackOne(operationId);
+      const recovered = await this._recoverOperation(operationId);
       if (!recovered) return;
     }
     this._emit({ type: 'recovery.completed', failed_operation_id: failedId });
+  }
+  async _recoverOperation(operationId) {
+    const existing = this.rollbackPromises.get(operationId);
+    if (existing) return existing;
+    const promise = this._rollbackOne(operationId).finally(() =>
+      this.rollbackPromises.delete(operationId)
+    );
+    this.rollbackPromises.set(operationId, promise);
+    return promise;
   }
   async _rollbackOne(operationId) {
     const started = this.coordinator.startRollback(operationId);

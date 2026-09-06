@@ -247,7 +247,10 @@ test('later ancestor failure preserves descendant verification uncertainty', asy
   failAncestor.resolve();
   const result = await running;
   assert.equal(result.status, 'needs_reconcile');
-  assert.equal(result.operations.find((item) => item.operation_id === 'op_b').state, 'verify_unknown');
+  assert.equal(
+    result.operations.find((item) => item.operation_id === 'op_b').state,
+    'verify_unknown'
+  );
   assert.equal(rolledBack.includes('op_b'), false);
 });
 
@@ -274,7 +277,11 @@ test('rollback verification failure persists only allowlisted durable evidence',
       apply: async () => ({ pre_image_ref: 'pre:a' }),
       verify: async () => ({ ok: false, reason: 'bad state' }),
       rollback: async () => ({ pre_image_ref: 'restore:a' }),
-      verifyRollback: async () => ({ ok: false, reason: 'restore mismatch', evidence: { audit_id: 'audit_safe', token: 'secret-token', raw_payload: 'secret-bytes' } }),
+      verifyRollback: async () => ({
+        ok: false,
+        reason: 'restore mismatch',
+        evidence: { audit_id: 'audit_safe', token: 'secret-token', raw_payload: 'secret-bytes' },
+      }),
     },
   });
   const result = await runtime.run();
@@ -381,6 +388,54 @@ test('verification entry treats pre-start taint as superseded instead of an inte
   assert.equal(runtime.coordinator.get('op_b').state, 'tainted');
   assert.ok(events.some((event) => event.type === 'operation.verification_superseded'));
   assert.equal(runtime.halted, false);
+});
+
+test('a second ancestor failure cannot clobber an in-flight descendant rollback', async () => {
+  const failA = deferred();
+  const failB = deferred();
+  const finishCRollback = deferred();
+  const cRollbackStarted = deferred();
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a'), op('op_b'), op('op_c', ['op_a', 'op_b'])] },
+    handlers: {
+      apply: async ({ operation }) => ({ pre_image_ref: `pre:${operation.operation_id}` }),
+      verify: async ({ operation }) => {
+        if (operation.operation_id === 'op_a') {
+          await failA.promise;
+          return { ok: false, reason: 'a mismatch' };
+        }
+        if (operation.operation_id === 'op_b') {
+          await failB.promise;
+          return { ok: false, reason: 'b mismatch' };
+        }
+        return { ok: true };
+      },
+      rollback: async ({ operation }) => {
+        if (operation.operation_id === 'op_c') {
+          cRollbackStarted.resolve();
+          await finishCRollback.promise;
+        }
+        return { pre_image_ref: `restore:${operation.operation_id}` };
+      },
+      verifyRollback: async () => ({ ok: true }),
+    },
+  });
+  const running = runtime.run();
+  await waitFor(() => runtime.coordinator.get('op_c').state === 'verified');
+  failA.resolve();
+  await cRollbackStarted.promise;
+  assert.equal(runtime.coordinator.get('op_c').state, 'rolling_back');
+  failB.resolve();
+  await waitFor(() => runtime.coordinator.get('op_b').verification?.ok === false);
+  assert.equal(runtime.coordinator.get('op_c').state, 'rolling_back');
+  finishCRollback.resolve();
+  const result = await running;
+  assert.equal(result.halted, false);
+  assert.equal(result.status, 'recovered');
+  assert.equal(
+    result.operations.find((item) => item.operation_id === 'op_c').state,
+    'rollback_verified'
+  );
 });
 
 test('definitive failure does not stop a causally independent branch', async () => {
