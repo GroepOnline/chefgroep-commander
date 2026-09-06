@@ -135,6 +135,7 @@ Exit: first-party cloud-agent access + two-host remote execution with stable dev
 
 - `machine.run` wait policies and progress streaming;
 - `machine.task` bounded autonomous worker loop;
+- transport-independent operation coordinator: `applied != verified`, dependency DAG, bounded speculative depth (default 5), async verification, taint propagation and durable rollback/compensation receipts (ADR-0011);
 - completion conditions;
 - request-scoped step/time/resource/path budgets;
 - task evidence bundle and summary;
