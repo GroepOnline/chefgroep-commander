@@ -250,6 +250,63 @@ test('a descendant already applying may land its receipt after taint and is then
   );
 });
 
+test('re-entrant taint after apply prevents launching verification from a stale snapshot', async () => {
+  let runtime;
+  let verifyCalls = 0;
+  runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a'), op('op_b', ['op_a'])] },
+    handlers: {
+      apply: async ({ operation }) => ({ pre_image_ref: `pre:${operation.operation_id}` }),
+      verify: async () => {
+        verifyCalls += 1;
+        return { ok: true };
+      },
+      rollback: async ({ operation }) => ({ pre_image_ref: `restore:${operation.operation_id}` }),
+      verifyRollback: async () => ({ ok: true }),
+    },
+    onEvent: (event) => {
+      if (event.type === 'operation.applied' && event.operation_id === 'op_b') {
+        runtime.coordinator.completeVerification('op_a', { ok: false, reason: 'late failure' });
+      }
+    },
+  });
+  runtime.coordinator.dispatch('op_a');
+  runtime.coordinator.applied('op_a', { pre_image_ref: 'pre:op_a' });
+  runtime.coordinator.dispatch('op_b');
+
+  await runtime._applyOne('op_b');
+
+  assert.equal(runtime.coordinator.get('op_b').state, 'tainted');
+  assert.equal(runtime.verifyPromises.has('op_b'), false);
+  assert.equal(verifyCalls, 0);
+});
+
+test('verification entry treats pre-start taint as superseded instead of an internal halt', async () => {
+  const events = [];
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a'), op('op_b', ['op_a'])] },
+    handlers: {
+      apply: async ({ operation }) => ({ pre_image_ref: `pre:${operation.operation_id}` }),
+      verify: async () => ({ ok: true }),
+      rollback: async ({ operation }) => ({ pre_image_ref: `restore:${operation.operation_id}` }),
+      verifyRollback: async () => ({ ok: true }),
+    },
+    onEvent: (event) => events.push(event),
+  });
+  runtime.coordinator.dispatch('op_a');
+  runtime.coordinator.applied('op_a', { pre_image_ref: 'pre:op_a' });
+  runtime.coordinator.dispatch('op_b');
+  runtime.coordinator.applied('op_b', { pre_image_ref: 'pre:op_b' });
+  runtime.coordinator.completeVerification('op_a', { ok: false, reason: 'late failure' });
+
+  const result = await runtime._verifyOne('op_b');
+
+  assert.equal(result, null);
+  assert.equal(runtime.coordinator.get('op_b').state, 'tainted');
+  assert.ok(events.some((event) => event.type === 'operation.verification_superseded'));
+  assert.equal(runtime.halted, false);
+});
+
 test('definitive failure does not stop a causally independent branch', async () => {
   const applied = [];
   const runtime = new ExecutionRuntime({
