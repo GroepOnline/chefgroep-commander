@@ -49,6 +49,14 @@ test('execution plans fail closed on side-effect semantics and dependency cycles
   });
   assert.equal(plan.operations[0].dependency_requirement, 'verified');
   assert.equal(plan.operations[0].side_effect.speculative_allowed, false);
+  assert.equal(plan.operations[0].verification_policy.timeout_ms, 30_000);
+  assert.throws(
+    () =>
+      normalizeExecutionPlan({
+        operations: [op('bad-timeout', { verification: { timeout_ms: 0 } })],
+      }),
+    /verification.timeout_ms/
+  );
 });
 test('bounded speculation allows five unverified operations and releases the next after verification', () => {
   const coordinator = new ExecutionCoordinator({

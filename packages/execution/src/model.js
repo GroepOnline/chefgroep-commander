@@ -5,18 +5,26 @@ export const SIDE_EFFECT_CLASSES = Object.freeze(['reversible', 'compensatable',
 export const DEPENDENCY_REQUIREMENTS = Object.freeze(['applied', 'verified']);
 export const DEFAULT_MAX_SPECULATIVE_DEPTH = 5;
 export const MAX_SPECULATIVE_DEPTH = 32;
+export const DEFAULT_VERIFICATION_TIMEOUT_MS = 30_000;
+export const MAX_VERIFICATION_TIMEOUT_MS = 5 * 60 * 1000;
 
 export const OPERATION_STATES = Object.freeze([
   'admitted',
   'dispatched',
+  'apply_failed',
+  'apply_unknown',
   'applied',
   'verifying',
   'verified',
   'verify_failed',
+  'verify_unknown',
   'tainted',
   'rolling_back',
   'rolled_back',
+  'rollback_failed',
   'rollback_verified',
+  'rollback_verify_failed',
+  'rollback_verify_unknown',
   'cancelled',
 ]);
 
@@ -109,6 +117,19 @@ export function normalizeOperation(input = {}) {
     input.target && typeof input.target === 'object' && !Array.isArray(input.target)
       ? { ...input.target }
       : null;
+  const verificationTimeout =
+    input.verification?.timeout_ms ??
+    input.verification_timeout_ms ??
+    DEFAULT_VERIFICATION_TIMEOUT_MS;
+  if (
+    !Number.isInteger(verificationTimeout) ||
+    verificationTimeout < 1 ||
+    verificationTimeout > MAX_VERIFICATION_TIMEOUT_MS
+  ) {
+    throw new InvalidExecutionError(
+      `verification.timeout_ms must be between 1 and ${MAX_VERIFICATION_TIMEOUT_MS}`
+    );
+  }
   return {
     operation_id: operationId,
     action: requiredString(input.action, 'action'),
@@ -121,6 +142,7 @@ export function normalizeOperation(input = {}) {
     },
     rollback: normalizeRollback(input.rollback, effectClass),
     verifier: typeof input.verifier === 'string' && input.verifier ? input.verifier : null,
+    verification_policy: { timeout_ms: verificationTimeout },
     input_ref: typeof input.input_ref === 'string' && input.input_ref ? input.input_ref : null,
     idempotency_key:
       typeof input.idempotency_key === 'string' && input.idempotency_key
