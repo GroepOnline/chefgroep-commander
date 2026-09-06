@@ -1,0 +1,7 @@
+{
+  "name": "@chefgroep/commander-execution-workspace",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.js"
+}

@@ -27,7 +27,9 @@ export class FileEngine {
    */
   constructor(opts) {
     if (!opts || !opts.snapshotDir) {
-      throw new Error('FileEngine requires snapshotDir (isolated tmp; never live Desktop Commander state)');
+      throw new Error(
+        'FileEngine requires snapshotDir (isolated tmp; never live Desktop Commander state)'
+      );
     }
     this.home = opts.home ?? os.homedir();
     assertIsolatedStatePath(opts.snapshotDir, { home: this.home });
@@ -80,7 +82,7 @@ export class FileEngine {
       current.content,
       options.oldString,
       options.newString,
-      options.expectedCount ?? 1,
+      options.expectedCount ?? 1
     );
     const result = await this.#commit(abs, current, next, {
       op: 'edit',
@@ -97,15 +99,28 @@ export class FileEngine {
    */
   async revert(snapshotId, options = {}) {
     const snap = await this.snapshots.load(snapshotId);
-    const wanted = Array.isArray(options.paths) && options.paths.length > 0
-      ? new Set(options.paths.map((p) => resolvePath(p, { cwd: this.cwd, home: this.home })))
-      : null;
+    const wanted =
+      Array.isArray(options.paths) && options.paths.length > 0
+        ? new Set(options.paths.map((p) => resolvePath(p, { cwd: this.cwd, home: this.home })))
+        : null;
     const files = snap.files.filter((f) => !wanted || wanted.has(path.resolve(f.path)));
     const mutations = [];
     for (const file of files) {
-      assertAllowed(file.path, this.allowedDirectories, { allowRoot: this.policy.worldOpen('write') });
+      assertAllowed(file.path, this.allowedDirectories, {
+        allowRoot: this.policy.worldOpen('write'),
+      });
       this.policy.assertFs('write', file.path);
       const current = await readTextIfExists(file.path);
+      const expectedHashes =
+        options.expectedHashes && typeof options.expectedHashes === 'object'
+          ? options.expectedHashes
+          : null;
+      const expectedKey = path.resolve(file.path);
+      if (expectedHashes && Object.prototype.hasOwnProperty.call(expectedHashes, expectedKey)) {
+        const expected = expectedHashes[expectedKey];
+        const actual = current.existed ? current.hash : null;
+        if (actual !== expected) throw new StaleHashError(file.path, expected, actual);
+      }
       if (file.existed) {
         const blob = await this.snapshots.getBlob(file.blob_id);
         const next = blob ? blob.toString('utf8') : '';
@@ -113,7 +128,7 @@ export class FileEngine {
           await this.#commit(file.path, current, next, {
             op: 'restore',
             dryRun: options.dryRun === true,
-          }),
+          })
         );
       } else if (options.dryRun === true) {
         const { diff } = textDiff(file.path, current.content, '');

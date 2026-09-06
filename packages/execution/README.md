@@ -34,3 +34,9 @@ world state halts new dispatch and requires reconciliation instead of guessed
 automatic recovery.
 Verification is time-bounded by `verification_policy.timeout_ms` (30 seconds by
 default, five-minute hard cap); deadline expiry is verification uncertainty.
+
+Concrete adapters live outside this package. The first adapter is
+`@chefgroep/commander-execution-workspace`, which binds `workspace.patch` to the
+existing `WorkspaceTransactionEngine`. File policy, owner leases, git
+fingerprints, snapshots and atomic writes remain owned by `packages/files`; the
+adapter only supplies ExecutionRuntime handlers and postcondition verification.

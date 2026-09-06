@@ -21,7 +21,10 @@ export class WorkspaceTransactionError extends Error {
 function boundedInt(value, fallback, max, name) {
   const n = value == null ? fallback : Number(value);
   if (!Number.isInteger(n) || n <= 0 || n > max) {
-    throw new WorkspaceTransactionError(`${name} must be between 1 and ${max}`, 'WORKSPACE_INVALID');
+    throw new WorkspaceTransactionError(
+      `${name} must be between 1 and ${max}`,
+      'WORKSPACE_INVALID'
+    );
   }
   return n;
 }
@@ -36,25 +39,46 @@ function relativeName(root, target) {
 
 async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal = false } = {}) {
   if (typeof input !== 'string' || !input || path.isAbsolute(input)) {
-    throw new WorkspaceTransactionError('workspace path must be a non-empty relative path', 'WORKSPACE_INVALID_PATH');
+    throw new WorkspaceTransactionError(
+      'workspace path must be a non-empty relative path',
+      'WORKSPACE_INVALID_PATH'
+    );
   }
   const target = path.resolve(root, input);
-  if (!insideRoot(root, target)) throw new WorkspaceTransactionError('workspace path escapes root', 'WORKSPACE_PATH_ESCAPE');
+  if (!insideRoot(root, target))
+    throw new WorkspaceTransactionError('workspace path escapes root', 'WORKSPACE_PATH_ESCAPE');
   const parts = path.relative(root, target).split(path.sep).filter(Boolean);
   let current = root;
   for (let i = 0; i < parts.length; i += 1) {
     current = path.join(current, parts[i]);
     let stat;
-    try { stat = await fsp.lstat(current); }
-    catch (err) {
+    try {
+      stat = await fsp.lstat(current);
+    } catch (err) {
       if (err?.code === 'ENOENT' && allowMissingFinal && i === parts.length - 1) return target;
       throw err;
     }
-    if (stat.isSymbolicLink()) throw new WorkspaceTransactionError('workspace symlink traversal is forbidden', 'WORKSPACE_SYMLINK_FORBIDDEN');
-    if (i < parts.length - 1 && !stat.isDirectory()) throw new WorkspaceTransactionError('workspace parent is not a directory', 'WORKSPACE_INVALID_PATH');
+    if (stat.isSymbolicLink())
+      throw new WorkspaceTransactionError(
+        'workspace symlink traversal is forbidden',
+        'WORKSPACE_SYMLINK_FORBIDDEN'
+      );
+    if (i < parts.length - 1 && !stat.isDirectory())
+      throw new WorkspaceTransactionError(
+        'workspace parent is not a directory',
+        'WORKSPACE_INVALID_PATH'
+      );
     if (i === parts.length - 1) {
-      if (kind === 'file' && !stat.isFile()) throw new WorkspaceTransactionError('workspace path is not a file', 'WORKSPACE_INVALID_PATH');
-      if (kind === 'dir' && !stat.isDirectory()) throw new WorkspaceTransactionError('workspace path is not a directory', 'WORKSPACE_INVALID_PATH');
+      if (kind === 'file' && !stat.isFile())
+        throw new WorkspaceTransactionError(
+          'workspace path is not a file',
+          'WORKSPACE_INVALID_PATH'
+        );
+      if (kind === 'dir' && !stat.isDirectory())
+        throw new WorkspaceTransactionError(
+          'workspace path is not a directory',
+          'WORKSPACE_INVALID_PATH'
+        );
     }
   }
   return target;
@@ -66,7 +90,8 @@ function trackedCandidates(root) {
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
   });
-  if (result.error || result.status !== 0) throw new WorkspaceTransactionError('git file inventory failed', 'WORKSPACE_GIT_FAILED');
+  if (result.error || result.status !== 0)
+    throw new WorkspaceTransactionError('git file inventory failed', 'WORKSPACE_GIT_FAILED');
   return result.stdout.toString('utf8').split('\0').filter(Boolean).sort();
 }
 
@@ -82,18 +107,29 @@ function sanitizeMutation(root, result) {
   if (Array.isArray(out.files_changed)) {
     out.files_changed = out.files_changed.map((item) => ({
       ...item,
-      path: typeof item.path === 'string' && insideRoot(root, path.resolve(item.path))
-        ? relativeName(root, path.resolve(item.path)) : item.path,
+      path:
+        typeof item.path === 'string' && insideRoot(root, path.resolve(item.path))
+          ? relativeName(root, path.resolve(item.path))
+          : item.path,
     }));
   }
-  if (Array.isArray(out.mutations)) out.mutations = out.mutations.map((item) => sanitizeMutation(root, item));
+  if (Array.isArray(out.mutations))
+    out.mutations = out.mutations.map((item) => sanitizeMutation(root, item));
   return out;
 }
 
 export class WorkspaceTransactionEngine {
   constructor({ fileEngine, workspaceGuard } = {}) {
-    if (!fileEngine) throw new WorkspaceTransactionError('fileEngine is required', 'WORKSPACE_MUTATION_UNAVAILABLE');
-    if (!workspaceGuard) throw new WorkspaceTransactionError('workspaceGuard is required', 'WORKSPACE_MUTATION_UNAVAILABLE');
+    if (!fileEngine)
+      throw new WorkspaceTransactionError(
+        'fileEngine is required',
+        'WORKSPACE_MUTATION_UNAVAILABLE'
+      );
+    if (!workspaceGuard)
+      throw new WorkspaceTransactionError(
+        'workspaceGuard is required',
+        'WORKSPACE_MUTATION_UNAVAILABLE'
+      );
     this.files = fileEngine;
     this.guard = workspaceGuard;
   }
@@ -108,7 +144,11 @@ export class WorkspaceTransactionEngine {
       const buf = Buffer.alloc(maxBytes + 1);
       const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
       const full = buf.subarray(0, bytesRead);
-      if (full.includes(0)) throw new WorkspaceTransactionError('binary workspace reads are unsupported', 'WORKSPACE_BINARY_UNSUPPORTED');
+      if (full.includes(0))
+        throw new WorkspaceTransactionError(
+          'binary workspace reads are unsupported',
+          'WORKSPACE_BINARY_UNSUPPORTED'
+        );
       const visible = full.subarray(0, Math.min(bytesRead, maxBytes));
       return {
         workspace,
@@ -118,7 +158,9 @@ export class WorkspaceTransactionEngine {
         truncated: bytesRead > maxBytes,
         window_sha256: hashBuffer(visible),
       };
-    } finally { await handle.close(); }
+    } finally {
+      await handle.close();
+    }
   }
 
   async list({ root, path: dirPath = '.', max_entries } = {}) {
@@ -126,12 +168,25 @@ export class WorkspaceTransactionEngine {
     const maxEntries = boundedInt(max_entries, 200, MAX_LIST_ENTRIES, 'max_entries');
     const abs = await resolveSafe(workspace.root, dirPath, { kind: 'dir' });
     this.files.resolve(abs, 'read');
-    const dirents = (await fsp.readdir(abs, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+    const dirents = (await fsp.readdir(abs, { withFileTypes: true })).sort((a, b) =>
+      a.name.localeCompare(b.name)
+    );
     const entries = dirents.slice(0, maxEntries).map((entry) => ({
       name: entry.name,
-      type: entry.isDirectory() ? 'directory' : entry.isFile() ? 'file' : entry.isSymbolicLink() ? 'symlink' : 'other',
+      type: entry.isDirectory()
+        ? 'directory'
+        : entry.isFile()
+          ? 'file'
+          : entry.isSymbolicLink()
+            ? 'symlink'
+            : 'other',
     }));
-    return { workspace, path: relativeName(workspace.root, abs), entries, truncated: dirents.length > entries.length };
+    return {
+      workspace,
+      path: relativeName(workspace.root, abs),
+      entries,
+      truncated: dirents.length > entries.length,
+    };
   }
   async search({ root, query, ignore_case = false, max_results } = {}) {
     const workspace = this.guard.identify(root);
@@ -144,9 +199,11 @@ export class WorkspaceTransactionEngine {
     for (const rel of trackedCandidates(workspace.root)) {
       if (matches.length > maxResults) break;
       let abs;
-      try { abs = await resolveSafe(workspace.root, rel, { kind: 'file' }); }
-      catch (err) {
-        if (err instanceof WorkspaceTransactionError && err.code === 'WORKSPACE_SYMLINK_FORBIDDEN') continue;
+      try {
+        abs = await resolveSafe(workspace.root, rel, { kind: 'file' });
+      } catch (err) {
+        if (err instanceof WorkspaceTransactionError && err.code === 'WORKSPACE_SYMLINK_FORBIDDEN')
+          continue;
         throw err;
       }
       this.files.resolve(abs, 'read');
@@ -157,10 +214,16 @@ export class WorkspaceTransactionEngine {
       const lines = buf.toString('utf8').split('\n');
       for (let i = 0; i < lines.length && matches.length <= maxResults; i += 1) {
         const haystack = ignore_case ? lines[i].toLowerCase() : lines[i];
-        if (haystack.includes(needle)) matches.push({ path: rel, line: i + 1, text: lines[i].slice(0, 1000) });
+        if (haystack.includes(needle))
+          matches.push({ path: rel, line: i + 1, text: lines[i].slice(0, 1000) });
       }
     }
-    return { workspace, query, matches: matches.slice(0, maxResults), truncated: matches.length > maxResults };
+    return {
+      workspace,
+      query,
+      matches: matches.slice(0, maxResults),
+      truncated: matches.length > maxResults,
+    };
   }
   async patch(input = {}) {
     const { workspace } = this.guard.assertMutation(input);
@@ -180,8 +243,15 @@ export class WorkspaceTransactionEngine {
 
   async snapshot(input = {}) {
     const { workspace } = this.guard.assertMutation(input);
-    if (!Array.isArray(input.paths) || input.paths.length === 0 || input.paths.length > MAX_SNAPSHOT_FILES) {
-      throw new WorkspaceTransactionError(`paths must contain 1..${MAX_SNAPSHOT_FILES} files`, 'WORKSPACE_INVALID');
+    if (
+      !Array.isArray(input.paths) ||
+      input.paths.length === 0 ||
+      input.paths.length > MAX_SNAPSHOT_FILES
+    ) {
+      throw new WorkspaceTransactionError(
+        `paths must contain 1..${MAX_SNAPSHOT_FILES} files`,
+        'WORKSPACE_INVALID'
+      );
     }
     const files = [];
     const relativePaths = [];
@@ -189,7 +259,13 @@ export class WorkspaceTransactionEngine {
       const abs = await resolveSafe(workspace.root, rel, { kind: 'file' });
       this.files.resolve(abs, 'read');
       const current = await readTextIfExists(abs);
-      files.push({ path: abs, op: 'snapshot', existed: current.existed, preContent: current.content, postHash: current.hash });
+      files.push({
+        path: abs,
+        op: 'snapshot',
+        existed: current.existed,
+        preContent: current.content,
+        postHash: current.hash,
+      });
       relativePaths.push(relativeName(workspace.root, abs));
     }
     const record = await this.files.snapshots.create(files);
@@ -202,21 +278,53 @@ export class WorkspaceTransactionEngine {
     for (const file of snap.files || []) {
       const abs = path.resolve(file.path);
       if (!insideRoot(workspace.root, abs)) {
-        throw new WorkspaceTransactionError('snapshot contains paths outside the claimed workspace', 'WORKSPACE_SNAPSHOT_SCOPE');
+        throw new WorkspaceTransactionError(
+          'snapshot contains paths outside the claimed workspace',
+          'WORKSPACE_SNAPSHOT_SCOPE'
+        );
       }
-      await resolveSafe(workspace.root, relativeName(workspace.root, abs), { allowMissingFinal: true });
+      await resolveSafe(workspace.root, relativeName(workspace.root, abs), {
+        allowMissingFinal: true,
+      });
+    }
+    let expectedHashes = null;
+    if (input.expected_hash != null) {
+      if (typeof input.expected_hash !== 'string' || !/^[0-9a-f]{64}$/.test(input.expected_hash)) {
+        throw new WorkspaceTransactionError(
+          'expected_hash must be a lowercase sha256',
+          'WORKSPACE_INVALID'
+        );
+      }
+      if (!Array.isArray(snap.files) || snap.files.length !== 1) {
+        throw new WorkspaceTransactionError(
+          'expected_hash is supported only for single-file snapshots',
+          'WORKSPACE_INVALID'
+        );
+      }
+      expectedHashes = { [path.resolve(snap.files[0].path)]: input.expected_hash };
     }
     let paths;
     if (input.paths != null) {
-      if (!Array.isArray(input.paths) || input.paths.length === 0 || input.paths.length > MAX_SNAPSHOT_FILES) {
-        throw new WorkspaceTransactionError(`paths must contain 1..${MAX_SNAPSHOT_FILES} files`, 'WORKSPACE_INVALID');
+      if (
+        !Array.isArray(input.paths) ||
+        input.paths.length === 0 ||
+        input.paths.length > MAX_SNAPSHOT_FILES
+      ) {
+        throw new WorkspaceTransactionError(
+          `paths must contain 1..${MAX_SNAPSHOT_FILES} files`,
+          'WORKSPACE_INVALID'
+        );
       }
       paths = [];
       for (const rel of input.paths) {
         paths.push(await resolveSafe(workspace.root, rel, { allowMissingFinal: true }));
       }
     }
-    const result = await this.files.revert(input.snapshot_id, { paths, dryRun: input.dry_run === true });
+    const result = await this.files.revert(input.snapshot_id, {
+      paths,
+      expectedHashes,
+      dryRun: input.dry_run === true,
+    });
     return {
       workspace: this.guard.identify(workspace.root),
       mutation: sanitizeMutation(workspace.root, result),
