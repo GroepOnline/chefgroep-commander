@@ -5,8 +5,13 @@ SHA="${1:-$(git -C "$ROOT" rev-parse HEAD)}"
 OUT_DIR="${2:-$ROOT/dist}"
 BUILD_IMAGE="${COMMANDER_NATIVE_BUILD_IMAGE:-}"
 GLIBC_MAX="${COMMANDER_NATIVE_GLIBC_MAX:-}"
+ZIG_TARGET="${COMMANDER_NATIVE_ZIG_TARGET:-}"
+BUILD_BACKEND="host"
+ZIG_VERSION=""
+CARGO_ZIGBUILD_VERSION=""
 
 git -C "$ROOT" cat-file -e "$SHA^{commit}"
+[[ -z "$BUILD_IMAGE" || -z "$ZIG_TARGET" ]] || { echo "native build image and zig target are mutually exclusive" >&2; exit 1; }
 command -v docker >/dev/null 2>&1 || [[ -z "$BUILD_IMAGE" ]] || { echo "docker is required for pinned native build image" >&2; exit 1; }
 
 BUILD="$(mktemp -d)"
@@ -15,6 +20,7 @@ mkdir -p "$BUILD/src" "$BUILD/target"
 git -C "$ROOT" archive "$SHA" -- Cargo.toml Cargo.lock crates | tar -x -C "$BUILD/src"
 
 if [[ -n "$BUILD_IMAGE" ]]; then
+  BUILD_BACKEND="container"
   [[ "$BUILD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "native build image must be pinned by sha256 digest" >&2; exit 1; }
   [[ "$GLIBC_MAX" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "COMMANDER_NATIVE_GLIBC_MAX is required with pinned build image" >&2; exit 1; }
   RUSTC_VERSION="$(docker run --rm "$BUILD_IMAGE" /usr/local/cargo/bin/rustc -Vv | tr '\n' ';' | sed 's/;*$//')"
@@ -33,6 +39,27 @@ if [[ -n "$BUILD_IMAGE" ]]; then
     -v "$BUILD/target:/workspace/target" \
     "$BUILD_IMAGE" \
     /usr/local/cargo/bin/cargo build --manifest-path /workspace/src/Cargo.toml --release --locked -p commanderd
+elif [[ -n "$ZIG_TARGET" ]]; then
+  BUILD_BACKEND="zig"
+  [[ "$GLIBC_MAX" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "COMMANDER_NATIVE_GLIBC_MAX is required with zig native build" >&2; exit 1; }
+  [[ "$ZIG_TARGET" == *".$GLIBC_MAX" ]] || { echo "zig target must end with .$GLIBC_MAX" >&2; exit 1; }
+  TARGET="${ZIG_TARGET%.$GLIBC_MAX}"
+  [[ "$TARGET" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid zig native target" >&2; exit 1; }
+  command -v cargo >/dev/null 2>&1 || { echo "cargo is required on the native build runner" >&2; exit 1; }
+  command -v rustc >/dev/null 2>&1 || { echo "rustc is required on the native build runner" >&2; exit 1; }
+  command -v zig >/dev/null 2>&1 || { echo "zig is required on the native build runner" >&2; exit 1; }
+  command -v cargo-zigbuild >/dev/null 2>&1 || { echo "cargo-zigbuild is required on the native build runner" >&2; exit 1; }
+  ZIG_VERSION="$(zig version)"
+  CARGO_ZIGBUILD_VERSION="$(cargo-zigbuild -V | awk '{print $2}')"
+  [[ "$ZIG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unable to determine zig version" >&2; exit 1; }
+  [[ "$CARGO_ZIGBUILD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unable to determine cargo-zigbuild version" >&2; exit 1; }
+  RUSTC_VERSION="$(rustc -Vv | tr '\n' ';' | sed 's/;*$//')"
+  CARGO_VERSION="$(cargo -V)"
+  SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")" \
+  CARGO_INCREMENTAL=0 \
+  RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$BUILD/src=/workspace/chefgroep-commander" \
+  CARGO_TARGET_DIR="$BUILD/target" \
+  cargo zigbuild --manifest-path "$BUILD/src/Cargo.toml" --release --locked -p commanderd --target "$ZIG_TARGET"
 else
   command -v cargo >/dev/null 2>&1 || { echo "cargo is required on the native build runner" >&2; exit 1; }
   command -v rustc >/dev/null 2>&1 || { echo "rustc is required on the native build runner" >&2; exit 1; }
@@ -47,7 +74,11 @@ else
   cargo build --manifest-path "$BUILD/src/Cargo.toml" --release --locked -p commanderd
 fi
 
-BINARY="$BUILD/target/release/commanderd"
+if [[ "$BUILD_BACKEND" == zig ]]; then
+  BINARY="$BUILD/target/$TARGET/release/commanderd"
+else
+  BINARY="$BUILD/target/release/commanderd"
+fi
 [[ -x "$BINARY" ]] || { echo "commanderd binary missing after build" >&2; exit 1; }
 command -v objdump >/dev/null 2>&1 || { echo "objdump is required to verify native ABI" >&2; exit 1; }
 GLIBC_REQUIRED="$(objdump -T "$BINARY" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -Vu | tail -1)"
@@ -74,4 +105,8 @@ COMMANDER_RUSTC_VERSION="$RUSTC_VERSION" \
 COMMANDER_CARGO_VERSION="$CARGO_VERSION" \
 COMMANDER_GLIBC_REQUIRED="$GLIBC_REQUIRED" \
 COMMANDER_NATIVE_BUILD_IMAGE="$BUILD_IMAGE" \
+COMMANDER_NATIVE_BUILD_BACKEND="$BUILD_BACKEND" \
+COMMANDER_NATIVE_ZIG_VERSION="$ZIG_VERSION" \
+COMMANDER_NATIVE_CARGO_ZIGBUILD_VERSION="$CARGO_ZIGBUILD_VERSION" \
+COMMANDER_NATIVE_ZIG_TARGET="$ZIG_TARGET" \
   "$ROOT/scripts/build-release-artifact.sh" "$SHA" "$OUT_DIR"
