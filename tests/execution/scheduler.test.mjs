@@ -191,6 +191,40 @@ test('verification uncertainty taints applied descendants and halts without gues
   );
 });
 
+test('later ancestor failure preserves descendant verification uncertainty', async () => {
+  const failAncestor = deferred();
+  const failDescendant = deferred();
+  const rolledBack = [];
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a'), op('op_b', ['op_a'])] },
+    handlers: {
+      apply: async ({ operation }) => ({ pre_image_ref: `pre:${operation.operation_id}` }),
+      verify: async ({ operation }) => {
+        if (operation.operation_id === 'op_a') {
+          await failAncestor.promise;
+          return { ok: false, reason: 'ancestor mismatch' };
+        }
+        await failDescendant.promise;
+        throw new Error('descendant verifier transport lost');
+      },
+      rollback: async ({ operation }) => {
+        rolledBack.push(operation.operation_id);
+        return { pre_image_ref: `restore:${operation.operation_id}` };
+      },
+      verifyRollback: async () => ({ ok: true }),
+    },
+  });
+  const running = runtime.run();
+  await waitFor(() => runtime.coordinator.get('op_b').state === 'verifying');
+  failDescendant.resolve();
+  await waitFor(() => runtime.coordinator.get('op_b').state === 'verify_unknown');
+  failAncestor.resolve();
+  const result = await running;
+  assert.equal(result.status, 'needs_reconcile');
+  assert.equal(result.operations.find((item) => item.operation_id === 'op_b').state, 'verify_unknown');
+  assert.equal(rolledBack.includes('op_b'), false);
+});
+
 test('failed rollback verification stops reverse recovery explicitly', async () => {
   const runtime = new ExecutionRuntime({
     plan: { operations: [op('op_a')] },

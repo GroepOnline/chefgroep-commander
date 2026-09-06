@@ -5,6 +5,7 @@ const APPLIED_STATES = new Set(['applied', 'verifying', 'verified']);
 const TERMINAL_RECOVERY_STATES = new Set([
   'apply_failed',
   'apply_unknown',
+  'verify_unknown',
   'rollback_verified',
   'rollback_failed',
   'rollback_verify_failed',
