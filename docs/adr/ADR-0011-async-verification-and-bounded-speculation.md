@@ -62,3 +62,23 @@ bounded speculative coordinator, taint propagation and rollback receipts. It
 intentionally does not yet expose a new direct ChatGPT/MCP mutation surface.
 Persisted execution records are evidence only in this slice; restart reconciliation
 and crash-resume authority require a separate observed-state recovery contract.
+
+## Scheduler follow-up
+
+`ExecutionRuntime` executes the coordinator contract with injected apply,
+verify, rollback and rollback-verifier handlers. A dependent may dispatch as
+soon as its `applied` dependency and speculative policy permit, while the prior
+verification remains in flight.
+
+Definitive verification failure taints causal descendants and recovers applied
+work in reverse topological order. A descendant already executing when it is
+tainted may still persist its apply receipt, but remains tainted and is then
+recovered. Causally independent branches continue unless the execution enters
+an unknown-world state.
+
+Unknown is fail-closed: post-dispatch apply exceptions are `apply_unknown` unless
+there is explicit evidence that no side effect occurred; verifier exceptions are
+`verify_unknown`. These states halt new dispatch and require observed-world
+reconciliation rather than speculative rollback.
+Verification has a finite per-operation deadline (30 seconds by default, hard-capped
+at five minutes); expiry is `verify_unknown`, never implicit success or false failure.
