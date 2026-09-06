@@ -140,6 +140,26 @@ test('gateway uptime does not starve the wall-time budget of a new job', async (
   }, policy);
 });
 
+test('delayed wait does not double-count elapsed job budget', async () => {
+  const policy = Policy.sandboxed({
+    principal: { id: 'mcp', kind: 'chatgpt' },
+    budgets: { wallTimeMs: 300, stepCount: 10 },
+  });
+  await withJob(async ({ supervisor, session, device_id }) => {
+    const job = supervisor.spawnSync({
+      device_id,
+      session_id: session.session_id,
+      command: 'sleep 0.18; printf delayed',
+      wait: 'exit',
+      timeoutMs: 2_000,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const result = await supervisor.waitFor(job, { wait: 'exit', timeoutMs: 2_000 });
+    assert.equal(result.wait_reason, 'exit');
+    assert.equal(result.stdout, 'delayed');
+  }, policy);
+});
+
 test('step budget resets per job instead of gateway lifetime', async () => {
   const policy = Policy.sandboxed({
     principal: { id: 'mcp', kind: 'chatgpt' },

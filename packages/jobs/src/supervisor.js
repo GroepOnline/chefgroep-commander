@@ -243,6 +243,7 @@ export class JobSupervisor {
       exited: false,
       timeoutKilled: false,
       policy: activePolicy,
+      budgetMs: activePolicy.remainingWallTimeMs(),
     };
 
     this.jobs.set(jid, job);
@@ -353,7 +354,7 @@ export class JobSupervisor {
     const timeoutMs = opts.timeoutMs ?? job.timeoutMs;
     // Request-scoped: the job's spawn-time lease, not the gateway-lifetime
     // policy, so gateway uptime cannot starve a fresh request (#56).
-    const budgetMs = (job.policy ?? this.policy).remainingWallTimeMs();
+    const budgetMs = job.budgetMs ?? (job.policy ?? this.policy).remainingWallTimeMs();
 
     return new Promise((resolve, reject) => {
       let settled = false;
