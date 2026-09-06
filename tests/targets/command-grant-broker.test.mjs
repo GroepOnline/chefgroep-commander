@@ -178,28 +178,30 @@ test('command broker requires an explicit absolute helper path', () => {
   );
 });
 
-test('command broker release removes the in-memory lease before the helper revoke runs', async () => {
+test('command broker keeps a failed release retryable by lease id', async () => {
   const { dir, helper, log } = await fixture();
   try {
     const broker = new CommandWorkloadGrantBroker({ repositoryPolicy, command: helper, env: { TEST_GRANT_LOG: log } });
     const lease = await broker.lease(['grant://github/read-only'], {
       repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
     });
-    // Force the helper to fail the release by overwriting the underlying
-    // command path. The broker still has the lease in its map and must drop it
-    // before invoking the helper, so a subsequent release attempt fails with
-    // "unknown lease" rather than masking the underlying revoke failure.
     const broken = path.join(dir, 'broken-helper');
     await fs.writeFile(broken, '#!/usr/bin/env node\nprocess.exit(7);\n', { mode: 0o700 });
     broker.command = broken;
     await assert.rejects(broker.release(lease.lease_id), WorkloadGrantError);
+
+    broker.command = helper;
+    await broker.release(lease.lease_id);
     await assert.rejects(broker.release(lease.lease_id), /unknown workload grant lease/);
+
+    const rows = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(rows.at(-1).args, ['release']);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
 
-test('command broker tracks orphaned tokens when revoke fails and clears them via sweep', async () => {
+test('mapped lease revoke failures remain retryable and are not misclassified as orphans', async () => {
   const { dir, helper, log } = await fixture();
   try {
     // Mode-switching helper: first invocation of `release` fails, second succeeds.
@@ -245,10 +247,10 @@ process.exit(3);
     // calling sweepOrphans after a forced revoke error.
     await assert.rejects(broker.release(ret.lease_id), WorkloadGrantError);
     assert.equal(Number(await fs.readFile(counterFile, 'utf8')), 1);
-    // After the failed revoke the broker's orphan set should still contain
-    // the token; sweepOrphans re-invokes the helper and clears it on success.
-    const stillOrphan = await broker.sweepOrphans();
-    assert.equal(stillOrphan, 0);
+    // A valid mapped lease remains addressable by lease_id; it is not an orphan.
+    assert.equal(await broker.sweepOrphans(), 0);
+    assert.equal(Number(await fs.readFile(counterFile, 'utf8')), 1);
+    await broker.release(ret.lease_id);
     assert.equal(Number(await fs.readFile(counterFile, 'utf8')), 2);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

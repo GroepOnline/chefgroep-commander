@@ -209,19 +209,11 @@ export class CommandWorkloadGrantBroker extends WorkloadGrantBroker {
   async release(leaseId) {
     const token = this.#leases.get(leaseId);
     if (!token) throw new WorkloadGrantError('unknown workload grant lease');
-    // Drop the in-memory lease *before* attempting the helper revoke. The
-    // helper's release endpoint must be idempotent; if the revoke fails the
-    // caller's only safe recourse is to retry with the same lease_id, and the
-    // helper is the system of record for the GitHub App token. Keeping the
-    // in-memory entry after a failed revoke would mask the actual failure and
-    // prevent retry from surfacing a fresh error. We *do* still track the
-    // orphan token so a later sweepOrphans() call can finish the revoke.
+    // Keep the lease addressable until revocation succeeds. A transient helper
+    // failure must not destroy the only lease_id the caller can safely retry.
+    // Orphan tracking is reserved for credentials that never acquired a valid
+    // lease mapping (for example malformed or mis-scoped helper responses).
+    await this.#revokeToken(token);
     this.#leases.delete(leaseId);
-    try {
-      await this.#revokeToken(token);
-    } catch (error) {
-      this.#orphans.add(token);
-      throw error;
-    }
   }
 }
