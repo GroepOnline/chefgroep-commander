@@ -21,6 +21,19 @@ A completed bootstrap phase or green source PR is not evidence that vendor Deskt
 
 See `docs/OPERATING-MODEL.md` for the operator-facing version of these boundaries.
 
+## 2.x product boundary and release sequencing
+
+The post-cutover product rule is **chat-first standalone core before broader product coupling**:
+
+1. the 2.0.x line must preserve direct ChatGPT operator parity while CHE-200 converges the supported fleet and retires vendor Desktop Commander;
+2. Commander core must remain independently deployable without ChefFactory, Brain, ChefShare, Kater or Herdr;
+3. M5 providers/placement may expand the execution fabric only through stable provider contracts;
+4. ChefGroep-specific behavior must attach through explicit extensions/adapters;
+5. public/self-hosted packaging and a future hosted control plane may reuse the same core, gateway, daemon and protocol without a ChefGroep fork.
+
+Before treating M5 productization as complete, remove organization-specific assumptions from generic target contracts. In particular, repository allowlists and workload-grant issuers must become injected policy/provider seams rather than hard-coded `GroepOnline`/ChefFactory behavior. The secure default remains fail-closed. Tracked by CHE-243.
+
+
 ## Phase 0 — Freeze and evidence
 
 Goal: understand exactly what is being retained/replaced before destructive cleanup.
@@ -129,13 +142,14 @@ Exit: first-party cloud-agent access + two-host remote execution with stable dev
 
 Exit: a caller can request a bounded fix/test task without repeated external terminal polling calls.
 
-## Phase 8 — ChefGroep integration
+## Phase 8 — ChefGroep integration (extensions only)
 
 - Kater adapter/chain integration without gateway tool explosion;
 - ChefShare snapshot/evidence backend;
 - Brain semantic event references;
 - Herdr/CI service identities;
 - fleet observability view: uptime, sessions, jobs, recent calls, errors.
+- keep all ChefGroep-specific integrations behind stable Commander extension/event/evidence contracts; no core package may require ChefFactory, Brain, ChefShare, Kater or Herdr to boot or execute.
 
 Exit: Commander is usable as ChefGroep's first-party execution substrate.
 
@@ -166,6 +180,8 @@ Exit: Commander is usable as ChefGroep's first-party execution substrate.
 - provisioning profiles and governed secret/workload identity;
 - placement/pools and capability-aware routing (CHE-192);
 - warm pools only after reset/isolation proof.
+- externalize repository-owner allowlists and workload-grant issuance so generic target code is organization-neutral while deployments remain fail-closed by default;
+- define packaging boundaries for standalone/self-hosted Commander and optional ChefGroep/private extensions.
 
 ### Existing devices versus provisioned targets
 
