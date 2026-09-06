@@ -57,6 +57,19 @@ function buildNativeZig(sha, dir, nativeTarget = target(), overrides = {}) {
   assert.equal(result.status, 0, result.stderr);
   return { ...artifactInfo(dir), binary };
 }
+function buildNativeHost(sha, dir, nativeTarget = target()) {
+  const binary = fakeBinary(dir);
+  const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
+    COMMANDER_NATIVE_BINARY: binary,
+    COMMANDER_NATIVE_TARGET: nativeTarget,
+    COMMANDER_RUSTC_VERSION: 'rustc host test',
+    COMMANDER_CARGO_VERSION: 'cargo host test',
+    COMMANDER_GLIBC_REQUIRED: '2.17',
+    COMMANDER_NATIVE_BUILD_BACKEND: 'host',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return { ...artifactInfo(dir), binary };
+}
 
 test('native artifact carries target, exact binary digest and deterministic package bytes', () => {
   const nativeTarget = target();
@@ -109,6 +122,25 @@ test('native artifact accepts pinned zig provenance without a container image', 
     assert.match(result.stdout, /^native_build_backend=zig$/m);
   } finally {
     for (const dir of [out, unpack, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('host-built native artifact stays usable for local verification but is rejected by strict cutover', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-host-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-host-home-'));
+  try {
+    const built = buildNativeHost(sha, out, nativeTarget);
+    let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`], { HOME: home });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^native_build_backend=host$/m);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native'], { HOME: home });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /host-built native artifact lacks pinned build provenance/);
+  } finally {
+    for (const dir of [out, home]) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

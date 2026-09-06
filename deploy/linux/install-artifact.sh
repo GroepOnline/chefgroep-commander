@@ -99,6 +99,10 @@ if [[ "$SCHEMA" == 2 ]]; then
         [[ "$NATIVE_CARGO_ZIGBUILD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "native artifact lacks pinned cargo-zigbuild version provenance" >&2; exit 1; }
         [[ "$NATIVE_ZIG_TARGET" == "$NATIVE_TARGET".* && "$NATIVE_ZIG_TARGET" =~ \.[0-9]+\.[0-9]+$ ]] || { echo "native artifact has invalid zig target provenance" >&2; exit 1; }
         ;;
+      host)
+        echo "host-built native artifact lacks pinned build provenance; rebuild with the pinned container or zig backend" >&2
+        exit 1
+        ;;
       *) echo "native artifact has unsupported build backend: $NATIVE_BUILD_BACKEND" >&2; exit 1;;
     esac
   fi
