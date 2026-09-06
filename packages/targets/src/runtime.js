@@ -93,8 +93,8 @@ function runtimeConfig(env, { approvedApiHosts: configuredHosts } = {}) {
     );
   }
   const target = String(env.DAYTONA_TARGET || DEFAULT_DAYTONA_TARGET).trim().toLowerCase();
-  if (target !== 'eu') {
-    throw new DaytonaRuntimeConfigError('DAYTONA_TARGET must be eu for ChefGroep company-control');
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(target)) {
+    throw new DaytonaRuntimeConfigError('DAYTONA_TARGET must be a lowercase target identifier');
   }
   return { apiKey, apiUrl, target, otelEnabled: false };
 }
@@ -105,6 +105,7 @@ export async function createDaytonaTargetFabric({
   image = 'ubuntu:24.04',
   grantBroker = null,
   artifactResolver = null,
+  repositoryPolicy = null,
   now = () => Date.now(),
   approvedApiHosts: configuredHosts = undefined,
 } = {}) {
@@ -130,5 +131,5 @@ export async function createDaytonaTargetFabric({
     artifactResolver,
     now,
   });
-  return new TargetFabric({ providers: [provider] });
+  return new TargetFabric({ providers: [provider], repositoryPolicy });
 }
