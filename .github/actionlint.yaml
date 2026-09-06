@@ -2,3 +2,5 @@ self-hosted-runner:
   labels:
     - heavy
     - pr-isolated
+    - artifact-builder
+    - artifact-pr

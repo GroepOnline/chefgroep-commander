@@ -40,6 +40,36 @@ function buildNative(sha, dir, nativeTarget = target(), body, glibcRequired = '2
   assert.equal(result.status, 0, result.stderr);
   return { ...artifactInfo(dir), binary };
 }
+function buildNativeZig(sha, dir, nativeTarget = target(), overrides = {}) {
+  const binary = fakeBinary(dir);
+  const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
+    COMMANDER_NATIVE_BINARY: binary,
+    COMMANDER_NATIVE_TARGET: nativeTarget,
+    COMMANDER_RUSTC_VERSION: 'rustc 1.98.0 test',
+    COMMANDER_CARGO_VERSION: 'cargo 1.98.0 test',
+    COMMANDER_GLIBC_REQUIRED: '2.17',
+    COMMANDER_NATIVE_BUILD_BACKEND: 'zig',
+    COMMANDER_NATIVE_ZIG_VERSION: '0.16.0',
+    COMMANDER_NATIVE_CARGO_ZIGBUILD_VERSION: '0.23.4',
+    COMMANDER_NATIVE_ZIG_TARGET: `${nativeTarget}.2.36`,
+    ...overrides,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return { ...artifactInfo(dir), binary };
+}
+function buildNativeHost(sha, dir, nativeTarget = target()) {
+  const binary = fakeBinary(dir);
+  const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
+    COMMANDER_NATIVE_BINARY: binary,
+    COMMANDER_NATIVE_TARGET: nativeTarget,
+    COMMANDER_RUSTC_VERSION: 'rustc host test',
+    COMMANDER_CARGO_VERSION: 'cargo host test',
+    COMMANDER_GLIBC_REQUIRED: '2.17',
+    COMMANDER_NATIVE_BUILD_BACKEND: 'host',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return { ...artifactInfo(dir), binary };
+}
 
 test('native artifact carries target, exact binary digest and deterministic package bytes', () => {
   const nativeTarget = target();
@@ -61,11 +91,72 @@ test('native artifact carries target, exact binary digest and deterministic pack
     assert.equal(manifest.commanderd_path, 'bin/commanderd');
     assert.equal(manifest.linux_glibc_required, '2.17');
     assert.match(manifest.native_build_image, /^rust:test@sha256:[a-f0-9]{64}$/);
+    assert.equal(manifest.native_build_backend, 'container');
     const bytes = fs.readFileSync(path.join(unpack, 'bin/commanderd'));
     assert.equal(manifest.commanderd_sha256, crypto.createHash('sha256').update(bytes).digest('hex'));
     assert.ok(fs.statSync(path.join(unpack, 'bin/commanderd')).mode & 0o100);
   } finally {
     for (const dir of [a, b, unpack]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('native artifact accepts pinned zig provenance without a container image', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-zig-'));
+  const unpack = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-zig-unpack-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-zig-home-'));
+  try {
+    const built = buildNativeZig(sha, out, nativeTarget);
+    let result = run('tar', ['-xzf', built.artifact, '-C', unpack]);
+    assert.equal(result.status, 0, result.stderr);
+    const manifest = JSON.parse(fs.readFileSync(path.join(unpack, 'release-manifest.json'), 'utf8'));
+    assert.equal(manifest.native_build_backend, 'zig');
+    assert.equal(manifest.native_build_image, null);
+    assert.equal(manifest.native_zig_version, '0.16.0');
+    assert.equal(manifest.native_cargo_zigbuild_version, '0.23.4');
+    assert.equal(manifest.native_zig_target, `${nativeTarget}.2.36`);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, `--expected-sha=${sha}`, '--require-native'], { HOME: home });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^native_build_backend=zig$/m);
+  } finally {
+    for (const dir of [out, unpack, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('host-built native artifact stays usable for local verification but is rejected by strict cutover', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-host-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-host-home-'));
+  try {
+    const built = buildNativeHost(sha, out, nativeTarget);
+    let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`], { HOME: home });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /^native_build_backend=host$/m);
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native'], { HOME: home });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /host-built native artifact lacks pinned build provenance/);
+  } finally {
+    for (const dir of [out, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('native artifact rejects incomplete zig provenance', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-zig-bad-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-zig-bad-home-'));
+  try {
+    const built = buildNativeZig(sha, out, nativeTarget, { COMMANDER_NATIVE_ZIG_VERSION: '' });
+    const result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native'], { HOME: home });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /pinned zig version provenance/);
+  } finally {
+    for (const dir of [out, home]) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -264,6 +355,9 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(workflow, /build-native-release-artifact\.sh "\$SOURCE_SHA" dist-b/);
   assert.match(workflow, /rust:1\.98\.0-bookworm@sha256:[a-f0-9]{64}/);
   assert.match(workflow, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
+  assert.match(workflow, /artifact-pr/);
+  assert.match(workflow, /artifact-builder/);
+  assert.doesNotMatch(workflow, /heavy, artifact-builder/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /install-artifact\.sh/);
   assert.match(workflow, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
