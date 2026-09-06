@@ -43,6 +43,16 @@ function receiptRefs(receipt, fields) {
       .map((field) => [field, receipt[field]])
   );
 }
+
+function durableFailureEvidence(evidence) {
+  return receiptRefs(evidence, [
+    'code',
+    'audit_id',
+    'snapshot_id',
+    'pre_image_ref',
+    'compensation_receipt',
+  ]);
+}
 export class ExecutionCoordinator {
   constructor({ plan, ledger = null } = {}) {
     this.plan = normalizeExecutionPlan(plan);
@@ -120,7 +130,7 @@ export class ExecutionCoordinator {
     record.apply_failure = {
       known_not_applied: Boolean(knownNotApplied),
       reason: typeof reason === 'string' && reason ? reason : null,
-      evidence: evidence == null ? null : clone(evidence),
+      evidence: evidence == null ? null : durableFailureEvidence(evidence),
       failed_at: nowIso(),
     };
     record.state = knownNotApplied ? 'apply_failed' : 'apply_unknown';

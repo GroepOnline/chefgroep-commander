@@ -152,6 +152,32 @@ test('explicit not-applied error is a known failure rather than world uncertaint
   assert.equal(result.operations[0].state, 'apply_failed');
   assert.equal(result.operations[0].apply_failure.known_not_applied, true);
 });
+test('known apply failure persists only allowlisted durable evidence', async () => {
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a')] },
+    handlers: {
+      apply: async () => {
+        throw new OperationNotAppliedError('precondition rejected', {
+          code: 'STALE_HASH',
+          audit_id: 'audit_safe',
+          token: 'secret-token',
+          raw_payload: 'secret-bytes',
+        });
+      },
+      verify: async () => ({ ok: true }),
+      rollback: async () => ({ pre_image_ref: 'unused' }),
+      verifyRollback: async () => ({ ok: true }),
+    },
+  });
+  const result = await runtime.run();
+  assert.deepEqual(result.operations[0].apply_failure.evidence, {
+    code: 'STALE_HASH',
+    audit_id: 'audit_safe',
+  });
+  assert.equal(JSON.stringify(result).includes('secret-token'), false);
+  assert.equal(JSON.stringify(result).includes('secret-bytes'), false);
+});
+
 test('verification uncertainty taints applied descendants and halts without guessing rollback', async () => {
   const failVerify = deferred();
   const applied = [];
