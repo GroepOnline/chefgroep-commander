@@ -25,6 +25,11 @@ Target properties:
 
 ## Repository status
 
+The checkout root is the project root: work directly in
+`/home/joep/Code/GroepOnline/chefgroep-commander`, not `repo/`.
+Source, linked worktrees and installed runtime have distinct ownership; see
+[Workspace layout](docs/WORKSPACE.md). Native builds run on fleet/CI, not Joep's laptop.
+
 The first-party foundation is now substantially converged on `main`: target fabric/grants, native process/task/search ownership, runtime health, typed control contracts, immutable native artifacts, transactional workspaces, portable release-health hardening, and durable control-plane provenance/device routing have landed. M4 production cutover remains gated separately by CHE-199 and CHE-200.
 
 **PR #44 is merged** and its runtime/CI hardening is now baseline on `main`. Commander requires **Node >=22.22.1 with SQLite FTS5**; CI proves the capability explicitly instead of trusting a Node major/minor label. Native `--require-native` artifact verification also requires target/checksum plus glibc and pinned build-image provenance, and smoke/release workflows must use the same authority.

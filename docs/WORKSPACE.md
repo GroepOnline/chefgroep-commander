@@ -1,0 +1,72 @@
+# Workspace layout
+
+## Canonical entry point
+
+The project directory is the product Git root, with a real `.git/` directory:
+
+```text
+Code/GroepOnline/
+  chefgroep-commander/                 product checkout; open this directory
+  .worktrees/chefgroep-commander/      temporary, registered linked worktrees
+  .archive/                          local preservation and recovery material
+```
+
+On Joep's machine the prefix is `/home/joep`. Cloud/fleet checkouts may use a
+different prefix; scripts must derive the root instead of hardcoding that path.
+A linked worktree normally has a `.git` file pointing to shared metadata. That
+is valid Git behavior; it is not a reason to create a second wrapper repository.
+
+Do not put a second product clone under `repo/`, nest linked worktrees inside the
+product checkout, or use a recursive `repo -> .` compatibility symlink. Start
+from this directory, inspect `git status` and the current branch, and explicitly
+name `origin/main` when comparing or fast-forwarding. A task branch is not main,
+and a source checkout is not the installed version.
+
+## Runtime is separate from source
+
+| Surface                                          | Owning location                                          |
+| ------------------------------------------------ | -------------------------------------------------------- |
+| Immutable installed releases and current pointer | `~/.local/share/chefgroep-commander/`                    |
+| Configuration                                    | `${XDG_CONFIG_HOME:-~/.config}/chefgroep-commander/`     |
+| Jobs, screenshots and persistent state           | `${XDG_STATE_HOME:-~/.local/state}/chefgroep-commander/` |
+| Session-only sockets                             | `/run/user/<uid>/`                                       |
+
+Moving source is not deployment. Never move runtime data into Git, copy secrets
+into a worktree, or restart an artifact-owned service merely because source moved.
+Joep's laptop is the operator/editor client. Rust/Zig builds and container
+execution belong on an approved fleet/CI target; a failed fleet route does not
+authorize falling back to a laptop build. Daytona remains a governed execution
+provider, not a substitute GitHub merge queue or independent reviewer.
+
+## Consolidation record — 2026-09-06
+
+The old wrapper tracked only `.gitignore` and `AGENTS.md` and had no remote.
+The product history was promoted intact from its `repo/` child. Its main was
+fast-forwarded from `4aeeadf` to `96e3b29701adfdc68253e4bc20c776a9b5cbfd45`.
+All nine linked worktrees were relocated with `git worktree move`; after the
+common directory move, `git worktree repair` repaired their metadata links.
+
+The old wrapper, its dirty instruction file, cache/runtime directory and archive
+were retained in `../.archive/chefgroep-commander-wrapper-20260906`. A verified
+`chefgroep-commander-pre-consolidation-20260906.bundle` preserves all pre-move refs.
+Tracked diff hashes and untracked artifact hashes matched before/after relocation.
+No branch or worktree was deleted, and no open PR was merged by this operation.
+
+Historical issue-56 changes are superseded by the landed `Policy.lease()` design;
+do not merge that older dirty patch over main. Most transport-hardening changes
+are also landed. Preserve recovery branches until any residual hunks have been
+reviewed individually; squash merges make ancestry alone insufficient evidence.
+Open PR heads remain GitHub-owned and require their normal exact-head gates.
+
+The installed portable CE skill link now targets this checkout's `.cursor/skills`
+satellite. The Codex adapter remains a second-hop link through `~/.agents/skills`.
+Historical `LEARNED.md` and review notes may mention `repo/`; those dated records
+do not override this current placement contract.
+
+## Recovery
+
+Preserve the current work before any rollback. The bundle restores Git refs, not
+uncommitted files; those remain in the retained working trees. Reverse only the
+recorded directory moves, then run `git worktree repair` from the restored common
+repository and retarget the portable skill link. Never use reset/clean to make a
+layout recovery appear clean. Runtime rollback is a separate artifact operation.
