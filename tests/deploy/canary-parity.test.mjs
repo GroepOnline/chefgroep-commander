@@ -25,6 +25,19 @@ test('canary parity schema exists and names identity fields', () => {
   assert.equal(schema.properties.vendor_service_mutated.const, false);
 });
 
+test('passing canary schema requires non-null collector launcher provenance', () => {
+  const schema = JSON.parse(fs.readFileSync('docs/canary-parity.schema.json', 'utf8'));
+  const passRule = schema.allOf?.find(
+    (rule) => rule.if?.properties?.result?.const === 'pass'
+  );
+  assert.ok(passRule, 'pass-specific schema rule must exist');
+  assert.ok(passRule.then.required.includes('collector'));
+  assert.equal(
+    passRule.then.properties.collector.properties.stdio_launcher.type,
+    'object'
+  );
+});
+
 test('identity-only preflight fails closed without behavioral evidence', () => {
   const result = runCanaryParity(baseArgs, { COMMANDER_HOST: '127.0.0.1' });
   assert.equal(result.status, 2);

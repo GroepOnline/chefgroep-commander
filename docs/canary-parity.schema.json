@@ -162,5 +162,23 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "result": { "const": "pass" } },
+        "required": ["result"]
+      },
+      "then": {
+        "required": ["collector"],
+        "properties": {
+          "collector": {
+            "properties": {
+              "stdio_launcher": { "type": "object" }
+            }
+          }
+        }
+      }
+    }
+  ],
   "version": "canary-parity/v1"
 }
