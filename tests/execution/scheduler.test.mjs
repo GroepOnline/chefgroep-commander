@@ -364,6 +364,31 @@ test('re-entrant taint after apply prevents launching verification from a stale 
   assert.equal(verifyCalls, 0);
 });
 
+test('event observer failure cannot corrupt an already-applied operation', async () => {
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a')] },
+    handlers: {
+      apply: async () => ({ pre_image_ref: 'pre:op_a' }),
+      verify: async () => ({ ok: true }),
+      rollback: async () => ({ pre_image_ref: 'restore:op_a' }),
+      verifyRollback: async () => ({ ok: true }),
+    },
+    onEvent: (event) => {
+      if (event.type === 'operation.applied') throw new Error('observer boom');
+    },
+  });
+
+  const result = await runtime.run();
+
+  assert.equal(result.status, 'verified');
+  assert.equal(result.halted, false);
+  assert.equal(result.operations[0].state, 'verified');
+  assert.deepEqual(result.event_delivery, {
+    failure_count: 1,
+    failed_event_types: ['operation.applied'],
+  });
+});
+
 test('verification entry treats pre-start taint as superseded instead of an internal halt', async () => {
   const events = [];
   const runtime = new ExecutionRuntime({

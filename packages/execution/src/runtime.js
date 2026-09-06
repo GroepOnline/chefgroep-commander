@@ -71,6 +71,8 @@ export class ExecutionRuntime {
     this.coordinator = coordinator || new ExecutionCoordinator({ plan, ledger });
     this.handlers = handlers;
     this.onEvent = typeof onEvent === 'function' ? onEvent : null;
+    this.eventDeliveryFailureCount = 0;
+    this.eventDeliveryFailureTypes = new Set();
     this.applyPromises = new Map();
     this.verifyPromises = new Map();
     this.recoveryPromises = new Map();
@@ -81,7 +83,17 @@ export class ExecutionRuntime {
   }
 
   _emit(event) {
-    this.onEvent?.({ execution_id: this.coordinator.executionId, ...event });
+    if (!this.onEvent) return;
+    try {
+      this.onEvent({ execution_id: this.coordinator.executionId, ...event });
+    } catch {
+      // Event delivery is observational and must never alter execution semantics.
+      // Keep only bounded, non-sensitive failure metadata in the run result.
+      this.eventDeliveryFailureCount += 1;
+      if (typeof event?.type === 'string' && event.type) {
+        this.eventDeliveryFailureTypes.add(event.type);
+      }
+    }
   }
 
   _activeOperationCount() {
@@ -364,6 +376,15 @@ export class ExecutionRuntime {
     const snapshot = this.coordinator.snapshot();
     const status = executionStatus(snapshot, this.halt_reason);
     this._emit({ type: 'execution.completed', status });
-    return { status, halted: this.halted, halt_reason: this.halt_reason, ...snapshot };
+    return {
+      status,
+      halted: this.halted,
+      halt_reason: this.halt_reason,
+      event_delivery: {
+        failure_count: this.eventDeliveryFailureCount,
+        failed_event_types: [...this.eventDeliveryFailureTypes].sort(),
+      },
+      ...snapshot,
+    };
   }
 }
