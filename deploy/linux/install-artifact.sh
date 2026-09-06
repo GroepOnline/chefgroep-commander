@@ -52,7 +52,7 @@ assert_unit_install_root() {
   fi
 }
 
-SCHEMA=""; SHA=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; GLIBC_REQUIRED=""; NATIVE_BUILD_IMAGE=""; PROFILE=""
+SCHEMA=""; SHA=""; NATIVE_TARGET=""; COMMANDERD_PATH=""; COMMANDERD_HASH=""; GLIBC_REQUIRED=""; NATIVE_BUILD_IMAGE=""; NATIVE_BUILD_BACKEND=""; NATIVE_ZIG_VERSION=""; NATIVE_CARGO_ZIGBUILD_VERSION=""; NATIVE_ZIG_TARGET=""; PROFILE=""
 while IFS= read -r line; do
   [[ "$line" == *=* ]] || continue
   case "${line%%=*}" in
@@ -63,6 +63,10 @@ while IFS= read -r line; do
     commanderd_sha256) COMMANDERD_HASH="${line#commanderd_sha256=}";;
     linux_glibc_required) GLIBC_REQUIRED="${line#linux_glibc_required=}";;
     native_build_image) NATIVE_BUILD_IMAGE="${line#native_build_image=}";;
+    native_build_backend) NATIVE_BUILD_BACKEND="${line#native_build_backend=}";;
+    native_zig_version) NATIVE_ZIG_VERSION="${line#native_zig_version=}";;
+    native_cargo_zigbuild_version) NATIVE_CARGO_ZIGBUILD_VERSION="${line#native_cargo_zigbuild_version=}";;
+    native_zig_target) NATIVE_ZIG_TARGET="${line#native_zig_target=}";;
     profile) PROFILE="${line#profile=}";;
   esac
 done < <(node "$SCRIPT_DIR/read-release-manifest.mjs" "$STAGE/release-manifest.json")
@@ -85,7 +89,22 @@ if [[ "$SCHEMA" == 2 ]]; then
   [[ "$NATIVE_TARGET" == "$HOST_TARGET" ]] || { echo "native target mismatch: artifact=$NATIVE_TARGET host=$HOST_TARGET" >&2; exit 1; }
   if (( REQUIRE_NATIVE == 1 )); then
     [[ "$GLIBC_REQUIRED" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "native artifact lacks glibc compatibility evidence" >&2; exit 1; }
-    [[ "$NATIVE_BUILD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "native artifact lacks pinned build-image provenance" >&2; exit 1; }
+    case "$NATIVE_BUILD_BACKEND" in
+      ""|container)
+        [[ "$NATIVE_BUILD_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] || { echo "native artifact lacks pinned build-image provenance" >&2; exit 1; }
+        ;;
+      zig)
+        [[ -z "$NATIVE_BUILD_IMAGE" ]] || { echo "zig native artifact must not claim a container build image" >&2; exit 1; }
+        [[ "$NATIVE_ZIG_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "native artifact lacks pinned zig version provenance" >&2; exit 1; }
+        [[ "$NATIVE_CARGO_ZIGBUILD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "native artifact lacks pinned cargo-zigbuild version provenance" >&2; exit 1; }
+        [[ "$NATIVE_ZIG_TARGET" == "$NATIVE_TARGET".* && "$NATIVE_ZIG_TARGET" =~ \.[0-9]+\.[0-9]+$ ]] || { echo "native artifact has invalid zig target provenance" >&2; exit 1; }
+        ;;
+      host)
+        echo "host-built native artifact lacks pinned build provenance; rebuild with the pinned container or zig backend" >&2
+        exit 1
+        ;;
+      *) echo "native artifact has unsupported build backend: $NATIVE_BUILD_BACKEND" >&2; exit 1;;
+    esac
   fi
   if [[ -n "$GLIBC_REQUIRED" ]]; then
     HOST_GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
@@ -105,7 +124,7 @@ fi
 (( REQUIRE_NATIVE == 0 || SCHEMA == 2 )) || { echo "native artifact required for cutover" >&2; exit 1; }
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
 (( NODE_MAJOR >= 22 )) || { echo "node>=22 required (got $NODE_MAJOR)" >&2; exit 1; }
-printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux_glibc_required=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$GLIBC_REQUIRED" "$APPLY" "$ACTIVATE" "$START_MODE"
+printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux_glibc_required=%s\nnative_build_backend=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$GLIBC_REQUIRED" "${NATIVE_BUILD_BACKEND:-container}" "$APPLY" "$ACTIVATE" "$START_MODE"
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
 assert_unit_install_root
 
