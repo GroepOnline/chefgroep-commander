@@ -25,6 +25,15 @@ function receiptRef(receipt, fields) {
   }
   return null;
 }
+
+function receiptRefs(receipt, fields) {
+  if (!receipt || typeof receipt !== 'object') return {};
+  return Object.fromEntries(
+    fields
+      .filter((field) => typeof receipt[field] === 'string' && receipt[field])
+      .map((field) => [field, receipt[field]])
+  );
+}
 export class ExecutionCoordinator {
   constructor({ plan, ledger = null } = {}) {
     this.plan = normalizeExecutionPlan(plan);
@@ -109,7 +118,7 @@ export class ExecutionCoordinator {
     if (record.side_effect.class === 'compensatable' && !record.rollback.compensation_action) {
       throw new Error(`compensatable operation ${operationId} requires compensation_action`);
     }
-    record.applied_receipt = clone(receipt);
+    record.applied_receipt = receiptRefs(receipt, ['snapshot_id', 'pre_image_ref', 'audit_id']);
     record.state = 'applied';
     record.updated_at = nowIso();
     this._persist();
@@ -165,7 +174,12 @@ export class ExecutionCoordinator {
     ) {
       throw new Error(`rollback for ${operationId} requires a durable receipt reference`);
     }
-    record.rollback_receipt = clone(receipt);
+    record.rollback_receipt = receiptRefs(receipt, [
+      'snapshot_id',
+      'pre_image_ref',
+      'compensation_receipt',
+      'audit_id',
+    ]);
     record.state = 'rolled_back';
     record.updated_at = nowIso();
     this._persist();

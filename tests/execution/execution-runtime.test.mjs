@@ -134,6 +134,43 @@ test('execution ledger persists references and receipts atomically without pre-i
   const mode = fs.statSync(ledger.fileFor('exec-persist')).mode & 0o777;
   assert.equal(mode, 0o600);
 });
+test('execution ledger persists only allowlisted durable receipt references', () => {
+  const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-exec-receipt-redaction-'));
+  const ledger = new ExecutionLedger({ persistDir });
+  const coordinator = new ExecutionCoordinator({
+    plan: { execution_id: 'exec-receipt-redaction', operations: [op('patch')] },
+    ledger,
+  });
+  coordinator.dispatch('patch');
+  coordinator.applied('patch', {
+    snapshot_id: 'snap_patch',
+    audit_id: 'audit_apply',
+    raw_pre_image: 'secret-bytes',
+    token: 'secret-token',
+  });
+  coordinator.completeVerification('patch', { ok: false, reason: 'force recovery' });
+  coordinator.startRollback('patch');
+  coordinator.completeRollback('patch', {
+    pre_image_ref: 'snapshot://snap_patch',
+    audit_id: 'audit_rollback',
+    raw_pre_image: 'restored-secret-bytes',
+    token: 'restored-secret-token',
+  });
+
+  const restored = ledger.load('exec-receipt-redaction');
+  assert.deepEqual(restored.operations[0].applied_receipt, {
+    snapshot_id: 'snap_patch',
+    audit_id: 'audit_apply',
+  });
+  assert.deepEqual(restored.operations[0].rollback_receipt, {
+    pre_image_ref: 'snapshot://snap_patch',
+    audit_id: 'audit_rollback',
+  });
+  const serialized = JSON.stringify(restored);
+  assert.equal(serialized.includes('secret-bytes'), false);
+  assert.equal(serialized.includes('secret-token'), false);
+});
+
 test('compensatable admission requires an explicit compensation action', () => {
   assert.throws(
     () =>
