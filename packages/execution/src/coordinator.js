@@ -225,6 +225,9 @@ export class ExecutionCoordinator {
         if (!record.depends_on.includes(parent) || seen.has(record.operation_id)) continue;
         seen.add(record.operation_id);
         queue.push(record.operation_id);
+        // `verified` is intentionally not terminal for causal invalidation. A descendant
+        // may verify while an applied-only ancestor is still unverified; if that ancestor
+        // later fails verification, the descendant must recover even after local success.
         if (TERMINAL_RECOVERY_STATES.has(record.state) || record.state === 'cancelled') continue;
         record.state = 'tainted';
         record.tainted_by = [...new Set([...(record.tainted_by || []), failedId])];

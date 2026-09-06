@@ -113,6 +113,27 @@ test('verification failure taints descendants and rollback itself requires evide
   coordinator.verifyRollback('c', { ok: true, evidence: { hash: 'sha256:restored' } });
   assert.equal(coordinator.get('c').state, 'rollback_verified');
 });
+test('verified descendants are tainted when an upstream applied dependency later fails verification', () => {
+  const coordinator = new ExecutionCoordinator({
+    plan: {
+      execution_id: 'exec-verified-descendant-taint',
+      operations: [op('a'), op('b', { depends_on: ['a'] })],
+    },
+  });
+  apply(coordinator, 'a');
+  apply(coordinator, 'b');
+  coordinator.completeVerification('b', { ok: true, evidence: { local: 'green' } });
+  assert.equal(coordinator.get('b').state, 'verified');
+
+  coordinator.completeVerification('a', { ok: false, reason: 'ancestor postcondition mismatch' });
+
+  assert.equal(coordinator.get('b').state, 'tainted');
+  assert.deepEqual(coordinator.get('b').tainted_by, ['a']);
+  coordinator.startRollback('b');
+  coordinator.completeRollback('b', { snapshot_id: 'snap_b' });
+  coordinator.verifyRollback('b', { ok: true, evidence: { restored: true } });
+  assert.equal(coordinator.get('b').state, 'rollback_verified');
+});
 test('execution ledger persists references and receipts atomically without pre-image bytes', () => {
   const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-exec-'));
   const ledger = new ExecutionLedger({ persistDir });
