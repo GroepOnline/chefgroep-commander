@@ -34,7 +34,9 @@ if (args[0] === 'lease') {
     expires_at: expires,
     provider_expires_at: new Date(Date.now() + 60 * 60_000).toISOString(),
     repository: 'ExampleOrg/ExampleRepo',
-    permissions: { contents: 'read' },
+    permissions: process.env.TEST_EXTRA_PERMISSION === '1'
+      ? { contents: 'read', issues: 'write' }
+      : { contents: 'read' },
     git: { username: 'x-access-token', password: '${SECRET}' },
   }));
   process.exit(0);
@@ -112,6 +114,29 @@ test('command broker leases and revokes without token in argv', async () => {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+test('command broker rejects and revokes grants with additional write permissions', async () => {
+  const { dir, helper, log } = await fixture();
+  try {
+    const broker = new CommandWorkloadGrantBroker({
+      repositoryPolicy,
+      command: helper,
+      env: { TEST_GRANT_LOG: log, TEST_EXTRA_PERMISSION: '1' },
+      ttlSeconds: 600,
+    });
+    await assert.rejects(
+      broker.lease(['grant://github/read-only'], {
+        repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
+      }),
+      /mis-scoped credential/,
+    );
+    const rows = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(rows[1].args, ['release']);
+    assert.equal(rows[1].input.token, SECRET);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('command broker fails before helper for unsupported grants', async () => {
   const { dir, helper, log } = await fixture();
   try {

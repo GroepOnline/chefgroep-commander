@@ -67,6 +67,14 @@ function authorizedRepository(policy, repoUrl) {
   }
 }
 
+function hasLeastPrivilegeGitPermissions(permissions) {
+  if (!permissions || typeof permissions !== 'object' || Array.isArray(permissions)) return false;
+  const entries = Object.entries(permissions);
+  if (!entries.length || permissions.contents !== 'read') return false;
+  const allowed = new Set(['contents', 'metadata']);
+  return entries.every(([name, level]) => allowed.has(name) && level === 'read');
+}
+
 function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 } = {}) {
   return new Promise((resolve, reject) => {
     const child = spawn(command, args, {
@@ -154,7 +162,7 @@ export class CommandWorkloadGrantBroker extends WorkloadGrantBroker {
       }
       throw error;
     }
-    if (parsed.repository !== repository || parsed.permissions?.contents !== 'read') {
+    if (parsed.repository !== repository || !hasLeastPrivilegeGitPermissions(parsed.permissions)) {
       try {
         await this.#revokeOrphan(lease.git.password);
       } catch {
