@@ -161,6 +161,26 @@ export class StdioMcpClient {
   }
 }
 
+export async function activatedReleaseIdentity(activatedPath, expectedReleaseSha) {
+  if (!path.isAbsolute(activatedPath || '') || !SHA40.test(expectedReleaseSha || ''))
+    throw new Error('activated_release_identity_invalid');
+  const root = await fs.realpath(activatedPath);
+  let manifest;
+  try {
+    manifest = JSON.parse(await fs.readFile(path.join(root, 'release-manifest.json'), 'utf8'));
+  } catch {
+    throw new Error('activated_release_manifest_invalid');
+  }
+  if (
+    manifest?.product !== 'chefgroep-commander' ||
+    ![1, 2].includes(manifest.schema_version) ||
+    !SHA40.test(manifest.git_sha || '')
+  )
+    throw new Error('activated_release_manifest_invalid');
+  if (manifest.git_sha !== expectedReleaseSha) throw new Error('activated_release_sha_mismatch');
+  return { source_sha: manifest.git_sha, schema_version: manifest.schema_version };
+}
+
 export async function launcherIdentity(activatedPath, command) {
   if (!path.isAbsolute(activatedPath || '') || !path.isAbsolute(command || ''))
     throw new Error('launcher_paths_must_be_absolute');
@@ -203,6 +223,13 @@ function validate(options) {
   const taskTimeout = options.taskTimeoutMs ?? DEFAULT_TASK_TIMEOUT_MS;
   if (!Number.isInteger(taskTimeout) || taskTimeout < 1_000 || taskTimeout > MAX_TASK_TIMEOUT_MS)
     failures.push('invalid_task_timeout_ms');
+  const releaseIdentity = options.releaseIdentity;
+  if (
+    !releaseIdentity ||
+    releaseIdentity.source_sha !== options.releaseSha ||
+    ![1, 2].includes(releaseIdentity.schema_version)
+  )
+    failures.push('missing_or_invalid_activated_release_identity');
   const identity = options.launcherIdentity;
   if (
     !identity ||
@@ -468,7 +495,7 @@ export async function collectRuntimeEvidence(options, clients) {
     result: failures.length ? 'fail' : 'pass',
     fail_reasons: [...new Set(failures)],
     release: {
-      source_sha: options.releaseSha,
+      source_sha: options.releaseIdentity?.source_sha ?? options.releaseSha,
       artifact_digest: options.artifactDigest,
       native_component_digest: options.nativeDigest,
       activated_path: options.activatedPath,
@@ -535,6 +562,7 @@ if (isMain) {
       options.activatedPath || '',
       'packages/mcp-compat/bin/commander-stdio.mjs'
     );
+    options.releaseIdentity = await activatedReleaseIdentity(options.activatedPath, options.releaseSha);
     options.launcherIdentity = await launcherIdentity(options.activatedPath, options.stdioCommand);
     const failures = validate(options);
     if (failures.length) throw new Error(failures.join(','));

@@ -46,8 +46,11 @@ The stdio executable is shipped at
 and native artifacts. The collector resolves that exact executable automatically;
 an explicit `--stdio-command` must resolve to the same release-owned path. It
 records its real path, SHA-256 and package version in `collector.stdio_launcher`.
-No generated shell wrapper, package installation, donor service or TypeScript
-build is needed. Node must satisfy the release's Node requirement.
+Before either client path runs, the collector also reads the activated release's
+`release-manifest.json` and requires its product/schema and `git_sha` to match the
+declared `--release-sha`; a caller-supplied SHA cannot relabel another installed
+release. No generated shell wrapper, package installation, donor service or
+TypeScript build is needed. Node must satisfy the release's Node requirement.
 
 This is a first-party **Commander gateway stdio facade**: it exposes the gateway's
 `machine.*` catalog over newline JSON-RPC, not the source-only donor-compatible

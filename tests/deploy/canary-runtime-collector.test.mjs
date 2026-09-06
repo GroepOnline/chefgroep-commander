@@ -9,6 +9,7 @@ import {
   collectRuntimeEvidence,
   HttpMcpClient,
   StdioMcpClient,
+  activatedReleaseIdentity,
   launcherIdentity,
 } from '../../scripts/canary-runtime-collector.mjs';
 
@@ -26,6 +27,7 @@ const options = {
   probeFile: 'probe.txt',
   probeNeedle: 'needle',
   httpUrl: 'http://127.0.0.1:18791/mcp',
+  releaseIdentity: { source_sha: 'a'.repeat(40), schema_version: 2 },
   launcherIdentity: {
     path: '/opt/commander/releases/a/packages/mcp-compat/bin/commander-stdio.mjs',
     sha256: 'f'.repeat(64),
@@ -251,6 +253,44 @@ test('missing launcher provenance fails before probing', async () => {
     { http, stdio: new FakeClient() }
   );
   assert.ok(artifact.fail_reasons.includes('missing_launcher_identity'));
+  assert.deepEqual(http.calls, []);
+});
+
+test('activated release identity rejects a claimed SHA that disagrees with the installed manifest', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-release-identity-'));
+  const manifestSha = '1'.repeat(40);
+  try {
+    await fs.writeFile(
+      path.join(root, 'release-manifest.json'),
+      JSON.stringify({
+        schema_version: 2,
+        product: 'chefgroep-commander',
+        version: '0.2.0',
+        git_sha: manifestSha,
+        artifact_format: 'runtime-native-tar-gzip-v2',
+      })
+    );
+    assert.deepEqual(await activatedReleaseIdentity(root, manifestSha), {
+      source_sha: manifestSha,
+      schema_version: 2,
+    });
+    await assert.rejects(
+      activatedReleaseIdentity(root, '2'.repeat(40)),
+      /activated_release_sha_mismatch/
+    );
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});
+
+test('collector cannot pass with release identity that disagrees with the claimed source SHA', async () => {
+  const http = new FakeClient();
+  const artifact = await collectRuntimeEvidence(
+    { ...options, releaseIdentity: { source_sha: '2'.repeat(40), schema_version: 2 } },
+    { http, stdio: new FakeClient() }
+  );
+  assert.equal(artifact.result, 'fail');
+  assert.ok(artifact.fail_reasons.includes('missing_or_invalid_activated_release_identity'));
   assert.deepEqual(http.calls, []);
 });
 
