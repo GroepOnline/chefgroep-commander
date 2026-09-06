@@ -99,6 +99,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       provider: 'daytona',
       request_id: request.request_id,
       repository: workspace.repo_url,
+      repository_identity: workspace.repository_identity,
       purpose: 'git.clone',
     });
     try {
@@ -311,9 +312,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         language: 'python',
           labels: {
             ...request.labels,
-            'chef.lifecycle': 'ephemeral',
-            'chef.profile': request.profile,
-            'chef.request_id': request.request_id,
+            'commander.lifecycle': 'ephemeral',
+            'commander.profile': request.profile,
+            'commander.request_id': request.request_id,
           },
           // Cost cap: auto-stop after at most 60 minutes of inactivity even for
           // longer-lived (non-disposable) targets. Disposable targets set an

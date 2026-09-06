@@ -2,8 +2,10 @@ import { normalizePrepareRequest, TargetPolicyError, UnsupportedTargetProviderEr
 
 export class TargetFabric {
   #providers = new Map();
+  #repositoryPolicy = null;
 
-  constructor({ providers = [] } = {}) {
+  constructor({ providers = [], repositoryPolicy = null } = {}) {
+    this.#repositoryPolicy = repositoryPolicy;
     for (const provider of providers) this.register(provider);
   }
 
@@ -23,7 +25,7 @@ export class TargetFabric {
   }
 
   async prepare(input) {
-    const request = normalizePrepareRequest(input);
+    const request = normalizePrepareRequest(input, { repositoryPolicy: this.#repositoryPolicy });
     const provider = this.provider(request.provider);
     const prepared = await provider.prepare(request);
     if (!prepared?.provider_ref?.id) throw new TypeError('provider result must include provider_ref.id');

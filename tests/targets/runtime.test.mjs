@@ -99,14 +99,25 @@ test('runtime composition fails before SDK load when service credential is missi
   assert.equal(loaded, false);
 });
 
-test('runtime composition rejects non-EU Daytona target', async () => {
+test('runtime composition accepts a configured Daytona target without ChefGroep region policy', async () => {
+  const seen = {};
+  await createDaytonaTargetFabric({
+    env: { COMMANDER_DAYTONA_TARGETS: '1', DAYTONA_API_KEY: KEY, DAYTONA_TARGET: 'us' },
+    loadSdk: async () => fakeSdk(seen),
+  });
+  assert.equal(seen.config.target, 'us');
+});
+
+test('runtime composition rejects malformed Daytona target identifiers', async () => {
+  let loaded = false;
   await assert.rejects(
     createDaytonaTargetFabric({
-      env: { COMMANDER_DAYTONA_TARGETS: '1', DAYTONA_API_KEY: KEY, DAYTONA_TARGET: 'us' },
-      loadSdk: async () => fakeSdk({}),
+      env: { COMMANDER_DAYTONA_TARGETS: '1', DAYTONA_API_KEY: KEY, DAYTONA_TARGET: '../eu' },
+      loadSdk: async () => { loaded = true; return fakeSdk({}); },
     }),
-    /DAYTONA_TARGET must be eu/,
+    /DAYTONA_TARGET must be a lowercase target identifier/,
   );
+  assert.equal(loaded, false);
 });
 test('runtime composition rejects an unapproved HTTPS Daytona API host', async () => {
   let loaded = false;
