@@ -270,6 +270,26 @@ test('failed rollback verification stops reverse recovery explicitly', async () 
   assert.equal(result.operations[0].state, 'rollback_verify_failed');
   assert.match(result.halt_reason, /^rollback_verify_failed:op_a$/);
 });
+test('successful verification persists only allowlisted durable evidence', async () => {
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a')] },
+    handlers: {
+      apply: async () => ({ pre_image_ref: 'pre:a' }),
+      verify: async () => ({
+        ok: true,
+        evidence: { audit_id: 'audit_safe', token: 'secret-token', raw_payload: 'secret-bytes' },
+      }),
+      rollback: async () => ({ pre_image_ref: 'restore:a' }),
+      verifyRollback: async () => ({ ok: true }),
+    },
+  });
+  const result = await runtime.run();
+  assert.equal(result.status, 'verified');
+  assert.deepEqual(result.operations[0].verification.evidence, { audit_id: 'audit_safe' });
+  assert.equal(JSON.stringify(result).includes('secret-token'), false);
+  assert.equal(JSON.stringify(result).includes('secret-bytes'), false);
+});
+
 test('rollback verification failure persists only allowlisted durable evidence', async () => {
   const runtime = new ExecutionRuntime({
     plan: { operations: [op('op_a')] },
@@ -285,6 +305,26 @@ test('rollback verification failure persists only allowlisted durable evidence',
     },
   });
   const result = await runtime.run();
+  assert.deepEqual(result.operations[0].rollback_verification.evidence, { audit_id: 'audit_safe' });
+  assert.equal(JSON.stringify(result).includes('secret-token'), false);
+  assert.equal(JSON.stringify(result).includes('secret-bytes'), false);
+});
+
+test('successful rollback verification persists only allowlisted durable evidence', async () => {
+  const runtime = new ExecutionRuntime({
+    plan: { operations: [op('op_a')] },
+    handlers: {
+      apply: async () => ({ pre_image_ref: 'pre:a' }),
+      verify: async () => ({ ok: false, reason: 'bad state' }),
+      rollback: async () => ({ pre_image_ref: 'restore:a' }),
+      verifyRollback: async () => ({
+        ok: true,
+        evidence: { audit_id: 'audit_safe', token: 'secret-token', raw_payload: 'secret-bytes' },
+      }),
+    },
+  });
+  const result = await runtime.run();
+  assert.equal(result.status, 'recovered');
   assert.deepEqual(result.operations[0].rollback_verification.evidence, { audit_id: 'audit_safe' });
   assert.equal(JSON.stringify(result).includes('secret-token'), false);
   assert.equal(JSON.stringify(result).includes('secret-bytes'), false);
