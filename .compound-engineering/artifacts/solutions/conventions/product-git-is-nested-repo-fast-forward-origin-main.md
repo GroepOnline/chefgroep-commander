@@ -25,6 +25,13 @@ tags:
 
 # Product git is nested repo/; fast-forward by naming origin/main
 
+> **Historical layout, superseded 2026-09-06.** The product Git root is now
+> `/home/joep/Code/GroepOnline/chefgroep-commander` itself. Do not recreate the
+> wrapper or `repo/` nesting. Current placement and preservation guidance:
+> `docs/WORKSPACE.md`. The actor-split example below is historical, not approval
+> authority; current independent-review policy requires actual trust-domain
+> isolation, not merely two logins on one builder machine.
+
 ## Context
 
 The GroepOnline product clone lives in a nested directory named repo, under a parent wrapper checkout. That wrapper git ignores the nested product directory, has no remotes, and must not be pushed. Agents that treat the wrapper as the product remote, or that run unadorned `git pull` / `git merge --ff-only` on `main`, follow the wrong ref. On this clone `branch.main.merge` has pointed at the open Cloud-Agent feature branch `cursor/setup-cloud-environment-e986` (GroepOnline/chefgroep-commander#46) while `origin/main` was already ahead. Dirt on `main` also blocks a fast-forward, and a pre-fast-forward husky run is the wrong place to park recovery.

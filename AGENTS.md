@@ -6,6 +6,17 @@ Build ChefGroep Commander into a first-party distributed execution substrate. De
 
 ## Operating mode
 
+The project directory itself is the product Git root. On Joep's workspace use
+`/home/joep/Code/GroepOnline/chefgroep-commander`, never a nested `repo/`.
+Linked worktrees live outside it under `../.worktrees/chefgroep-commander/`.
+Installed releases, configuration and runtime state stay in their XDG locations,
+not in this source checkout. See `docs/WORKSPACE.md` for the layout and recovery.
+Do not create another wrapper Git repository or a recursive `repo -> .` symlink.
+
+Laptop `joep` is an operator/editor client: no Rust/Zig builds, Docker runtime,
+or new persistent services. Run native builds and container tasks on the approved
+fleet/CI lane. Rust commands below describe cloud/fleet validation only.
+
 Work autonomously. Inspect before changing. Prefer small reviewable commits grouped by architectural concern. Keep evidence in the repository. Do not stop for minor implementation choices when the docs already define the direction.
 
 ## Hard boundaries
