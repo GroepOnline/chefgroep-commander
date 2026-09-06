@@ -95,6 +95,32 @@ test('native task start/status completes through persistent client contract', as
   }
 });
 
+test('native task shares one policy lease across authorization and budget accounting', async () => {
+  const { cwd, supervisor, client, runner } = await fixture();
+  const leasePolicy = supervisor.leasePolicy.bind(supervisor);
+  let leaseCalls = 0;
+  supervisor.leasePolicy = () => {
+    leaseCalls += 1;
+    return leasePolicy();
+  };
+  try {
+    const started = await runner.start({
+      task_id: 'task_native_single_lease',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2000,
+    });
+    assert.equal(started.status, 'running');
+    assert.equal(leaseCalls, 1);
+    await runner.cancel(started.task_id);
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('native task cancel preserves rejected semantics', async () => {
   const { cwd, supervisor, client, runner } = await fixture();
   try {

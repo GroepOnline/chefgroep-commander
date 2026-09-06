@@ -85,18 +85,20 @@ export class NativeTaskRunner {
       cwd: request.cwd,
       binaries: this.binaries,
     });
+    const requestPolicy = this.supervisor.leasePolicy();
     const prepared = this.supervisor.prepareExec({
       session_id: session.session_id,
       executable: invocation.executable,
       args: invocation.args,
       cwd: request.cwd,
+      policy: requestPolicy,
     });
     // Capture the request-scoped wall-time budget once at task start. The
-    // supervisor's policy is gateway-lifetime, so lease a fresh budget here:
-    // it must shrink with the task's own lifetime, never with gateway uptime
+    // request policy starts with this task and is shared with prepareExec, so
+    // authorization and wall-time accounting cannot drift into separate leases.
     // (#56). The native poll loop stops on min(request timeout, task budget)
     // or a long-lived agent child would outlive the enforced budget.
-    const budgetMs = this.supervisor.leasePolicy?.().remainingWallTimeMs() ?? null;
+    const budgetMs = requestPolicy.remainingWallTimeMs();
     const meta = {
       request,
       session_id: session.session_id,

@@ -83,6 +83,34 @@ test('step budget fail-closes a request that exceeds its spawn count', async () 
   }, policy);
 });
 
+test('spawnSync honors an explicit request policy lease', async () => {
+  const policy = Policy.sandboxed({
+    principal: { id: 'mcp', kind: 'chatgpt' },
+    budgets: { stepCount: 1, wallTimeMs: 30_000 },
+  });
+  await withJob(async ({ supervisor, session, device_id }) => {
+    const requestPolicy = supervisor.leasePolicy();
+    const first = supervisor.spawnSync({
+      device_id,
+      session_id: session.session_id,
+      command: 'printf one',
+      policy: requestPolicy,
+    });
+    const result = await supervisor.waitFor(first, { wait: 'exit', timeoutMs: 5000 });
+    assert.equal(result.stdout, 'one');
+    assert.throws(
+      () =>
+        supervisor.spawnSync({
+          device_id,
+          session_id: session.session_id,
+          command: 'printf two',
+          policy: requestPolicy,
+        }),
+      (err) => err instanceof PolicyDeniedError && /step budget/.test(err.message)
+    );
+  }, policy);
+});
+
 test('wall-time budget is enforced in waitFor (extend evaluateWait, do not fork)', async () => {
   const started = Date.now();
   const policy = Policy.sandboxed({

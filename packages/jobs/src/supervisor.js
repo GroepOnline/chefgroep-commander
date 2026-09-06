@@ -120,7 +120,7 @@ export class JobSupervisor {
     if (!session_id) throw new AffinityError('session_id is required to spawn a job');
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
-    const activePolicy = requestPolicy ?? this.policy.lease();
+    const activePolicy = requestPolicy ?? this.leasePolicy();
     activePolicy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
@@ -151,7 +151,7 @@ export class JobSupervisor {
     if (!executable) throw new Error('executable is required');
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
-    const activePolicy = requestPolicy ?? this.policy.lease();
+    const activePolicy = requestPolicy ?? this.leasePolicy();
     activePolicy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
@@ -187,13 +187,14 @@ export class JobSupervisor {
     idleMs = 200,
     onData = null,
     secrets = [],
+    policy: requestPolicy = null,
   } = {}) {
     assertDeviceAffinity(device_id || this.device_id, this.device_id);
     if (!session_id) throw new AffinityError('session_id is required to spawn a job');
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
 
-    const activePolicy = this.policy.lease();
+    const activePolicy = requestPolicy ?? this.leasePolicy();
     activePolicy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);

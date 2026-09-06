@@ -1344,8 +1344,9 @@ export function createGateway(options) {
           : 'legacy_shell';
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
-        taskPolicy.assertFs('read', cwd);
-        if (executionMode === 'raw_shell') taskPolicy.assertShell();
+        const requestPolicy = taskPolicy.lease();
+        requestPolicy.assertFs('read', cwd);
+        if (executionMode === 'raw_shell') requestPolicy.assertShell();
         const runSession = taskSupervisor.openSession({
           session_id: addr.session_id,
           cwd,
@@ -1358,6 +1359,7 @@ export function createGateway(options) {
           ...(executable ? { executable, args: argv } : { command }),
           cwd,
           envOverlay: args.env_overlay || {},
+          policy: requestPolicy,
         };
         let envelope;
         if (nativeRunClient) {
@@ -1369,7 +1371,7 @@ export function createGateway(options) {
           // The native path bounds the run by a single timeout, so fold the
           // request-scoped policy wall-time budget (fresh lease, not the
           // gateway-lifetime remaining) in here to match the Node supervisor.
-          const budgetMs = taskPolicy.lease().remainingWallTimeMs();
+          const budgetMs = requestPolicy.remainingWallTimeMs();
           const timeoutMs =
             budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
           envelope = await runWithCommanderdClient({
@@ -1378,7 +1380,7 @@ export function createGateway(options) {
             timeoutMs,
             host: deviceId,
             auditStore: taskSupervisor.auditStore,
-            principal: taskPolicy.principal.id,
+            principal: requestPolicy.principal.id,
           });
         } else {
           ({ result: envelope } = await taskSupervisor.run({
