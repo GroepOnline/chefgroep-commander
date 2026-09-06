@@ -7,6 +7,7 @@ import test from 'node:test';
 import {
   FileEngine,
   SnapshotNotFoundError,
+  StaleHashError,
   WorkspaceChangedError,
   WorkspaceGuard,
   WorkspaceTransactionEngine,
@@ -32,7 +33,12 @@ async function setup() {
   git(root, 'add', '.');
   git(root, 'commit', '-qm', 'initial');
   const policy = Policy.sandboxed({ allowedDirectories: [root] });
-  const fileEngine = new FileEngine({ allowedDirectories: [root], snapshotDir: snapshots, cwd: root, policy });
+  const fileEngine = new FileEngine({
+    allowedDirectories: [root],
+    snapshotDir: snapshots,
+    cwd: root,
+    policy,
+  });
   const guard = new WorkspaceGuard({ leases: new LeaseRegistry({ defaultTtlMs: 60_000 }) });
   const tx = new WorkspaceTransactionEngine({ fileEngine, workspaceGuard: guard });
   return { parent, root, fileEngine, guard, tx };
@@ -47,11 +53,15 @@ test('workspace read/list/search are bounded and repo-relative', async () => {
     assert.equal(read.truncated, true);
     assert.match(read.window_sha256, /^[0-9a-f]{64}$/);
     const listed = await ctx.tx.list({ root: ctx.root, path: '.', max_entries: 10 });
-    assert.ok(listed.entries.some((entry) => entry.name === 'tracked.txt' && entry.type === 'file'));
+    assert.ok(
+      listed.entries.some((entry) => entry.name === 'tracked.txt' && entry.type === 'file')
+    );
     const searched = await ctx.tx.search({ root: ctx.root, query: 'alpha', max_results: 1 });
     assert.equal(searched.matches.length, 1);
     assert.equal(searched.truncated, true);
-  } finally { await fs.rm(ctx.parent, { recursive: true, force: true }); }
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
 });
 test('workspace patch requires active owner lease and exact fingerprint', async () => {
   const ctx = await setup();
@@ -71,40 +81,92 @@ test('workspace patch requires active owner lease and exact fingerprint', async 
     assert.notEqual(patched.workspace.fingerprint, claim.workspace.fingerprint);
     await assert.rejects(
       ctx.tx.patch({
-        root: ctx.root, owner_id: 'agent:a', lease_id: claim.lease.lease_id,
+        root: ctx.root,
+        owner_id: 'agent:a',
+        lease_id: claim.lease.lease_id,
         expected_fingerprint: claim.workspace.fingerprint,
-        path: 'tracked.txt', old_string: 'gamma', new_string: 'delta',
+        path: 'tracked.txt',
+        old_string: 'gamma',
+        new_string: 'delta',
       }),
-      (err) => err instanceof WorkspaceChangedError && err.code === 'WORKSPACE_CHANGED',
+      (err) => err instanceof WorkspaceChangedError && err.code === 'WORKSPACE_CHANGED'
     );
-  } finally { await fs.rm(ctx.parent, { recursive: true, force: true }); }
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
 });
 test('snapshot and revert restore the claimed workspace state', async () => {
   const ctx = await setup();
   try {
     const claim = ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
     const snap = await ctx.tx.snapshot({
-      root: ctx.root, owner_id: 'agent:a', lease_id: claim.lease.lease_id,
-      expected_fingerprint: claim.workspace.fingerprint, paths: ['tracked.txt'],
+      root: ctx.root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: claim.workspace.fingerprint,
+      paths: ['tracked.txt'],
     });
     assert.match(snap.snapshot_id, /^snap_[0-9a-f]{32}$/);
     const patched = await ctx.tx.patch({
-      root: ctx.root, owner_id: 'agent:a', lease_id: claim.lease.lease_id,
+      root: ctx.root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
       expected_fingerprint: claim.workspace.fingerprint,
-      path: 'tracked.txt', old_string: 'beta', new_string: 'changed',
+      path: 'tracked.txt',
+      old_string: 'beta',
+      new_string: 'changed',
     });
     const reverted = await ctx.tx.revert({
-      root: ctx.root, owner_id: 'agent:a', lease_id: claim.lease.lease_id,
-      expected_fingerprint: patched.workspace.fingerprint, snapshot_id: snap.snapshot_id,
+      root: ctx.root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: patched.workspace.fingerprint,
+      snapshot_id: snap.snapshot_id,
     });
     assert.equal(await fs.readFile(path.join(ctx.root, 'tracked.txt'), 'utf8'), 'alpha\nbeta\n');
     assert.equal(reverted.mutation.files_changed[0].path, 'tracked.txt');
-  } finally { await fs.rm(ctx.parent, { recursive: true, force: true }); }
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
 });
 
 test('snapshot ids cannot escape the snapshot metadata directory', async () => {
   const ctx = await setup();
   try {
     await assert.rejects(ctx.fileEngine.snapshots.load('../../outside'), SnapshotNotFoundError);
-  } finally { await fs.rm(ctx.parent, { recursive: true, force: true }); }
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
+});
+
+test('workspace revert expected_hash refuses a stale restore target', async () => {
+  const ctx = await setup();
+  try {
+    const claim = ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
+    const patched = await ctx.tx.patch({
+      root: ctx.root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: claim.workspace.fingerprint,
+      path: 'tracked.txt',
+      old_string: 'beta',
+      new_string: 'gamma',
+    });
+    await fs.writeFile(path.join(ctx.root, 'tracked.txt'), 'external\n');
+    const drifted = ctx.guard.identify(ctx.root);
+    await assert.rejects(
+      ctx.tx.revert({
+        root: ctx.root,
+        owner_id: 'agent:a',
+        lease_id: claim.lease.lease_id,
+        expected_fingerprint: drifted.fingerprint,
+        expected_hash: patched.mutation.hash,
+        snapshot_id: patched.mutation.snapshot_id,
+      }),
+      (err) => err instanceof StaleHashError && err.code === 'STALE_HASH'
+    );
+    assert.equal(await fs.readFile(path.join(ctx.root, 'tracked.txt'), 'utf8'), 'external\n');
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
 });
