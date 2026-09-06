@@ -175,6 +175,22 @@ test('explicit non-speculative reversible operations default to verified depende
   assert.equal(plan.operations[1].side_effect.speculative_allowed, false);
   assert.equal(plan.operations[1].dependency_requirement, 'verified');
 });
+test('non-speculative operations cannot override the verified dependency barrier', () => {
+  assert.throws(
+    () =>
+      normalizeExecutionPlan({
+        operations: [
+          op('a'),
+          op('b', {
+            depends_on: ['a'],
+            dependency_requirement: 'applied',
+            side_effect: { class: 'reversible', speculative_allowed: false },
+          }),
+        ],
+      }),
+    /non-speculative operations require dependency_requirement=verified/
+  );
+});
 test('unapplied tainted descendants cancel instead of pretending to roll back', () => {
   const coordinator = new ExecutionCoordinator({
     plan: {

@@ -95,6 +95,11 @@ export function normalizeOperation(input = {}) {
       `dependency_requirement must be one of: ${DEPENDENCY_REQUIREMENTS.join(', ')}`
     );
   }
+  if (!speculativeAllowed && dependencyRequirement !== 'verified') {
+    throw new InvalidExecutionError(
+      'non-speculative operations require dependency_requirement=verified'
+    );
+  }
   const operationId =
     typeof input.operation_id === 'string' && input.operation_id ? input.operation_id : newId('op');
   const dependsOn = normalizeStringList(input.depends_on, 'depends_on');
