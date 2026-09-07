@@ -111,16 +111,7 @@ export class FileEngine {
       });
       this.policy.assertFs('write', file.path);
       const current = await readTextIfExists(file.path);
-      const expectedHashes =
-        options.expectedHashes && typeof options.expectedHashes === 'object'
-          ? options.expectedHashes
-          : null;
-      const expectedKey = path.resolve(file.path);
-      if (expectedHashes && Object.prototype.hasOwnProperty.call(expectedHashes, expectedKey)) {
-        const expected = expectedHashes[expectedKey];
-        const actual = current.existed ? current.hash : null;
-        if (actual !== expected) throw new StaleHashError(file.path, expected, actual);
-      }
+      this.#assertRevertHash(file.path, current, options.expectedHashes);
       if (file.existed) {
         const blob = await this.snapshots.getBlob(file.blob_id);
         const next = blob ? blob.toString('utf8') : '';
@@ -175,6 +166,15 @@ export class FileEngine {
       dryRun: options.dryRun === true,
       mutations,
     };
+  }
+
+  #assertRevertHash(abs, current, expectedHashes) {
+    if (!expectedHashes || typeof expectedHashes !== 'object') return;
+    const key = path.resolve(abs);
+    if (!Object.prototype.hasOwnProperty.call(expectedHashes, key)) return;
+    const expected = expectedHashes[key];
+    const actual = current.existed ? current.hash : null;
+    if (actual !== expected) throw new StaleHashError(abs, expected, actual);
   }
 
   #assertExpectedHash(abs, current, expectedHash) {
