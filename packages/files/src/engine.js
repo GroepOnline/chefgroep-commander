@@ -2,7 +2,8 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { StaleHashError } from './errors.js';
-import { hashContent } from './hash.js';
+import { hashBuffer, hashContent } from './hash.js';
+import { guardedRevert } from './guarded-revert.js';
 import { assertAllowed, assertIsolatedStatePath, resolvePath } from './paths.js';
 import { atomicWriteFile, readTextIfExists } from './atomic-write.js';
 import { applyExactReplace } from './edit.js';
@@ -104,6 +105,14 @@ export class FileEngine {
         ? new Set(options.paths.map((p) => resolvePath(p, { cwd: this.cwd, home: this.home })))
         : null;
     const files = snap.files.filter((f) => !wanted || wanted.has(path.resolve(f.path)));
+    const guarded = options.expectedHashes && typeof options.expectedHashes === 'object';
+    if (
+      guarded &&
+      (files.length !== 1 ||
+        !Object.prototype.hasOwnProperty.call(options.expectedHashes, path.resolve(files[0].path)))
+    ) {
+      throw new Error('guarded revert requires exactly one file with an expected hash');
+    }
     const mutations = [];
     for (const file of files) {
       assertAllowed(file.path, this.allowedDirectories, {
@@ -112,6 +121,49 @@ export class FileEngine {
       this.policy.assertFs('write', file.path);
       const current = await readTextIfExists(file.path);
       this.#assertRevertHash(file.path, current, options.expectedHashes);
+      if (guarded && options.dryRun !== true) {
+        const next = file.existed ? await this.snapshots.getBlob(file.blob_id) : null;
+        if (
+          file.existed &&
+          (!next || hashBuffer(next) !== file.pre_hash || file.blob_id !== file.pre_hash)
+        ) {
+          throw new Error('guarded revert requires an intact pre-image blob');
+        }
+        const op = file.existed ? 'restore' : 'delete';
+        const record = await this.snapshots.create([
+          {
+            path: file.path,
+            op,
+            existed: current.existed,
+            preContent: current.content,
+            postHash: next === null ? null : hashBuffer(next),
+            postContent: next === null ? '' : next.toString('utf8'),
+          },
+        ]);
+        const recovery = await guardedRevert({
+          target: file.path,
+          expectedHash: options.expectedHashes[path.resolve(file.path)],
+          next,
+          snapshotId,
+          snapshotRoot: this.snapshots.root,
+        });
+        const hash = next === null ? null : hashBuffer(next);
+        const diffResult =
+          next === null ? {} : textDiff(file.path, current.content, next.toString('utf8'));
+        mutations.push({
+          path: file.path,
+          op,
+          hash,
+          previousHash: current.hash,
+          snapshot_id: record.snapshot_id,
+          files_changed: [{ path: file.path, op, ...(next === null ? {} : { hash }) }],
+          applied: true,
+          dryRun: false,
+          ...diffResult,
+          ...recovery,
+        });
+        continue;
+      }
       if (file.existed) {
         const blob = await this.snapshots.getBlob(file.blob_id);
         const next = blob ? blob.toString('utf8') : '';

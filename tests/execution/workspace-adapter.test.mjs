@@ -114,6 +114,14 @@ test('verification failure restores the pre-image through the existing workspace
     assert.equal(result.status, 'recovered');
     assert.equal(result.operations[0].state, 'rollback_verified');
     assert.equal(await fs.readFile(path.join(ctx.root, 'tracked.txt'), 'utf8'), 'alpha\nbeta\n');
+    const persisted = JSON.parse(await fs.readFile(ctx.ledger.fileFor('exec-workspace'), 'utf8'));
+    assert.ok(
+      JSON.stringify(persisted).includes(result.operations[0].rollback_receipt.pre_image_ref)
+    );
+    const intent = JSON.parse(
+      await fs.readFile(result.operations[0].rollback_receipt.pre_image_ref, 'utf8')
+    );
+    assert.equal(await fs.readFile(intent.displaced, 'utf8'), 'alpha\ngamma\n');
   } finally {
     await fs.rm(ctx.parent, { recursive: true, force: true });
   }
@@ -170,6 +178,63 @@ test('rollback expected_hash catches drift introduced after adapter precheck', a
     assert.equal(result.operations[0].state, 'rollback_failed');
     assert.equal(await fs.readFile(path.join(ctx.root, 'tracked.txt'), 'utf8'), 'late-race\n');
   } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
+});
+
+test('rollback refuses getBlob drift before rollback verification can mask the conflict', async () => {
+  const ctx = await setup();
+  try {
+    ctx.inputs.set('input:patch', patchInput(ctx));
+    const handlers = ctx.adapter.handlers();
+    handlers.verify['workspace.patch'] = async () => ({ ok: false, reason: 'force recovery' });
+    handlers.verifyRollback['workspace.patch'] = async () =>
+      assert.fail('must not verify a conflict');
+    const snapshots = ctx.transactions.files.snapshots;
+    const getBlob = snapshots.getBlob.bind(snapshots);
+    snapshots.getBlob = async (...args) => {
+      await fs.writeFile(path.join(ctx.root, 'tracked.txt'), 'getBlob-race');
+      return getBlob(...args);
+    };
+    const result = await runPatch(ctx, handlers);
+    assert.equal(result.operations[0].state, 'rollback_failed');
+    assert.equal(await fs.readFile(path.join(ctx.root, 'tracked.txt'), 'utf8'), 'getBlob-race');
+    const evidence = result.operations[0].rollback_failure.evidence;
+    assert.equal(evidence.code, 'STALE_HASH');
+    const intent = JSON.parse(await fs.readFile(evidence.pre_image_ref, 'utf8'));
+    assert.equal(await fs.readFile(intent.displaced, 'utf8'), 'getBlob-race');
+    const persisted = await fs.readFile(ctx.ledger.fileFor('exec-workspace'), 'utf8');
+    assert.ok(persisted.includes(evidence.pre_image_ref));
+    assert.equal(persisted.includes('getBlob-race'), false);
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
+});
+
+test('rollback verification detects late fd writes to the retained displaced inode', async () => {
+  const ctx = await setup();
+  let writer;
+  try {
+    ctx.inputs.set('input:patch', patchInput(ctx));
+    const handlers = ctx.adapter.handlers();
+    handlers.verify['workspace.patch'] = async () => {
+      writer = await fs.open(path.join(ctx.root, 'tracked.txt'), 'r+');
+      return { ok: false, reason: 'force recovery' };
+    };
+    const verify = handlers.verifyRollback['workspace.patch'];
+    handlers.verifyRollback['workspace.patch'] = async (context) => {
+      await writer.writeFile('late-fd-change');
+      return verify(context);
+    };
+    const result = await runPatch(ctx, handlers);
+    assert.equal(result.operations[0].state, 'rollback_verify_failed');
+    const intent = JSON.parse(
+      await fs.readFile(result.operations[0].rollback_receipt.pre_image_ref, 'utf8')
+    );
+    assert.equal(await fs.readFile(intent.displaced, 'utf8'), 'late-fd-change');
+    assert.equal(await fs.readFile(path.join(ctx.root, 'tracked.txt'), 'utf8'), 'alpha\nbeta\n');
+  } finally {
+    await writer?.close();
     await fs.rm(ctx.parent, { recursive: true, force: true });
   }
 });

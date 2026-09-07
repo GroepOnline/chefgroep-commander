@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { readTextIfExists } from '../../files/src/atomic-write.js';
+import { verifyGuardedRevert } from '../../files/src/guarded-revert.js';
 import { OperationNotAppliedError } from '../../execution/src/runtime.js';
 
 export const WORKSPACE_PATCH_ACTION = 'workspace.patch';
@@ -187,7 +188,7 @@ export class WorkspaceExecutionAdapter {
     if (typeof rollbackSnapshot !== 'string' || !rollbackSnapshot) {
       throw new Error('workspace.patch rollback applied without durable snapshot_id');
     }
-    return { snapshot_id: rollbackSnapshot };
+    return { snapshot_id: rollbackSnapshot, pre_image_ref: result.mutation.pre_image_ref };
   }
 
   async verifyRollback(ctx) {
@@ -195,11 +196,14 @@ export class WorkspaceExecutionAdapter {
     const applied = ctx.operation?.applied_receipt;
     const { target, file } = await this._snapshotFor(input, applied, 'rollback verification');
     const current = await this._observe(target);
-    const ok =
+    const preImageMatches =
       file.pre_hash === null ? !current.existed : current.existed && current.hash === file.pre_hash;
+    const ok =
+      preImageMatches &&
+      (await verifyGuardedRevert(ctx.rollback_receipt?.pre_image_ref, target, file.post_hash));
     return {
       ok,
-      reason: ok ? null : 'workspace.patch rollback pre-image hash mismatch',
+      reason: ok ? null : 'workspace.patch rollback pre-image or displaced-file hash mismatch',
       evidence: {
         path: input.path,
         expected_hash: file.pre_hash,

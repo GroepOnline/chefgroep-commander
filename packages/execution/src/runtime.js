@@ -295,6 +295,7 @@ export class ExecutionRuntime {
       this.coordinator.failRollback(operationId, {
         unknown: true,
         reason: errorMessage(error),
+        evidence: error?.evidence ?? null,
       });
       this._emit({ type: 'operation.rollback_failed', operation_id: operationId });
       this._halt(`rollback_failed:${operationId}`);
