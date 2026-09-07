@@ -198,6 +198,7 @@ else
   [[ "$PROFILE" != native ]] || chmod 0755 "$TMP_RELEASE/bin/commanderd"
   if ! mv -T -n "$TMP_RELEASE" "$RELEASE"; then
     if [[ ! -d "$RELEASE" || ! -e "$TMP_RELEASE" ]]; then
+      rm -rf "$TMP_RELEASE"
       echo "failed to stage immutable release $SHA" >&2
       exit 1
     fi
