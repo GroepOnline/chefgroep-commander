@@ -128,34 +128,85 @@ printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
 assert_unit_install_root
 
+normalize_release_modes() {
+  local root="$1"
+  chmod -R u+rwX,go-rwx "$root"
+  [[ "$PROFILE" != native ]] || chmod 0755 "$root/bin/commanderd"
+}
+release_tree_metadata() {
+  local root="$1" path
+  (
+    cd "$root"
+    printf '.\0'
+    stat -c '%f\0' .
+    while IFS= read -r -d '' path; do
+      printf '%s\0' "$path"
+      stat -c '%f\0' -- "$path"
+    done < <(find . -mindepth 1 -printf '%P\0' | sort -z)
+  )
+}
+
+normalize_release_modes "$STAGE"
 mkdir -p "$INSTALL_ROOT/releases" "$CONFIG_ROOT" "$UNIT_ROOT"
 RELEASE="$INSTALL_ROOT/releases/$SHA"
-if [[ -d "$RELEASE" && "$PROFILE" == native && ! -x "$RELEASE/bin/commanderd" ]]; then
-  echo "release $SHA exists without native binary; remove $RELEASE before native install" >&2
-  exit 1
-fi
-if [[ -d "$RELEASE" && "$PROFILE" == native ]]; then
-  [[ -f "$RELEASE/bin/commanderd" && ! -L "$RELEASE/bin/commanderd" ]] || {
-    echo "release $SHA staged commanderd is not a regular file; remove $RELEASE before native install" >&2
-    exit 1
-  }
-  STAGED_COMMANDERD_HASH="$(sha256sum "$RELEASE/bin/commanderd" | awk '{print $1}')"
-  if [[ "$STAGED_COMMANDERD_HASH" != "$COMMANDERD_HASH" ]]; then
-    echo "staged native commanderd sha256 mismatch for $SHA; remove $RELEASE or use a distinct artifact" >&2
-    exit 1
+verify_release_reuse() {
+  local release="$1" staged_hash
+  [[ -d "$release" ]] || { echo "concurrent release creation left no reusable tree for $SHA" >&2; return 1; }
+  if [[ "$PROFILE" == native && ! -x "$release/bin/commanderd" ]]; then
+    echo "release $SHA exists without native binary; remove $release before native install" >&2
+    return 1
   fi
-fi
-if [[ -d "$RELEASE" && "$PROFILE" == source && -x "$RELEASE/bin/commanderd" ]]; then
-  echo "release $SHA exists with native binary; remove $RELEASE before source install" >&2
-  exit 1
-fi
-if [[ ! -d "$RELEASE" ]]; then
+  if [[ "$PROFILE" == native ]]; then
+    [[ -f "$release/bin/commanderd" && ! -L "$release/bin/commanderd" ]] || {
+      echo "release $SHA staged commanderd is not a regular file; remove $release before native install" >&2
+      return 1
+    }
+    staged_hash="$(sha256sum "$release/bin/commanderd" | awk '{print $1}')"
+    if [[ "$staged_hash" != "$COMMANDERD_HASH" ]]; then
+      echo "staged native commanderd sha256 mismatch for $SHA; remove $release or use a distinct artifact" >&2
+      return 1
+    fi
+  fi
+  if [[ "$PROFILE" == source && -x "$release/bin/commanderd" ]]; then
+    echo "release $SHA exists with native binary; remove $release before source install" >&2
+    return 1
+  fi
+  if find "$release" ! -type f ! -type d -print -quit | grep -q .; then
+    echo "release tree contains non-regular member for $SHA; remove $release before reuse" >&2
+    return 1
+  fi
+  if find "$release" -type f -links +1 -print -quit | grep -q .; then
+    echo "release tree contains hardlinked file for $SHA; remove $release before reuse" >&2
+    return 1
+  fi
+  if ! cmp -s <(release_tree_metadata "$STAGE") <(release_tree_metadata "$release"); then
+    echo "release tree permissions differ for $SHA; remove $release before reuse" >&2
+    return 1
+  fi
+  if ! diff -qr -- "$STAGE" "$release" >/dev/null; then
+    echo "staged release tree differs for $SHA; remove $release or use the identical immutable artifact" >&2
+    return 1
+  fi
+}
+if [[ -d "$RELEASE" ]]; then
+  verify_release_reuse "$RELEASE"
+else
   TMP_RELEASE="$INSTALL_ROOT/releases/.${SHA}.tmp.$$"
   mkdir -p "$TMP_RELEASE"
   cp -a "$STAGE/." "$TMP_RELEASE/"
   chmod -R u+rwX,go-rwx "$TMP_RELEASE"
   [[ "$PROFILE" != native ]] || chmod 0755 "$TMP_RELEASE/bin/commanderd"
-  mv "$TMP_RELEASE" "$RELEASE"
+  if ! mv -T -n "$TMP_RELEASE" "$RELEASE"; then
+    if [[ ! -d "$RELEASE" || ! -e "$TMP_RELEASE" ]]; then
+      rm -rf "$TMP_RELEASE"
+      echo "failed to stage immutable release $SHA" >&2
+      exit 1
+    fi
+  fi
+  if [[ -e "$TMP_RELEASE" ]]; then
+    rm -rf "$TMP_RELEASE"
+    verify_release_reuse "$RELEASE"
+  fi
 fi
 install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then
