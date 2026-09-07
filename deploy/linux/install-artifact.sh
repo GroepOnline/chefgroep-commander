@@ -134,8 +134,16 @@ normalize_release_modes() {
   [[ "$PROFILE" != native ]] || chmod 0755 "$root/bin/commanderd"
 }
 release_tree_metadata() {
-  local root="$1"
-  (cd "$root" && find . -printf '%P\0%m\0%y\0' | sort -z)
+  local root="$1" path
+  (
+    cd "$root"
+    printf '.\0'
+    stat -c '%f\0' .
+    while IFS= read -r -d '' path; do
+      printf '%s\0' "$path"
+      stat -c '%f\0' -- "$path"
+    done < <(find . -mindepth 1 -printf '%P\0' | sort -z)
+  )
 }
 
 normalize_release_modes "$STAGE"
@@ -188,7 +196,12 @@ else
   cp -a "$STAGE/." "$TMP_RELEASE/"
   chmod -R u+rwX,go-rwx "$TMP_RELEASE"
   [[ "$PROFILE" != native ]] || chmod 0755 "$TMP_RELEASE/bin/commanderd"
-  mv -T -n "$TMP_RELEASE" "$RELEASE"
+  if ! mv -T -n "$TMP_RELEASE" "$RELEASE"; then
+    if [[ ! -d "$RELEASE" || ! -e "$TMP_RELEASE" ]]; then
+      echo "failed to stage immutable release $SHA" >&2
+      exit 1
+    fi
+  fi
   if [[ -e "$TMP_RELEASE" ]]; then
     rm -rf "$TMP_RELEASE"
     verify_release_reuse "$RELEASE"

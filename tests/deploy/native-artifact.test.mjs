@@ -483,6 +483,7 @@ for arg in "$@"; do prev="$last"; last="$arg"; done
 case "$prev" in
   */releases/.*.tmp.*)
     if [ ! -e "$last" ]; then cp -a "$prev" "$last"; fi
+    exit 1
     ;;
 esac
 exec /usr/bin/mv "$@"
@@ -553,6 +554,35 @@ test('same-SHA native reuse rejects permission drift in an existing native relea
 
     const releaseBinary = path.join(home, '.local', 'share', 'chefgroep-commander', 'releases', sha, 'bin', 'commanderd');
     fs.chmodSync(releaseBinary, 0o777);
+
+    result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /release tree permissions differ/);
+  } finally {
+    for (const dir of [out, home]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('same-SHA native reuse rejects permission swaps between existing release files', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-mode-swap-out-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-mode-swap-home-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    const built = buildNative(sha, out, nativeTarget);
+    let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
+    assert.equal(result.status, 0, result.stderr);
+
+    const releaseRoot = path.join(home, '.local', 'share', 'chefgroep-commander', 'releases', sha);
+    const executable = path.join(releaseRoot, 'deploy', 'linux', 'doctor.sh');
+    const service = path.join(releaseRoot, 'deploy', 'linux', 'chefgroep-commander.service');
+    const executableMode = fs.statSync(executable).mode & 0o777;
+    const serviceMode = fs.statSync(service).mode & 0o777;
+    assert.notEqual(executableMode, serviceMode);
+    fs.chmodSync(executable, serviceMode);
+    fs.chmodSync(service, executableMode);
 
     result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
     assert.notEqual(result.status, 0);
