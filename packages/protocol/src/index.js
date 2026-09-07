@@ -11,6 +11,13 @@ export {
 export { newId } from './ids.js';
 export { JOB_LIFECYCLE_STATES, createJobLifecycle, normalizeJobState } from './job-lifecycle.js';
 export {
+  EXECUTION_AUTHORIZATION_DECISIONS,
+  EXECUTION_IDENTITY_PLANES,
+  ExecutionIdentityError,
+  createExecutionIdentityEnvelope,
+  executionIdentityDigest,
+} from './execution-identity.js';
+export {
   RequestIdentityError,
   createRequestIdentity,
   idempotencyIdentity,

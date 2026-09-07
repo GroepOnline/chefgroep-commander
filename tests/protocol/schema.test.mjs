@@ -89,7 +89,7 @@ test('encoded ScreenshotResult covers every schema-required field and no extras'
 });
 
 test('Address / AuditEvent / Session defs exist', () => {
-  for (const name of ['Address', 'Device', 'Session', 'Job', 'RunRequest', 'RunResult', 'ScreenshotResult', 'FileRef', 'AuditEvent', 'BlobRef']) {
+  for (const name of ['Address', 'Device', 'Session', 'Job', 'RunRequest', 'RunResult', 'ScreenshotResult', 'FileRef', 'AuditEvent', 'BlobRef', 'RequestIdentity', 'ExecutionIdentityEnvelope']) {
     assert.equal(typeof SCHEMA.$defs[name], 'object', name);
   }
   assert.match(SCHEMA.$defs.AuditEvent.description, /No stdout/);
@@ -108,4 +108,23 @@ test('AuditEvent schema documents optional execution provenance fields', () => {
   }
   assert.equal(audit.properties.command_sha256.pattern, '^[0-9a-f]{64}$');
   assert.equal(audit.properties.capabilities.type, 'array');
+});
+
+
+test('ExecutionIdentityEnvelope schema forbids credential material and records policy context', () => {
+  const identity = SCHEMA.$defs.ExecutionIdentityEnvelope;
+  assert.equal(identity.additionalProperties, false);
+  assert.deepEqual(identity.required, [
+    'schema_version', 'principal', 'authentication', 'scope', 'authorization', 'credential', 'request',
+  ]);
+  const credential = SCHEMA.$defs.ExecutionCredentialMetadata;
+  assert.equal(credential.additionalProperties, false);
+  for (const secretKey of ['token', 'value', 'password', 'api_key', 'authorization']) {
+    assert.equal(credential.properties[secretKey], undefined);
+  }
+  assert.deepEqual(SCHEMA.$defs.ExecutionAuthorization.properties.decision.enum, ['allow', 'deny']);
+  assert.deepEqual(
+    SCHEMA.$defs.ExecutionAuthentication.properties.plane.enum,
+    ['public', 'internal', 'machine', 'local', 'external'],
+  );
 });
