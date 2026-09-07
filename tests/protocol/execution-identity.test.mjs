@@ -161,3 +161,27 @@ test('credential expiry requires a timestamp rather than a parseable informal da
     );
   }
 });
+
+test('credential expiry rejects impossible calendar dates and accepts leap years', () => {
+  for (const expires_at of [
+    '2026-02-30T16:00:00Z',
+    '2026-02-29T16:00:00+02:00',
+    '2100-02-29T00:00:00Z',
+    '2026-04-31T00:00:00Z',
+    '2026-09-06T24:00:00Z',
+  ]) {
+    assert.throws(
+      () => createExecutionIdentityEnvelope(fixture({ credential: { expires_at } })),
+      /calendar timestamp/
+    );
+  }
+  for (const expires_at of [
+    '2024-02-29T16:00:00Z',
+    '2000-02-29T16:00:00+02:00',
+    '2026-04-30T23:59:59.123-03:00',
+  ]) {
+    const identity = createExecutionIdentityEnvelope(fixture({ credential: { expires_at } }));
+    assert.equal(identity.credential.expires_at, expires_at);
+    assert.match(executionIdentityDigest(identity), /^[0-9a-f]{64}$/);
+  }
+});

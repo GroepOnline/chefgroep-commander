@@ -63,6 +63,12 @@ function optionalTimestamp(value, name) {
   ) {
     throw new ExecutionIdentityError(`${name} must be an ISO timestamp`);
   }
+  const [year, month, day] = out.slice(0, 10).split('-').map(Number);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  if (day < 1 || day > days[month - 1] || out.slice(11, 13) === '24') {
+    throw new ExecutionIdentityError(`${name} must be a valid calendar timestamp`);
+  }
   return out;
 }
 
