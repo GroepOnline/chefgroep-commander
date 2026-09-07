@@ -115,100 +115,7 @@ export class FileEngine {
     }
     const mutations = [];
     for (const file of files) {
-      assertAllowed(file.path, this.allowedDirectories, {
-        allowRoot: this.policy.worldOpen('write'),
-      });
-      this.policy.assertFs('write', file.path);
-      const current = await readTextIfExists(file.path);
-      this.#assertRevertHash(file.path, current, options.expectedHashes);
-      if (guarded && options.dryRun !== true) {
-        const next = file.existed ? await this.snapshots.getBlob(file.blob_id) : null;
-        if (
-          file.existed &&
-          (!next || hashBuffer(next) !== file.pre_hash || file.blob_id !== file.pre_hash)
-        ) {
-          throw new Error('guarded revert requires an intact pre-image blob');
-        }
-        const op = file.existed ? 'restore' : 'delete';
-        const record = await this.snapshots.create([
-          {
-            path: file.path,
-            op,
-            existed: current.existed,
-            preContent: current.content,
-            postHash: next === null ? null : hashBuffer(next),
-            postContent: next === null ? '' : next.toString('utf8'),
-          },
-        ]);
-        const recovery = await guardedRevert({
-          target: file.path,
-          expectedHash: options.expectedHashes[path.resolve(file.path)],
-          next,
-          snapshotId,
-          snapshotRoot: this.snapshots.root,
-        });
-        const hash = next === null ? null : hashBuffer(next);
-        const diffResult =
-          next === null ? {} : textDiff(file.path, current.content, next.toString('utf8'));
-        mutations.push({
-          path: file.path,
-          op,
-          hash,
-          previousHash: current.hash,
-          snapshot_id: record.snapshot_id,
-          files_changed: [{ path: file.path, op, ...(next === null ? {} : { hash }) }],
-          applied: true,
-          dryRun: false,
-          ...diffResult,
-          ...recovery,
-        });
-        continue;
-      }
-      if (file.existed) {
-        const blob = await this.snapshots.getBlob(file.blob_id);
-        const next = blob ? blob.toString('utf8') : '';
-        mutations.push(
-          await this.#commit(file.path, current, next, {
-            op: 'restore',
-            dryRun: options.dryRun === true,
-          })
-        );
-      } else if (options.dryRun === true) {
-        const { diff } = textDiff(file.path, current.content, '');
-        mutations.push({
-          path: file.path,
-          op: 'delete',
-          hash: null,
-          previousHash: current.hash,
-          snapshot_id: null,
-          files_changed: [{ path: file.path, op: 'delete' }],
-          diff,
-          applied: false,
-          dryRun: true,
-        });
-      } else {
-        const record = await this.snapshots.create([
-          {
-            path: file.path,
-            op: 'delete',
-            existed: current.existed,
-            preContent: current.existed ? current.content : '',
-            postHash: null,
-            postContent: '',
-          },
-        ]);
-        if (current.existed) await fsp.unlink(file.path);
-        mutations.push({
-          path: file.path,
-          op: 'delete',
-          hash: null,
-          previousHash: current.hash,
-          snapshot_id: record.snapshot_id,
-          files_changed: [{ path: file.path, op: 'delete' }],
-          applied: true,
-          dryRun: false,
-        });
-      }
+      mutations.push(await this.#revertFile(file, snapshotId, options, guarded));
     }
     if (mutations.length === 1) return mutations[0];
     return {
@@ -217,6 +124,108 @@ export class FileEngine {
       applied: options.dryRun !== true,
       dryRun: options.dryRun === true,
       mutations,
+    };
+  }
+
+  async #revertFile(file, snapshotId, options, guarded) {
+    assertAllowed(file.path, this.allowedDirectories, {
+      allowRoot: this.policy.worldOpen('write'),
+    });
+    this.policy.assertFs('write', file.path);
+    const current = await readTextIfExists(file.path);
+    this.#assertRevertHash(file.path, current, options.expectedHashes);
+    if (guarded && options.dryRun !== true) {
+      return this.#guardedRevertFile(file, snapshotId, current, options.expectedHashes);
+    }
+    if (file.existed) {
+      const blob = await this.snapshots.getBlob(file.blob_id);
+      const next = blob ? blob.toString('utf8') : '';
+      return this.#commit(file.path, current, next, {
+        op: 'restore',
+        dryRun: options.dryRun === true,
+      });
+    }
+    return this.#revertCreation(file, current, options.dryRun === true);
+  }
+
+  async #guardedRevertFile(file, snapshotId, current, expectedHashes) {
+    const next = file.existed ? await this.snapshots.getBlob(file.blob_id) : null;
+    if (
+      file.existed &&
+      (!next || hashBuffer(next) !== file.pre_hash || file.blob_id !== file.pre_hash)
+    ) {
+      throw new Error('guarded revert requires an intact pre-image blob');
+    }
+    const op = file.existed ? 'restore' : 'delete';
+    const record = await this.snapshots.create([
+      {
+        path: file.path,
+        op,
+        existed: current.existed,
+        preContent: current.content,
+        postHash: next === null ? null : hashBuffer(next),
+        postContent: next === null ? '' : next.toString('utf8'),
+      },
+    ]);
+    const recovery = await guardedRevert({
+      target: file.path,
+      expectedHash: expectedHashes[path.resolve(file.path)],
+      next,
+      snapshotId,
+      snapshotRoot: this.snapshots.root,
+    });
+    const hash = next === null ? null : hashBuffer(next);
+    const diffResult =
+      next === null ? {} : textDiff(file.path, current.content, next.toString('utf8'));
+    return {
+      path: file.path,
+      op,
+      hash,
+      previousHash: current.hash,
+      snapshot_id: record.snapshot_id,
+      files_changed: [{ path: file.path, op, ...(next === null ? {} : { hash }) }],
+      applied: true,
+      dryRun: false,
+      ...diffResult,
+      ...recovery,
+    };
+  }
+
+  async #revertCreation(file, current, dryRun) {
+    if (dryRun) {
+      const { diff } = textDiff(file.path, current.content, '');
+      return {
+        path: file.path,
+        op: 'delete',
+        hash: null,
+        previousHash: current.hash,
+        snapshot_id: null,
+        files_changed: [{ path: file.path, op: 'delete' }],
+        diff,
+        applied: false,
+        dryRun: true,
+      };
+    }
+    const record = await this.snapshots.create([
+      {
+        path: file.path,
+        op: 'delete',
+        existed: current.existed,
+        preContent: current.existed ? current.content : '',
+        postHash: null,
+        postContent: '',
+      },
+    ]);
+    if (current.existed) await fsp.unlink(file.path);
+    return {
+      path: file.path,
+      op: 'delete',
+      hash: null,
+      previousHash: current.hash,
+      snapshot_id: record.snapshot_id,
+      files_changed: [{ path: file.path, op: 'delete' }],
+      applied: true,
+      dryRun: false,
     };
   }
 

@@ -41,6 +41,50 @@ export async function verifyGuardedRevert(recoveryRef, target, expectedHash) {
   return (await displacedHash(intent.displaced)) === expectedHash;
 }
 
+async function persistRecovery(intent, next, recovery, parent, snapshotRoot) {
+  if (next !== null) await durableFile(intent.replacement, next);
+  await durableFile(intent.recovery_ref, `${JSON.stringify(intent)}\n`);
+  await syncDirectory(recovery);
+  await syncDirectory(parent);
+
+  // Discoverable from the applied snapshot even if the process dies before
+  // returning a receipt. Immutable, unique entries avoid last-writer-wins.
+  const indexRoot = path.join(snapshotRoot, 'recovery');
+  const index = path.join(indexRoot, intent.snapshot_id);
+  await fs.mkdir(index, { recursive: true, mode: 0o700 });
+  await durableFile(
+    path.join(index, `${path.basename(recovery)}.json`),
+    `${JSON.stringify(intent)}\n`
+  );
+  await syncDirectory(index);
+  await syncDirectory(indexRoot);
+  await syncDirectory(snapshotRoot);
+}
+
+async function displaceTarget(target, displaced, expectedHash) {
+  try {
+    await fs.rename(target, displaced);
+    return true;
+  } catch (error) {
+    if (error.code !== 'ENOENT' || expectedHash !== null) throw error;
+    return false;
+  }
+}
+
+async function publishReplacement(staged, target, next) {
+  if (next !== null) {
+    await fs.link(staged, target);
+    return true;
+  }
+  try {
+    await fs.lstat(target);
+    throw new Error('guarded revert conflict: target recreated during deletion');
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return false;
+}
+
 /**
  * Loss prevention, not filesystem CAS/isolation. Keep the displaced inode even
  * after success: an already-open writer can still mutate it after publication.
@@ -65,46 +109,14 @@ export async function guardedRevert({ target, expectedHash, next, snapshotId, sn
   let moved = false;
   let published = false;
   try {
-    if (next !== null) await durableFile(staged, next);
-    await durableFile(intentPath, `${JSON.stringify(intent)}\n`);
-    await syncDirectory(recovery);
-    await syncDirectory(parent);
-
-    // Discoverable from the applied snapshot even if the process dies before
-    // returning a receipt. Immutable, unique entries avoid last-writer-wins.
-    const indexRoot = path.join(snapshotRoot, 'recovery');
-    const index = path.join(indexRoot, snapshotId);
-    await fs.mkdir(index, { recursive: true, mode: 0o700 });
-    await durableFile(
-      path.join(index, `${path.basename(recovery)}.json`),
-      `${JSON.stringify(intent)}\n`
-    );
-    await syncDirectory(index);
-    await syncDirectory(indexRoot);
-    await syncDirectory(snapshotRoot);
-
-    try {
-      await fs.rename(target, displaced);
-      moved = true;
-    } catch (error) {
-      if (error.code !== 'ENOENT' || expectedHash !== null) throw error;
-    }
+    await persistRecovery(intent, next, recovery, parent, snapshotRoot);
+    moved = await displaceTarget(target, displaced, expectedHash);
     await syncDirectory(recovery);
     await syncDirectory(parent);
     const actual = moved ? await displacedHash(displaced) : null;
     if (actual !== expectedHash) throw new StaleHashError(target, expectedHash, actual);
 
-    if (next !== null) {
-      await fs.link(staged, target);
-      published = true;
-    } else {
-      try {
-        await fs.lstat(target);
-        throw new Error('guarded revert conflict: target recreated during deletion');
-      } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
-      }
-    }
+    published = await publishReplacement(staged, target, next);
     await syncDirectory(parent);
     // Observe late writes where possible, without claiming exclusion of fd writers.
     if (moved) {
