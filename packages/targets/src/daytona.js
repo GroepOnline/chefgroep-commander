@@ -12,6 +12,17 @@ const CAPABILITIES = Object.freeze([
   'lifecycle.stop',
 ]);
 
+const DESKTOP_CAPABILITIES = Object.freeze([
+  'desktop.view',
+  'desktop.screenshot',
+  'desktop.input.mouse',
+  'desktop.input.keyboard',
+  'browser.interactive',
+]);
+
+const REQUIRED_COMPUTER_USE_PROCESSES = Object.freeze(['xvfb', 'xfce4', 'x11vnc', 'novnc']);
+const BROWSER_PROBE = 'command -v google-chrome || command -v chromium || command -v chromium-browser || command -v firefox';
+
 function stateOf(sandbox) {
   const raw = String(sandbox?.state ?? 'unknown');
   return raw.includes('.') ? raw.split('.').at(-1).toLowerCase() : raw.toLowerCase();
@@ -30,7 +41,7 @@ function providerRef(sandbox) {
 }
 
 export class DaytonaSandboxProvider extends SandboxProvider {
-  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
+  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, artifactResolver = null, desktopAccessBroker = null, now = () => Date.now() } = {}) {
     super('daytona');
     if (!client || typeof client.create !== 'function' || typeof client.get !== 'function') {
       throw new TypeError('Daytona provider requires an SDK-compatible client with get() and create()');
@@ -44,6 +55,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     this.image = image;
     this.grantBroker = grantBroker;
     this.artifactResolver = artifactResolver;
+    this.desktopAccessBroker = desktopAccessBroker;
     this.now = now;
   }
 
@@ -60,7 +72,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
   }
 
-  #result(sandbox, request, action, workspace = null, bootstrap = null) {
+  #result(sandbox, request, action, workspace = null, bootstrap = null, desktop = null) {
     const profile = sandboxProfile(request.profile);
     const resources = {
       cpu: sandbox.cpu ?? null,
@@ -77,8 +89,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       desired_resources: desiredResources,
       workspace,
       bootstrap,
-      capabilities: CAPABILITIES,
+      capabilities: desktop ? [...CAPABILITIES, ...DESKTOP_CAPABILITIES] : CAPABILITIES,
       provider_ref: providerRef(sandbox),
+      desktop,
       evidence: {
         provider: 'daytona',
         target: this.target,
@@ -87,6 +100,63 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         profile_match: profileMatch,
       },
     };
+  }
+
+  #requireDesktopAccessBroker(profile, request) {
+    if (!profile.desktop) return;
+    if (request.ttl_minutes > profile.desktop.maxTtlMinutes) {
+      throw new TargetPolicyError(`browser profile TTL must not exceed ${profile.desktop.maxTtlMinutes} minutes`);
+    }
+    if (!this.desktopAccessBroker || typeof this.desktopAccessBroker.issue !== 'function') {
+      throw new TargetPolicyError('browser profile requires an injected auth-mediated desktop access broker');
+    }
+  }
+
+  async #prepareDesktop(sandbox, request, profile) {
+    if (!profile.desktop) return null;
+    const computerUse = sandbox?.computerUse;
+    if (!computerUse || typeof computerUse.start !== 'function' || typeof computerUse.getStatus !== 'function') {
+      throw new TargetPolicyError('Daytona sandbox does not expose the required computerUse API');
+    }
+    if (!sandbox.process || typeof sandbox.process.executeCommand !== 'function') {
+      throw new TargetPolicyError('Daytona sandbox does not expose the required browser probe API');
+    }
+
+    const started = await computerUse.start();
+    const status = await computerUse.getStatus();
+    const processes = started?.status ?? status?.status;
+    if (!processes || typeof processes !== 'object'
+      || REQUIRED_COMPUTER_USE_PROCESSES.some((name) => processes[name]?.running !== true)) {
+      throw new TargetPolicyError('Daytona computerUse did not report all required desktop processes running');
+    }
+    const browser = await sandbox.process.executeCommand(BROWSER_PROBE, undefined, undefined, 10);
+    if (Number(browser?.exitCode) !== 0 || !String(browser?.result ?? '').trim()) {
+      throw new TargetPolicyError('Daytona sandbox does not contain an interactive browser');
+    }
+
+    const issued = await this.desktopAccessBroker.issue({
+      provider: 'daytona',
+      target_id: providerRef(sandbox).id,
+      request_id: request.request_id,
+      ttl_minutes: Math.min(request.ttl_minutes, profile.desktop.maxTtlMinutes),
+    });
+    const url = String(issued?.url ?? '');
+    let parsed;
+    try { parsed = new URL(url); } catch { throw new TargetPolicyError('desktop access broker returned an invalid URL'); }
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
+      throw new TargetPolicyError('desktop access broker must return an HTTPS URL without bearer material');
+    }
+    const expiresAt = Date.parse(String(issued?.expires_at ?? ''));
+    const maxExpiry = this.now() + (profile.desktop.maxTtlMinutes * 60_000);
+    if (!Number.isFinite(expiresAt) || expiresAt <= this.now() || expiresAt > maxExpiry) {
+      throw new TargetPolicyError('desktop access broker returned an invalid or unbounded expiry');
+    }
+    return Object.freeze({
+      ready: true,
+      access: Object.freeze({ mode: 'auth-mediated', url: parsed.toString(), expires_at: new Date(expiresAt).toISOString() }),
+      browser: Object.freeze({ available: true, launcher: 'provider-verified' }),
+      artifacts: Object.freeze({ export: 'digest-ref-only' }),
+    });
   }
 
   async #leaseGitCredential(request, workspace) {
@@ -282,6 +352,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       requireGrantBroker(this.grantBroker);
     }
     const profile = sandboxProfile(request.profile);
+    this.#requireDesktopAccessBroker(profile, request);
     let sandbox = null;
     let artifact = null;
     let createdHere = false;
@@ -341,6 +412,12 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         stage = 'ttl';
         await sandbox.setTtl(request.ttl_minutes);
       }
+      let desktop = null;
+      if (profile.desktop) {
+        stage = 'desktop';
+        desktop = await this.#prepareDesktop(sandbox, request, profile);
+        action = `${action}+desktop-ready`;
+      }
       let workspace = null;
       if (request.workspace) {
         stage = 'workspace';
@@ -353,7 +430,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         bootstrap = await this.#prepareCommanderd(sandbox, artifact);
         action = `${action}+commanderd-${bootstrap.action}`;
       }
-      return this.#result(sandbox, request, action, workspace, bootstrap);
+      return this.#result(sandbox, request, action, workspace, bootstrap, desktop);
     } catch {
       const cleanup = await this.#cleanupPartial(sandbox, {
         createdHere,

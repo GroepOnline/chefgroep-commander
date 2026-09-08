@@ -184,6 +184,12 @@ test('pinned official Daytona SDK exposes the runtime seam', async () => {
   assert.equal(typeof sdk.Daytona, 'function');
   assert.equal(typeof sdk.Image?.base, 'function');
 });
+
+test('pinned official Daytona SDK exposes the computer-use desktop API', async () => {
+  const sdk = await import('@daytona/sdk');
+  assert.equal(typeof sdk.ComputerUse?.prototype?.start, 'function');
+  assert.equal(typeof sdk.ComputerUse?.prototype?.getStatus, 'function');
+});
 test('runtime composition rejects DAYTONA_OTEL_ENABLED=true before SDK load', async () => {
   let loaded = false;
   await assert.rejects(

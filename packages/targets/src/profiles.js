@@ -3,7 +3,13 @@ const PROFILES = {
   'agent-code': { resources: null },
   ci: { resources: { cpu: 2, memory: 4, disk: 8 } },
   infra: { resources: null },
-  browser: { resources: null },
+  // Daytona's official computer-use API starts Xvfb, Xfce, x11vnc, and
+  // noVNC.  This profile is deliberately bounded and only becomes ready after
+  // the provider proves that API and an installed browser are available.
+  browser: {
+    resources: { cpu: 2, memory: 4, disk: 8 },
+    desktop: { maxTtlMinutes: 60, requiresBrowser: true },
+  },
   full: { resources: null },
 };
 

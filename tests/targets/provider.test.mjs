@@ -51,9 +51,9 @@ class FakeDaytona {
   }
 }
 
-function fabric(client) {
+function fabric(client, options = {}) {
   return new TargetFabric({
-    providers: [new DaytonaSandboxProvider({ client, imageFactory: (image) => ({ base: image }) })],
+    providers: [new DaytonaSandboxProvider({ client, imageFactory: (image) => ({ base: image }), ...options })],
   });
 }
 
@@ -82,6 +82,114 @@ test('target.prepare creates Daytona CI profile without caller-side Daytona cred
   assert.equal(client.created[0].language, 'python');
   assert.equal(target.evidence.profile_match, true);
   assert.equal(JSON.stringify(client.created[0]).includes('grant://github/read-only'), false);
+});
+
+test('browser profile starts Daytona computer use, verifies a browser, and returns only brokered access', async () => {
+  const client = new FakeDaytona();
+  const browserCalls = [];
+  const originalCreate = client.create.bind(client);
+  client.create = async (params) => {
+    const box = await originalCreate(params);
+    box.computerUse = {
+      async start() {
+        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+      },
+      async getStatus() {
+        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+      },
+    };
+    box.process = {
+      async executeCommand(command, cwd, env, timeout) {
+        browserCalls.push({ command, cwd, env, timeout });
+        return { exitCode: 0, result: '/usr/bin/chromium\n' };
+      },
+    };
+    return box;
+  };
+  const now = Date.parse('2026-09-08T12:00:00.000Z');
+  const target = await fabric(client, {
+    now: () => now,
+    desktopAccessBroker: {
+      async issue(input) {
+        assert.deepEqual(input, {
+          provider: 'daytona', target_id: 'box-1', request_id: 'desktop-1', ttl_minutes: 45,
+        });
+        return { url: 'https://desktop.example.test/session/desktop-1', expires_at: '2026-09-08T12:45:00.000Z' };
+      },
+    },
+  }).prepare({
+    request_id: 'desktop-1', provider: 'daytona', profile: 'browser', name: 'desktop-1',
+    ttl_minutes: 45, disposable: true, secret_refs: [],
+  });
+
+  assert.deepEqual(client.created[0].resources, { cpu: 2, memory: 4, disk: 8 });
+  assert.deepEqual(client.boxes.get('desktop-1').calls.find((call) => Array.isArray(call) && call[0] === 'ttl'), ['ttl', 45]);
+  assert.equal(browserCalls.length, 1);
+  assert.equal(browserCalls[0].timeout, 10);
+  assert.match(browserCalls[0].command, /chromium/);
+  assert.deepEqual(target.desktop, {
+    ready: true,
+    access: {
+      mode: 'auth-mediated',
+      url: 'https://desktop.example.test/session/desktop-1',
+      expires_at: '2026-09-08T12:45:00.000Z',
+    },
+    browser: { available: true, launcher: 'provider-verified' },
+    artifacts: { export: 'digest-ref-only' },
+  });
+  assert.ok(target.capabilities.includes('desktop.input.keyboard'));
+  assert.ok(target.capabilities.includes('browser.interactive'));
+  assert.equal(JSON.stringify(target).includes('dtn_'), false);
+});
+
+test('browser profile fails before lookup without an auth-mediated access broker', async () => {
+  const client = new FakeDaytona();
+  await assert.rejects(
+    fabric(client).prepare({
+      request_id: 'desktop-no-broker', provider: 'daytona', profile: 'browser', name: 'desktop-no-broker',
+      ttl_minutes: 60, secret_refs: [],
+    }),
+    /auth-mediated desktop access broker/,
+  );
+  assert.equal(client.created.length, 0);
+});
+
+test('browser profile rejects TTLs over 60 minutes before provider lookup', async () => {
+  const client = new FakeDaytona();
+  await assert.rejects(
+    fabric(client, { desktopAccessBroker: { async issue() { throw new Error('must not issue'); } } }).prepare({
+      request_id: 'desktop-long', provider: 'daytona', profile: 'browser', name: 'desktop-long',
+      ttl_minutes: 61, secret_refs: [],
+    }),
+    /TTL must not exceed 60 minutes/,
+  );
+  assert.equal(client.created.length, 0);
+});
+
+test('browser profile rejects unbounded or bearer-style broker URLs and cleans up disposable targets', async () => {
+  const client = new FakeDaytona();
+  const originalCreate = client.create.bind(client);
+  client.create = async (params) => {
+    const box = await originalCreate(params);
+    box.computerUse = {
+      async start() { return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) }; },
+      async getStatus() { return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) }; },
+    };
+    box.process = { async executeCommand() { return { exitCode: 0, result: '/usr/bin/firefox\n' }; } };
+    return box;
+  };
+  const now = Date.parse('2026-09-08T12:00:00.000Z');
+  await assert.rejects(
+    fabric(client, {
+      now: () => now,
+      desktopAccessBroker: { async issue() { return { url: 'https://desktop.example.test/session?token=secret', expires_at: '2026-09-08T13:30:00.000Z' }; } },
+    }).prepare({
+      request_id: 'desktop-bad-url', provider: 'daytona', profile: 'browser', name: 'desktop-bad-url',
+      ttl_minutes: 60, disposable: true, secret_refs: [],
+    }),
+    TargetProvisionError,
+  );
+  assert.ok(client.boxes.get('desktop-bad-url').calls.includes('delete'));
 });
 
 test('target.prepare reuses and starts a named stopped Daytona sandbox', async () => {
