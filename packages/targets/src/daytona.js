@@ -41,7 +41,7 @@ function providerRef(sandbox) {
 }
 
 export class DaytonaSandboxProvider extends SandboxProvider {
-  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, artifactResolver = null, desktopAccessBroker = null, now = () => Date.now() } = {}) {
+  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
     super('daytona');
     if (!client || typeof client.create !== 'function' || typeof client.get !== 'function') {
       throw new TypeError('Daytona provider requires an SDK-compatible client with get() and create()');
@@ -55,7 +55,6 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     this.image = image;
     this.grantBroker = grantBroker;
     this.artifactResolver = artifactResolver;
-    this.desktopAccessBroker = desktopAccessBroker;
     this.now = now;
   }
 
@@ -102,13 +101,13 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     };
   }
 
-  #requireDesktopAccessBroker(profile, request) {
+  #validateDesktopRequest(profile, request) {
     if (!profile.desktop) return;
     if (request.ttl_minutes > profile.desktop.maxTtlMinutes) {
       throw new TargetPolicyError(`browser profile TTL must not exceed ${profile.desktop.maxTtlMinutes} minutes`);
     }
-    if (!this.desktopAccessBroker || typeof this.desktopAccessBroker.issue !== 'function') {
-      throw new TargetPolicyError('browser profile requires an injected auth-mediated desktop access broker');
+    if (request.secret_refs.length || request.workspace || request.bootstrap) {
+      throw new TargetPolicyError('browser profile forbids secrets, workspaces, and bootstrap artifacts');
     }
   }
 
@@ -134,26 +133,13 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       throw new TargetPolicyError('Daytona sandbox does not contain an interactive browser');
     }
 
-    const issued = await this.desktopAccessBroker.issue({
-      provider: 'daytona',
-      target_id: providerRef(sandbox).id,
-      request_id: request.request_id,
-      ttl_minutes: Math.min(request.ttl_minutes, profile.desktop.maxTtlMinutes),
-    });
-    const url = String(issued?.url ?? '');
-    let parsed;
-    try { parsed = new URL(url); } catch { throw new TargetPolicyError('desktop access broker returned an invalid URL'); }
-    if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash) {
-      throw new TargetPolicyError('desktop access broker must return an HTTPS URL without bearer material');
-    }
-    const expiresAt = Date.parse(String(issued?.expires_at ?? ''));
-    const maxExpiry = this.now() + (profile.desktop.maxTtlMinutes * 60_000);
-    if (!Number.isFinite(expiresAt) || expiresAt <= this.now() || expiresAt > maxExpiry) {
-      throw new TargetPolicyError('desktop access broker returned an invalid or unbounded expiry');
-    }
     return Object.freeze({
       ready: true,
-      access: Object.freeze({ mode: 'auth-mediated', url: parsed.toString(), expires_at: new Date(expiresAt).toISOString() }),
+      access: Object.freeze({
+        mode: 'provider-dashboard-vnc',
+        dashboard_url: 'https://app.daytona.io/dashboard/sandboxes',
+        authentication: 'provider-dashboard-session',
+      }),
       browser: Object.freeze({ available: true, launcher: 'provider-verified' }),
       artifacts: Object.freeze({ export: 'digest-ref-only' }),
     });
@@ -352,7 +338,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       requireGrantBroker(this.grantBroker);
     }
     const profile = sandboxProfile(request.profile);
-    this.#requireDesktopAccessBroker(profile, request);
+    this.#validateDesktopRequest(profile, request);
     let sandbox = null;
     let artifact = null;
     let createdHere = false;
@@ -375,7 +361,6 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         stage = 'create';
         const params = {
           name: request.name,
-          image: this.imageFactory(this.image),
           // Commander runs `commanderd` via process.exec rather than the SDK
           // language toolbox. We pick `python` explicitly so the runtime does
           // not depend on an SDK default, and so any future SDK change that
@@ -394,6 +379,11 @@ export class DaytonaSandboxProvider extends SandboxProvider {
           autoStopInterval: Math.min(request.ttl_minutes, 60),
           autoDeleteInterval: -1,
         };
+        if (!profile.desktop) params.image = this.imageFactory(this.image);
+        if (profile.desktop) {
+          params.public = profile.desktop.network.public;
+          params.domainAllowList = profile.desktop.network.domainAllowList.join(',');
+        }
         if (profile.resources) params.resources = { ...profile.resources };
         sandbox = await this.client.create(params);
         createdHere = true;

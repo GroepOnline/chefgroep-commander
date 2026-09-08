@@ -8,7 +8,13 @@ const PROFILES = {
   // the provider proves that API and an installed browser are available.
   browser: {
     resources: { cpu: 2, memory: 4, disk: 8 },
-    desktop: { maxTtlMinutes: 60, requiresBrowser: true },
+    desktop: {
+      maxTtlMinutes: 60,
+      requiresBrowser: true,
+      image: 'provider-default',
+      access: 'daytona-dashboard-vnc',
+      network: { public: false, domainAllowList: ['example.com', 'www.example.com', 'chefgroep.online', 'www.chefgroep.online'] },
+    },
   },
   full: { resources: null },
 };

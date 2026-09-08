@@ -22,23 +22,23 @@ browser fails provisioning and follows ordinary partial-provision cleanup.
 
 The provider advertises desktop view/screenshot/mouse/keyboard and interactive
 browser capabilities only after those checks pass. It never exposes a Daytona
-VNC/noVNC endpoint, provider credential, signed URL, or browser profile in a
-target result.
+VNC/noVNC endpoint, provider credential, standard preview header token, signed
+preview URL, or browser profile in a target result. User view is the native,
+authenticated Daytona Dashboard VNC flow; it is not a new Commander service.
 
-An injected `desktopAccessBroker` is required before lookup/create. It is the
-only component allowed to issue a user view URL, and must return an HTTPS URL
-without query, fragment, or userinfo plus an expiry no later than 60 minutes.
-That URL is an authenticated Commander/ingress route, not a provider endpoint.
-The provider result declares desktop artifacts `digest-ref-only`; raw downloads
-and browser-profile export remain an explicit artifact/evidence integration.
+The browser profile omits `image` and `snapshot`, because Daytona documents VNC
+and Computer Use only for its default image. It creates a private target with a
+strict provider domain allowlist and forbids secrets, workspaces, and bootstrap
+artifacts. The provider result declares desktop artifacts `digest-ref-only`;
+raw downloads and browser-profile export remain an explicit artifact/evidence
+integration.
 
 ## Consequences
 
 - This uses Daytona's built-in computer-use facility; no synthetic display,
   custom VNC service, laptop desktop, Docker runtime, or provider provisioning
   is introduced.
-- Production composition must supply the access broker, exact approved desktop
-  image/browser evidence, an immutable `commanderd` artifact resolver when
-  bootstrapping, and ingress authentication before a real `target.prepare`.
+- Production composition must supply exact provider-default-image/browser
+  evidence and an immutable `commanderd` artifact resolver when bootstrapping.
 - The profile does not alter Commander ingress, deployment, CI runner labels,
   or Cloudflare configuration.

@@ -105,7 +105,6 @@ export async function createDaytonaTargetFabric({
   image = 'ubuntu:24.04',
   grantBroker = null,
   artifactResolver = null,
-  desktopAccessBroker = null,
   repositoryPolicy = null,
   now = () => Date.now(),
   approvedApiHosts: configuredHosts = undefined,
@@ -130,7 +129,6 @@ export async function createDaytonaTargetFabric({
     imageFactory: (ref) => sdk.Image.base(ref),
     grantBroker,
     artifactResolver,
-    desktopAccessBroker,
     now,
   });
   return new TargetFabric({ providers: [provider], repositoryPolicy });
