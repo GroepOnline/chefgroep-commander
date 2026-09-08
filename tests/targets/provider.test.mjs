@@ -8,8 +8,8 @@ import {
 } from '../../packages/targets/src/index.js';
 
 class FakeSandbox {
-  constructor({ id, name, state = 'stopped', cpu = 1, memory = 1, disk = 3 }) {
-    Object.assign(this, { id, name, state, cpu, memory, disk });
+  constructor({ id, name, state = 'stopped', cpu = 1, memory = 1, disk = 3, public: isPublic, domainAllowList }) {
+    Object.assign(this, { id, name, state, cpu, memory, disk, public: isPublic, domainAllowList });
     this.calls = [];
   }
   async start() { this.calls.push('start'); this.state = 'started'; }
@@ -45,6 +45,8 @@ class FakeDaytona {
       cpu: params.resources?.cpu,
       memory: params.resources?.memory,
       disk: params.resources?.disk,
+      public: params.public,
+      domainAllowList: params.domainAllowList,
     });
     this.boxes.set(box.name, box);
     return box;
@@ -53,7 +55,12 @@ class FakeDaytona {
 
 function fabric(client, options = {}) {
   return new TargetFabric({
-    providers: [new DaytonaSandboxProvider({ client, imageFactory: (image) => ({ base: image }), ...options })],
+    providers: [new DaytonaSandboxProvider({
+      client,
+      imageFactory: (image) => ({ base: image }),
+      dashboardUrl: 'https://app.daytona.io/dashboard/sandboxes',
+      ...options,
+    })],
   });
 }
 
@@ -115,7 +122,8 @@ test('browser profile starts Daytona computer use, verifies a browser, and retur
   assert.equal('image' in client.created[0], false);
   assert.equal(client.created[0].public, false);
   assert.equal(client.created[0].domainAllowList, 'example.com,www.example.com,chefgroep.online,www.chefgroep.online');
-  assert.deepEqual(client.boxes.get('desktop-1').calls.find((call) => Array.isArray(call) && call[0] === 'ttl'), ['ttl', 45]);
+  assert.equal(client.created[0].ttlMinutes, 45);
+  assert.equal(client.boxes.get('desktop-1').calls.some((call) => Array.isArray(call) && call[0] === 'ttl'), false);
   assert.equal(browserCalls.length, 1);
   assert.equal(browserCalls[0].timeout, 10);
   assert.match(browserCalls[0].command, /chromium/);
@@ -183,27 +191,101 @@ test('browser profile never reuses an existing disposable target', async () => {
   assert.equal(box.calls.includes('delete'), false);
 });
 
-test('browser profile deletes a new target when Daytona cannot enforce its TTL', async () => {
+test('browser profile deletes a target with refreshed public or domain mismatch', async () => {
+  for (const mutation of [
+    (box) => { box.public = true; },
+    (box) => { box.domainAllowList = 'example.com,chefgroep.online'; },
+  ]) {
+    const client = new FakeDaytona();
+    const originalCreate = client.create.bind(client);
+    client.create = async (params) => {
+      const box = await originalCreate(params);
+      mutation(box);
+      return box;
+    };
+    let failure;
+    try {
+      await fabric(client).prepare({
+        request_id: 'desktop-network-mismatch', provider: 'daytona', profile: 'browser', name: 'desktop-network-mismatch',
+        ttl_minutes: 30, disposable: true, secret_refs: [],
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof TargetProvisionError);
+    assert.equal(failure.stage, 'desktop');
+    assert.equal(failure.cleanup, 'deleted_disposable');
+    const box = client.boxes.get('desktop-network-mismatch');
+    assert.ok(box.calls.includes('refresh'));
+    assert.ok(box.calls.includes('delete'));
+  }
+});
+
+test('browser profile rejects refreshed CIDR or block-all network policy', async () => {
+  for (const mutation of [
+    (box) => { box.networkAllowList = '0.0.0.0/0'; },
+    (box) => { box.networkBlockAll = true; },
+  ]) {
+    const client = new FakeDaytona();
+    const originalCreate = client.create.bind(client);
+    client.create = async (params) => {
+      const box = await originalCreate(params);
+      mutation(box);
+      box.computerUse = {
+        async start() {},
+        async getStatus() {
+          return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+        },
+      };
+      box.process = { async executeCommand() { return { exitCode: 0, result: '/usr/bin/chromium\n' }; } };
+      return box;
+    };
+    let failure;
+    try {
+      await fabric(client).prepare({
+        request_id: 'desktop-network-extra', provider: 'daytona', profile: 'browser', name: 'desktop-network-extra',
+        ttl_minutes: 30, disposable: true, secret_refs: [],
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof TargetProvisionError);
+    assert.equal(failure.stage, 'desktop');
+    assert.equal(failure.cleanup, 'deleted_disposable');
+  }
+});
+
+test('browser profile rejects stale computer-use start acknowledgement', async () => {
   const client = new FakeDaytona();
+  let browserProbeCalled = false;
   const originalCreate = client.create.bind(client);
   client.create = async (params) => {
     const box = await originalCreate(params);
-    box.setTtl = undefined;
+    box.computerUse = {
+      async start() {
+        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+      },
+      async getStatus() {
+        return { status: { xvfb: { running: false }, xfce4: { running: true }, x11vnc: { running: true }, novnc: { running: true } } };
+      },
+    };
+    box.process = { async executeCommand() { browserProbeCalled = true; throw new Error('browser probe must not run'); } };
     return box;
   };
   let failure;
   try {
     await fabric(client).prepare({
-      request_id: 'desktop-no-ttl', provider: 'daytona', profile: 'browser', name: 'desktop-no-ttl',
+      request_id: 'desktop-stale-status', provider: 'daytona', profile: 'browser', name: 'desktop-stale-status',
       ttl_minutes: 30, disposable: true, secret_refs: [],
     });
   } catch (error) {
     failure = error;
   }
   assert.ok(failure instanceof TargetProvisionError);
-  assert.equal(failure.stage, 'ttl');
+  assert.equal(failure.stage, 'desktop');
   assert.equal(failure.cleanup, 'deleted_disposable');
-  assert.ok(client.boxes.get('desktop-no-ttl').calls.includes('delete'));
+  assert.equal(browserProbeCalled, false);
+  assert.ok(client.boxes.get('desktop-stale-status').calls.includes('delete'));
 });
 
 test('browser profile rejects a private workspace before provider lookup', async () => {

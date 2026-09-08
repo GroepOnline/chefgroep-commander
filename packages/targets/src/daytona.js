@@ -22,6 +22,7 @@ const DESKTOP_CAPABILITIES = Object.freeze([
 
 const REQUIRED_COMPUTER_USE_PROCESSES = Object.freeze(['xvfb', 'xfce4', 'x11vnc', 'novnc']);
 const BROWSER_PROBE = 'command -v google-chrome || command -v chromium || command -v chromium-browser || command -v firefox';
+const OFFICIAL_DASHBOARD_URL = 'https://app.daytona.io/dashboard/sandboxes';
 
 function stateOf(sandbox) {
   const raw = String(sandbox?.state ?? 'unknown');
@@ -40,8 +41,14 @@ function providerRef(sandbox) {
   return { id, name: sandbox?.name ?? null };
 }
 
+function canonicalDomainAllowList(value) {
+  if (typeof value !== 'string') return null;
+  const domains = value.split(',').map((domain) => domain.trim());
+  return domains.length && domains.every(Boolean) ? domains.join(',') : null;
+}
+
 export class DaytonaSandboxProvider extends SandboxProvider {
-  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
+  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', dashboardUrl = null, grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
     super('daytona');
     if (!client || typeof client.create !== 'function' || typeof client.get !== 'function') {
       throw new TypeError('Daytona provider requires an SDK-compatible client with get() and create()');
@@ -49,10 +56,14 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     if (typeof imageFactory !== 'function') {
       throw new TypeError('Daytona provider requires imageFactory from the runtime SDK composition');
     }
+    if (dashboardUrl !== null && dashboardUrl !== OFFICIAL_DASHBOARD_URL) {
+      throw new TypeError('Daytona dashboard integration must use the official authenticated dashboard URL');
+    }
     this.client = client;
     this.target = target;
     this.imageFactory = imageFactory;
     this.image = image;
+    this.dashboardUrl = dashboardUrl;
     this.grantBroker = grantBroker;
     this.artifactResolver = artifactResolver;
     this.now = now;
@@ -103,6 +114,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
 
   #validateDesktopRequest(profile, request) {
     if (!profile.desktop) return;
+    if (!this.dashboardUrl) {
+      throw new TargetPolicyError('browser profile requires an authenticated dashboard integration');
+    }
     if (profile.desktop.requiresDisposable && !request.disposable) {
       throw new TargetPolicyError('browser profile requires a disposable target');
     }
@@ -116,6 +130,17 @@ export class DaytonaSandboxProvider extends SandboxProvider {
 
   async #prepareDesktop(sandbox, request, profile) {
     if (!profile.desktop) return null;
+    if (typeof sandbox.refreshData !== 'function') {
+      throw new TargetPolicyError('Daytona sandbox does not expose refreshed desktop network state');
+    }
+    await sandbox.refreshData();
+    const expectedDomains = profile.desktop.network.domainAllowList.join(',');
+    if (sandbox.public !== false || canonicalDomainAllowList(sandbox.domainAllowList) !== expectedDomains) {
+      throw new TargetPolicyError('Daytona sandbox does not match the required private desktop network policy');
+    }
+    if (sandbox.networkBlockAll === true || String(sandbox.networkAllowList || '').trim()) {
+      throw new TargetPolicyError('Daytona sandbox does not match the required domain-only desktop network policy');
+    }
     const computerUse = sandbox?.computerUse;
     if (!computerUse || typeof computerUse.start !== 'function' || typeof computerUse.getStatus !== 'function') {
       throw new TargetPolicyError('Daytona sandbox does not expose the required computerUse API');
@@ -124,9 +149,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       throw new TargetPolicyError('Daytona sandbox does not expose the required browser probe API');
     }
 
-    const started = await computerUse.start();
+    await computerUse.start();
     const status = await computerUse.getStatus();
-    const processes = started?.status ?? status?.status;
+    const processes = status?.status;
     if (!processes || typeof processes !== 'object'
       || REQUIRED_COMPUTER_USE_PROCESSES.some((name) => processes[name]?.running !== true)) {
       throw new TargetPolicyError('Daytona computerUse did not report all required desktop processes running');
@@ -140,7 +165,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       ready: true,
       access: Object.freeze({
         mode: 'provider-dashboard-vnc',
-        dashboard_url: 'https://app.daytona.io/dashboard/sandboxes',
+        dashboard_url: this.dashboardUrl,
         authentication: 'provider-dashboard-session',
       }),
       browser: Object.freeze({ available: true, launcher: 'provider-verified' }),
@@ -376,9 +401,10 @@ export class DaytonaSandboxProvider extends SandboxProvider {
             'commander.request_id': request.request_id,
           },
           // Cost cap: auto-stop after at most 60 minutes of inactivity even for
-          // longer-lived (non-disposable) targets. Disposable targets set an
-          // explicit TTL via setTtl below; non-disposable targets are never
-          // auto-deleted (autoDeleteInterval: -1) and can be restarted on reuse.
+          // longer-lived (non-disposable) targets. Disposable non-desktop
+          // targets set an explicit TTL via setTtl below; desktop targets set
+          // theirs at creation so no later call can re-anchor the deadline.
+          // Non-disposable targets are never auto-deleted and can be restarted.
           autoStopInterval: Math.min(request.ttl_minutes, 60),
           autoDeleteInterval: -1,
         };
@@ -386,6 +412,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         if (profile.desktop) {
           params.public = profile.desktop.network.public;
           params.domainAllowList = profile.desktop.network.domainAllowList.join(',');
+          params.ttlMinutes = request.ttl_minutes;
         }
         if (profile.resources) params.resources = { ...profile.resources };
         sandbox = await this.client.create(params);
@@ -401,7 +428,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         if (typeof sandbox.refreshData === 'function') await sandbox.refreshData();
         action = `${action}+started`;
       }
-      if (request.disposable) {
+      if (request.disposable && !profile.desktop) {
         stage = 'ttl';
         if (typeof sandbox.setTtl !== 'function') {
           throw new TypeError('Daytona sandbox does not expose setTtl() required for disposable targets');
