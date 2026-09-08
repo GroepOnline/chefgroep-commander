@@ -88,8 +88,8 @@ bash deploy/linux/install-openai-ingress.sh --apply
 ```
 
 Write the tunnel id, the restricted runtime key, and the existing gateway bearer
-token to the three `0600` secret-file paths in the generated config. Create the
-tunnel separately in OpenAI Platform with **Tunnels: Read + Manage**; the
+token to the three pre-created `0600` secret-file paths in the generated config.
+Create the tunnel separately in OpenAI Platform with **Tunnels: Read + Manage**; the
 long-running adapter needs only **Tunnels: Read + Use**. Then explicitly enable
 the optional user unit on that fleet host.
 

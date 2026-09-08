@@ -47,6 +47,8 @@ test('linux deploy scripts parse with bash', () => {
 test('optional openai ingress unit is not the Commander gateway and is not installed by default', () => {
   assert.match(ingressUnit, /ingress-openai-tunnel\/src\/cli\.mjs start/);
   assert.doesNotMatch(ingressUnit, /0\.0\.0\.0/);
+  assert.doesNotMatch(ingressUnit, /^EnvironmentFile=/m);
+  assert.match(ingressUnit, /^Environment=COMMANDER_INGRESS_CONFIG=%h\/.config\/chefgroep-commander\/ingress-openai\.json$/m);
   assert.doesNotMatch(install, /chefgroep-commander-ingress-openai/);
   assert.match(doctor, /adapter_health_is_not_commander_health/);
   assert.doesNotMatch(unit, /ingress-openai-tunnel/);

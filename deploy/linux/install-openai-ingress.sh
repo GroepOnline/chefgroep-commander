@@ -64,6 +64,29 @@ fi
 
 command -v unzip >/dev/null || { echo "unzip is required to extract the pinned runtime" >&2; exit 1; }
 TARGET_BIN="$LIBEXEC/tunnel-client-runtime"
+SECRET_FILES=(
+  "$SECRETS_DIR/openai-tunnel-id"
+  "$SECRETS_DIR/openai-tunnel-api-key"
+  "$SECRETS_DIR/commander-gateway-bearer"
+)
+
+validate_secret_file() {
+  local file="$1"
+  [[ -f "$file" && ! -L "$file" ]] || {
+    echo "existing ingress secret is not a regular file; refusing to overwrite operator state" >&2
+    return 1
+  }
+  [[ "$(stat -c %a "$file")" == "600" ]] || {
+    echo "existing ingress secret has unsafe permissions; refusing to use operator state" >&2
+    return 1
+  }
+}
+
+for SECRET_FILE in "${SECRET_FILES[@]}"; do
+  if [[ -e "$SECRET_FILE" || -L "$SECRET_FILE" ]]; then
+    validate_secret_file "$SECRET_FILE"
+  fi
+done
 
 # Unit state is operator-owned too. Reuse an identical shipped unit, but fail
 # closed before publishing config/runtime when an existing unit differs.
@@ -103,6 +126,22 @@ fi
 
 mkdir -p "$LIBEXEC" "$CONFIG_ROOT" "$UNIT_ROOT" "$SECRETS_DIR"
 chmod 0700 "$LIBEXEC" "$SECRETS_DIR"
+
+ensure_secret_placeholder() {
+  local file="$1" staged
+  if [[ -e "$file" || -L "$file" ]]; then
+    validate_secret_file "$file"
+    return
+  fi
+  staged="$(mktemp "$SECRETS_DIR/.${file##*/}.XXXXXX")"
+  chmod 0600 "$staged"
+  if ! ln "$staged" "$file"; then
+    rm -f "$staged"
+    validate_secret_file "$file"
+    return
+  fi
+  rm -f "$staged"
+}
 
 if [[ $REUSE_PUBLISHED -eq 0 ]]; then
   PLAN="$(node "$ROOT/packages/ingress-openai-tunnel/src/install-pinned.mjs" --apply)"
@@ -155,6 +194,9 @@ NODE
   ln "$STAGED_BIN" "$TARGET_BIN"
   CONFIG_CREATED=0
 fi
+for SECRET_FILE in "${SECRET_FILES[@]}"; do
+  ensure_secret_placeholder "$SECRET_FILE"
+done
 if [[ $REUSE_UNIT -eq 0 ]]; then
   STAGED_UNIT="$UNIT_ROOT/.chefgroep-commander-ingress-openai.service.$$"
   install -m 0644 "$UNIT_SOURCE" "$STAGED_UNIT"
@@ -171,5 +213,5 @@ cat <<EOF
 installed_optional_ingress=true
 config=$CONFIG
 unit=chefgroep-commander-ingress-openai.service
-next=write tunnel id, restricted Tunnels Read+Use key, and gateway bearer to the three 0600 secret files; then explicitly enable/start the ingress unit on an approved fleet host
+next=write tunnel id, restricted Tunnels Read+Use key, and gateway bearer to the three pre-created 0600 secret files; then explicitly enable/start the ingress unit on an approved fleet host
 EOF

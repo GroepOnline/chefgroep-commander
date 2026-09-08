@@ -85,10 +85,16 @@ function run(fixture, extraEnv = {}) {
 
 function paths(fixture) {
   const configRoot = path.join(fixture.home, '.config/chefgroep-commander');
+  const secretsDir = path.join(configRoot, 'secrets');
   return {
     config: path.join(configRoot, 'ingress-openai.json'),
     binary: path.join(fixture.home, '.local/share/chefgroep-commander/libexec/tunnel-client-runtime'),
     unit: path.join(fixture.home, '.config/systemd/user/chefgroep-commander-ingress-openai.service'),
+    secrets: [
+      path.join(secretsDir, 'openai-tunnel-id'),
+      path.join(secretsDir, 'openai-tunnel-api-key'),
+      path.join(secretsDir, 'commander-gateway-bearer'),
+    ],
   };
 }
 
@@ -105,9 +111,40 @@ test('installer works from an immutable no-git release and unrelated cwd', (t) =
   assert.equal(config.adapters[0].binary_path, installed.binary);
   assert.match(config.adapters[0].secrets.tunnel_id_file, /home with "quotes"/);
   assert.equal(fs.statSync(installed.config).mode & 0o777, 0o600);
+  for (const secret of installed.secrets) {
+    assert.equal(fs.existsSync(secret), true);
+    assert.equal(fs.readFileSync(secret, 'utf8'), '');
+    assert.equal(fs.statSync(secret).mode & 0o777, 0o600);
+  }
   const calls = fs.readFileSync(fixture.log, 'utf8');
   assert.match(calls, /--user daemon-reload/);
   assert.doesNotMatch(calls, /\b(enable|start|restart)\b/);
+});
+
+test('installer preserves existing private secret files and rejects unsafe ones before publication', (t) => {
+  const secure = makeFixture();
+  t.after(() => fs.rmSync(secure.root, { recursive: true, force: true }));
+  const securePaths = paths(secure);
+  fs.mkdirSync(path.dirname(securePaths.secrets[0]), { recursive: true });
+  fs.writeFileSync(securePaths.secrets[0], 'operator-tunnel-id\n', { mode: 0o600 });
+
+  const secureResult = run(secure);
+  assert.equal(secureResult.status, 0, secureResult.stderr);
+  assert.equal(fs.readFileSync(securePaths.secrets[0], 'utf8'), 'operator-tunnel-id\n');
+  assert.equal(fs.statSync(securePaths.secrets[0]).mode & 0o777, 0o600);
+
+  const unsafe = makeFixture();
+  t.after(() => fs.rmSync(unsafe.root, { recursive: true, force: true }));
+  const unsafePaths = paths(unsafe);
+  fs.mkdirSync(path.dirname(unsafePaths.secrets[0]), { recursive: true });
+  fs.writeFileSync(unsafePaths.secrets[0], 'operator-tunnel-id\n', { mode: 0o644 });
+
+  const unsafeResult = run(unsafe);
+  assert.notEqual(unsafeResult.status, 0);
+  assert.match(unsafeResult.stderr, /existing ingress secret has unsafe permissions/);
+  assert.equal(fs.existsSync(unsafePaths.config), false);
+  assert.equal(fs.existsSync(unsafePaths.binary), false);
+  assert.equal(fs.readFileSync(unsafePaths.secrets[0], 'utf8'), 'operator-tunnel-id\n');
 });
 
 test('installer never overwrites an existing ingress config', (t) => {
