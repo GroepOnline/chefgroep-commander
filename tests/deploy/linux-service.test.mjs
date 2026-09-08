@@ -53,7 +53,8 @@ test('optional openai ingress unit is not the Commander gateway and is not insta
   assert.match(ingressUnit, /COMMANDER_INGRESS_CONFIG=.*ingress-openai\.json/);
   assert.match(ingressInstall, /install-pinned\.mjs.*--apply/);
   assert.match(ingressInstall, /unzip -Z1/);
-  assert.match(ingressInstall, /chmod 0600.*\$CONFIG/);
+  assert.match(ingressInstall, /fs\.writeFileSync\(temporary/);
+  assert.match(ingressInstall, /fs\.linkSync\(temporary, config\)/);
   assert.doesNotMatch(ingressInstall, /systemctl --user (enable|start|restart)/);
   assert.match(ingressInstall, /systemctl --user daemon-reload/);
 });

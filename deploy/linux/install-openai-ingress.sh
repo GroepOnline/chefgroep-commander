@@ -3,10 +3,14 @@ set -euo pipefail
 
 # Install the optional OpenAI Secure MCP Tunnel adapter. This does not enable
 # or start either Commander unit: an operator must make that cutover explicit.
-ROOT="$(git rev-parse --show-toplevel)"
-INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$HOME/.local/share/chefgroep-commander}"
-CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
-UNIT_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
+UNIT_INSTALL_ROOT="$HOME/.local/share/chefgroep-commander"
+UNIT_CONFIG_HOME="$HOME/.config"
+INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$UNIT_INSTALL_ROOT}"
+XDG_CONFIG="${XDG_CONFIG_HOME:-$UNIT_CONFIG_HOME}"
+CONFIG_ROOT="$XDG_CONFIG/chefgroep-commander"
+UNIT_ROOT="$XDG_CONFIG/systemd/user"
 LIBEXEC="$INSTALL_ROOT/libexec"
 CONFIG="$CONFIG_ROOT/ingress-openai.json"
 SECRETS_DIR="$CONFIG_ROOT/secrets"
@@ -27,6 +31,26 @@ fi
 
 [[ $# -eq 0 ]] || { usage; exit 2; }
 
+[[ -f "$ROOT/packages/ingress-openai-tunnel/src/install-pinned.mjs" ]] || {
+  echo "installer release is incomplete: missing pinned runtime installer" >&2
+  exit 1
+}
+[[ -f "$ROOT/deploy/linux/chefgroep-commander-ingress-openai.service" ]] || {
+  echo "installer release is incomplete: missing ingress unit" >&2
+  exit 1
+}
+
+# The shipped unit intentionally uses these fixed XDG paths. Refuse alternate
+# roots instead of creating a binary/config the unit cannot subsequently read.
+[[ "$INSTALL_ROOT" == "$UNIT_INSTALL_ROOT" ]] || {
+  echo "COMMANDER_INSTALL_ROOT is unsupported by the shipped ingress unit" >&2
+  exit 1
+}
+[[ "$XDG_CONFIG" == "$UNIT_CONFIG_HOME" ]] || {
+  echo "XDG_CONFIG_HOME is unsupported by the shipped ingress unit" >&2
+  exit 1
+}
+
 if [[ $APPLY -eq 0 ]]; then
   cat <<EOF
 dry-run: would download the exact tunnel-client-runtime pin, verify the ZIP,
@@ -38,6 +62,8 @@ fi
 
 command -v unzip >/dev/null || { echo "unzip is required to extract the pinned runtime" >&2; exit 1; }
 [[ ! -e "$CONFIG" ]] || { echo "refusing to overwrite existing ingress config: $CONFIG" >&2; exit 1; }
+TARGET_BIN="$LIBEXEC/tunnel-client-runtime"
+[[ ! -e "$TARGET_BIN" ]] || { echo "refusing to overwrite existing tunnel runtime: $TARGET_BIN" >&2; exit 1; }
 
 mkdir -p "$LIBEXEC" "$CONFIG_ROOT" "$UNIT_ROOT" "$SECRETS_DIR"
 chmod 0700 "$LIBEXEC" "$SECRETS_DIR"
@@ -53,35 +79,44 @@ mapfile -t MEMBERS < <(unzip -Z1 "$ARCHIVE")
 }
 
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+STAGED_BIN="$LIBEXEC/.tunnel-client-runtime.$$"
+CONFIG_CREATED=0
+trap 'rm -rf "$STAGE"; rm -f "$STAGED_BIN"; if [[ "$CONFIG_CREATED" == 1 ]]; then rm -f "$CONFIG"; fi' EXIT
 unzip -qq "$ARCHIVE" -d "$STAGE"
 BIN="$STAGE/${MEMBERS[0]}"
 [[ -f "$BIN" && ! -L "$BIN" ]] || { echo "pinned runtime archive did not contain a regular file" >&2; exit 1; }
 BIN_SHA="$(sha256sum "$BIN" | awk '{print $1}')"
-install -m 0700 "$BIN" "$LIBEXEC/tunnel-client-runtime"
+install -m 0700 "$BIN" "$STAGED_BIN"
 
-cat >"$CONFIG" <<EOF
-{
-  "adapters": [
-    {
-      "id": "chatgpt-secure-mcp",
-      "type": "openai-secure-mcp-tunnel",
-      "enabled": true,
-      "mcp_url": "http://127.0.0.1:18791/mcp",
-      "binary_path": "$LIBEXEC/tunnel-client-runtime",
-      "binary_sha256": "$BIN_SHA",
-      "health_listen_addr": "127.0.0.1:18792",
-      "supervision": "auto",
-      "secrets": {
-        "tunnel_id_file": "$SECRETS_DIR/openai-tunnel-id",
-        "api_key_file": "$SECRETS_DIR/openai-tunnel-api-key",
-        "gateway_bearer_file": "$SECRETS_DIR/commander-gateway-bearer"
-      }
-    }
-  ]
+# A hard link provides no-replace publication: an existing operator config is
+# never clobbered between the earlier existence check and this write.
+node - "$CONFIG" "$TARGET_BIN" "$BIN_SHA" "$SECRETS_DIR" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const [config, binaryPath, binarySha256, secretsDir] = process.argv.slice(2);
+const value = {
+  adapters: [{
+    id: 'chatgpt-secure-mcp', type: 'openai-secure-mcp-tunnel', enabled: true,
+    mcp_url: 'http://127.0.0.1:18791/mcp', binary_path: binaryPath,
+    binary_sha256: binarySha256, health_listen_addr: '127.0.0.1:18792', supervision: 'auto',
+    secrets: {
+      tunnel_id_file: path.join(secretsDir, 'openai-tunnel-id'),
+      api_key_file: path.join(secretsDir, 'openai-tunnel-api-key'),
+      gateway_bearer_file: path.join(secretsDir, 'commander-gateway-bearer'),
+    },
+  }],
+};
+const temporary = path.join(path.dirname(config), `.ingress-openai.${process.pid}.${Date.now()}`);
+try {
+  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+  fs.linkSync(temporary, config);
+} finally {
+  fs.rmSync(temporary, { force: true });
 }
-EOF
-chmod 0600 "$CONFIG"
+NODE
+CONFIG_CREATED=1
+mv "$STAGED_BIN" "$TARGET_BIN"
+CONFIG_CREATED=0
 install -m 0644 "$ROOT/deploy/linux/chefgroep-commander-ingress-openai.service" \
   "$UNIT_ROOT/chefgroep-commander-ingress-openai.service"
 systemctl --user daemon-reload
