@@ -103,6 +103,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
 
   #validateDesktopRequest(profile, request) {
     if (!profile.desktop) return;
+    if (profile.desktop.requiresDisposable && !request.disposable) {
+      throw new TargetPolicyError('browser profile requires a disposable target');
+    }
     if (request.ttl_minutes > profile.desktop.maxTtlMinutes) {
       throw new TargetPolicyError(`browser profile TTL must not exceed ${profile.desktop.maxTtlMinutes} minutes`);
     }
@@ -398,8 +401,11 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         if (typeof sandbox.refreshData === 'function') await sandbox.refreshData();
         action = `${action}+started`;
       }
-      if (request.disposable && typeof sandbox.setTtl === 'function') {
+      if (request.disposable) {
         stage = 'ttl';
+        if (typeof sandbox.setTtl !== 'function') {
+          throw new TypeError('Daytona sandbox does not expose setTtl() required for disposable targets');
+        }
         await sandbox.setTtl(request.ttl_minutes);
       }
       let desktop = null;

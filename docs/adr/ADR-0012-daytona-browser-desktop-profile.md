@@ -14,11 +14,15 @@ user-facing URL or bearer token.
 
 ## Decision
 
-The existing `browser` target profile is a bounded `2 vCPU / 4 GiB / 8 GiB`
-profile with a maximum 60-minute lifetime. The Daytona provider starts and
+The existing `browser` target profile uses Daytona's provider-default snapshot
+resource class and requires a disposable target with a maximum 60-minute TTL.
+Daytona rejects resource overrides on snapshots, so Commander does not claim a
+caller-enforced CPU/memory/disk shape. The Daytona provider starts and
 requires all four documented computer-use processes, then runs a fixed browser
 availability probe. A missing computer-use API, desktop process, or installed
 browser fails provisioning and follows ordinary partial-provision cleanup.
+Browser targets are always fresh rather than reusing an existing named sandbox,
+so prior provider configuration cannot be relabeled as a private desktop.
 
 The provider advertises desktop view/screenshot/mouse/keyboard and interactive
 browser capabilities only after those checks pass. It never exposes a Daytona

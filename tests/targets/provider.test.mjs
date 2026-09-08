@@ -111,7 +111,7 @@ test('browser profile starts Daytona computer use, verifies a browser, and retur
     ttl_minutes: 45, disposable: true, secret_refs: [],
   });
 
-  assert.deepEqual(client.created[0].resources, { cpu: 2, memory: 4, disk: 8 });
+  assert.equal('resources' in client.created[0], false);
   assert.equal('image' in client.created[0], false);
   assert.equal(client.created[0].public, false);
   assert.equal(client.created[0].domainAllowList, 'example.com,www.example.com,chefgroep.online,www.chefgroep.online');
@@ -139,11 +139,71 @@ test('browser profile rejects TTLs over 60 minutes before provider lookup', asyn
   await assert.rejects(
     fabric(client).prepare({
       request_id: 'desktop-long', provider: 'daytona', profile: 'browser', name: 'desktop-long',
-      ttl_minutes: 61, secret_refs: [],
+      ttl_minutes: 61, disposable: true, secret_refs: [],
     }),
     /TTL must not exceed 60 minutes/,
   );
   assert.equal(client.created.length, 0);
+});
+
+test('browser profile rejects non-disposable named requests before provider lookup', async () => {
+  const client = new FakeDaytona();
+  let lookups = 0;
+  client.get = async () => {
+    lookups += 1;
+    throw new Error('browser profile must not look up reusable targets');
+  };
+  await assert.rejects(
+    fabric(client).prepare({
+      request_id: 'desktop-named', provider: 'daytona', profile: 'browser', name: 'desktop-named',
+      ttl_minutes: 30, secret_refs: [],
+    }),
+    /browser profile requires a disposable target/,
+  );
+  assert.equal(lookups, 0);
+  assert.equal(client.created.length, 0);
+});
+
+test('browser profile never reuses an existing disposable target', async () => {
+  const box = new FakeSandbox({ id: 'existing-desktop', name: 'desktop-existing', state: 'started' });
+  const client = new FakeDaytona([box]);
+  let failure;
+  try {
+    await fabric(client).prepare({
+      request_id: 'desktop-existing', provider: 'daytona', profile: 'browser', name: 'desktop-existing',
+      ttl_minutes: 30, disposable: true, secret_refs: [],
+    });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetProvisionError);
+  assert.equal(failure.stage, 'lookup');
+  assert.equal(failure.cleanup, 'preserved_existing');
+  assert.equal(box.calls.includes('start'), false);
+  assert.equal(box.calls.includes('delete'), false);
+});
+
+test('browser profile deletes a new target when Daytona cannot enforce its TTL', async () => {
+  const client = new FakeDaytona();
+  const originalCreate = client.create.bind(client);
+  client.create = async (params) => {
+    const box = await originalCreate(params);
+    box.setTtl = undefined;
+    return box;
+  };
+  let failure;
+  try {
+    await fabric(client).prepare({
+      request_id: 'desktop-no-ttl', provider: 'daytona', profile: 'browser', name: 'desktop-no-ttl',
+      ttl_minutes: 30, disposable: true, secret_refs: [],
+    });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetProvisionError);
+  assert.equal(failure.stage, 'ttl');
+  assert.equal(failure.cleanup, 'deleted_disposable');
+  assert.ok(client.boxes.get('desktop-no-ttl').calls.includes('delete'));
 });
 
 test('browser profile rejects a private workspace before provider lookup', async () => {
