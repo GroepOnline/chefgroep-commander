@@ -12,11 +12,11 @@ Commander.
 
 ## ChatGPT path (second)
 
-1. Install the **exact** pin from `third_party/openai-tunnel-client.lock.json` (v0.0.13, commit `4b5267f823be0b046bb883aacb51603cfde3a0ea`, flavor `tunnel-client-runtime`, linux amd64/arm64). Verify zip sha256. Do not download `latest`.
-2. Create a restricted OpenAI API key with **Tunnels: Read** and **Tunnels: Use** only. Store tunnel id and key in `0600` files. Never commit them.
-3. Enable one adapter in `COMMANDER_INGRESS_CONFIG` pointing at `http://127.0.0.1:18791/mcp`.
-4. Start only this adapter (`packages/ingress-openai-tunnel/src/cli.mjs start` or the optional unit). Bind health on `127.0.0.1`.
-5. In ChatGPT Developer Mode, attach the Secure MCP Tunnel connector to that tunnel id.
+1. On an approved fleet host, run `bash deploy/linux/install-openai-ingress.sh --apply`. It verifies the exact v0.0.13 pin, installs the optional unit and config, but does not start any service.
+2. Create the tunnel separately with OpenAI Platform **Tunnels: Read + Manage**. Store its id, a **Tunnels: Read + Use** runtime key, and the gateway bearer in the generated `0600` secret files. Never commit them.
+3. Explicitly enable and start only `chefgroep-commander-ingress-openai.service`. Its config points at `http://127.0.0.1:18791/mcp`; health remains loopback-only.
+4. In ChatGPT Web Developer Mode, open Plugins, create an app, choose **Tunnel**, and select or paste that `tunnel_id`. Ensure the tunnel is associated with the target ChatGPT workspace and the app creator has **Tunnels: Read + Use**.
+5. The current bearer-wrapped adapter is **No Authentication** in ChatGPT. It is not per-user OAuth; do not configure OAuth until the gateway has an MCP OAuth 2.1 implementation.
 6. Prove `initialize`, `tools/list`, and `tools/call` for **explicit** `device_id` A and B. Missing `device_id` must fail closed.
 
 Adapter health is **not** Commander health. Doctor may print `adapter_*` fields; `/healthz` on the gateway stays authoritative for Commander.
