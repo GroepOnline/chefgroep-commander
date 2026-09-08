@@ -88,6 +88,7 @@ function paths(fixture) {
   return {
     config: path.join(configRoot, 'ingress-openai.json'),
     binary: path.join(fixture.home, '.local/share/chefgroep-commander/libexec/tunnel-client-runtime'),
+    unit: path.join(fixture.home, '.config/systemd/user/chefgroep-commander-ingress-openai.service'),
   };
 }
 
@@ -121,6 +122,34 @@ test('installer never overwrites an existing ingress config', (t) => {
   assert.match(result.stderr, /incomplete existing ingress install; refusing to overwrite operator state/);
   assert.equal(fs.readFileSync(installed.config, 'utf8'), '{"preserve":true}\n');
   assert.equal(fs.existsSync(installed.binary), false);
+});
+
+test('installer never overwrites a differing existing ingress unit', (t) => {
+  const fixture = makeFixture();
+  t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+  const installed = paths(fixture);
+  fs.mkdirSync(path.dirname(installed.unit), { recursive: true });
+  fs.writeFileSync(installed.unit, '[Unit]\nDescription=operator-owned override\n');
+
+  const result = run(fixture);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /existing ingress unit differs; refusing to overwrite operator state/);
+  assert.equal(fs.readFileSync(installed.unit, 'utf8'), '[Unit]\nDescription=operator-owned override\n');
+  assert.equal(fs.existsSync(installed.config), false);
+  assert.equal(fs.existsSync(installed.binary), false);
+});
+
+test('installer reuses an identical existing ingress unit', (t) => {
+  const fixture = makeFixture();
+  t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+  const installed = paths(fixture);
+  fs.mkdirSync(path.dirname(installed.unit), { recursive: true });
+  fs.copyFileSync(SOURCE_UNIT, installed.unit);
+  const before = fs.readFileSync(installed.unit, 'utf8');
+
+  const result = run(fixture);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.readFileSync(installed.unit, 'utf8'), before);
 });
 
 test('archive listing or extraction failure leaves no binary or config', (t) => {

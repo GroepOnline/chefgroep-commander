@@ -14,6 +14,8 @@ UNIT_ROOT="$XDG_CONFIG/systemd/user"
 LIBEXEC="$INSTALL_ROOT/libexec"
 CONFIG="$CONFIG_ROOT/ingress-openai.json"
 SECRETS_DIR="$CONFIG_ROOT/secrets"
+UNIT_SOURCE="$ROOT/deploy/linux/chefgroep-commander-ingress-openai.service"
+UNIT_TARGET="$UNIT_ROOT/chefgroep-commander-ingress-openai.service"
 APPLY=0
 
 usage() {
@@ -62,6 +64,21 @@ fi
 
 command -v unzip >/dev/null || { echo "unzip is required to extract the pinned runtime" >&2; exit 1; }
 TARGET_BIN="$LIBEXEC/tunnel-client-runtime"
+
+# Unit state is operator-owned too. Reuse an identical shipped unit, but fail
+# closed before publishing config/runtime when an existing unit differs.
+REUSE_UNIT=0
+if [[ -e "$UNIT_TARGET" || -L "$UNIT_TARGET" ]]; then
+  [[ -f "$UNIT_TARGET" && ! -L "$UNIT_TARGET" ]] || {
+    echo "existing ingress unit is not a regular file; refusing to overwrite operator state" >&2
+    exit 1
+  }
+  cmp -s "$UNIT_SOURCE" "$UNIT_TARGET" || {
+    echo "existing ingress unit differs; refusing to overwrite operator state" >&2
+    exit 1
+  }
+  REUSE_UNIT=1
+fi
 
 CONFIG_EXISTS=0; [[ -e "$CONFIG" ]] && CONFIG_EXISTS=1
 BIN_EXISTS=0; [[ -e "$TARGET_BIN" ]] && BIN_EXISTS=1
@@ -138,8 +155,16 @@ NODE
   ln "$STAGED_BIN" "$TARGET_BIN"
   CONFIG_CREATED=0
 fi
-install -m 0644 "$ROOT/deploy/linux/chefgroep-commander-ingress-openai.service" \
-  "$UNIT_ROOT/chefgroep-commander-ingress-openai.service"
+if [[ $REUSE_UNIT -eq 0 ]]; then
+  STAGED_UNIT="$UNIT_ROOT/.chefgroep-commander-ingress-openai.service.$$"
+  install -m 0644 "$UNIT_SOURCE" "$STAGED_UNIT"
+  if ! ln "$STAGED_UNIT" "$UNIT_TARGET"; then
+    rm -f "$STAGED_UNIT"
+    echo "ingress unit appeared during publication; refusing to overwrite operator state" >&2
+    exit 1
+  fi
+  rm -f "$STAGED_UNIT"
+fi
 systemctl --user daemon-reload
 
 cat <<EOF
