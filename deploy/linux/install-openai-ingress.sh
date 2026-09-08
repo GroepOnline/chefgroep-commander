@@ -61,36 +61,56 @@ EOF
 fi
 
 command -v unzip >/dev/null || { echo "unzip is required to extract the pinned runtime" >&2; exit 1; }
-[[ ! -e "$CONFIG" ]] || { echo "refusing to overwrite existing ingress config: $CONFIG" >&2; exit 1; }
 TARGET_BIN="$LIBEXEC/tunnel-client-runtime"
-[[ ! -e "$TARGET_BIN" ]] || { echo "refusing to overwrite existing tunnel runtime: $TARGET_BIN" >&2; exit 1; }
+
+CONFIG_EXISTS=0; [[ -e "$CONFIG" ]] && CONFIG_EXISTS=1
+BIN_EXISTS=0; [[ -e "$TARGET_BIN" ]] && BIN_EXISTS=1
+REUSE_PUBLISHED=0
+if [[ $CONFIG_EXISTS -eq 1 && $BIN_EXISTS -eq 1 ]]; then
+  node - "$CONFIG" "$TARGET_BIN" <<'NODE'
+const fs = require('node:fs');
+const [configPath, binaryPath] = process.argv.slice(2);
+const config = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+const adapter = config?.adapters?.find((item) => item?.id === 'chatgpt-secure-mcp');
+if (!adapter || adapter.type !== 'openai-secure-mcp-tunnel' || adapter.binary_path !== binaryPath ||
+    !/^[0-9a-f]{64}$/.test(adapter.binary_sha256 || '')) process.exit(1);
+NODE
+  ACTUAL_SHA="$(sha256sum "$TARGET_BIN" | awk '{print $1}')"
+  CONFIG_SHA="$(node -e 'const c=require(process.argv[1]); const a=c.adapters.find(x=>x.id==="chatgpt-secure-mcp"); process.stdout.write(a.binary_sha256)' "$CONFIG")"
+  [[ "$ACTUAL_SHA" == "$CONFIG_SHA" ]] || { echo "published ingress binary checksum does not match config" >&2; exit 1; }
+  REUSE_PUBLISHED=1
+elif [[ $CONFIG_EXISTS -eq 1 || $BIN_EXISTS -eq 1 ]]; then
+  echo "incomplete existing ingress install; refusing to overwrite operator state" >&2
+  exit 1
+fi
 
 mkdir -p "$LIBEXEC" "$CONFIG_ROOT" "$UNIT_ROOT" "$SECRETS_DIR"
 chmod 0700 "$LIBEXEC" "$SECRETS_DIR"
 
-PLAN="$(node "$ROOT/packages/ingress-openai-tunnel/src/install-pinned.mjs" --apply)"
-ARCHIVE="$(node -e 'const p=JSON.parse(process.argv[1]); if (!p.applied || typeof p.archive !== "string") process.exit(1); process.stdout.write(p.archive)' "$PLAN")"
-[[ -f "$ARCHIVE" ]] || { echo "pinned runtime archive was not created" >&2; exit 1; }
+if [[ $REUSE_PUBLISHED -eq 0 ]]; then
+  PLAN="$(node "$ROOT/packages/ingress-openai-tunnel/src/install-pinned.mjs" --apply)"
+  ARCHIVE="$(node -e 'const p=JSON.parse(process.argv[1]); if (!p.applied || typeof p.archive !== "string") process.exit(1); process.stdout.write(p.archive)' "$PLAN")"
+  [[ -f "$ARCHIVE" ]] || { echo "pinned runtime archive was not created" >&2; exit 1; }
 
-mapfile -t MEMBERS < <(unzip -Z1 "$ARCHIVE")
-[[ ${#MEMBERS[@]} -eq 1 && "${MEMBERS[0]}" != */* && "${MEMBERS[0]}" != .* ]] || {
-  echo "pinned runtime archive must contain one top-level executable" >&2
-  exit 1
-}
+  mapfile -t MEMBERS < <(unzip -Z1 "$ARCHIVE")
+  [[ ${#MEMBERS[@]} -eq 1 && "${MEMBERS[0]}" != */* && "${MEMBERS[0]}" != .* ]] || {
+    echo "pinned runtime archive must contain one top-level executable" >&2
+    exit 1
+  }
 
-STAGE="$(mktemp -d)"
-STAGED_BIN="$LIBEXEC/.tunnel-client-runtime.$$"
-CONFIG_CREATED=0
-trap 'rm -rf "$STAGE"; rm -f "$STAGED_BIN"; if [[ "$CONFIG_CREATED" == 1 ]]; then rm -f "$CONFIG"; fi' EXIT
-unzip -qq "$ARCHIVE" -d "$STAGE"
-BIN="$STAGE/${MEMBERS[0]}"
-[[ -f "$BIN" && ! -L "$BIN" ]] || { echo "pinned runtime archive did not contain a regular file" >&2; exit 1; }
-BIN_SHA="$(sha256sum "$BIN" | awk '{print $1}')"
-install -m 0700 "$BIN" "$STAGED_BIN"
+  STAGE="$(mktemp -d)"
+  STAGED_BIN="$LIBEXEC/.tunnel-client-runtime.$$"
+  CONFIG_CREATED=0
+  trap 'rm -rf "$STAGE"; rm -f "$STAGED_BIN"; if [[ "$CONFIG_CREATED" == 1 ]]; then rm -f "$CONFIG"; fi' EXIT
+  unzip -qq "$ARCHIVE" -d "$STAGE"
+  BIN="$STAGE/${MEMBERS[0]}"
+  [[ -f "$BIN" && ! -L "$BIN" ]] || { echo "pinned runtime archive did not contain a regular file" >&2; exit 1; }
+  BIN_SHA="$(sha256sum "$BIN" | awk '{print $1}')"
+  install -m 0700 "$BIN" "$STAGED_BIN"
 
-# A hard link provides no-replace publication: an existing operator config is
-# never clobbered between the earlier existence check and this write.
-node - "$CONFIG" "$TARGET_BIN" "$BIN_SHA" "$SECRETS_DIR" <<'NODE'
+  # A hard link provides no-replace publication: an existing operator config is
+  # never clobbered between the earlier existence check and this write.
+  node - "$CONFIG" "$TARGET_BIN" "$BIN_SHA" "$SECRETS_DIR" <<'NODE'
 const fs = require('node:fs');
 const path = require('node:path');
 const [config, binaryPath, binarySha256, secretsDir] = process.argv.slice(2);
@@ -114,9 +134,10 @@ try {
   fs.rmSync(temporary, { force: true });
 }
 NODE
-CONFIG_CREATED=1
-mv "$STAGED_BIN" "$TARGET_BIN"
-CONFIG_CREATED=0
+  CONFIG_CREATED=1
+  ln "$STAGED_BIN" "$TARGET_BIN"
+  CONFIG_CREATED=0
+fi
 install -m 0644 "$ROOT/deploy/linux/chefgroep-commander-ingress-openai.service" \
   "$UNIT_ROOT/chefgroep-commander-ingress-openai.service"
 systemctl --user daemon-reload

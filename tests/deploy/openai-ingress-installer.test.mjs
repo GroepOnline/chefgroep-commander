@@ -50,17 +50,30 @@ printf 'fixture runtime\\n' >"${'$'}DEST/tunnel-client-runtime"
     path.join(bin, 'systemctl'),
     `#!/usr/bin/env bash
 printf '%s\\n' "${'$'}*" >>"${'$'}TEST_SYSTEMCTL_LOG"
+[[ "${'$'}{TEST_SYSTEMCTL_FAIL:-0}" != 1 ]] || exit 1
+`,
+  );
+  writeExecutable(
+    path.join(bin, 'ln'),
+    `#!/usr/bin/env bash
+if [[ "${'$'}{TEST_LINK_RACE:-0}" == 1 ]]; then
+  DEST="${'$'}{!#}"
+  printf 'concurrent publisher\\n' >"${'$'}DEST"
+  exit 1
+fi
+exec /bin/ln "${'$'}@"
 `,
   );
   return { root, release, bin, home, archive, log, cwd: path.join(root, 'unrelated-cwd') };
 }
 
 function run(fixture, extraEnv = {}) {
+  const { XDG_CONFIG_HOME, COMMANDER_INSTALL_ROOT, ...cleanEnv } = process.env;
   return spawnSync('bash', [path.join(fixture.release, 'deploy/linux/install-openai-ingress.sh'), '--apply'], {
     cwd: fixture.cwd,
     encoding: 'utf8',
     env: {
-      ...process.env,
+      ...cleanEnv,
       HOME: fixture.home,
       PATH: `${fixture.bin}:${process.env.PATH}`,
       TEST_ARCHIVE: fixture.archive,
@@ -105,7 +118,7 @@ test('installer never overwrites an existing ingress config', (t) => {
 
   const result = run(fixture);
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /refusing to overwrite existing ingress config/);
+  assert.match(result.stderr, /incomplete existing ingress install; refusing to overwrite operator state/);
   assert.equal(fs.readFileSync(installed.config, 'utf8'), '{"preserve":true}\n');
   assert.equal(fs.existsSync(installed.binary), false);
 });
@@ -131,4 +144,29 @@ test('installer rejects unit-incompatible custom roots before writing', (t) => {
   assert.match(result.stderr, /COMMANDER_INSTALL_ROOT is unsupported/);
   assert.equal(fs.existsSync(custom), false);
   assert.equal(fs.existsSync(paths(fixture).config), false);
+});
+
+test('unit installation failure retains a verified publication for a safe retry', (t) => {
+  const fixture = makeFixture();
+  t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+  const first = run(fixture, { TEST_SYSTEMCTL_FAIL: '1' });
+  assert.notEqual(first.status, 0);
+  const installed = paths(fixture);
+  assert.equal(fs.existsSync(installed.binary), true);
+  assert.equal(fs.existsSync(installed.config), true);
+
+  const retry = run(fixture);
+  assert.equal(retry.status, 0, retry.stderr);
+  const calls = fs.readFileSync(fixture.log, 'utf8');
+  assert.doesNotMatch(calls, /\b(enable|start|restart)\b/);
+});
+
+test('binary publication cannot overwrite a concurrent publisher', (t) => {
+  const fixture = makeFixture();
+  t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+  const result = run(fixture, { TEST_LINK_RACE: '1' });
+  assert.notEqual(result.status, 0);
+  const installed = paths(fixture);
+  assert.equal(fs.existsSync(installed.config), false);
+  assert.equal(fs.readFileSync(installed.binary, 'utf8'), 'concurrent publisher\n');
 });
