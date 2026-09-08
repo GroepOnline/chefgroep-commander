@@ -184,7 +184,7 @@ test('browser profile never reuses an existing disposable target', async () => {
   } catch (error) {
     failure = error;
   }
-  assert.ok(failure instanceof TargetProvisionError);
+  assert.ok(failure instanceof TargetPolicyError);
   assert.equal(failure.stage, 'lookup');
   assert.equal(failure.cleanup, 'preserved_existing');
   assert.equal(box.calls.includes('start'), false);
@@ -212,9 +212,10 @@ test('browser profile deletes a target with refreshed public or domain mismatch'
     } catch (error) {
       failure = error;
     }
-    assert.ok(failure instanceof TargetProvisionError);
+    assert.ok(failure instanceof TargetPolicyError);
     assert.equal(failure.stage, 'desktop');
     assert.equal(failure.cleanup, 'deleted_disposable');
+    assert.match(failure.message, /required private desktop network policy/);
     const box = client.boxes.get('desktop-network-mismatch');
     assert.ok(box.calls.includes('refresh'));
     assert.ok(box.calls.includes('delete'));
@@ -249,7 +250,7 @@ test('browser profile rejects refreshed CIDR or block-all network policy', async
     } catch (error) {
       failure = error;
     }
-    assert.ok(failure instanceof TargetProvisionError);
+    assert.ok(failure instanceof TargetPolicyError);
     assert.equal(failure.stage, 'desktop');
     assert.equal(failure.cleanup, 'deleted_disposable');
   }
@@ -281,7 +282,7 @@ test('browser profile rejects stale computer-use start acknowledgement', async (
   } catch (error) {
     failure = error;
   }
-  assert.ok(failure instanceof TargetProvisionError);
+  assert.ok(failure instanceof TargetPolicyError);
   assert.equal(failure.stage, 'desktop');
   assert.equal(failure.cleanup, 'deleted_disposable');
   assert.equal(browserProbeCalled, false);
@@ -323,7 +324,7 @@ test('re-preparing an existing named sandbox as disposable fails closed', async 
   } catch (error) {
     failure = error;
   }
-  assert.ok(failure instanceof TargetProvisionError);
+  assert.ok(failure instanceof TargetPolicyError);
   assert.equal(failure.stage, 'lookup');
   assert.equal(failure.cleanup, 'preserved_existing');
   assert.equal(box.calls.includes('start'), false);
@@ -345,7 +346,6 @@ test('raw provider credentials are rejected before provider dispatch', async () 
   await assert.rejects(
     fabric(client).prepare({ ...request, api_key: `dtn_${'a'.repeat(64)}` }),
     TargetPolicyError,
-  TargetProvisionError,
   );
   assert.equal(client.created.length, 0);
 });

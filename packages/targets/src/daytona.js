@@ -454,12 +454,18 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         action = `${action}+commanderd-${bootstrap.action}`;
       }
       return this.#result(sandbox, request, action, workspace, bootstrap, desktop);
-    } catch {
+    } catch (error) {
       const cleanup = await this.#cleanupPartial(sandbox, {
         createdHere,
         disposable: request.disposable,
         attemptedStart: attemptedStart || createdHere,
       });
+      if (error instanceof TargetPolicyError || error?.name === 'TargetPolicyError') {
+        error.provider ??= 'daytona';
+        error.stage ??= stage;
+        error.cleanup ??= cleanup;
+        throw error;
+      }
       throw new TargetProvisionError({ provider: 'daytona', stage, cleanup });
     }
   }
