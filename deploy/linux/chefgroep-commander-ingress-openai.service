@@ -6,7 +6,7 @@ Wants=chefgroep-commander.service
 [Service]
 Type=simple
 WorkingDirectory=%h/.local/share/chefgroep-commander/current
-EnvironmentFile=-%h/.config/chefgroep-commander/env
+Environment=COMMANDER_INGRESS_CONFIG=%h/.config/chefgroep-commander/ingress-openai.json
 ExecStart=/usr/bin/env node %h/.local/share/chefgroep-commander/current/packages/ingress-openai-tunnel/src/cli.mjs start
 Restart=on-failure
 RestartSec=2

@@ -131,7 +131,12 @@ To roll back a first-party release, repoint `~/.local/share/chefgroep-commander/
 
 The OpenAI ingress adapter is **not** part of Commander health. Canary gates above must pass with the adapter absent or disabled. `commanderd` has no OpenAI dependency.
 
-A later runtime lane may install the separate user unit `chefgroep-commander-ingress-openai.service` that supervises the pinned `tunnel-client-runtime` against loopback `commander-gateway`. That unit is optional.
+`deploy/linux/install-openai-ingress.sh --apply` installs the separate optional
+user unit `chefgroep-commander-ingress-openai.service`, a dedicated ingress
+config and the verified pinned `tunnel-client-runtime` against loopback
+`commander-gateway`. It does not enable or start either service. Tunnel
+creation, restricted secret-file population, service activation and ChatGPT Web
+app attachment remain explicit fleet/operator actions.
 
 ### Disable only this adapter
 
