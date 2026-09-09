@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-jobs",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Device-local durable session and PtyJob supervisor. PID is a local attribute only.",
   "type": "module",
