@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Native noninteractive `machine.task` closes child stdin after spawn so `codex exec` can complete, and cancels the native child if that closure fails.
+
 ## 0.1.0
 
 First cuttable Commander release line. Semver is now a product field, not a placeholder.
