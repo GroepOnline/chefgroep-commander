@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Package locked production JavaScript dependencies inside release artifacts.
+
 ## 0.2.1
 
 - Native noninteractive `machine.task` closes child stdin after spawn so `codex exec` can complete, and cancels the native child if that closure fails.
