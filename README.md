@@ -36,7 +36,7 @@ The first-party foundation is now substantially converged on `main`: target fabr
 
 Green code/CI is necessary but not sufficient for production retirement. Vendor-off canary/rollback and staged fleet rollout/retirement remain runtime acceptance concerns and require fresh evidence.
 
-Product version is `0.2.0` (release candidate; not publication or deployment evidence). Candidate scope and pending gates: `docs/releases/v0.2.0-rc.md`. Tagged immutable release procedure: `docs/RELEASE.md`. Architecture: `docs/ARCHITECTURE.md`. The human/operator explanation for models, harnesses, targets and Daytona is `docs/OPERATING-MODEL.md`.
+Product version `0.2.0` was [published on 2026-09-08](https://github.com/GroepOnline/chefgroep-commander/releases/tag/v0.2.0) from `997a4c5fa20aa282fc4ee2a9b99d71e7b372a064`. Publication is not deployment or vendor-retirement evidence, and later `main` changes are not part of that immutable release. Candidate history and remaining runtime gates: `docs/releases/v0.2.0-rc.md`. Tagged immutable release procedure: `docs/RELEASE.md`. Architecture: `docs/ARCHITECTURE.md`. The human/operator explanation for models, harnesses, targets and Daytona is `docs/OPERATING-MODEL.md`.
 
 Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. It is a behavioral donor/reference, not a runtime dependency or control-plane authority. Evidence: `docs/audit/`. Canonical gates: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
 

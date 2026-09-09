@@ -12,6 +12,18 @@ const CAPABILITIES = Object.freeze([
   'lifecycle.stop',
 ]);
 
+const DESKTOP_CAPABILITIES = Object.freeze([
+  'desktop.view',
+  'desktop.screenshot',
+  'desktop.input.mouse',
+  'desktop.input.keyboard',
+  'browser.interactive',
+]);
+
+const REQUIRED_COMPUTER_USE_PROCESSES = Object.freeze(['xvfb', 'xfce4', 'x11vnc', 'novnc']);
+const BROWSER_PROBE = 'command -v google-chrome || command -v chromium || command -v chromium-browser || command -v firefox';
+const OFFICIAL_DASHBOARD_URL = 'https://app.daytona.io/dashboard/sandboxes';
+
 function stateOf(sandbox) {
   const raw = String(sandbox?.state ?? 'unknown');
   return raw.includes('.') ? raw.split('.').at(-1).toLowerCase() : raw.toLowerCase();
@@ -29,8 +41,14 @@ function providerRef(sandbox) {
   return { id, name: sandbox?.name ?? null };
 }
 
+function canonicalDomainAllowList(value) {
+  if (typeof value !== 'string') return null;
+  const domains = value.split(',').map((domain) => domain.trim());
+  return domains.length && domains.every(Boolean) ? domains.join(',') : null;
+}
+
 export class DaytonaSandboxProvider extends SandboxProvider {
-  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
+  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', dashboardUrl = null, grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
     super('daytona');
     if (!client || typeof client.create !== 'function' || typeof client.get !== 'function') {
       throw new TypeError('Daytona provider requires an SDK-compatible client with get() and create()');
@@ -38,10 +56,14 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     if (typeof imageFactory !== 'function') {
       throw new TypeError('Daytona provider requires imageFactory from the runtime SDK composition');
     }
+    if (dashboardUrl !== null && dashboardUrl !== OFFICIAL_DASHBOARD_URL) {
+      throw new TypeError('Daytona dashboard integration must use the official authenticated dashboard URL');
+    }
     this.client = client;
     this.target = target;
     this.imageFactory = imageFactory;
     this.image = image;
+    this.dashboardUrl = dashboardUrl;
     this.grantBroker = grantBroker;
     this.artifactResolver = artifactResolver;
     this.now = now;
@@ -60,7 +82,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
   }
 
-  #result(sandbox, request, action, workspace = null, bootstrap = null) {
+  #result(sandbox, request, action, workspace = null, bootstrap = null, desktop = null) {
     const profile = sandboxProfile(request.profile);
     const resources = {
       cpu: sandbox.cpu ?? null,
@@ -77,8 +99,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       desired_resources: desiredResources,
       workspace,
       bootstrap,
-      capabilities: CAPABILITIES,
+      capabilities: desktop ? [...CAPABILITIES, ...DESKTOP_CAPABILITIES] : CAPABILITIES,
       provider_ref: providerRef(sandbox),
+      desktop,
       evidence: {
         provider: 'daytona',
         target: this.target,
@@ -87,6 +110,67 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         profile_match: profileMatch,
       },
     };
+  }
+
+  #validateDesktopRequest(profile, request) {
+    if (!profile.desktop) return;
+    if (!this.dashboardUrl) {
+      throw new TargetPolicyError('browser profile requires an authenticated dashboard integration');
+    }
+    if (profile.desktop.requiresDisposable && !request.disposable) {
+      throw new TargetPolicyError('browser profile requires a disposable target');
+    }
+    if (request.ttl_minutes > profile.desktop.maxTtlMinutes) {
+      throw new TargetPolicyError(`browser profile TTL must not exceed ${profile.desktop.maxTtlMinutes} minutes`);
+    }
+    if (request.secret_refs.length || request.workspace || request.bootstrap) {
+      throw new TargetPolicyError('browser profile forbids secrets, workspaces, and bootstrap artifacts');
+    }
+  }
+
+  async #prepareDesktop(sandbox, request, profile) {
+    if (!profile.desktop) return null;
+    if (typeof sandbox.refreshData !== 'function') {
+      throw new TargetPolicyError('Daytona sandbox does not expose refreshed desktop network state');
+    }
+    await sandbox.refreshData();
+    const expectedDomains = profile.desktop.network.domainAllowList.join(',');
+    if (sandbox.public !== false || canonicalDomainAllowList(sandbox.domainAllowList) !== expectedDomains) {
+      throw new TargetPolicyError('Daytona sandbox does not match the required private desktop network policy');
+    }
+    if (sandbox.networkBlockAll === true || String(sandbox.networkAllowList || '').trim()) {
+      throw new TargetPolicyError('Daytona sandbox does not match the required domain-only desktop network policy');
+    }
+    const computerUse = sandbox?.computerUse;
+    if (!computerUse || typeof computerUse.start !== 'function' || typeof computerUse.getStatus !== 'function') {
+      throw new TargetPolicyError('Daytona sandbox does not expose the required computerUse API');
+    }
+    if (!sandbox.process || typeof sandbox.process.executeCommand !== 'function') {
+      throw new TargetPolicyError('Daytona sandbox does not expose the required browser probe API');
+    }
+
+    await computerUse.start();
+    const status = await computerUse.getStatus();
+    const processes = status?.status;
+    if (!processes || typeof processes !== 'object'
+      || REQUIRED_COMPUTER_USE_PROCESSES.some((name) => processes[name]?.running !== true)) {
+      throw new TargetPolicyError('Daytona computerUse did not report all required desktop processes running');
+    }
+    const browser = await sandbox.process.executeCommand(BROWSER_PROBE, undefined, undefined, 10);
+    if (Number(browser?.exitCode) !== 0 || !String(browser?.result ?? '').trim()) {
+      throw new TargetPolicyError('Daytona sandbox does not contain an interactive browser');
+    }
+
+    return Object.freeze({
+      ready: true,
+      access: Object.freeze({
+        mode: 'provider-dashboard-vnc',
+        dashboard_url: this.dashboardUrl,
+        authentication: 'provider-dashboard-session',
+      }),
+      browser: Object.freeze({ available: true, launcher: 'provider-verified' }),
+      artifacts: Object.freeze({ export: 'digest-ref-only' }),
+    });
   }
 
   async #leaseGitCredential(request, workspace) {
@@ -282,6 +366,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       requireGrantBroker(this.grantBroker);
     }
     const profile = sandboxProfile(request.profile);
+    this.#validateDesktopRequest(profile, request);
     let sandbox = null;
     let artifact = null;
     let createdHere = false;
@@ -304,7 +389,6 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         stage = 'create';
         const params = {
           name: request.name,
-          image: this.imageFactory(this.image),
           // Commander runs `commanderd` via process.exec rather than the SDK
           // language toolbox. We pick `python` explicitly so the runtime does
           // not depend on an SDK default, and so any future SDK change that
@@ -317,12 +401,19 @@ export class DaytonaSandboxProvider extends SandboxProvider {
             'commander.request_id': request.request_id,
           },
           // Cost cap: auto-stop after at most 60 minutes of inactivity even for
-          // longer-lived (non-disposable) targets. Disposable targets set an
-          // explicit TTL via setTtl below; non-disposable targets are never
-          // auto-deleted (autoDeleteInterval: -1) and can be restarted on reuse.
+          // longer-lived (non-disposable) targets. Disposable non-desktop
+          // targets set an explicit TTL via setTtl below; desktop targets set
+          // theirs at creation so no later call can re-anchor the deadline.
+          // Non-disposable targets are never auto-deleted and can be restarted.
           autoStopInterval: Math.min(request.ttl_minutes, 60),
           autoDeleteInterval: -1,
         };
+        if (!profile.desktop) params.image = this.imageFactory(this.image);
+        if (profile.desktop) {
+          params.public = profile.desktop.network.public;
+          params.domainAllowList = profile.desktop.network.domainAllowList.join(',');
+          params.ttlMinutes = request.ttl_minutes;
+        }
         if (profile.resources) params.resources = { ...profile.resources };
         sandbox = await this.client.create(params);
         createdHere = true;
@@ -337,9 +428,18 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         if (typeof sandbox.refreshData === 'function') await sandbox.refreshData();
         action = `${action}+started`;
       }
-      if (request.disposable && typeof sandbox.setTtl === 'function') {
+      if (request.disposable && !profile.desktop) {
         stage = 'ttl';
+        if (typeof sandbox.setTtl !== 'function') {
+          throw new TypeError('Daytona sandbox does not expose setTtl() required for disposable targets');
+        }
         await sandbox.setTtl(request.ttl_minutes);
+      }
+      let desktop = null;
+      if (profile.desktop) {
+        stage = 'desktop';
+        desktop = await this.#prepareDesktop(sandbox, request, profile);
+        action = `${action}+desktop-ready`;
       }
       let workspace = null;
       if (request.workspace) {
@@ -353,13 +453,19 @@ export class DaytonaSandboxProvider extends SandboxProvider {
         bootstrap = await this.#prepareCommanderd(sandbox, artifact);
         action = `${action}+commanderd-${bootstrap.action}`;
       }
-      return this.#result(sandbox, request, action, workspace, bootstrap);
-    } catch {
+      return this.#result(sandbox, request, action, workspace, bootstrap, desktop);
+    } catch (error) {
       const cleanup = await this.#cleanupPartial(sandbox, {
         createdHere,
         disposable: request.disposable,
         attemptedStart: attemptedStart || createdHere,
       });
+      if (error instanceof TargetPolicyError || error?.name === 'TargetPolicyError') {
+        error.provider ??= 'daytona';
+        error.stage ??= stage;
+        error.cleanup ??= cleanup;
+        throw error;
+      }
       throw new TargetProvisionError({ provider: 'daytona', stage, cleanup });
     }
   }

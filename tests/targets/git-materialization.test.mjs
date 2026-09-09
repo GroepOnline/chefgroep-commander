@@ -218,8 +218,9 @@ test('existing checkout with an absent Daytona remote fails closed', async () =>
   const box = new GitSandbox({ exists: true, origin: null, branch: 'main' });
   let failure;
   try { await targetFabric(new GitClient(box)).prepare(request()); } catch (error) { failure = error; }
-  assert.ok(failure instanceof TargetProvisionError);
+  assert.ok(failure instanceof TargetPolicyError);
   assert.equal(failure.stage, 'workspace');
+  assert.equal(failure.cleanup, 'preserved_existing');
   assert.equal(box.calls.some((call) => Array.isArray(call) && call[0] === 'clone'), false);
 });
 
@@ -231,8 +232,9 @@ test('existing checkout with wrong origin fails closed', async () => {
   });
   let failure;
   try { await targetFabric(new GitClient(box)).prepare(request()); } catch (error) { failure = error; }
-  assert.ok(failure instanceof TargetProvisionError);
+  assert.ok(failure instanceof TargetPolicyError);
   assert.equal(failure.stage, 'workspace');
+  assert.equal(failure.cleanup, 'preserved_existing');
   assert.equal(box.calls.some((call) => Array.isArray(call) && call[0] === 'clone'), false);
 });
 test('clone failure still releases the short-lived grant and stops a new named box', async () => {

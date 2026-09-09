@@ -2,6 +2,7 @@ import { DaytonaSandboxProvider } from './daytona.js';
 import { TargetFabric } from './fabric.js';
 
 const DEFAULT_DAYTONA_API_URL = 'https://app.daytona.io/api';
+const OFFICIAL_DASHBOARD_URL = 'https://app.daytona.io/dashboard/sandboxes';
 const DEFAULT_DAYTONA_TARGET = 'eu';
 const DAYTONA_KEY = /^dtn_[A-Za-z0-9]{64}$/;
 const DEFAULT_APPROVED_API_HOSTS = Object.freeze(['app.daytona.io']);
@@ -96,7 +97,13 @@ function runtimeConfig(env, { approvedApiHosts: configuredHosts } = {}) {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(target)) {
     throw new DaytonaRuntimeConfigError('DAYTONA_TARGET must be a lowercase target identifier');
   }
-  return { apiKey, apiUrl, target, otelEnabled: false };
+  return {
+    apiKey,
+    apiUrl,
+    target,
+    otelEnabled: false,
+    dashboardUrl: parsedApiUrl.hostname === 'app.daytona.io' ? OFFICIAL_DASHBOARD_URL : null,
+  };
 }
 
 export async function createDaytonaTargetFabric({
@@ -127,6 +134,7 @@ export async function createDaytonaTargetFabric({
     target: config.target,
     image,
     imageFactory: (ref) => sdk.Image.base(ref),
+    dashboardUrl: config.dashboardUrl,
     grantBroker,
     artifactResolver,
     now,

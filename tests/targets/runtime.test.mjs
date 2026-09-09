@@ -15,6 +15,7 @@ function fakeSdk(seen, { constructorError } = {}) {
     }
 
     async get() {
+      seen.get = true;
       const error = new Error('missing');
       error.name = 'DaytonaNotFoundError';
       throw error;
@@ -149,6 +150,24 @@ test('runtime composition accepts an explicitly approved self-hosted API host', 
   });
   assert.equal(seen.config.apiUrl, 'https://daytona.internal/api');
 });
+test('self-hosted Daytona composition rejects browser profiles before provider lookup', async () => {
+  const seen = {};
+  const fabric = await createDaytonaTargetFabric({
+    env: {
+      COMMANDER_DAYTONA_TARGETS: '1', DAYTONA_API_KEY: KEY,
+      DAYTONA_API_URL: 'https://daytona.internal/api', DAYTONA_API_ALLOWED_HOSTS: 'daytona.internal', DAYTONA_TARGET: 'eu',
+    },
+    loadSdk: async () => fakeSdk(seen),
+  });
+  await assert.rejects(
+    fabric.prepare({
+      request_id: 'self-hosted-browser', provider: 'daytona', profile: 'browser', name: 'self-hosted-browser',
+      ttl_minutes: 30, disposable: true, secret_refs: [],
+    }),
+    /browser profile requires an authenticated dashboard integration/,
+  );
+  assert.equal(seen.get, undefined);
+});
 test('runtime composition rejects malformed approved-host policy before SDK load', async () => {
   let loaded = false;
   await assert.rejects(
@@ -183,6 +202,12 @@ test('pinned official Daytona SDK exposes the runtime seam', async () => {
   const sdk = await import('@daytona/sdk');
   assert.equal(typeof sdk.Daytona, 'function');
   assert.equal(typeof sdk.Image?.base, 'function');
+});
+
+test('pinned official Daytona SDK exposes the computer-use desktop API', async () => {
+  const sdk = await import('@daytona/sdk');
+  assert.equal(typeof sdk.ComputerUse?.prototype?.start, 'function');
+  assert.equal(typeof sdk.ComputerUse?.prototype?.getStatus, 'function');
 });
 test('runtime composition rejects DAYTONA_OTEL_ENABLED=true before SDK load', async () => {
   let loaded = false;
