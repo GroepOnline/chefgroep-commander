@@ -8,8 +8,8 @@ import {
 } from '../../packages/targets/src/index.js';
 
 class FakeSandbox {
-  constructor({ id, name, state = 'stopped', cpu = 1, memory = 1, disk = 3 }) {
-    Object.assign(this, { id, name, state, cpu, memory, disk });
+  constructor({ id, name, state = 'stopped', cpu = 1, memory = 1, disk = 3, public: isPublic, domainAllowList }) {
+    Object.assign(this, { id, name, state, cpu, memory, disk, public: isPublic, domainAllowList });
     this.calls = [];
   }
   async start() { this.calls.push('start'); this.state = 'started'; }
@@ -45,15 +45,22 @@ class FakeDaytona {
       cpu: params.resources?.cpu,
       memory: params.resources?.memory,
       disk: params.resources?.disk,
+      public: params.public,
+      domainAllowList: params.domainAllowList,
     });
     this.boxes.set(box.name, box);
     return box;
   }
 }
 
-function fabric(client) {
+function fabric(client, options = {}) {
   return new TargetFabric({
-    providers: [new DaytonaSandboxProvider({ client, imageFactory: (image) => ({ base: image }) })],
+    providers: [new DaytonaSandboxProvider({
+      client,
+      imageFactory: (image) => ({ base: image }),
+      dashboardUrl: 'https://app.daytona.io/dashboard/sandboxes',
+      ...options,
+    })],
   });
 }
 
@@ -84,6 +91,216 @@ test('target.prepare creates Daytona CI profile without caller-side Daytona cred
   assert.equal(JSON.stringify(client.created[0]).includes('grant://github/read-only'), false);
 });
 
+test('browser profile starts Daytona computer use, verifies a browser, and returns only brokered access', async () => {
+  const client = new FakeDaytona();
+  const browserCalls = [];
+  const originalCreate = client.create.bind(client);
+  client.create = async (params) => {
+    const box = await originalCreate(params);
+    box.computerUse = {
+      async start() {
+        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+      },
+      async getStatus() {
+        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+      },
+    };
+    box.process = {
+      async executeCommand(command, cwd, env, timeout) {
+        browserCalls.push({ command, cwd, env, timeout });
+        return { exitCode: 0, result: '/usr/bin/chromium\n' };
+      },
+    };
+    return box;
+  };
+  const target = await fabric(client).prepare({
+    request_id: 'desktop-1', provider: 'daytona', profile: 'browser', name: 'desktop-1',
+    ttl_minutes: 45, disposable: true, secret_refs: [],
+  });
+
+  assert.equal('resources' in client.created[0], false);
+  assert.equal('image' in client.created[0], false);
+  assert.equal(client.created[0].public, false);
+  assert.equal(client.created[0].domainAllowList, 'example.com,www.example.com,chefgroep.online,www.chefgroep.online');
+  assert.equal(client.created[0].ttlMinutes, 45);
+  assert.equal(client.boxes.get('desktop-1').calls.some((call) => Array.isArray(call) && call[0] === 'ttl'), false);
+  assert.equal(browserCalls.length, 1);
+  assert.equal(browserCalls[0].timeout, 10);
+  assert.match(browserCalls[0].command, /chromium/);
+  assert.deepEqual(target.desktop, {
+    ready: true,
+    access: {
+      mode: 'provider-dashboard-vnc',
+      dashboard_url: 'https://app.daytona.io/dashboard/sandboxes',
+      authentication: 'provider-dashboard-session',
+    },
+    browser: { available: true, launcher: 'provider-verified' },
+    artifacts: { export: 'digest-ref-only' },
+  });
+  assert.ok(target.capabilities.includes('desktop.input.keyboard'));
+  assert.ok(target.capabilities.includes('browser.interactive'));
+  assert.equal(JSON.stringify(target).includes('dtn_'), false);
+});
+
+test('browser profile rejects TTLs over 60 minutes before provider lookup', async () => {
+  const client = new FakeDaytona();
+  await assert.rejects(
+    fabric(client).prepare({
+      request_id: 'desktop-long', provider: 'daytona', profile: 'browser', name: 'desktop-long',
+      ttl_minutes: 61, disposable: true, secret_refs: [],
+    }),
+    /TTL must not exceed 60 minutes/,
+  );
+  assert.equal(client.created.length, 0);
+});
+
+test('browser profile rejects non-disposable named requests before provider lookup', async () => {
+  const client = new FakeDaytona();
+  let lookups = 0;
+  client.get = async () => {
+    lookups += 1;
+    throw new Error('browser profile must not look up reusable targets');
+  };
+  await assert.rejects(
+    fabric(client).prepare({
+      request_id: 'desktop-named', provider: 'daytona', profile: 'browser', name: 'desktop-named',
+      ttl_minutes: 30, secret_refs: [],
+    }),
+    /browser profile requires a disposable target/,
+  );
+  assert.equal(lookups, 0);
+  assert.equal(client.created.length, 0);
+});
+
+test('browser profile never reuses an existing disposable target', async () => {
+  const box = new FakeSandbox({ id: 'existing-desktop', name: 'desktop-existing', state: 'started' });
+  const client = new FakeDaytona([box]);
+  let failure;
+  try {
+    await fabric(client).prepare({
+      request_id: 'desktop-existing', provider: 'daytona', profile: 'browser', name: 'desktop-existing',
+      ttl_minutes: 30, disposable: true, secret_refs: [],
+    });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetPolicyError);
+  assert.equal(failure.stage, 'lookup');
+  assert.equal(failure.cleanup, 'preserved_existing');
+  assert.equal(box.calls.includes('start'), false);
+  assert.equal(box.calls.includes('delete'), false);
+});
+
+test('browser profile deletes a target with refreshed public or domain mismatch', async () => {
+  for (const mutation of [
+    (box) => { box.public = true; },
+    (box) => { box.domainAllowList = 'example.com,chefgroep.online'; },
+  ]) {
+    const client = new FakeDaytona();
+    const originalCreate = client.create.bind(client);
+    client.create = async (params) => {
+      const box = await originalCreate(params);
+      mutation(box);
+      return box;
+    };
+    let failure;
+    try {
+      await fabric(client).prepare({
+        request_id: 'desktop-network-mismatch', provider: 'daytona', profile: 'browser', name: 'desktop-network-mismatch',
+        ttl_minutes: 30, disposable: true, secret_refs: [],
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof TargetPolicyError);
+    assert.equal(failure.stage, 'desktop');
+    assert.equal(failure.cleanup, 'deleted_disposable');
+    assert.match(failure.message, /required private desktop network policy/);
+    const box = client.boxes.get('desktop-network-mismatch');
+    assert.ok(box.calls.includes('refresh'));
+    assert.ok(box.calls.includes('delete'));
+  }
+});
+
+test('browser profile rejects refreshed CIDR or block-all network policy', async () => {
+  for (const mutation of [
+    (box) => { box.networkAllowList = '0.0.0.0/0'; },
+    (box) => { box.networkBlockAll = true; },
+  ]) {
+    const client = new FakeDaytona();
+    const originalCreate = client.create.bind(client);
+    client.create = async (params) => {
+      const box = await originalCreate(params);
+      mutation(box);
+      box.computerUse = {
+        async start() {},
+        async getStatus() {
+          return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+        },
+      };
+      box.process = { async executeCommand() { return { exitCode: 0, result: '/usr/bin/chromium\n' }; } };
+      return box;
+    };
+    let failure;
+    try {
+      await fabric(client).prepare({
+        request_id: 'desktop-network-extra', provider: 'daytona', profile: 'browser', name: 'desktop-network-extra',
+        ttl_minutes: 30, disposable: true, secret_refs: [],
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof TargetPolicyError);
+    assert.equal(failure.stage, 'desktop');
+    assert.equal(failure.cleanup, 'deleted_disposable');
+  }
+});
+
+test('browser profile rejects stale computer-use start acknowledgement', async () => {
+  const client = new FakeDaytona();
+  let browserProbeCalled = false;
+  const originalCreate = client.create.bind(client);
+  client.create = async (params) => {
+    const box = await originalCreate(params);
+    box.computerUse = {
+      async start() {
+        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+      },
+      async getStatus() {
+        return { status: { xvfb: { running: false }, xfce4: { running: true }, x11vnc: { running: true }, novnc: { running: true } } };
+      },
+    };
+    box.process = { async executeCommand() { browserProbeCalled = true; throw new Error('browser probe must not run'); } };
+    return box;
+  };
+  let failure;
+  try {
+    await fabric(client).prepare({
+      request_id: 'desktop-stale-status', provider: 'daytona', profile: 'browser', name: 'desktop-stale-status',
+      ttl_minutes: 30, disposable: true, secret_refs: [],
+    });
+  } catch (error) {
+    failure = error;
+  }
+  assert.ok(failure instanceof TargetPolicyError);
+  assert.equal(failure.stage, 'desktop');
+  assert.equal(failure.cleanup, 'deleted_disposable');
+  assert.equal(browserProbeCalled, false);
+  assert.ok(client.boxes.get('desktop-stale-status').calls.includes('delete'));
+});
+
+test('browser profile rejects a private workspace before provider lookup', async () => {
+  const client = new FakeDaytona();
+  await assert.rejects(
+    fabric(client).prepare({
+      request_id: 'desktop-private', provider: 'daytona', profile: 'browser', name: 'desktop-private',
+      ttl_minutes: 30, disposable: true, secret_refs: [], workspace: { path: 'repo' },
+    }),
+    /forbids secrets, workspaces, and bootstrap artifacts/,
+  );
+  assert.equal(client.created.length, 0);
+});
+
 test('target.prepare reuses and starts a named stopped Daytona sandbox', async () => {
   const box = new FakeSandbox({ id: 'existing', name: 'ci-req-1', state: 'stopped' });
   const client = new FakeDaytona([box]);
@@ -107,7 +324,7 @@ test('re-preparing an existing named sandbox as disposable fails closed', async 
   } catch (error) {
     failure = error;
   }
-  assert.ok(failure instanceof TargetProvisionError);
+  assert.ok(failure instanceof TargetPolicyError);
   assert.equal(failure.stage, 'lookup');
   assert.equal(failure.cleanup, 'preserved_existing');
   assert.equal(box.calls.includes('start'), false);
@@ -129,7 +346,6 @@ test('raw provider credentials are rejected before provider dispatch', async () 
   await assert.rejects(
     fabric(client).prepare({ ...request, api_key: `dtn_${'a'.repeat(64)}` }),
     TargetPolicyError,
-  TargetProvisionError,
   );
   assert.equal(client.created.length, 0);
 });
