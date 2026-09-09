@@ -111,8 +111,10 @@ export class NativeTaskRunner {
       waiter: null,
     };
     this.tasks.set(request.task_id, meta);
+    let spawned = false;
     try {
       await this.client.spawn(prepared);
+      spawned = true;
       // machine.task invocations are noninteractive: a CLI such as `codex
       // exec` can wait for EOF after it has received its argv prompt. Close
       // only this native child's stdin; machine.run retains its explicit
@@ -120,6 +122,14 @@ export class NativeTaskRunner {
       await this.client.closeStdin(prepared.job_id);
     } catch (error) {
       meta.error = error instanceof Error ? error.message : String(error);
+      if (spawned) {
+        try {
+          await this.client.cancel(prepared.job_id);
+        } catch {
+          // Preserve the initiating start failure. Native reconciliation owns
+          // recovery if the cancellation transport is unavailable too.
+        }
+      }
       try {
         await this._record(meta, 'failed', meta.error);
       } catch {}
