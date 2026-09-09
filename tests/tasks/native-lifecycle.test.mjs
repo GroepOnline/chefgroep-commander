@@ -40,6 +40,12 @@ class FakeNativeClient {
     Object.assign(s, { state: 'cancelled', signal: 'SIGTERM' });
     return s;
   }
+  async closeStdin(jobId) {
+    const snapshot = this.jobs.get(jobId);
+    snapshot.stdin_closed = true;
+    if (this.requireEof) this.finish(jobId, 'native-eof');
+    return snapshot;
+  }
   async recordTask(task) {
     this.tasks.set(task.task_id, { ...task });
   }
@@ -88,6 +94,27 @@ test('native task start/status completes through persistent client contract', as
     assert.equal(done.status, 'done');
     assert.equal(done.result.stdout, 'native-ok');
     assert.equal(client.tasks.get('task_native_done').state, 'exited');
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('native task closes noninteractive agent stdin so an EOF-gated agent can finish', async () => {
+  const { cwd, supervisor, client, runner } = await fixture();
+  client.requireEof = true;
+  try {
+    const done = await runner.run({
+      task_id: 'task_native_eof',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2000,
+    });
+    assert.equal(done.status, 'done');
+    assert.equal(done.result.stdout, 'native-eof');
+    assert.equal(client.jobs.get(done.evidence.job_id).stdin_closed, true);
   } finally {
     await runner.dispose();
     supervisor.dispose();

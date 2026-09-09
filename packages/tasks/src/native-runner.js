@@ -113,6 +113,11 @@ export class NativeTaskRunner {
     this.tasks.set(request.task_id, meta);
     try {
       await this.client.spawn(prepared);
+      // machine.task invocations are noninteractive: a CLI such as `codex
+      // exec` can wait for EOF after it has received its argv prompt. Close
+      // only this native child's stdin; machine.run retains its explicit
+      // writeStdin/closeStdin lifecycle in the jobs runner.
+      await this.client.closeStdin(prepared.job_id);
     } catch (error) {
       meta.error = error instanceof Error ? error.message : String(error);
       try {
