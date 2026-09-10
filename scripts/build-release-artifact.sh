@@ -33,7 +33,7 @@ fi
 
 if [[ "$PROFILE" != native ]]; then
   SOURCE="$(mktemp -d)"; trap 'rm -rf "$SOURCE"' EXIT
-  git -C "$ROOT" archive "$SHA" -- package.json Cargo.toml Cargo.lock packages crates deploy/linux | tar -x -C "$SOURCE"
+  git -C "$ROOT" archive "$SHA" -- package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux | tar -x -C "$SOURCE"
   exec "$ROOT/scripts/build-runtime-from-source.sh" "$SOURCE" "$SHA" "$TREE" "$EPOCH" "$OUT_DIR"
 fi
 
@@ -41,8 +41,13 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/release" "$OUT_DIR"
 git -C "$ROOT" archive "$SHA" -- \
-  package.json Cargo.toml Cargo.lock packages crates deploy/linux \
+  package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux \
   | tar -x -C "$STAGE/release"
+
+# Artifacts must be runnable outside a checkout. Install only the exact locked
+# production dependency graph into the staged tree; lifecycle scripts and bin
+# links are deliberately disabled.
+npm ci --prefix "$STAGE/release" --omit=dev --ignore-scripts --bin-links=false --no-audit --no-fund
 
 VERSION="$(node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const v=(typeof p.version==="string"?p.version:"").trim(); process.stdout.write(v);' "$STAGE/release/package.json")"
 [[ -n "$VERSION" ]] || { echo "missing or empty version in staged package.json ($STAGE/release/package.json)" >&2; exit 2; }

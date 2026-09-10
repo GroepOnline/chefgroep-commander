@@ -3,7 +3,7 @@ set -euo pipefail
 SOURCE_DIR="${1:-}"; SHA="${2:-}"; TREE="${3:-}"; EPOCH="${4:-}"; OUT_DIR="${5:-dist}"
 usage(){ echo "usage: $0 SOURCE_DIR GIT_SHA GIT_TREE SOURCE_DATE_EPOCH [OUT_DIR]" >&2; }
 [[ -d "$SOURCE_DIR" && "$SHA" =~ ^[0-9a-f]{40}$ && "$TREE" =~ ^[0-9a-f]{40}$ && "$EPOCH" =~ ^[0-9]+$ ]] || { usage; exit 2; }
-for required in package.json Cargo.toml Cargo.lock packages crates deploy/linux; do
+for required in package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux; do
   [[ -e "$SOURCE_DIR/$required" ]] || { echo "missing runtime source path: $required" >&2; exit 1; }
 done
 VERSION="$(node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const v=(typeof p.version==="string"?p.version:"").trim(); process.stdout.write(v);' "$SOURCE_DIR/package.json")"
@@ -11,10 +11,11 @@ VERSION="$(node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileS
 SHORT="${SHA:0:12}"; NAME="chefgroep-commander-${SHORT}.tar.gz"
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/release" "$OUT_DIR"
-for path in package.json Cargo.toml Cargo.lock packages crates deploy/linux; do
+for path in package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux; do
   mkdir -p "$STAGE/release/$(dirname "$path")"
   cp -a "$SOURCE_DIR/$path" "$STAGE/release/$path"
 done
+npm ci --prefix "$STAGE/release" --omit=dev --ignore-scripts --bin-links=false --no-audit --no-fund
 cat > "$STAGE/release/release-manifest.json" <<JSON
 {
   "schema_version": 1,
