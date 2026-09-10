@@ -171,18 +171,20 @@ test('gateway uptime does not starve the wall-time budget of a new job', async (
 test('delayed wait does not double-count elapsed job budget', async () => {
   const policy = Policy.sandboxed({
     principal: { id: 'mcp', kind: 'chatgpt' },
-    budgets: { wallTimeMs: 300, stepCount: 10 },
+    budgets: { wallTimeMs: 1_500, stepCount: 10 },
   });
   await withJob(async ({ supervisor, session, device_id }) => {
     const job = supervisor.spawnSync({
       device_id,
       session_id: session.session_id,
-      command: 'sleep 0.18; printf delayed',
+      command: 'sleep 0.2; printf delayed',
       wait: 'exit',
-      timeoutMs: 2_000,
+      timeoutMs: 4_000,
     });
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    const result = await supervisor.waitFor(job, { wait: 'exit', timeoutMs: 2_000 });
+    // Delay past half the wall budget so a waitFor that subtracts elapsed
+    // time twice trips the budget, while a single-count wait still finishes.
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const result = await supervisor.waitFor(job, { wait: 'exit', timeoutMs: 4_000 });
     assert.equal(result.wait_reason, 'exit');
     assert.equal(result.stdout, 'delayed');
   }, policy);
