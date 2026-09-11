@@ -1,25 +1,28 @@
-# Advanced CodeQL (keep default-setup not-configured to avoid duplicate checks).
-# push/schedule → heavy only. Interpreted languages only (no autobuild):
-# actions + javascript-typescript mirror the current default-setup scopes
-# (code-scanning=actions, code-quality=javascript-typescript).
-# Not on pull_request: same load-shed as ChefFactory #247, chefgroep-os #77,
-# chefgroep-vault #44. Response to billing-blocked GitHub-hosted default runs
-# (main Analyze jobs failed after 5s: payments/spending-limit block).
+# Advanced CodeQL on ChefGroep self-hosted runners only.
+# Default GitHub setups (dynamic code-scanning + code-quality on GitHub-hosted)
+# must stay not-configured — they bill GitHub-hosted minutes and fail when the
+# org spending limit is hit. PR #76 landed main/weekly on `heavy`; PR scans use
+# `pr-isolated` like canonical CI.
 name: codeql
 
 on:
   push:
     branches: [main]
+  pull_request:
   schedule:
-    - cron: "47 5 * * 1"
+    - cron: '47 5 * * 1'
 
 permissions:
   contents: read
 
+concurrency:
+  group: codeql-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ${{ fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -39,6 +42,7 @@ jobs:
         # actions/checkout@v4.2.2
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Prepare Node for TypeScript extraction
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
@@ -55,4 +59,4 @@ jobs:
         # github/codeql-action/analyze@v4.37.3
         uses: github/codeql-action/analyze@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81
         with:
-          category: "/language:${{ matrix.language }}"
+          category: '/language:${{ matrix.language }}'
