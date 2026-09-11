@@ -23,7 +23,7 @@ its real ChatGPT acceptance remains open.
 | Standalone targets and governed Daytona | PRs #16, #41, #63, #75; `tests/targets` | Landed; provisioned compute remains distinct from explicit devices |
 | Private routing and optional ingress | PRs #11–#12, #22, #74; gateway/ingress tests | Landed; ingress is optional and daemon stays private |
 | Reproducible, self-contained release | PRs #68–#71, #78–#79; deploy/release tests | Landed; GitHub publishes v0.2.2; installation is separate evidence |
-| First-party canary collector | PRs #53, #59–#60; collector/stdio tests | Source landed; real installed-agent gate remains #57 |
+| First-party canary collector | PRs #53, #59–#60; collector/stdio tests | Source and real installed-agent proof complete; see the dated canary evidence below |
 | GitHub wiki and CI checkout recovery | PR #80 | Reviewed in this campaign; merge state belongs to GitHub |
 | CodeQL on declared self-hosted capacity | PR #76 | Reviewed in this campaign; new-head CI required after base update |
 
@@ -84,9 +84,11 @@ the installed Node 26 runtime. Rust, native binary building and container checks
 belong to CI.
 Exact-head results are in GitHub, never inherited from a previous head.
 
+The [real installed-agent canary](audit/2026-09-11-v0.2.2-real-agent-canary.md)
+now proves #57 on published v0.2.2 through both client paths.
+
 The following acceptance is deliberately still open:
 
-- #57: a real installed-agent run over both release-owned HTTP and stdio paths;
 - #55: selectable Commander in ordinary ChatGPT web, with first-party App metadata
   and the permitted read/write flow; a tunnel alone does not satisfy it;
 - fresh vendor-off, rollback, staged fleet and retirement evidence.
