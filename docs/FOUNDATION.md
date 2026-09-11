@@ -2,7 +2,7 @@
 
 This record reconciles source work on 2026-09-11 against
 `main@54c9d9f2ea5e8712b870408b8634ba9b240c74f9`.
-It covers the existing branches, closed-unmerged PRs and fourteen worktrees
+It covers the existing branches, closed-unmerged PRs and fourteen linked worktrees
 present at the start of the campaign. It does not authorize or prove fleet
 migration. GitHub Issues remain the live acceptance tracker.
 
@@ -76,7 +76,9 @@ exit could not prove that property because exit takes precedence over budget.
 
 Local Node verification must use the supported runtime. The laptop's ambient
 Node 26/npm route rejected artifact fixtures with `EALLOWSCRIPTS`; `/usr/bin/node`
-is Node 22.22.1. Rust, native binary building and container checks belong to CI.
+is Node 22.22.1. The distro Node 22 binary lacks TypeScript stripping; focused tests also run on
+the installed Node 26 runtime. Rust, native binary building and container checks
+belong to CI.
 Exact-head results are in GitHub, never inherited from a previous head.
 
 The following acceptance is deliberately still open:

@@ -10,7 +10,12 @@ Canonical address:
 
 A session is bound to one device. A job is bound to one session and device. PID is a local process attribute, never a cross-device route key.
 
-## End-to-end state model
+## Operation state model
+
+The DAG and asynchronous verifier live in `packages/execution`; concrete workspace
+handlers live in `packages/execution-workspace`. They are library contracts,
+not a claim that every gateway `machine.run` or `machine.task` call currently
+passes through the DAG runtime. Gateway job/task lifecycles remain separate.
 
 ```mermaid
 stateDiagram-v2
@@ -19,10 +24,12 @@ stateDiagram-v2
   Received --> Accepted: contract valid
   Accepted --> Running
   Running --> Applied: effect completed
-  Running --> Failed
+  Running --> Failed: known not applied
+  Running --> Unknown: effect uncertain
   Applied --> Verifying
   Verifying --> Verified
-  Verifying --> Tainted: verification failure
+  Verifying --> Tainted: definitive verification failure
+  Verifying --> Unknown: timeout or verifier exception
   Tainted --> Compensating
   Compensating --> RollbackVerifying
   RollbackVerifying --> RolledBack
@@ -32,6 +39,8 @@ stateDiagram-v2
   Failed --> [*]
   RolledBack --> [*]
   RecoveryFailed --> [*]
+  Unknown --> Reconciliation
+  Reconciliation --> [*]
 ```
 
 ## `machine.run`

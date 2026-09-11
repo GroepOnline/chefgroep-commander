@@ -17,6 +17,12 @@ Commander owns the deterministic execution boundary between caller intent and ma
 
 ## Component model
 
+This is the intended component boundary. In the current composition, the JS
+gateway still hosts file transactions and screen capture; `commanderd` owns the
+native process/task/search backend. Existing devices use explicit remote routing,
+while `TargetFabric` owns separately provisioned targets. The diagram does not
+claim every capability is already implemented inside the Rust daemon.
+
 ```mermaid
 flowchart LR
   subgraph Clients
@@ -51,12 +57,13 @@ flowchart LR
   end
 
   Clients --> Adapters --> GW
-  GW --> POL --> REG --> TF
-  TF -->|explicit device| DAEMON
+  GW --> POL --> REG
+  REG -->|explicit device route| DAEMON
+  GW -->|target.prepare| TF
   TF -->|provisioned target| DAEMON
   DAEMON --> JOBS
-  DAEMON --> FILES
-  DAEMON --> SCREEN
+  GW --> FILES
+  GW --> SCREEN
   JOBS --> AUDIT
   FILES --> AUDIT
 ```
@@ -94,7 +101,7 @@ flowchart TB
   class A,B,DAYTONA runtime;
 ```
 
-The gateway may scale horizontally because shell/process state stays on the device runtime. Tailscale or another private route connects gateway to devices; it is not the public client ingress. `commanderd` receives no public port from an ingress adapter.
+The target architecture allows horizontal gateway scaling with device-local shell/process state. The current JS composition still carries local leases and compatibility services; horizontal deployment requires those state owners to be accounted for. Tailscale or another private route connects gateway to devices; it is not the public client ingress. `commanderd` receives no public port from an ingress adapter.
 
 ## Target semantics
 
