@@ -142,15 +142,39 @@ test('minimum Node compatibility gate matches package and release runtime author
   assert.match(jobBlock(workflow, 'node-compat'), /node-version: '22\.22\.1'/);
 });
 
-test('artifact smoke separates untrusted PR and trusted container lanes', () => {
+test('nonpublishing artifact smoke uses the isolated pinned Zig backend for every event', () => {
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(smoke, /artifact-pr/);
-  assert.match(smoke, /artifact-builder/);
-  assert.match(smoke, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
-  assert.match(smoke, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ github\.event_name == 'pull_request'/);
+  assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
+  assert.doesNotMatch(smoke, /artifact-builder|github\.event_name|GITHUB_EVENT_NAME/);
+  assert.match(smoke, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
+  assert.match(smoke, /^          COMMANDER_NATIVE_ZIG_TARGET: 'x86_64-unknown-linux-gnu\.2\.36'\s*$/m);
   assert.match(smoke, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
-  assert.match(smoke, /zig version/);
-  assert.match(smoke, /cargo-zigbuild -V/);
+  assert.match(smoke, /rustc -V.*== 1\.98\.0/);
+  assert.match(smoke, /zig version.*== 0\.16\.0/);
+  assert.match(smoke, /cargo-zigbuild -V.*== 0\.23\.4/);
+  assert.doesNotMatch(smoke, /docker|contents: write/);
+});
+
+test('isolated artifact smoke retains native installation and gateway assertions', () => {
+  const smoke = jobBlock(workflow, 'artifact-smoke');
+  assert.match(smoke, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  assert.match(smoke, /scripts\/build-native-release-artifact\.sh "\$SOURCE_SHA" dist-ci/);
+  assert.match(smoke, /--sha256="\$ARTIFACT_SHA"/);
+  assert.match(smoke, /--expected-sha="\$SOURCE_SHA"/);
+  assert.match(smoke, /--require-native/);
+  assert.match(smoke, /tar -xzf "\$ARTIFACT" -C "\$EXTRACTED"/);
+  assert.match(smoke, /test -x "\$COMMANDERD"/);
+  assert.match(smoke, /node scripts\/ci\/native-gateway-smoke\.mjs "\$COMMANDERD"/);
+});
+
+test('release artifacts retain isolated PR builds and trusted container publishing', () => {
+  const build = jobBlock(artifactWorkflow, 'build');
+  assert.match(build, /github\.event_name == 'pull_request'.*artifact-pr.*artifact-builder/);
+  assert.match(build, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
+  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ github\.event_name == 'pull_request'/);
+  const publish = jobBlock(artifactWorkflow, 'publish');
+  assert.match(publish, /^    runs-on: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m);
+  assert.match(publish, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
 });
 
 test('pull-request CI never routes native execution through a generic heavy lane', () => {
@@ -159,7 +183,7 @@ test('pull-request CI never routes native execution through a generic heavy lane
   assert.doesNotMatch(native, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(smoke, /github\.event_name == 'pull_request'.*artifact-pr.*artifact-builder/);
+  assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
   assert.doesNotMatch(smoke, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 });
 
