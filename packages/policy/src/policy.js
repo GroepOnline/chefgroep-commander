@@ -96,6 +96,22 @@ export class Policy {
     });
   }
 
+  forExecution() {
+    const next = new Policy({
+      principal: this.principal,
+      class: this.class,
+      allowedDirectories: this.allowedDirectories,
+      capabilities: this.capabilities,
+      rateLimits: this.rateLimits,
+      budgets: this.budgets,
+      blockedCommands: this.blockedCommands,
+      broker: this.broker,
+      now: this.now,
+    });
+    next._limiter = this._limiter;
+    return next;
+  }
+
   withAllowedDirectories(dirs) {
     const extras = this.capabilities.filter((raw) => {
       const parsed = parseCapability(raw);

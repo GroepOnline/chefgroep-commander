@@ -101,6 +101,7 @@ export class JobSupervisor {
   }
 
   prepareRun({
+    policy = this.policy,
     device_id,
     session_id,
     job_id,
@@ -114,9 +115,9 @@ export class JobSupervisor {
     if (!session_id) throw new AffinityError('session_id is required to spawn a job');
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
-    this.policy.assertExec();
+    policy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
-    const childEnv = this.policy.sealEnvSync(rawEnv, secrets);
+    const childEnv = policy.sealEnvSync(rawEnv, secrets);
     return {
       device_id: this.device_id,
       session_id,
@@ -128,6 +129,7 @@ export class JobSupervisor {
   }
 
   prepareExec({
+    policy = this.policy,
     device_id,
     session_id,
     job_id,
@@ -143,9 +145,9 @@ export class JobSupervisor {
     if (!executable) throw new Error('executable is required');
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
-    this.policy.assertExec();
+    policy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
-    const childEnv = this.policy.sealEnvSync(rawEnv, secrets);
+    const childEnv = policy.sealEnvSync(rawEnv, secrets);
     return {
       device_id: this.device_id,
       session_id,
@@ -162,6 +164,7 @@ export class JobSupervisor {
    * record immediately; use waitFor() for wait policies.
    */
   spawnSync({
+    policy = this.policy,
     device_id,
     session_id,
     job_id,
@@ -184,9 +187,9 @@ export class JobSupervisor {
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
 
-    this.policy.assertExec();
+    policy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
-    const childEnv = this.policy.sealEnvSync(rawEnv, secrets);
+    const childEnv = policy.sealEnvSync(rawEnv, secrets);
     const workdir = cwd || session.cwd;
     const shellPath = shell || defaultShell();
     const spawnExecutable = executable || shellPath;
@@ -232,6 +235,7 @@ export class JobSupervisor {
       signal: null,
       exited: false,
       timeoutKilled: false,
+      policyBudgetMs: policy.remainingWallTimeMs(),
     };
 
     this.jobs.set(jid, job);
@@ -340,7 +344,9 @@ export class JobSupervisor {
     const regex = opts.regex ?? job.regex;
     const idleMs = opts.idleMs ?? job.idleMs ?? 200;
     const timeoutMs = opts.timeoutMs ?? job.timeoutMs;
-    const budgetMs = this.policy.remainingWallTimeMs();
+    const budgetMs = job.policyBudgetMs === undefined
+      ? this.policy.remainingWallTimeMs()
+      : job.policyBudgetMs;
 
     return new Promise((resolve, reject) => {
       let settled = false;

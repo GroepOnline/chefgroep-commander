@@ -1119,8 +1119,9 @@ export function createGateway(options) {
       const executionMode = executable ? 'argv' : explicitMode === 'shell' ? 'raw_shell' : 'legacy_shell';
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
-        taskPolicy.assertFs('read', cwd);
-        if (executionMode === 'raw_shell') taskPolicy.assertShell();
+        const executionPolicy = taskPolicy.forExecution();
+        executionPolicy.assertFs('read', cwd);
+        if (executionMode === 'raw_shell') executionPolicy.assertShell();
         const runSession = taskSupervisor.openSession({
           session_id: addr.session_id,
           cwd,
@@ -1128,6 +1129,7 @@ export function createGateway(options) {
         });
         const requestedTimeoutMs = Number(args.timeout_ms) > 0 ? Number(args.timeout_ms) : 10_000;
         const executionSpec = {
+          policy: executionPolicy,
           session_id: runSession.session_id,
           job_id: addr.job_id,
           ...(executable ? { executable, args: argv } : { command }),
@@ -1141,7 +1143,7 @@ export function createGateway(options) {
           if (args.stdin != null) prepared.stdin = args.stdin;
           // The native path bounds the run by a single timeout, so fold the
           // policy wall-time budget in here to match the Node supervisor.
-          const budgetMs = taskPolicy.remainingWallTimeMs();
+          const budgetMs = executionPolicy.remainingWallTimeMs();
           const timeoutMs = budgetMs == null ? requestedTimeoutMs : Math.min(requestedTimeoutMs, budgetMs);
           envelope = await runWithCommanderdClient({
             client: nativeRunClient,

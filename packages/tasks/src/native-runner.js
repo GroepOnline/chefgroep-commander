@@ -77,18 +77,15 @@ export class NativeTaskRunner {
     const invocation = buildAgentInvocation({
       agentType: request.agent_type, prompt: request.prompt, cwd: request.cwd, binaries: this.binaries,
     });
+    const policy = this.supervisor.policy.forExecution();
     const prepared = this.supervisor.prepareExec({
+      policy,
       session_id: session.session_id,
       executable: invocation.executable,
       args: invocation.args,
       cwd: request.cwd,
     });
-    // Capture the policy wall-time budget once, relative to the start of the
-    // watch, matching the Node supervisor's waitFor which reads
-    // remainingWallTimeMs at wait-start. The native poll loop must stop on
-    // min(request timeout, remaining budget) or a long-lived agent child would
-    // outlive the policy budget the legacy path enforces.
-    const budgetMs = this.supervisor.policy?.remainingWallTimeMs?.() ?? null;
+    const budgetMs = policy.remainingWallTimeMs();
     const meta = {
       request,
       session_id: session.session_id,
