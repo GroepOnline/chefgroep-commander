@@ -1,0 +1,252 @@
+{
+  "schema_version": "canary-supporting-receipts/v1",
+  "scope": "Supporting receipts for the v0.2.2 installed-agent HTTP/stdio canary; not ChatGPT attachment, vendor-off, service restart or rollback proof.",
+  "original_observation": {
+    "reported_completed_at_utc": "2026-09-11T04:07:26.786065+00:00",
+    "timestamp_source": "Existing audit Markdown observation; run-live.log phase objects contain no timestamps.",
+    "phase_log": {
+      "source": "runtime/canary-20260911/run-live.log",
+      "sha256": "d4d4390cc6be8e2d34d09de86cad98b814cd7863691808c87f712c787e18bf37",
+      "phases": [
+        {
+          "phase": "native_gateway_ready",
+          "ok": true,
+          "runtime_status": "healthy",
+          "execution_mode": "native"
+        },
+        {
+          "phase": "canary_complete",
+          "result": "pass",
+          "fail_reasons": [],
+          "client_results": {
+            "chatgpt:loopback-http": [
+              {
+                "id": "initialize",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "tools.list",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "files.read_write",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "search",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "machine.run",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "machine.task",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "restart_reconnect",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "security_matrix",
+                "result": "pass",
+                "detail": "probe_completed"
+              }
+            ],
+            "local-agent:stdio": [
+              {
+                "id": "initialize",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "tools.list",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "files.read_write",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "search",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "machine.run",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "machine.task",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "restart_reconnect",
+                "result": "pass",
+                "detail": "probe_completed"
+              },
+              {
+                "id": "security_matrix",
+                "result": "pass",
+                "detail": "probe_completed"
+              }
+            ]
+          }
+        },
+        {
+          "phase": "cleanup_complete",
+          "probe_restored": true
+        }
+      ]
+    },
+    "agent_version_receipt": null,
+    "agent_version_note": "No original CLI version receipt is retained in these phase objects or native ledgers. The Markdown version remains an operator observation."
+  },
+  "release_manifest": {
+    "schema_version": 2,
+    "product": "chefgroep-commander",
+    "version": "0.2.2",
+    "git_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+    "git_tree": "264a3f0e127326eedc278be2956d9760979ea495",
+    "native_target": "x86_64-unknown-linux-gnu",
+    "commanderd_path": "bin/commanderd",
+    "commanderd_sha256": "5dd64f8526644623ca45a26233ff177988f85b13c5df0ebcb80a389a36d5a5ab"
+  },
+  "file_digests": {
+    "release_manifest_sha256": "986621cb294e3e2d742f666a1c3ba510ff9a8db5f027bfb151ffd17f22fc3d68",
+    "collector_evidence_sha256": "57d975fb4435c80bf441df08dd1e925d963db126bf81690fddf5bcff2e320177",
+    "published_archive_sha256": "ba43d03b3c2cbba01bbc320927cbb76247d50f227196d792914bf05d02b167e1",
+    "native_binary_sha256": "5dd64f8526644623ca45a26233ff177988f85b13c5df0ebcb80a389a36d5a5ab",
+    "stdio_launcher_sha256": "87959b38c59c30c0633dd8a664dc44f8f327756484baeb95cac434220726d9d1"
+  },
+  "native_ledgers": {
+    "native-run": {
+      "source": "runtime/canary-20260911/state/native-run-runtime.json",
+      "sha256": "e8c3c781b7704207bed0748fd427688c75e6b9dc7b8b4e4306a70d1575ec123e",
+      "jobs": [
+        {
+          "job_id": "job_5cfe03b7c8c5c24eabf936828ab60821",
+          "pid": 1079444,
+          "pgid": 1079444,
+          "state": "exited",
+          "exit_code": 0,
+          "signal": null,
+          "runtime_owner": "commanderd",
+          "reason": null,
+          "updated_at_ms": 1789099625364,
+          "updated_at_utc": "2026-09-11T04:07:05.364000+00:00"
+        },
+        {
+          "job_id": "job_ee6f263c54f6544ee14a66a5208574cb",
+          "pid": 1080995,
+          "pgid": 1080995,
+          "state": "exited",
+          "exit_code": 0,
+          "signal": null,
+          "runtime_owner": "commanderd",
+          "reason": null,
+          "updated_at_ms": 1789099636474,
+          "updated_at_utc": "2026-09-11T04:07:16.474000+00:00"
+        }
+      ],
+      "tasks": []
+    },
+    "native-tasks": {
+      "source": "runtime/canary-20260911/state/native-tasks-runtime.json",
+      "sha256": "9b8189db66f15c35b1f2f57f4ec422199f16705c9c7f494a7d0d8c6643419f75",
+      "jobs": [
+        {
+          "job_id": "job_bc1d389449abcb745b59ae3820b5bcd6",
+          "pid": 1079454,
+          "pgid": 1079454,
+          "state": "exited",
+          "exit_code": 0,
+          "signal": null,
+          "runtime_owner": "commanderd",
+          "reason": null,
+          "updated_at_ms": 1789099636252,
+          "updated_at_utc": "2026-09-11T04:07:16.252000+00:00"
+        },
+        {
+          "job_id": "job_aab7abeccdad1852391087b5c49908c2",
+          "pid": 1081007,
+          "pgid": 1081007,
+          "state": "exited",
+          "exit_code": 0,
+          "signal": null,
+          "runtime_owner": "commanderd",
+          "reason": null,
+          "updated_at_ms": 1789099646723,
+          "updated_at_utc": "2026-09-11T04:07:26.723000+00:00"
+        }
+      ],
+      "tasks": [
+        {
+          "task_id": "task_3926fd4c9ee65c8b7cf2e9022fd15549",
+          "job_id": "job_bc1d389449abcb745b59ae3820b5bcd6",
+          "agent_type": "codex",
+          "state": "exited",
+          "reason": null,
+          "updated_at_ms": 1789099636257
+        },
+        {
+          "task_id": "task_6aa4f04968311db4ae6e6c8794bb8ad5",
+          "job_id": "job_aab7abeccdad1852391087b5c49908c2",
+          "agent_type": "codex",
+          "state": "exited",
+          "reason": null,
+          "updated_at_ms": 1789099646729
+        }
+      ]
+    }
+  },
+  "verification_now": {
+    "checked_at_utc": "2026-09-11T04:39:11.408105+00:00",
+    "process_check_method": "One ps -e -o pid=,pgid= snapshot; match recorded job PID and all members of its recorded process group.",
+    "jobs": [
+      {
+        "job_id": "job_5cfe03b7c8c5c24eabf936828ab60821",
+        "pid": 1079444,
+        "pgid": 1079444,
+        "pid_present": false,
+        "process_group_member_count": 0
+      },
+      {
+        "job_id": "job_ee6f263c54f6544ee14a66a5208574cb",
+        "pid": 1080995,
+        "pgid": 1080995,
+        "pid_present": false,
+        "process_group_member_count": 0
+      },
+      {
+        "job_id": "job_bc1d389449abcb745b59ae3820b5bcd6",
+        "pid": 1079454,
+        "pgid": 1079454,
+        "pid_present": false,
+        "process_group_member_count": 0
+      },
+      {
+        "job_id": "job_aab7abeccdad1852391087b5c49908c2",
+        "pid": 1081007,
+        "pgid": 1081007,
+        "pid_present": false,
+        "process_group_member_count": 0
+      }
+    ],
+    "workspace_git_clean": true,
+    "probe_bytes_restored": true,
+    "limitation": "Current process absence and workspace checks are later observations, not a timestamped receipt of original shutdown; absence of recorded groups does not identify descendants that left those groups."
+  }
+}

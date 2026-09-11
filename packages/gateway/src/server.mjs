@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
+import { annotateTool, createAppSurface, validateInspectArguments, workspaceView, WORKSPACE_INSPECT_TOOL } from './app-surface.mjs';
 import {
   GatewayForwardAuthError,
   adaptRemoteRouterWithGatewayAuth,
@@ -355,6 +356,7 @@ function toolsList({ targetFabric = null } = {}) {
             type: 'string',
             enum: [
               'identify',
+              'inspect',
               'claim',
               'renew',
               'assert',
@@ -481,10 +483,11 @@ function toolsList({ targetFabric = null } = {}) {
       },
     });
   }
-  return { tools };
+  return { tools: tools.map(annotateTool) };
 }
 
 export function createGateway(options) {
+  const appSurface = options.appUi === true ? createAppSurface({ bearerToken: options.bearerToken, domain: options.appDomain }) : null;
   const deviceId = options.deviceId;
   const cwd = options.cwd;
   const host = options.host || '127.0.0.1';
@@ -733,7 +736,7 @@ export function createGateway(options) {
     if (method === 'initialize') {
       return jsonRpcResult(id, {
         protocolVersion: PROTOCOL_VERSION,
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, ...(appSurface ? { resources: { listChanged: false } } : {}) },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
           'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. Treat tool result structuredContent as the protocol truth; content text is display-only and must not be scraped for PID, status, or addresses. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
@@ -746,7 +749,33 @@ export function createGateway(options) {
       return jsonRpcResult(id, {});
     }
     if (method === 'tools/list') {
-      return jsonRpcResult(id, toolsList({ targetFabric }));
+      const catalog = toolsList({ targetFabric });
+      if (appSurface) catalog.tools.push(appSurface.tool);
+      return jsonRpcResult(id, catalog);
+    }
+    if (appSurface && method === 'resources/list') {
+      if (params?.cursor != null) return jsonRpcError(id, -32602, 'Resource cursor is not supported');
+      return jsonRpcResult(id, { resources: appSurface.resources });
+    }
+    if (appSurface && method === 'resources/templates/list') {
+      return jsonRpcResult(id, { resourceTemplates: [] });
+    }
+    if (appSurface && method === 'resources/read') {
+      const resource = appSurface.read(params?.uri);
+      return resource ? jsonRpcResult(id, resource) : jsonRpcError(id, -32002, 'Resource not found');
+    }
+    if (appSurface && method === 'tools/call' && params?.name === WORKSPACE_INSPECT_TOOL) {
+      const args = params.arguments;
+      if (!validateInspectArguments(args)) return jsonRpcError(id, -32602, 'Only device_id and root are accepted by the read-only inspector');
+      const requestedDeviceId = args.device_id.trim();
+      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'inspect' } } }, session);
+      if (reply.error) return reply;
+      if (reply.result?.isError === true) {
+        return jsonRpcResult(id, { isError: true, content: [{ type: 'text', text: 'Workspace inspection failed. Check the selected device and access.' }] });
+      }
+      const view = workspaceView(reply.result?.structuredContent?.workspace, requestedDeviceId);
+      if (!view) return jsonRpcError(id, -32002, 'Invalid workspace identity response');
+      return jsonRpcResult(id, { structuredContent: view, content: [{ type: 'text', text: `Workspace ${view.workspace.root} on ${view.device_id}: ${view.workspace.dirty ? 'uncommitted changes' : 'clean'}.` }], isError: false });
     }
     if (method === 'tools/call') {
       const name = params?.name;
@@ -1102,6 +1131,7 @@ export function createGateway(options) {
         if (
           ![
             'identify',
+            'inspect',
             'claim',
             'renew',
             'assert',
@@ -1119,7 +1149,7 @@ export function createGateway(options) {
         if (!root) return jsonRpcError(id, -32602, 'root is required');
         try {
           taskPolicy.assertFs('read', root);
-          if (action === 'identify') {
+          if (action === 'identify' || action === 'inspect') {
             return jsonRpcResult(id, jobToolResult({ workspace: workspaceGuard.identify(root) }));
           }
           if (['read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {

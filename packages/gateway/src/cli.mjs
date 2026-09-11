@@ -160,6 +160,8 @@ const gateway = createGateway({
   screenOutputDir,
   screenRetentionMs: screenRetention,
   targetFabric,
+  appUi: enabled(process.env.COMMANDER_APP_UI),
+  appDomain: process.env.COMMANDER_APP_DOMAIN,
 });
 const listening = await gateway.listen();
 console.log(JSON.stringify({

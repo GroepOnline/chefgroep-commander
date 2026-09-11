@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const html = fs.readFileSync(
+  new URL('../../packages/gateway/ui/workspace.html', import.meta.url),
+  'utf8'
+);
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+function widget(t) {
+  const sent = [];
+  const timers = new Map();
+  const elements = new Map();
+  const listeners = new Map();
+  const parent = { postMessage: (message) => sent.push(message) };
+  const window = { parent, addEventListener: (name, fn) => listeners.set(name, fn) };
+  const element = (id) => {
+    if (!elements.has(id))
+      elements.set(id, {
+        textContent: '',
+        dataset: {},
+        hidden: id === 'workspace',
+        disabled: id === 'refresh',
+        addEventListener: (name, fn) => listeners.set(`${id}:${name}`, fn),
+      });
+    return elements.get(id);
+  };
+  vm.runInNewContext(script, {
+    window,
+    document: { getElementById: element },
+    setTimeout: (fn) => {
+      const id = timers.size + 1;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+    console,
+  });
+  t.after(() => timers.clear());
+  const message = (data, source = parent) => listeners.get('message')({ source, data });
+  const result = (value, source = parent) =>
+    message(
+      {
+        jsonrpc: '2.0',
+        method: 'ui/notifications/tool-result',
+        params: { structuredContent: value },
+      },
+      source
+    );
+  return { sent, timers, element, listeners, parent, message, result };
+}
+const workspace = {
+  device_id: 'dev-ui',
+  workspace: {
+    root: '<img src=x onerror=alert(1)>',
+    workspace_id: 'ws_test',
+    head_sha: 'a'.repeat(40),
+    dirty: false,
+    fingerprint: 'b'.repeat(64),
+  },
+};
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test('widget initializes the standard host bridge and renders only parent results as text', async (t) => {
+  const w = widget(t);
+  assert.equal(w.sent[0].method, 'ui/initialize');
+  w.result(workspace, {});
+  assert.equal(w.element('workspace').hidden, true);
+  w.message({ jsonrpc: '2.0', id: w.sent[0].id, result: {} });
+  await flush();
+  assert.equal(w.sent[1].method, 'ui/notifications/initialized');
+  w.result(workspace);
+  assert.equal(w.element('root').textContent, workspace.workspace.root);
+  assert.equal(w.element('dirty').textContent, 'Clean');
+  assert.equal(w.element('refresh').disabled, false);
+  assert.equal(w.timers.size, 0);
+});
+
+test('widget refresh calls only the read-only inspector and reports failed refresh as stale', async (t) => {
+  const w = widget(t);
+  w.message({ jsonrpc: '2.0', id: w.sent[0].id, result: {} });
+  await flush();
+  w.result(workspace);
+  const click = w.listeners.get('refresh:click')();
+  const request = w.sent.at(-1);
+  assert.equal(request.method, 'tools/call');
+  assert.equal(request.params.name, 'machine.workspace.inspect');
+  assert.equal(request.params.arguments.root, workspace.workspace.root);
+  assert.equal(request.params.arguments.action, undefined);
+  assert.equal(w.element('refresh').disabled, true);
+  w.message({ jsonrpc: '2.0', id: request.id, error: { message: 'private diagnostic' } });
+  await click;
+  assert.match(w.element('status').textContent, /out of date/);
+  assert.equal(w.element('status').textContent.includes('private diagnostic'), false);
+  assert.equal(w.element('refresh').disabled, false);
+  assert.equal(w.timers.size, 0);
+});
+
+test('widget initialization deadline leaves a useful conversation fallback', async (t) => {
+  const w = widget(t);
+  [...w.timers.values()][0]();
+  await flush();
+  assert.match(w.element('status').textContent, /conversation/);
+  assert.equal(w.element('refresh').disabled, true);
+});

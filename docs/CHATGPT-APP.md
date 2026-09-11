@@ -1,0 +1,137 @@
+# Commander in ChatGPT
+
+The existing Streamable HTTP gateway has an optional MCP Apps workspace view.
+The inline card shows the selected device, workspace root, commit, dirty state
+and fingerprint. Refresh performs a read-only inspection. The same tools remain
+usable from clients that do not render UI.
+
+## Enable the first-party app surface
+
+On the existing approved gateway deployment, set:
+
+```text
+COMMANDER_APP_UI=1
+COMMANDER_BEARER_TOKEN_FILE=<existing-private-token-file>
+```
+
+Bearer authentication is required before app runtime construction. The widget
+never receives that token. Its only I/O is the host MCP Apps bridge. All assets
+are inline and its declared CSP allows no external connections or assets.
+
+For public UI submission, also set `COMMANDER_APP_DOMAIN` to the dedicated
+HTTPS origin assigned to this plugin. Credentials, paths, queries and fragments
+are rejected. Omit it for host-default sandboxing during private development.
+Do not invent a public domain or claim an endpoint is deployed from this example.
+
+## Tool contract
+
+`machine.workspace.inspect` accepts only `device_id` and `root`. It delegates to
+canonical `machine.workspace` with `action: inspect`; it cannot claim a lease,
+patch a file or select a different action. It uses the same filesystem policy
+and explicit remote-device router as normal workspace operations. Its output
+schema lists only the workspace identity fields. It carries read-only,
+non-destructive, bounded-world and idempotent annotations.
+
+Git workspace inspection disables repository fsmonitor hooks and optional index
+refreshes, so a read-only request cannot execute a configured fsmonitor program. Effective clean/process filter configuration is rejected with
+`WORKSPACE_UNSAFE_GIT_CONFIG`, including global Git LFS filter configuration.
+Tracked submodules are rejected with `WORKSPACE_UNSUPPORTED_SUBMODULES`, rather
+than silently ignoring their dirty state or invoking nested Git configuration.
+Git child processes receive only a minimal environment, not service secrets or
+ambient Git routing overrides. This assumes Git administrative metadata remains
+trusted and stable during inspection; it is not OS isolation against concurrent
+adversarial config changes. These explicit restrictions currently also apply to
+the shared canonical workspace inspector.
+
+The existing mixed-mode tools keep their names and schemas. Their annotations
+remain conservative across every available action. Mutation still goes through
+normal Commander capabilities, owner leases, fingerprints and task budgets.
+
+The resource is `ui://commander/workspace-v1.html` with MIME type
+`text/html;profile=mcp-app`. Initialization advertises resources only while the
+feature is enabled. Resource reads pass through normal MCP authentication and
+accept only the registered URI. No filesystem resource URI is resolved.
+
+## Package a configured endpoint
+
+Generate a portable plugin package for an already approved HTTPS ingress:
+
+```bash
+node scripts/package-chatgpt-plugin.mjs \
+  --mcp-url https://YOUR_APPROVED_HOST/mcp \
+  --out /existing/parent/commander-plugin
+```
+
+The output directory must not already exist. The package includes portable
+`plugin.json`, `mcp.json` and a Codex compatibility manifest, without credentials,
+hooks or vendor endpoints. Its version follows the source package; generating
+it is not release publication, installation, authentication or submission.
+
+## Private ChatGPT connection and acceptance
+
+Use the current Developer Mode connection flow documented by OpenAI. A private
+Secure MCP Tunnel can be used where supported; it is not sufficient for public
+submission. Configure gateway bearer delivery at the trusted ingress. Do not
+label a protected service `noauth` or put bearer values in a plugin package.
+For public per-user access, implement and verify the documented OAuth 2.1 path
+before claiming public readiness; current gateway bearer auth is not OAuth.
+
+Run the protocol canary against the approved loopback gateway first (the token
+is read from `COMMANDER_MCP_TOKEN`, never a CLI argument):
+
+```bash
+node scripts/chatgpt-app-canary.mjs \
+  --url http://127.0.0.1:18791/mcp --device-id DEVICE_ID \
+  --root /dedicated/workspace --out /evidence/new-app-canary.json
+```
+
+The artifact explicitly sets `chatgpt_attachment_verified: false`; it records
+the resource digest and workspace fingerprint, not private file contents.
+Then, in an ordinary ChatGPT conversation with the Commander plugin selected:
+
+1. Ask to inspect the explicitly named device and workspace. Confirm the card
+   matches a direct Commander result and a real workspace change appears on refresh.
+2. Ask for a path outside the capability scope; confirm denial and no file changes.
+3. Where the plan/workspace allows writes, request one bounded workspace change.
+   Confirm ChatGPT approval and Commander lease/fingerprint policy both apply.
+4. Record the connection/ingress, source and activated-release SHA, observation
+   time and actual results. Do not record credentials or raw terminal output.
+
+Issue #55 stays open until this real ChatGPT flow is evidenced. Protocol and
+widget tests cannot establish account feature availability or plugin selection.
+Issue #57's installed-agent HTTP/stdio canary remains separate.
+
+## Public submission
+
+OpenAI requires a stable publicly reachable HTTPS MCP endpoint, domain ownership
+verification, publisher verification, accurate tool annotations, privacy/support
+information and a dedicated UI origin/CSP. Submit through the portal's **With
+MCP** path, test the deployed endpoint, and publish only after approval. These
+operator prerequisites are not fabricated by the package generator.
+
+Current sources (retrieved 2026-09-11):
+
+- https://developers.openai.com/plugins/build/mcp-server
+- https://developers.openai.com/plugins/build/chatgpt-ui
+- https://developers.openai.com/plugins/build/app-quickstart
+- https://developers.openai.com/plugins/reference
+- https://developers.openai.com/plugins/build/plugins
+- https://developers.openai.com/plugins/deploy/submission
+
+## Developer verification
+
+`npm run test:app` runs the focused protocol, widget, package and local-preflight
+checks after verifying runtime capabilities. The normal CI suite includes these
+files automatically. It also owns full Node, Rust, security and artifact gates.
+
+The widget was exercised in the existing Lightpanda browser using a temporary
+loopback host fixture: standard bridge initialization rendered the workspace;
+Refresh called only `machine.workspace.inspect` and changed Clean to
+Uncommitted changes. Lightpanda required the fixture to populate the iframe with
+`document.write` because its `srcdoc` loading did not run. This is browser bridge
+behavior evidence, not a ChatGPT attachment or pixel-accurate rendering claim.
+
+The safe read-only alias forwards the new canonical `inspect` action to remote
+gateways. Older targets reject it before workspace inspection. It never falls
+back to legacy `identify`, because an older target cannot establish the new
+Git execution restrictions. Upgrade the target before using the app inspector.
