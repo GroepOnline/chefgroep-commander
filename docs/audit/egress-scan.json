@@ -1,5 +1,5 @@
 {
-  "scanned_at": "2026-09-01T10:54:51.844Z",
+  "scanned_at": "2026-09-06T17:45:25.869Z",
   "vendor": "vendor/upstream-desktop-commander",
   "file_count": 268,
   "urls": [
@@ -112,11 +112,7 @@
     },
     {
       "url": "https://calendar.app.google/SHMNZN5MJznJWC5A7",
-      "files": [
-        "install-docker.ps1",
-        "install-docker.sh",
-        "setup-claude-server.js"
-      ]
+      "files": ["install-docker.ps1", "install-docker.sh", "setup-claude-server.js"]
     },
     {
       "url": "https://claude.ai/download",
@@ -195,23 +191,11 @@
     },
     {
       "url": "https://discord.com/invite/kQ27sNnZr7",
-      "files": [
-        "README.md",
-        "install-docker.ps1",
-        "install-docker.sh",
-        "setup-claude-server.js"
-      ]
+      "files": ["README.md", "install-docker.ps1", "install-docker.sh", "setup-claude-server.js"]
     },
     {
       "url": "https://discord.gg/kQ27sNnZr7",
-      "files": [
-        "FAQ.md",
-        "FAQ.md",
-        "README.md",
-        "README.md",
-        "README.md",
-        "SECURITY.md"
-      ]
+      "files": ["FAQ.md", "FAQ.md", "README.md", "README.md", "README.md", "SECURITY.md"]
     },
     {
       "url": "https://docs.anthropic.com/en/docs/claude-code/mcp",
@@ -310,17 +294,11 @@
     },
     {
       "url": "https://github.com/BurntSushi/ripgrep/releases",
-      "files": [
-        "src/npm-scripts/verify-ripgrep.ts",
-        "src/utils/ripgrep-resolver.ts"
-      ]
+      "files": ["src/npm-scripts/verify-ripgrep.ts", "src/utils/ripgrep-resolver.ts"]
     },
     {
       "url": "https://github.com/BurntSushi/ripgrep#installation",
-      "files": [
-        "src/npm-scripts/verify-ripgrep.ts",
-        "src/utils/ripgrep-resolver.ts"
-      ]
+      "files": ["src/npm-scripts/verify-ripgrep.ts", "src/utils/ripgrep-resolver.ts"]
     },
     {
       "url": "https://github.com/chalk/ansi-regex?sponsor=1",
@@ -400,12 +378,7 @@
     },
     {
       "url": "https://github.com/sponsors/Borewit",
-      "files": [
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json"
-      ]
+      "files": ["package-lock.json", "package-lock.json", "package-lock.json", "package-lock.json"]
     },
     {
       "url": "https://github.com/sponsors/colinhacks",
@@ -1797,12 +1770,7 @@
     },
     {
       "url": "https://registry.npmjs.org/ansi-regex/-/ansi-regex-2.1.1.tgz",
-      "files": [
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json"
-      ]
+      "files": ["package-lock.json", "package-lock.json", "package-lock.json", "package-lock.json"]
     },
     {
       "url": "https://registry.npmjs.org/ansi-regex/-/ansi-regex-3.0.1.tgz",
@@ -2322,12 +2290,7 @@
     },
     {
       "url": "https://registry.npmjs.org/debug/-/debug-2.6.9.tgz",
-      "files": [
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json"
-      ]
+      "files": ["package-lock.json", "package-lock.json", "package-lock.json", "package-lock.json"]
     },
     {
       "url": "https://registry.npmjs.org/debug/-/debug-4.4.3.tgz",
@@ -2929,12 +2892,7 @@
     },
     {
       "url": "https://registry.npmjs.org/has-flag/-/has-flag-3.0.0.tgz",
-      "files": [
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json"
-      ]
+      "files": ["package-lock.json", "package-lock.json", "package-lock.json", "package-lock.json"]
     },
     {
       "url": "https://registry.npmjs.org/has-flag/-/has-flag-4.0.0.tgz",
@@ -3766,12 +3724,7 @@
     },
     {
       "url": "https://registry.npmjs.org/ms/-/ms-2.0.0.tgz",
-      "files": [
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json"
-      ]
+      "files": ["package-lock.json", "package-lock.json", "package-lock.json", "package-lock.json"]
     },
     {
       "url": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz",
@@ -4671,12 +4624,7 @@
     },
     {
       "url": "https://registry.npmjs.org/supports-color/-/supports-color-5.5.0.tgz",
-      "files": [
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json",
-        "package-lock.json"
-      ]
+      "files": ["package-lock.json", "package-lock.json", "package-lock.json", "package-lock.json"]
     },
     {
       "url": "https://registry.npmjs.org/supports-color/-/supports-color-7.2.0.tgz",
@@ -5177,13 +5125,7 @@
     },
     {
       "url": "https://www.docker.com/products/docker-desktop/",
-      "files": [
-        "FAQ.md",
-        "README.md",
-        "README.md",
-        "install-docker.ps1",
-        "install-docker.sh"
-      ]
+      "files": ["FAQ.md", "README.md", "README.md", "install-docker.ps1", "install-docker.sh"]
     },
     {
       "url": "https://www.google.com/chrome/",
