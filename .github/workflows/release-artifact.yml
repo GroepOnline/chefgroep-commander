@@ -21,7 +21,9 @@ jobs:
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      # v5.1.0 writes http.extraheader directly. Checkout v6+ includeIf.gitdir
+      # skips credentials when runner _work is a symlink (actions/checkout#2393).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -87,7 +89,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
           fetch-depth: 0
