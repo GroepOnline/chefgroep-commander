@@ -172,7 +172,7 @@ test('app alias preserves explicit remote routing using the canonical identify t
   assert.deepEqual(calls[0].msg.params.arguments, {
     device_id: 'dev-remote',
     root: '/remote/workspace',
-    action: 'identify',
+    action: 'inspect',
   });
   assert.deepEqual(result.structuredContent, { device_id: 'dev-remote', workspace });
 });
@@ -235,4 +235,22 @@ test('remote tool errors cannot be relabeled as a successful workspace inspectio
   assert.equal(result.isError, true);
   assert.equal(result.structuredContent, undefined);
   assert.equal(JSON.stringify(result).includes('private backend diagnostic'), false);
+});
+
+test('legacy remote targets reject read-only inspection without identify fallback', async (t) => {
+  const actions = [];
+  const remoteRouter = {
+    size: 1, has: device => device === 'dev-legacy',
+    async forward(_device, msg) {
+      actions.push(msg.params.arguments.action);
+      if (msg.params.arguments.action === 'identify') {
+        return { jsonrpc: '2.0', id: msg.id, result: { structuredContent: { workspace: { workspace_id: `ws_${'a'.repeat(32)}`, root: '/legacy', head_sha: 'b'.repeat(40), dirty: false, fingerprint: 'c'.repeat(64) } } } };
+      }
+      return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'unsupported workspace action' } };
+    },
+  };
+  const { rpc } = await setup(t, { remoteRouter });
+  const response = (await rpc('tools/call', inspect('/legacy', { device_id: 'dev-legacy' }))).body;
+  assert.equal(response.error?.code, -32602);
+  assert.deepEqual(actions, ['inspect']);
 });

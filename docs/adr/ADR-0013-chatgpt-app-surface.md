@@ -8,7 +8,7 @@ Date: 2026-09-11
 Expose an optional, first-party MCP Apps resource from the existing gateway.
 `COMMANDER_APP_UI=1` requires gateway bearer authentication. It adds one
 read-only `machine.workspace.inspect` tool whose implementation delegates to
-`machine.workspace` with the fixed `identify` action. Existing device routing,
+`machine.workspace` with the fixed `inspect` action. Existing device routing,
 filesystem policy and error handling remain authoritative. No second execution
 backend or model service is introduced.
 
@@ -50,3 +50,8 @@ change filter normalization or ignore submodule state. Git receives an environme
 allowlist and disabled fsmonitor/optional locks. Git administrative metadata must
 remain trusted and stable while the call runs; adversarial config races require
 an OS isolation or immutable metadata design beyond this adapter.
+
+The safe read-only alias forwards the new canonical `inspect` action to remote
+gateways. Older targets reject it before workspace inspection. It never falls
+back to legacy `identify`, because an older target cannot establish the new
+Git execution restrictions. Upgrade the target before using the app inspector.

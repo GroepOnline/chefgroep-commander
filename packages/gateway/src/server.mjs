@@ -356,6 +356,7 @@ function toolsList({ targetFabric = null } = {}) {
             type: 'string',
             enum: [
               'identify',
+              'inspect',
               'claim',
               'renew',
               'assert',
@@ -767,7 +768,7 @@ export function createGateway(options) {
       const args = params.arguments;
       if (!validateInspectArguments(args)) return jsonRpcError(id, -32602, 'Only device_id and root are accepted by the read-only inspector');
       const requestedDeviceId = args.device_id.trim();
-      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'identify' } } }, session);
+      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'inspect' } } }, session);
       if (reply.error) return reply;
       if (reply.result?.isError === true) {
         return jsonRpcResult(id, { isError: true, content: [{ type: 'text', text: 'Workspace inspection failed. Check the selected device and access.' }] });
@@ -1130,6 +1131,7 @@ export function createGateway(options) {
         if (
           ![
             'identify',
+            'inspect',
             'claim',
             'renew',
             'assert',
@@ -1147,7 +1149,7 @@ export function createGateway(options) {
         if (!root) return jsonRpcError(id, -32602, 'root is required');
         try {
           taskPolicy.assertFs('read', root);
-          if (action === 'identify') {
+          if (action === 'identify' || action === 'inspect') {
             return jsonRpcResult(id, jobToolResult({ workspace: workspaceGuard.identify(root) }));
           }
           if (['read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {

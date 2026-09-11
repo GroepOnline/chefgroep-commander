@@ -26,7 +26,7 @@ Do not invent a public domain or claim an endpoint is deployed from this example
 ## Tool contract
 
 `machine.workspace.inspect` accepts only `device_id` and `root`. It delegates to
-canonical `machine.workspace` with `action: identify`; it cannot claim a lease,
+canonical `machine.workspace` with `action: inspect`; it cannot claim a lease,
 patch a file or select a different action. It uses the same filesystem policy
 and explicit remote-device router as normal workspace operations. Its output
 schema lists only the workspace identity fields. It carries read-only,
@@ -130,3 +130,8 @@ Refresh called only `machine.workspace.inspect` and changed Clean to
 Uncommitted changes. Lightpanda required the fixture to populate the iframe with
 `document.write` because its `srcdoc` loading did not run. This is browser bridge
 behavior evidence, not a ChatGPT attachment or pixel-accurate rendering claim.
+
+The safe read-only alias forwards the new canonical `inspect` action to remote
+gateways. Older targets reject it before workspace inspection. It never falls
+back to legacy `identify`, because an older target cannot establish the new
+Git execution restrictions. Upgrade the target before using the app inspector.
