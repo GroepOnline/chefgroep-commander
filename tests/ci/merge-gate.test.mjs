@@ -8,7 +8,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 const artifactWorkflow = fs.readFileSync(
   path.join(ROOT, '.github/workflows/release-artifact.yml'),
-  'utf8',
+  'utf8'
 );
 
 function topLevelJobIds(source) {
@@ -27,13 +27,31 @@ function jobBlock(source, id) {
 }
 
 test('CI exposes independent quality, Node and native gates behind one merge-gate', () => {
-  assert.deepEqual(topLevelJobIds(workflow), ['quality', 'node-tests', 'node-compat', 'native', 'security', 'artifact-smoke', 'merge-gate']);
+  assert.deepEqual(topLevelJobIds(workflow), [
+    'quality',
+    'node-tests',
+    'node-compat',
+    'native',
+    'security',
+    'artifact-smoke',
+    'merge-gate',
+  ]);
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
   assert.match(gate, /^    if: always\(\)\s*$/m);
-  assert.match(gate, /^    needs: \[quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m);
-  for (const name of ['QUALITY_RESULT', 'NODE_RESULT', 'NODE_COMPAT_RESULT', 'NATIVE_RESULT', 'SECURITY_RESULT', 'ARTIFACT_RESULT']) {
+  assert.match(
+    gate,
+    /^    needs: \[quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
+  );
+  for (const name of [
+    'QUALITY_RESULT',
+    'NODE_RESULT',
+    'NODE_COMPAT_RESULT',
+    'NATIVE_RESULT',
+    'SECURITY_RESULT',
+    'ARTIFACT_RESULT',
+  ]) {
     assert.match(gate, new RegExp(`${name}:`));
   }
 });
@@ -71,6 +89,21 @@ test('first-party workflows pin third-party actions to immutable commits', () =>
   }
 });
 
+test('checkout stays on extraheader auth so symlink workspaces can fetch', () => {
+  // actions/checkout@v5.1.0. v6+ stores the token behind includeIf.gitdir, which
+  // does not match when the runner _work directory is a symlink.
+  const extraheaderCheckout = 'fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09';
+  for (const source of [workflow, artifactWorkflow]) {
+    const checkouts = [...source.matchAll(/actions\/checkout@([0-9a-f]{40})/g)].map(
+      (match) => match[1]
+    );
+    assert.ok(checkouts.length > 0);
+    for (const sha of checkouts) {
+      assert.equal(sha, extraheaderCheckout);
+    }
+  }
+});
+
 test('node compatibility gate proves the SQLite FTS5 capability Commander requires', () => {
   const compat = jobBlock(workflow, 'node-compat');
   assert.match(compat, /CREATE VIRTUAL TABLE .* USING fts5/);
@@ -81,13 +114,29 @@ test('minimum Node compatibility gate matches package and release runtime author
   const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(rootPackage.engines.node, '>=22.22.1');
 
-  for (const pkg of ['policy', 'files', 'audit', 'jobs', 'ingress', 'protocol', 'ingress-openai-tunnel']) {
-    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages', pkg, 'package.json'), 'utf8'));
+  for (const pkg of [
+    'policy',
+    'files',
+    'audit',
+    'jobs',
+    'ingress',
+    'protocol',
+    'ingress-openai-tunnel',
+  ]) {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(ROOT, 'packages', pkg, 'package.json'), 'utf8')
+    );
     assert.equal(manifest.engines.node, rootPackage.engines.node, `${pkg} Node engine drift`);
   }
 
-  const sourceBuilder = fs.readFileSync(path.join(ROOT, 'scripts/build-runtime-from-source.sh'), 'utf8');
-  const releaseBuilder = fs.readFileSync(path.join(ROOT, 'scripts/build-release-artifact.sh'), 'utf8');
+  const sourceBuilder = fs.readFileSync(
+    path.join(ROOT, 'scripts/build-runtime-from-source.sh'),
+    'utf8'
+  );
+  const releaseBuilder = fs.readFileSync(
+    path.join(ROOT, 'scripts/build-release-artifact.sh'),
+    'utf8'
+  );
   assert.match(sourceBuilder, /\"node_min\": \"22\.22\.1\"/);
   assert.match(releaseBuilder, /node_min: '22\.22\.1'/);
   assert.match(jobBlock(workflow, 'node-compat'), /node-version: '22\.22\.1'/);
