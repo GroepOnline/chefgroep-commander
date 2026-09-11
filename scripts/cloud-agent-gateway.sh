@@ -11,8 +11,13 @@ set -euo pipefail
 export PATH="/usr/local/cargo/bin:${PATH}"
 mkdir -p "${HOME}/.commander/jobs"
 
-token="$(printenv COMMANDER_MCP_TOKEN 2>/dev/null || true)"
-if [ "${#token}" -ge 24 ] && [[ ! "${token}" =~ [[:space:]] ]]; then
+if token="$(printenv COMMANDER_MCP_TOKEN 2>/dev/null)"; then
+  if [ "${#token}" -lt 24 ] || [[ "${token}" =~ [[:space:]] ]]; then
+    echo "ERROR: COMMANDER_MCP_TOKEN is set but invalid; expected at least 24 characters with no whitespace." >&2
+    rm -f "${HOME}/.commander/gateway.token"
+    unset COMMANDER_BEARER_TOKEN_FILE
+    exit 1
+  fi
   ( umask 177; printf %s "${token}" > "${HOME}/.commander/gateway.token" )
   export COMMANDER_BEARER_TOKEN_FILE="${HOME}/.commander/gateway.token"
 else

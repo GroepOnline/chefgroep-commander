@@ -83,5 +83,7 @@ test('Gateway terminal wires opt-in bearer auth from COMMANDER_MCP_TOKEN', () =>
   assert.equal(command, 'bash scripts/cloud-agent-gateway.sh');
   assert.match(gateway, /printenv COMMANDER_MCP_TOKEN/);
   assert.match(gateway, /COMMANDER_BEARER_TOKEN_FILE=/);
+  assert.match(gateway, /COMMANDER_MCP_TOKEN is set but invalid/);
+  assert.match(gateway, /exit 1/);
   assert.match(gateway, /rm -f "\$\{HOME\}\/\.commander\/gateway\.token"/);
 });
