@@ -466,6 +466,38 @@ test('same-SHA native reuse fail-closes when staged commanderd digest diverges',
   }
 });
 
+test('concurrent same-SHA creation never nests a losing temp tree into the immutable release', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-race-out-'));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-race-home-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-race-bin-'));
+  const configRoot = path.join(home, '.config');
+  try {
+    const built = buildNative(sha, out, nativeTarget);
+    fs.writeFileSync(path.join(bin, 'mv'), `#!/bin/sh
+last=''
+prev=''
+for arg in "$@"; do prev="$last"; last="$arg"; done
+case "$prev" in
+  */releases/.*.tmp.*)
+    if [ ! -e "$last" ]; then cp -a "$prev" "$last"; fi
+    ;;
+esac
+exec /usr/bin/mv "$@"
+`, { mode: 0o700 });
+    const result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], {
+      HOME: home, XDG_CONFIG_HOME: configRoot, PATH: `${bin}:${process.env.PATH}`,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const release = path.join(home, '.local', 'share', 'chefgroep-commander', 'releases', sha);
+    assert.equal(fs.readdirSync(release).some((name) => name.startsWith(`.${sha}.tmp.`)), false);
+  } finally {
+    for (const dir of [out, home, bin]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('same-SHA native reuse rejects release-tree provenance divergence even when commanderd matches', () => {
   const nativeTarget = target();
   if (!nativeTarget) return;
