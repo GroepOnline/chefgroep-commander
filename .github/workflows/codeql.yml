@@ -1,0 +1,54 @@
+# Advanced CodeQL (keep default-setup not-configured to avoid duplicate checks).
+# push/schedule → heavy only. Interpreted languages only (no autobuild):
+# actions + javascript-typescript mirror the current default-setup scopes
+# (code-scanning=actions, code-quality=javascript-typescript).
+# Not on pull_request: same load-shed as ChefFactory #247, chefgroep-os #77,
+# chefgroep-vault #44. Response to billing-blocked GitHub-hosted default runs
+# (main Analyze jobs failed after 5s: payments/spending-limit block).
+name: codeql
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "47 5 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ${{ fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+    steps:
+      - name: Checkout
+        # actions/checkout@v4.2.2
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        # github/codeql-action/init@v4.37.3
+        uses: github/codeql-action/init@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+      - name: Perform CodeQL Analysis
+        # github/codeql-action/analyze@v4.37.3
+        uses: github/codeql-action/analyze@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81
+        with:
+          category: "/language:${{ matrix.language }}"
