@@ -23,6 +23,15 @@ Feature branches that change dependencies or `rust-toolchain.toml` should rerun 
 
 Cursor's environment-info tool may report `environmentJsonPath: null` even when `source` is `Repository` and `recordedVia` is `REPO_FILE_OBSERVED`. Treat the committed `.cursor/environment.json` as authoritative. Do not copy install/start/terminals into a dashboard-only override.
 
+## ChefGroep skills and plugins
+
+`install` also:
+
+1. Copies portable Compound Engineering skills (`ce-*`, `lfg`) into `~/.agents/skills` from a pinned EveryInc plugin commit. The native Cursor `compound-engineering` plugin stays **disabled** in `.cursor/settings.json` while `.compound-engineering/` exists.
+2. Runs `scripts/sync-chefgroep-skills.sh` when `CHEFGROEP_SKILLS_REPO` or `CHEFGROEP_SKILLS_GIT_URL` is set. Without that secret the script exits 0 and skips. Put the private meta-skills repo on the environment `repositoryDependencies` list so the generated GitHub token can clone it. Generated trees stay gitignored under `.cursor/plugins/chefgroep-skills/`.
+
+Project plugin SSOT: native CE plugin off; `chef-identity-plane@chefgroep` enabled. Team marketplace plugins beyond that are account-level, not committed.
+
 ## Commands
 
 Bootstrap or repair the environment:
