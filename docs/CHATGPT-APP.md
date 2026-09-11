@@ -33,7 +33,15 @@ schema lists only the workspace identity fields. It carries read-only,
 non-destructive, bounded-world and idempotent annotations.
 
 Git workspace inspection disables repository fsmonitor hooks and optional index
-refreshes, so a read-only request cannot execute a configured fsmonitor program.
+refreshes, so a read-only request cannot execute a configured fsmonitor program. Effective clean/process filter configuration is rejected with
+`WORKSPACE_UNSAFE_GIT_CONFIG`, including global Git LFS filter configuration.
+Tracked submodules are rejected with `WORKSPACE_UNSUPPORTED_SUBMODULES`, rather
+than silently ignoring their dirty state or invoking nested Git configuration.
+Git child processes receive only a minimal environment, not service secrets or
+ambient Git routing overrides. This assumes Git administrative metadata remains
+trusted and stable during inspection; it is not OS isolation against concurrent
+adversarial config changes. These explicit restrictions currently also apply to
+the shared canonical workspace inspector.
 
 The existing mixed-mode tools keep their names and schemas. Their annotations
 remain conservative across every available action. Mutation still goes through

@@ -769,6 +769,9 @@ export function createGateway(options) {
       const requestedDeviceId = args.device_id.trim();
       const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'identify' } } }, session);
       if (reply.error) return reply;
+      if (reply.result?.isError === true) {
+        return jsonRpcResult(id, { isError: true, content: [{ type: 'text', text: 'Workspace inspection failed. Check the selected device and access.' }] });
+      }
       const view = workspaceView(reply.result?.structuredContent?.workspace, requestedDeviceId);
       if (!view) return jsonRpcError(id, -32002, 'Invalid workspace identity response');
       return jsonRpcResult(id, { structuredContent: view, content: [{ type: 'text', text: `Workspace ${view.workspace.root} on ${view.device_id}: ${view.workspace.dirty ? 'uncommitted changes' : 'clean'}.` }], isError: false });

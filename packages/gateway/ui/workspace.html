@@ -152,7 +152,7 @@
           const value = result?.structuredContent;
           if (result?.isError || !value?.workspace || typeof value.device_id !== 'string') {
             status(
-              'Workspace could not be inspected. Ask Commander to check access and the selected device.',
+              latest ? 'Inspection failed. The displayed snapshot may be out of date.' : 'Workspace could not be inspected. Ask Commander to check access and the selected device.',
               true
             );
             return;

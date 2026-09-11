@@ -46,9 +46,12 @@ side effect of diagnosing a repository test environment.
   verifier filter, while other historical hunks removed later rollback guards.
 - A timing regression must fail under the old faulty behavior. PR #81 replaced
   a sleep-until-after-exit test with a controlled clock and an unfinished job.
-- Agent transport failures are not worker progress. Both available model routes
-  failed before useful work; stop retrying the transport and keep implementation
-  in the current session.
+- Agent transport failures are not worker progress. The initial routes failed
+  encrypted tool-output decoding; another provider rejected native custom tools.
+  A compatible Azure GPT-6 route then completed three parallel lanes. Distinguish
+  provider/protocol failure from task failure, use the verified native catalog,
+  declare disjoint file ownership and reuse threads. Do not repeat the same failed
+  route or change model configuration to force it through.
 - Read-only metadata needs behavioral proof: Git status can execute a configured
   fsmonitor hook. A real marker-writing hook reproduced this during app review;
   workspace inspection now disables fsmonitor and optional index locks.

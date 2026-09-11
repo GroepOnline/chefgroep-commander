@@ -5,6 +5,11 @@ import { spawnSync } from 'node:child_process';
 
 const SHA_RE = /^[0-9a-f]{40}$/;
 const FINGERPRINT_RE = /^[0-9a-f]{64}$/;
+const GIT_ENV_KEYS = [
+  'PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE',
+  'TZ', 'TMPDIR', 'SystemRoot', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT',
+  'TEMP', 'TMP', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH',
+];
 
 export class WorkspaceError extends Error {
   constructor(message, code, details = {}) {
@@ -34,6 +39,10 @@ function git(root, args, { allowFailure = false } = {}) {
     encoding: args.includes('-z') ? null : 'utf8',
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
+    // Never pass service credentials or ambient GIT_* repository/config routing.
+    env: Object.fromEntries(GIT_ENV_KEYS
+      .filter((key) => process.env[key] !== undefined)
+      .map((key) => [key, process.env[key]])),
   });
   if (result.error) throw new WorkspaceError('git executable unavailable', 'WORKSPACE_GIT_UNAVAILABLE');
   if (result.status !== 0) {
@@ -41,6 +50,22 @@ function git(root, args, { allowFailure = false } = {}) {
     throw new WorkspaceError('workspace git inspection failed', 'WORKSPACE_GIT_FAILED');
   }
   return result.stdout;
+}
+
+function assertSafeGitInspection(root) {
+  // Read names only: effective configuration may contain credentials. Reject
+  // filters rather than bypassing normalization and returning a false state.
+  // Git administrative metadata must remain trusted/stable during inspection.
+  const configKeys = git(root, ['config', '--null', '--name-only', '--list']);
+  if (String(configKeys).split('\0').some((key) => /^filter\..*\.(clean|process)$/s.test(key))) {
+    throw new WorkspaceError('workspace inspection does not support executable git filters', 'WORKSPACE_UNSAFE_GIT_CONFIG');
+  }
+  // Status otherwise descends into submodules whose configuration is separate.
+  // Reject them explicitly; ignoring them would lose dirty-state semantics.
+  const index = git(root, ['ls-files', '--stage', '-z']);
+  if (index.toString('utf8').split('\0').some((entry) => entry.startsWith('160000 '))) {
+    throw new WorkspaceError('workspace inspection does not support submodules', 'WORKSPACE_UNSUPPORTED_SUBMODULES');
+  }
 }
 
 function realExistingDirectory(root) {
@@ -62,6 +87,7 @@ export function inspectWorkspace(root) {
       git_top_level: topLevel,
     });
   }
+  assertSafeGitInspection(topLevel);
   const headRaw = git(topLevel, ['rev-parse', '--verify', 'HEAD'], { allowFailure: true });
   const head_sha = headRaw == null ? null : String(headRaw).trim();
   if (head_sha != null && !SHA_RE.test(head_sha)) throw new WorkspaceError('git HEAD is invalid', 'WORKSPACE_GIT_FAILED');

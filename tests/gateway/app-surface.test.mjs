@@ -218,3 +218,21 @@ test('read-only workspace inspection cannot execute a repository fsmonitor hook'
   assert.ok(result.result?.structuredContent?.workspace);
   await assert.rejects(fs.access(`${hook}.ran`), { code: 'ENOENT' });
 });
+
+test('remote tool errors cannot be relabeled as a successful workspace inspection', async (t) => {
+  const remoteRouter = {
+    size: 1, has: device => device === 'dev-remote',
+    async forward(_device, msg) {
+      return { jsonrpc: '2.0', id: msg.id, result: {
+        isError: true,
+        content: [{ type: 'text', text: 'private backend diagnostic' }],
+        structuredContent: { workspace: { workspace_id: `ws_${'a'.repeat(32)}`, root: '/remote', head_sha: 'b'.repeat(40), dirty: false, fingerprint: 'c'.repeat(64) } },
+      } };
+    },
+  };
+  const { rpc } = await setup(t, { remoteRouter });
+  const result = (await rpc('tools/call', inspect('/remote', { device_id: 'dev-remote' }))).body.result;
+  assert.equal(result.isError, true);
+  assert.equal(result.structuredContent, undefined);
+  assert.equal(JSON.stringify(result).includes('private backend diagnostic'), false);
+});

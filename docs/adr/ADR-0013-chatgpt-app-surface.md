@@ -40,3 +40,13 @@ pattern in the official quickstart; its unrelated todo backend is not copied.
 - https://developers.openai.com/plugins/reference
 - https://developers.openai.com/plugins/plan/tools
 - https://developers.openai.com/plugins/deploy/submission
+
+## Git inspection safety and compatibility
+
+Read-only inspection cannot run repo-configured clean/process programs. The
+shared inspector fails closed on effective filter definitions (including global
+LFS config) and tracked gitlinks, with explicit errors. It does not silently
+change filter normalization or ignore submodule state. Git receives an environment
+allowlist and disabled fsmonitor/optional locks. Git administrative metadata must
+remain trusted and stable while the call runs; adversarial config races require
+an OS isolation or immutable metadata design beyond this adapter.
