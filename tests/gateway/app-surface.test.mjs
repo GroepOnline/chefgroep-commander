@@ -208,3 +208,13 @@ test('executable app canary proves the protocol without claiming ChatGPT attachm
   assert.equal(denied.result, 'fail');
   assert.equal(denied.failed_check, 'initialize');
 });
+
+test('read-only workspace inspection cannot execute a repository fsmonitor hook', async (t) => {
+  const { rpc, root } = await setup(t);
+  const hook = path.join(root, 'fsmonitor.sh');
+  await fs.writeFile(hook, '#!/bin/sh\nprintf ran > "$0.ran"\n', { mode: 0o700 });
+  git(root, 'config', 'core.fsmonitor', hook);
+  const result = (await rpc('tools/call', inspect(root))).body;
+  assert.ok(result.result?.structuredContent?.workspace);
+  await assert.rejects(fs.access(`${hook}.ran`), { code: 'ENOENT' });
+});

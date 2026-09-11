@@ -32,6 +32,9 @@ and explicit remote-device router as normal workspace operations. Its output
 schema lists only the workspace identity fields. It carries read-only,
 non-destructive, bounded-world and idempotent annotations.
 
+Git workspace inspection disables repository fsmonitor hooks and optional index
+refreshes, so a read-only request cannot execute a configured fsmonitor program.
+
 The existing mixed-mode tools keep their names and schemas. Their annotations
 remain conservative across every available action. Mutation still goes through
 normal Commander capabilities, owner leases, fingerprints and task budgets.

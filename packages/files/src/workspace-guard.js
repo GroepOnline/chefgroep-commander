@@ -29,7 +29,8 @@ function sha256(value) {
 }
 
 function git(root, args, { allowFailure = false } = {}) {
-  const result = spawnSync('git', ['-C', root, ...args], {
+  // Inspection must not run repository-configured hooks or refresh the index.
+  const result = spawnSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
     encoding: args.includes('-z') ? null : 'utf8',
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,

@@ -49,6 +49,9 @@ side effect of diagnosing a repository test environment.
 - Agent transport failures are not worker progress. Both available model routes
   failed before useful work; stop retrying the transport and keep implementation
   in the current session.
+- Read-only metadata needs behavioral proof: Git status can execute a configured
+  fsmonitor hook. A real marker-writing hook reproduced this during app review;
+  workspace inspection now disables fsmonitor and optional index locks.
 - A CI wait is not an implementation result. Report changed evidence and the
   concrete remaining gate; repeated waiting messages obscure delivered work.
 
