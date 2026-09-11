@@ -57,7 +57,7 @@ A missing or non-FTS5 Node on either PATH is a hard failure. Do not downgrade it
 
 ## Native gateway
 
-`.cursor/environment.json` starts the first-party Streamable-HTTP MCP gateway with:
+`.cursor/environment.json` starts the first-party Streamable-HTTP MCP gateway via `bash scripts/cloud-agent-gateway.sh` (not an inline command) with:
 
 - `COMMANDER_HOST=127.0.0.1`
 - `COMMANDER_PORT=18791`
@@ -85,7 +85,7 @@ Vendor Desktop Commander donor/hosted MCP surfaces are intentionally **not** par
 
 ### MCP auth
 
-The gateway runs loopback-open by default. When a `COMMANDER_MCP_TOKEN` environment secret is present, the `commander-gateway` terminal writes it to `$HOME/.commander/gateway.token` (mode 600) and sets `COMMANDER_BEARER_TOKEN_FILE`, so `/mcp` requires `Authorization: Bearer <token>` (matching the `chefgroep-commander` header). Provide `COMMANDER_MCP_TOKEN` via Cursor environment secrets — never in git. Tokens must be at least 24 characters with no whitespace.
+The gateway runs loopback-open by default. When a `COMMANDER_MCP_TOKEN` environment secret is present (at least 24 characters, no whitespace), `scripts/cloud-agent-gateway.sh` writes it to `$HOME/.commander/gateway.token` (mode 600) and sets `COMMANDER_BEARER_TOKEN_FILE`. The launcher uses `printenv` so Cursor cannot pre-expand an empty secret in `environment.json` into `if [ -n ]; then` (true in bash) and crash the gateway with `AUTH_CONFIG_ERROR`. Provide `COMMANDER_MCP_TOKEN` via Cursor environment secrets — never in git.
 
 ## Change checklist
 

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+#
+# Cloud Agent commander-gateway launcher.
+#
+# Kept out of .cursor/environment.json so Cursor cannot pre-expand an empty
+# COMMANDER_MCP_TOKEN into `if [ -n ]; then` (which is true in bash) and then
+# write a zero-byte bearer file that the gateway rejects as AUTH_CONFIG_ERROR.
+#
+set -euo pipefail
+
+export PATH="/usr/local/cargo/bin:${PATH}"
+mkdir -p "${HOME}/.commander/jobs"
+
+token="$(printenv COMMANDER_MCP_TOKEN 2>/dev/null || true)"
+if [ "${#token}" -ge 24 ] && [[ ! "${token}" =~ [[:space:]] ]]; then
+  ( umask 177; printf %s "${token}" > "${HOME}/.commander/gateway.token" )
+  export COMMANDER_BEARER_TOKEN_FILE="${HOME}/.commander/gateway.token"
+else
+  unset COMMANDER_BEARER_TOKEN_FILE
+  rm -f "${HOME}/.commander/gateway.token"
+fi
+
+export COMMANDER_DEVICE_ID="dev-cloud-$(hostname)"
+export COMMANDER_HOST=127.0.0.1
+export COMMANDER_PORT=18791
+export COMMANDER_JOBS_DIR="${HOME}/.commander/jobs"
+export COMMANDER_COMMANDERD_BIN="${PWD}/target/release/commanderd"
+
+exec node packages/gateway/src/cli.mjs

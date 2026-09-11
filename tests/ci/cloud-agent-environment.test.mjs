@@ -8,9 +8,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const envPath = path.join(ROOT, '.cursor/environment.json');
 const installPath = path.join(ROOT, 'scripts/cloud-agent-install.sh');
 const doctorPath = path.join(ROOT, 'scripts/cloud-agent-doctor.mjs');
+const gatewayPath = path.join(ROOT, 'scripts/cloud-agent-gateway.sh');
 
 const config = JSON.parse(fs.readFileSync(envPath, 'utf8'));
 const install = fs.readFileSync(installPath, 'utf8');
+const gateway = fs.readFileSync(gatewayPath, 'utf8');
 
 test('Cursor environment is repo-managed and boots the native gateway loopback-only', () => {
   assert.equal(config.install, 'bash scripts/cloud-agent-install.sh');
@@ -22,11 +24,13 @@ test('Cursor environment is repo-managed and boots the native gateway loopback-o
   assert.equal(config.terminals?.length, 1);
   const terminal = config.terminals[0];
   assert.equal(terminal.name, 'commander-gateway');
-  assert.match(terminal.command, /COMMANDER_HOST=127\.0\.0\.1/);
-  assert.match(terminal.command, /COMMANDER_PORT=18791/);
-  assert.match(terminal.command, /COMMANDER_DEVICE_ID="dev-cloud-\$\(hostname\)"/);
-  assert.match(terminal.command, /COMMANDER_COMMANDERD_BIN="\$PWD\/target\/release\/commanderd"/);
-  assert.doesNotMatch(terminal.command, /0\.0\.0\.0/);
+  assert.equal(terminal.command, 'bash scripts/cloud-agent-gateway.sh');
+  assert.doesNotMatch(terminal.command, /COMMANDER_MCP_TOKEN/);
+  assert.match(gateway, /COMMANDER_HOST=127\.0\.0\.1/);
+  assert.match(gateway, /COMMANDER_PORT=18791/);
+  assert.match(gateway, /COMMANDER_DEVICE_ID="dev-cloud-\$\(hostname\)"/);
+  assert.match(gateway, /COMMANDER_COMMANDERD_BIN="\$\{PWD\}\/target\/release\/commanderd"/);
+  assert.doesNotMatch(gateway, /0\.0\.0\.0/);
 });
 
 test('Cloud install stays on Node 22 and fails closed if sanitized PATH lacks FTS5', () => {
@@ -74,7 +78,10 @@ test('Project MCP config is first-party-only and vendor-independent', () => {
 
 test('Gateway terminal wires opt-in bearer auth from COMMANDER_MCP_TOKEN', () => {
   const command = config.terminals?.[0]?.command ?? '';
-  // Auth stays off by default (loopback) and turns on only when the secret is present.
-  assert.match(command, /COMMANDER_MCP_TOKEN/);
-  assert.match(command, /COMMANDER_BEARER_TOKEN_FILE="\$HOME\/\.commander\/gateway\.token"/);
+  // Keep the secret out of environment.json so Cursor cannot pre-expand an
+  // empty token into `if [ -n ]; then` (true in bash) and write a zero-byte file.
+  assert.equal(command, 'bash scripts/cloud-agent-gateway.sh');
+  assert.match(gateway, /printenv COMMANDER_MCP_TOKEN/);
+  assert.match(gateway, /COMMANDER_BEARER_TOKEN_FILE=/);
+  assert.match(gateway, /rm -f "\$\{HOME\}\/\.commander\/gateway\.token"/);
 });

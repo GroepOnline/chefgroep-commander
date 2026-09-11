@@ -95,16 +95,24 @@ function checkConfig() {
   const terminal = config.terminals?.find((item) => item.name === 'commander-gateway');
   const command = terminal?.command ?? '';
   const start = config.start ?? '';
+  let gatewayScript = '';
+  try {
+    gatewayScript = fs.readFileSync(path.join(ROOT, 'scripts/cloud-agent-gateway.sh'), 'utf8');
+  } catch (error) {
+    return fail('environment-config', error.message);
+  }
   const valid =
     config.install === 'bash scripts/cloud-agent-install.sh' &&
     start.includes('PATH="/usr/local/cargo/bin:$PATH"') &&
     start.includes('bash scripts/cloud-agent-install.sh --git-filters-only') &&
     start.includes('node scripts/cloud-agent-doctor.mjs --build') &&
-    config.ports?.some((item) => item.port === 18791) &&
-    command.includes('COMMANDER_HOST=127.0.0.1') &&
-    command.includes('COMMANDER_DEVICE_ID="dev-cloud-$(hostname)"') &&
-    command.includes('COMMANDER_COMMANDERD_BIN="$PWD/target/release/commanderd"') &&
-    !command.includes('0.0.0.0');
+    command === 'bash scripts/cloud-agent-gateway.sh' &&
+    gatewayScript.includes('COMMANDER_HOST=127.0.0.1') &&
+    gatewayScript.includes('COMMANDER_DEVICE_ID="dev-cloud-$(hostname)"') &&
+    gatewayScript.includes('COMMANDER_COMMANDERD_BIN="${PWD}/target/release/commanderd"') &&
+    gatewayScript.includes('printenv COMMANDER_MCP_TOKEN') &&
+    !gatewayScript.includes('0.0.0.0') &&
+    config.ports?.some((item) => item.port === 18791);
   if (!valid)
     return fail('environment-config', 'install/port/native-loopback invariants do not match');
   pass('environment-config', 'repo-managed native gateway on 127.0.0.1:18791');
