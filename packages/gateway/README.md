@@ -16,6 +16,38 @@ Optional OpenAI Secure MCP Tunnel is a separate ingress adapter (`packages/ingre
 
 On Linux, an explicit `nativeCommanderdPath` option or `COMMANDER_COMMANDERD_BIN` enables the CHE-203 native execution seam for `machine.run`. The gateway still owns auth/policy/session preparation; `commanderd` owns the actual child PID/process group. A persistent `persistDir` is required for this opt-in path. Without the binary setting, the existing Node supervisor remains the compatibility fallback. With `persistDir`, `machine.task` uses a separate native task ledger plus persistent `commanderd supervise-json`, preserving `run/start/status/cancel` without Node child-process ownership.
 
+## Optional OAuth
+
+Set all five variables to enable the introspection adapter:
+
+| Variable                               | Value                                                            |
+| -------------------------------------- | ---------------------------------------------------------------- |
+| `COMMANDER_OAUTH_RESOURCE`             | Exact public HTTPS resource URL, including its path              |
+| `COMMANDER_OAUTH_AUTHORIZATION_SERVER` | Authorization server URL advertised to clients                   |
+| `COMMANDER_OAUTH_INTROSPECTION_URL`    | HTTPS endpoint accepting JSON `{token,resource}`                 |
+| `COMMANDER_OAUTH_SERVICE_TOKEN_FILE`   | Private file containing the resource-specific service credential |
+| `COMMANDER_OAUTH_PLANE`                | Exact expected plane identifier                                  |
+
+Partial configuration refuses startup. The resource and introspection URLs cannot
+contain credentials, query strings or fragments. Keep the credential file private
+and out of Git. `COMMANDER_BEARER_TOKEN_FILE` may remain configured for independent
+service callers; it represents a different identity from OAuth users.
+
+The adapter requires `active: true`, a nonempty `sub`, matching `plane` and `aud`,
+a space-delimited `scope`, and an unexpired integer `exp` in Unix seconds. It
+introspects each request without caching success. Unavailable introspection returns
+503; invalid tokens return 401; insufficient scope returns 403. Discovery and the
+401/403 challenge advertise the resource's protected-resource metadata URL.
+
+`commander:read` permits metadata, status and reading files within the configured
+policy. `commander:execute` additionally permits execution and mutation on allowed
+targets. Existing Commander policy still applies. The complete action mapping,
+session identity contract, audit behavior and revocation limits are in
+[ADR-0015](../../docs/adr/ADR-0015-optional-oauth-introspection.md).
+
+The gateway remains bound to loopback. The ingress must route `/mcp` and the
+advertised `/.well-known/oauth-protected-resource...` path to this gateway.
+
 ## Tests
 
 From repo root: `npm test` (includes `tests/gateway`).

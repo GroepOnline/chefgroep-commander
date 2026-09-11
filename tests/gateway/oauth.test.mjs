@@ -1,0 +1,484 @@
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+import { createGateway } from '../../packages/gateway/src/server.mjs';
+import {
+  createOAuthAuthenticator,
+  requiredOAuthScopes,
+} from '../../packages/gateway/src/oauth.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
+import { JobSupervisor } from '../../packages/jobs/src/index.js';
+import { FileEngine } from '../../packages/files/src/engine.js';
+import { SystemdServiceController } from '../../packages/gateway/src/service-control.mjs';
+
+const RESOURCE = 'https://commander.example/mcp';
+const ISSUER = 'https://identity.example';
+const SERVICE_TOKEN = 'resource-service-credential-0123456789';
+const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} };
+
+function oauthOptions(overrides = {}) {
+  return {
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    introspectionUrl: `${ISSUER}/v1/introspect`,
+    serviceToken: SERVICE_TOKEN,
+    plane: 'internal',
+    ...overrides,
+  };
+}
+
+async function request(url, { token, session, body = initialize, method = 'POST' } = {}) {
+  return fetch(url, {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(session ? { 'Mcp-Session-Id': session } : {}),
+    },
+    ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+test('OAuth gateway requires authentication and advertises resource discovery', async () => {
+  const gateway = createGateway({
+    deviceId: 'oauth-device',
+    cwd: os.tmpdir(),
+    oauth: oauthOptions(),
+  });
+  const address = await gateway.listen();
+  try {
+    const response = await request(address.url);
+    assert.equal(response.status, 401);
+    assert.match(
+      response.headers.get('www-authenticate'),
+      /resource_metadata="https:\/\/commander.example\/\.well-known\/oauth-protected-resource\/mcp"/
+    );
+    const metadata = await fetch(new URL('/.well-known/oauth-protected-resource/mcp', address.url));
+    assert.equal(metadata.status, 200);
+    assert.deepEqual(await metadata.json(), {
+      resource: RESOURCE,
+      authorization_servers: [ISSUER],
+      scopes_supported: ['commander:read', 'commander:execute'],
+      bearer_methods_supported: ['header'],
+    });
+    assert.equal((await (await fetch(address.healthUrl)).json()).auth_required, true);
+  } finally {
+    await gateway.close();
+  }
+});
+
+function active(sub = 'alice', scope = 'commander:read commander:execute', overrides = {}) {
+  return {
+    active: true,
+    sub,
+    plane: 'internal',
+    scope,
+    aud: RESOURCE,
+    exp: Math.floor(Date.now() / 1000) + 300,
+    ...overrides,
+  };
+}
+
+async function fixture(t, { response = () => active(), ...options } = {}) {
+  const calls = [];
+  const oauth = oauthOptions({
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push(body);
+      assert.equal(url, `${ISSUER}/v1/introspect`);
+      assert.equal(init.headers.Authorization, `Bearer ${SERVICE_TOKEN}`);
+      assert.equal(init.redirect, 'error');
+      assert.equal(body.resource, RESOURCE);
+      return Response.json(await response(body.token));
+    },
+  });
+  const gateway = createGateway({ deviceId: 'oauth-device', cwd: os.tmpdir(), oauth, ...options });
+  const address = await gateway.listen();
+  t.after(() => gateway.close());
+  async function start(token = 'alice') {
+    const res = await request(address.url, { token });
+    assert.equal(res.status, 200);
+    return res.headers.get('mcp-session-id');
+  }
+  return { ...address, calls, start };
+}
+
+test('every session request revalidates the token, including GET and DELETE after revocation', async (t) => {
+  let revoked = false;
+  const f = await fixture(t, { response: () => (revoked ? { active: false } : active()) });
+  const session = await f.start();
+  const body = { jsonrpc: '2.0', id: 2, method: 'tools/list' };
+  assert.equal((await request(f.url, { token: 'alice', session, body })).status, 200);
+  revoked = true;
+  for (const method of ['POST', 'GET', 'DELETE']) {
+    assert.equal((await request(f.url, { token: 'alice', session, method, body })).status, 401);
+  }
+  assert.equal(f.calls.length, 5);
+  revoked = false;
+  // A rejected DELETE must not destroy the legitimate owner's session.
+  assert.equal((await request(f.url, { token: 'alice', session, body })).status, 200);
+});
+
+test('session ownership is enforced for POST, GET, DELETE and static credentials', async (t) => {
+  const staticToken = 'static-commander-secret-0123456789';
+  const f = await fixture(t, { bearerToken: staticToken, response: (token) => active(token) });
+  const session = await f.start();
+  const body = { jsonrpc: '2.0', id: 2, method: 'ping' };
+  for (const token of ['bob', staticToken]) {
+    for (const method of ['POST', 'GET', 'DELETE']) {
+      assert.equal((await request(f.url, { token, session, method, body })).status, 403);
+    }
+  }
+  const staticSession = await f.start(staticToken);
+  assert.equal(
+    (await request(f.url, { token: staticToken, session: staticSession, body })).status,
+    200
+  );
+  assert.equal(
+    (await request(f.url, { token: 'alice', session: staticSession, body })).status,
+    403
+  );
+  assert.equal((await request(f.url, { token: 'alice', session, body })).status, 200);
+  assert.equal((await request(f.url, { token: 'alice', method: 'GET' })).status, 400);
+});
+
+test('read scope admits explicit readonly actions and rejects mutation before routing', async (t) => {
+  const forwarded = [];
+  const f = await fixture(t, {
+    response: () => active('reader', 'commander:read'),
+    appUi: true,
+    remoteRouter: {
+      has: () => true,
+      size: 1,
+      async forward(_device, msg) {
+        forwarded.push(msg);
+        return { jsonrpc: '2.0', id: msg.id, result: {} };
+      },
+    },
+  });
+  const session = await f.start('reader');
+  const readonly = [
+    ['machine.job', 'get'],
+    ['machine.job', 'list'],
+    ['machine.lease', 'get'],
+    ...['identify', 'inspect', 'read', 'list', 'search'].map((action) => [
+      'machine.workspace',
+      action,
+    ]),
+    ['machine.service', 'status'],
+    ['machine.task', 'status'],
+  ];
+  for (const [name, action] of readonly) {
+    const res = await request(f.url, {
+      token: 'reader',
+      session,
+      body: {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name, arguments: { device_id: 'remote-device', action } },
+      },
+    });
+    assert.equal(res.status, 200, `${name}/${action}`);
+  }
+  assert.equal(forwarded.length, readonly.length);
+  for (const [name, action] of [
+    ['machine.run'],
+    ['machine.screenshot'],
+    ['machine.workspace', 'patch'],
+    ['machine.service', 'restart'],
+    ['machine.task', 'start'],
+    ['machine.job', 'cancel'],
+    ['machine.lease', 'acquire'],
+    ['machine.workspace', 'unknown'],
+    ['unknown.tool'],
+  ]) {
+    const res = await request(f.url, {
+      token: 'reader',
+      session,
+      body: {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name, arguments: { device_id: 'remote-device', action } },
+      },
+    });
+    assert.equal(res.status, 403, `${name}/${action}`);
+    assert.match(res.headers.get('www-authenticate'), /insufficient_scope/);
+  }
+  assert.equal(forwarded.length, readonly.length);
+});
+
+test('introspection denies wrong resource, plane, expiry and malformed active results', async () => {
+  for (const result of [
+    { active: false },
+    active('alice', 'commander:read', { aud: 'https://other.example/mcp' }),
+    active('alice', 'commander:read', { plane: 'public' }),
+    active('alice', 'commander:read', { exp: 0 }),
+    active('', 'commander:read'),
+    active('alice', 'commander:read', { exp: '123' }),
+    active('alice', 'commander:read', { aud: [RESOURCE] }),
+    null,
+  ]) {
+    const auth = createOAuthAuthenticator(
+      oauthOptions({ fetchImpl: async () => Response.json(result) })
+    );
+    await assert.rejects(auth.authenticate('Bearer sample'), { status: 401 });
+  }
+});
+
+test('introspection transport failures fail closed without exposing credentials', async () => {
+  for (const fetchImpl of [
+    async () => {
+      throw new Error(SERVICE_TOKEN);
+    },
+    async () => new Response(SERVICE_TOKEN, { status: 500 }),
+    async () => new Response('not-json'),
+    async () => new Response(' '.repeat(17000)),
+    async () =>
+      new Response(null, { status: 302, headers: { Location: 'https://attacker.example' } }),
+  ]) {
+    const auth = createOAuthAuthenticator(oauthOptions({ fetchImpl }));
+    await assert.rejects(
+      auth.authenticate('Bearer sample'),
+      (error) => error.status === 503 && !error.message.includes(SERVICE_TOKEN)
+    );
+  }
+  let called = false;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      fetchImpl: async () => {
+        called = true;
+      },
+    })
+  );
+  for (const header of [undefined, 'Basic sample', 'Bearer a b', `Bearer ${'a'.repeat(8193)}`]) {
+    await assert.rejects(auth.authenticate(header), { status: 401 });
+  }
+  assert.equal(called, false);
+});
+
+test('invalid OAuth configuration cannot create an accidentally open gateway', () => {
+  for (const override of [
+    { resource: 'http://commander.example/mcp' },
+    { authorizationServer: 'https://user:pass@identity.example' },
+    { introspectionUrl: 'http://identity.example/introspect' },
+    { serviceToken: null },
+    { plane: '' },
+    { timeoutMs: 0 },
+  ]) {
+    assert.throws(
+      () =>
+        createGateway({
+          deviceId: 'oauth-device',
+          cwd: os.tmpdir(),
+          oauth: oauthOptions(override),
+        }),
+      { name: 'GatewayAuthError' }
+    );
+  }
+});
+
+test('scope contract denies new unclassified tools even with execute scope', () => {
+  const request = { method: 'tools/call', params: { name: 'new.tool' } };
+  assert.equal(
+    requiredOAuthScopes(request, [{ name: 'new.tool', annotations: { readOnlyHint: false } }]),
+    null
+  );
+  assert.deepEqual(
+    requiredOAuthScopes(request, [{ name: 'new.tool', annotations: { readOnlyHint: true } }]),
+    ['commander:read']
+  );
+});
+
+test('request policy identities do not change shared policy or each other', () => {
+  const base = Policy.forMcp({
+    principal: { id: 'base', kind: 'mcp' },
+    allowedDirectories: [os.tmpdir()],
+  });
+  const alice = base.lease({ principal: { id: 'alice', kind: 'oauth' } });
+  const bob = base.lease({ principal: { id: 'bob', kind: 'oauth' } });
+  assert.equal(base.principal.id, 'base');
+  assert.equal(alice.principal.id, 'alice');
+  assert.equal(bob.principal.id, 'bob');
+  assert.deepEqual(alice.capabilities, base.capabilities);
+  assert.equal(alice._limiter, base._limiter);
+});
+
+test('introspection deadline and HTTP failures cannot admit a request', async (t) => {
+  const keepAlive = setTimeout(() => {}, 1000);
+  try {
+    const auth = createOAuthAuthenticator(
+      oauthOptions({
+        timeoutMs: 20,
+        fetchImpl: (_url, { signal }) =>
+          new Promise((_resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+          }),
+      })
+    );
+    await assert.rejects(auth.authenticate('Bearer sample'), { status: 503 });
+  } finally {
+    clearTimeout(keepAlive);
+  }
+  const f = await fixture(t, {
+    response: () => {
+      throw new Error(SERVICE_TOKEN);
+    },
+  });
+  const result = await request(f.url, { token: 'sample' });
+  assert.equal(result.status, 503);
+  assert.equal(result.headers.get('cache-control'), 'no-store');
+  assert.doesNotMatch(await result.text(), new RegExp(SERVICE_TOKEN));
+});
+
+test('execute scope still requires base read and Commander execution capabilities', async (t) => {
+  const f = await fixture(t, {
+    response: (token) =>
+      active(
+        'alice',
+        token === 'execute-only' ? 'commander:execute' : 'commander:read commander:execute'
+      ),
+    taskPolicy: new Policy({
+      capabilities: [`fs.read:${os.tmpdir()}`],
+      allowedDirectories: [os.tmpdir()],
+    }),
+  });
+  assert.equal((await request(f.url, { token: 'execute-only' })).status, 403);
+  const session = await f.start();
+  const res = await request(f.url, {
+    token: 'alice',
+    session,
+    body: {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'machine.run',
+        arguments: {
+          device_id: 'oauth-device',
+          executable: process.execPath,
+          argv: ['-e', 'process.exit(91)'],
+        },
+      },
+    },
+  });
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).error.data.code, 'POLICY_DENIED');
+});
+
+test('concurrent executions retain their own audit principal and idempotency namespace', async (t) => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-oauth-audit-'));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const events = [];
+  const base = Policy.forMcp({ allowedDirectories: [cwd], principal: { id: 'base', kind: 'mcp' } });
+  const supervisor = new JobSupervisor({
+    device_id: 'oauth-device',
+    policy: base,
+    auditStore: {
+      append(event) {
+        events.push(event);
+        return { audit_id: `aud_${events.length}` };
+      },
+    },
+  });
+  const f = await fixture(t, {
+    cwd,
+    taskPolicy: base,
+    taskSupervisor: supervisor,
+    response: (token) => active(token),
+  });
+  const [aliceSession, bobSession] = await Promise.all([f.start('alice'), f.start('bob')]);
+  const body = {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/call',
+    params: {
+      name: 'machine.run',
+      arguments: {
+        device_id: 'oauth-device',
+        session_id: 'exec-session',
+        request_id: 'shared-request',
+        idempotency_key: 'shared-key',
+        executable: process.execPath,
+        argv: ['-e', 'setTimeout(() => process.stdout.write("ok"), 20)'],
+      },
+    },
+  };
+  for (const result of await Promise.all([
+    request(f.url, { token: 'alice', session: aliceSession, body }),
+    request(f.url, { token: 'bob', session: bobSession, body }),
+  ])) {
+    const payload = await result.json();
+    assert.equal(payload.result?.structuredContent?.stdout, 'ok', JSON.stringify(payload));
+  }
+  for (const type of ['gateway.request', 'job.result']) {
+    assert.deepEqual(
+      events
+        .filter((event) => event.type === type)
+        .map((event) => event.principal)
+        .sort(),
+      ['oauth:["internal","alice"]', 'oauth:["internal","bob"]']
+    );
+  }
+  assert.equal(base.principal.id, 'base');
+  const cached = await request(f.url, { token: 'alice', session: aliceSession, body });
+  assert.equal((await cached.json()).result._meta.request_identity.from_cache, true);
+  assert.equal(events.filter((event) => event.type === 'job.result').length, 2);
+});
+
+test('scoped file and service policies retain their original restrictions', async (t) => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-oauth-policy-'));
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const base = new Policy({
+    capabilities: [`fs.read:${cwd}`],
+    allowedDirectories: [cwd],
+    principal: { id: 'base', kind: 'mcp' },
+  });
+  const files = new FileEngine({
+    allowedDirectories: [cwd],
+    snapshotDir: path.join(cwd, 'snapshots'),
+    cwd,
+    policy: base,
+  });
+  const scoped = files.withPolicy(base.lease({ principal: { id: 'alice', kind: 'oauth' } }));
+  assert.equal(scoped.resolve(path.join(cwd, 'file'), 'read'), path.join(cwd, 'file'));
+  assert.throws(() => scoped.resolve(path.join(cwd, 'file'), 'write'), {
+    name: 'PolicyDeniedError',
+  });
+  assert.equal(files.policy.principal.id, 'base');
+  const service = new SystemdServiceController({ policy: base, systemctlPath: '/must-not-run' });
+  assert.throws(
+    () => service.execute({ unit: 'test.service', principal: { id: 'alice', kind: 'oauth' } }),
+    { name: 'PolicyDeniedError' }
+  );
+  assert.equal(service.policy.principal.id, 'base');
+});
+
+test('OAuth admission appends a valid durable Commander audit address', async (t) => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-oauth-durable-'));
+  const supervisor = new JobSupervisor({ device_id: 'oauth-device', persistDir: cwd });
+  const f = await fixture(t, {
+    cwd,
+    taskSupervisor: supervisor,
+    response: () => active('reader', 'commander:read'),
+  });
+  t.after(() => fs.rm(cwd, { recursive: true, force: true }));
+  const session = await f.start('reader');
+  const result = await request(f.url, {
+    token: 'reader',
+    session,
+    body: {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'machine.job', arguments: { device_id: 'oauth-device', action: 'list' } },
+    },
+  });
+  const payload = await result.json();
+  assert.deepEqual(payload.result?.structuredContent?.jobs, [], JSON.stringify(payload));
+  assert.equal(supervisor.auditStore.head().principal, 'oauth:["internal","reader"]');
+  assert.equal(supervisor.auditStore.head().type, 'gateway.request');
+});
