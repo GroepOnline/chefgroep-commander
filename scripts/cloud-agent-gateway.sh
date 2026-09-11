@@ -20,7 +20,8 @@ else
   rm -f "${HOME}/.commander/gateway.token"
 fi
 
-export COMMANDER_DEVICE_ID="dev-cloud-$(hostname)"
+COMMANDER_DEVICE_ID="dev-cloud-$(hostname)"
+export COMMANDER_DEVICE_ID
 export COMMANDER_HOST=127.0.0.1
 export COMMANDER_PORT=18791
 export COMMANDER_JOBS_DIR="${HOME}/.commander/jobs"
