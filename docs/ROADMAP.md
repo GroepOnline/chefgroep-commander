@@ -190,13 +190,9 @@ Existing devices already exist and remain explicitly routable. Daytona creates s
 
 The M4 execution core is substantially landed, but production retirement is not complete until the real vendor-off canary, rollback and staged fleet retirement are proven. M5 must not move GitHub merge authority away from the existing local self-hosted runner fleet or mutate the proven production path implicitly.
 
-## Current convergence — 2026-09-06
+## Foundation reconciliation
 
-- At the start of this documentation refresh, `main` is `96e3b29701adfdc68253e4bc20c776a9b5cbfd45` and the open PR queue is empty.
-- Request-scoped policy budget/lease semantics are landed.
-- First-party bounded canary collection is landed over HTTP and stdio, including true reconnect coverage, launcher provenance and activated-release SHA binding.
-- Invalid HTTP requests in RPC fixtures are rejected by the latest merged test hardening (#60).
-- Explicit `device_id` remains required for durable machine execution; registry eligibility is fail-closed filtering, not generalized placement.
-- Daytona remains optional isolated execution/staging capacity behind the target-provider abstraction.
-- The next production-facing work is live installed-agent/vendor-off canary + rollback evidence, followed by staged fleet rollout/drift/retirement evidence.
-- Green source/CI state does not by itself prove runtime cutover.
+See [Foundation](FOUNDATION.md) for the source acceptance matrix, branch and PR
+reconciliation, recovered fixes and remaining runtime evidence. The historical
+phases above describe scope, not a live deployment checklist. GitHub Issues #55
+and #57 retain the ChatGPT-web and installed-agent acceptance gates.

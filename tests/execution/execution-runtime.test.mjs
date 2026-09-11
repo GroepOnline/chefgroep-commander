@@ -287,3 +287,39 @@ test('ledger rejects unknown states instead of restoring untrusted runtime autho
   );
   assert.throws(() => ledger.load('exec-corrupt'), /structurally invalid/);
 });
+
+for (const outcome of ['verified', 'verify_failed', 'verify_unknown', 'rollback_verified']) {
+  test(`execution ledger filters verifier payloads for ${outcome}`, () => {
+    const persistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-verifier-evidence-'));
+    try {
+      const ledger = new ExecutionLedger({ persistDir });
+      const coordinator = new ExecutionCoordinator({
+        plan: { execution_id: 'evidence-test', operations: [op('patch')] },
+        ledger,
+      });
+      const evidence = { audit_id: 'audit_safe', token: 'test-secret', payload: { raw: 'test-bytes' } };
+      apply(coordinator, 'patch');
+      if (outcome === 'verify_unknown') {
+        coordinator.markVerificationUnknown('patch', { evidence });
+      } else {
+        coordinator.completeVerification('patch', { ok: outcome === 'verified', evidence });
+        if (outcome === 'rollback_verified') {
+          coordinator.startRollback('patch');
+          coordinator.completeRollback('patch', { snapshot_id: 'snap_restore' });
+          coordinator.verifyRollback('patch', { ok: true, evidence });
+        }
+      }
+      const saved = ledger.load('evidence-test').operations[0];
+      assert.equal(saved.state, outcome);
+      assert.deepEqual(saved.verification.evidence, { audit_id: 'audit_safe' });
+      if (outcome === 'rollback_verified') {
+        assert.deepEqual(saved.rollback_verification.evidence, { audit_id: 'audit_safe' });
+      }
+      const bytes = fs.readFileSync(ledger.fileFor('evidence-test'), 'utf8');
+      assert.equal(bytes.includes('test-secret'), false);
+      assert.equal(bytes.includes('test-bytes'), false);
+    } finally {
+      fs.rmSync(persistDir, { recursive: true, force: true });
+    }
+  });
+}
