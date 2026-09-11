@@ -40,6 +40,13 @@ class FakeNativeClient {
     Object.assign(s, { state: 'cancelled', signal: 'SIGTERM' });
     return s;
   }
+  async closeStdin(jobId) {
+    if (this.closeStdinError) throw this.closeStdinError;
+    const snapshot = this.jobs.get(jobId);
+    snapshot.stdin_closed = true;
+    if (this.requireEof) this.finish(jobId, 'native-eof');
+    return snapshot;
+  }
   async recordTask(task) {
     this.tasks.set(task.task_id, { ...task });
   }
@@ -88,6 +95,49 @@ test('native task start/status completes through persistent client contract', as
     assert.equal(done.status, 'done');
     assert.equal(done.result.stdout, 'native-ok');
     assert.equal(client.tasks.get('task_native_done').state, 'exited');
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('native task closes noninteractive agent stdin so an EOF-gated agent can finish', async () => {
+  const { cwd, supervisor, client, runner } = await fixture();
+  client.requireEof = true;
+  try {
+    const done = await runner.run({
+      task_id: 'task_native_eof',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2000,
+    });
+    assert.equal(done.status, 'done');
+    assert.equal(done.result.stdout, 'native-eof');
+    assert.equal(client.jobs.get(done.evidence.job_id).stdin_closed, true);
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('native task cancels a spawned job when stdin closure fails', async () => {
+  const { cwd, supervisor, client, runner } = await fixture();
+  client.closeStdinError = new Error('stdin close failed');
+  try {
+    const failed = await runner.start({
+      task_id: 'task_native_close_failure',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2000,
+    });
+    assert.equal(failed.status, 'failed');
+    assert.match(failed.error, /stdin close failed/);
+    assert.equal(client.jobs.get(failed.evidence.job_id).state, 'cancelled');
+    assert.equal(client.tasks.get(failed.task_id).state, 'failed');
   } finally {
     await runner.dispose();
     supervisor.dispose();
