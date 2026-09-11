@@ -1,6 +1,6 @@
 # ChefGroep Commander
 
-> **Current truth · 2026-09-06.** Repository `main` and exact-head GitHub PR/CI evidence are code authority; Linear is execution authority; live fleet/cutover claims require direct runtime evidence. At the start of this documentation refresh, `main` is `96e3b29701adfdc68253e4bc20c776a9b5cbfd45` and the open PR queue is empty. Target architecture below is not deployment proof. The remaining production-retirement/runtime acceptance gates are not claimed complete here.
+> Repository `main` and its exact-head GitHub checks establish source state. GitHub Issues track outstanding acceptance. Published releases and live fleet evidence establish separate artifact and runtime states. The [foundation reconciliation](docs/FOUNDATION.md) maps recovered work to its owning implementation and tests.
 
 ChefGroep Commander is a private, first-party distributed execution substrate for secure local and remote machine control. It starts from the workflows proven by Desktop Commander MCP, but is intentionally designed to outgrow the upstream implementation rather than remain a cosmetic privacy fork.
 
@@ -36,7 +36,7 @@ The first-party foundation is now substantially converged on `main`: target fabr
 
 Green code/CI is necessary but not sufficient for production retirement. Vendor-off canary/rollback and staged fleet rollout/retirement remain runtime acceptance concerns and require fresh evidence.
 
-Product version `0.2.0` was [published on 2026-09-08](https://github.com/GroepOnline/chefgroep-commander/releases/tag/v0.2.0) from `997a4c5fa20aa282fc4ee2a9b99d71e7b372a064`. Publication is not deployment or vendor-retirement evidence, and later `main` changes are not part of that immutable release. Candidate history and remaining runtime gates: `docs/releases/v0.2.0-rc.md`. Tagged immutable release procedure: `docs/RELEASE.md`. Architecture: `docs/ARCHITECTURE.md`. The human/operator explanation for models, harnesses, targets and Daytona is `docs/OPERATING-MODEL.md`.
+The source version is owned by `package.json` and checked against workspace manifests. Published versions and immutable artifacts are listed in [GitHub Releases](https://github.com/GroepOnline/chefgroep-commander/releases); publication is not deployment or vendor-retirement evidence. Tagged release procedure: `docs/RELEASE.md`. Architecture: `docs/ARCHITECTURE.md`. The human/operator explanation for models, harnesses, targets and Daytona is `docs/OPERATING-MODEL.md`.
 
 Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3ec58788bd3`) in `vendor/upstream-desktop-commander/`. It is a behavioral donor/reference, not a runtime dependency or control-plane authority. Evidence: `docs/audit/`. Canonical gates: `npm test` plus `cargo test --workspace --locked` on an approved Rust runner.
 

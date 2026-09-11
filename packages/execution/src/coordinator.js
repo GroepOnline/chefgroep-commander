@@ -45,14 +45,15 @@ function receiptRefs(receipt, fields) {
   );
 }
 
-function durableFailureEvidence(evidence) {
-  return receiptRefs(evidence, [
+function durableEvidence(evidence) {
+  const refs = receiptRefs(evidence, [
     'code',
     'audit_id',
     'snapshot_id',
     'pre_image_ref',
     'compensation_receipt',
   ]);
+  return Object.keys(refs).length ? refs : null;
 }
 export class ExecutionCoordinator {
   constructor({ plan, ledger = null } = {}) {
@@ -131,7 +132,7 @@ export class ExecutionCoordinator {
     record.apply_failure = {
       known_not_applied: Boolean(knownNotApplied),
       reason: typeof reason === 'string' && reason ? reason : null,
-      evidence: evidence == null ? null : durableFailureEvidence(evidence),
+      evidence: evidence == null ? null : durableEvidence(evidence),
       failed_at: nowIso(),
     };
     record.state = knownNotApplied ? 'apply_failed' : 'apply_unknown';
@@ -174,7 +175,7 @@ export class ExecutionCoordinator {
     assertState(record, ['applied', 'verifying'], 'completeVerification');
     record.verification = {
       ok: Boolean(ok),
-      evidence: evidence == null ? null : clone(evidence),
+      evidence: evidence == null ? null : durableEvidence(evidence),
       reason: typeof reason === 'string' && reason ? reason : null,
       verified_at: nowIso(),
     };
@@ -191,7 +192,7 @@ export class ExecutionCoordinator {
     record.verification = {
       ok: null,
       unknown: true,
-      evidence: evidence == null ? null : clone(evidence),
+      evidence: evidence == null ? null : durableEvidence(evidence),
       reason: typeof reason === 'string' && reason ? reason : null,
       verified_at: nowIso(),
     };
@@ -244,7 +245,7 @@ export class ExecutionCoordinator {
     record.rollback_failure = {
       unknown: Boolean(unknown),
       reason: typeof reason === 'string' && reason ? reason : null,
-      evidence: evidence == null ? null : durableFailureEvidence(evidence),
+      evidence: evidence == null ? null : durableEvidence(evidence),
       failed_at: nowIso(),
     };
     record.state = 'rollback_failed';
@@ -260,7 +261,7 @@ export class ExecutionCoordinator {
       ok: false,
       unknown: Boolean(unknown),
       reason: typeof reason === 'string' && reason ? reason : null,
-      evidence: evidence == null ? null : durableFailureEvidence(evidence),
+      evidence: evidence == null ? null : durableEvidence(evidence),
       verified_at: nowIso(),
     };
     record.state = unknown ? 'rollback_verify_unknown' : 'rollback_verify_failed';
@@ -275,7 +276,7 @@ export class ExecutionCoordinator {
     if (!ok) throw new Error(`rollback verification failed for ${operationId}`);
     record.rollback_verification = {
       ok: true,
-      evidence: evidence == null ? null : clone(evidence),
+      evidence: evidence == null ? null : durableEvidence(evidence),
       verified_at: nowIso(),
     };
     record.state = 'rollback_verified';

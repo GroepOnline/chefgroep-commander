@@ -40,3 +40,10 @@ Concrete adapters live outside this package. The first adapter is
 existing `WorkspaceTransactionEngine`. File policy, owner leases, git
 fingerprints, snapshots and atomic writes remain owned by `packages/files`; the
 adapter only supplies ExecutionRuntime handlers and postcondition verification.
+
+Verifier evidence follows the same durable-reference allowlist as failure
+receipts: `code`, `audit_id`, `snapshot_id`, `pre_image_ref` and
+`compensation_receipt`. Arbitrary adapter payloads are omitted from returned
+execution snapshots and the execution ledger, including successful verification,
+unknown verification and successful rollback verification. Handlers must keep
+raw content outside these fields; reference filtering is not secret detection.
