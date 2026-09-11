@@ -4,7 +4,10 @@ This record reconciles source work on 2026-09-11 against
 `main@54c9d9f2ea5e8712b870408b8634ba9b240c74f9`.
 It covers the existing branches, closed-unmerged PRs and fourteen linked worktrees
 present at the start of the campaign. It does not authorize or prove fleet
-migration. GitHub Issues remain the live acceptance tracker.
+migration. GitHub Issues remain the live acceptance tracker. PRs #81 and #82 subsequently
+landed the recovered verifier filtering, wiki, checkout recovery and CodeQL Node
+setup. The optional app source contract is described in [ChatGPT app](CHATGPT-APP.md);
+its real ChatGPT acceptance remains open.
 
 ## Source acceptance
 
