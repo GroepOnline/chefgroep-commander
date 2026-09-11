@@ -206,3 +206,17 @@ test('CodeQL prepares pinned Node before TypeScript extraction', () => {
   assert.ok(setup >= 0 && setup < initialize, 'Node must be available before CodeQL extraction');
   assert.match(codeql.slice(setup, initialize), /node-version: '22\.23\.2'/);
 });
+
+test('CodeQL stays in the heavy CI group with bounded extraction and analysis resources', () => {
+  const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
+  const analyze = jobBlock(codeql, 'analyze');
+  assert.match(analyze, /^    runs-on:\n      group: heavy-ci\n      labels: \[self-hosted, Linux, X64, heavy\]\s*$/m);
+  assert.match(analyze, /^      max-parallel: 1\s*$/m);
+  // Both phases need explicit bounds: the host may advertise more RAM/CPUs
+  // than the runner's cgroup permits.
+  for (const phase of ['init', 'analyze']) {
+    const step = analyze.match(new RegExp(`uses: github/codeql-action/${phase}@[^\\n]+\\n        with:([\\s\\S]*?)(?=^      -|$(?![\\s\\S]))`, 'm'))?.[1] || '';
+    assert.match(step, /^          ram: 3072\s*$/m, phase);
+    assert.match(step, /^          threads: 2\s*$/m, phase);
+  }
+});
