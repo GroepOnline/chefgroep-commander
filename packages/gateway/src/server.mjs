@@ -766,9 +766,10 @@ export function createGateway(options) {
     if (appSurface && method === 'tools/call' && params?.name === WORKSPACE_INSPECT_TOOL) {
       const args = params.arguments;
       if (!validateInspectArguments(args)) return jsonRpcError(id, -32602, 'Only device_id and root are accepted by the read-only inspector');
-      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: args.device_id, root: args.root, action: 'identify' } } }, session);
+      const requestedDeviceId = args.device_id.trim();
+      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'identify' } } }, session);
       if (reply.error) return reply;
-      const view = workspaceView(reply.result?.structuredContent?.workspace, args.device_id);
+      const view = workspaceView(reply.result?.structuredContent?.workspace, requestedDeviceId);
       if (!view) return jsonRpcError(id, -32002, 'Invalid workspace identity response');
       return jsonRpcResult(id, { structuredContent: view, content: [{ type: 'text', text: `Workspace ${view.workspace.root} on ${view.device_id}: ${view.workspace.dirty ? 'uncommitted changes' : 'clean'}.` }], isError: false });
     }

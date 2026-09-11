@@ -87,6 +87,8 @@ test('app inspector reports actual workspace state and cannot mutate or escape p
   const { rpc, root } = await setup(t);
   const result = (await rpc('tools/call', inspect(root))).body.result;
   assert.equal(result.structuredContent.device_id, 'dev-app');
+  const normalized = (await rpc('tools/call', inspect(root, { device_id: ' dev-app ' }))).body.result;
+  assert.equal(normalized.structuredContent.device_id, 'dev-app');
   assert.equal(result.structuredContent.workspace.head_sha, git(root, 'rev-parse', 'HEAD'));
   assert.equal(result.structuredContent.workspace.dirty, false);
   await fs.writeFile(path.join(root, 'file.txt'), 'changed');
