@@ -135,7 +135,7 @@ if [[ -d "${CACHE_ROOT}/.git" ]]; then
   fi
 else
   log "clone ChefGroep skills"
-  rm -rf "${CACHE_ROOT}"
+  rm -rf "${CACHE_ROOT:?}"
   if ! git_transport clone --depth 1 --quiet "${SAFE_URL}" "${CACHE_ROOT}"; then
     log "ERROR: clone failed (grant Cloud Agent token access to the meta-skills repo)"
     exit 1
@@ -151,7 +151,7 @@ elif [[ -x "${CACHE_ROOT}/scripts/sync.sh" ]]; then
   (cd "${CACHE_ROOT}" && unset CHEFGROEP_SKILLS_GIT_URL && ./scripts/sync.sh)
 fi
 
-rm -rf "${PLUGIN_DEST}"
+rm -rf "${PLUGIN_DEST:?}"
 mkdir -p "${PLUGIN_DEST}"
 copied=0
 for component in skills commands agents rules hooks assets mcp.json .mcp.json .cursor-plugin .claude-plugin; do

@@ -27,7 +27,7 @@ shopt -s nullglob
 for src in "${CACHE}/skills"/ce-* "${CACHE}/skills/lfg"; do
   [[ -d "${src}" ]] || continue
   name="$(basename "${src}")"
-  rm -rf "${DEST}/${name}"
+  rm -rf "${DEST:?}/${name:?}"
   cp -a "${src}" "${DEST}/${name}"
   copied=$((copied + 1))
 done

@@ -218,4 +218,6 @@ test('CodeQL scans pull requests on pr-isolated self-hosted runners', () => {
   assert.doesNotMatch(analyze, /ubuntu-latest/);
   assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.match(codeql, /persist-credentials: false/);
+  assert.match(analyze, /paths-ignore:/);
+  assert.match(analyze, /- vendor/);
 });
