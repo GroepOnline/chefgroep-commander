@@ -174,7 +174,7 @@ jobs:
         run: zizmor --no-online-audits .github/workflows/*.yml
 
   artifact-smoke:
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","artifact-pr"]') || fromJSON('["self-hosted","Linux","X64","artifact-builder"]') }}
+    runs-on: [self-hosted, Linux, X64, artifact-pr]
     timeout-minutes: 20
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -195,16 +195,14 @@ jobs:
           printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - name: Build one exact-head native artifact
         env:
-          COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
-          COMMANDER_NATIVE_ZIG_TARGET: ${{ github.event_name == 'pull_request' && 'x86_64-unknown-linux-gnu.2.36' || '' }}
+          COMMANDER_NATIVE_BUILD_IMAGE: ''
+          COMMANDER_NATIVE_ZIG_TARGET: 'x86_64-unknown-linux-gnu.2.36'
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            [[ "$(rustc -V | awk '{print $2}')" == 1.98.0 ]]
-            [[ "$(zig version)" == 0.16.0 ]]
-            [[ "$(cargo-zigbuild -V | awk '{print $2}')" == 0.23.4 ]]
-          fi
+          [[ "$(rustc -V | awk '{print $2}')" == 1.98.0 ]]
+          [[ "$(zig version)" == 0.16.0 ]]
+          [[ "$(cargo-zigbuild -V | awk '{print $2}')" == 0.23.4 ]]
           SOURCE_SHA="$(git rev-parse 'HEAD^{commit}')"
           rm -rf dist-ci
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-ci
