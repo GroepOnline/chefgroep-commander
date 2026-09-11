@@ -1,6 +1,6 @@
 # ChefGroep Commander Wiki
 
-> **Evidence snapshot — 2026-09-09.** This wiki was derived from repository `main` at `66c78118831818a0876f3bec61f546c90839d047` (source version `0.2.1`) and the published `v0.2.1` release. Architecture is not runtime proof. Open PRs, newer commits, deployed binaries, fleet health and vendor-retirement status must be re-verified at their authoritative sources.
+> **Source snapshot — 2026-09-11.** Core architecture and imports were inspected at `main@54c9d9f` (source version `0.2.2`). GitHub lists a published `v0.2.2` release. Neither source nor publication proves installation, fleet health or vendor retirement. The repository foundation reconciliation records the branch recovery separately.
 
 Commander is ChefGroep's first-party, model-agnostic execution substrate. It provides one governed boundary for identity, policy, explicit target selection, jobs/tasks, filesystem changes, runtime execution and audit across ChatGPT, Codex, Pi, Claude, ChefApp, CI and future clients.
 

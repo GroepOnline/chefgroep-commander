@@ -16,18 +16,17 @@ flowchart LR
 
 No step proves a later step. A release body is not deployment evidence; a health endpoint is not a canary parity result; a merged PR is not vendor retirement.
 
-## Current snapshot
+## Source and release evidence
 
-At the snapshot time for this wiki:
+Source version comes from `package.json`; published artifact identity comes from
+GitHub Releases and its checksum/provenance files. On 2026-09-11, PR #79 is
+merged and GitHub lists `v0.2.2`. Its locked production dependencies are included
+in the artifact, with an unpacked-gateway import regression test.
 
-- repository `main`: `66c78118831818a0876f3bec61f546c90839d047`;
-- source version: `0.2.1`;
-- published release: `v0.2.1`, bound to the same source SHA;
-- release includes an x86_64 Linux artifact and checksum/provenance material;
-- PR #79 proposes `0.2.2` self-contained release packaging and therefore indicates a known packaging follow-up;
-- runtime deployment, fleet health and vendor retirement were not inferred from GitHub state.
-
-Re-check all mutable facts before operational use.
+Installation, real installed-agent canary, rollback and vendor retirement each
+need their own fresh evidence. Issues #55 and #57 remain separate ChatGPT-web
+and real-client acceptance gates. Re-check GitHub and target evidence before
+operational use; this page is not a deployment inventory.
 
 ## Health dimensions
 

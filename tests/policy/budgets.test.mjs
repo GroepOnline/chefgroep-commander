@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -168,26 +169,33 @@ test('gateway uptime does not starve the wall-time budget of a new job', async (
   }, policy);
 });
 
-test('delayed wait does not double-count elapsed job budget', async () => {
-  const policy = Policy.sandboxed({
-    principal: { id: 'mcp', kind: 'chatgpt' },
-    budgets: { wallTimeMs: 1_500, stepCount: 10 },
-  });
-  await withJob(async ({ supervisor, session, device_id }) => {
-    const job = supervisor.spawnSync({
-      device_id,
-      session_id: session.session_id,
-      command: 'sleep 0.2; printf delayed',
-      wait: 'exit',
-      timeoutMs: 4_000,
-    });
-    // Delay past half the wall budget so a waitFor that subtracts elapsed
-    // time twice trips the budget, while a single-count wait still finishes.
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    const result = await supervisor.waitFor(job, { wait: 'exit', timeoutMs: 4_000 });
-    assert.equal(result.wait_reason, 'exit');
-    assert.equal(result.stdout, 'delayed');
-  }, policy);
+test('delayed wait does not double-count elapsed job budget', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'], now: 0 });
+  const child = new EventEmitter();
+  const job = {
+    started: 0,
+    budgetMs: 1_500,
+    policy: { remainingWallTimeMs: () => 1_500 - Date.now() },
+    ring: { lastOutputAt: 0, combinedString: () => '' },
+    child,
+    exited: false,
+  };
+  // The job is still running after more than half its lease has elapsed.
+  // Reading the remaining lease here and subtracting job age again would
+  // return a budget timeout immediately instead of waiting for completion.
+  t.mock.timers.tick(800);
+  let settled = false;
+  const waiting = JobSupervisor.prototype.waitFor.call(
+    { _result: (_job, decision) => decision },
+    job,
+    { wait: 'timeout', timeoutMs: 4_000 }
+  ).then((result) => { settled = true; return result; });
+  await Promise.resolve();
+  assert.equal(settled, false);
+  t.mock.timers.tick(200);
+  job.exited = true;
+  child.emit('close');
+  assert.equal((await waiting).reason, 'exit');
 });
 
 test('step budget resets per job instead of gateway lifetime', async () => {

@@ -4,9 +4,9 @@ This is a prioritized engineering assessment derived from the repository snapsho
 
 ## Priority 0 — correctness and release confidence
 
-### 1. Close the self-contained artifact gap
+### 1. Verify installed self-contained artifacts
 
-PR #79 states that `v0.2.1` packaging is superseded by a `0.2.2` artifact that bundles locked production dependencies. Treat this as a release-integrity gap until exact-head checks, independent approval, immutable publication and installed-artifact validation are complete.
+PR #79 merged locked production dependency packaging and an unpacked-gateway regression. GitHub lists published `v0.2.2`. Installed-artifact validation, live canary and rollback remain separate acceptance; source packaging is already implemented.
 
 **Acceptance evidence:** install into a clean host/sandbox with no source checkout; offline startup where supported; dependency inventory; checksum/provenance; rollback to the previous immutable artifact.
 
