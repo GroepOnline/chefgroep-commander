@@ -4,7 +4,7 @@ ChefGroep Commander uses a repo-managed Cursor Cloud environment. `.cursor/envir
 
 ## Lifecycle
 
-Cursor creates a Build from the repository configuration and runs `bash scripts/cloud-agent-install.sh`. The install is idempotent and prepares disk state only: Node dependencies, the Rust toolchain/dependencies, and the release `commanderd` binary. At agent runtime, Cursor starts the configured `commander-gateway` terminal in shared tmux.
+Cursor creates a Build from the repository configuration and runs `bash scripts/cloud-agent-install.sh`. The install is idempotent and prepares disk state only: Node dependencies, the Rust toolchain/dependencies, the release `commanderd` binary, and host Git config without system Git LFS filters. Builds do not re-run `install` on later boots. At agent runtime, Cursor runs `start` (re-clear Git LFS filters, then the doctor, fail-closed, with `/usr/local/cargo/bin` first) and then starts the configured `commander-gateway` terminal in shared tmux.
 
 Feature branches that change dependencies or `rust-toolchain.toml` should rerun the install script before verification. A failed install must fail the Build rather than snapshotting a partially usable environment.
 
@@ -17,8 +17,11 @@ Feature branches that change dependencies or `rust-toolchain.toml` should rerun 
 5. `target/release/commanderd` exists and is executable after install.
 6. The gateway binds only to `127.0.0.1:18791` and receives a stable per-VM `COMMANDER_DEVICE_ID`.
 7. The gateway points to the native Rust binary, so `/healthz` reports `execution_mode: native`.
+8. Effective Git config has no `filter.*.clean` / `filter.*.process` keys, so workspace inspection is not rejected for image-level Git LFS.
 
-`scripts/cloud-agent-doctor.mjs` enforces these invariants. The install runs it with `--build` as its final gate.
+`scripts/cloud-agent-doctor.mjs` enforces these invariants. The install runs it with `--build` as its final gate. `.cursor/environment.json` `start` re-clears system Git LFS filters and runs the same doctor on every boot.
+
+Cursor's environment-info tool may report `environmentJsonPath: null` even when `source` is `Repository` and `recordedVia` is `REPO_FILE_OBSERVED`. Treat the committed `.cursor/environment.json` as authoritative. Do not copy install/start/terminals into a dashboard-only override.
 
 ## Commands
 
@@ -89,11 +92,12 @@ The gateway runs loopback-open by default. When a `COMMANDER_MCP_TOKEN` environm
 When changing the Cloud Agent environment:
 
 1. Keep `.cursor/environment.json` repo-managed and loopback-only.
-2. Keep `scripts/cloud-agent-install.sh` idempotent and non-interactive.
-3. Add or update a test in `tests/ci/cloud-agent-environment.test.mjs` before changing an invariant.
-4. Run the doctor after the release build.
-5. Run the canonical Node/Rust gates and a real gateway health/MCP smoke on a fresh Cloud Agent Build.
-6. Record the exact branch head and Build identifier in the PR evidence.
+2. Keep `start` as Git-filter reconciliation plus the per-boot doctor (cargo PATH prefix + `--build`); do not move the gateway into `start`.
+3. Keep `scripts/cloud-agent-install.sh` idempotent and non-interactive.
+4. Add or update a test in `tests/ci/cloud-agent-environment.test.mjs` before changing an invariant.
+5. Run the doctor after the release build.
+6. Run the canonical Node and Rust gates and a real gateway health/MCP smoke on a fresh Cloud Agent Build.
+7. Record the exact branch head and Build identifier in the PR evidence.
 
 ## Security boundary
 

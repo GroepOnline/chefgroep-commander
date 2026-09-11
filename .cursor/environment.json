@@ -1,6 +1,7 @@
 {
   "name": "ChefGroep Commander",
   "install": "bash scripts/cloud-agent-install.sh",
+  "start": "export PATH=\"/usr/local/cargo/bin:$PATH\"; bash scripts/cloud-agent-install.sh --git-filters-only; node scripts/cloud-agent-doctor.mjs --build",
   "ports": [{ "name": "commander-gateway", "port": 18791 }],
   "terminals": [
     {

@@ -8,7 +8,25 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const requireBuild = process.argv.includes('--build');
 const sanitizedPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+const MIN_NODE = { major: 22, minor: 22, patch: 1 };
 const checks = [];
+
+function parseNodeVersion(version) {
+  const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!match) return null;
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2]),
+    patch: Number(match[3]),
+  };
+}
+
+function isSupportedNode(version) {
+  const parsed = parseNodeVersion(version);
+  if (!parsed || parsed.major !== MIN_NODE.major) return false;
+  if (parsed.minor !== MIN_NODE.minor) return parsed.minor > MIN_NODE.minor;
+  return parsed.patch >= MIN_NODE.patch;
+}
 
 function pass(name, detail) {
   checks.push({ name, ok: true, detail });
@@ -27,11 +45,8 @@ function run(command, args, options = {}) {
 }
 
 function checkNode22() {
-  const match = /^v(\d+)\.(\d+)\.(\d+)$/.exec(process.version);
-  if (!match) return fail('node-version', `unparseable ${process.version}`);
-  const [, major, minor] = match.map(Number);
-  if (major !== 22 || minor < 13) {
-    return fail('node-version', `expected Node 22.13+, got ${process.version}`);
+  if (!isSupportedNode(process.version)) {
+    return fail('node-version', `expected Node 22.22.1+, got ${process.version}`);
   }
   pass('node-version', process.version);
 }
@@ -46,16 +61,27 @@ function checkFts5() {
 }
 
 function checkSanitizedNode() {
-  const probe = run('node', ['-e', 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)");process.stdout.write(process.version)'], {
-    env: { PATH: sanitizedPath },
-  });
+  const probe = run(
+    'node',
+    [
+      '-e',
+      'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)");process.stdout.write(process.version)',
+    ],
+    {
+      env: { PATH: sanitizedPath },
+    }
+  );
   if (probe.status !== 0) {
-    return fail('sanitized-node-fts5', (probe.stderr || probe.stdout || `exit ${probe.status}`).trim());
+    return fail(
+      'sanitized-node-fts5',
+      (probe.stderr || probe.stdout || `exit ${probe.status}`).trim()
+    );
   }
-  if (!/^v22\.(?:1[3-9]|2\d|[3-9]\d)\./.test(probe.stdout.trim())) {
-    return fail('sanitized-node-fts5', `expected Node 22.13+, got ${probe.stdout.trim()}`);
+  const version = probe.stdout.trim();
+  if (!isSupportedNode(version)) {
+    return fail('sanitized-node-fts5', `expected Node 22.22.1+, got ${version}`);
   }
-  pass('sanitized-node-fts5', probe.stdout.trim());
+  pass('sanitized-node-fts5', version);
 }
 
 function checkConfig() {
@@ -68,19 +94,26 @@ function checkConfig() {
   }
   const terminal = config.terminals?.find((item) => item.name === 'commander-gateway');
   const command = terminal?.command ?? '';
-  const valid = config.install === 'bash scripts/cloud-agent-install.sh'
-    && config.ports?.some((item) => item.port === 18791)
-    && command.includes('COMMANDER_HOST=127.0.0.1')
-    && command.includes('COMMANDER_DEVICE_ID="dev-cloud-$(hostname)"')
-    && command.includes('COMMANDER_COMMANDERD_BIN="$PWD/target/release/commanderd"')
-    && !command.includes('0.0.0.0');
-  if (!valid) return fail('environment-config', 'install/port/native-loopback invariants do not match');
+  const start = config.start ?? '';
+  const valid =
+    config.install === 'bash scripts/cloud-agent-install.sh' &&
+    start.includes('PATH="/usr/local/cargo/bin:$PATH"') &&
+    start.includes('bash scripts/cloud-agent-install.sh --git-filters-only') &&
+    start.includes('node scripts/cloud-agent-doctor.mjs --build') &&
+    config.ports?.some((item) => item.port === 18791) &&
+    command.includes('COMMANDER_HOST=127.0.0.1') &&
+    command.includes('COMMANDER_DEVICE_ID="dev-cloud-$(hostname)"') &&
+    command.includes('COMMANDER_COMMANDERD_BIN="$PWD/target/release/commanderd"') &&
+    !command.includes('0.0.0.0');
+  if (!valid)
+    return fail('environment-config', 'install/port/native-loopback invariants do not match');
   pass('environment-config', 'repo-managed native gateway on 127.0.0.1:18791');
 }
 
 function checkCargo() {
   const probe = run('cargo', ['metadata', '--locked', '--no-deps', '--format-version', '1']);
-  if (probe.status !== 0) return fail('cargo-metadata', (probe.stderr || probe.stdout || `exit ${probe.status}`).trim());
+  if (probe.status !== 0)
+    return fail('cargo-metadata', (probe.stderr || probe.stdout || `exit ${probe.status}`).trim());
   try {
     const metadata = JSON.parse(probe.stdout);
     pass('cargo-metadata', `${metadata.packages?.length ?? 0} workspace packages`);
@@ -89,9 +122,28 @@ function checkCargo() {
   }
 }
 
+function checkGitFilters() {
+  const probe = run('git', ['config', '--null', '--name-only', '--list']);
+  if (probe.status !== 0) {
+    return fail(
+      'git-inspection-filters',
+      (probe.stderr || probe.stdout || `exit ${probe.status}`).trim()
+    );
+  }
+  const keys = String(probe.stdout || '')
+    .split('\0')
+    .filter(Boolean);
+  const filters = keys.filter((key) => /^filter\..*\.(clean|process)$/s.test(key));
+  if (filters.length > 0) {
+    return fail('git-inspection-filters', `executable git filters present: ${filters.join(', ')}`);
+  }
+  pass('git-inspection-filters', 'no executable clean/process filters');
+}
+
 function checkDependencies() {
   const lock = path.join(ROOT, 'node_modules/.package-lock.json');
-  if (!fs.existsSync(lock)) return fail('node-dependencies', 'node_modules/.package-lock.json missing; run npm ci');
+  if (!fs.existsSync(lock))
+    return fail('node-dependencies', 'node_modules/.package-lock.json missing; run npm ci');
   pass('node-dependencies', 'npm ci state present');
 }
 
@@ -110,6 +162,7 @@ checkNode22();
 checkFts5();
 checkSanitizedNode();
 checkConfig();
+checkGitFilters();
 checkDependencies();
 checkCargo();
 checkBuild();
@@ -119,7 +172,9 @@ for (const check of checks) {
   process.stdout.write(`${check.ok ? 'ok' : 'FAIL'} ${check.name}: ${check.detail}\n`);
 }
 if (failed.length > 0) {
-  process.stderr.write(`Cloud Agent doctor failed: ${failed.length}/${checks.length} checks failed.\n`);
+  process.stderr.write(
+    `Cloud Agent doctor failed: ${failed.length}/${checks.length} checks failed.\n`
+  );
   process.exit(1);
 }
 process.stdout.write(`Cloud Agent doctor passed: ${checks.length}/${checks.length}.\n`);

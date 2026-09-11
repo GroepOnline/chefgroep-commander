@@ -1,85 +1,80 @@
-import test from "node:test";
-import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../.."
-);
-const envPath = path.join(ROOT, ".cursor/environment.json");
-const installPath = path.join(ROOT, "scripts/cloud-agent-install.sh");
-const doctorPath = path.join(ROOT, "scripts/cloud-agent-doctor.mjs");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const envPath = path.join(ROOT, '.cursor/environment.json');
+const installPath = path.join(ROOT, 'scripts/cloud-agent-install.sh');
+const doctorPath = path.join(ROOT, 'scripts/cloud-agent-doctor.mjs');
 
-const config = JSON.parse(fs.readFileSync(envPath, "utf8"));
-const install = fs.readFileSync(installPath, "utf8");
+const config = JSON.parse(fs.readFileSync(envPath, 'utf8'));
+const install = fs.readFileSync(installPath, 'utf8');
 
-test("Cursor environment is repo-managed and boots the native gateway loopback-only", () => {
-  assert.equal(config.install, "bash scripts/cloud-agent-install.sh");
-  assert.deepEqual(config.ports, [{ name: "commander-gateway", port: 18791 }]);
+test('Cursor environment is repo-managed and boots the native gateway loopback-only', () => {
+  assert.equal(config.install, 'bash scripts/cloud-agent-install.sh');
+  assert.equal(
+    config.start,
+    'export PATH="/usr/local/cargo/bin:$PATH"; bash scripts/cloud-agent-install.sh --git-filters-only; node scripts/cloud-agent-doctor.mjs --build'
+  );
+  assert.deepEqual(config.ports, [{ name: 'commander-gateway', port: 18791 }]);
   assert.equal(config.terminals?.length, 1);
   const terminal = config.terminals[0];
-  assert.equal(terminal.name, "commander-gateway");
+  assert.equal(terminal.name, 'commander-gateway');
   assert.match(terminal.command, /COMMANDER_HOST=127\.0\.0\.1/);
   assert.match(terminal.command, /COMMANDER_PORT=18791/);
-  assert.match(
-    terminal.command,
-    /COMMANDER_DEVICE_ID="dev-cloud-\$\(hostname\)"/
-  );
-  assert.match(
-    terminal.command,
-    /COMMANDER_COMMANDERD_BIN="\$PWD\/target\/release\/commanderd"/
-  );
+  assert.match(terminal.command, /COMMANDER_DEVICE_ID="dev-cloud-\$\(hostname\)"/);
+  assert.match(terminal.command, /COMMANDER_COMMANDERD_BIN="\$PWD\/target\/release\/commanderd"/);
   assert.doesNotMatch(terminal.command, /0\.0\.0\.0/);
 });
 
-test("Cloud install stays on Node 22 and fails closed if sanitized PATH lacks FTS5", () => {
+test('Cloud install stays on Node 22 and fails closed if sanitized PATH lacks FTS5', () => {
   assert.doesNotMatch(install, /nvm install --lts/);
   assert.match(install, /nvm install 22/);
   assert.match(install, /sanitized_node_has_fts5/);
   assert.match(install, /ERROR: sanitized subprocess PATH node .*SQLite FTS5/);
 });
 
-test("Cloud install runs a first-party doctor after preparing the native binary", () => {
-  assert.equal(fs.existsSync(doctorPath), true);
-  assert.match(install, /node scripts\/cloud-agent-doctor\.mjs --build/);
-  const pkg = JSON.parse(
-    fs.readFileSync(path.join(ROOT, "package.json"), "utf8")
-  );
-  assert.equal(
-    pkg.scripts?.["doctor:cloud-agent"],
-    "node scripts/cloud-agent-doctor.mjs --build"
-  );
+test('Cloud install clears system Git LFS filters so workspace inspect can run', () => {
+  assert.match(install, /disable_system_git_filters/);
+  assert.match(install, /--git-filters-only/);
+  assert.match(install, /filter\.lfs\.clean/);
+  const doctor = fs.readFileSync(doctorPath, 'utf8');
+  assert.match(doctor, /git-inspection-filters/);
 });
 
-test("Project MCP config is first-party-only and vendor-independent", () => {
-  const mcpPath = path.join(ROOT, ".cursor/mcp.json");
-  const mcp = JSON.parse(fs.readFileSync(mcpPath, "utf8"));
+test('Cloud doctor enforces engines.node 22.22.1+ on ambient and sanitized PATH', () => {
+  const doctor = fs.readFileSync(doctorPath, 'utf8');
+  assert.match(doctor, /expected Node 22\.22\.1\+/);
+  assert.doesNotMatch(doctor, /22\.13\+/);
+});
+
+test('Cloud install runs a first-party doctor after preparing the native binary', () => {
+  assert.equal(fs.existsSync(doctorPath), true);
+  assert.match(install, /node scripts\/cloud-agent-doctor\.mjs --build/);
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts?.['doctor:cloud-agent'], 'node scripts/cloud-agent-doctor.mjs --build');
+});
+
+test('Project MCP config is first-party-only and vendor-independent', () => {
+  const mcpPath = path.join(ROOT, '.cursor/mcp.json');
+  const mcp = JSON.parse(fs.readFileSync(mcpPath, 'utf8'));
   const servers = mcp.mcpServers ?? {};
-  assert.deepEqual(Object.keys(servers).sort(), ["chefgroep-commander"]);
-  assert.equal(
-    servers["chefgroep-commander"]?.url,
-    "http://127.0.0.1:18791/mcp"
-  );
+  assert.deepEqual(Object.keys(servers).sort(), ['chefgroep-commander']);
+  assert.equal(servers['chefgroep-commander']?.url, 'http://127.0.0.1:18791/mcp');
   assert.match(
-    servers["chefgroep-commander"]?.headers?.Authorization ?? "",
+    servers['chefgroep-commander']?.headers?.Authorization ?? '',
     /Bearer \$\{env:COMMANDER_MCP_TOKEN\}/
   );
-  const raw = fs.readFileSync(mcpPath, "utf8");
-  assert.doesNotMatch(
-    raw,
-    /desktopcommander|wonderwhy|DESKTOP_COMMANDER_REMOTE_TOKEN/i
-  );
+  const raw = fs.readFileSync(mcpPath, 'utf8');
+  assert.doesNotMatch(raw, /desktopcommander|wonderwhy|DESKTOP_COMMANDER_REMOTE_TOKEN/i);
   assert.doesNotMatch(raw, /Bearer\s+[A-Za-z0-9._-]{16,}/);
 });
 
-test("Gateway terminal wires opt-in bearer auth from COMMANDER_MCP_TOKEN", () => {
-  const command = config.terminals?.[0]?.command ?? "";
+test('Gateway terminal wires opt-in bearer auth from COMMANDER_MCP_TOKEN', () => {
+  const command = config.terminals?.[0]?.command ?? '';
   // Auth stays off by default (loopback) and turns on only when the secret is present.
   assert.match(command, /COMMANDER_MCP_TOKEN/);
-  assert.match(
-    command,
-    /COMMANDER_BEARER_TOKEN_FILE="\$HOME\/\.commander\/gateway\.token"/
-  );
+  assert.match(command, /COMMANDER_BEARER_TOKEN_FILE="\$HOME\/\.commander\/gateway\.token"/);
 });
