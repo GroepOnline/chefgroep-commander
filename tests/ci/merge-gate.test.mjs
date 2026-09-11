@@ -99,6 +99,23 @@ test('artifact smoke carries pinned native build provenance required by installe
   assert.match(smoke, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
 });
 
+test('self-hosted PR code is same-repository only', () => {
+  for (const id of ['quality', 'node-tests', 'node-compat', 'native', 'security', 'artifact-smoke']) {
+    const block = jobBlock(workflow, id);
+    assert.match(block, /head\.repo\.full_name == github\.repository/);
+  }
+  assert.match(jobBlock(artifactWorkflow, 'build'), /head\.repo\.full_name == github\.repository/);
+  assert.doesNotMatch(jobBlock(workflow, 'merge-gate'), /head\.repo\.full_name == github\.repository/);
+});
+
+test('PR native artifact work requires isolated artifact capacity', () => {
+  const selector = /pull_request[^\n]*pr-isolated[^\n]*artifact-pr[^\n]*heavy/;
+  assert.match(jobBlock(workflow, 'native'), selector);
+  assert.match(jobBlock(workflow, 'artifact-smoke'), selector);
+  assert.match(jobBlock(artifactWorkflow, 'build'), selector);
+  assert.match(jobBlock(artifactWorkflow, 'publish'), /runs-on: \[self-hosted, Linux, X64, heavy\]/);
+});
+
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {
   assert.match(workflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(workflow, /pull_request_target/);
