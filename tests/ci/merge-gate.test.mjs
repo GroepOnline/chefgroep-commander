@@ -147,7 +147,10 @@ test('nonpublishing artifact smoke uses the isolated pinned Zig backend for ever
   assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
   assert.doesNotMatch(smoke, /artifact-builder|github\.event_name|GITHUB_EVENT_NAME/);
   assert.match(smoke, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
-  assert.match(smoke, /^          COMMANDER_NATIVE_ZIG_TARGET: 'x86_64-unknown-linux-gnu\.2\.36'\s*$/m);
+  assert.match(
+    smoke,
+    /^          COMMANDER_NATIVE_ZIG_TARGET: 'x86_64-unknown-linux-gnu\.2\.36'\s*$/m
+  );
   assert.match(smoke, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
   assert.match(smoke, /rustc -V.*== 1\.98\.0/);
   assert.match(smoke, /zig version.*== 0\.16\.0/);
@@ -207,10 +210,25 @@ test('CodeQL prepares pinned Node before TypeScript extraction', () => {
   assert.match(codeql.slice(setup, initialize), /node-version: '22\.23\.2'/);
 });
 
-test('CodeQL stays in the heavy CI group with bounded extraction and analysis resources', () => {
+test('CodeQL scans pull requests on pr-isolated self-hosted runners', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
-  assert.match(analyze, /^    runs-on:\n      group: heavy-ci\n      labels: \[self-hosted, Linux, X64, heavy\]\s*$/m);
+  assert.match(codeql, /^  pull_request:\s*$/m);
+  assert.match(analyze, /github\.event_name == 'pull_request'.*pr-isolated.*heavy/);
+  assert.doesNotMatch(analyze, /ubuntu-latest/);
+  assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  assert.match(codeql, /persist-credentials: false/);
+});
+
+test('CodeQL separates PR and trusted runner selection with bounded resources', () => {
+  const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
+  const analyze = jobBlock(codeql, 'analyze');
+  const selector = analyze.match(/^    runs-on: (.+)$/m)?.[1] || '';
+  const routes = [...selector.matchAll(/fromJSON\('([^']+)'\)/g)].map((match) => JSON.parse(match[1]));
+  assert.deepEqual(routes, [
+    ['self-hosted', 'Linux', 'X64', 'pr-isolated'],
+    { group: 'heavy-ci', labels: ['self-hosted', 'Linux', 'X64', 'heavy'] },
+  ]);
   assert.match(analyze, /^      max-parallel: 1\s*$/m);
   // Both phases need explicit bounds: the host may advertise more RAM/CPUs
   // than the runner's cgroup permits.

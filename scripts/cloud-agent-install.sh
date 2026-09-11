@@ -13,6 +13,36 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 # ---------------------------------------------------------------------------
+# 0. Disable executable Git filters in the effective config.
+#
+# packages/files workspace inspection rejects filter.*.clean/process,
+# including system Git LFS. Cursor's image ships LFS in /etc/gitconfig, which
+# makes `npm test`, pre-commit, and machine.workspace fail on Cloud Agents.
+# Clearing those system keys is host-state reconciliation, not a weakening of
+# the inspector: a workspace that still defines its own filters is rejected.
+# ---------------------------------------------------------------------------
+disable_system_git_filters() {
+  local key
+  for key in filter.lfs.clean filter.lfs.smudge filter.lfs.process filter.lfs.required; do
+    git config --system --unset-all "$key" >/dev/null 2>&1 || true
+    if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+      sudo git config --system --unset-all "$key" >/dev/null 2>&1 || true
+    fi
+  done
+  if git config --null --name-only --list 2>/dev/null | tr '\0' '\n' | grep -qE '^filter\..*\.(clean|process)$'; then
+    echo "ERROR: effective git config still has executable clean/process filters (workspace inspect would fail)." >&2
+    git config --null --name-only --list 2>/dev/null | tr '\0' '\n' | grep -E '^filter\.' >&2 || true
+    return 1
+  fi
+  echo "git filters: no executable clean/process filters in effective config"
+}
+
+disable_system_git_filters
+if [ "${1:-}" = "--git-filters-only" ]; then
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
 # 1. Ensure the default `node` on PATH has SQLite FTS5.
 #
 # Commander's audit store (packages/audit) and embedded search rely on the
