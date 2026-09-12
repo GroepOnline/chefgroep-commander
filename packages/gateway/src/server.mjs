@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
+import { createOAuthAuthenticator, GatewayAuthenticationError, requiredOAuthScopes, sameGatewayIdentity } from './oauth.mjs';
 import { annotateTool, createAppSurface, validateInspectArguments, workspaceView, WORKSPACE_INSPECT_TOOL } from './app-surface.mjs';
 import {
   GatewayForwardAuthError,
@@ -487,7 +488,11 @@ function toolsList({ targetFabric = null } = {}) {
 }
 
 export function createGateway(options) {
-  const appSurface = options.appUi === true ? createAppSurface({ bearerToken: options.bearerToken, domain: options.appDomain }) : null;
+  const oauth = options.oauth ? createOAuthAuthenticator(options.oauth) : null;
+  const authConfigured = Boolean(options.bearerToken || oauth);
+  const staticIdentity = Object.freeze({ kind: 'static', sub: 'gateway-bearer', plane: 'local', principal: Object.freeze({ id: 'static:gateway-bearer', kind: 'service' }) });
+  const anonymousIdentity = Object.freeze({ kind: 'anonymous', sub: 'gateway-loopback', plane: 'local' });
+  const appSurface = options.appUi === true ? createAppSurface({ bearerToken: options.bearerToken, authConfigured, domain: options.appDomain }) : null;
   const deviceId = options.deviceId;
   const cwd = options.cwd;
   const host = options.host || '127.0.0.1';
@@ -607,7 +612,7 @@ export function createGateway(options) {
   const screenRequireAuth = options.screenRequireAuth !== false;
   const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
     requireAuth: screenRequireAuth,
-    bearerConfigured: Boolean(bearerToken),
+    bearerConfigured: authConfigured,
   });
   const targetFabric = options.targetFabric || null;
   const screenCapture = options.screenCapture || captureScreen;
@@ -731,7 +736,12 @@ export function createGateway(options) {
     };
   }
 
-  async function handleRpc(msg, session) {
+  async function handleRpc(msg, session, identity = anonymousIdentity) {
+    const requestPolicy = taskPolicy.lease(identity.principal ? { principal: identity.principal } : {});
+    const requestScreenPolicy = screenPolicy?.lease(identity.principal ? { principal: identity.principal } : {});
+    const requestWorkspaceTransactions = identity.principal && !options.workspaceTransactions && workspaceFileEngine
+      ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine.withPolicy(workspaceFileEngine.policy.lease({ principal: identity.principal })), workspaceGuard })
+      : workspaceTransactions;
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return jsonRpcResult(id, {
@@ -768,7 +778,7 @@ export function createGateway(options) {
       const args = params.arguments;
       if (!validateInspectArguments(args)) return jsonRpcError(id, -32602, 'Only device_id and root are accepted by the read-only inspector');
       const requestedDeviceId = args.device_id.trim();
-      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'inspect' } } }, session);
+      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'inspect' } } }, session, identity);
       if (reply.error) return reply;
       if (reply.result?.isError === true) {
         return jsonRpcResult(id, { isError: true, content: [{ type: 'text', text: 'Workspace inspection failed. Check the selected device and access.' }] });
@@ -849,7 +859,7 @@ export function createGateway(options) {
       if (name === 'machine.run') {
         try {
           requestIdentity = createRequestIdentity(args);
-          requestCacheKey = idempotencyIdentity(requestIdentity);
+          requestCacheKey = `${identity.kind === 'oauth' ? `${identity.principal.id}:` : ''}${idempotencyIdentity(requestIdentity)}`;
           requestSemanticFingerprint = requestFingerprint(name, args);
           const cached = idempotencyStore.get(requestCacheKey, requestSemanticFingerprint);
           if (cached) {
@@ -872,7 +882,7 @@ export function createGateway(options) {
             code: 'SCREEN_CAPTURE_DISABLED',
           });
         }
-        if (screenRequireAuth && !bearerToken) {
+        if (screenRequireAuth && !authConfigured) {
           return jsonRpcError(id, -32007, screenshotErrorMessage('SCREEN_CAPTURE_AUTH_REQUIRED'), {
             code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
           });
@@ -881,7 +891,7 @@ export function createGateway(options) {
           let capturedPath = null;
           try {
             const usage = await measureScreenshots(screenOutputDir);
-            screenPolicy.assertScreenCapture(usage);
+            requestScreenPolicy.assertScreenCapture(usage);
             const shot = await screenCapture({
               outputDir: screenOutputDir,
               env: screenEnvironment,
@@ -1148,12 +1158,12 @@ export function createGateway(options) {
         }
         if (!root) return jsonRpcError(id, -32602, 'root is required');
         try {
-          taskPolicy.assertFs('read', root);
+          requestPolicy.assertFs('read', root);
           if (action === 'identify' || action === 'inspect') {
             return jsonRpcResult(id, jobToolResult({ workspace: workspaceGuard.identify(root) }));
           }
           if (['read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
-            if (!workspaceTransactions) {
+            if (!requestWorkspaceTransactions) {
               return jsonRpcError(id, -32008, 'workspace transaction engine is unavailable', {
                 code: 'WORKSPACE_MUTATION_UNAVAILABLE',
               });
@@ -1180,16 +1190,16 @@ export function createGateway(options) {
             };
             const result =
               action === 'read'
-                ? await workspaceTransactions.read(txInput)
+                ? await requestWorkspaceTransactions.read(txInput)
                 : action === 'list'
-                  ? await workspaceTransactions.list(txInput)
+                  ? await requestWorkspaceTransactions.list(txInput)
                   : action === 'search'
-                    ? await workspaceTransactions.search(txInput)
+                    ? await requestWorkspaceTransactions.search(txInput)
                     : action === 'patch'
-                      ? await workspaceTransactions.patch(txInput)
+                      ? await requestWorkspaceTransactions.patch(txInput)
                       : action === 'snapshot'
-                        ? await workspaceTransactions.snapshot(txInput)
-                        : await workspaceTransactions.revert(txInput);
+                        ? await requestWorkspaceTransactions.snapshot(txInput)
+                        : await requestWorkspaceTransactions.revert(txInput);
             return jsonRpcResult(id, jobToolResult(result));
           }
           if (typeof args.owner_id !== 'string' || !args.owner_id.trim()) {
@@ -1260,6 +1270,7 @@ export function createGateway(options) {
       if (name === 'machine.service') {
         try {
           const result = serviceController.execute({
+            principal: identity.principal,
             action: typeof args.action === 'string' ? args.action : 'status',
             scope: typeof args.scope === 'string' ? args.scope : 'user',
             unit: args.unit,
@@ -1306,7 +1317,7 @@ export function createGateway(options) {
             const taskCwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd : cwd;
             if (!taskCwd) return jsonRpcError(id, -32602, 'cwd is required');
             try {
-              taskPolicy.assertFs('read', taskCwd);
+              requestPolicy.assertFs('read', taskCwd);
             } catch (err) {
               if (err instanceof PolicyDeniedError) {
                 return jsonRpcError(id, -32003, err.message, { code: 'POLICY_DENIED' });
@@ -1314,6 +1325,7 @@ export function createGateway(options) {
               throw err;
             }
             const input = {
+              principal: identity.principal,
               task_id: args.task_id,
               agent_type: args.agent_type,
               prompt: args.prompt,
@@ -1374,7 +1386,6 @@ export function createGateway(options) {
           : 'legacy_shell';
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
-        const requestPolicy = taskPolicy.lease();
         requestPolicy.assertFs('read', cwd);
         if (executionMode === 'raw_shell') requestPolicy.assertShell();
         const runSession = taskSupervisor.openSession({
@@ -1481,10 +1492,16 @@ export function createGateway(options) {
           device_id: deviceId,
           protocol_version: PROTOCOL_VERSION,
           remote_routes: remoteRouter?.size || 0,
-          auth_required: Boolean(bearerToken),
+          auth_required: authConfigured,
           runtime,
         })
       );
+      return;
+    }
+
+    if (oauth && req.method === 'GET' && [oauth.metadataPath, '/.well-known/oauth-protected-resource'].includes(url.pathname)) {
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(oauth.metadata));
       return;
     }
 
@@ -1494,14 +1511,50 @@ export function createGateway(options) {
       return;
     }
 
-    if (bearerToken && !bearerAuthorized(req.headers.authorization, bearerToken)) {
-      res.writeHead(401, {
+    function authFailure(error) {
+      res.writeHead(error.status, {
         ...headers,
         'Content-Type': 'application/json',
-        'WWW-Authenticate': 'Bearer',
+        'Cache-Control': 'no-store',
+        ...(error.status !== 503 ? { 'WWW-Authenticate': oauth ? oauth.challenge(error.code, error.scope) : 'Bearer' } : {}),
       });
-      res.end(JSON.stringify({ error: 'unauthorized' }));
+      res.end(JSON.stringify({ error: error.message }));
+    }
+
+    let identity = anonymousIdentity;
+    try {
+      if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken)) identity = staticIdentity;
+      else if (oauth) identity = await oauth.authenticate(req.headers.authorization);
+      else if (bearerToken) throw new GatewayAuthenticationError('unauthorized');
+      if (identity.kind === 'oauth' && !identity.scopes.includes('commander:read')) {
+        const error = new GatewayAuthenticationError('insufficient scope', 403, 'insufficient_scope');
+        error.scope = 'commander:read';
+        throw error;
+      }
+    } catch (error) {
+      authFailure(error instanceof GatewayAuthenticationError ? error : new GatewayAuthenticationError('authentication service unavailable', 503));
       return;
+    }
+
+    const requestedSession = req.headers['mcp-session-id'];
+    function resolveOwnedSession() {
+      const sessionId = requestedSession ? String(requestedSession) : null;
+      const session = mcpSessions.get(sessionId);
+      if (!session) {
+        res.writeHead(sessionId ? 404 : 400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' }));
+        return null;
+      }
+      if (!sameGatewayIdentity(session.identity, identity)) {
+        authFailure(new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token'));
+        return null;
+      }
+      return sessionId;
+    }
+
+    // Unauthenticated loopback clients retain their sessionless transport probe.
+    if ((oauth || bearerToken) && ['GET', 'DELETE'].includes(req.method)) {
+      if (!resolveOwnedSession()) return;
     }
 
     if (req.method === 'GET') {
@@ -1542,27 +1595,44 @@ export function createGateway(options) {
       return;
     }
 
-    const isInitialize = msg.method === 'initialize';
-    const sessionHeader = req.headers['mcp-session-id'];
-    let sessionId = sessionHeader ? String(sessionHeader) : null;
-
-    if (!isInitialize) {
-      if (!sessionId || !mcpSessions.has(sessionId)) {
-        const status = sessionId ? 404 : 400;
-        res.writeHead(status, { ...headers, 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' })
-        );
+    if (identity.kind === 'oauth') {
+      const catalog = toolsList({ targetFabric }).tools;
+      if (appSurface) catalog.push(appSurface.tool);
+      const scopes = requiredOAuthScopes(msg, catalog);
+      if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
+        const error = new GatewayAuthenticationError(scopes ? 'insufficient scope' : 'unsupported OAuth operation', 403, 'insufficient_scope');
+        error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
+        authFailure(error);
         return;
       }
-    } else {
+    }
+
+    const isInitialize = msg.method === 'initialize';
+    let sessionId;
+    if (isInitialize) {
+      if (requestedSession !== undefined) {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'initialize must not include Mcp-Session-Id' }));
+        return;
+      }
       sessionId = crypto.randomUUID();
-      mcpSessions.set(sessionId, { created: Date.now() });
+      mcpSessions.set(sessionId, { created: Date.now(), identity });
+    } else {
+      sessionId = resolveOwnedSession();
+      if (!sessionId) return;
     }
 
     let body;
     try {
-      body = await handleRpc(msg, sessionId);
+      if (identity.kind === 'oauth' && msg.method === 'tools/call') {
+        taskSupervisor.auditStore?.append({
+          type: 'gateway.request', action: msg.params.name, status: 'authorized',
+          principal: identity.principal.id, device_id: deviceId,
+          session_id: `mcp_${sessionId}`, job_id: `request_${crypto.randomUUID()}`,
+          redacted_summary: 'OAuth tool request authorized by gateway',
+        });
+      }
+      body = await handleRpc(msg, sessionId, identity);
     } catch (err) {
       body = jsonRpcError(msg.id ?? null, -32603, err.message);
     }

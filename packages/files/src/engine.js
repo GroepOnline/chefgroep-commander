@@ -50,6 +50,16 @@ export class FileEngine {
     this.policy = this.policy.withAllowedDirectories(this.allowedDirectories);
   }
 
+  /** Share snapshot storage, but never mutate another request's policy. */
+  withPolicy(policy) {
+    const scoped = new FileEngine({
+      allowedDirectories: this.allowedDirectories, snapshotDir: this.snapshots.root,
+      cwd: this.cwd, home: this.home, policy,
+    });
+    scoped.snapshots = this.snapshots;
+    return scoped;
+  }
+
   resolve(filePath, action = 'write') {
     const abs = resolvePath(filePath, { cwd: this.cwd, home: this.home });
     assertAllowed(abs, this.allowedDirectories, { allowRoot: this.policy.worldOpen(action) });

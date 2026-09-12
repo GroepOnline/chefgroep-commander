@@ -54,6 +54,7 @@ export class TaskRunner {
     this.tasks.set(request.task_id, meta);
     try {
       const job = this.supervisor.spawnSync({
+        policy: input.principal ? this.supervisor.leasePolicy({ principal: input.principal }) : undefined,
         session_id: session.session_id, executable: invocation.executable, args: invocation.args,
         cwd: request.cwd, wait: 'exit', timeoutMs: request.timeout_ms,
       });
@@ -115,6 +116,7 @@ export class TaskRunner {
     });
     try {
       const { result } = await this.supervisor.run({
+        policy: input.principal ? this.supervisor.leasePolicy({ principal: input.principal }) : undefined,
         session_id: session.session_id, executable: invocation.executable, args: invocation.args,
         cwd: request.cwd, wait: 'exit', timeoutMs: request.timeout_ms,
       });

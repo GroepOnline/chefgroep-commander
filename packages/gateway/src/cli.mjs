@@ -112,12 +112,28 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const deviceRegistry = loadDeviceInventory();
 const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE');
+const oauthConfigNames = [
+  'COMMANDER_OAUTH_RESOURCE', 'COMMANDER_OAUTH_AUTHORIZATION_SERVER',
+  'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
+  'COMMANDER_OAUTH_PLANE',
+];
+const oauthEnabled = oauthConfigNames.some((key) => process.env[key] !== undefined);
+if (oauthEnabled && oauthConfigNames.some((key) => !process.env[key])) {
+  throw new Error('OAuth requires resource, authorization server, introspection URL, service token file and plane');
+}
+const oauth = oauthEnabled ? {
+  resource: process.env.COMMANDER_OAUTH_RESOURCE,
+  authorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER,
+  introspectionUrl: process.env.COMMANDER_OAUTH_INTROSPECTION_URL,
+  serviceToken: loadTokenFile('COMMANDER_OAUTH_SERVICE_TOKEN_FILE'),
+  plane: process.env.COMMANDER_OAUTH_PLANE,
+} : null;
 const routeBearerToken = loadTokenFile('COMMANDER_ROUTE_BEARER_TOKEN_FILE');
 const persistDir = process.env.COMMANDER_JOBS_DIR ? path.resolve(process.env.COMMANDER_JOBS_DIR) : null;
 const screenCaptureEnabled = enabled(process.env.COMMANDER_SCREEN_CAPTURE);
 const screenRetention = screenRetentionMs(process.env.COMMANDER_SCREEN_RETENTION_MS);
-if (screenCaptureEnabled && !incomingBearerToken) {
-  throw new Error('COMMANDER_SCREEN_CAPTURE requires COMMANDER_BEARER_TOKEN_FILE');
+if (screenCaptureEnabled && !incomingBearerToken && !oauth) {
+  throw new Error('COMMANDER_SCREEN_CAPTURE requires COMMANDER_BEARER_TOKEN_FILE or OAuth authentication');
 }
 const screenOutputDir = path.resolve(process.env.COMMANDER_SCREEN_DIR || defaultScreenOutputDir());
 const screenPolicy = screenCaptureEnabled
@@ -155,6 +171,7 @@ const gateway = createGateway({
   allowedDirectories,
   remoteRouter,
   bearerToken: incomingBearerToken,
+  oauth,
   persistDir,
   screenPolicy,
   screenOutputDir,
@@ -168,7 +185,7 @@ console.log(JSON.stringify({
   event: 'commander.gateway.ready',
   device_id: deviceId,
   remote_routes: remoteRouter.size,
-  auth_required: Boolean(incomingBearerToken),
+  auth_required: Boolean(incomingBearerToken || oauth),
   screen_capture_enabled: screenCaptureEnabled,
   screen_retention_ms: screenRetention,
   target_providers: targetFabric ? ['daytona'] : [],

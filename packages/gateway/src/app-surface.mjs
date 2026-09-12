@@ -16,8 +16,8 @@ export function annotateTool(tool) {
   };
 }
 
-export function createAppSurface({ bearerToken, domain } = {}) {
-  if (typeof bearerToken !== 'string' || !bearerToken.trim()) {
+export function createAppSurface({ bearerToken, authConfigured = false, domain } = {}) {
+  if (!authConfigured && (typeof bearerToken !== 'string' || !bearerToken.trim())) {
     throw new Error('Commander app UI requires gateway bearer authentication');
   }
   let origin;

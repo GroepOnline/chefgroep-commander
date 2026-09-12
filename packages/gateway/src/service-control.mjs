@@ -83,9 +83,10 @@ export class SystemdServiceController {
     return { scope, unit, ...parseShow(stdout) };
   }
 
-  execute({ action = 'status', scope = 'user', unit, apply = false } = {}) {
+  execute({ action = 'status', scope = 'user', unit, apply = false, principal } = {}) {
     validate(action, scope, unit);
-    this.policy.assertService(`${action}:${scope}:${unit}`);
+    const policy = principal ? this.policy.lease({ principal }) : this.policy;
+    policy.assertService(`${action}:${scope}:${unit}`);
     if (action === 'status') {
       return { action, applied: false, planned: false, observed: this.#status(scope, unit) };
     }

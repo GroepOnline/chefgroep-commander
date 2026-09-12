@@ -101,8 +101,8 @@ export class JobSupervisor {
   }
 
   /** Request-scoped policy lease: fresh wall-time/step counters, shared rate limiter. */
-  leasePolicy() {
-    return this.policy.lease();
+  leasePolicy(options) {
+    return this.policy.lease(options);
   }
 
   prepareRun({
@@ -421,7 +421,7 @@ export class JobSupervisor {
       status,
       command: job.command,
       exitCode: job.exitCode,
-      principal: this.policy?.principal?.id ?? 'jobs',
+      principal: job.policy?.principal?.id ?? this.policy?.principal?.id ?? 'jobs',
       waitReason: decision.reason,
     });
     const result = createRunResult({

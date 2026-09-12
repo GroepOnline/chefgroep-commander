@@ -135,10 +135,10 @@ export class Policy {
    * NOT rebuild capability defaults: a policy without process.exec must stay
    * without it.
    */
-  lease() {
+  lease({ principal = this.principal } = {}) {
     const next = new Policy({
       class: this.class,
-      principal: this.principal,
+      principal,
       allowedDirectories: this.allowedDirectories,
       capabilities: this.capabilities,
       blockedCommands: this.blockedCommands,

@@ -1,8 +1,8 @@
 # Advanced CodeQL on ChefGroep self-hosted runners only.
 # Default GitHub setups (dynamic code-scanning + code-quality on GitHub-hosted)
 # must stay not-configured — they bill GitHub-hosted minutes and fail when the
-# org spending limit is hit. PR #76 landed main/weekly on `heavy`; PR scans use
-# `pr-isolated` like canonical CI.
+# org spending limit is hit. Main/weekly scans use the heavy-ci group.
+# PR scans retain the existing pr-isolated route while fleet placement converges.
 name: codeql
 
 on:
@@ -22,7 +22,7 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('{"group":"heavy-ci","labels":["self-hosted","Linux","X64","heavy"]}') }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -31,6 +31,8 @@ jobs:
       security-events: write
     strategy:
       fail-fast: false
+      # Keep the two language databases from competing within one workflow.
+      max-parallel: 1
       matrix:
         include:
           - language: actions
@@ -55,6 +57,9 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
           queries: security-extended
+          # Host RAM/CPU discovery can exceed the runner cgroup budget.
+          ram: 3072
+          threads: 2
           config: |
             paths-ignore:
               - vendor
@@ -63,3 +68,5 @@ jobs:
         uses: github/codeql-action/analyze@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81
         with:
           category: '/language:${{ matrix.language }}'
+          ram: 3072
+          threads: 2

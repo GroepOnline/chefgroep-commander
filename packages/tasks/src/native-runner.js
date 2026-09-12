@@ -85,7 +85,7 @@ export class NativeTaskRunner {
       cwd: request.cwd,
       binaries: this.binaries,
     });
-    const requestPolicy = this.supervisor.leasePolicy();
+    const requestPolicy = this.supervisor.leasePolicy(input.principal ? { principal: input.principal } : {});
     const prepared = this.supervisor.prepareExec({
       session_id: session.session_id,
       executable: invocation.executable,
