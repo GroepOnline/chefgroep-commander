@@ -9,6 +9,15 @@ export {
 } from './capabilities.js';
 export { Policy } from './policy.js';
 export { RateLimiter } from './rate-limit.js';
+export { QuotaLedger } from './ledger.js';
+export {
+  WORKLOAD_KINDS,
+  WORKLOAD_POLICY,
+  parseWorkload,
+  applyWorkloadPolicy,
+  demoteCapabilities,
+  resolveLeaseWorkload,
+} from './workload.js';
 export {
   SecretBroker,
   looksLikeSecretKey,
