@@ -1,0 +1,13 @@
+{
+  "name": "@chefgroep/commander-evidence",
+  "version": "0.2.2",
+  "private": true,
+  "description": "Typed content-addressed evidence references and Brain-safe execution statements.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "engines": {
+    "node": ">=22.22.1"
+  }
+}
