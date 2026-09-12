@@ -219,3 +219,22 @@ test('CodeQL scans pull requests on pr-isolated self-hosted runners', () => {
   assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.match(codeql, /persist-credentials: false/);
 });
+
+test('CodeQL separates PR and trusted runner selection with bounded resources', () => {
+  const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
+  const analyze = jobBlock(codeql, 'analyze');
+  const selector = analyze.match(/^    runs-on: (.+)$/m)?.[1] || '';
+  const routes = [...selector.matchAll(/fromJSON\('([^']+)'\)/g)].map((match) => JSON.parse(match[1]));
+  assert.deepEqual(routes, [
+    ['self-hosted', 'Linux', 'X64', 'pr-isolated'],
+    { group: 'heavy-ci', labels: ['self-hosted', 'Linux', 'X64', 'heavy'] },
+  ]);
+  assert.match(analyze, /^      max-parallel: 1\s*$/m);
+  // Both phases need explicit bounds: the host may advertise more RAM/CPUs
+  // than the runner's cgroup permits.
+  for (const phase of ['init', 'analyze']) {
+    const step = analyze.match(new RegExp(`uses: github/codeql-action/${phase}@[^\\n]+\\n        with:([\\s\\S]*?)(?=^      -|$(?![\\s\\S]))`, 'm'))?.[1] || '';
+    assert.match(step, /^          ram: 3072\s*$/m, phase);
+    assert.match(step, /^          threads: 2\s*$/m, phase);
+  }
+});
