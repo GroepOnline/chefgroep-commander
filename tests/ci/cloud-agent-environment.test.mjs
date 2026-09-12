@@ -76,6 +76,22 @@ test('Project MCP config is first-party-only and vendor-independent', () => {
   assert.doesNotMatch(raw, /Bearer\s+[A-Za-z0-9._-]{16,}/);
 });
 
+test('Cloud install bootstraps portable CE skills and optional ChefGroep meta-skills', () => {
+  assert.match(install, /scripts\/sync-ce-portable-skills\.sh/);
+  assert.match(install, /scripts\/sync-chefgroep-skills\.sh/);
+  const ceSync = fs.readFileSync(path.join(ROOT, 'scripts/sync-ce-portable-skills.sh'), 'utf8');
+  assert.match(ceSync, /EveryInc\/compound-engineering-plugin/);
+  assert.match(ceSync, /\.agents\/skills/);
+  assert.doesNotMatch(ceSync, /cursor-grok-/);
+  const chefSync = fs.readFileSync(path.join(ROOT, 'scripts/sync-chefgroep-skills.sh'), 'utf8');
+  assert.match(chefSync, /CHEFGROEP_SKILLS_REPO/);
+  assert.match(chefSync, /skip: set CHEFGROEP_SKILLS_REPO/);
+  assert.doesNotMatch(install, /CHEFGROEP_SKILLS_REPO=github.com\//);
+  const settings = JSON.parse(fs.readFileSync(path.join(ROOT, '.cursor/settings.json'), 'utf8'));
+  assert.equal(settings.plugins?.['compound-engineering']?.enabled, false);
+  assert.equal(settings.enabledPlugins?.['chef-identity-plane@chefgroep'], true);
+});
+
 test('Gateway terminal wires opt-in bearer auth from COMMANDER_MCP_TOKEN', () => {
   const command = config.terminals?.[0]?.command ?? '';
   // Keep the secret out of environment.json so Cursor cannot pre-expand an

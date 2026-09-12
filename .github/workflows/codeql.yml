@@ -60,6 +60,9 @@ jobs:
           # Host RAM/CPU discovery can exceed the runner cgroup budget.
           ram: 3072
           threads: 2
+          config: |
+            paths-ignore:
+              - vendor
       - name: Perform CodeQL Analysis
         # github/codeql-action/analyze@v4.37.3
         uses: github/codeql-action/analyze@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81
