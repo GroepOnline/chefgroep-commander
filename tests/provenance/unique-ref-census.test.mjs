@@ -206,6 +206,17 @@ function buildCensusRepo() {
   commitAll(dir, '8400 remote with additive docs and settings');
 
   git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'feat/rename-only']);
+  git(dir, ['mv', 'README', 'README-renamed']);
+  commitAll(dir, 'pure rename');
+
+  git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'feat/rename-additive']);
+  git(dir, ['mv', 'README', 'README-renamed']);
+  fs.appendFileSync(path.join(dir, 'README-renamed'), 'new behavior\n');
+  commitAll(dir, 'rename plus additive behavior');
+
+  git(dir, ['checkout', '-q', 'main']);
   return dir;
 }
 
@@ -314,6 +325,18 @@ test('fixture heads for #90 and #94 are class A and carry those PR numbers', () 
     assert.deepEqual(snap.prs, [94]);
     assert.equal(snap.pruneEligible, false);
   }
+});
+
+test('rename-aware numstat keeps pure renames non-additive and counts edits on the renamed path', () => {
+  const dir = fixtureDir;
+  const pureRename = naiveUniqueness({ repoDir: dir, baseRef: 'main', ref: 'feat/rename-only' });
+  const additiveRename = naiveUniqueness({
+    repoDir: dir,
+    baseRef: 'main',
+    ref: 'feat/rename-additive',
+  });
+  assert.equal(pureRename.twoDotAddsBehavior, false);
+  assert.equal(additiveRename.twoDotAddsBehavior, true);
 });
 
 test('census fixtures list #90-#94 once each and reject a second surface for the same head', () => {

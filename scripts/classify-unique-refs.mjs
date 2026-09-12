@@ -128,14 +128,25 @@ export function resolveGitRef(repoDir, rawRef) {
   throw new Error(`unknown ref ${rawRef}`);
 }
 
-function parseNumstat(text) {
+function parseNumstatZ(text) {
   const rows = [];
-  for (const line of text.split('\n')) {
-    if (!line) continue;
-    const [addedRaw, deletedRaw, ...pathParts] = line.split('\t');
-    const filePath = pathParts.join('\t');
+  const fields = text.split('\0');
+  for (let index = 0; index < fields.length; ) {
+    const header = fields[index++];
+    if (!header) continue;
+    const [addedRaw, deletedRaw, ...pathParts] = header.split('\t');
+    let filePath = pathParts.join('\t');
+    let previousPath = null;
+    if (filePath === '') {
+      previousPath = fields[index++] ?? '';
+      filePath = fields[index++] ?? '';
+      if (!previousPath || !filePath) {
+        throw new Error('malformed rename/copy row from git diff --numstat -z');
+      }
+    }
     rows.push({
       path: filePath,
+      ...(previousPath ? { previousPath } : {}),
       added: addedRaw === '-' ? 0 : Number(addedRaw),
       deleted: deletedRaw === '-' ? 0 : Number(deletedRaw),
     });
@@ -155,7 +166,9 @@ export function analyzeTwoDot({ repoDir, baseRef, ref }) {
     .split('\0')
     .filter(Boolean);
   const branchPathSet = new Set(branchPaths);
-  const twoDotRows = parseNumstat(git(repoDir, ['diff', '--numstat', `${gitBase}..${gitRef}`]));
+  const twoDotRows = parseNumstatZ(
+    git(repoDir, ['diff', '--numstat', '-z', `${gitBase}..${gitRef}`])
+  );
   const restricted = twoDotRows.filter((row) => branchPathSet.has(row.path));
   const threeDotPaths = git(repoDir, ['diff', '--name-only', '-z', `${gitBase}...${gitRef}`])
     .split('\0')
