@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 
 const ID_RE = /^[A-Za-z][A-Za-z0-9._:/-]{0,255}$/;
+/** Double-lease protection is single-process: every resolver must share this table. */
 const DEFAULT_TTL_MS = 60_000;
 const MAX_TTL_MS = 24 * 60 * 60 * 1000;
 
