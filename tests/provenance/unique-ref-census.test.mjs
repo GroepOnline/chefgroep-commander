@@ -209,6 +209,14 @@ function buildCensusRepo() {
   return dir;
 }
 
+const NAIVE_FIXTURE_REFS = [
+  'feat/async-execution-runtime',
+  'feat/oauth-introspection',
+  'feat/chatgpt-app',
+  'feat/foundation-reconciliation',
+  'recovery/20260911/execution-workspace-adapter-74bf5a88',
+];
+
 const FIXTURE_REFS = [
   'feat/async-execution-runtime',
   'feat/oauth-introspection',
@@ -249,9 +257,22 @@ function classifyFixture(dir, extra = {}) {
 }
 
 let fixtureDir;
+let fixtureResult;
+let fixtureNaive;
 
 test.before(() => {
   fixtureDir = buildCensusRepo();
+  fixtureResult = classifyFixture(fixtureDir);
+  fixtureNaive = new Map(
+    NAIVE_FIXTURE_REFS.map((ref) => [
+      ref,
+      naiveUniqueness({
+        repoDir: fixtureDir,
+        baseRef: 'main',
+        ref,
+      }),
+    ])
+  );
 });
 
 test.after(() => {
@@ -259,207 +280,163 @@ test.after(() => {
 });
 
 test('feat/async-execution-runtime is class B at eight ahead because FOUNDATION assigns #65', () => {
-  const dir = fixtureDir;
-  {
-    const naive = naiveUniqueness({
-      repoDir: dir,
-      baseRef: 'main',
-      ref: 'feat/async-execution-runtime',
-    });
-    assert.equal(naive.ahead, 8, 'fixture must be eight ahead so ahead-count looks unique');
-    assert.equal(naive.threeDotEmpty, false, 'three-dot leftover patch must remain non-empty');
-    assert.equal(naive.aheadCountWouldMarkUnique, true);
+  const naive = fixtureNaive.get('feat/async-execution-runtime');
+  assert.equal(naive.ahead, 8, 'fixture must be eight ahead so ahead-count looks unique');
+  assert.equal(naive.threeDotEmpty, false, 'three-dot leftover patch must remain non-empty');
+  assert.equal(naive.aheadCountWouldMarkUnique, true);
 
-    const row = byRef(classifyFixture(dir).refs).get('feat/async-execution-runtime');
-    assert.equal(row.class, 'B');
-    assert.equal(row.disposition, 'leftover');
-    assert.match(row.reason, /foundation|#65|landed/i);
-    assert.equal(row.pruneEligible, true);
-    assert.equal(row.landCandidate, false);
-  }
+  const row = byRef(fixtureResult.refs).get('feat/async-execution-runtime');
+  assert.equal(row.class, 'B');
+  assert.equal(row.disposition, 'leftover');
+  assert.match(row.reason, /foundation|#65|landed/i);
+  assert.equal(row.pruneEligible, true);
+  assert.equal(row.landCandidate, false);
 });
 
 test('oauth #88, ChatGPT #83, and foundation #81 are class B despite non-empty three-dot stats', () => {
-  const dir = fixtureDir;
-  {
-    const rows = byRef(classifyFixture(dir).refs);
-    for (const [ref, pr] of [
-      ['feat/oauth-introspection', 88],
-      ['feat/chatgpt-app', 83],
-      ['feat/foundation-reconciliation', 81],
-    ]) {
-      const naive = naiveUniqueness({ repoDir: dir, baseRef: 'main', ref });
-      assert.equal(naive.threeDotEmpty, false, `${ref} three-dot must be non-empty leftover`);
-      const row = rows.get(ref);
-      assert.equal(row.class, 'B', ref);
-      assert.equal(row.disposition, 'leftover', ref);
-      assert.deepEqual(row.prs, [pr], ref);
-      assert.equal(row.pruneEligible, true, ref);
-    }
+  const rows = byRef(fixtureResult.refs);
+  for (const [ref, pr] of [
+    ['feat/oauth-introspection', 88],
+    ['feat/chatgpt-app', 83],
+    ['feat/foundation-reconciliation', 81],
+  ]) {
+    const naive = fixtureNaive.get(ref);
+    assert.equal(naive.threeDotEmpty, false, `${ref} three-dot must be non-empty leftover`);
+    const row = rows.get(ref);
+    assert.equal(row.class, 'B', ref);
+    assert.equal(row.disposition, 'leftover', ref);
+    assert.deepEqual(row.prs, [pr], ref);
+    assert.equal(row.pruneEligible, true, ref);
   }
 });
 
 test('fixture heads for #90 and #94 are class A and carry those PR numbers', () => {
-  const dir = fixtureDir;
-  {
-    const rows = byRef(classifyFixture(dir).refs);
-    const hop = rows.get('cursor/che-222-screenshot-hop-auth-b40f');
-    const snap = rows.get('cursor/che-165-native-snapshot-b40f');
-    assert.equal(hop.class, 'A');
-    assert.equal(hop.disposition, 'unique');
-    assert.deepEqual(hop.prs, [90]);
-    assert.equal(hop.landCandidate, true);
-    assert.equal(snap.class, 'A');
-    assert.equal(snap.disposition, 'unique');
-    assert.deepEqual(snap.prs, [94]);
-    assert.equal(snap.pruneEligible, false);
-  }
+  const rows = byRef(fixtureResult.refs);
+  const hop = rows.get('cursor/che-222-screenshot-hop-auth-b40f');
+  const snap = rows.get('cursor/che-165-native-snapshot-b40f');
+  assert.equal(hop.class, 'A');
+  assert.equal(hop.disposition, 'unique');
+  assert.deepEqual(hop.prs, [90]);
+  assert.equal(hop.landCandidate, true);
+  assert.equal(snap.class, 'A');
+  assert.equal(snap.disposition, 'unique');
+  assert.deepEqual(snap.prs, [94]);
+  assert.equal(snap.pruneEligible, false);
 });
 
 test('census fixtures list #90-#94 once each and reject a second surface for the same head', () => {
-  const dir = fixtureDir;
-  {
-    const result = classifyFixture(dir);
-    assertUniqueSurfaces(result.refs);
-    const prs = result.refs.flatMap((row) => row.prs);
-    for (const n of [90, 91, 92, 93, 94]) {
-      assert.equal(prs.filter((pr) => pr === n).length, 1, `PR #${n} must appear once`);
-    }
-    assert.throws(
-      () =>
-        assertUniqueSurfaces([
-          ...result.refs,
-          {
-            ref: 'cursor/che-222-screenshot-hop-auth-b40f-dup',
-            class: 'A',
-            prs: [90],
-          },
-        ]),
-      /duplicate|second|surface/i
-    );
+  const result = fixtureResult;
+  assertUniqueSurfaces(result.refs);
+  const prs = result.refs.flatMap((row) => row.prs);
+  for (const n of [90, 91, 92, 93, 94]) {
+    assert.equal(prs.filter((pr) => pr === n).length, 1, `PR #${n} must appear once`);
   }
+  assert.throws(
+    () =>
+      assertUniqueSurfaces([
+        ...result.refs,
+        {
+          ref: 'cursor/che-222-screenshot-hop-auth-b40f-dup',
+          class: 'A',
+          prs: [90],
+        },
+      ]),
+    /duplicate|second|surface/i
+  );
 });
 
 test('recovery/20260911/execution-workspace-adapter-74bf5a88 is class C even if hunks look applicable', () => {
-  const dir = fixtureDir;
-  {
-    const naive = naiveUniqueness({
-      repoDir: dir,
-      baseRef: 'main',
-      ref: 'recovery/20260911/execution-workspace-adapter-74bf5a88',
-    });
-    assert.equal(naive.twoDotAddsBehavior, true, 'recovery hunks must look additive');
-    const row = byRef(classifyFixture(dir).refs).get(
-      'recovery/20260911/execution-workspace-adapter-74bf5a88'
-    );
-    assert.equal(row.class, 'C');
-    assert.equal(row.disposition, 'preserve');
-    assert.equal(row.pruneEligible, false);
-    assert.match(row.reason, /recovery/i);
-  }
+  const naive = fixtureNaive.get('recovery/20260911/execution-workspace-adapter-74bf5a88');
+  assert.equal(naive.twoDotAddsBehavior, true, 'recovery hunks must look additive');
+  const row = byRef(fixtureResult.refs).get(
+    'recovery/20260911/execution-workspace-adapter-74bf5a88'
+  );
+  assert.equal(row.class, 'C');
+  assert.equal(row.disposition, 'preserve');
+  assert.equal(row.pruneEligible, false);
+  assert.match(row.reason, /recovery/i);
 });
 
 test('fix/daytona-computer-use-readiness is class A hold-without-PR, not a missing-PR defect', () => {
-  const dir = fixtureDir;
-  {
-    const row = byRef(classifyFixture(dir).refs).get('fix/daytona-computer-use-readiness');
-    assert.equal(row.class, 'A');
-    assert.equal(row.disposition, 'hold-without-pr');
-    assert.deepEqual(row.prs, []);
-    assert.equal(row.pruneEligible, false);
-    assert.equal(row.landCandidate, false);
-    assert.equal(row.missingPr, false);
-  }
+  const row = byRef(fixtureResult.refs).get('fix/daytona-computer-use-readiness');
+  assert.equal(row.class, 'A');
+  assert.equal(row.disposition, 'hold-without-pr');
+  assert.deepEqual(row.prs, []);
+  assert.equal(row.pruneEligible, false);
+  assert.equal(row.landCandidate, false);
+  assert.equal(row.missingPr, false);
 });
 
 test('M5 fixtures stay class A parked and the union check rejects a single-head lint string', () => {
-  const dir = fixtureDir;
-  {
-    const rows = byRef(classifyFixture(dir).refs);
-    assert.equal(rows.get('cursor/che-191-workload-identity-b40f').disposition, 'parked');
-    assert.equal(rows.get('cursor/che-192-placement-lease-b40f').disposition, 'parked');
-    assert.equal(rows.get('cursor/che-193-evidence-refs-b40f').disposition, 'parked');
-    for (const ref of [
-      'cursor/che-191-workload-identity-b40f',
-      'cursor/che-192-placement-lease-b40f',
-      'cursor/che-193-evidence-refs-b40f',
-    ]) {
-      assert.equal(rows.get(ref).class, 'A');
-      assert.equal(rows.get(ref).pruneEligible, false);
-      assert.equal(rows.get(ref).landCandidate, false);
-    }
-    assertM5Union(M5_PACKAGE_JSON_UNION);
-    assert.throws(
-      () =>
-        assertM5Union({
-          lintFragments: ['packages/policy/src/workload.js'],
-          testGlobs: [],
-          scripts: [],
-        }),
-      /union|fragment/i
-    );
+  const rows = byRef(fixtureResult.refs);
+  assert.equal(rows.get('cursor/che-191-workload-identity-b40f').disposition, 'parked');
+  assert.equal(rows.get('cursor/che-192-placement-lease-b40f').disposition, 'parked');
+  assert.equal(rows.get('cursor/che-193-evidence-refs-b40f').disposition, 'parked');
+  for (const ref of [
+    'cursor/che-191-workload-identity-b40f',
+    'cursor/che-192-placement-lease-b40f',
+    'cursor/che-193-evidence-refs-b40f',
+  ]) {
+    assert.equal(rows.get(ref).class, 'A');
+    assert.equal(rows.get(ref).pruneEligible, false);
+    assert.equal(rows.get(ref).landCandidate, false);
   }
+  assertM5Union(M5_PACKAGE_JSON_UNION);
+  assert.throws(
+    () =>
+      assertM5Union({
+        lintFragments: ['packages/policy/src/workload.js'],
+        testGlobs: [],
+        scripts: [],
+      }),
+    /union|fragment/i
+  );
 });
 
 test('two-dot that would delete main-owned lines is not class A', () => {
-  const dir = fixtureDir;
-  {
-    const row = byRef(classifyFixture(dir).refs).get('fix/strip-later-coordinator');
-    assert.equal(row.class, 'B');
-    assert.match(row.reason, /delete|strip|main-owned/i);
-    assert.equal(row.landCandidate, false);
-  }
+  const row = byRef(fixtureResult.refs).get('fix/strip-later-coordinator');
+  assert.equal(row.class, 'B');
+  assert.match(row.reason, /delete|strip|main-owned/i);
+  assert.equal(row.landCandidate, false);
 });
 
 test('plugin-settings remote is not a class A land candidate and is not auto-pruned', () => {
-  const dir = fixtureDir;
-  {
-    const row = byRef(classifyFixture(dir).refs).get('cursor/plugin-settings-8400');
-    assert.equal(row.landCandidate, false);
-    assert.equal(row.pruneEligible, false);
-    assert.equal(row.class, 'B');
-    assert.match(row.reason, /settings/i);
-    assert.equal(isCursorPluginRemote('cursor/plugin-settings-8400'), true);
-  }
+  const row = byRef(fixtureResult.refs).get('cursor/plugin-settings-8400');
+  assert.equal(row.landCandidate, false);
+  assert.equal(row.pruneEligible, false);
+  assert.equal(row.class, 'B');
+  assert.match(row.reason, /settings/i);
+  assert.equal(isCursorPluginRemote('cursor/plugin-settings-8400'), true);
 });
 
 test('stale rewrite with no net-additive path is class B leftover', () => {
-  const dir = fixtureDir;
-  {
-    const row = byRef(classifyFixture(dir).refs).get('stale/behind-rewrite');
-    assert.equal(row.class, 'B');
-    assert.equal(row.landCandidate, false);
-    assert.match(row.reason, /net-additive|delete|main-owned/i);
-  }
+  const row = byRef(fixtureResult.refs).get('stale/behind-rewrite');
+  assert.equal(row.class, 'B');
+  assert.equal(row.landCandidate, false);
+  assert.match(row.reason, /net-additive|delete|main-owned/i);
 });
 
 test('cursor/*-8400 remotes are never land candidates even with additive docs', () => {
-  const dir = fixtureDir;
-  {
-    const row = byRef(classifyFixture(dir).refs).get('cursor/plugin-land-8400');
-    assert.equal(row.landCandidate, false);
-    assert.equal(isCursorPluginRemote(row.ref), true);
-  }
+  const row = byRef(fixtureResult.refs).get('cursor/plugin-land-8400');
+  assert.equal(row.landCandidate, false);
+  assert.equal(isCursorPluginRemote(row.ref), true);
 });
 
 test('classifier given an empty base name fails closed instead of comparing against HEAD', () => {
-  const dir = fixtureDir;
-  {
-    assert.throws(
-      () =>
-        classifyUniqueRefs({
-          repoDir: dir,
-          baseRef: '',
-          refs: ['feat/async-execution-runtime'],
-        }),
-      /base|fail closed|empty/i
-    );
-    const cli = spawnSync(process.execPath, [SCRIPT, `--repo=${dir}`, '--base=', '--json'], {
-      encoding: 'utf8',
-    });
-    assert.notEqual(cli.status, 0);
-    assert.match(`${cli.stderr}${cli.stdout}`, /base|fail closed|empty/i);
-  }
+  assert.throws(
+    () =>
+      classifyUniqueRefs({
+        repoDir: fixtureDir,
+        baseRef: '',
+        refs: ['feat/async-execution-runtime'],
+      }),
+    /base|fail closed|empty/i
+  );
+  const cli = spawnSync(process.execPath, [SCRIPT, `--repo=${fixtureDir}`, '--base=', '--json'], {
+    encoding: 'utf8',
+  });
+  assert.notEqual(cli.status, 0);
+  assert.match(`${cli.stderr}${cli.stdout}`, /base|fail closed|empty/i);
 });
 
 test('FOUNDATION still states that ahead-count is not uniqueness and names the classifier', () => {
