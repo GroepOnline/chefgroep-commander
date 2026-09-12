@@ -10,7 +10,7 @@ The gateway may authenticate incoming MCP requests through a configured HTTPS
 introspection adapter. Commander has no required identity provider. The provider
 owns human login, consent and grants; Commander owns execution policy, device
 routing, jobs and audit. Static bearer and unauthenticated loopback deployments
-retain their existing contracts.
+retain their authentication contracts.
 
 The adapter sends JSON `{token, resource}` to the configured endpoint, with a
 separate resource-server service credential in the Authorization header. An active
@@ -26,7 +26,11 @@ endpoint receives the user token; no issuer discovery is used to choose egress.
 
 MCP sessions bind to authentication kind, subject and plane. Static bearer callers
 have a separate service identity. OAuth identities cannot use or delete another
-identity's session. OAuth execution retry keys also include the principal.
+identity's session. Authenticated GET and DELETE requests and all noninitialize
+POST requests require an existing session owned by the authenticated identity.
+Initialization rejects a supplied session ID and creates a fresh bound session.
+Unauthenticated loopback GET/DELETE transport probes retain their existing behavior.
+OAuth execution retry keys also include the principal.
 
 ## Authorization
 

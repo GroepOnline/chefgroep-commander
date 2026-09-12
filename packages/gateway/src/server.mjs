@@ -1537,15 +1537,24 @@ export function createGateway(options) {
     }
 
     const requestedSession = req.headers['mcp-session-id'];
-    if (requestedSession && mcpSessions.has(String(requestedSession)) &&
-      !sameGatewayIdentity(mcpSessions.get(String(requestedSession)).identity, identity)) {
-      authFailure(new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token'));
-      return;
+    function resolveOwnedSession() {
+      const sessionId = requestedSession ? String(requestedSession) : null;
+      const session = mcpSessions.get(sessionId);
+      if (!session) {
+        res.writeHead(sessionId ? 404 : 400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' }));
+        return null;
+      }
+      if (!sameGatewayIdentity(session.identity, identity)) {
+        authFailure(new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token'));
+        return null;
+      }
+      return sessionId;
     }
-    if (oauth && ['GET', 'DELETE'].includes(req.method) && (!requestedSession || !mcpSessions.has(String(requestedSession)))) {
-      res.writeHead(requestedSession ? 404 : 400, { ...headers, 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ error: requestedSession ? 'unknown session' : 'missing Mcp-Session-Id' }));
-      return;
+
+    // Unauthenticated loopback clients retain their sessionless transport probe.
+    if ((oauth || bearerToken) && ['GET', 'DELETE'].includes(req.method)) {
+      if (!resolveOwnedSession()) return;
     }
 
     if (req.method === 'GET') {
@@ -1599,21 +1608,18 @@ export function createGateway(options) {
     }
 
     const isInitialize = msg.method === 'initialize';
-    const sessionHeader = req.headers['mcp-session-id'];
-    let sessionId = sessionHeader ? String(sessionHeader) : null;
-
-    if (!isInitialize) {
-      if (!sessionId || !mcpSessions.has(sessionId)) {
-        const status = sessionId ? 404 : 400;
-        res.writeHead(status, { ...headers, 'Content-Type': 'application/json' });
-        res.end(
-          JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' })
-        );
+    let sessionId;
+    if (isInitialize) {
+      if (requestedSession !== undefined) {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'initialize must not include Mcp-Session-Id' }));
         return;
       }
-    } else {
       sessionId = crypto.randomUUID();
       mcpSessions.set(sessionId, { created: Date.now(), identity });
+    } else {
+      sessionId = resolveOwnedSession();
+      if (!sessionId) return;
     }
 
     let body;

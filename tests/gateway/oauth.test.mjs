@@ -144,6 +144,45 @@ test('session ownership is enforced for POST, GET, DELETE and static credentials
   assert.equal((await request(f.url, { token: 'alice', method: 'GET' })).status, 400);
 });
 
+test('protected session admission rejects missing, unknown and foreign IDs for every method', async (t) => {
+  const staticToken = 'static-commander-secret-0123456789';
+  const f = await fixture(t, { bearerToken: staticToken, response: (token) => active(token) });
+  const body = { jsonrpc: '2.0', id: 2, method: 'ping' };
+  for (const token of ['alice', staticToken]) {
+    const foreignSession = await f.start('bob');
+    for (const method of ['POST', 'GET', 'DELETE']) {
+      for (const [session, status] of [[undefined, 400], ['unknown-session', 404], [foreignSession, 403]]) {
+        const res = await request(f.url, { token, session, method, body });
+        assert.equal(res.status, status, `${token}/${method}/${session}`);
+      }
+      const ownedSession = await f.start(token);
+      assert.equal((await request(f.url, { token, session: ownedSession, method, body })).status,
+        method === 'DELETE' ? 204 : 200);
+    }
+    assert.equal((await request(f.url, { token: 'bob', session: foreignSession, body })).status, 200);
+    const ownedSession = await f.start(token);
+    for (const session of [ownedSession, foreignSession, 'unknown-session']) {
+      assert.equal((await request(f.url, { token, session })).status, 400);
+    }
+    assert.equal((await request(f.url, { token, session: ownedSession, body })).status, 200);
+  }
+});
+
+test('static-only authentication requires owned GET and DELETE sessions', async (t) => {
+  const token = 'static-commander-secret-0123456789';
+  const gateway = createGateway({ deviceId: 'static-device', cwd: os.tmpdir(), bearerToken: token });
+  const { url } = await gateway.listen();
+  t.after(() => gateway.close());
+  for (const method of ['GET', 'DELETE']) {
+    assert.equal((await request(url, { token, method })).status, 400);
+    assert.equal((await request(url, { token, method, session: 'unknown-session' })).status, 404);
+    const res = await request(url, { token });
+    assert.equal(res.status, 200);
+    assert.equal((await request(url, { token, method, session: res.headers.get('mcp-session-id') })).status,
+      method === 'DELETE' ? 204 : 200);
+  }
+});
+
 test('read scope admits explicit readonly actions and rejects mutation before routing', async (t) => {
   const forwarded = [];
   const f = await fixture(t, {
