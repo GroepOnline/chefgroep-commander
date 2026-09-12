@@ -217,20 +217,14 @@ async function featureScreenshot(mcpUrl, deviceId) {
         image_omit_reason: body.image_omit_reason,
       };
     } catch (error) {
-      const code = error?.rpcError?.data?.code || error?.code || error?.message;
-      const skipCodes = new Set([
-        'SCREEN_CAPTURE_DISABLED',
-        'SCREEN_CAPTURE_AUTH_REQUIRED',
-        'SCREEN_CAPTURE_FAILED',
-        'RPC_FAILED',
-        'http_rpc_error',
-      ]);
-      if (skipCodes.has(code) || /SCREEN_CAPTURE|no-display/i.test(String(code))) {
-        const skip = {
-          feature: 'screenshot',
-          skipped: true,
-          reason: String(code),
-        };
+      const rpcCode = error?.rpcError?.code;
+      const display = process.env.DISPLAY || process.env.WAYLAND_DISPLAY;
+      let reason = null;
+      if (rpcCode === -32005) reason = 'SCREEN_CAPTURE_DISABLED';
+      else if (rpcCode === -32007) reason = 'SCREEN_CAPTURE_AUTH_REQUIRED';
+      else if (rpcCode === -32006 && !display) reason = 'no-display';
+      if (reason) {
+        const skip = { feature: 'screenshot', skipped: true, reason, rpcCode };
         const err = new Error('screenshot skipped');
         err.skip = skip;
         throw err;

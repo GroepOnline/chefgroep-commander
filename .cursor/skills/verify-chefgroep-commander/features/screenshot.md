@@ -27,15 +27,15 @@ Preconditions:
   `node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --url http://127.0.0.1:18791/mcp --feature screenshot --out artifacts/screenshot.json`.
 - **Pass.** Typed `structuredContent` with `file_ref` / `blob_ref` and no
   leaked binary path in `/healthz`.
-- **Skip.** Helper exit 2 with `skipped` and a reason (`no-display`,
-  `SCREEN_CAPTURE_DISABLED`, `SCREEN_CAPTURE_AUTH_REQUIRED`). Record that
-  as skip, not verified.
+- **Skip.** Helper exit 2 only for JSON-RPC `-32005` (disabled), `-32007`
+  (auth required), or `-32006` when `DISPLAY`/`WAYLAND_DISPLAY` are unset
+  (`no-display`). Generic `http_rpc_error` is a **fail**, not a skip.
 - **Proof.** Artifact includes either image metadata or the skip code.
 
 ## Gotchas
 
-- Screenshot hop auth (caller identity before `has()`/`forward`) may land
-  via a follow-up PR. On `main` without that change, unauthenticated
-  capture can still fail for other reasons (disabled policy, no portal).
+- A sanitizing MCP client collapses typed `SCREEN_CAPTURE_*` strings. Skip
+  uses the numeric JSON-RPC codes (`-32005`, `-32007`, `-32006` without a
+  display), not `http_rpc_error`.
 - Other tools may still enumerate devices; that is not screenshot proof.
 - Never commit capture bytes into git or Linear.

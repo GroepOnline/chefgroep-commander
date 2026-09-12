@@ -22,9 +22,14 @@ Same-brief: recommend one base and name one or two grafts from losers.
 ## Independence
 
 Do not trust baker STATUS. Read the owned diff. A wall-crossing edit is HOLD.
+Self-accepted ADRs or undisclosed hook bypasses are HOLD reasons.
 
 SHA vs tip: name the OID scored. If the parent already moved the tip, say
-the verdict does not cover the new OID.
+the verdict does not cover the new OID. Prefer re-running gates on an
+archive/worktree of that OID, with the merge-base SHA as an environment
+control when the harness itself is failing. For each rubric invariant a baker
+says a test enforces, flip that invariant in the throwaway tree and confirm
+the named test fails; a test that stays green is a HOLD reason.
 
 ## Not in scope
 

@@ -25,7 +25,8 @@ test('chefgroep-arena skill is a promotion-ready overlay of donor /arena', () =>
   assert.match(body, /same-brief/);
   assert.match(body, /## File-ownership walls/);
   assert.match(body, /## SHA-scoped judge/);
-  assert.match(body, /enumerated glob/);
+  assert.match(body, /node --test --test-reporter spec/);
+  assert.match(body, /last `&&` command/);
   assert.match(body, /egress-scan\.json/);
   assert.match(body, /git add -u/);
   assert.match(body, /ManagePullRequest/);
@@ -48,8 +49,11 @@ test('chefgroep-arena ships baker/judge/coordinator contracts and a copy path', 
   const promotion = fs.readFileSync(PROMOTION, 'utf8');
   assert.match(promotion, /skills\/chefgroep-arena/);
   assert.match(promotion, /CHEFGROEP_SKILLS_/);
-  assert.match(promotion, /verify-chefgroep-commander` stays/);
+  assert.match(promotion, /strip every `\(repo-local\)`/);
+  assert.match(read('references/judge-contract.md'), /flip that invariant/);
   assert.match(read('references/baker-contract.md'), /Do not open pull requests/);
+  assert.match(read('references/baker-contract.md'), /node --test --test-reporter spec/);
+  assert.match(read('references/coordinator-checklist.md'), /git -C/);
   assert.match(read('references/judge-contract.md'), /SHIP or HOLD/);
   assert.match(read('references/coordinator-checklist.md'), /head branch/);
 });

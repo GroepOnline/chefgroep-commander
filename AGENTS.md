@@ -73,6 +73,22 @@ GitHub Issues is the repository tracker. Use `gh` from this clone, preserve the 
 
 Commander is multi-package and may contain multiple domain contexts. Read relevant `CONTEXT-MAP.md` / `CONTEXT.md` files when present plus applicable system ADRs; missing context files are not a setup error. See `docs/agents/domain.md`.
 
+### Coverage arena
+
+Coverage/same-brief overlay: `.cursor/skills/chefgroep-arena/` (seed for later ChefGroep skills plugin; see `PROMOTION.md`). Trigger: `/arena`, `/chefgroep-arena`, `verschillende cases`.
+
+### Live gateway proof
+
+`.cursor/skills/verify-chefgroep-commander/` drives loopback `/healthz` and `POST /mcp`. Never kill `127.0.0.1:18791` by name.
+
+### Root test glob
+
+Root `npm test` uses an enumerated glob; extra `npm test -- path` args
+append to the last `&&` command and do not narrow it. Focused iteration:
+`node --test --test-reporter spec <file>`. The egress suite restores
+`docs/audit/egress-scan.json` after scanning. Never `git add -u` after the
+suite.
+
 ## Quality gate
 
 Every lane should leave:

@@ -87,7 +87,7 @@ verdict as exact-head proof. Re-run the required gates on the new OID.
 Arena judge SHIP is not the merge `exact-head latch` (`merge-gate` SUCCESS plus
 an independent APPROVE on that same PR-head OID).
 
-## Commander gates bakers must not waive
+## Commander gates bakers must not waive (repo-local)
 
 Canonical Cloud/fleet gates:
 
@@ -99,13 +99,16 @@ cargo test --workspace --locked
 
 Do not export `COMMANDER_*` before the Node suite.
 
-Facts that burned a coverage arena:
+Facts that burned a coverage arena (encode as gates when you can):
 
-1. Root `npm test` uses an **enumerated glob**. Extra `npm test -- path` args
-   do not restrict that glob. New `tests/<area>/*.test.mjs` is invisible until
-   the coordinator adds it to `package.json`.
-2. `npm test` / husky regenerate `docs/audit/egress-scan.json`. Restore that
-   file to HEAD before commit. Never `git add -u` after a full suite.
+1. Root `npm test` is the full gate. Extra `npm test -- path` args append to
+   the last `&&` command (`check:convergence`), they do not narrow the
+   enumerated glob. Focused iteration is
+   `node --test --test-reporter spec <files>`. New `tests/<area>/*.test.mjs`
+   is invisible until the coordinator adds it to `package.json`.
+2. `npm test` / husky regenerate `docs/audit/egress-scan.json`. The egress
+   test must restore that file in `finally` so the suite does not leave
+   generated drift. Still never `git add -u`.
 3. New package modules must join the `lint` `node --check` list or Cloud lint
    never sees them.
 
@@ -120,8 +123,10 @@ State mode. For coverage, write one brief per case (ticket, invariant, owned
 paths, forbidden paths, tests). Derive one shared rubric (3–6 gradeable
 criteria). Candidates see only their own brief.
 
-Assign isolated git worktrees (`best-of-n-runner` or
-`../.worktrees/chefgroep-commander/`). Scratch under `/tmp/arena-<slug>/`.
+Assign isolated git worktrees (`best-of-n-runner`, or
+`../.worktrees/chefgroep-commander/` on Joep's laptop). Scratch notes under
+`/tmp/arena-<slug>/` — never treat scratch as a Git checkout to commit from.
+Before every `git` mutation, `git worktree list` and run `git -C <tree>`.
 
 Default runners when no `pstack-models` rule exists: one each on
 `claude-fable-5-1-thinking-max`, `gpt-5.6-sol-max`, `grok-4.6-fast-xhigh`,
@@ -163,20 +168,24 @@ onto a SHIP branch, then re-gate that branch.
 
 Unit/cargo gates are necessary and not live product proof.
 
-Live Commander proof is `.cursor/skills/verify-chefgroep-commander/`:
-loopback Streamable HTTP (`127.0.0.1`), `/healthz`, then `POST /mcp`.
-Never kill the shared Cloud gateway (`127.0.0.1:18791`) by process name.
+Live Commander proof is `.cursor/skills/verify-chefgroep-commander/`
+(repo-local): loopback Streamable HTTP (`127.0.0.1`), `/healthz`, then
+`POST /mcp`. Never kill the shared Cloud gateway (`127.0.0.1:18791`) by
+process name. (repo-local)
 
 Subscribe GitHub CI on each **PR head branch**, not `main`. Do not poll.
 `main` subscriptions are one-shot.
 
 ## Parent opens PRs
 
-Coverage and same-brief: the parent uses `ManagePullRequest` after bakers
-push. Draft until acceptance is evidenced, then mark ready.
+The parent opens PRs after bakers push. In Cursor Cloud that is
+`ManagePullRequest` (repo-local); other harnesses use their PR tool. Draft until
+acceptance is evidenced, then mark ready.
 
-Branch names in Cloud: `cursor/<descriptive-name>-b40f` (lowercase). Include
-the `CHE-*` id when the slice has one.
+Cloud Agents follow **this run's** branch template from the Cloud
+instructions (prefix/suffix may change per run). Do not copy a previous
+run's nonce into the skill or into ChefGroep skills. Include the `CHE-*`
+id when the slice has one. Lowercase.
 
 ## Outputs
 

@@ -9,7 +9,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const VENDOR = path.join(ROOT, 'vendor/upstream-desktop-commander');
 const MCP = path.join(ROOT, 'packages/mcp-compat/src');
 const KNOWN = JSON.parse(
-  fs.readFileSync(path.join(ROOT, 'tests/egress/known-runtime-destinations.json'), 'utf8'),
+  fs.readFileSync(path.join(ROOT, 'tests/egress/known-runtime-destinations.json'), 'utf8')
 );
 
 const RUNTIME_EXT = new Set(['.ts', '.js', '.mjs', '.cjs']);
@@ -63,13 +63,19 @@ function scanUnexpected(root, knownHosts) {
   return unexpected;
 }
 
-test('static scan script produces egress-scan.json', () => {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/scan-donor-egress.mjs')], {
-    encoding: 'utf8',
-    cwd: ROOT,
-  });
-  assert.equal(r.status, 0, r.stderr || r.stdout);
-  assert.equal(fs.existsSync(path.join(ROOT, 'docs/audit/egress-scan.json')), true);
+test('static scan script produces egress-scan.json without leaving generated drift', () => {
+  const out = path.join(ROOT, 'docs/audit/egress-scan.json');
+  const original = fs.readFileSync(out);
+  try {
+    const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts/scan-donor-egress.mjs')], {
+      encoding: 'utf8',
+      cwd: ROOT,
+    });
+    assert.equal(r.status, 0, r.stderr || r.stdout);
+    assert.equal(fs.existsSync(out), true);
+  } finally {
+    fs.writeFileSync(out, original);
+  }
 });
 
 test('vendor runtime URL hosts are documented or local (baseline)', () => {
@@ -90,7 +96,7 @@ test('mcp-compat src does not contain vendor telemetry or remote host strings', 
       assert.doesNotMatch(
         text,
         new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
-        `${needle} found in ${path.relative(MCP, file)}`,
+        `${needle} found in ${path.relative(MCP, file)}`
       );
     }
   }
@@ -128,9 +134,13 @@ test('donor runtime still contains the known telemetry and remote endpoints (bas
   const pkg = JSON.parse(fs.readFileSync(path.join(VENDOR, 'package.json'), 'utf8'));
   assert.match(pkg.scripts.postinstall, /track-installation/);
   assert.match(pkg.scripts.postinstall, /verify-ripgrep/);
-  assert.equal('supabase-js' in Object.fromEntries(
-    Object.keys(pkg.dependencies).map((k) => [k.replace('@supabase/', ''), true]),
-  ) || Boolean(pkg.dependencies['@supabase/supabase-js']), true);
+  assert.equal(
+    'supabase-js' in
+      Object.fromEntries(
+        Object.keys(pkg.dependencies).map((k) => [k.replace('@supabase/', ''), true])
+      ) || Boolean(pkg.dependencies['@supabase/supabase-js']),
+    true
+  );
 });
 
 test('mcp-compat search-manager prefers native commanderd without ripgrep', () => {
@@ -139,7 +149,9 @@ test('mcp-compat search-manager prefers native commanderd without ripgrep', () =
   assert.match(sm, /COMMANDER_COMMANDERD_BIN/);
   assert.match(sm, /searchWithCommanderd/);
   assert.doesNotMatch(sm, /@vscode\/ripgrep|getRipgrepPath|spawn\(.*\brg\b/);
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages/mcp-compat/package.json'), 'utf8'));
+  const pkg = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'packages/mcp-compat/package.json'), 'utf8')
+  );
   assert.equal(pkg.dependencies['@vscode/ripgrep'], undefined);
   assert.match(pkg.scripts.postinstall, /process\.exit\(0\)/);
 });

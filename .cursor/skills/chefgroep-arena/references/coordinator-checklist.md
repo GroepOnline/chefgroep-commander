@@ -6,9 +6,9 @@ Parent agent, not bakers.
 
 - [ ] Mode chosen (coverage vs same-brief) and written down
 - [ ] Disjoint path sets; `package.json` marked coordinator-owned
-- [ ] Isolated worktrees
+- [ ] Isolated worktrees (`git worktree list`); one `git -C <tree>` per tree
 - [ ] Rubric is gradeable
-- [ ] Baker contract attached verbatim
+- [ ] Baker contract attached verbatim (focused tests = `node --test`, not `npm test --`)
 
 ## After bakers
 
@@ -23,6 +23,13 @@ Parent agent, not bakers.
 - [ ] GitHub CI subscribed on each **head branch**, not `main`
 - [ ] No `ce-babysit-pr`; `auto_babysit: false`
 
+## Before any coordinator commit
+
+- [ ] `git rev-parse --show-toplevel` is the intended product root, not a
+      leftover arena worktree
+- [ ] `git branch --show-current` is the intended branch
+- [ ] Scratch (`/tmp/arena-*`) is not a checkout you commit from
+
 ## Do not
 
 - `git add -u` after `npm test`
@@ -30,3 +37,4 @@ Parent agent, not bakers.
 - Graft product code across coverage cases
 - Kill `127.0.0.1:18791` by process name
 - Feature-PR a fleet migration
+- Bake a Cloud run nonce into a portable ChefGroep skill

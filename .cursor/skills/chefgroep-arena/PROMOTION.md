@@ -7,20 +7,21 @@ Generated plugin trees stay gitignored under `.cursor/plugins/chefgroep-skills/`
 
 ## What to copy
 
-Copy this directory into the meta-repo as `skills/chefgroep-arena/`:
+Copy this directory into the meta-repo as `skills/chefgroep-arena/`, then
+**strip every `(repo-local)` marked passage** (grep for that token).
 
-- `SKILL.md` (frontmatter + procedure)
-- `USAGE.md`
-- `references/*.md`
-- this file, or fold it into the plugin README
-
-Keep YAML frontmatter (`name`, `description`, `owner`, `plane`, `domain`).
-Keep `invocable-by` so Pi, Codex, Claude, and Cursor can all load it.
+Keep YAML frontmatter (`name`, `description`, `owner`, `plane`, `domain`,
+`invocable-by`). Also keep `disable-model-invocation`: this seed sets it
+`false` on purpose so coverage phrasing auto-triggers. Donor `/arena` uses
+`true`. Re-decide per harness; do not copy or revert the flag blindly.
 
 ## What not to copy
 
+- Any paragraph tagged `(repo-local)`
 - Cursor Task slugs (`cursor-grok-*`)
 - Cursor plugin enablement, `.cursor/settings.json` CE toggles, `cursor-agent`
+- Harness-only tools (`ManagePullRequest`, `cursor-subscriptions`, Cloud
+  branch prefix/suffix / run nonces)
 - Commander-only helpers (`verify-chefgroep-commander`, `packages/`, `scripts/`)
 - Arena scratch, PR numbers, baker SHAs, `/tmp/arena-*` paths as if they were API
 
@@ -39,10 +40,9 @@ this overlay; do not move its helper into the meta-repo.
 ## Invariants that must survive copy
 
 - Coverage vs same-brief is a mode switch, not a nickname for `/arena`.
-- File-ownership walls; coordinator-owned `package.json` glob/lint.
+- File-ownership walls; coordinator-owned shared wiring.
 - SHA-scoped judge; re-gate after tip moves.
-- Restore generated `docs/audit/egress-scan.json`; never `git add -u` after
-  `npm test`.
+- Generated audit/scan artifacts are not commit fodder.
 - Parent opens PRs; bakers push only.
 - No fleet migration from a feature PR.
 - `kater_pr_gate`, not `ce-babysit-pr`.

@@ -11,18 +11,29 @@ Give every baker this contract plus its own brief and worktree path.
 
 ## Gates
 
-Run the gates that apply to the owned paths. On Cloud/fleet:
+Run the gates that apply to the owned paths. On Cloud/fleet the canonical
+full gate is:
 
 ```bash
 npm run lint
 COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test
 ```
 
+Focused iteration (does **not** replace the full gate):
+
+```bash
+node --test --test-reporter spec tests/<area>/<file>.test.mjs
+```
+
+`npm test -- <file>` appends `<file>` to the last `&&` command in the
+`test` script (`check:convergence`). It does not narrow the glob.
+
 Rust-owned slices also run `cargo test --workspace --locked`.
 
 If `lint` does not `node --check` a new module, stop and tell the coordinator
 instead of skipping. If new tests live outside the `package.json` `test` glob,
-tell the coordinator; `npm test -- path` still runs the full hardcoded glob.
+tell the coordinator. Never `--no-verify`. ADRs the baker writes stay
+`Proposed` until PR review.
 
 ## Commit hygiene
 
