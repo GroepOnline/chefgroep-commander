@@ -351,6 +351,7 @@ test('unknown, undeclared and aged-out capability state all fail closed', () => 
     [persistentDevice({ capability_state: 'unknown' }), 'capability_state_unknown'],
     [persistentDevice({ capability_state: 'stale' }), 'capability_state_stale'],
     [persistentDevice({ capabilities_observed_at_ms: null }), 'capability_state_unknown'],
+    [persistentDevice({ capabilities_observed_at_ms: START_MS + 1 }), 'capability_state_unknown'],
     [persistentDevice({ capabilities_observed_at_ms: START_MS - 600_000 }), 'capability_state_stale'],
   ]) {
     const placement = new PlacementResolver({ inventory: [record], now: time.now });

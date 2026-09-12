@@ -199,6 +199,7 @@ function normalizeInventorySource(inventory) {
 function capabilityState(target, now, maxAgeMs) {
   if (target.capability_state !== 'fresh') return target.capability_state;
   if (target.capabilities_observed_at_ms === null) return 'unknown';
+  if (target.capabilities_observed_at_ms > now) return 'unknown';
   if (now - target.capabilities_observed_at_ms > maxAgeMs) return 'stale';
   return 'fresh';
 }
