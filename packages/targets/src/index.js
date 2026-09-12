@@ -12,3 +12,21 @@ export { SANDBOX_PROFILES, SANDBOX_PROFILE_NAMES, sandboxProfile } from './profi
 export { WorkloadGrantBroker, CommandWorkloadGrantBroker, WorkloadGrantError, requireGrantBroker, validateGitGrant } from './grants.js';
 export { RepositoryPolicy, RepositoryPolicyError, GitHubRepositoryPolicy, requireRepositoryPolicy } from './repository-policy.js';
 export { ArtifactResolutionError, parseCommanderdArtifactRef, requireArtifactResolver, resolveCommanderdArtifact } from './artifacts.js';
+export {
+  CAPABILITY_STATES,
+  ISOLATION_LEVELS,
+  PLACEMENT_CLASSES,
+  PLACEMENT_LIFECYCLES,
+  PlacementError,
+  PlacementResolver,
+  TARGET_STATES,
+  TargetInventory,
+  intersectCapabilities,
+  normalizeTargetRecord,
+} from './placement.js';
+export {
+  PLACEMENT_DEFAULT_LEASE_TTL_MS,
+  PLACEMENT_MAX_LEASE_TTL_MS,
+  TargetLeaseError,
+  TargetLeaseTable,
+} from './placement-lease.js';
