@@ -451,6 +451,42 @@ test('WORKSPACE forbids nested worktrees and names Cloud sequential checkout', (
   assert.match(text, /worktree remove --force/);
 });
 
+test('origin/ prefixed remotes classify against named origin/main without requiring local branches', () => {
+  const dir = buildCensusRepo();
+  try {
+    git(dir, ['update-ref', 'refs/remotes/origin/main', 'main']);
+    git(dir, [
+      'update-ref',
+      'refs/remotes/origin/feat/async-execution-runtime',
+      'feat/async-execution-runtime',
+    ]);
+    git(dir, [
+      'update-ref',
+      'refs/remotes/origin/cursor/che-222-screenshot-hop-auth-b40f',
+      'cursor/che-222-screenshot-hop-auth-b40f',
+    ]);
+    git(dir, ['branch', '-D', 'feat/async-execution-runtime']);
+    git(dir, ['branch', '-D', 'cursor/che-222-screenshot-hop-auth-b40f']);
+    const result = classifyUniqueRefs({
+      repoDir: dir,
+      baseRef: 'origin/main',
+      refs: [
+        'origin/feat/async-execution-runtime',
+        'origin/cursor/che-222-screenshot-hop-auth-b40f',
+      ],
+      pullRequests: {
+        'cursor/che-222-screenshot-hop-auth-b40f': [90],
+      },
+    });
+    const rows = byRef(result.refs);
+    assert.equal(rows.get('feat/async-execution-runtime').class, 'B');
+    assert.equal(rows.get('cursor/che-222-screenshot-hop-auth-b40f').class, 'A');
+    assert.deepEqual(rows.get('cursor/che-222-screenshot-hop-auth-b40f').prs, [90]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('CONCEPTS defines unique-diff, linked worktree, recovery, and stack procedure', () => {
   const text = fs.readFileSync(path.join(ROOT, 'CONCEPTS.md'), 'utf8');
   assert.match(text, /### unique-diff uniqueness/);

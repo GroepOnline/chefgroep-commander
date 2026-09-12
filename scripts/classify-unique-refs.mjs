@@ -113,6 +113,21 @@ function git(repoDir, args) {
   return result.stdout.trim();
 }
 
+export function resolveGitRef(repoDir, rawRef) {
+  const name = String(rawRef ?? '').trim();
+  if (!name) throw new Error('ref is required');
+  const normalized = normalizeRef(name);
+  const candidates = [name, normalized, `origin/${normalized}`];
+  const seen = new Set();
+  for (const candidate of candidates) {
+    if (!candidate || seen.has(candidate)) continue;
+    seen.add(candidate);
+    const result = gitRaw(repoDir, ['rev-parse', '--verify', '--quiet', `${candidate}^{commit}`]);
+    if (result.status === 0 && result.stdout.trim()) return candidate;
+  }
+  throw new Error(`unknown ref ${rawRef}`);
+}
+
 function parseNumstat(text) {
   const rows = [];
   for (const line of text.split('\n')) {
@@ -133,14 +148,16 @@ function isSettingsPath(filePath) {
 }
 
 export function analyzeTwoDot({ repoDir, baseRef, ref }) {
-  const mergeBase = git(repoDir, ['merge-base', baseRef, ref]);
-  const branchPaths = git(repoDir, ['diff', '--name-only', '-z', mergeBase, ref])
+  const gitBase = resolveGitRef(repoDir, baseRef);
+  const gitRef = resolveGitRef(repoDir, ref);
+  const mergeBase = git(repoDir, ['merge-base', gitBase, gitRef]);
+  const branchPaths = git(repoDir, ['diff', '--name-only', '-z', mergeBase, gitRef])
     .split('\0')
     .filter(Boolean);
   const branchPathSet = new Set(branchPaths);
-  const twoDotRows = parseNumstat(git(repoDir, ['diff', '--numstat', `${baseRef}..${ref}`]));
+  const twoDotRows = parseNumstat(git(repoDir, ['diff', '--numstat', `${gitBase}..${gitRef}`]));
   const restricted = twoDotRows.filter((row) => branchPathSet.has(row.path));
-  const threeDotPaths = git(repoDir, ['diff', '--name-only', '-z', `${baseRef}...${ref}`])
+  const threeDotPaths = git(repoDir, ['diff', '--name-only', '-z', `${gitBase}...${gitRef}`])
     .split('\0')
     .filter(Boolean);
   const addsOnBranchPaths = restricted.filter((row) => row.added > 0);
@@ -161,12 +178,14 @@ export function analyzeTwoDot({ repoDir, baseRef, ref }) {
 }
 
 export function naiveUniqueness({ repoDir, baseRef, ref }) {
-  const aheadRaw = gitRaw(repoDir, ['rev-list', '--count', `${baseRef}..${ref}`]);
+  const gitBase = resolveGitRef(repoDir, baseRef);
+  const gitRef = resolveGitRef(repoDir, ref);
+  const aheadRaw = gitRaw(repoDir, ['rev-list', '--count', `${gitBase}..${gitRef}`]);
   if (aheadRaw.status !== 0) {
     throw new Error(aheadRaw.stderr || `rev-list ${baseRef}..${ref}`);
   }
   const ahead = Number(aheadRaw.stdout.trim());
-  const behind = Number(git(repoDir, ['rev-list', '--count', `${ref}..${baseRef}`]));
+  const behind = Number(git(repoDir, ['rev-list', '--count', `${gitRef}..${gitBase}`]));
   const analysis = analyzeTwoDot({ repoDir, baseRef, ref });
   return {
     ahead,
