@@ -3,5 +3,8 @@
     "compound-engineering": {
       "enabled": false
     }
+  },
+  "enabledPlugins": {
+    "chef-identity-plane@chefgroep": true
   }
 }
