@@ -83,20 +83,23 @@ function capClass(requested, maxClass) {
   return requested;
 }
 
-function isUnboundedRate(value) {
-  return value == null || value === Infinity || value <= 0;
+function finitePositiveNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null;
 }
 
 function boundRate(requested, cap) {
-  if (isUnboundedRate(requested)) return cap;
-  if (cap === Infinity) return requested;
-  return Math.min(Number(requested), cap);
+  if (requested == null || requested === Infinity || requested <= 0) return cap;
+  const value = finitePositiveNumber(requested);
+  if (value == null) return cap;
+  if (cap === Infinity) return value;
+  return Math.min(value, cap);
 }
 
 function boundBudget(requested, cap) {
   if (cap == null) return requested ?? null;
-  if (requested == null) return cap;
-  return Math.min(Number(requested), cap);
+  if (requested == null || requested === Infinity) return cap;
+  if (typeof requested !== 'number' || !Number.isFinite(requested) || requested < 0) return cap;
+  return Math.min(requested, cap);
 }
 
 /**

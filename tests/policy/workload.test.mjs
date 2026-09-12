@@ -259,6 +259,27 @@ test('applyWorkloadPolicy caps background class and leaves interactive unbounded
   assert.deepEqual(background.capabilities, ['process.exec:sandboxed']);
 });
 
+test('malformed numeric overrides cannot disable the background envelope', () => {
+  const background = applyWorkloadPolicy('background', {
+    class: 'sandboxed',
+    rateLimits: { execPerMinute: Number.NaN, writePerMinute: 'nope', screenPerMinute: {} },
+    budgets: { wallTimeMs: Number.NaN, stepCount: 'nope', captureFiles: {}, captureBytes: -1 },
+    capabilities: ['process.exec:sandboxed'],
+  });
+
+  assert.deepEqual(background.rateLimits, WORKLOAD_POLICY.background.rateLimits);
+  assert.deepEqual(background.budgets, WORKLOAD_POLICY.background.budgets);
+
+  const policy = Policy.sandboxed({
+    principal: { id: 'joep', kind: 'human' },
+    workload: { kind: 'background', id: 'malformed-quotas' },
+    rateLimits: { execPerMinute: Number.NaN },
+    budgets: { stepCount: Number.NaN },
+  });
+  assert.equal(policy.rateLimits.execPerMinute, WORKLOAD_POLICY.background.rateLimits.execPerMinute);
+  assert.equal(policy.budgets.stepCount, WORKLOAD_POLICY.background.budgets.stepCount);
+});
+
 test('rotating workload feature ids does not split a principal kind rate limit', () => {
   const principal = { id: 'joep', kind: 'human' };
   const policy = Policy.sandboxed({
