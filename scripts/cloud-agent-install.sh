@@ -177,6 +177,12 @@ fi
 cargo fetch --locked
 cargo build --release --locked -p commanderd
 
+# Portable CE skills (ce-*/lfg) live in ~/.agents/skills, not in git.
+# ChefGroep meta-skills sync is a no-op until CHEFGROEP_SKILLS_REPO is set.
+chmod +x scripts/sync-ce-portable-skills.sh scripts/sync-chefgroep-skills.sh
+bash scripts/sync-ce-portable-skills.sh
+bash scripts/sync-chefgroep-skills.sh
+
 # Fail the Build instead of snapshotting a subtly broken agent environment.
 node scripts/cloud-agent-doctor.mjs --build
 
