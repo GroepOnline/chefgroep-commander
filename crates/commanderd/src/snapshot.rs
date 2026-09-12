@@ -837,10 +837,7 @@ fn now_ms() -> u64 {
 }
 
 fn random_error(error: getrandom::Error) -> io::Error {
-    io::Error::new(
-        io::ErrorKind::Other,
-        format!("secure random generation failed: {error}"),
-    )
+    io::Error::other(format!("secure random generation failed: {error}"))
 }
 
 fn snapshot_not_found(snapshot_id: &str) -> io::Error {
