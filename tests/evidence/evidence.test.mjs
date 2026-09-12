@@ -110,19 +110,25 @@ test('BrainStatement rejects terminal-dump shapes and both text bounds', () => {
   );
 });
 
-test('EvidenceRef remains usable after its originating sandbox is destroyed', () => {
-  let sandbox = { state: 'ready', local_path: '/tmp/ephemeral' };
+test('EvidenceRef round-trips as a frozen identifier with an exact key set', () => {
   const ref = createEvidenceRef({
     ...refInput({ kind: 'snapshot' }),
     snapshot_id: 'snap_destroyed_target',
     audit_id: 'aud_destroyed_target',
   });
-  sandbox = null;
+  assert.equal(Object.isFrozen(ref), true);
+  assert.deepEqual(Object.keys(ref).sort(), [
+    'audit_id',
+    'bytes',
+    'id',
+    'kind',
+    'sha256',
+    'snapshot_id',
+  ]);
   const restored = JSON.parse(JSON.stringify(ref));
-  assert.equal(sandbox, null);
-  assert.equal(restored.id, ref.id);
-  assert.equal(restored.snapshot_id, 'snap_destroyed_target');
-  assert.equal(restored.audit_id, 'aud_destroyed_target');
+  assert.deepEqual(restored, { ...ref });
   assert.equal('url' in restored, false);
   assert.equal('path' in restored, false);
+  assert.equal('data' in restored, false);
+  assert.equal('content' in restored, false);
 });
