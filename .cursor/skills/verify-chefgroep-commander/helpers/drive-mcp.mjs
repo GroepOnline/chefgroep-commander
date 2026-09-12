@@ -253,23 +253,38 @@ async function runFeature(feature, mcpUrl, deviceId, binaryPath) {
   }
 }
 
-async function startIsolated(root) {
+export async function startIsolated(root, { create = createGateway } = {}) {
   const binary = path.join(root, 'target/release/commanderd');
   await fs.access(binary, fs.constants.X_OK);
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-verify-'));
-  const persistDir = path.join(cwd, 'state');
-  await fs.mkdir(persistDir, { recursive: true });
-  const gateway = createGateway({
-    deviceId: ISOLATED_DEVICE,
-    cwd,
-    host: '127.0.0.1',
-    port: 0,
-    persistDir,
-    nativeCommanderdPath: binary,
-    allowedDirectories: [cwd],
-  });
-  const listening = await gateway.listen();
-  return { gateway, listening, cwd, binary };
+  let gateway = null;
+  try {
+    const persistDir = path.join(cwd, 'state');
+    await fs.mkdir(persistDir, { recursive: true });
+    gateway = create({
+      deviceId: ISOLATED_DEVICE,
+      cwd,
+      host: '127.0.0.1',
+      port: 0,
+      persistDir,
+      nativeCommanderdPath: binary,
+      allowedDirectories: [cwd],
+    });
+    const listening = await gateway.listen();
+    const started = { gateway, listening, cwd, binary };
+    gateway = null;
+    return started;
+  } catch (error) {
+    if (gateway) {
+      try {
+        await gateway.close();
+      } catch {
+        // Best-effort; the temp dir still has to go.
+      }
+    }
+    await fs.rm(cwd, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 function repoRoot() {
@@ -350,7 +365,11 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  process.stderr.write(`${HELPER_NAME}: ${error.message}\n`);
-  process.exitCode = 1;
-});
+const isMain =
+  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+if (isMain) {
+  main().catch((error) => {
+    process.stderr.write(`${HELPER_NAME}: ${error.message}\n`);
+    process.exitCode = 1;
+  });
+}
