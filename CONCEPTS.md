@@ -44,6 +44,22 @@ Required CI job that fails closed unless the exact PR head satisfies Commander m
 
 Merge-ready proof: required merge-gate SUCCESS and an independent APPROVE covering the same PR-head commit OID. Both conjuncts must match today's head after rebase or a new push. A review on an ungated SHA is not the latch. GitHub may rewrite an old APPROVE onto a newer head OID without minting a new review; that retarget is not exact-head proof. Mint a new APPROVE after merge-gate succeeds on today's head.
 
+### coverage arena
+
+N parallel candidates with **different** briefs and one shared quality rubric. Ship each SHIP case as its own PR. Do not pick one base or graft product code across cases. Coordinator-owned shared wiring (`package.json` lint/test glob) may be patched per branch, then that SHA is re-gated. See `.cursor/skills/chefgroep-arena/`.
+
+### same-brief arena
+
+N parallel attempts at **one** brief. Pick a base and graft losers into it. This is donor `/arena`. ChefGroep overlay uses it only when the artifact is singular and the shapes compete.
+
+### file-ownership wall
+
+Disjoint path set per baker in a coverage arena. Bakers do not edit another case, root `package.json` scripts, or `.husky/`. Crossing the wall is HOLD.
+
+### SHA-scoped judge
+
+An arena verdict binds the baker commit OID the judge was given. A later tip is a different SHA and needs a new gate. Distinct from the merge exact-head latch.
+
 ### peeled commit
 
 The commit object an annotated git tag points at. On a `git tag -a` push, GitHub's `GITHUB_SHA` is the tag object. Commander manifests, installer `--expected-sha`, and publish ancestor gates compare the peeled commit. Artifact upload/download names may still use the raw event SHA so the pair stays matched.
