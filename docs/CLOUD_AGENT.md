@@ -30,6 +30,8 @@ Cursor's environment-info tool may report `environmentJsonPath: null` even when 
 1. Copies portable Compound Engineering skills (`ce-*`, `lfg`) into `~/.agents/skills` from a pinned EveryInc plugin commit. The native Cursor `compound-engineering` plugin stays **disabled** in `.cursor/settings.json` while `.compound-engineering/` exists.
 2. Runs `scripts/sync-chefgroep-skills.sh` when `CHEFGROEP_SKILLS_REPO` or `CHEFGROEP_SKILLS_GIT_URL` is set. Without that secret the script exits 0 and skips. Put the private meta-skills repo on the environment `repositoryDependencies` list so the generated GitHub token can clone it. Generated trees stay gitignored under `.cursor/plugins/chefgroep-skills/`.
 
+Commander-local skill seeds live in `.cursor/skills/` (`chefgroep-arena`, `verify-chefgroep-commander`, plus the Compound Engineering satellite). `chefgroep-arena` is the copy source for the meta-skills plugin; see `.cursor/skills/chefgroep-arena/PROMOTION.md`. `verify-chefgroep-commander` stays repo-local (loopback `/healthz` + `POST /mcp`).
+
 Project plugin SSOT: native CE plugin off; `chef-identity-plane@chefgroep` enabled. Team marketplace plugins beyond that are account-level, not committed.
 
 ## Commands

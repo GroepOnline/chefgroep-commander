@@ -1,0 +1,41 @@
+# machine.screenshot
+
+Screenshot is an authenticated hop: the gateway must know the caller before
+forwarding capture. Without a display or without screen policy, the honest
+result is skip or a typed error, not a fake image.
+
+## Sub-features
+
+- `shot-auth` requires bearer/OAuth when screen capture is enabled.
+- `shot-local` captures on the addressed `device_id` when a backend exists.
+- `shot-skip` reports skip when the VM has no portal/display.
+
+## How to get to it (user POV)
+
+- MCP `tools/call` name `machine.screenshot` with `device_id`.
+- Cloud: usually no desktop portal; expect skip or `SCREEN_CAPTURE_*`.
+
+## Driving it with drive-mcp
+
+Preconditions:
+
+- Doctor + MCP session on the same URL.
+- Do not enable `COMMANDER_SCREEN_CAPTURE` on the shared Cloud gateway from
+  this skill (that process is not yours to reconfigure).
+
+- **Probe.** Run
+  `node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --url http://127.0.0.1:18791/mcp --feature screenshot --out artifacts/screenshot.json`.
+- **Pass.** Typed `structuredContent` with `file_ref` / `blob_ref` and no
+  leaked binary path in `/healthz`.
+- **Skip.** Helper exit 2 with `skipped` and a reason (`no-display`,
+  `SCREEN_CAPTURE_DISABLED`, `SCREEN_CAPTURE_AUTH_REQUIRED`). Record that
+  as skip, not verified.
+- **Proof.** Artifact includes either image metadata or the skip code.
+
+## Gotchas
+
+- Screenshot hop auth (caller identity before `has()`/`forward`) may land
+  via a follow-up PR. On `main` without that change, unauthenticated
+  capture can still fail for other reasons (disabled policy, no portal).
+- Other tools may still enumerate devices; that is not screenshot proof.
+- Never commit capture bytes into git or Linear.
