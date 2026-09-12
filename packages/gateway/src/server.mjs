@@ -9,6 +9,8 @@ import { annotateTool, createAppSurface, validateInspectArguments, workspaceView
 import {
   GatewayForwardAuthError,
   adaptRemoteRouterWithGatewayAuth,
+  callerAuthenticated,
+  gatewayHopDenial,
 } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
@@ -610,10 +612,9 @@ export function createGateway(options) {
     });
   const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
-  const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
-    requireAuth: screenRequireAuth,
-    bearerConfigured: authConfigured,
-  });
+  // Hop authentication is per caller identity, so the router is adapted inside
+  // handleRpc rather than once at construction from "a bearer is configured".
+  const remoteRouter = options.remoteRouter || null;
   const targetFabric = options.targetFabric || null;
   const screenCapture = options.screenCapture || captureScreen;
   const measureScreenshots = options.measureScreenshots || measureManagedScreenshots;
@@ -829,7 +830,17 @@ export function createGateway(options) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
       }
       if (addr.device_id !== deviceId) {
-        if (!remoteRouter?.has?.(addr.device_id)) {
+        const hopAuth = { requireAuth: screenRequireAuth, identity };
+        if (name === 'machine.screenshot') {
+          // ADR-0016: screen.capture is trusted-only, so its hop authenticates the
+          // caller before the route lookup. An anonymous caller neither learns which
+          // devices exist nor triggers a remote capture. The remote device applies its
+          // own screen policy; local screenPolicy never runs on this path.
+          const denied = gatewayHopDenial(msg, hopAuth);
+          if (denied) return jsonRpcError(id, -32007, denied.message, { code: denied.code });
+        }
+        const hopRouter = adaptRemoteRouterWithGatewayAuth(remoteRouter, hopAuth);
+        if (!hopRouter?.has?.(addr.device_id)) {
           return jsonRpcError(id, -32001, `unknown device_id: ${addr.device_id}`, {
             code: 'UNKNOWN_DEVICE',
           });
@@ -838,10 +849,10 @@ export function createGateway(options) {
         try {
           const forwarded =
             name === 'machine.screenshot'
-              ? await remoteRouter.forward(addr.device_id, msg, {
+              ? await hopRouter.forward(addr.device_id, msg, {
                   timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
                 })
-              : await remoteRouter.forward(addr.device_id, msg);
+              : await hopRouter.forward(addr.device_id, msg);
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
           if (err instanceof GatewayForwardAuthError) {
@@ -882,7 +893,7 @@ export function createGateway(options) {
             code: 'SCREEN_CAPTURE_DISABLED',
           });
         }
-        if (screenRequireAuth && !authConfigured) {
+        if (screenRequireAuth && !callerAuthenticated(identity)) {
           return jsonRpcError(id, -32007, screenshotErrorMessage('SCREEN_CAPTURE_AUTH_REQUIRED'), {
             code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
           });
