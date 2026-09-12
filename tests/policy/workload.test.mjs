@@ -258,3 +258,19 @@ test('applyWorkloadPolicy caps background class and leaves interactive unbounded
   assert.equal(background.rateLimits.execPerMinute, WORKLOAD_POLICY.background.rateLimits.execPerMinute);
   assert.deepEqual(background.capabilities, ['process.exec:sandboxed']);
 });
+
+test('rotating workload feature ids does not split a principal kind rate limit', () => {
+  const principal = { id: 'joep', kind: 'human' };
+  const policy = Policy.sandboxed({
+    principal,
+    workload: { kind: 'background', id: 'chronicle' },
+    rateLimits: { execPerMinute: 1 },
+  });
+  const first = policy.lease({ principal, workload: { kind: 'background', id: 'feat-a' } });
+  const second = policy.lease({ principal, workload: { kind: 'background', id: 'feat-b' } });
+  first.consume('exec');
+  assert.throws(() => second.consume('exec'), PolicyDeniedError);
+  const last = policy.quotaLedger.records().at(-1);
+  assert.equal(last.feature, 'feat-b');
+  assert.equal(last.decision, 'deny');
+});

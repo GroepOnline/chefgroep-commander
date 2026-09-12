@@ -367,7 +367,7 @@ export class Policy {
   }
 
   consume(action) {
-    const key = `${this.principal.id}:${this.workload.kind}:${this.workload.id || '-'}:${action}`;
+    const key = `${this.principal.id}:${this.workload.kind}:${action}`;
     const record = (decision, reason = null) => {
       this._ledger.record(
         {
@@ -415,7 +415,7 @@ export class Policy {
       record('allow');
     }
     if (action === 'screen' || action === 'capture') {
-      const screenKey = `${this.principal.id}:${this.workload.kind}:${this.workload.id || '-'}:screen`;
+      const screenKey = `${this.principal.id}:${this.workload.kind}:screen`;
       if (
         !this._limiter.tryConsume(screenKey, this.rateLimits.screenPerMinute, 60_000, this.now())
       ) {
