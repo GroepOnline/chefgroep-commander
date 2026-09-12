@@ -63,6 +63,10 @@ separate decision because unauthenticated loopback test gateways rely on
   instead of `UNKNOWN_DEVICE`.
 - `screenRequireAuth: false` remains an explicit opt-out for test gateways; it disables
   the hop gate for all tools as before.
+- `handleRpc` binds `callerAuthenticated`, `gatewayHopDenial`, and
+  `adaptRemoteRouterWithGatewayAuth` from the HTTP identity *before* JSON-RPC
+  `method`/`params.name` dispatch, then reuses those results in the screenshot
+  gates. The JSON-RPC method cannot skip the authorization call.
 - The adapter signature is `adaptRemoteRouterWithGatewayAuth(router, { requireAuth,
   identity })`. The former `bearerConfigured` knob is ignored; passing it does not
   open the hop.

@@ -743,6 +743,13 @@ export function createGateway(options) {
     const requestWorkspaceTransactions = identity.principal && !options.workspaceTransactions && workspaceFileEngine
       ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine.withPolicy(workspaceFileEngine.policy.lease({ principal: identity.principal })), workspaceGuard })
       : workspaceTransactions;
+    // Bind hop authorization from HTTP identity before JSON-RPC method/name
+    // dispatch. Caller-controlled method/params.name must not dominate the
+    // authorization calls (CWE-807 / CodeQL js/user-controlled-bypass).
+    const hopAuth = { requireAuth: screenRequireAuth, identity };
+    const hopRouter = adaptRemoteRouterWithGatewayAuth(remoteRouter, hopAuth);
+    const authenticatedCaller = callerAuthenticated(identity);
+    const hopDenied = gatewayHopDenial(msg, hopAuth);
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return jsonRpcResult(id, {
@@ -830,16 +837,13 @@ export function createGateway(options) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
       }
       if (addr.device_id !== deviceId) {
-        const hopAuth = { requireAuth: screenRequireAuth, identity };
         if (name === 'machine.screenshot') {
           // ADR-0016: screen.capture is trusted-only, so its hop authenticates the
           // caller before the route lookup. An anonymous caller neither learns which
           // devices exist nor triggers a remote capture. The remote device applies its
           // own screen policy; local screenPolicy never runs on this path.
-          const denied = gatewayHopDenial(msg, hopAuth);
-          if (denied) return jsonRpcError(id, -32007, denied.message, { code: denied.code });
+          if (hopDenied) return jsonRpcError(id, -32007, hopDenied.message, { code: hopDenied.code });
         }
-        const hopRouter = adaptRemoteRouterWithGatewayAuth(remoteRouter, hopAuth);
         if (!hopRouter?.has?.(addr.device_id)) {
           return jsonRpcError(id, -32001, `unknown device_id: ${addr.device_id}`, {
             code: 'UNKNOWN_DEVICE',
@@ -893,7 +897,7 @@ export function createGateway(options) {
             code: 'SCREEN_CAPTURE_DISABLED',
           });
         }
-        if (screenRequireAuth && !callerAuthenticated(identity)) {
+        if (screenRequireAuth && !authenticatedCaller) {
           return jsonRpcError(id, -32007, screenshotErrorMessage('SCREEN_CAPTURE_AUTH_REQUIRED'), {
             code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
           });

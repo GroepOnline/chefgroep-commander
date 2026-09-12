@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   GatewayForwardAuthError,
@@ -192,4 +195,21 @@ test('adapter tolerates duck-typed routers without routeFor()', () => {
   });
   assert.equal(router.has('dev_remote'), true);
   assert.equal(router.routeFor('dev_remote'), undefined);
+});
+
+test('handleRpc binds hop authorization from HTTP identity before JSON-RPC method dispatch', () => {
+  const server = fs.readFileSync(
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../packages/gateway/src/server.mjs'),
+    'utf8'
+  );
+  const start = server.indexOf('async function handleRpc(');
+  assert.notEqual(start, -1);
+  const methodDispatch = server.indexOf('const { id, method, params } = msg;', start);
+  assert.notEqual(methodDispatch, -1);
+  const prelude = server.slice(start, methodDispatch);
+  assert.match(prelude, /callerAuthenticated\(identity\)/);
+  assert.match(prelude, /adaptRemoteRouterWithGatewayAuth\(remoteRouter/);
+  assert.match(prelude, /gatewayHopDenial\(msg, hopAuth\)/);
+  assert.doesNotMatch(prelude, /\bmethod\s*===/);
+  assert.doesNotMatch(prelude, /params\?\.name/);
 });
