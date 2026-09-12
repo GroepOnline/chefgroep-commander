@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -52,6 +53,9 @@ test('verify helper is executable lint/test wiring and never logs tokens', () =>
   assert.doesNotMatch(src, /printenv COMMANDER_MCP_TOKEN/);
   assert.match(src, /never printed/);
   assert.match(src, /--allow-shared-mutation/);
+  assert.match(src, /name: 'verify-chefgroep-commander'/);
+  assert.match(src, /AbortSignal\.timeout/);
+  assert.match(src, /requireLoopbackMcpUrl/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.match(pkg.scripts.test, /tests\/skills\/\*\.test\.mjs/);
   assert.match(
@@ -72,4 +76,33 @@ test('verify helper is executable lint/test wiring and never logs tokens', () =>
     const rel = path.relative(ROOT, abs).split(path.sep).join('/');
     assert.match(pkg.scripts.lint, new RegExp(rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), rel);
   }
+});
+
+function runHelper(args) {
+  return spawnSync(process.execPath, [HELPER, ...args], {
+    encoding: 'utf8',
+    timeout: 15_000,
+  });
+}
+
+test('helper refuses non-loopback and userinfo URLs before fetch', () => {
+  const remote = runHelper(['--feature', 'healthz', '--url', 'http://example.com/mcp']);
+  assert.notEqual(remote.status, 0);
+  assert.match(remote.stderr, /commander_url_not_loopback/);
+
+  const userinfo = runHelper([
+    '--feature',
+    'healthz',
+    '--url',
+    'http://user:secret@127.0.0.1:18791/mcp',
+  ]);
+  assert.notEqual(userinfo.status, 0);
+  assert.match(userinfo.stderr, /commander_url_invalid/);
+  assert.doesNotMatch(`${userinfo.stdout}${userinfo.stderr}`, /secret/);
+});
+
+test('machine.run on a shared URL without flags fails closed', () => {
+  const result = runHelper(['--feature', 'machine-run', '--url', 'http://127.0.0.1:18791/mcp']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /isolated or --allow-shared-mutation/);
 });

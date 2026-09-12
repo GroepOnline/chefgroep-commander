@@ -10,6 +10,8 @@ const FEATURES = ['healthz', 'mcp-initialize', 'tools-list', 'machine-run', 'scr
 const HELPER_NAME = 'verify-chefgroep-commander';
 const ISOLATED_DEVICE = 'verify-isolated';
 const ISOLATED_SESSION = 'verify-isolated-session';
+const HEALTHZ_TIMEOUT_MS = 20_000;
+const CLIENT_INFO = { name: 'verify-chefgroep-commander', version: '1' };
 
 function printHelp() {
   process.stdout.write(`Usage: node drive-mcp.mjs [options]
@@ -68,8 +70,12 @@ function parseArgs(argv) {
   return out;
 }
 
+function requireLoopbackMcpUrl(mcpUrl) {
+  return new HttpMcpClient(mcpUrl).url.toString();
+}
+
 function healthUrlFromMcp(mcpUrl) {
-  const url = new URL(mcpUrl);
+  const url = new URL(requireLoopbackMcpUrl(mcpUrl));
   if (url.pathname.endsWith('/mcp')) {
     url.pathname = `${url.pathname.slice(0, -4)}/healthz`;
   } else {
@@ -79,7 +85,18 @@ function healthUrlFromMcp(mcpUrl) {
 }
 
 async function readHealth(healthUrl) {
-  const response = await fetch(healthUrl, { redirect: 'error' });
+  let response;
+  try {
+    response = await fetch(healthUrl, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(HEALTHZ_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw new Error('healthz timed out');
+    }
+    throw error;
+  }
   const text = await response.text();
   let json = null;
   try {
@@ -136,7 +153,11 @@ async function featureHealthz(mcpUrl, binaryPath) {
 
 async function featureInitialize(mcpUrl) {
   return withClient(mcpUrl, async (client) => {
-    const result = await client.initialize();
+    const result = await client.call('initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: CLIENT_INFO,
+    });
     const name = result?.serverInfo?.name;
     if (name !== 'chefgroep-commander-gateway') {
       throw new Error(`serverInfo.name ${name ?? 'missing'}`);
@@ -255,7 +276,9 @@ async function runFeature(feature, mcpUrl, deviceId, binaryPath) {
 
 export async function startIsolated(root, { create = createGateway } = {}) {
   const binary = path.join(root, 'target/release/commanderd');
-  await fs.access(binary, fs.constants.X_OK);
+  if (create === createGateway) {
+    await fs.access(binary, fs.constants.X_OK);
+  }
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-verify-'));
   let gateway = null;
   try {
@@ -282,8 +305,28 @@ export async function startIsolated(root, { create = createGateway } = {}) {
         // Best-effort; the temp dir still has to go.
       }
     }
-    await fs.rm(cwd, { recursive: true, force: true });
+    try {
+      await fs.rm(cwd, { recursive: true, force: true });
+    } catch (rmError) {
+      if (error && typeof error === 'object' && error.cause == null) {
+        error.cause = rmError;
+      }
+    }
     throw error;
+  }
+}
+
+export async function stopIsolated(isolated) {
+  if (!isolated) return;
+  if (isolated.gateway) {
+    try {
+      await isolated.gateway.close();
+    } catch {
+      // Best-effort; the temp dir still has to go.
+    }
+  }
+  if (isolated.cwd) {
+    await fs.rm(isolated.cwd, { recursive: true, force: true });
   }
 }
 
@@ -321,7 +364,9 @@ async function main() {
       mcpUrl = isolated.listening.url;
       deviceId = ISOLATED_DEVICE;
       binaryPath = isolated.binary;
-    } else {
+    }
+    mcpUrl = requireLoopbackMcpUrl(mcpUrl);
+    if (!args.isolated) {
       const health = await readHealth(healthUrlFromMcp(mcpUrl));
       deviceId = health.json?.device_id;
       if (args.feature !== 'healthz' && !deviceId) {
@@ -358,10 +403,7 @@ async function main() {
     }
     throw error;
   } finally {
-    if (isolated) {
-      await isolated.gateway.close();
-      await fs.rm(isolated.cwd, { recursive: true, force: true });
-    }
+    await stopIsolated(isolated);
   }
 }
 

@@ -3,10 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { startIsolated } from '../../.cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+import { startIsolated, stopIsolated } from '../../.cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs';
 
 async function verifyDirs() {
   const names = await fs.readdir(os.tmpdir());
@@ -22,10 +19,12 @@ test('startIsolated removes the temp dir when listen fails', async () => {
   try {
     const before = await verifyDirs();
     let closed = false;
+    let options = null;
     await assert.rejects(
       () =>
         startIsolated(fixtureRoot, {
-          create() {
+          create(opts) {
+            options = opts;
             return {
               async listen() {
                 throw new Error('listen failed');
@@ -39,6 +38,9 @@ test('startIsolated removes the temp dir when listen fails', async () => {
       /listen failed/
     );
     assert.equal(closed, true);
+    assert.equal(options.host, '127.0.0.1');
+    assert.equal(options.port, 0);
+    assert.equal(options.persistDir.startsWith(options.cwd), true);
     const after = await verifyDirs();
     for (const name of after) {
       assert.equal(before.has(name), true, name);
@@ -46,4 +48,18 @@ test('startIsolated removes the temp dir when listen fails', async () => {
   } finally {
     await fs.rm(fixtureRoot, { recursive: true, force: true });
   }
+});
+
+test('stopIsolated removes the cwd when close throws', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-verify-'));
+  await fs.writeFile(path.join(cwd, 'keep'), 'x');
+  await stopIsolated({
+    cwd,
+    gateway: {
+      async close() {
+        throw new Error('close failed');
+      },
+    },
+  });
+  await assert.rejects(() => fs.access(cwd), /ENOENT/);
 });
