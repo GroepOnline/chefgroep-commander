@@ -25,21 +25,35 @@ const FOUNDATION = path.join(ROOT, 'docs/FOUNDATION.md');
 function git(dir, args) {
   const result = spawnSync('git', ['-C', dir, ...args], {
     encoding: 'utf8',
-    env: {
-      ...process.env,
-      GIT_AUTHOR_NAME: 'census',
-      GIT_AUTHOR_EMAIL: 'census@test',
-      GIT_COMMITTER_NAME: 'census',
-      GIT_COMMITTER_EMAIL: 'census@test',
-      GIT_CONFIG_NOSYSTEM: '1',
-      GIT_CONFIG_GLOBAL: '/dev/null',
-      HUSKY: '0',
-    },
+    env: gitEnv(),
   });
   if (result.status !== 0) {
     throw new Error(`git ${args.join(' ')}\n${result.stderr}${result.stdout}`);
   }
   return result.stdout.trim();
+}
+
+function gitEnv() {
+  return {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'census',
+    GIT_AUTHOR_EMAIL: 'census@test',
+    GIT_COMMITTER_NAME: 'census',
+    GIT_COMMITTER_EMAIL: 'census@test',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    HUSKY: '0',
+  };
+}
+
+function cloneLocal(src, dest) {
+  const result = spawnSync('git', ['clone', '-q', '--local', src, dest], {
+    encoding: 'utf8',
+    env: gitEnv(),
+  });
+  if (result.status !== 0) {
+    throw new Error(`git clone --local\n${result.stderr}${result.stdout}`);
+  }
 }
 
 function writeFile(dir, rel, body) {
@@ -480,7 +494,16 @@ test('WORKSPACE forbids nested worktrees and names Cloud sequential checkout', (
 });
 
 test('origin/ prefixed remotes classify against named origin/main without requiring local branches', () => {
-  const dir = buildCensusRepo();
+  const dir = path.join(os.tmpdir(), `cmdr-census-origin-${process.pid}-${Date.now()}`);
+  cloneLocal(fixtureDir, dir);
+  git(dir, ['config', 'core.hooksPath', '/dev/null']);
+  git(dir, [
+    'fetch',
+    '-q',
+    'origin',
+    'feat/async-execution-runtime:feat/async-execution-runtime',
+    'cursor/che-222-screenshot-hop-auth-b40f:cursor/che-222-screenshot-hop-auth-b40f',
+  ]);
   try {
     git(dir, ['update-ref', 'refs/remotes/origin/main', 'main']);
     git(dir, [
