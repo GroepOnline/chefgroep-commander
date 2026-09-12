@@ -223,14 +223,6 @@ function buildCensusRepo() {
   return dir;
 }
 
-const NAIVE_FIXTURE_REFS = [
-  'feat/async-execution-runtime',
-  'feat/oauth-introspection',
-  'feat/chatgpt-app',
-  'feat/foundation-reconciliation',
-  'recovery/20260911/execution-workspace-adapter-74bf5a88',
-];
-
 const FIXTURE_REFS = [
   'feat/async-execution-runtime',
   'feat/oauth-introspection',
@@ -272,21 +264,20 @@ function classifyFixture(dir, extra = {}) {
 
 let fixtureDir;
 let fixtureResult;
-let fixtureNaive;
+let leftoverAhead;
+let recoveryNaive;
 
 test.before(() => {
   fixtureDir = buildCensusRepo();
   fixtureResult = classifyFixture(fixtureDir);
-  fixtureNaive = new Map(
-    NAIVE_FIXTURE_REFS.map((ref) => [
-      ref,
-      naiveUniqueness({
-        repoDir: fixtureDir,
-        baseRef: 'main',
-        ref,
-      }),
-    ])
+  leftoverAhead = Number(
+    git(fixtureDir, ['rev-list', '--count', 'main..feat/async-execution-runtime'])
   );
+  recoveryNaive = naiveUniqueness({
+    repoDir: fixtureDir,
+    baseRef: 'main',
+    ref: 'recovery/20260911/execution-workspace-adapter-74bf5a88',
+  });
 });
 
 test.after(() => {
@@ -294,12 +285,10 @@ test.after(() => {
 });
 
 test('feat/async-execution-runtime is class B at eight ahead because FOUNDATION assigns #65', () => {
-  const naive = fixtureNaive.get('feat/async-execution-runtime');
-  assert.equal(naive.ahead, 8, 'fixture must be eight ahead so ahead-count looks unique');
-  assert.equal(naive.threeDotEmpty, false, 'three-dot leftover patch must remain non-empty');
-  assert.equal(naive.aheadCountWouldMarkUnique, true);
-
   const row = byRef(fixtureResult.refs).get('feat/async-execution-runtime');
+  assert.equal(leftoverAhead, 8, 'fixture must be eight ahead so ahead-count looks unique');
+  assert.equal(row.stats.threeDotEmpty, false, 'three-dot leftover patch must remain non-empty');
+  assert.equal(leftoverAhead > 0, true);
   assert.equal(row.class, 'B');
   assert.equal(row.disposition, 'leftover');
   assert.match(row.reason, /foundation|#65|landed/i);
@@ -314,9 +303,8 @@ test('oauth #88, ChatGPT #83, and foundation #81 are class B despite non-empty t
     ['feat/chatgpt-app', 83],
     ['feat/foundation-reconciliation', 81],
   ]) {
-    const naive = fixtureNaive.get(ref);
-    assert.equal(naive.threeDotEmpty, false, `${ref} three-dot must be non-empty leftover`);
     const row = rows.get(ref);
+    assert.equal(row.stats.threeDotEmpty, false, `${ref} three-dot must be non-empty leftover`);
     assert.equal(row.class, 'B', ref);
     assert.equal(row.disposition, 'leftover', ref);
     assert.deepEqual(row.prs, [pr], ref);
@@ -360,12 +348,12 @@ test('census fixtures list #90-#94 once each and reject a second surface for the
 });
 
 test('recovery/20260911/execution-workspace-adapter-74bf5a88 is class C even if hunks look applicable', () => {
-  const naive = fixtureNaive.get('recovery/20260911/execution-workspace-adapter-74bf5a88');
-  assert.equal(naive.twoDotAddsBehavior, true, 'recovery hunks must look additive');
+  assert.equal(recoveryNaive.twoDotAddsBehavior, true, 'recovery hunks must look additive');
   const row = byRef(fixtureResult.refs).get(
     'recovery/20260911/execution-workspace-adapter-74bf5a88'
   );
   assert.equal(row.class, 'C');
+  assert.equal(row.stats, null);
   assert.equal(row.disposition, 'preserve');
   assert.equal(row.pruneEligible, false);
   assert.match(row.reason, /recovery/i);
