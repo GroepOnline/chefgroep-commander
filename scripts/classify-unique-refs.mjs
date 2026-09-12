@@ -163,6 +163,9 @@ export function analyzeTwoDot({ repoDir, baseRef, ref }) {
   const addsOnBranchPaths = restricted.filter((row) => row.added > 0);
   const productAdds = addsOnBranchPaths.filter((row) => !isSettingsPath(row.path));
   const settingsAdds = addsOnBranchPaths.filter((row) => isSettingsPath(row.path));
+  const settingsOnBranch = branchPaths.some((filePath) => isSettingsPath(filePath));
+  const settingsRemaining = restricted.some((row) => isSettingsPath(row.path));
+  const netAdditiveProduct = productAdds.some((row) => row.added > row.deleted);
   return {
     mergeBase,
     branchPaths,
@@ -171,8 +174,11 @@ export function analyzeTwoDot({ repoDir, baseRef, ref }) {
     threeDotEmpty: threeDotPaths.length === 0,
     addsBehavior: productAdds.length > 0,
     addsSettingsOnly: productAdds.length === 0 && settingsAdds.length > 0,
+    netAdditiveProduct,
     deletesMainOwned: twoDotRows.some((row) => row.deleted > 0),
     touchesSettings: twoDotRows.some((row) => isSettingsPath(row.path)),
+    settingsOnBranch,
+    settingsRemaining,
     twoDotEmpty: twoDotRows.length === 0,
   };
 }
@@ -210,6 +216,14 @@ function dispositionForClassA(ref, holdWithoutPr, parked) {
   if (holdWithoutPr.has(name)) return 'hold-without-pr';
   if (parked.has(name)) return 'parked';
   return 'unique';
+}
+
+export function isCursorPluginRemote(name) {
+  return /^cursor\/.*-8400$/.test(normalizeRef(name));
+}
+
+function classBPruneEligible(analysis) {
+  return !analysis.settingsRemaining;
 }
 
 export function classifyUniqueRefs(options) {
@@ -270,7 +284,7 @@ function classifyOne(rawRef, ctx) {
       ref,
       class: 'B',
       disposition: 'leftover',
-      pruneEligible: !analysis.touchesSettings,
+      pruneEligible: classBPruneEligible(analysis),
       landCandidate: false,
       missingPr: false,
       prs,
@@ -294,15 +308,18 @@ function classifyOne(rawRef, ctx) {
     };
   }
 
-  if (!analysis.addsBehavior) {
-    const reason = analysis.deletesMainOwned
-      ? 'two-dot remaining diff would delete main-owned lines; not class A'
-      : 'two-dot unique-diff adds no behavior main lacks';
+  if (!analysis.addsBehavior || !analysis.netAdditiveProduct) {
+    const reason =
+      !analysis.netAdditiveProduct && analysis.addsBehavior
+        ? 'remaining two-dot hunks are not net-additive versus main; not unique behavior'
+        : analysis.deletesMainOwned
+          ? 'two-dot remaining diff would delete main-owned lines; not class A'
+          : 'two-dot unique-diff adds no behavior main lacks';
     return {
       ref,
       class: 'B',
       disposition: 'leftover',
-      pruneEligible: !analysis.touchesSettings,
+      pruneEligible: classBPruneEligible(analysis),
       landCandidate: false,
       missingPr: false,
       prs,
@@ -311,7 +328,8 @@ function classifyOne(rawRef, ctx) {
   }
 
   const disposition = dispositionForClassA(ref, ctx.holdWithoutPr, ctx.parked);
-  const landCandidate = disposition === 'unique' && !analysis.touchesSettings;
+  const landCandidate =
+    disposition === 'unique' && !analysis.settingsOnBranch && !isCursorPluginRemote(ref);
   return {
     ref,
     class: 'A',
@@ -399,12 +417,23 @@ function parseArgs(argv) {
   return out;
 }
 
-function listOriginRefs(repoDir) {
+export function listOriginRefs(repoDir) {
   const listed = git(repoDir, ['for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin']);
   return listed
     .split('\n')
     .map((name) => name.trim())
-    .filter((name) => name && name !== 'origin/HEAD' && name !== 'origin/main');
+    .filter((name) => {
+      const normalized = normalizeRef(name);
+      return (
+        Boolean(name) &&
+        name !== 'origin' &&
+        name !== 'origin/HEAD' &&
+        name !== 'origin/main' &&
+        normalized !== 'HEAD' &&
+        normalized !== 'main' &&
+        normalized !== 'origin'
+      );
+    });
 }
 
 function main(argv) {

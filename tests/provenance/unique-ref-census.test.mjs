@@ -13,6 +13,8 @@ import {
   assertM5Union,
   assertUniqueSurfaces,
   classifyUniqueRefs,
+  isCursorPluginRemote,
+  listOriginRefs,
   naiveUniqueness,
 } from '../../scripts/classify-unique-refs.mjs';
 
@@ -132,13 +134,25 @@ function buildCensusRepo() {
     'packages/gateway/src/forward-auth-adapter.mjs',
     'export function wrap(router) { return router; }\n'
   );
+  writeFile(dir, 'docs/stale-base.md', 'line1\nline2\nline3\nline4\nline5\nline6\nline7\nline8\n');
   commitAll(dir, 'squash leftover behavior plus later coordinator');
 
   git(dir, ['checkout', '-q', '-b', 'cursor/che-222-screenshot-hop-auth-b40f']);
   writeFile(
     dir,
+    'docs/adr/ADR-0016-authenticate-screenshot-hops-before-remote-forward.md',
+    '# ADR-0016\n\nAuthenticate screenshot hops before remote forward.\n'
+  );
+  writeFile(
+    dir,
     'packages/gateway/src/forward-auth-adapter.mjs',
-    'export function wrap(router) { if (!identity()) throw new Error("SCREEN_CAPTURE_AUTH_REQUIRED"); return router; }\n'
+    `export function wrap(router) {
+  if (!identity()) {
+    throw new Error('SCREEN_CAPTURE_AUTH_REQUIRED');
+  }
+  return router;
+}
+`
   );
   commitAll(dir, 'hop auth fail-closed');
 
@@ -177,6 +191,21 @@ function buildCensusRepo() {
   commitAll(dir, 'enable CE plugin');
 
   git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'stale/behind-rewrite']);
+  writeFile(dir, 'docs/stale-base.md', 'unique-old\nshort\n');
+  commitAll(dir, 'stale rewrite that is not net-additive');
+
+  git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'cursor/plugin-land-8400']);
+  writeFile(dir, 'docs/plugin-land.md', 'net additive plugin remote\n');
+  writeFile(
+    dir,
+    '.cursor/settings.json',
+    '{\n  "plugins": { "compound-engineering": { "enabled": true } }\n}\n'
+  );
+  commitAll(dir, '8400 remote with additive docs and settings');
+
+  git(dir, ['checkout', '-q', 'main']);
   return dir;
 }
 
@@ -194,6 +223,8 @@ const FIXTURE_REFS = [
   'cursor/che-193-evidence-refs-b40f',
   'fix/daytona-computer-use-readiness',
   'cursor/plugin-settings-8400',
+  'stale/behind-rewrite',
+  'cursor/plugin-land-8400',
 ];
 
 const FIXTURE_PRS = {
@@ -388,6 +419,26 @@ test('plugin-settings remote is not a class A land candidate and is not auto-pru
     assert.equal(row.pruneEligible, false);
     assert.equal(row.class, 'B');
     assert.match(row.reason, /settings/i);
+    assert.equal(isCursorPluginRemote('cursor/plugin-settings-8400'), true);
+  }
+});
+
+test('stale rewrite with no net-additive path is class B leftover', () => {
+  const dir = fixtureDir;
+  {
+    const row = byRef(classifyFixture(dir).refs).get('stale/behind-rewrite');
+    assert.equal(row.class, 'B');
+    assert.equal(row.landCandidate, false);
+    assert.match(row.reason, /net-additive|delete|main-owned/i);
+  }
+});
+
+test('cursor/*-8400 remotes are never land candidates even with additive docs', () => {
+  const dir = fixtureDir;
+  {
+    const row = byRef(classifyFixture(dir).refs).get('cursor/plugin-land-8400');
+    assert.equal(row.landCandidate, false);
+    assert.equal(isCursorPluginRemote(row.ref), true);
   }
 });
 
