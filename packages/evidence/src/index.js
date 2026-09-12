@@ -85,8 +85,8 @@ export function createEvidenceRef(input = {}) {
   if (!contentId || !SHA256_RE.test(value.sha256) || contentId[1] !== value.sha256) {
     throw new EvidenceValidationError('EvidenceRef.id must match its sha256 digest');
   }
-  if (!Number.isInteger(value.bytes) || value.bytes < 0) {
-    throw new EvidenceValidationError('EvidenceRef.bytes must be a non-negative size');
+  if (!Number.isSafeInteger(value.bytes) || value.bytes < 0) {
+    throw new EvidenceValidationError('EvidenceRef.bytes must be a non-negative safe integer size');
   }
   const snapshotId = optionalReferenceId(value.snapshot_id, 'EvidenceRef.snapshot_id');
   const auditId = optionalReferenceId(value.audit_id, 'EvidenceRef.audit_id');
@@ -171,7 +171,7 @@ function evidenceRefForStream(runResult, stream) {
   const output = runResult[stream];
   const cursor = runResult[`${stream}_cursor`];
   const blobRef = runResult[`${stream}_blob_ref`];
-  if (typeof output !== 'string' || !Number.isInteger(cursor) || cursor < 0) {
+  if (typeof output !== 'string' || !Number.isSafeInteger(cursor) || cursor < 0) {
     throw new EvidenceValidationError(`${stream} window and cursor are invalid`);
   }
   const windowBytes = Buffer.byteLength(output, 'utf8');

@@ -54,6 +54,13 @@ test('EvidenceRef is an immutable content-addressed identifier without payload b
   );
 });
 
+test('EvidenceRef rejects unsafe numeric sizes', () => {
+  assert.throws(
+    () => createEvidenceRef(refInput({ bytes: Number.MAX_SAFE_INTEGER + 1 })),
+    /safe integer/
+  );
+});
+
 test('BrainStatement accepts compact printable text and typed evidence refs', () => {
   const result = createBrainStatement({
     statement: 'CHE-193 tests passed.',

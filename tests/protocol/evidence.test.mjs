@@ -93,6 +93,16 @@ test('builder rejects inconsistent or non-truncated RunResult blob metadata', ()
   );
 });
 
+test('builder rejects unsafe output cursors before comparing blob metadata', () => {
+  const runResult = createRunResult(runInput({ stdout: 'truncated output' }), {
+    maxWindowBytes: 4,
+  });
+  assert.throws(
+    () => buildRunEvidence({ ...runResult, stdout_cursor: Number.MAX_SAFE_INTEGER + 1 }),
+    /cursor.*invalid/
+  );
+});
+
 test('built evidence IDs remain stable independently of target lifecycle', () => {
   let runResult = createRunResult(runInput({ stdout: 'persist me beyond target destruction' }), {
     maxWindowBytes: 4,
