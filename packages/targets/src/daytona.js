@@ -23,6 +23,8 @@ const DESKTOP_CAPABILITIES = Object.freeze([
 const REQUIRED_COMPUTER_USE_PROCESSES = Object.freeze(['xvfb', 'xfce4', 'x11vnc', 'novnc']);
 const BROWSER_PROBE = 'command -v google-chrome || command -v chromium || command -v chromium-browser || command -v firefox';
 const OFFICIAL_DASHBOARD_URL = 'https://app.daytona.io/dashboard/sandboxes';
+const DEFAULT_DESKTOP_READINESS_ATTEMPTS = 20;
+const DEFAULT_DESKTOP_READINESS_DELAY_MS = 500;
 
 function stateOf(sandbox) {
   const raw = String(sandbox?.state ?? 'unknown');
@@ -48,7 +50,7 @@ function canonicalDomainAllowList(value) {
 }
 
 export class DaytonaSandboxProvider extends SandboxProvider {
-  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', dashboardUrl = null, grantBroker = null, artifactResolver = null, now = () => Date.now() } = {}) {
+  constructor({ client, target = 'eu', imageFactory, image = 'ubuntu:24.04', dashboardUrl = null, grantBroker = null, artifactResolver = null, now = () => Date.now(), sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)), desktopReadinessAttempts = DEFAULT_DESKTOP_READINESS_ATTEMPTS, desktopReadinessDelayMs = DEFAULT_DESKTOP_READINESS_DELAY_MS } = {}) {
     super('daytona');
     if (!client || typeof client.create !== 'function' || typeof client.get !== 'function') {
       throw new TypeError('Daytona provider requires an SDK-compatible client with get() and create()');
@@ -67,6 +69,9 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     this.grantBroker = grantBroker;
     this.artifactResolver = artifactResolver;
     this.now = now;
+    this.sleep = sleep;
+    this.desktopReadinessAttempts = desktopReadinessAttempts;
+    this.desktopReadinessDelayMs = desktopReadinessDelayMs;
   }
 
   async #get(ref) {
@@ -142,7 +147,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
       throw new TargetPolicyError('Daytona sandbox does not match the required domain-only desktop network policy');
     }
     const computerUse = sandbox?.computerUse;
-    if (!computerUse || typeof computerUse.start !== 'function' || typeof computerUse.getStatus !== 'function') {
+    if (!computerUse || typeof computerUse.start !== 'function' || typeof computerUse.getProcessStatus !== 'function') {
       throw new TargetPolicyError('Daytona sandbox does not expose the required computerUse API');
     }
     if (!sandbox.process || typeof sandbox.process.executeCommand !== 'function') {
@@ -150,11 +155,21 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     }
 
     await computerUse.start();
-    const status = await computerUse.getStatus();
-    const processes = status?.status;
-    if (!processes || typeof processes !== 'object'
-      || REQUIRED_COMPUTER_USE_PROCESSES.some((name) => processes[name]?.running !== true)) {
-      throw new TargetPolicyError('Daytona computerUse did not report all required desktop processes running');
+    let pending = [...REQUIRED_COMPUTER_USE_PROCESSES];
+    for (let attempt = 0; attempt < this.desktopReadinessAttempts; attempt += 1) {
+      const statuses = await Promise.all(REQUIRED_COMPUTER_USE_PROCESSES.map(async (name) => {
+        try {
+          return [name, await computerUse.getProcessStatus(name)];
+        } catch {
+          return [name, null];
+        }
+      }));
+      pending = statuses.filter(([, status]) => status?.running !== true).map(([name]) => name);
+      if (!pending.length) break;
+      if (attempt + 1 < this.desktopReadinessAttempts) await this.sleep(this.desktopReadinessDelayMs);
+    }
+    if (pending.length) {
+      throw new TargetPolicyError(`Daytona computerUse processes not ready: ${pending.join(', ')}`);
     }
     const browser = await sandbox.process.executeCommand(BROWSER_PROBE, undefined, undefined, 10);
     if (Number(browser?.exitCode) !== 0 || !String(browser?.result ?? '').trim()) {
