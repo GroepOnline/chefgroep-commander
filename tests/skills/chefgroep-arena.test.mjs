@@ -33,6 +33,8 @@ test('chefgroep-arena skill is a promotion-ready overlay of donor /arena', () =>
   assert.match(body, /kater_pr_gate/);
   assert.match(body, /not `ce-babysit-pr`/);
   assert.match(body, /Do not copy Cursor Task slugs/);
+  assert.match(body, /cargo test --workspace --locked/);
+  assert.match(body, /verify-chefgroep-commander/);
 });
 
 test('chefgroep-arena ships baker/judge/coordinator contracts and a copy path', () => {
@@ -50,9 +52,13 @@ test('chefgroep-arena ships baker/judge/coordinator contracts and a copy path', 
   assert.match(promotion, /skills\/chefgroep-arena/);
   assert.match(promotion, /CHEFGROEP_SKILLS_/);
   assert.match(promotion, /strip every `\(repo-local\)`/);
+  assert.match(promotion, /What not to copy/);
+  assert.match(promotion, /`verify-chefgroep-commander` stays a \*\*Commander-local\*\* skill/);
   assert.match(read('references/judge-contract.md'), /flip that invariant/);
   assert.match(read('references/baker-contract.md'), /Do not open pull requests/);
   assert.match(read('references/baker-contract.md'), /node --test --test-reporter spec/);
+  assert.match(read('references/baker-contract.md'), /cargo test --workspace --locked/);
+  assert.match(read('references/baker-contract.md'), /Never `--no-verify`/);
   assert.match(read('references/coordinator-checklist.md'), /git -C/);
   assert.match(read('references/judge-contract.md'), /SHIP or HOLD/);
   assert.match(read('references/coordinator-checklist.md'), /head branch/);

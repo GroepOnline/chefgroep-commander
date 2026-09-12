@@ -56,6 +56,12 @@ test('verify helper is executable lint/test wiring and never logs tokens', () =>
   assert.match(src, /name: 'verify-chefgroep-commander'/);
   assert.match(src, /AbortSignal\.timeout/);
   assert.match(src, /requireLoopbackMcpUrl/);
+  assert.match(src, /initializeVerifyClient/);
+  assert.doesNotMatch(src, /client\.initialize\(\)/);
+  assert.match(src, /verify-shared-session/);
+  assert.match(src, /action: 'cancel'/);
+  assert.match(src, /classifyScreenshotSkip/);
+  assert.match(src, /file_ref\/blob_ref/);
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.match(pkg.scripts.test, /tests\/skills\/\*\.test\.mjs/);
   assert.match(

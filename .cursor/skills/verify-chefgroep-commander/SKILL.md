@@ -102,17 +102,21 @@ node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs \
   --out /tmp/commander-verify/machine-run.json
 ```
 
-MCP initialize body the helper sends:
+Every MCP feature (`mcp-initialize`, `tools-list`, `machine-run`,
+`screenshot`) sends the same initialize body:
 
 - `protocolVersion`: `2025-06-18`
 - `clientInfo.name`: `verify-chefgroep-commander`
 
-Expect `serverInfo.name` = `chefgroep-commander-gateway` and an
-`mcp-session-id` header. Later calls reuse that session.
+Do not use the canary client name. Expect `serverInfo.name` =
+`chefgroep-commander-gateway` and an `mcp-session-id` header. Later calls
+reuse that session.
 
-`machine.run` arguments always include `device_id` (and `session_id` when
-calling the shared or isolated catalog). Read `structuredContent`; do not
-scrape `content` text for pid/status.
+`machine.run` arguments always include `device_id` plus `session_id`
+(`verify-isolated-session` or `verify-shared-session`). After a shared
+`--allow-shared-mutation` run the helper best-effort `machine.job` cancels
+that `job_id` so the Cloud ledger is not left dirty. Read
+`structuredContent`; do not scrape `content` text for pid/status.
 
 Recipe files live under `features/`. Start from the baseline in
 `features/README.md`.
@@ -137,7 +141,8 @@ Standards:
 - Drive the real `/mcp` and `/healthz` paths, not test-only internals.
 - Capture the action and the resulting JSON, not only "it returned 200".
 - Side effect for `machine.run`: `job_id` present and `exit_code` 0 on the
-  isolated gateway; do not leave jobs on the shared instance.
+  isolated gateway; shared mutation cancels that job and does not leave it
+  on the Cloud ledger.
 - Mocks only inside unit tests; this skill talks to a live listen socket.
 
 ## Cleanup

@@ -23,7 +23,8 @@ Preconditions:
 
 - **Initialize.** Run
   `node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --url http://127.0.0.1:18791/mcp --feature mcp-initialize --out artifacts/mcp-initialize.json`.
-  `serverInfo.name` is `chefgroep-commander-gateway`. `sessionId` is non-empty.
+  `clientInfo.name` is `verify-chefgroep-commander`. `serverInfo.name` is
+  `chefgroep-commander-gateway`. `sessionId` is non-empty.
 - **List tools.** Run
   `node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --url http://127.0.0.1:18791/mcp --feature tools-list --out artifacts/tools-list.json`.
   Names include `machine.run`, `machine.job`, `machine.task`,

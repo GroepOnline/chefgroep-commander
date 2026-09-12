@@ -36,7 +36,9 @@ Preconditions:
 ## Gotchas
 
 - Shared `~/.commander/jobs` is the Cloud gateway ledger. Isolated proof
-  must use a temp `persistDir`.
+  must use a temp `persistDir`. Shared `--allow-shared-mutation` uses
+  `verify-shared-session` and best-effort `machine.job` cancel after the
+  run so a `job_*` is not left on that ledger.
 - `npm test -- tests/gateway/foo.test.mjs` still runs the full root glob.
   Feature proof is this helper, not the unit suite.
 - Do not scrape PID out of `content[0].text`.
