@@ -64,13 +64,11 @@ function shaFromReleasePath(releasePath) {
   return SHA_RE.test(base) ? base : null;
 }
 
-function readRelease(currentPath) {
-  if (!currentPath) return null;
+function readManifest(currentPath) {
   const manifestPath = path.join(currentPath, 'release-manifest.json');
   let manifest;
   try {
-    const stat = fs.lstatSync(manifestPath);
-    if (stat.isSymbolicLink()) {
+    if (fs.lstatSync(manifestPath).isSymbolicLink()) {
       errors.push('release_manifest_is_symlink');
       return null;
     }
@@ -83,20 +81,34 @@ function readRelease(currentPath) {
     errors.push('release_manifest_invalid');
     return null;
   }
+  return manifest;
+}
+
+// The tarball digest is recorded by install-artifact.sh beside the release tree; the tree itself
+// cannot reproduce it. Missing means "installed before the record existed": drift, not success.
+function readArtifactDigest(sha) {
+  const missing = { artifact_digest: null, artifact_digest_source: 'missing' };
+  if (!sha) return missing;
+  let text;
+  try {
+    text = fs.readFileSync(path.join(installRoot, 'releases', `${sha}.artifact.sha256`), 'utf8');
+  } catch {
+    return missing;
+  }
+  const value = text.trim().split(/\s+/)[0].toLowerCase();
+  if (!DIGEST_RE.test(value)) {
+    errors.push('artifact_digest_sidecar_invalid');
+    return missing;
+  }
+  return { artifact_digest: value, artifact_digest_source: 'sidecar' };
+}
+
+function readRelease(currentPath) {
+  if (!currentPath) return null;
+  const manifest = readManifest(currentPath);
+  if (!manifest) return null;
   const sha =
     typeof manifest.git_sha === 'string' && SHA_RE.test(manifest.git_sha) ? manifest.git_sha : null;
-  const sidecar = sha ? path.join(installRoot, 'releases', `${sha}.artifact.sha256`) : null;
-  let artifactDigest = null;
-  let digestSource = 'missing';
-  if (sidecar && fs.existsSync(sidecar)) {
-    const value = fs.readFileSync(sidecar, 'utf8').trim().split(/\s+/)[0].toLowerCase();
-    if (DIGEST_RE.test(value)) {
-      artifactDigest = value;
-      digestSource = 'sidecar';
-    } else {
-      errors.push('artifact_digest_sidecar_invalid');
-    }
-  }
   return {
     version: typeof manifest.version === 'string' ? manifest.version : null,
     git_sha: sha,
@@ -105,8 +117,7 @@ function readRelease(currentPath) {
     commanderd_sha256: DIGEST_RE.test(manifest.commanderd_sha256 || '')
       ? manifest.commanderd_sha256
       : null,
-    artifact_digest: artifactDigest,
-    artifact_digest_source: digestSource,
+    ...readArtifactDigest(sha),
   };
 }
 

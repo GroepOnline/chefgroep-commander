@@ -104,12 +104,8 @@ function validProbe(probe) {
   return isRecord(probe) && probe.schema_version === 'fleet-inventory-probe/v1';
 }
 
-/**
- * Map one device declaration plus its probe outcome to a fleet-inventory device record.
- * `probeResult` is `{ ok: true, probe }` or `{ ok: false, error }`.
- */
-export function classifyDevice(device, desired, probeResult) {
-  const detail = {
+function emptyDetail() {
+  return {
     hostname: null,
     probed_at: null,
     version: null,
@@ -125,97 +121,98 @@ export function classifyDevice(device, desired, probeResult) {
     reported_device_id: null,
     probe_errors: [],
   };
+}
+
+function detailFromProbe(probe, release) {
+  return {
+    hostname: probe.host?.hostname ?? null,
+    probed_at: probe.probed_at ?? null,
+    version: release?.version ?? null,
+    profile: release?.profile ?? null,
+    artifact_digest_source: release?.artifact_digest_source ?? null,
+    service_active: probe.service?.active ?? null,
+    gateway_reachable: probe.gateway?.reachable === true,
+    gateway_status: probe.gateway?.status ?? null,
+    execution_mode: probe.gateway?.execution_mode ?? null,
+    vendor_desktop_commander_running: probe.vendor_desktop_commander?.running ?? null,
+    previous_sha: probe.install?.previous_sha ?? null,
+    staged_shas: Array.isArray(probe.install?.staged_shas) ? probe.install.staged_shas : [],
+    reported_device_id: probe.gateway?.device_id ?? probe.device_id?.configured ?? null,
+    probe_errors: Array.isArray(probe.errors) ? probe.errors : [],
+  };
+}
+
+function identityReasons(probe, deviceId) {
+  const configured = probe.device_id?.configured || null;
+  const reported = probe.gateway?.device_id || null;
   const reasons = [];
-  let connectivity = 'unreachable';
-  let classification = 'offline';
-  let observed = { source_sha: null, artifact_digest: null, health: 'offline' };
-  let state = 'exception';
-  let probeError = null;
-
-  if (!probeResult?.ok || !validProbe(probeResult.probe)) {
-    probeError = probeResult?.error || 'probe_output_invalid';
-    reasons.push('probe_unreachable');
-  } else {
-    const probe = probeResult.probe;
-    connectivity = 'online';
-    detail.hostname = probe.host?.hostname ?? null;
-    detail.probed_at = probe.probed_at ?? null;
-    detail.probe_errors = Array.isArray(probe.errors) ? probe.errors : [];
-    detail.service_active = probe.service?.active ?? null;
-    detail.gateway_reachable = probe.gateway?.reachable === true;
-    detail.gateway_status = probe.gateway?.status ?? null;
-    detail.execution_mode = probe.gateway?.execution_mode ?? null;
-    detail.vendor_desktop_commander_running = probe.vendor_desktop_commander?.running ?? null;
-    detail.previous_sha = probe.install?.previous_sha ?? null;
-    detail.staged_shas = Array.isArray(probe.install?.staged_shas) ? probe.install.staged_shas : [];
-    detail.reported_device_id = probe.gateway?.device_id ?? probe.device_id?.configured ?? null;
-
-    const release = isRecord(probe.release) ? probe.release : null;
-    detail.version = release?.version ?? null;
-    detail.profile = release?.profile ?? null;
-    detail.artifact_digest_source = release?.artifact_digest_source ?? null;
-
-    const sourceSha = release?.git_sha && SHA_RE.test(release.git_sha) ? release.git_sha : null;
-    const artifactDigest =
-      release?.artifact_digest && DIGEST_RE.test(release.artifact_digest)
-        ? release.artifact_digest
-        : null;
-
-    const identityKnown = probe.device_id?.configured || probe.gateway?.device_id;
-    const identityMatches =
-      (probe.device_id?.configured ? probe.device_id.configured === device.device_id : true) &&
-      (probe.gateway?.device_id ? probe.gateway.device_id === device.device_id : true);
-    if (!identityKnown) reasons.push('device_id_unverified');
-    else if (!identityMatches) reasons.push('device_id_mismatch');
-    if (probe.device_id?.consistent === false)
-      reasons.push('device_id_inconsistent_between_config_and_gateway');
-
-    const running = detail.gateway_reachable && probe.gateway?.ok === true;
-    const onDesired =
-      sourceSha === desired.source_sha && artifactDigest === desired.artifact_digest;
-
-    let health;
-    if (!release) {
-      health = 'unhealthy';
-      classification = detail.vendor_desktop_commander_running ? 'vendor_only' : 'not_installed';
-      reasons.push('commander_release_not_installed');
-    } else if (!running) {
-      health = 'unhealthy';
-      classification = 'unhealthy';
-      reasons.push(detail.gateway_reachable ? 'gateway_not_ok' : 'gateway_unreachable');
-    } else if (!onDesired) {
-      health = 'drifted';
-      classification = sourceSha === desired.source_sha ? 'digest_drift' : 'behind';
-      if (sourceSha === desired.source_sha && artifactDigest === null)
-        reasons.push('artifact_digest_unrecorded');
-    } else if (probe.gateway?.status === 'degraded') {
-      health = 'degraded';
-      classification = 'on_desired';
-    } else {
-      health = 'healthy';
-      classification = 'on_desired';
-    }
-    if (
-      desired.native_profile &&
-      release &&
-      detail.execution_mode &&
-      detail.execution_mode !== 'native'
-    ) {
-      reasons.push('execution_mode_not_native');
-    }
-    if (reasons.includes('device_id_mismatch')) classification = 'identity_mismatch';
-    if (detail.vendor_desktop_commander_running === true && classification === 'on_desired') {
-      reasons.push('vendor_desktop_commander_still_running');
-    }
-
-    observed = { source_sha: sourceSha, artifact_digest: artifactDigest, health };
-
-    if (onDesired) state = 'activated';
-    else if (detail.previous_sha === desired.source_sha) state = 'rolled_back';
-    else if (detail.staged_shas.includes(desired.source_sha)) state = 'staged';
-    else state = 'preflight';
+  if (!configured && !reported) reasons.push('device_id_unverified');
+  else if ((configured && configured !== deviceId) || (reported && reported !== deviceId)) {
+    reasons.push('device_id_mismatch');
   }
+  if (probe.device_id?.consistent === false) {
+    reasons.push('device_id_inconsistent_between_config_and_gateway');
+  }
+  return reasons;
+}
 
+function observedRelease(release) {
+  const sourceSha = release?.git_sha && SHA_RE.test(release.git_sha) ? release.git_sha : null;
+  const artifactDigest =
+    release?.artifact_digest && DIGEST_RE.test(release.artifact_digest)
+      ? release.artifact_digest
+      : null;
+  return { sourceSha, artifactDigest };
+}
+
+function healthAndClassification({ probe, release, detail, desired, sourceSha, artifactDigest }) {
+  const reasons = [];
+  const running = detail.gateway_reachable && probe.gateway?.ok === true;
+  const onDesired = sourceSha === desired.source_sha && artifactDigest === desired.artifact_digest;
+  let health = 'healthy';
+  let classification = 'on_desired';
+  if (!release) {
+    health = 'unhealthy';
+    classification = detail.vendor_desktop_commander_running ? 'vendor_only' : 'not_installed';
+    reasons.push('commander_release_not_installed');
+  } else if (!running) {
+    health = 'unhealthy';
+    classification = 'unhealthy';
+    reasons.push(detail.gateway_reachable ? 'gateway_not_ok' : 'gateway_unreachable');
+  } else if (!onDesired) {
+    health = 'drifted';
+    classification = sourceSha === desired.source_sha ? 'digest_drift' : 'behind';
+    if (classification === 'digest_drift' && artifactDigest === null)
+      reasons.push('artifact_digest_unrecorded');
+  } else if (probe.gateway?.status === 'degraded') {
+    health = 'degraded';
+  }
+  if (
+    desired.native_profile &&
+    release &&
+    detail.execution_mode &&
+    detail.execution_mode !== 'native'
+  ) {
+    reasons.push('execution_mode_not_native');
+  }
+  if (classification === 'on_desired' && detail.vendor_desktop_commander_running === true) {
+    reasons.push('vendor_desktop_commander_still_running');
+  }
+  return { health, classification, onDesired, reasons };
+}
+
+function assignmentState({ onDesired, detail, desired }) {
+  if (onDesired) return 'activated';
+  if (detail.previous_sha === desired.source_sha) return 'rolled_back';
+  if (detail.staged_shas.includes(desired.source_sha)) return 'staged';
+  return 'preflight';
+}
+
+function deviceRecord(
+  device,
+  desired,
+  { connectivity, classification, observed, state, detail, reasons, probeError }
+) {
   const assignment = {
     schema_version: 'fleet-assignment/v1',
     device_id: device.device_id,
@@ -231,7 +228,6 @@ export function classifyDevice(device, desired, probeResult) {
   const evaluation = evaluateAssignment(assignment);
   const promotionBlocked = evaluation.promotion_blocked || reasons.length > 0;
   assignment.abort_class = promotionBlocked ? classification : null;
-
   return {
     device_id: device.device_id,
     target: device.target,
@@ -248,6 +244,49 @@ export function classifyDevice(device, desired, probeResult) {
     observed_detail: detail,
     probe_error: probeError,
   };
+}
+
+/**
+ * Map one device declaration plus its probe outcome to a fleet-inventory device record.
+ * `probeResult` is `{ ok: true, probe }` or `{ ok: false, error }`.
+ */
+export function classifyDevice(device, desired, probeResult) {
+  if (!probeResult?.ok || !validProbe(probeResult.probe)) {
+    return deviceRecord(device, desired, {
+      connectivity: 'unreachable',
+      classification: 'offline',
+      observed: { source_sha: null, artifact_digest: null, health: 'offline' },
+      state: 'exception',
+      detail: emptyDetail(),
+      reasons: ['probe_unreachable'],
+      probeError: probeResult?.error || 'probe_output_invalid',
+    });
+  }
+  const probe = probeResult.probe;
+  const release = isRecord(probe.release) ? probe.release : null;
+  const detail = detailFromProbe(probe, release);
+  const { sourceSha, artifactDigest } = observedRelease(release);
+  const identity = identityReasons(probe, device.device_id);
+  const verdict = healthAndClassification({
+    probe,
+    release,
+    detail,
+    desired,
+    sourceSha,
+    artifactDigest,
+  });
+  const classification = identity.includes('device_id_mismatch')
+    ? 'identity_mismatch'
+    : verdict.classification;
+  return deviceRecord(device, desired, {
+    connectivity: 'online',
+    classification,
+    observed: { source_sha: sourceSha, artifact_digest: artifactDigest, health: verdict.health },
+    state: assignmentState({ onDesired: verdict.onDesired, detail, desired }),
+    detail,
+    reasons: [...identity, ...verdict.reasons],
+    probeError: null,
+  });
 }
 
 export function buildInventory({ fleet, desired, probeResults, now = new Date() }) {
