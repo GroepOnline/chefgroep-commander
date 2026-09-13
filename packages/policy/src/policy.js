@@ -18,6 +18,36 @@ function asPrincipal(raw) {
   return { id: String(raw.id || 'anonymous'), kind: String(raw.kind || 'mcp') };
 }
 
+function requestedRateLimits(opts) {
+  return {
+    execPerMinute: opts.rateLimits?.execPerMinute ?? Infinity,
+    writePerMinute: opts.rateLimits?.writePerMinute ?? Infinity,
+    screenPerMinute:
+      opts.rateLimits?.screenPerMinute ?? opts.rateLimits?.capturePerMinute ?? Infinity,
+  };
+}
+
+function requestedBudgets(opts) {
+  return {
+    wallTimeMs: opts.budgets?.wallTimeMs ?? null,
+    stepCount: opts.budgets?.stepCount ?? null,
+    captureFiles: opts.budgets?.captureFiles ?? null,
+    captureBytes: opts.budgets?.captureBytes ?? null,
+  };
+}
+
+function parsedCapabilityList(capabilities, policyClass) {
+  const names = [];
+  const parsed = [];
+  for (const raw of capabilities) {
+    const item = parseCapability(raw);
+    rejectTrustedOnlyForClass(item, policyClass);
+    names.push(item.raw);
+    parsed.push(item);
+  }
+  return { names, parsed };
+}
+
 export class Policy {
   constructor(opts = {}) {
     const requestedClass = opts.class ?? 'sandboxed';
@@ -29,18 +59,8 @@ export class Policy {
     const overlay = applyWorkloadPolicy(this.workload.kind, {
       class: requestedClass,
       capabilities: opts.capabilities || [],
-      rateLimits: {
-        execPerMinute: opts.rateLimits?.execPerMinute ?? Infinity,
-        writePerMinute: opts.rateLimits?.writePerMinute ?? Infinity,
-        screenPerMinute:
-          opts.rateLimits?.screenPerMinute ?? opts.rateLimits?.capturePerMinute ?? Infinity,
-      },
-      budgets: {
-        wallTimeMs: opts.budgets?.wallTimeMs ?? null,
-        stepCount: opts.budgets?.stepCount ?? null,
-        captureFiles: opts.budgets?.captureFiles ?? null,
-        captureBytes: opts.budgets?.captureBytes ?? null,
-      },
+      rateLimits: requestedRateLimits(opts),
+      budgets: requestedBudgets(opts),
     });
     this.class = overlay.class;
     this.allowedDirectories = Array.isArray(opts.allowedDirectories)
@@ -55,15 +75,9 @@ export class Policy {
     this._ledger = opts.ledger instanceof QuotaLedger ? opts.ledger : new QuotaLedger();
     this._steps = 0;
     this._startedAt = this.now();
-
-    this.capabilities = [];
-    this._parsed = [];
-    for (const raw of overlay.capabilities) {
-      const parsed = parseCapability(raw);
-      rejectTrustedOnlyForClass(parsed, this.class);
-      this.capabilities.push(parsed.raw);
-      this._parsed.push(parsed);
-    }
+    const installed = parsedCapabilityList(overlay.capabilities, this.class);
+    this.capabilities = installed.names;
+    this._parsed = installed.parsed;
   }
 
   get quotaLedger() {

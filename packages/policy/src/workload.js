@@ -174,39 +174,35 @@ export function applyWorkloadPolicy(kind, requested = {}) {
  * Those resolve to `background` with the stricter envelope. Lease never upgrades
  * an existing background identity to interactive.
  */
-export function parseWorkload(raw, { requireWorkload = false } = {}) {
-  if (raw == null) {
-    if (requireWorkload) return failSafeBackground();
-    return freezeWorkload({ kind: 'interactive', id: null, source: 'omitted' });
-  }
-  if (typeof raw === 'string') {
-    return parseWorkload({ kind: raw }, { requireWorkload });
-  }
-  if (typeof raw !== 'object' || Array.isArray(raw)) {
-    return failSafeBackground();
-  }
+function kindFromCallerLabel(kindRaw) {
+  const kind = String(kindRaw).trim().toLowerCase();
+  if (INTERACTIVE_ALIASES.has(kind)) return 'interactive';
+  if (BACKGROUND_ALIASES.has(kind)) return 'background';
+  return null;
+}
 
+function parseWorkloadObject(raw) {
   const id = sanitizeWorkloadId(raw.id ?? raw.feature ?? raw.featureId);
-  if (raw.distinguished === false || raw.known === false) {
-    return failSafeBackground(id);
-  }
-
+  if (raw.distinguished === false || raw.known === false) return failSafeBackground(id);
   if (WORKLOAD_KIND_SET.has(raw.kind) && WORKLOAD_SOURCES.has(raw.source)) {
     return freezeWorkload({ kind: raw.kind, id, source: raw.source });
   }
-
   const kindRaw = raw.kind ?? raw.type;
-  if (kindRaw == null || kindRaw === '') {
-    return failSafeBackground(id);
-  }
-  const kind = String(kindRaw).trim().toLowerCase();
-  if (INTERACTIVE_ALIASES.has(kind)) {
-    return freezeWorkload({ kind: 'interactive', id, source: 'explicit' });
-  }
-  if (BACKGROUND_ALIASES.has(kind)) {
-    return freezeWorkload({ kind: 'background', id, source: 'explicit' });
-  }
+  if (kindRaw == null || kindRaw === '') return failSafeBackground(id);
+  const kind = kindFromCallerLabel(kindRaw);
+  if (kind) return freezeWorkload({ kind, id, source: 'explicit' });
   return failSafeBackground(id);
+}
+
+export function parseWorkload(raw, { requireWorkload = false } = {}) {
+  if (raw == null) {
+    return requireWorkload
+      ? failSafeBackground()
+      : freezeWorkload({ kind: 'interactive', id: null, source: 'omitted' });
+  }
+  if (typeof raw === 'string') return parseWorkload({ kind: raw }, { requireWorkload });
+  if (typeof raw !== 'object' || Array.isArray(raw)) return failSafeBackground();
+  return parseWorkloadObject(raw);
 }
 
 /** Background is sticky: never silently upgrade to interactive. */
