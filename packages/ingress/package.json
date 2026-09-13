@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-ingress",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "type": "module",
   "description": "Generic optional ingress adapter registry. Commander core does not require any adapter.",
