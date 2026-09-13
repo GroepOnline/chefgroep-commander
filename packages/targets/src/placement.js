@@ -68,10 +68,7 @@ export function intersectCapabilities(policyCapabilities, targetCapabilities) {
   return Object.freeze(policy.filter((capability) => granted.has(capability)));
 }
 
-export function normalizeTargetRecord(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw invalid('target record must be an object');
-  }
+function normalizeTargetIdentity(input) {
   const target_id = requireId('target_id', input.target_id);
   const placement_class = requireEnum('placement_class', input.placement_class, PLACEMENT_CLASSES);
   const provisioned = placement_class !== 'persistent';
@@ -87,33 +84,50 @@ export function normalizeTargetRecord(input) {
   if (profile !== null && !provisioned) {
     throw invalid(`${target_id}: profile applies only to provider-provisioned targets`);
   }
+  return { target_id, placement_class, device_id, provider, profile };
+}
+
+function normalizeTargetLeaseShape(input, target_id) {
   const exclusive = input.exclusive !== false;
   const concurrency = input.concurrency == null ? 1 : requirePositiveInt('concurrency', input.concurrency);
   if (exclusive && concurrency !== 1) {
     throw invalid(`${target_id}: exclusive targets cannot declare concurrency above 1`);
   }
+  return { exclusive, concurrency };
+}
+
+function normalizeTargetCapabilityFreshness(input, target_id) {
   const observedAt = input.capabilities_observed_at_ms;
   if (observedAt != null && !Number.isInteger(observedAt)) {
     throw invalid(`${target_id}: capabilities_observed_at_ms must be an integer`);
   }
+  return {
+    capabilities: normalizeCapabilityList('capabilities', input.capabilities),
+    capability_state:
+      input.capability_state == null
+        ? 'unknown'
+        : requireEnum('capability_state', input.capability_state, CAPABILITY_STATES),
+    capabilities_observed_at_ms: observedAt ?? null,
+  };
+}
+
+export function normalizeTargetRecord(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw invalid('target record must be an object');
+  }
+  const identity = normalizeTargetIdentity(input);
+  const lease = normalizeTargetLeaseShape(input, identity.target_id);
+  const freshness = normalizeTargetCapabilityFreshness(input, identity.target_id);
   return Object.freeze({
-    target_id,
-    placement_class,
-    lifecycle: CLASS_LIFECYCLE[placement_class],
-    device_id,
-    provider,
-    profile,
+    ...identity,
+    lifecycle: CLASS_LIFECYCLE[identity.placement_class],
     os: requireText('os', input.os).toLowerCase(),
     arch: input.arch == null ? null : requireText('arch', input.arch).toLowerCase(),
     isolation: requireEnum('isolation', input.isolation, ISOLATION_LEVELS),
     memory_mb: requirePositiveInt('memory_mb', input.memory_mb),
     state: input.state == null ? 'unknown' : requireEnum('state', input.state, TARGET_STATES),
-    capabilities: normalizeCapabilityList('capabilities', input.capabilities),
-    capability_state:
-      input.capability_state == null ? 'unknown' : requireEnum('capability_state', input.capability_state, CAPABILITY_STATES),
-    capabilities_observed_at_ms: observedAt ?? null,
-    exclusive,
-    concurrency,
+    ...freshness,
+    ...lease,
   });
 }
 
