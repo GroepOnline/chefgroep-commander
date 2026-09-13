@@ -20,6 +20,52 @@ Live PTYs/processes are device-local runtime state and are not migrated as runni
 4. Activate atomically. `COMMANDER_COMMANDERD_BIN` is normalized to `$COMMANDER_INSTALL_ROOT/current/bin/commanderd`, and the old `current` becomes `previous`.
 5. Roll back with `rollback.sh --to=previous --apply --restart`. The `current/bin/commanderd` indirection follows the selected native release; rollback to a source-only compatibility artifact removes the native setting. Vendor rollback remains `--to=vendor` while the vendor canary exists.
 
+## Fleet inventory (CHE-200)
+
+`install-artifact.sh --apply` records the verified tarball SHA-256 in
+`$COMMANDER_INSTALL_ROOT/releases/<sha>.artifact.sha256` (owner-only, beside the release, never
+inside the byte-identical tree). A later install of the same SHA with a different tarball digest fails
+closed. That record is what lets the fleet answer "which digest runs where"; releases staged before this
+record existed report `artifact_digest_source: missing` and count as digest drift until reinstalled from
+the immutable artifact.
+
+`deploy/linux/inventory-probe.mjs` is the read-only on-device probe (Node >= 22 builtins only). It
+reports the current/previous release SHA, manifest version, recorded artifact digest, configured
+`COMMANDER_DEVICE_ID`, the `/healthz` device id and runtime mode on the configured private bind, user
+service state and whether vendor Desktop Commander is running. It never starts, stops or reconfigures
+anything and never prints the config file itself.
+
+`scripts/fleet-inventory.mjs` pipes that probe to every device declared in a `fleet/v1` file and
+writes a `fleet-inventory/v1` report (`docs/fleet-inventory.schema.json`) built from
+`fleet-assignment/v1` entries:
+
+```bash
+node scripts/fleet-inventory.mjs \
+  --fleet fleet.json \
+  --desired-version 0.2.3 \
+  --desired-sha <40hex merge commit> \
+  --desired-digest <64hex tarball sha256> \
+  --rollback-sha <40hex previous release> \
+  --out docs/audit/fleet-inventory-latest.json
+```
+
+```json
+{
+  "schema_version": "fleet/v1",
+  "rings": ["canary", "batch", "fleet"],
+  "devices": [{ "device_id": "dev-jan", "target": "jan", "ring": "canary", "label": "jan · Linux" }]
+}
+```
+
+The default transport is `fleet-ssh bash {target} node --input-type=module -` with the probe source
+on stdin; `--probe-cmd` overrides it and `--local` probes this machine. Rules the report enforces:
+unreachable devices are `offline` exceptions and never converge; `device_id` is the declared identity
+and a device that reports another id is `identity_mismatch` (hostname is a label); a matching source SHA
+without a matching recorded digest is `digest_drift`, not compatibility success; vendor Desktop
+Commander still running on a converged device blocks promotion; a ring's `entry_allowed` is false until
+every earlier ring is fully on the desired identity with nothing blocked. Exit code `2` means promotion
+is blocked somewhere. The report observes; it does not authorize activation or retirement (CHE-196).
+
 ## Host migration
 
 Export while first-party is stopped: `export-state.sh --output=state.tar.gz`. Import defaults to `replacement-device`, which removes `COMMANDER_DEVICE_ID` and `COMMANDER_SESSION_ID` so a second machine cannot impersonate the original. Use `--mode=same-device` only for disaster recovery of the same logical device.

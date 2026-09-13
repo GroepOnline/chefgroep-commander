@@ -208,6 +208,26 @@ else
     verify_release_reuse "$RELEASE"
   fi
 fi
+# CHE-200 inventory identity: the tarball digest is not derivable from the extracted tree, so
+# record it next to the release (never inside it, the tree must stay byte-identical for reuse).
+ARTIFACT_DIGEST_FILE="$INSTALL_ROOT/releases/$SHA.artifact.sha256"
+if [[ -e "$ARTIFACT_DIGEST_FILE" ]]; then
+  [[ -f "$ARTIFACT_DIGEST_FILE" && ! -L "$ARTIFACT_DIGEST_FILE" ]] || { echo "artifact digest record for $SHA is not a regular file" >&2; exit 1; }
+  RECORDED_HASH="$(head -n1 "$ARTIFACT_DIGEST_FILE" | awk '{print tolower($1)}')"
+  if [[ "$RECORDED_HASH" != "${ACTUAL_HASH,,}" ]]; then
+    echo "artifact digest ${ACTUAL_HASH,,} differs from recorded $RECORDED_HASH for staged release $SHA; use the identical immutable artifact or remove the release" >&2
+    exit 1
+  fi
+else
+  TMP_DIGEST_FILE="$ARTIFACT_DIGEST_FILE.tmp.$$"
+  ( umask 077; printf '%s\n' "${ACTUAL_HASH,,}" > "$TMP_DIGEST_FILE" )
+  mv -T -n "$TMP_DIGEST_FILE" "$ARTIFACT_DIGEST_FILE" || true
+  if [[ -e "$TMP_DIGEST_FILE" ]]; then
+    rm -f "$TMP_DIGEST_FILE"
+    RECORDED_HASH="$(head -n1 "$ARTIFACT_DIGEST_FILE" 2>/dev/null | awk '{print tolower($1)}')"
+    [[ "$RECORDED_HASH" == "${ACTUAL_HASH,,}" ]] || { echo "concurrent artifact digest record for $SHA differs; use the identical immutable artifact" >&2; exit 1; }
+  fi
+fi
 install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then
   cat > "$CONFIG_ROOT/env" <<ENV
