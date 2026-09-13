@@ -107,7 +107,11 @@ CHE-196 retirement gate.
 
 1. CHE-200 inventory collector: per device, read the installed manifest, service
    state, health and capabilities; emit `fleet-assignment/v1` entries against the
-   desired release. Offline devices emit `health: offline`.
+   desired release. Offline devices emit `health: offline`. Implemented by
+   `deploy/linux/inventory-probe.mjs` + `scripts/fleet-inventory.mjs`
+   (`docs/fleet-inventory.schema.json`, usage in `docs/MIGRATION.md`; PR #100).
+   The recorded tarball digest comes from `install-artifact.sh`'s
+   `releases/<sha>.artifact.sha256` record.
 2. Gateway exposes the route table (connectivity, sessions, active leases) and
    the device registry (ADR-0017 states) as read-only structured results.
 3. Audit query API over the existing store with the keys above.
