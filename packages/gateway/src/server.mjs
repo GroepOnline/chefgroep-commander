@@ -9,6 +9,8 @@ import { annotateTool, createAppSurface, validateInspectArguments, workspaceView
 import {
   GatewayForwardAuthError,
   adaptRemoteRouterWithGatewayAuth,
+  callerAuthenticated,
+  gatewayHopDenial,
 } from './forward-auth-adapter.mjs';
 import { NativeTaskRunner, TaskRunner } from '../../tasks/src/index.js';
 import { JobSupervisor } from '../../jobs/src/supervisor.js';
@@ -610,10 +612,9 @@ export function createGateway(options) {
     });
   const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
-  const remoteRouter = adaptRemoteRouterWithGatewayAuth(options.remoteRouter || null, {
-    requireAuth: screenRequireAuth,
-    bearerConfigured: authConfigured,
-  });
+  // Hop authentication is per caller identity, so the router is adapted inside
+  // handleRpc rather than once at construction from "a bearer is configured".
+  const remoteRouter = options.remoteRouter || null;
   const targetFabric = options.targetFabric || null;
   const screenCapture = options.screenCapture || captureScreen;
   const measureScreenshots = options.measureScreenshots || measureManagedScreenshots;
@@ -742,6 +743,13 @@ export function createGateway(options) {
     const requestWorkspaceTransactions = identity.principal && !options.workspaceTransactions && workspaceFileEngine
       ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine.withPolicy(workspaceFileEngine.policy.lease({ principal: identity.principal })), workspaceGuard })
       : workspaceTransactions;
+    // Bind hop authorization from HTTP identity before JSON-RPC method/name
+    // dispatch. Caller-controlled method/params.name must not dominate the
+    // authorization calls (CWE-807 / CodeQL js/user-controlled-bypass).
+    const hopAuth = { requireAuth: screenRequireAuth, identity };
+    const hopRouter = adaptRemoteRouterWithGatewayAuth(remoteRouter, hopAuth);
+    const authenticatedCaller = callerAuthenticated(identity);
+    const hopDenied = gatewayHopDenial(msg, hopAuth);
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return jsonRpcResult(id, {
@@ -829,7 +837,14 @@ export function createGateway(options) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
       }
       if (addr.device_id !== deviceId) {
-        if (!remoteRouter?.has?.(addr.device_id)) {
+        if (name === 'machine.screenshot') {
+          // ADR-0016: screen.capture is trusted-only, so its hop authenticates the
+          // caller before the route lookup. An anonymous caller neither learns which
+          // devices exist nor triggers a remote capture. The remote device applies its
+          // own screen policy; local screenPolicy never runs on this path.
+          if (hopDenied) return jsonRpcError(id, -32007, hopDenied.message, { code: hopDenied.code });
+        }
+        if (!hopRouter?.has?.(addr.device_id)) {
           return jsonRpcError(id, -32001, `unknown device_id: ${addr.device_id}`, {
             code: 'UNKNOWN_DEVICE',
           });
@@ -838,10 +853,10 @@ export function createGateway(options) {
         try {
           const forwarded =
             name === 'machine.screenshot'
-              ? await remoteRouter.forward(addr.device_id, msg, {
+              ? await hopRouter.forward(addr.device_id, msg, {
                   timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
                 })
-              : await remoteRouter.forward(addr.device_id, msg);
+              : await hopRouter.forward(addr.device_id, msg);
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
           if (err instanceof GatewayForwardAuthError) {
@@ -882,7 +897,7 @@ export function createGateway(options) {
             code: 'SCREEN_CAPTURE_DISABLED',
           });
         }
-        if (screenRequireAuth && !authConfigured) {
+        if (screenRequireAuth && !authenticatedCaller) {
           return jsonRpcError(id, -32007, screenshotErrorMessage('SCREEN_CAPTURE_AUTH_REQUIRED'), {
             code: 'SCREEN_CAPTURE_AUTH_REQUIRED',
           });
