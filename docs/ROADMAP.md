@@ -10,6 +10,12 @@ The original phases below describe architectural buildup. Production replacement
 
 A completed bootstrap phase or green source PR is not evidence that vendor Desktop Commander can be retired. Runtime/cutover truth requires fresh execution evidence.
 
+The current release-line sequence (#95 → #90 → #94 → `v0.2.3` → exact-artifact
+canary and rollback → CHE-200 rings → M5 unpark) is
+[plans/2026-09-13-001-v0.2.3-cutover-plan.md](plans/2026-09-13-001-v0.2.3-cutover-plan.md).
+The operator-facing fleet/runs/audit/releases contract for CHE-200 is
+[FLEET-VISIBILITY.md](FLEET-VISIBILITY.md); the device-identity target is ADR-0017.
+
 ## Architectural invariants for every roadmap phase
 
 - Commander is model- and harness-agnostic. ChatGPT, Codex, Pi, Claude, ChefApp, CI and future clients terminate on the same execution contracts.
@@ -32,7 +38,6 @@ The post-cutover product rule is **chat-first standalone core before broader pro
 5. public/self-hosted packaging and a future hosted control plane may reuse the same core, gateway, daemon and protocol without a ChefGroep fork.
 
 Before treating M5 productization as complete, remove organization-specific assumptions from generic target contracts. In particular, repository allowlists and workload-grant issuers must become injected policy/provider seams rather than hard-coded `GroepOnline`/ChefFactory behavior. The secure default remains fail-closed. Tracked by CHE-243.
-
 
 ## Phase 0 — Freeze and evidence
 

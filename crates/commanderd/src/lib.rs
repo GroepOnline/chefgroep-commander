@@ -2,8 +2,9 @@
 //!
 //! CHE-201 established the native runtime ledger. CHE-203 moved configured
 //! process/task ownership into `commanderd`; CHE-213 moved configured search
-//! ownership native. Node remains compatibility glue/fallback while snapshot
-//! and audit ownership converge separately.
+//! ownership native; CHE-165 owns a device-local native snapshot store.
+//! Node remains compatibility glue/fallback while audit ownership converges
+//! separately.
 //! CHE-165 remains the search/files convergence contract for the transitional seam.
 
 #![allow(dead_code)]
