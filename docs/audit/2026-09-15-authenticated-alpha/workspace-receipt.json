@@ -1,0 +1,11 @@
+{
+  "schema": "commander-alpha-workspace/v1",
+  "root": "/var/lib/chefgroep-commander-alpha/workspace",
+  "commit": "ddd0ac181e89e7d73434e04ee9018356be6e8973",
+  "readme_sha256": "04897efee50bf9fdef6a95756f0e2cd81b02e45719e9fa8f2c7dd46608ae9aec",
+  "initially_empty": true,
+  "production_data": false,
+  "owner_matches_state_directory": true,
+  "recovered_partial_initialization": true,
+  "global_git_config_changed": false
+}

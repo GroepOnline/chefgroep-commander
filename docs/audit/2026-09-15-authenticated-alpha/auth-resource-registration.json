@@ -1,0 +1,34 @@
+{
+  "mode": "apply",
+  "mutated": true,
+  "probes": [
+    {
+      "active": false,
+      "credential": "expected",
+      "http_status": 200,
+      "resource_id": "chefgroep-workspace"
+    },
+    {
+      "active": null,
+      "credential": "invalid",
+      "http_status": 403,
+      "resource_id": "chefgroep-workspace"
+    },
+    {
+      "active": false,
+      "credential": "expected",
+      "http_status": 200,
+      "resource_id": "commander"
+    },
+    {
+      "active": null,
+      "credential": "invalid",
+      "http_status": 403,
+      "resource_id": "commander"
+    }
+  ],
+  "source_sha": "f04a6a0b73b4b4eb022600ec7cb5d1965bd4a2d0",
+  "status": "verified",
+  "transaction": "20260914T230056Z-ef5ba3fe27a04f5cba01b383c3e008ef",
+  "version_id": "f93aa866-4c3f-47b4-8cc0-02d38c9e3e96"
+}

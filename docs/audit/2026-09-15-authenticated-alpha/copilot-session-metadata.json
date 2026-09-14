@@ -1,0 +1,43 @@
+{
+  "at": "2026-09-14T22:52:27.614318+00:00",
+  "pid": 3670752,
+  "start_ticks": 117393797,
+  "running_binary_sha256": "a3262c4513ef1fc2ca21485261ca73196977ad76bd5e7990fb572f6134aaeedd",
+  "disk_binary_sha256": "a3262c4513ef1fc2ca21485261ca73196977ad76bd5e7990fb572f6134aaeedd",
+  "package": {
+    "name": "@github/copilot",
+    "version": "1.0.83"
+  },
+  "relevant_fds": [
+    {
+      "fd": 27,
+      "session_ids": [],
+      "basename": "process-1788863904150-3670752.log",
+      "class": "copilot_state",
+      "deleted": false
+    },
+    {
+      "fd": 37,
+      "session_ids": [],
+      "basename": "session-store.db",
+      "class": "copilot_state",
+      "deleted": false
+    },
+    {
+      "fd": 39,
+      "session_ids": [],
+      "basename": "session-store.db-wal",
+      "class": "copilot_state",
+      "deleted": false
+    },
+    {
+      "fd": 40,
+      "session_ids": [],
+      "basename": "session-store.db-shm",
+      "class": "copilot_state",
+      "deleted": false
+    }
+  ],
+  "contents_read": false,
+  "process_mutated": false
+}

@@ -1,0 +1,9 @@
+{
+  "source_sha": "f04a6a0b73b4b4eb022600ec7cb5d1965bd4a2d0",
+  "sha256": "1cfed6e3e01d128a94078bc665a8920e527c49d2d997c81d7fbb8d699dd2b1d3",
+  "expected": "d632747b58d285bd592363d233234c8d1a4e130f9a1bdfdde4bb27a10f90f2c3",
+  "status": "installed-and-verified",
+  "backup": "/var/lib/chefgroep-auth/deployer-upgrades/commander-binding-f04a6a0b73b4b4eb022600ec7cb5d1965bd4a2d0-1789426436988078494",
+  "production_changed": false,
+  "worker_deployed": false
+}

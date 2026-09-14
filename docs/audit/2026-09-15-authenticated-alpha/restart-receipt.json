@@ -1,0 +1,185 @@
+[
+  {
+    "phase": "before-restart",
+    "observation": {
+      "at": "2026-09-14T23:02:24.004380+00:00",
+      "health": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "status": "healthy",
+          "service": "chefgroep-commander-gateway",
+          "device_id": "dev_e8994d39f9f6e8c1856d7427c64bd2ab",
+          "protocol_version": "2025-06-18",
+          "remote_routes": 0,
+          "auth_required": true,
+          "release": {
+            "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+            "version": "0.2.3",
+            "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+          },
+          "runtime": {
+            "status": "healthy",
+            "ok": true,
+            "execution_mode": "native",
+            "native": {
+              "configured": true,
+              "available": true
+            },
+            "persistence": {
+              "configured": true,
+              "runtime_ledger": "empty",
+              "native_run_ledger": "empty",
+              "native_task_ledger": "empty"
+            },
+            "runtime": {
+              "jobs_running": 0,
+              "jobs_lost": 0,
+              "tasks_running": 0,
+              "tasks_lost": 0
+            },
+            "degraded_reasons": []
+          }
+        }
+      },
+      "metadata": {
+        "status": 200,
+        "body": {
+          "resource": "https://commander-dev.chefgroep.online/mcp",
+          "authorization_servers": [
+            "https://chefgroep-auth-development.divine-salad-6a18.workers.dev"
+          ],
+          "scopes_supported": [
+            "commander:read",
+            "commander:execute"
+          ],
+          "bearer_methods_supported": [
+            "header"
+          ]
+        }
+      },
+      "anonymous": {
+        "status": 401,
+        "body": {
+          "error": "unauthorized"
+        }
+      },
+      "invalid_access_token": {
+        "status": 401,
+        "body": {
+          "error": "unauthorized"
+        }
+      },
+      "alpha_identity": {
+        "pid": 1271839,
+        "start_ticks": "203525863"
+      },
+      "canary_identity": {
+        "901845": "197321917"
+      },
+      "canary_release": {
+        "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "version": "0.2.3",
+        "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+      },
+      "workspace_commit": "ddd0ac181e89e7d73434e04ee9018356be6e8973",
+      "workspace_readme_sha256": "04897efee50bf9fdef6a95756f0e2cd81b02e45719e9fa8f2c7dd46608ae9aec",
+      "unit_sha256": "e5817a94780c07321b4da31ca47b595295c2dd099c10b39065291f5a0244f318",
+      "environment_sha256": "d2f2d9348f4f0b9e3fb3d40b3cfb3acfc1855b6594a860be078a02de39be5207"
+    }
+  },
+  {
+    "phase": "after-restart",
+    "observation": {
+      "at": "2026-09-14T23:02:24.988411+00:00",
+      "health": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "status": "healthy",
+          "service": "chefgroep-commander-gateway",
+          "device_id": "dev_e8994d39f9f6e8c1856d7427c64bd2ab",
+          "protocol_version": "2025-06-18",
+          "remote_routes": 0,
+          "auth_required": true,
+          "release": {
+            "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+            "version": "0.2.3",
+            "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+          },
+          "runtime": {
+            "status": "healthy",
+            "ok": true,
+            "execution_mode": "native",
+            "native": {
+              "configured": true,
+              "available": true
+            },
+            "persistence": {
+              "configured": true,
+              "runtime_ledger": "empty",
+              "native_run_ledger": "empty",
+              "native_task_ledger": "empty"
+            },
+            "runtime": {
+              "jobs_running": 0,
+              "jobs_lost": 0,
+              "tasks_running": 0,
+              "tasks_lost": 0
+            },
+            "degraded_reasons": []
+          }
+        }
+      },
+      "metadata": {
+        "status": 200,
+        "body": {
+          "resource": "https://commander-dev.chefgroep.online/mcp",
+          "authorization_servers": [
+            "https://chefgroep-auth-development.divine-salad-6a18.workers.dev"
+          ],
+          "scopes_supported": [
+            "commander:read",
+            "commander:execute"
+          ],
+          "bearer_methods_supported": [
+            "header"
+          ]
+        }
+      },
+      "anonymous": {
+        "status": 401,
+        "body": {
+          "error": "unauthorized"
+        }
+      },
+      "invalid_access_token": {
+        "status": 401,
+        "body": {
+          "error": "unauthorized"
+        }
+      },
+      "alpha_identity": {
+        "pid": 1292932,
+        "start_ticks": "203612956"
+      },
+      "canary_identity": {
+        "901845": "197321917"
+      },
+      "canary_release": {
+        "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "version": "0.2.3",
+        "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+      },
+      "workspace_commit": "ddd0ac181e89e7d73434e04ee9018356be6e8973",
+      "workspace_readme_sha256": "04897efee50bf9fdef6a95756f0e2cd81b02e45719e9fa8f2c7dd46608ae9aec",
+      "unit_sha256": "e5817a94780c07321b4da31ca47b595295c2dd099c10b39065291f5a0244f318",
+      "environment_sha256": "d2f2d9348f4f0b9e3fb3d40b3cfb3acfc1855b6594a860be078a02de39be5207"
+    },
+    "result": "pass",
+    "durable_workspace_preserved": true,
+    "canary_process_unchanged": true,
+    "positive_user_grant_tested": false,
+    "live_child_recovery_tested": false
+  }
+]

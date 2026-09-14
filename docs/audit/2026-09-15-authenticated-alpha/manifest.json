@@ -1,0 +1,92 @@
+{
+  "schema": "commander-alpha-audit-manifest/v1",
+  "base_main": "5435a28adcb4ee9cc0884a428a0ec40d2d1680a1",
+  "published_source": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "files": [
+    {
+      "file": "auth-resource-registration.json",
+      "sha256": "24acc7022d9285b876f803ff19d9a11306a282daf735ddf475ea4c88bf0858a2",
+      "provenance": "structured sanitized result captured from Auth registration; no credential payload included"
+    },
+    {
+      "file": "auth-target-registry-receipt.json",
+      "sha256": "73705b16b1c5bfcbd3ae46c4907640ee6c457dd1f05fa3eeabe872c64d608256",
+      "raw_receipt": "alpha-delivery-20260915/auth-target-registry-receipt.json",
+      "raw_sha256": "73705b16b1c5bfcbd3ae46c4907640ee6c457dd1f05fa3eeabe872c64d608256",
+      "byte_identical": true,
+      "transformation": "none"
+    },
+    {
+      "file": "copilot-help.json",
+      "sha256": "8249f4edf3f36e0d1106a2a39a55d911a2662de8d61b9d8c54c7d2e91fe3b60c",
+      "raw_receipt": "alpha-delivery-20260915/jan-copilot-help.json",
+      "raw_sha256": "8249f4edf3f36e0d1106a2a39a55d911a2662de8d61b9d8c54c7d2e91fe3b60c",
+      "byte_identical": true,
+      "transformation": "none"
+    },
+    {
+      "file": "copilot-session-metadata.json",
+      "sha256": "9057e1a258ff4da41aebb93e702cdff0f4ce1837bf527158701e3731a9d5d890",
+      "raw_receipt": "alpha-delivery-20260915/jan-copilot-session-metadata.json",
+      "raw_sha256": "9057e1a258ff4da41aebb93e702cdff0f4ce1837bf527158701e3731a9d5d890",
+      "byte_identical": true,
+      "transformation": "none"
+    },
+    {
+      "file": "probe-alpha-restart.py",
+      "sha256": "fb2b1f857e2bd726daa533b1795530f34a2b5676e7c63b588618898078f6821b",
+      "raw_receipt": "alpha-delivery-20260915/probe-alpha-restart.py",
+      "raw_sha256": "fb2b1f857e2bd726daa533b1795530f34a2b5676e7c63b588618898078f6821b",
+      "byte_identical": true,
+      "transformation": "none"
+    },
+    {
+      "file": "provision-alpha-workspace.py",
+      "sha256": "f0a8dbd03604d4d72f28e12967b5f931e46fbfd874066f3bca5d7f5446c157bc",
+      "raw_receipt": "alpha-delivery-20260915/provision-alpha-workspace.py",
+      "raw_sha256": "f0a8dbd03604d4d72f28e12967b5f931e46fbfd874066f3bca5d7f5446c157bc",
+      "byte_identical": true,
+      "transformation": "none"
+    },
+    {
+      "file": "restart-receipt.json",
+      "sha256": "0b706c02af2cb116b1831e33e92e2a9a59a3fe43695a75f57e9d6dde9b689134",
+      "raw_receipt": "alpha-delivery-20260915/alpha-restart-receipt.jsonl",
+      "raw_sha256": "f927b37ee8abbda555f7edb70f59cb937e45d1b658873e78eff98b795579795a",
+      "byte_identical": false,
+      "transformation": "sanitized or reformatted publication copy; raw receipt retained separately"
+    },
+    {
+      "file": "stage-alpha-runtime.py",
+      "sha256": "8ccf3e133dc7f7165230067a14ef5851269e493944c7f385a31d1937a51819c9",
+      "raw_receipt": "alpha-delivery-20260915/stage-alpha-runtime.py",
+      "raw_sha256": "8ccf3e133dc7f7165230067a14ef5851269e493944c7f385a31d1937a51819c9",
+      "byte_identical": true,
+      "transformation": "none"
+    },
+    {
+      "file": "stage-receipt.json",
+      "sha256": "e27466b7e8e0f84438f44acbcf858b018b2a7550133af8054387bbb5aa93378b",
+      "raw_receipt": "alpha-delivery-20260915/alpha-stage-receipt.json",
+      "raw_sha256": "6d5d9fc50b815888f7c801ae6fe9c3802cf3ba5a76e30193c2ad09759bffcfd5",
+      "byte_identical": false,
+      "transformation": "sanitized or reformatted publication copy; raw receipt retained separately"
+    },
+    {
+      "file": "workspace-first-attempt.json",
+      "sha256": "fe8558cc88fc3737770cf06e51b79f249cb7689caa359675976d940439d423e0",
+      "raw_receipt": "alpha-delivery-20260915/alpha-workspace-first-attempt.json",
+      "raw_sha256": "fe8558cc88fc3737770cf06e51b79f249cb7689caa359675976d940439d423e0",
+      "byte_identical": true,
+      "transformation": "none"
+    },
+    {
+      "file": "workspace-receipt.json",
+      "sha256": "34329752880aa48a275c3d5c400923d0b3396813c14b2bf994e98f68cf169918",
+      "raw_receipt": "alpha-delivery-20260915/alpha-workspace-receipt.json",
+      "raw_sha256": "34329752880aa48a275c3d5c400923d0b3396813c14b2bf994e98f68cf169918",
+      "byte_identical": true,
+      "transformation": "none"
+    }
+  ]
+}
