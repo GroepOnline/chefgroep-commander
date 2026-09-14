@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://chefgroep.online/schemas/fleet-inventory/v1.json",
+  "title": "Commander CHE-200 fleet inventory report",
+  "description": "Read-only observation of the supported fleet against one desired release identity. Offline or unreachable devices are exceptions and never count toward convergence.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "generated_at", "desired", "rings", "summary", "devices"],
+  "properties": {
+    "schema_version": { "type": "string", "const": "fleet-inventory/v1" },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "desired": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "source_sha",
+        "artifact_digest",
+        "native_profile",
+        "rollback_source_sha"
+      ],
+      "properties": {
+        "version": { "type": ["string", "null"] },
+        "source_sha": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+        "artifact_digest": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "native_profile": { "type": "boolean" },
+        "rollback_source_sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" }
+      }
+    },
+    "rings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "devices",
+          "on_desired",
+          "offline",
+          "blocked",
+          "promotion_blocked",
+          "entry_allowed"
+        ],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "devices": { "type": "integer", "minimum": 0 },
+          "on_desired": { "type": "integer", "minimum": 0 },
+          "offline": { "type": "integer", "minimum": 0 },
+          "blocked": { "type": "array", "items": { "type": "string" } },
+          "promotion_blocked": { "type": "boolean" },
+          "entry_allowed": { "type": "boolean" }
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total",
+        "online",
+        "offline",
+        "on_desired",
+        "behind",
+        "digest_drift",
+        "unhealthy",
+        "not_installed",
+        "identity_mismatch",
+        "vendor_running",
+        "promotion_blocked",
+        "converged",
+        "exceptions"
+      ],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "online": { "type": "integer", "minimum": 0 },
+        "offline": { "type": "integer", "minimum": 0 },
+        "on_desired": { "type": "integer", "minimum": 0 },
+        "behind": { "type": "integer", "minimum": 0 },
+        "digest_drift": { "type": "integer", "minimum": 0 },
+        "unhealthy": { "type": "integer", "minimum": 0 },
+        "not_installed": { "type": "integer", "minimum": 0 },
+        "identity_mismatch": { "type": "integer", "minimum": 0 },
+        "vendor_running": { "type": "integer", "minimum": 0 },
+        "promotion_blocked": { "type": "boolean" },
+        "converged": { "type": "boolean" },
+        "exceptions": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "devices": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "device_id",
+          "target",
+          "ring",
+          "label",
+          "connectivity",
+          "classification",
+          "assignment",
+          "evaluation",
+          "observed_detail",
+          "probe_error"
+        ],
+        "properties": {
+          "device_id": { "type": "string", "minLength": 1 },
+          "target": { "type": "string", "minLength": 1 },
+          "ring": { "type": "string", "minLength": 1 },
+          "label": { "type": "string" },
+          "connectivity": { "type": "string", "enum": ["online", "unreachable"] },
+          "classification": {
+            "type": "string",
+            "enum": [
+              "on_desired",
+              "behind",
+              "digest_drift",
+              "unhealthy",
+              "not_installed",
+              "vendor_only",
+              "identity_mismatch",
+              "offline"
+            ]
+          },
+          "assignment": { "$ref": "https://chefgroep.online/schemas/fleet-assignment/v1.json" },
+          "evaluation": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["result", "reasons", "promotion_blocked"],
+            "properties": {
+              "result": { "type": "string", "enum": ["pass", "fail"] },
+              "reasons": { "type": "array", "items": { "type": "string" } },
+              "promotion_blocked": { "type": "boolean" }
+            }
+          },
+          "observed_detail": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "hostname",
+              "probed_at",
+              "version",
+              "profile",
+              "artifact_digest_source",
+              "service_active",
+              "gateway_reachable",
+              "gateway_status",
+              "execution_mode",
+              "runtime_source_sha",
+              "vendor_desktop_commander_running",
+              "previous_sha",
+              "staged_shas",
+              "reported_device_id",
+              "probe_errors"
+            ],
+            "properties": {
+              "hostname": { "type": ["string", "null"] },
+              "probed_at": { "type": ["string", "null"] },
+              "version": { "type": ["string", "null"] },
+              "profile": { "type": ["string", "null"], "enum": ["native", "source", null] },
+              "artifact_digest_source": {
+                "type": ["string", "null"],
+                "enum": ["sidecar", "missing", null]
+              },
+              "service_active": { "type": ["string", "null"] },
+              "gateway_reachable": { "type": ["boolean", "null"] },
+              "gateway_status": { "type": ["string", "null"] },
+              "execution_mode": { "type": ["string", "null"] },
+              "runtime_source_sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+              "vendor_desktop_commander_running": { "type": ["boolean", "null"] },
+              "previous_sha": { "type": ["string", "null"] },
+              "staged_shas": { "type": "array", "items": { "type": "string" } },
+              "reported_device_id": { "type": ["string", "null"] },
+              "probe_errors": { "type": "array", "items": { "type": "string" } }
+            }
+          },
+          "probe_error": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}
