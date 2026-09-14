@@ -1,0 +1,101 @@
+{
+  "schema": "commander-operational-evidence-manifest/v1",
+  "observed_source": "ea5937411a31acd4b84278b0825fdad6f9362985",
+  "release_source": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "local_bundle": "~/Overleg/commander/m4-gate-20260914/",
+  "gate_result": "blocked_vendor_live_state_recovery",
+  "vendor_actions_executed": false,
+  "m5_unparked": false,
+  "entries": [
+    {
+      "file": "final-fleet-inventory.json",
+      "sha256": "42b3abc0ad09401c066c02560fe48af41b8f00ac386313efd57738809f411a3d",
+      "bytes": 5496,
+      "repository_copy": "2026-09-14-vendor-recovery-fleet.json"
+    },
+    {
+      "file": "disposable-native.json",
+      "sha256": "4dc65937b1482d0321509a4aa1f4bdd2d6d79f62c151e91f5df3c150ab198817",
+      "bytes": 2390,
+      "repository_copy": "2026-09-14-vendor-recovery-native.json"
+    },
+    {
+      "file": "disposable-herdr.json",
+      "sha256": "c861f08ccdc6fe96f1f5a30ca9c18e196167f2fc3d0874b9477c309bf9bd8737",
+      "bytes": 2027,
+      "repository_copy": "2026-09-14-vendor-recovery-herdr.json"
+    },
+    {
+      "file": "current-jan-root-qualification.raw.json",
+      "sha256": "1fb9f170ef6feed9aa45d90547678e4fb32fbf03fe849cd05c8d541134a306fe",
+      "bytes": 96407,
+      "repository_copy": null
+    },
+    {
+      "file": "current-aws-root-qualification.raw.json",
+      "sha256": "351d8e41098cbbc78f4a9031fb16c38bbca3b1e5c837cb6022cb8875d67beff0",
+      "bytes": 49120,
+      "repository_copy": null
+    },
+    {
+      "file": "final-jan-root-qualification.json",
+      "sha256": "a3f3530aaa1a1f7c785bebb67928c9e32ebae120ea709c9485b1e92df44f8165",
+      "bytes": 96406,
+      "repository_copy": null
+    },
+    {
+      "file": "final-aws-root-qualification.json",
+      "sha256": "1c5d25a80e7620f8871076087b00caf7ef6f75370589d97d7c0e4fea7e0d66ea",
+      "bytes": 49119,
+      "repository_copy": null
+    },
+    {
+      "file": "jan-preservation.json",
+      "sha256": "c1f5289213ff091127850ae53ec951f94a418786e0d450e571128e047a554ce3",
+      "bytes": 7004,
+      "repository_copy": null
+    },
+    {
+      "file": "github-final-snapshot.json",
+      "sha256": "ceaf067a256b57846c7abdc8cb7e025fa7bac41aa949e21fd91007b9304e3b66",
+      "bytes": 3028,
+      "repository_copy": null
+    },
+    {
+      "file": "commander-disposable-native-20260914.py",
+      "sha256": "aa8e6823cb7d9d72642f0e28b094753572e7d427955ea498015f27ea231d3fa5",
+      "bytes": 8782,
+      "repository_copy": null
+    },
+    {
+      "file": "commander-disposable-herdr-20260914.py",
+      "sha256": "a63d3029bfce683767c61240860503389bcdc2d1dbc603ccbbcd2d98c8ff5ecd",
+      "bytes": 8420,
+      "repository_copy": null
+    },
+    {
+      "file": "commander-vendor-qualification-20260914.py",
+      "sha256": "72c2e4ad27cf7e2dbeb263b5b4b313e47f095c14fde6ba8ee5b73d792e82a704",
+      "bytes": 11802,
+      "repository_copy": null
+    },
+    {
+      "file": "independent-recovery-review.md",
+      "sha256": "def52b4d5b0f766c32f72deaff6c79b95396995e3fcd611f8c491e860dc3a54a",
+      "bytes": 3804,
+      "repository_copy": null
+    },
+    {
+      "file": "final-jan-service-lifecycle.json",
+      "sha256": "2fbbe727b73c29543a8f5fda131b0f83ce8f169a0cd9f014421582ee8ff5c3ba",
+      "bytes": 665,
+      "repository_copy": null
+    },
+    {
+      "file": "final-chef-platform-aws-01-service-lifecycle.json",
+      "sha256": "1c757fc2f6aa55f18732c5cff5ce8e9f7acc38381bfcd30d7a60194cd9529aea",
+      "bytes": 562,
+      "repository_copy": null
+    }
+  ]
+}

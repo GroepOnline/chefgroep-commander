@@ -17,6 +17,13 @@ is denied; the disposable result does not authorize stopping existing workloads.
 
 Live PTYs/processes are device-local runtime state and are not migrated as running processes. Their durable ledger/evidence may be exported only from a quiesced service. Vendor OAuth/device tokens are never imported into the first-party identity model.
 
+The [Jan/AWS recovery investigation](audit/2026-09-14-vendor-recovery-gate.md)
+demonstrates this boundary with disposable native jobs and a real Herdr PTY.
+It also found live workloads beneath vendor process trees outside the named
+vendor system services. Ancestry alone does not establish a live dependency. Service state alone is therefore insufficient for retirement safety;
+qualify the relevant process owners, descendants and recovery behavior before
+changing an existing runtime.
+
 ## Release migration
 
 1. CI/platform builds `scripts/build-native-release-artifact.sh <sha>` from the exact Git commit. Development may still build the source-only compatibility bundle with `build-release-artifact.sh`.
