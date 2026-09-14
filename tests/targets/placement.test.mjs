@@ -315,6 +315,85 @@ test('renew rejects an invalid holder_id as PlacementError rather than leaking T
   assert.equal(placement.leases.activeFor('device:build-01'), 1);
 });
 
+for (const [name, changes, reason] of [
+  ['required capability revoked', { capabilities: ['fs.read:/srv/**'] }, 'missing_capability'],
+  ['all shared capabilities revoked', { capabilities: [] }, 'no_shared_capabilities'],
+  ['isolation downgraded', { isolation: 'shared' }, 'isolation_insufficient'],
+  ['memory reduced', { memory_mb: 4096 }, 'memory_insufficient'],
+  ['operating system changed', { os: 'windows' }, 'os_mismatch'],
+  ['architecture changed', { arch: 'arm64' }, 'arch_mismatch'],
+  ['lifecycle changed', { placement_class: 'ephemeral', device_id: null, provider: 'chefgroep' }, 'lifecycle_mismatch'],
+]) {
+  test(`renew preserves the lease when original placement requirements fail: ${name}`, () => {
+    const time = clock();
+    const targets = [persistentDevice({ arch: 'x64' })];
+    const placement = new PlacementResolver({ inventory: { list: () => targets }, now: time.now });
+    const { lease } = placement.resolve(poolRequest({
+      arch: 'x64',
+      lifecycle: 'persistent',
+      required_capabilities: ['fs.write:/srv/**'],
+      ttl_ms: 30_000,
+    }));
+
+    time.advance(10_000);
+    targets[0] = { ...targets[0], ...changes, capabilities_observed_at_ms: time.state.ms };
+    const error = placementError(() => placement.renew({
+      lease_id: lease.lease_id,
+      holder_id: 'holder-a',
+      ttl_ms: 60_000,
+    }));
+    assert.equal(error.code, 'PLACEMENT_TARGET_INELIGIBLE');
+    assert.equal(error.reason, reason);
+    assert.deepEqual(placement.leases.get(lease.lease_id), lease);
+  });
+}
+
+test('renew uses the original request across resolvers and same-holder retries', () => {
+  const time = clock();
+  const targets = [persistentDevice()];
+  const leases = new TargetLeaseTable({ now: time.now });
+  const inventory = { list: () => targets };
+  const first = new PlacementResolver({ inventory, leases, now: time.now });
+  const second = new PlacementResolver({ inventory, leases, now: time.now });
+  const original = poolRequest({ required_capabilities: ['fs.write:/srv/**'], ttl_ms: 30_000 });
+  const { lease } = first.resolve(original);
+  original.required_capabilities.length = 0;
+  original.isolation = 'shared';
+  time.advance(10_000);
+  const renewed = second.renew({ lease_id: lease.lease_id, holder_id: 'holder-a', ttl_ms: 30_000 });
+  assert.equal(renewed.revision, 2);
+  assert.equal(renewed.expires_at_ms, START_MS + 40_000);
+
+  targets[0] = persistentDevice({ capabilities: ['fs.read:/srv/**'] });
+  const retry = second.resolve(poolRequest({ request_id: 'req-2' }));
+  assert.equal(retry.lease.lease_id, lease.lease_id);
+  const error = placementError(() => second.renew({ lease_id: lease.lease_id, holder_id: 'holder-a' }));
+  assert.equal(error.code, 'PLACEMENT_TARGET_INELIGIBLE');
+  assert.equal(error.reason, 'missing_capability');
+  assert.deepEqual(leases.get(lease.lease_id), renewed);
+});
+
+test('renew never substitutes another device under the same target id', () => {
+  const time = clock();
+  const targets = [persistentDevice()];
+  const placement = new PlacementResolver({ inventory: { list: () => targets }, now: time.now });
+  const { lease } = placement.resolve(request({ device_id: 'build-01' }));
+  targets[0] = { ...targets[0], device_id: 'build-02' };
+  const error = placementError(() => placement.renew({ lease_id: lease.lease_id, holder_id: 'holder-a' }));
+  assert.equal(error.code, 'PLACEMENT_TARGET_INELIGIBLE');
+  assert.equal(error.reason, 'device_mismatch');
+  assert.deepEqual(placement.leases.get(lease.lease_id), lease);
+});
+
+test('renew fails closed for a lease acquired without placement requirements', () => {
+  const { resolver: placement } = resolver({ targets: [persistentDevice()] });
+  const lease = placement.leases.acquire({ target_id: 'device:build-01', holder_id: 'holder-a' });
+  const error = placementError(() => placement.renew({ lease_id: lease.lease_id, holder_id: 'holder-a' }));
+  assert.equal(error.code, 'PLACEMENT_LEASE_UNBOUND');
+  assert.equal(error.reason, 'unknown_placement');
+  assert.deepEqual(placement.leases.get(lease.lease_id), lease);
+});
+
 test('capability intersection is a pure, order-independent function of both sets', () => {
   const policy = ['fs.read:/srv/**', 'process.exec:trusted', 'process.exec:trusted'];
   const target = ['process.exec:trusted', 'network.egress:none', 'fs.read:/srv/**'];
