@@ -33,4 +33,4 @@ Events are hash-chained at the application layer. SQLite is not append-only. FTS
 
 `src/search.rs` is the embedded first-party search engine from CHE-213. `commanderd search-json` executes recursive file/content search without an external `rg` binary. The mcp-compat `SearchManager` validates the root against `allowedDirectories` before delegating to native search when `COMMANDER_COMMANDERD_BIN` is configured; its Node walker is compatibility fallback only.
 
-`src/snapshot.rs` remains a native ownership seam. Snapshots / atomic writes currently run in `packages/files/` (Node) with the same protocol fields (`snapshot_id`, `files_changed`).
+`src/snapshot.rs` implements the `NativeSnapshotStore` library exported through `commanderd::snapshot` (CHE-165). It stores content-addressed pre-images and snapshot metadata, supports full and selective revert, checks for conflicting file changes, and records recovery snapshots for revert operations. The gateway's snapshot and atomic-write path remains the Node implementation in `packages/files/`, using `snapshot_id` and `files_changed` as the compatibility protocol fields.
