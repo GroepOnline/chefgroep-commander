@@ -25,17 +25,19 @@ Preconditions:
 
 - **Probe.** Run
   `node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --url http://127.0.0.1:18791/mcp --feature screenshot --out artifacts/screenshot.json`.
-- **Pass.** Typed `structuredContent` with `file_ref` / `blob_ref` and no
-  leaked binary path in `/healthz`.
-- **Skip.** Helper exit 2 only for JSON-RPC `-32005` (disabled), `-32007`
-  (auth required), or `-32006` when `DISPLAY`/`WAYLAND_DISPLAY` are unset
-  (`no-display`). Generic `http_rpc_error` is a **fail**, not a skip.
+- **Pass.** `structuredContent` validates as the full `ScreenshotResult`
+  schema, matches the requested `device_id`, and has both `file_ref` and
+  `blob_ref`; `/healthz` must not leak the binary path.
+- **Skip.** Helper exit 2 only for JSON-RPC `-32005` (disabled) or `-32007`
+  (auth required). Every `-32006` capture, integrity, or decode failure is a
+  **failure**, even on a headless host; sanitized MCP responses do not retain
+  enough evidence to distinguish a genuine no-display condition.
 - **Proof.** Artifact includes either image metadata or the skip code.
 
 ## Gotchas
 
-- A sanitizing MCP client collapses typed `SCREEN_CAPTURE_*` strings. Skip
-  uses the numeric JSON-RPC codes (`-32005`, `-32007`, `-32006` without a
-  display), not `http_rpc_error`.
+- The transport sanitizes `-32006` error details, so this helper fails closed
+  instead of inferring no-display from local environment variables. A future
+  no-display skip requires an end-to-end typed signal that survives transport.
 - Other tools may still enumerate devices; that is not screenshot proof.
 - Never commit capture bytes into git or Linear.

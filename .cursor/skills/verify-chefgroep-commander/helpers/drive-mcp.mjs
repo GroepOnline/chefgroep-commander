@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGateway } from '../../../../packages/gateway/src/server.mjs';
 import { HttpMcpClient } from '../../../../packages/mcp-compat/src/loopback-client.mjs';
+import { decodeScreenshotResult } from '../../../../packages/protocol/src/index.js';
 
 const FEATURES = ['healthz', 'mcp-initialize', 'tools-list', 'machine-run', 'screenshot'];
 const HELPER_NAME = 'verify-chefgroep-commander';
@@ -108,7 +109,7 @@ async function readHealth(healthUrl) {
   return { status: response.status, json };
 }
 
-function assertHealthyNative(health) {
+export function assertHealthyNative(health) {
   if (health.status !== 200) throw new Error(`healthz HTTP ${health.status}`);
   if (health.json?.status !== 'healthy') {
     throw new Error(`healthz status ${health.json?.status ?? 'missing'}`);
@@ -143,7 +144,7 @@ async function initializeVerifyClient(client) {
   });
 }
 
-export function classifyScreenshotSkip(error, display = '') {
+export function classifyScreenshotSkip(error) {
   const rpcCode = error?.rpcError?.code;
   if (rpcCode === -32005) {
     return { feature: 'screenshot', skipped: true, reason: 'SCREEN_CAPTURE_DISABLED', rpcCode };
@@ -156,44 +157,23 @@ export function classifyScreenshotSkip(error, display = '') {
       rpcCode,
     };
   }
-  if (rpcCode === -32006 && !display) {
-    return { feature: 'screenshot', skipped: true, reason: 'no-display', rpcCode };
-  }
   return null;
 }
 
-export function screenshotCaptureResult(body) {
+export function screenshotCaptureResult(body, requestedDeviceId) {
   if (!body) throw new Error('screenshot missing structuredContent');
-  if (!body.file_ref && !body.blob_ref) {
-    throw new Error('screenshot missing file_ref/blob_ref');
-  }
+  const decoded = decodeScreenshotResult(body);
+  if (decoded.device_id !== requestedDeviceId) throw new Error('screenshot device_id mismatch');
   return {
     feature: 'screenshot',
     skipped: false,
-    device_id: body.device_id,
-    backend: body.backend,
-    image_included: body.image_included,
-    image_omit_reason: body.image_omit_reason,
-    has_file_ref: Boolean(body.file_ref),
-    has_blob_ref: Boolean(body.blob_ref),
+    device_id: decoded.device_id,
+    backend: decoded.backend,
+    image_included: decoded.image_included,
+    image_omit_reason: decoded.image_omit_reason,
+    has_file_ref: true,
+    has_blob_ref: true,
   };
-}
-
-async function cancelMachineJob(client, deviceId, sessionId, jobId) {
-  try {
-    await client.call('tools/call', {
-      name: 'machine.job',
-      arguments: {
-        device_id: deviceId,
-        session_id: sessionId,
-        action: 'cancel',
-        job_id: jobId,
-      },
-    });
-  } catch {
-    // Best-effort: the proof result must still surface, and isolated
-    // persistDir teardown already drops the ledger.
-  }
 }
 
 async function featureHealthz(mcpUrl, binaryPath) {
@@ -244,7 +224,19 @@ async function featureToolsList(mcpUrl) {
   });
 }
 
-async function featureMachineRun(mcpUrl, deviceId, { sessionId, cancelAfter } = {}) {
+export function assertMachineRunResult(body, deviceId, sessionId) {
+  if (body?.status !== 'exited') throw new Error(`run status ${body?.status ?? 'missing'}`);
+  if (body?.exit_code !== 0) throw new Error(`exit_code ${body?.exit_code}`);
+  if (body?.stdout !== 'verify-ok') throw new Error('stdout mismatch');
+  if (body?.device_id !== deviceId) throw new Error('device_id mismatch');
+  if (body?.session_id !== sessionId) throw new Error('session_id mismatch');
+  if (typeof body?.job_id !== 'string' || !/^job_[0-9a-f]{32}$/.test(body.job_id)) {
+    throw new Error('job_id mismatch');
+  }
+  return body;
+}
+
+async function featureMachineRun(mcpUrl, deviceId, { sessionId } = {}) {
   const sid = sessionId ?? ISOLATED_SESSION;
   return withClient(mcpUrl, async (client) => {
     await initializeVerifyClient(client);
@@ -256,31 +248,18 @@ async function featureMachineRun(mcpUrl, deviceId, { sessionId, cancelAfter } = 
         command: "printf '%s' verify-ok",
       },
     });
-    const body = result?.structuredContent;
-    try {
-      if (body?.status !== 'exited') throw new Error(`run status ${body?.status ?? 'missing'}`);
-      if (body?.exit_code !== 0) throw new Error(`exit_code ${body?.exit_code}`);
-      if (body?.stdout !== 'verify-ok') throw new Error('stdout mismatch');
-      if (body?.device_id !== deviceId) throw new Error('device_id mismatch');
-      if (typeof body?.job_id !== 'string' || !/^job_[0-9a-f]{32}$/.test(body.job_id)) {
-        throw new Error('job_id mismatch');
-      }
-      return {
-        feature: 'machine-run',
-        structuredContent: {
-          status: body.status,
-          exit_code: body.exit_code,
-          stdout: body.stdout,
-          device_id: body.device_id,
-          session_id: body.session_id,
-          job_id: body.job_id,
-        },
-      };
-    } finally {
-      if (cancelAfter && typeof body?.job_id === 'string') {
-        await cancelMachineJob(client, deviceId, sid, body.job_id);
-      }
-    }
+    const body = assertMachineRunResult(result?.structuredContent, deviceId, sid);
+    return {
+      feature: 'machine-run',
+      structuredContent: {
+        status: body.status,
+        exit_code: body.exit_code,
+        stdout: body.stdout,
+        device_id: body.device_id,
+        session_id: body.session_id,
+        job_id: body.job_id,
+      },
+    };
   });
 }
 
@@ -292,12 +271,9 @@ async function featureScreenshot(mcpUrl, deviceId) {
         name: 'machine.screenshot',
         arguments: { device_id: deviceId },
       });
-      return screenshotCaptureResult(result?.structuredContent);
+      return screenshotCaptureResult(result?.structuredContent, deviceId);
     } catch (error) {
-      const skip = classifyScreenshotSkip(
-        error,
-        process.env.DISPLAY || process.env.WAYLAND_DISPLAY
-      );
+      const skip = classifyScreenshotSkip(error);
       if (skip) {
         const err = new Error('screenshot skipped');
         err.skip = skip;
@@ -421,15 +397,13 @@ async function main() {
     mcpUrl = requireLoopbackMcpUrl(mcpUrl);
     if (!args.isolated) {
       const health = await readHealth(healthUrlFromMcp(mcpUrl));
+      assertHealthyNative(health);
       deviceId = health.json?.device_id;
-      if (args.feature !== 'healthz' && !deviceId) {
-        throw new Error('healthz missing device_id');
-      }
+      if (!deviceId) throw new Error('healthz missing device_id');
     }
 
     const result = await runFeature(args.feature, mcpUrl, deviceId, binaryPath, {
       sessionId: args.isolated ? ISOLATED_SESSION : SHARED_SESSION,
-      cancelAfter: args.feature === 'machine-run' && !args.isolated,
     });
     if (args.feature === 'machine-run' && args.isolated) {
       const after = await featureHealthz(mcpUrl, binaryPath);

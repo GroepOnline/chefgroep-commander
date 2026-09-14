@@ -26,8 +26,8 @@ Preconditions:
   `node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --isolated --feature machine-run --out artifacts/machine-run.json`.
   `structuredContent.status` is `exited`, `exit_code` is `0`, `stdout` is
   `verify-ok`.
-- **Identity.** Same artifact: `device_id` is `verify-isolated`, `job_id`
-  matches `^job_[0-9a-f]{32}$`.
+- **Identity.** Same artifact: `device_id` is `verify-isolated`, `session_id`
+  is `verify-isolated-session`, and `job_id` matches `^job_[0-9a-f]{32}$`.
 - **Health after.** Isolated helper records a post-run `/healthz` still
   `healthy` in the same artifact.
 - **Proof.** Keep the JSON. Do not copy stdout into Linear or audit FTS if it
@@ -37,8 +37,8 @@ Preconditions:
 
 - Shared `~/.commander/jobs` is the Cloud gateway ledger. Isolated proof
   must use a temp `persistDir`. Shared `--allow-shared-mutation` uses
-  `verify-shared-session` and best-effort `machine.job` cancel after the
-  run so a `job_*` is not left on that ledger.
+  `verify-shared-session`, but the completed `job_*` remains in that ledger;
+  use isolated proof when persistent shared state is not acceptable.
 - `npm test -- tests/gateway/foo.test.mjs` still runs the full root glob.
   Feature proof is this helper, not the unit suite.
 - Do not scrape PID out of `content[0].text`.

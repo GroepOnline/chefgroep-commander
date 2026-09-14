@@ -113,9 +113,9 @@ Do not use the canary client name. Expect `serverInfo.name` =
 reuse that session.
 
 `machine.run` arguments always include `device_id` plus `session_id`
-(`verify-isolated-session` or `verify-shared-session`). After a shared
-`--allow-shared-mutation` run the helper best-effort `machine.job` cancels
-that `job_id` so the Cloud ledger is not left dirty. Read
+(`verify-isolated-session` or `verify-shared-session`). Shared
+`--allow-shared-mutation` is explicit because completed jobs remain in the
+shared ledger; use isolated proof when a clean ledger is required. Read
 `structuredContent`; do not scrape `content` text for pid/status.
 
 Recipe files live under `features/`. Start from the baseline in
@@ -134,15 +134,15 @@ Capture:
 - initialize `serverInfo`
 - `tools/list` names
 - for `machine.run`: `structuredContent.status`, `exit_code`, `stdout`,
-  `device_id`, `job_id`
+  `device_id`, `session_id`, `job_id`
 
 Standards:
 
 - Drive the real `/mcp` and `/healthz` paths, not test-only internals.
 - Capture the action and the resulting JSON, not only "it returned 200".
 - Side effect for `machine.run`: `job_id` present and `exit_code` 0 on the
-  isolated gateway; shared mutation cancels that job and does not leave it
-  on the Cloud ledger.
+  isolated gateway. A shared mutation leaves a completed ledger record, so
+  isolated proof is preferred.
 - Mocks only inside unit tests; this skill talks to a live listen socket.
 
 ## Cleanup

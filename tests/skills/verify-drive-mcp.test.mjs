@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  assertHealthyNative,
+  assertMachineRunResult,
   classifyScreenshotSkip,
   runFeature,
   screenshotCaptureResult,
@@ -74,40 +76,110 @@ test('stopIsolated removes the cwd when close throws', async () => {
   await assert.rejects(() => fs.access(cwd), /ENOENT/);
 });
 
-test('classifyScreenshotSkip only skips typed capture codes', () => {
+test('classifyScreenshotSkip never treats capture failures as no-display skips', () => {
   assert.equal(
-    classifyScreenshotSkip({ rpcError: { code: -32005 } })?.reason,
+    classifyScreenshotSkip({
+      rpcError: { code: -32005, data: { code: 'SCREEN_CAPTURE_DISABLED' } },
+    })?.reason,
     'SCREEN_CAPTURE_DISABLED'
   );
   assert.equal(
-    classifyScreenshotSkip({ rpcError: { code: -32007 } })?.reason,
+    classifyScreenshotSkip({
+      rpcError: { code: -32007, data: { code: 'SCREEN_CAPTURE_AUTH_REQUIRED' } },
+    })?.reason,
     'SCREEN_CAPTURE_AUTH_REQUIRED'
   );
-  assert.equal(classifyScreenshotSkip({ rpcError: { code: -32006 } })?.reason, 'no-display');
-  assert.equal(classifyScreenshotSkip({ rpcError: { code: -32006 } }, ':0'), null);
-  assert.equal(classifyScreenshotSkip({ rpcError: { code: -32006 } }, 'wayland-0'), null);
+  for (const captureCode of [
+    'NO_X11_DISPLAY',
+    'SCREEN_CAPTURE_FAILED',
+    'SCREEN_CAPTURE_INTEGRITY_FAILED',
+    'INVALID_CAPTURE_FORMAT',
+    'INVALID_HELPER_RESULT',
+  ]) {
+    assert.equal(
+      classifyScreenshotSkip({ rpcError: { code: -32006, data: { code: captureCode } } }),
+      null,
+      captureCode
+    );
+  }
+  assert.equal(classifyScreenshotSkip({ rpcError: { code: -32006 } }), null);
   assert.equal(classifyScreenshotSkip({ code: 'http_rpc_error' }), null);
   assert.equal(classifyScreenshotSkip({ rpcError: { code: -32603 } }), null);
   assert.equal(classifyScreenshotSkip(new Error('boom')), null);
 });
 
-test('screenshot pass requires file_ref or blob_ref', () => {
-  assert.throws(() => screenshotCaptureResult(null), /missing structuredContent/);
-  assert.throws(() => screenshotCaptureResult({ device_id: 'dev' }), /missing file_ref\/blob_ref/);
-  const viaFile = screenshotCaptureResult({
+test('shared health prerequisite requires healthy native runtime', () => {
+  assert.throws(
+    () =>
+      assertHealthyNative({
+        status: 200,
+        json: { status: 'degraded', runtime: { execution_mode: 'native' }, device_id: 'dev' },
+      }),
+    /healthz status degraded/
+  );
+  assert.throws(
+    () =>
+      assertHealthyNative({
+        status: 200,
+        json: { status: 'healthy', runtime: { execution_mode: 'node' }, device_id: 'dev' },
+      }),
+    /expected native/
+  );
+  assert.doesNotThrow(() =>
+    assertHealthyNative({
+      status: 200,
+      json: { status: 'healthy', runtime: { execution_mode: 'native' }, device_id: 'dev' },
+    })
+  );
+});
+
+test('machine.run pass requires the requested session identity', () => {
+  const body = {
+    status: 'exited',
+    exit_code: 0,
+    stdout: 'verify-ok',
     device_id: 'dev',
-    backend: 'xdg',
+    session_id: 'requested-session',
+    job_id: `job_${'a'.repeat(32)}`,
+  };
+  assert.equal(assertMachineRunResult(body, 'dev', 'requested-session'), body);
+  assert.throws(
+    () => assertMachineRunResult({ ...body, session_id: 'other-session' }, 'dev', 'requested-session'),
+    /session_id mismatch/
+  );
+});
+
+test('screenshot pass validates ScreenshotResult schema and requested device', () => {
+  const sha256 = 'a'.repeat(64);
+  const expiresAt = '2026-09-14T12:15:00.000Z';
+  const body = {
+    protocol: 'chefgroep.commander.protocol.v1',
+    schema_version: 1,
+    device_id: 'dev',
+    mime_type: 'image/png',
+    bytes: 8,
+    sha256,
+    backend: 'xdg-desktop-portal',
+    captured_at: '2026-09-14T12:00:00.000Z',
+    expires_at: expiresAt,
+    file_ref: { kind: 'local-path', path: '/tmp/shot.png', expires_at: expiresAt },
+    blob_ref: { kind: 'sha256', id: `sha256:${sha256}`, sha256, bytes: 8 },
     image_included: false,
-    file_ref: { kind: 'local-path', path: '/tmp/shot.png' },
-  });
-  assert.equal(viaFile.skipped, false);
-  assert.equal(viaFile.has_file_ref, true);
-  assert.equal(viaFile.has_blob_ref, false);
-  const viaBlob = screenshotCaptureResult({
-    device_id: 'dev',
-    blob_ref: { kind: 'sha256', id: 'sha256:abc' },
-  });
-  assert.equal(viaBlob.has_blob_ref, true);
+    image_omit_reason: 'caller_declined',
+  };
+
+  assert.throws(() => screenshotCaptureResult(null, 'dev'), /missing structuredContent/);
+  assert.throws(
+    () => screenshotCaptureResult({ ...body, mime_type: 'image/jpeg' }, 'dev'),
+    /mime_type must be image\/png/
+  );
+  assert.throws(() => screenshotCaptureResult(body, 'other-device'), /device_id mismatch/);
+
+  const capture = screenshotCaptureResult(body, 'dev');
+  assert.equal(capture.skipped, false);
+  assert.equal(capture.device_id, 'dev');
+  assert.equal(capture.has_file_ref, true);
+  assert.equal(capture.has_blob_ref, true);
 });
 
 test(
@@ -141,10 +213,10 @@ test(
 
       const run = await runFeature('machine-run', url, ISOLATED_DEVICE, isolated.binary, {
         sessionId: 'verify-isolated-session',
-        cancelAfter: false,
       });
       assert.equal(run.structuredContent.stdout, 'verify-ok');
       assert.equal(run.structuredContent.device_id, ISOLATED_DEVICE);
+      assert.equal(run.structuredContent.session_id, 'verify-isolated-session');
       assert.match(run.structuredContent.job_id, /^job_[0-9a-f]{32}$/);
     } finally {
       await stopIsolated(isolated);
