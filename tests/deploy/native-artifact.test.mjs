@@ -521,9 +521,11 @@ exec /usr/bin/mv "$@"
       HOME: home, XDG_CONFIG_HOME: configRoot, PATH: `${bin}:${process.env.PATH}`,
     });
     assert.notEqual(result.status, 0);
-    assert.match(result.stderr, /failed to stage immutable release/);
+    assert.match(result.stderr, /failed to publish immutable release/);
     const releases = path.join(home, '.local', 'share', 'chefgroep-commander', 'releases');
     assert.deepEqual(fs.readdirSync(releases).filter((name) => name.startsWith(`.${sha}.tmp.`)), []);
+    assert.equal(fs.existsSync(path.join(releases, sha)), false);
+    assert.equal(fs.existsSync(path.join(releases, `${sha}.artifact.sha256`)), false);
   } finally {
     for (const dir of [out, home, bin]) fs.rmSync(dir, { recursive: true, force: true });
   }
