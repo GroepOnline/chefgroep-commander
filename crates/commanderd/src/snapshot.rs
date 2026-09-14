@@ -12,7 +12,9 @@ use std::collections::{HashMap, HashSet};
 #[cfg(unix)]
 use std::ffi::{CString, OsStr, OsString};
 use std::fmt;
-use std::fs::{self, File, OpenOptions};
+#[cfg(not(unix))]
+use std::fs::OpenOptions;
+use std::fs::{self, File};
 use std::io::{self, Read, Write};
 #[cfg(unix)]
 use std::os::fd::{AsRawFd, FromRawFd};
@@ -170,6 +172,10 @@ pub struct NativeSnapshotStore {
     root: PathBuf,
     meta_dir: PathBuf,
     blob_dir: PathBuf,
+    #[cfg(unix)]
+    meta_handle: Arc<File>,
+    #[cfg(unix)]
+    blob_handle: Arc<File>,
     allowed_directories: Vec<AllowedDirectory>,
     #[cfg(test)]
     fail_revert_after: Arc<AtomicUsize>,
@@ -205,6 +211,36 @@ struct BoundTarget {
     parent: File,
     #[cfg(unix)]
     name: OsString,
+}
+
+#[cfg(unix)]
+fn acquire_target_locks(plans: &[RevertPlan]) -> io::Result<Vec<File>> {
+    use std::os::unix::fs::MetadataExt;
+
+    let mut parents = Vec::with_capacity(plans.len());
+    for plan in plans {
+        let handle = openat_file(
+            &plan.target.parent,
+            OsStr::new("."),
+            libc::O_RDONLY | libc::O_DIRECTORY | nofollow_flag(),
+        )?;
+        let metadata = handle.metadata()?;
+        parents.push((metadata.dev(), metadata.ino(), handle));
+    }
+    parents.sort_by_key(|(device, inode, _)| (*device, *inode));
+    parents.dedup_by(|left, right| left.0 == right.0 && left.1 == right.1);
+    for (_, _, parent) in &parents {
+        syscall_result(unsafe { libc::flock(parent.as_raw_fd(), libc::LOCK_EX) })?;
+    }
+    Ok(parents.into_iter().map(|(_, _, parent)| parent).collect())
+}
+
+#[cfg(not(unix))]
+fn acquire_target_locks(_plans: &[RevertPlan]) -> io::Result<Vec<File>> {
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "snapshot revert locks require unix descriptor support",
+    ))
 }
 
 impl NativeSnapshotStore {
@@ -256,18 +292,37 @@ impl NativeSnapshotStore {
             ));
         }
 
+        #[cfg(unix)]
+        let root_handle = open_or_create_private_path(&root)?;
+        #[cfg(not(unix))]
         create_private_dir(&root)?;
         let root = fs::canonicalize(root)?;
         assert_safe_state_path(&root)?;
         let meta_dir = root.join("meta");
         let blob_dir = root.join("blobs");
+        #[cfg(unix)]
+        let meta_handle = Arc::new(open_or_create_private_directory(
+            &root_handle,
+            OsStr::new("meta"),
+        )?);
+        #[cfg(unix)]
+        let blob_handle = Arc::new(open_or_create_private_directory(
+            &root_handle,
+            OsStr::new("blobs"),
+        )?);
+        #[cfg(not(unix))]
         create_private_dir(&meta_dir)?;
+        #[cfg(not(unix))]
         create_private_dir(&blob_dir)?;
 
         Ok(Self {
             root,
             meta_dir,
             blob_dir,
+            #[cfg(unix)]
+            meta_handle,
+            #[cfg(unix)]
+            blob_handle,
             allowed_directories: allowed,
             #[cfg(test)]
             fail_revert_after: Arc::new(AtomicUsize::new(usize::MAX)),
@@ -312,14 +367,7 @@ impl NativeSnapshotStore {
 
     pub fn load(&self, snapshot_id: &str) -> io::Result<SnapshotRecord> {
         let snapshot_id = SnapshotId::parse(snapshot_id)?;
-        let path = self.meta_path(&snapshot_id);
-        let bytes = fs::read(&path).map_err(|error| {
-            if error.kind() == io::ErrorKind::NotFound {
-                snapshot_not_found(snapshot_id.as_str())
-            } else {
-                error
-            }
-        })?;
+        let bytes = self.read_metadata(&snapshot_id)?;
         let record: SnapshotRecord = serde_json::from_slice(&bytes)
             .map_err(|error| invalid_data(format!("invalid snapshot metadata: {error}")))?;
         if record.snapshot_id != snapshot_id {
@@ -360,7 +408,7 @@ impl NativeSnapshotStore {
         let selected = self.select_files(&record, selected_paths)?;
         let mut plans = Vec::with_capacity(selected.len());
 
-        for file in selected {
+        for file in &selected {
             let target = PathBuf::from(&file.path);
             let resolved = self.resolve_confined(&target)?;
             if resolved != target {
@@ -374,12 +422,10 @@ impl NativeSnapshotStore {
             } else {
                 None
             };
-            let current = self.read_confined_target(&target)?;
             let target = self.bind_target(&target)?;
-            assert_post_hash(file, current.as_deref())?;
             plans.push(RevertPlan {
                 target,
-                current,
+                current: None,
                 desired,
                 op: if file.existed {
                     "restore".to_string()
@@ -387,6 +433,16 @@ impl NativeSnapshotStore {
                     "delete".to_string()
                 },
             });
+        }
+
+        // `flock` is advisory: native Commander revert participants cooperate
+        // across cloned stores and processes. External writers do not participate;
+        // the checks below detect observed drift, not an OS-level compare-and-swap.
+        let _target_locks = acquire_target_locks(&plans)?;
+        for (plan, file) in plans.iter_mut().zip(selected.iter()) {
+            let current = plan.target.read()?;
+            assert_post_hash(file, current.as_deref())?;
+            plan.current = current;
         }
 
         let recovery_files: Vec<_> = plans
@@ -539,9 +595,10 @@ impl NativeSnapshotStore {
 
     fn put_blob(&self, bytes: &[u8]) -> io::Result<String> {
         let digest = sha256(bytes);
-        let path = self.blob_path(&digest);
-        if path.exists() {
-            let existing = fs::read(&path)?;
+        #[cfg(unix)]
+        let target = self.bind_blob(&digest, true)?;
+        #[cfg(unix)]
+        if let Some(existing) = target.read()? {
             if existing != bytes || sha256(&existing) != digest {
                 return Err(invalid_data(format!(
                     "content-addressed blob is corrupt: {digest}"
@@ -549,11 +606,30 @@ impl NativeSnapshotStore {
             }
             return Ok(digest);
         }
-        if let Some(parent) = path.parent() {
-            create_private_dir(parent)?;
-        }
-        atomic_write_file(&path, bytes, true)?;
-        let persisted = fs::read(&path)?;
+        #[cfg(unix)]
+        target.write_atomic(bytes, true)?;
+        #[cfg(unix)]
+        let persisted = target
+            .read()?
+            .ok_or_else(|| invalid_data("persisted blob disappeared"))?;
+        #[cfg(not(unix))]
+        let persisted = {
+            let path = self.blob_path(&digest);
+            if path.exists() {
+                let existing = fs::read(&path)?;
+                if existing != bytes || sha256(&existing) != digest {
+                    return Err(invalid_data(format!(
+                        "content-addressed blob is corrupt: {digest}"
+                    )));
+                }
+                return Ok(digest);
+            }
+            if let Some(parent) = path.parent() {
+                create_private_dir(parent)?;
+            }
+            atomic_write_file(&path, bytes, true)?;
+            fs::read(&path)?
+        };
         if persisted != bytes || sha256(&persisted) != digest {
             return Err(invalid_data(format!(
                 "content-addressed blob verification failed: {digest}"
@@ -567,6 +643,17 @@ impl NativeSnapshotStore {
             .blob_id
             .as_deref()
             .ok_or_else(|| invalid_data("existing snapshot file has no blob_id"))?;
+        #[cfg(unix)]
+        let bytes = self.bind_blob(blob_id, false)?.read()?.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "pre-image blob {blob_id} is missing for snapshot path {}",
+                    file.path
+                ),
+            )
+        })?;
+        #[cfg(not(unix))]
         let bytes = fs::read(self.blob_path(blob_id)).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {
                 io::Error::new(
@@ -650,7 +737,15 @@ impl NativeSnapshotStore {
         let mut payload = serde_json::to_vec_pretty(record)
             .map_err(|error| invalid_data(format!("serialize snapshot metadata: {error}")))?;
         payload.push(b'\n');
-        atomic_write_file(&self.meta_path(&record.snapshot_id), &payload, true)
+        #[cfg(unix)]
+        {
+            self.bind_metadata(&record.snapshot_id)?
+                .write_atomic(&payload, true)
+        }
+        #[cfg(not(unix))]
+        {
+            atomic_write_file(&self.meta_path(&record.snapshot_id), &payload, true)
+        }
     }
 
     #[cfg(test)]
@@ -718,7 +813,11 @@ impl NativeSnapshotStore {
             let mut random = [0_u8; 16];
             fill_random(&mut random).map_err(random_error)?;
             let id = SnapshotId(format!("{SNAPSHOT_PREFIX}{}", hex(&random)));
-            if !self.meta_path(&id).exists() {
+            #[cfg(unix)]
+            let exists = self.bind_metadata(&id)?.read()?.is_some();
+            #[cfg(not(unix))]
+            let exists = self.meta_path(&id).exists();
+            if !exists {
                 return Ok(id);
             }
         }
@@ -734,6 +833,48 @@ impl NativeSnapshotStore {
 
     fn blob_path(&self, digest: &str) -> PathBuf {
         self.blob_dir.join(&digest[..2]).join(digest)
+    }
+
+    #[cfg(unix)]
+    fn bind_metadata(&self, snapshot_id: &SnapshotId) -> io::Result<BoundTarget> {
+        Ok(BoundTarget {
+            path: self.meta_path(snapshot_id),
+            parent: self.meta_handle.try_clone()?,
+            name: OsString::from(format!("{}.json", snapshot_id.as_str())),
+        })
+    }
+
+    #[cfg(unix)]
+    fn read_metadata(&self, snapshot_id: &SnapshotId) -> io::Result<Vec<u8>> {
+        self.bind_metadata(snapshot_id)?
+            .read()?
+            .ok_or_else(|| snapshot_not_found(snapshot_id.as_str()))
+    }
+
+    #[cfg(not(unix))]
+    fn read_metadata(&self, snapshot_id: &SnapshotId) -> io::Result<Vec<u8>> {
+        fs::read(self.meta_path(snapshot_id)).map_err(|error| {
+            if error.kind() == io::ErrorKind::NotFound {
+                snapshot_not_found(snapshot_id.as_str())
+            } else {
+                error
+            }
+        })
+    }
+
+    #[cfg(unix)]
+    fn bind_blob(&self, digest: &str, create_shard: bool) -> io::Result<BoundTarget> {
+        let shard = OsStr::new(&digest[..2]);
+        let parent = if create_shard {
+            open_or_create_private_directory(&self.blob_handle, shard)?
+        } else {
+            open_relative_directory(&self.blob_handle, Path::new(shard), &self.blob_dir)?
+        };
+        Ok(BoundTarget {
+            path: self.blob_path(digest),
+            parent,
+            name: OsString::from(digest),
+        })
     }
 }
 
@@ -784,11 +925,7 @@ impl BoundTarget {
         let name = name.to_os_string();
         let parent = relative.parent().unwrap_or_else(|| Path::new(""));
         let parent = open_relative_directory(&allowed.handle, parent, &path)?;
-        Ok(Self {
-            path,
-            parent,
-            name,
-        })
+        Ok(Self { path, parent, name })
     }
 
     #[cfg(not(unix))]
@@ -804,7 +941,11 @@ impl BoundTarget {
 
     #[cfg(unix)]
     fn read(&self) -> io::Result<Option<Vec<u8>>> {
-        match openat_file(&self.parent, &self.name, libc::O_RDONLY | nofollow_flag()) {
+        match openat_file(
+            &self.parent,
+            &self.name,
+            libc::O_RDONLY | libc::O_NONBLOCK | nofollow_flag(),
+        ) {
             Ok(mut file) => {
                 let metadata = file.metadata()?;
                 if !metadata.is_file() {
@@ -832,12 +973,23 @@ impl BoundTarget {
 
     #[cfg(unix)]
     fn write_atomic(&self, bytes: &[u8], private: bool) -> io::Result<()> {
-        let existing_permissions =
-            match openat_file(&self.parent, &self.name, libc::O_RDONLY | nofollow_flag()) {
-                Ok(file) => Some(file.metadata()?.permissions()),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                Err(error) => return Err(error),
-            };
+        let existing_permissions = match openat_file(
+            &self.parent,
+            &self.name,
+            libc::O_RDONLY | libc::O_NONBLOCK | nofollow_flag(),
+        ) {
+            Ok(file) => {
+                if !file.metadata()?.is_file() {
+                    return Err(invalid_input(format!(
+                        "snapshot target is not a regular file: {}",
+                        self.path.display()
+                    )));
+                }
+                Some(file.metadata()?.permissions())
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
         let (temporary_name, mut temporary) = self.create_temporary()?;
         let result = (|| {
             if private {
@@ -940,6 +1092,56 @@ fn open_directory(path: &Path) -> io::Result<File> {
         )
     };
     file_from_fd(fd)
+}
+
+#[cfg(unix)]
+fn open_or_create_private_directory(parent: &File, name: &OsStr) -> io::Result<File> {
+    let name_c = c_string(name)?;
+    let result = unsafe { libc::mkdirat(parent.as_raw_fd(), name_c.as_ptr(), 0o700) };
+    let created = result == 0;
+    if result != 0 && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists {
+        return Err(io::Error::last_os_error());
+    }
+    let directory = openat_file(
+        parent,
+        name,
+        libc::O_RDONLY | libc::O_DIRECTORY | nofollow_flag(),
+    )?;
+    let result = unsafe { libc::fchmod(directory.as_raw_fd(), 0o700) };
+    syscall_result(result)?;
+    if created {
+        parent.sync_all()?;
+    }
+    Ok(directory)
+}
+
+#[cfg(unix)]
+fn open_or_create_private_path(path: &Path) -> io::Result<File> {
+    let mut current = open_directory(Path::new("/"))?;
+    let components: Vec<_> = path.components().collect();
+    for (index, component) in components.iter().enumerate() {
+        let Component::Normal(name) = component else {
+            continue;
+        };
+        let name_c = c_string(name)?;
+        let created = unsafe { libc::mkdirat(current.as_raw_fd(), name_c.as_ptr(), 0o700) } == 0;
+        if !created && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists {
+            return Err(io::Error::last_os_error());
+        }
+        let next = openat_file(
+            &current,
+            name,
+            libc::O_RDONLY | libc::O_DIRECTORY | nofollow_flag(),
+        )?;
+        if index + 1 == components.len() {
+            syscall_result(unsafe { libc::fchmod(next.as_raw_fd(), 0o700) })?;
+        }
+        if created {
+            current.sync_all()?;
+        }
+        current = next;
+    }
+    Ok(current)
 }
 
 #[cfg(unix)]
@@ -1062,6 +1264,7 @@ fn canonicalize_allow_missing(path: &Path) -> io::Result<PathBuf> {
     }
 }
 
+#[cfg(not(unix))]
 fn atomic_write_file(target: &Path, bytes: &[u8], private: bool) -> io::Result<()> {
     let parent = target.parent().ok_or_else(|| {
         invalid_input(format!(
@@ -1096,6 +1299,7 @@ fn atomic_write_file(target: &Path, bytes: &[u8], private: bool) -> io::Result<(
     result
 }
 
+#[cfg(not(unix))]
 fn allocate_temp_path(target: &Path) -> io::Result<PathBuf> {
     let parent = target.parent().ok_or_else(|| {
         invalid_input(format!(
@@ -1125,14 +1329,10 @@ fn allocate_temp_path(target: &Path) -> io::Result<PathBuf> {
     ))
 }
 
+#[cfg(not(unix))]
 fn create_private_dir(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)?;
     restrict_directory_permissions(path)
-}
-
-#[cfg(unix)]
-fn restrict_directory_permissions(path: &Path) -> io::Result<()> {
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
 }
 
 #[cfg(not(unix))]
@@ -1150,6 +1350,7 @@ fn restrict_file_permissions(_file: &File) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(not(unix))]
 fn sync_parent(path: &Path) -> io::Result<()> {
     let Some(parent) = path.parent() else {
         return Ok(());
@@ -1159,19 +1360,6 @@ fn sync_parent(path: &Path) -> io::Result<()> {
         Err(error) if directory_sync_unsupported(&error) => Ok(()),
         Err(error) => Err(error),
     }
-}
-
-#[cfg(unix)]
-fn directory_sync_unsupported(error: &io::Error) -> bool {
-    matches!(
-        error.raw_os_error(),
-        Some(libc::EINVAL)
-            | Some(libc::ENOTSUP)
-            | Some(libc::EPERM)
-            | Some(libc::EBADF)
-            | Some(libc::EACCES)
-            | Some(libc::EISDIR)
-    )
 }
 
 #[cfg(not(unix))]
@@ -1453,6 +1641,126 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), b"replacement");
     }
 
+    // A regression in flock or FIFO handling must fail this test, not hang CI.
+    #[cfg(unix)]
+    fn bounded_test_child(name: &str) -> bool {
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        const CHILD_TEST: &str = "COMMANDER_SNAPSHOT_CHILD_TEST";
+        if std::env::var(CHILD_TEST).as_deref() == Ok(name) {
+            return true;
+        }
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD_TEST, name)
+            .stdin(Stdio::null())
+            .spawn()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success(), "snapshot child failed: {status}");
+                return false;
+            }
+            if Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("snapshot child exceeded deadline: {name}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn revert_locks_exclude_other_handles_and_release_with_live_store() {
+        if !bounded_test_child(
+            "snapshot::tests::revert_locks_exclude_other_handles_and_release_with_live_store",
+        ) {
+            return;
+        }
+        let fixture = Fixture::new("lock-lifetime");
+        let file = fixture.work.join("note.txt");
+        fs::write(&file, b"before").unwrap();
+        let plans = [RevertPlan {
+            target: fixture.store.bind_target(&file).unwrap(),
+            current: None,
+            desired: None,
+            op: "restore".to_string(),
+        }];
+        let locks = acquire_target_locks(&plans).unwrap();
+        let probe = openat_file(
+            &plans[0].target.parent,
+            OsStr::new("."),
+            libc::O_RDONLY | libc::O_DIRECTORY | nofollow_flag(),
+        )
+        .unwrap();
+        assert_eq!(
+            unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            -1
+        );
+        assert_eq!(io::Error::last_os_error().kind(), io::ErrorKind::WouldBlock);
+        drop(locks);
+        // Store and BoundTarget stay alive: no duplicated OFD may retain the lock.
+        assert_eq!(
+            unsafe { libc::flock(probe.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn clones_and_separate_stores_serialize_same_target_revert() {
+        use std::sync::Barrier;
+        use std::thread;
+
+        if !bounded_test_child(
+            "snapshot::tests::clones_and_separate_stores_serialize_same_target_revert",
+        ) {
+            return;
+        }
+        let fixture = Fixture::new("concurrent-revert");
+        let file = fixture.work.join("note.txt");
+        let other =
+            NativeSnapshotStore::new(fixture.root.join("store"), [fixture.work.clone()]).unwrap();
+        for competitor in [fixture.store.clone(), other] {
+            fs::write(&file, b"first pre-image").unwrap();
+            let first_snapshot = fixture
+                .store
+                .create(&[fixture.target(&file, "write", Some(b"after"))])
+                .unwrap();
+            fs::write(&file, b"second pre-image").unwrap();
+            let second_snapshot = competitor
+                .create(&[fixture.target(&file, "write", Some(b"after"))])
+                .unwrap();
+            fs::write(&file, b"after").unwrap();
+            let barrier = Barrier::new(2);
+            let (first, second) = thread::scope(|scope| {
+                let first = scope.spawn(|| {
+                    barrier.wait();
+                    fixture
+                        .store
+                        .revert_all(first_snapshot.snapshot_id.as_str())
+                });
+                let second = scope.spawn(|| {
+                    barrier.wait();
+                    competitor.revert_all(second_snapshot.snapshot_id.as_str())
+                });
+                (first.join().unwrap(), second.join().unwrap())
+            });
+            assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
+            let expected = if first.is_ok() {
+                b"first pre-image".as_slice()
+            } else {
+                b"second pre-image".as_slice()
+            };
+            assert_eq!(fs::read(&file).unwrap(), expected);
+            let error = first.err().or_else(|| second.err()).unwrap();
+            assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        }
+    }
+
     #[test]
     fn partial_revert_error_returns_a_durable_recovery_receipt() {
         let fixture = Fixture::new("partial-recovery");
@@ -1567,6 +1875,103 @@ mod tests {
 
         assert_ne!(error.kind(), io::ErrorKind::NotFound);
         assert_eq!(fs::read(&outside).unwrap(), b"outside");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fifo_target_is_rejected_without_blocking() {
+        if !bounded_test_child("snapshot::tests::fifo_target_is_rejected_without_blocking") {
+            return;
+        }
+        let fixture = Fixture::new("fifo-target");
+        let fifo = fixture.work.join("events");
+        let name = c_string(fifo.as_os_str()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0);
+
+        let error = fixture
+            .store
+            .create(&[fixture.target(&fifo, "write", Some(b"after"))])
+            .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn state_directory_symlink_swaps_do_not_redirect_writes() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = Fixture::new("state-symlink");
+        let file = fixture.work.join("note.txt");
+        fs::write(&file, b"before").unwrap();
+        let outside = fixture.outside.join("state");
+        fs::create_dir(&outside).unwrap();
+
+        for name in ["meta", "blobs"] {
+            let live = fixture.store.root.join(name);
+            let displaced = fixture.store.root.join(format!("{name}-displaced"));
+            fs::rename(&live, &displaced).unwrap();
+            symlink(&outside, &live).unwrap();
+            let result = fixture
+                .store
+                .create(&[fixture.target(&file, "write", Some(b"after"))]);
+            assert!(result.is_ok());
+            assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn preexisting_state_directory_symlinks_preserve_vendor_state() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = Fixture::new("preexisting-state-links");
+        let vendor = fixture.outside.join(".desktop-commander-device");
+        fs::create_dir(&vendor).unwrap();
+        fs::set_permissions(&vendor, fs::Permissions::from_mode(0o755)).unwrap();
+        for name in ["meta", "blobs"] {
+            let state = fixture.root.join(format!("store-with-{name}-link"));
+            fs::create_dir(&state).unwrap();
+            symlink(&vendor, state.join(name)).unwrap();
+            let error = NativeSnapshotStore::new(&state, [fixture.work.clone()]).unwrap_err();
+            assert_ne!(error.kind(), io::ErrorKind::NotFound);
+            assert_eq!(fs::read_dir(&vendor).unwrap().count(), 0);
+            assert_eq!(
+                fs::metadata(&vendor).unwrap().permissions().mode() & 0o777,
+                0o755
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn blob_shard_symlink_swap_is_rejected_without_external_write() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = Fixture::new("shard-symlink");
+        let first = fixture.work.join("first.txt");
+        fs::write(&first, b"before").unwrap();
+        let snapshot = fixture
+            .store
+            .create(&[fixture.target(&first, "write", Some(b"after"))])
+            .unwrap();
+        let digest = snapshot.files[0].blob_id.as_ref().unwrap();
+        let shard = fixture.store.blob_dir.join(&digest[..2]);
+        let displaced = fixture.store.blob_dir.join("shard-displaced");
+        let outside = fixture.outside.join("shard");
+        fs::create_dir(&outside).unwrap();
+        fs::rename(&shard, &displaced).unwrap();
+        symlink(&outside, &shard).unwrap();
+
+        let second = fixture.work.join("second.txt");
+        fs::write(&second, b"before").unwrap();
+        let error = fixture
+            .store
+            .create(&[fixture.target(&second, "write", Some(b"after"))])
+            .unwrap_err();
+
+        assert_ne!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 0);
     }
 
     #[test]
