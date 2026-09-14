@@ -1,0 +1,26 @@
+{
+  "schema": "commander-retirement-git-checkpoint/v1",
+  "at": "2026-09-14T21:40:18Z",
+  "host": "chef-platform-aws-01",
+  "qualified_processes": {
+    "3774735": 175276794,
+    "3774750": 175276798,
+    "3774751": 175276798,
+    "3774752": 175276798
+  },
+  "source_cwd_sha256": "625a7c4a9df9987d4048a00e035b986d245e3bf4a1ca0e404658f21573613567",
+  "branch": "docs/fix-orchestration-flow-visual",
+  "head": "936b34506e3e863a6dff55aff5764bcb2193e66d",
+  "clean_before_and_after": true,
+  "checkpoint_root": "/home/chef/.local/state/chefgroep-commander/retirement-checkpoints/aws-git-3774735-175276794",
+  "bundle_sha256": "e4167473cf6fca43ef2dcd95493637b3c9f51afbd6bf739cb706212c9dafc25c",
+  "bundle_bytes": 54267406,
+  "parent_recipe_sha256": "be26907f57c4fc4f49312126e45a22061302b7b1184e1dff8f30a7c52cecc08d",
+  "bundle_verified": true,
+  "isolated_restore_verified": true,
+  "remote_push_state": "unknown_pending",
+  "remote_write_executed": false,
+  "processes_signalled": false,
+  "disposition": "checkpointed_local_work_remote_push_pending",
+  "permission_mode": "0o700"
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "commander-aws-scanner-private-recipe-checkpoint/v1",
+  "at": "2026-09-14T21:57:46Z",
+  "host": "chef-platform-aws-01",
+  "helper": {
+    "path": "checkpoint-aws-scanner.py",
+    "sha256": "418756971f81b7cd344538d82e02487fda3149e017680827330671c7b47865cb"
+  },
+  "qualified_processes": {
+    "2416470": 154439191,
+    "2416480": 154439193
+  },
+  "checkpoint_root": "/home/chef/.local/state/chefgroep-commander/retirement-checkpoints/aws-scanner-2416470-154439191-20260914",
+  "checkpoint_mode": "0o700",
+  "raw_argv": {
+    "sha256": "b985aee0533b51911bfc66031e17e8b0d5d88ce8e7a2741d01f9b5c962cddb8b",
+    "bytes": 1922,
+    "private_only": true
+  },
+  "source": {
+    "sha256": "6855afe39fd936af209569e53d9d8e9a93f1f7f8e16469db68817d9a817f0030",
+    "bytes": 1809,
+    "ast_parse_verified": true,
+    "private_only": true
+  },
+  "fixed_inputs": {
+    "sha256": "7fc6052166c31f415a5f0f1732212a4dae3af5b9886a5b07f5dc1bb91ac50d74",
+    "repository_count": 22,
+    "round_trip_verified": true,
+    "private_only": true
+  },
+  "execution": {
+    "source_executed": false,
+    "network_called": false,
+    "processes_signalled": false
+  },
+  "retention_limit": "Preserves the restart recipe only; it does not preserve prior API values, current Python state, stdout/result buffers, or proof of prior report delivery."
+}

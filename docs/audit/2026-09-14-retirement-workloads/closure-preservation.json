@@ -1,0 +1,109 @@
+{
+  "schema": "commander-closure-preservation/v1",
+  "hosts": {
+    "jan": {
+      "observed_at": "2026-09-14T22:04:30Z",
+      "preserved_pid_start_parent_group_session_executable_cgroup": [
+        2645270, 32077, 32084, 32086, 32087, 32104, 36829, 36849, 36887, 48761, 61478, 61818,
+        1207886, 1207893, 1207896, 2645489, 2810710, 3575664, 3575702, 3670721, 3670752
+      ],
+      "unexpected_protected_identity_changes": [],
+      "new_descendant_pids_under_frozen_vendor_owner": [],
+      "vendor_runtime_pids": [2645270, 2645489, 4170160, 4170200],
+      "qualification_coverage_errors": {
+        "exe:ENOENT": {
+          "count": 150,
+          "sample_pids": [2, 3, 4, 5, 6, 8, 10, 11, 12, 13, 14, 15]
+        },
+        "proc_metadata:ENOENT": {
+          "count": 1,
+          "sample_pids": [4182591]
+        },
+        "node_entrypoint:ENOENT": {
+          "count": 2,
+          "sample_pids": [203584, 2732473]
+        }
+      },
+      "named_service_previous_pid_observations": [
+        {
+          "previous_pid": 4125952,
+          "same_identity": false,
+          "current_status": "gone"
+        },
+        {
+          "previous_pid": 4126008,
+          "same_identity": false,
+          "current_status": "gone"
+        }
+      ],
+      "named_service_current_properties": {
+        "LoadState": "loaded",
+        "ActiveState": "active",
+        "SubState": "running",
+        "UnitFileState": "enabled",
+        "MainPID": "4170160",
+        "User": "jan",
+        "Group": "jan",
+        "KillMode": "control-group",
+        "Restart": "always",
+        "Triggers": "",
+        "TriggeredBy": "",
+        "PartOf": "",
+        "Requires": "system.slice sysinit.target",
+        "FragmentPath": "/etc/systemd/system/desktop-commander-remote.service",
+        "DropInPaths": "/etc/systemd/system/desktop-commander-remote.service.d/10-restart-always.conf"
+      },
+      "campaign_service_action_issued": false,
+      "same_five_herdr_pty_master_descriptors": true,
+      "protected_preview_root_identities_preserved": true
+    },
+    "chef-platform-aws-01": {
+      "observed_at": "2026-09-14T22:04:29Z",
+      "preserved_pid_start_parent_group_session_executable_cgroup": [
+        1084853, 1084895, 2416470, 2416480
+      ],
+      "unexpected_protected_identity_changes": [],
+      "new_descendant_pids_under_frozen_vendor_owner": [],
+      "vendor_runtime_pids": [1084853, 1084895, 1253913, 1253997],
+      "qualification_coverage_errors": {
+        "exe:ENOENT": {
+          "count": 143,
+          "sample_pids": [2, 3, 4, 5, 6, 7, 8, 10, 13, 14, 15, 16]
+        }
+      },
+      "named_service_previous_pid_observations": [
+        {
+          "previous_pid": 1244497,
+          "same_identity": false,
+          "current_status": "gone"
+        },
+        {
+          "previous_pid": 1244525,
+          "same_identity": false,
+          "current_status": "gone"
+        }
+      ],
+      "named_service_current_properties": {
+        "LoadState": "loaded",
+        "ActiveState": "active",
+        "SubState": "running",
+        "UnitFileState": "enabled",
+        "MainPID": "1253913",
+        "User": "chef",
+        "Group": "chef",
+        "KillMode": "control-group",
+        "Restart": "always",
+        "Triggers": "",
+        "TriggeredBy": "",
+        "PartOf": "",
+        "Requires": "sysinit.target -.mount system.slice",
+        "FragmentPath": "/etc/systemd/system/desktop-commander-remote.service",
+        "DropInPaths": "/etc/systemd/system/desktop-commander-remote.service.d/10-user.conf"
+      },
+      "campaign_service_action_issued": false,
+      "checkpointed_git_pids_absent": true
+    }
+  },
+  "valuable_process_signals_issued": false,
+  "scope": "Post-disposable-test read-only observation of protected existing workloads; original 21:44 AWS Git cancellation remains recorded separately."
+}

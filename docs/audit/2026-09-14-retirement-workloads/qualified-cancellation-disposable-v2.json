@@ -1,0 +1,9 @@
+{
+  "schema": "qualified-cancellation-disposable/v1",
+  "same_process_group": true,
+  "qualified_parent_and_child_reaped": true,
+  "sibling_same_identity_survived": true,
+  "cleanup_complete": true,
+  "group_signal_used": false,
+  "existing_vendor_or_user_work_addressed": false
+}

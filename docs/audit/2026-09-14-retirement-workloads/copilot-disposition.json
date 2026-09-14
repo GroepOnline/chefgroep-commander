@@ -1,0 +1,47 @@
+{
+  "schema": "commander-copilot-disposition/v1",
+  "observed_at": "2026-09-14T21:35:00Z",
+  "read_only": true,
+  "identity": {
+    "node_pid": 3670721,
+    "node_start_ticks": 117393749,
+    "copilot_pid": 3670752,
+    "copilot_start_ticks": 117393797
+  },
+  "package": { "name": "@github/copilot", "version": "1.0.83", "bin": "copilot" },
+  "live_mode": {
+    "node_option_names": ["--cloud", "--experimental"],
+    "native_option_names": ["--cloud", "--experimental"],
+    "absent_declared_modes": [
+      "--acp",
+      "--stdio",
+      "--headless",
+      "--server",
+      "--resume",
+      "--continue"
+    ],
+    "classification": "interactive_copilot_cloud_cli_via_existing_transport"
+  },
+  "installed_static_capabilities": {
+    "explicit_mode_cluster": ["--acp", "--headless", "--prompt", "--server"],
+    "resume_or_continue_option_found": false,
+    "checkpoint_marker_found": false,
+    "session_string_references_found": true
+  },
+  "state_contract": {
+    "resume_or_checkpoint_api_established": false,
+    "required_disposition": "client_confirmed_completion_or_quiescence_or_verified_copilot_owned_export_resume",
+    "unknowns": [
+      "conversation_or_task",
+      "tool_approvals",
+      "remote_cloud_work",
+      "buffered_output",
+      "reconnect_after_vendor_withdrawal"
+    ]
+  },
+  "non_claims": [
+    "No CLI/session/login was started.",
+    "No prompt/transcript/environment/credential/memory was read.",
+    "No vendor-off or CHE-199 acceptance was established."
+  ]
+}

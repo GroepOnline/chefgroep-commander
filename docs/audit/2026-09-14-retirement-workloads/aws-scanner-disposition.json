@@ -1,0 +1,79 @@
+{
+  "schema": "commander-aws-scanner-disposition/v1",
+  "observed_at": "2026-09-14T21:53:01Z",
+  "scope": "AWS GitHub workflow diagnostic only; original process identity/activity observation was read-only. A separate private recipe checkpoint was created at 21:57:46Z, without process control, result/output, environment or history reads.",
+  "group": {
+    "host": "chef-platform-aws-01",
+    "root": {
+      "pid": 2416470,
+      "start_ticks": 154439191,
+      "state": "S"
+    },
+    "child": {
+      "pid": 2416480,
+      "start_ticks": 154439193,
+      "state": "R"
+    },
+    "pgid": 1084718,
+    "sid": 1084717,
+    "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/tmux-spawn-b3fe7728-a69d-4717-8652-3f760e25a879.scope",
+    "identity_match": true
+  },
+  "activity": {
+    "earlier_at": "2026-09-14T21:25:52Z",
+    "fresh_at": "2026-09-14T21:53:01Z",
+    "child_utime_ticks": {
+      "earlier": 47107309,
+      "fresh": 47264993,
+      "delta": 157684
+    },
+    "child_stime_ticks": {
+      "earlier": 41180,
+      "fresh": 41348,
+      "delta": 168
+    },
+    "meaning": "the child accumulated CPU during the interval; this neither identifies current input, nor proves completion, result delivery, idleness, or a safe restart point"
+  },
+  "existing_parent_heredoc_facts": {
+    "operation_shape": "finite scan over a fixed opaque repository list; GitHub metadata/workflow reads; regex evaluation; result rows emitted to stdout",
+    "side_effects": {
+      "remote_mutation": "not indicated",
+      "local_file_mutation": "not indicated",
+      "stdout_result_delivery": "indicated but not durable"
+    },
+    "future_rerun": "the program and fixed input list are now preserved in the private, start-qualified recipe checkpoint aws-scanner-checkpoint.json",
+    "not_recoverable_from_a_rerun": [
+      "earlier mutable API responses",
+      "the existing process state",
+      "historical stdout/result buffer",
+      "proof of prior result delivery"
+    ]
+  },
+  "disposition": {
+    "decision": "deliberately_retained",
+    "reason": "the running execution has unproven result durability and resume semantics; an active CPU-bound child cannot be safely replaced merely because a future scan is reconstructable",
+    "not_disposable": true,
+    "not_safe_to_rerun_via_commander_yet": true,
+    "production_process_control_executed": false
+  },
+  "minimum_release_gate": {
+    "one_of": [
+      "the current process completes and its required result/report delivery is durably recorded by its owner",
+      "an owner accepts abandonment of prior output and confirms that a fresh bounded scan satisfies the diagnostic contract",
+      "a durable checkpoint exists before transition: the private source and fixed inputs are preserved; historical API values/output are either durably captured or their loss is explicitly recorded; and a versioned result/cursor artifact is available where the diagnostic contract requires it"
+    ],
+    "then": "a bounded first-party Commander rerun may be used to produce a new result artifact; it is not a resume or proof of the original result"
+  },
+  "already_safe_separate_group": {
+    "scope": "AWS Git push group rooted at PID 3774735",
+    "status": "separate prior disposition records a private local-work checkpoint, isolated restore and first-party verification; it is not evidence for scanner retirement"
+  },
+  "evidence": [
+    "aws-dispositions.json",
+    "aws-scanner-checkpoint.json",
+    "chef-platform-aws-01-fds.json",
+    "chef-platform-aws-01-qualification.json",
+    "chef-platform-aws-01-logical-groups.json"
+  ],
+  "recipe_checkpoint_observed_at": "2026-09-14T21:57:46Z"
+}

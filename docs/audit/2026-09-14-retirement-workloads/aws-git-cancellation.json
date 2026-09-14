@@ -1,0 +1,18 @@
+{
+  "schema": "commander-checkpointed-git-cancellation/v1",
+  "at": "2026-09-14T21:44:48Z",
+  "host": "chef-platform-aws-01",
+  "actions": [
+    { "pid": 3774735, "start_ticks": 175276794, "signal": "SIGKILL" },
+    { "pid": 3774752, "start_ticks": 175276798, "signal": "SIGTERM" },
+    { "pid": 3774751, "start_ticks": 175276798, "signal": "SIGTERM" },
+    { "pid": 3774750, "start_ticks": 175276798, "signal": "SIGTERM" }
+  ],
+  "remaining_original_processes": {},
+  "group_signal_used": false,
+  "service_action_used": false,
+  "checkpoint_bundle_sha256": "e4167473cf6fca43ef2dcd95493637b3c9f51afbd6bf739cb706212c9dafc25c",
+  "local_work_checkpointed": true,
+  "remote_push_state": "unknown_pending",
+  "success": true
+}

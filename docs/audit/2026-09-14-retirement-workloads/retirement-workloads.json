@@ -1,0 +1,1865 @@
+{
+  "schema": "commander-retirement-workloads/v1",
+  "updated_at": "2026-09-14T22:06:47.194951+00:00",
+  "local_evidence_root": "/home/joep/Overleg/commander/m4-disposition-20260914",
+  "post_disposition_evidence": "post-disposition-preservation.json",
+  "final_fleet_evidence": "closure-observation/fleet-inventory.json",
+  "latest_preservation_evidence": "closure-observation/preservation.json",
+  "repository_main_at_initial_observation": "ea5937411a31acd4b84278b0825fdad6f9362985",
+  "repository_main_after_audit_landing": "a565d102b58b07692aa09db0279b4fd8603eaf24",
+  "audit_followup_head": "8a75c60a256358c7762b8795fc9067772c85b1fe",
+  "audit_followup_merge": "323981092ae3cb31fd3b0152f0137d0b648262a9",
+  "scope": ["jan", "chef-platform-aws-01"],
+  "runtime_release_source": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "runtime_artifact_sha256": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+  "grouping": "Ancestry roots among direct vendor stdio peers, with descendants retained; shared fd endpoints are one transport, not separate jobs. PGID/SID alone are not a job boundary.",
+  "drain_boundary": {
+    "operator_session_new_vendor_work_prohibited_from": "2026-09-14T21:21:48Z",
+    "observed_process_baseline_at": {
+      "jan": "2026-09-14T21:23:01Z",
+      "chef-platform-aws-01": "2026-09-14T21:23:00Z"
+    },
+    "enforcement_scope": "Current operator and explicitly instructed workers. Source routing correction is separate evidence; loaded external clients are not controlled.",
+    "global_admission_block_proven": false,
+    "unknown_consumers_disconnected": false,
+    "new_work_regression_rule": "Any new logical vendor execution identity absent from this frozen cohort is a regression requiring attribution; named service self-restarts are recorded separately."
+  },
+  "summary": {
+    "logical_executions": 9,
+    "live_vendor_transport_groups": 8,
+    "herdr_groups": 1,
+    "unresolved_non_herdr_vendor_transport_groups": 7,
+    "retained_non_herdr_exceptions": 7,
+    "groups_without_disposition_decision": 0,
+    "retained_exceptions_do_not_satisfy_vendor_off": true,
+    "unresolved_identities": [
+      "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:61478:144783356",
+      "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:61818:144788937",
+      "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:1207886:147842546",
+      "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:2810710:127993596",
+      "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:3575664:130475274",
+      "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:3670721:117393749",
+      "chef-platform-aws-01:289fb4bb-4b01-4bae-b030-5b322394dc7f:2416470:154439191"
+    ],
+    "actual_vendor_retirement_eligible": false,
+    "checkpointed_groups": 1,
+    "production_processes_signalled": 4,
+    "m5_unparked": false
+  },
+  "workloads": [
+    {
+      "host": "jan",
+      "observation_identity": "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:32077:119187176",
+      "observed_at": "2026-09-14T21:24:02Z",
+      "disposition_observed_at": "2026-09-14T22:04:30Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:30Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 32077,
+        "start_ticks": 119187176,
+        "ppid": 2645489,
+        "pgid": 2637708,
+        "sid": 2637707,
+        "exe": "/usr/bin/script",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-c36659.scope"]
+      },
+      "members": [
+        {
+          "pid": 32077,
+          "start_ticks": 119187176,
+          "ppid": 2645489,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/script"
+        },
+        {
+          "pid": 32084,
+          "start_ticks": 119187180,
+          "ppid": 32077,
+          "pgid": 32084,
+          "sid": 32084,
+          "exe": "/usr/sbin/runuser"
+        },
+        {
+          "pid": 32086,
+          "start_ticks": 119187185,
+          "ppid": 32084,
+          "pgid": 32084,
+          "sid": 32084,
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr"
+        },
+        {
+          "pid": 32087,
+          "start_ticks": 119187188,
+          "ppid": 32086,
+          "pgid": 32087,
+          "sid": 32087,
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr"
+        },
+        {
+          "pid": 32104,
+          "start_ticks": 119187281,
+          "ppid": 32087,
+          "pgid": 32104,
+          "sid": 32104,
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish"
+        },
+        {
+          "pid": 36829,
+          "start_ticks": 119206479,
+          "ppid": 32087,
+          "pgid": 36829,
+          "sid": 36829,
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish"
+        },
+        {
+          "pid": 36849,
+          "start_ticks": 119206489,
+          "ppid": 32087,
+          "pgid": 36849,
+          "sid": 36849,
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish"
+        },
+        {
+          "pid": 36887,
+          "start_ticks": 119206506,
+          "ppid": 32087,
+          "pgid": 36887,
+          "sid": 36887,
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish"
+        },
+        {
+          "pid": 48761,
+          "start_ticks": 119232704,
+          "ppid": 32087,
+          "pgid": 48761,
+          "sid": 48761,
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 32077,
+            "fd": 0,
+            "socket_inode": "82756155",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 27
+              }
+            ]
+          },
+          {
+            "member_pid": 32077,
+            "fd": 1,
+            "socket_inode": "82756157",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 34
+              }
+            ]
+          },
+          {
+            "member_pid": 32077,
+            "fd": 2,
+            "socket_inode": "82756159",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 37
+              }
+            ]
+          }
+        ]
+      },
+      "category": "interactive",
+      "role": "Herdr launch client and independently owned server with five PTY shells",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": []
+      },
+      "intrinsically_restartable_or_reconstructable": "Server restart replaces shells and loses volatile state; retain server and PTYs.",
+      "output_transport_requirement": "Herdr PTYs and server sockets must survive; disposable evidence permits detach then removal of the vendor launch transport.",
+      "safe_disposition_strategy": "After all other transports have safe dispositions, qualify the live detach binding, detach only the client, prove wrapper exit, then remove only the qualified vendor owner.",
+      "objective_quiescence_or_checkpoint_condition": "Same server start identity, all five PTY master identities and shell start identities, supported reconnect, zero unexpected protected-state changes.",
+      "disposition_state": "preservable",
+      "retention_decision": null,
+      "production_disposition_executed": false,
+      "herdr_group": true,
+      "related_execution_roots": [],
+      "limits": [
+        "The disposition is a proven strategy, not an executed production transition.",
+        "The installed live client binding is not yet qualified."
+      ],
+      "evidence": [
+        {
+          "file": "jan-qualification.json",
+          "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4"
+        },
+        {
+          "file": "jan-fds.json",
+          "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb"
+        },
+        {
+          "file": "jan-classification.json",
+          "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd"
+        },
+        {
+          "file": "jan-launchers.json",
+          "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1"
+        },
+        {
+          "file": "jan-final-fds.json",
+          "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7"
+        },
+        {
+          "file": "../m4-ancestor-20260914/disposable-detach-final.json",
+          "sha256": "635b4aae218388994113fea656563803bd6ab2282c57f43fa14f1af7ff47f674"
+        },
+        {
+          "file": "jan-disposable-native-herdr-reconnect-v2.json",
+          "sha256": "63b39b7bb51ce4ec9c44668316203d47938afa1733218ffee91da02dc1cd7bbf"
+        },
+        {
+          "file": "closure-observation/jan-fds.json",
+          "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327"
+        },
+        {
+          "file": "closure-observation/jan-qualification.json",
+          "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e"
+        }
+      ]
+    },
+    {
+      "host": "jan",
+      "observation_identity": "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:61478:144783356",
+      "observed_at": "2026-09-14T21:24:02Z",
+      "disposition_observed_at": "2026-09-14T22:04:30Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:30Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 61478,
+        "start_ticks": 144783356,
+        "ppid": 2645489,
+        "pgid": 2637708,
+        "sid": 2637707,
+        "exe": "/usr/bin/python3.11",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-c36659.scope"]
+      },
+      "members": [
+        {
+          "pid": 61478,
+          "start_ticks": 144783356,
+          "ppid": 2645489,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/python3.11"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 61478,
+            "fd": 0,
+            "socket_inode": "128921236",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 58
+              }
+            ]
+          },
+          {
+            "member_pid": 61478,
+            "fd": 1,
+            "socket_inode": "128921238",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 61
+              }
+            ]
+          },
+          {
+            "member_pid": 61478,
+            "fd": 2,
+            "socket_inode": "128921240",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 64
+              }
+            ]
+          }
+        ]
+      },
+      "category": "service",
+      "role": "GroepOnline/design-system preview on loopback 8085, branch feat/interaction-primitives-jan",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 61478,
+            "state": "S",
+            "wchan": "do_sys_poll",
+            "utime_ticks": 2414,
+            "stime_ticks": 1678,
+            "io": {
+              "rchar": 3298684,
+              "wchar": 5051,
+              "syscr": 383,
+              "syscw": 60,
+              "read_bytes": 4583424,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "Serving process can be recreated from its durable tree and bind settings; same content snapshot and caller continuity still require qualification.",
+      "output_transport_requirement": "No application-state need for vendor stdout established; original client expectations are unknown.",
+      "safe_disposition_strategy": "Identify preview owner and served-tree checkpoint; prove a suitable durable owner and equivalent origin before retiring the old instance, or use a valid completed-preview boundary.",
+      "objective_quiescence_or_checkpoint_condition": "Serving tree identity and origin parameters recorded; preview completion or equivalent service/caller continuity proven.",
+      "disposition_state": "unresolved",
+      "retention_decision": {
+        "decision": "deliberately_retained",
+        "basis": "Operator instruction at 2026-09-14T21:51:43Z explicitly protects the design-system preview while current use is unknown.",
+        "release_condition": "Serving tree identity and origin parameters recorded; preview completion or equivalent service/caller continuity proven.",
+        "unknowns": [
+          "current callers",
+          "completion boundary",
+          "same Quick Tunnel URL after restart"
+        ]
+      },
+      "production_disposition_executed": false,
+      "herdr_group": false,
+      "related_execution_roots": [61818],
+      "limits": [],
+      "evidence": [
+        {
+          "file": "jan-qualification.json",
+          "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4"
+        },
+        {
+          "file": "jan-fds.json",
+          "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb"
+        },
+        {
+          "file": "jan-classification.json",
+          "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd"
+        },
+        {
+          "file": "jan-launchers.json",
+          "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1"
+        },
+        {
+          "file": "jan-final-fds.json",
+          "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7"
+        },
+        {
+          "file": "cloudflared-continuity.json",
+          "sha256": "e1dc4e8ca0002c4c9da030a25c9054bdfc039dbb36ee88d7ae2c5ae109e33e0d"
+        },
+        {
+          "file": "preview-owner.json",
+          "sha256": "1325dd8ed71276111f8f4669c9f211705b99a0179e38fe33e8a3c2015620101c"
+        },
+        {
+          "file": "closure-observation/jan-fds.json",
+          "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327"
+        },
+        {
+          "file": "closure-observation/jan-qualification.json",
+          "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e"
+        },
+        {
+          "file": "preview-protection-decision.json",
+          "sha256": "c0b0828ceb5db9eb2fecb2900852d4971f1c5b8538be290ddd6d5d201e92e8e7"
+        }
+      ]
+    },
+    {
+      "host": "jan",
+      "observation_identity": "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:61818:144788937",
+      "observed_at": "2026-09-14T21:24:02Z",
+      "disposition_observed_at": "2026-09-14T22:04:30Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:30Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 61818,
+        "start_ticks": 144788937,
+        "ppid": 2645489,
+        "pgid": 2637708,
+        "sid": 2637707,
+        "exe": "/usr/bin/cloudflared",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-c36659.scope"]
+      },
+      "members": [
+        {
+          "pid": 61818,
+          "start_ticks": 144788937,
+          "ppid": 2645489,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/cloudflared"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 61818,
+            "fd": 0,
+            "socket_inode": "128926973",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 59
+              }
+            ]
+          },
+          {
+            "member_pid": 61818,
+            "fd": 1,
+            "socket_inode": "128926975",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 65
+              }
+            ]
+          },
+          {
+            "member_pid": 61818,
+            "fd": 2,
+            "socket_inode": "128926977",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 67
+              }
+            ]
+          }
+        ]
+      },
+      "category": "service",
+      "role": "Cloudflare Quick Tunnel to the loopback Python preview",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 61818,
+            "state": "S",
+            "wchan": "futex_wait_queue",
+            "utime_ticks": 13392,
+            "stime_ticks": 8395,
+            "io": {
+              "rchar": 47354256,
+              "wchar": 2939832,
+              "syscr": 633275,
+              "syscw": 348727,
+              "read_bytes": 1067110400,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "A new Quick Tunnel is possible; retention of the currently assigned hostname is not proven.",
+      "output_transport_requirement": "No hot stdio adoption is proposed. Existing public endpoint/caller continuity is the material constraint.",
+      "safe_disposition_strategy": "Identify preview callers and finish/drain the preview, or establish an explicitly owned replacement endpoint with caller continuity before stopping this tunnel.",
+      "objective_quiescence_or_checkpoint_condition": "Existing endpoint no longer required, or replacement endpoint validated with the actual callers; origin retained throughout the transition.",
+      "disposition_state": "unresolved",
+      "retention_decision": {
+        "decision": "deliberately_retained",
+        "basis": "Operator instruction at 2026-09-14T21:51:43Z explicitly protects the design-system preview while current use is unknown.",
+        "release_condition": "Existing endpoint no longer required, or replacement endpoint validated with the actual callers; origin retained throughout the transition.",
+        "unknowns": [
+          "current callers",
+          "completion boundary",
+          "same Quick Tunnel URL after restart"
+        ]
+      },
+      "production_disposition_executed": false,
+      "herdr_group": false,
+      "related_execution_roots": [61478],
+      "limits": [],
+      "evidence": [
+        {
+          "file": "jan-qualification.json",
+          "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4"
+        },
+        {
+          "file": "jan-fds.json",
+          "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb"
+        },
+        {
+          "file": "jan-classification.json",
+          "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd"
+        },
+        {
+          "file": "jan-launchers.json",
+          "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1"
+        },
+        {
+          "file": "jan-final-fds.json",
+          "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7"
+        },
+        {
+          "file": "cloudflared-continuity.json",
+          "sha256": "e1dc4e8ca0002c4c9da030a25c9054bdfc039dbb36ee88d7ae2c5ae109e33e0d"
+        },
+        {
+          "file": "closure-observation/jan-fds.json",
+          "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327"
+        },
+        {
+          "file": "closure-observation/jan-qualification.json",
+          "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e"
+        },
+        {
+          "file": "preview-protection-decision.json",
+          "sha256": "c0b0828ceb5db9eb2fecb2900852d4971f1c5b8538be290ddd6d5d201e92e8e7"
+        }
+      ]
+    },
+    {
+      "host": "jan",
+      "observation_identity": "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:1207886:147842546",
+      "observed_at": "2026-09-14T21:24:02Z",
+      "disposition_observed_at": "2026-09-14T22:04:30Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:30Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 1207886,
+        "start_ticks": 147842546,
+        "ppid": 2645489,
+        "pgid": 2637708,
+        "sid": 2637707,
+        "exe": "/usr/sbin/runuser",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-c36659.scope"]
+      },
+      "members": [
+        {
+          "pid": 1207886,
+          "start_ticks": 147842546,
+          "ppid": 2645489,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/sbin/runuser"
+        },
+        {
+          "pid": 1207893,
+          "start_ticks": 147842549,
+          "ppid": 1207886,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/bash"
+        },
+        {
+          "pid": 1207896,
+          "start_ticks": 147842550,
+          "ppid": 1207893,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/dash"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 1207886,
+            "fd": 0,
+            "socket_inode": "133556794",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 33
+              }
+            ]
+          },
+          {
+            "member_pid": 1207886,
+            "fd": 1,
+            "socket_inode": "133556796",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 43
+              }
+            ]
+          },
+          {
+            "member_pid": 1207886,
+            "fd": 2,
+            "socket_inode": "133556798",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 49
+              }
+            ]
+          },
+          {
+            "member_pid": 1207893,
+            "fd": 0,
+            "socket_inode": "133556794",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 33
+              }
+            ]
+          },
+          {
+            "member_pid": 1207893,
+            "fd": 1,
+            "socket_inode": "133556796",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 43
+              }
+            ]
+          },
+          {
+            "member_pid": 1207893,
+            "fd": 2,
+            "socket_inode": "133556798",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 49
+              }
+            ]
+          },
+          {
+            "member_pid": 1207896,
+            "fd": 1,
+            "socket_inode": "133556796",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 43
+              }
+            ]
+          }
+        ]
+      },
+      "category": "interactive",
+      "role": "ChatGPT bootstrap/install shell chain waiting for terminal input",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 1207886,
+            "state": "S",
+            "wchan": "do_wait",
+            "utime_ticks": 1,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 101274,
+              "wchar": 914,
+              "syscr": 128,
+              "syscw": 3,
+              "read_bytes": 294912,
+              "write_bytes": 4096,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 1207893,
+            "state": "S",
+            "wchan": "do_wait",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 535607,
+              "wchar": 30290,
+              "syscr": 214,
+              "syscw": 9,
+              "read_bytes": 86016,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 1207896,
+            "state": "S",
+            "wchan": "n_tty_read",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 593651945,
+              "wchar": 805106998,
+              "syscr": 47023,
+              "syscw": 59129,
+              "read_bytes": 1732608,
+              "write_bytes": 465735680,
+              "cancelled_write_bytes": 4096
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "Original URL invocation can be identified; fetched script version, install phase and idempotence are not established.",
+      "output_transport_requirement": "Unknown until the installer has completed or its restart/checkpoint contract is established.",
+      "safe_disposition_strategy": "Qualify the installer phase and owning client; allow its supported completion/checkpoint without injecting blind input.",
+      "objective_quiescence_or_checkpoint_condition": "Completed installer result or supported durable resume state, with no remaining required terminal prompt.",
+      "disposition_state": "unresolved",
+      "retention_decision": {
+        "name": "chatgpt_bootstrap_installer",
+        "pids": [1207886, 1207893, 1207896],
+        "decision": "deliberately_retained",
+        "facts": [
+          "start-qualified runuser/bash/sh chain",
+          "safe semantic projection: ChatGPT HTTPS fetch-to-shell",
+          "child waits for terminal read"
+        ],
+        "unknowns": ["fetched bytes", "phase", "idempotency", "effects", "output"],
+        "release_condition": "owner completion or abandonment"
+      },
+      "production_disposition_executed": false,
+      "herdr_group": false,
+      "related_execution_roots": [],
+      "limits": [],
+      "evidence": [
+        {
+          "file": "jan-qualification.json",
+          "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4"
+        },
+        {
+          "file": "jan-fds.json",
+          "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb"
+        },
+        {
+          "file": "jan-classification.json",
+          "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd"
+        },
+        {
+          "file": "jan-launchers.json",
+          "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1"
+        },
+        {
+          "file": "jan-final-fds.json",
+          "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7"
+        },
+        {
+          "file": "jan-shell-dispositions.json",
+          "sha256": "c9ab8cb6f3dfce5758a1891039a22872a3286bb0f45912ff7a57bfca7a28c21f"
+        },
+        {
+          "file": "closure-observation/jan-fds.json",
+          "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327"
+        },
+        {
+          "file": "closure-observation/jan-qualification.json",
+          "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e"
+        },
+        {
+          "file": "jan-disposition-decision.json",
+          "sha256": "558476c6b6533f667893a6f328a2d38129aa7e90bacfcb5019a6d325bbe7cb0f"
+        }
+      ]
+    },
+    {
+      "host": "jan",
+      "observation_identity": "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:2810710:127993596",
+      "observed_at": "2026-09-14T21:24:02Z",
+      "disposition_observed_at": "2026-09-14T22:04:30Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:30Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 2810710,
+        "start_ticks": 127993596,
+        "ppid": 2645489,
+        "pgid": 2637708,
+        "sid": 2637707,
+        "exe": "/usr/bin/bash",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-c36659.scope"]
+      },
+      "members": [
+        {
+          "pid": 2810710,
+          "start_ticks": 127993596,
+          "ppid": 2645489,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/bash"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 2810710,
+            "fd": 0,
+            "socket_inode": "97166593",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 35
+              }
+            ]
+          },
+          {
+            "member_pid": 2810710,
+            "fd": 1,
+            "socket_inode": "97166595",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 44
+              }
+            ]
+          },
+          {
+            "member_pid": 2810710,
+            "fd": 2,
+            "socket_inode": "97166597",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 46
+              }
+            ]
+          }
+        ]
+      },
+      "category": "interactive",
+      "role": "Plain bash with vendor socket stdin, no child process in the observation",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 2810710,
+            "state": "S",
+            "wchan": "unix_stream_read_generic",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 33039,
+              "wchar": 39,
+              "syscr": 333,
+              "syscw": 3,
+              "read_bytes": 32768,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "Bash is restartable, but its current shell state and client continuation contract are not established.",
+      "output_transport_requirement": "Unknown; socket-read wait alone does not establish a discardable shell.",
+      "safe_disposition_strategy": "Preserve until its owner completes the shell or produces a supported checkpoint.",
+      "objective_quiescence_or_checkpoint_condition": "No required volatile shell state remains and the client has completed or can resume from the checkpoint.",
+      "disposition_state": "unresolved",
+      "retention_decision": {
+        "name": "plain_bash",
+        "pids": [2810710],
+        "decision": "deliberately_retained",
+        "facts": ["start-qualified shell with existing transport stdio"],
+        "unknowns": ["purpose", "shell memory", "output", "caller intent"],
+        "release_condition": "session owner terminal or abandoned declaration"
+      },
+      "production_disposition_executed": false,
+      "herdr_group": false,
+      "related_execution_roots": [],
+      "limits": [],
+      "evidence": [
+        {
+          "file": "jan-qualification.json",
+          "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4"
+        },
+        {
+          "file": "jan-fds.json",
+          "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb"
+        },
+        {
+          "file": "jan-classification.json",
+          "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd"
+        },
+        {
+          "file": "jan-launchers.json",
+          "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1"
+        },
+        {
+          "file": "jan-final-fds.json",
+          "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7"
+        },
+        {
+          "file": "jan-shell-dispositions.json",
+          "sha256": "c9ab8cb6f3dfce5758a1891039a22872a3286bb0f45912ff7a57bfca7a28c21f"
+        },
+        {
+          "file": "closure-observation/jan-fds.json",
+          "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327"
+        },
+        {
+          "file": "closure-observation/jan-qualification.json",
+          "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e"
+        },
+        {
+          "file": "jan-disposition-decision.json",
+          "sha256": "558476c6b6533f667893a6f328a2d38129aa7e90bacfcb5019a6d325bbe7cb0f"
+        }
+      ]
+    },
+    {
+      "host": "jan",
+      "observation_identity": "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:3575664:130475274",
+      "observed_at": "2026-09-14T21:24:02Z",
+      "disposition_observed_at": "2026-09-14T22:04:30Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:30Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 3575664,
+        "start_ticks": 130475274,
+        "ppid": 2645489,
+        "pgid": 2637708,
+        "sid": 2637707,
+        "exe": "/usr/bin/bash",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-c36659.scope"]
+      },
+      "members": [
+        {
+          "pid": 3575664,
+          "start_ticks": 130475274,
+          "ppid": 2645489,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/bash"
+        },
+        {
+          "pid": 3575702,
+          "start_ticks": 130475287,
+          "ppid": 3575664,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/grep"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 3575664,
+            "fd": 0,
+            "socket_inode": "101526073",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 22
+              }
+            ]
+          },
+          {
+            "member_pid": 3575664,
+            "fd": 1,
+            "socket_inode": "101526075",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 28
+              }
+            ]
+          },
+          {
+            "member_pid": 3575664,
+            "fd": 2,
+            "socket_inode": "101526077",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 32
+              }
+            ]
+          },
+          {
+            "member_pid": 3575702,
+            "fd": 0,
+            "socket_inode": "101526073",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 22
+              }
+            ]
+          },
+          {
+            "member_pid": 3575702,
+            "fd": 2,
+            "socket_inode": "101526077",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 32
+              }
+            ]
+          }
+        ]
+      },
+      "category": "transient_job",
+      "role": "Filesystem/version diagnostic ending in grep reading inherited stdin",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 3575664,
+            "state": "S",
+            "wchan": "do_wait",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 84508,
+              "wchar": 558,
+              "syscr": 110,
+              "syscw": 12,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 3575702,
+            "state": "S",
+            "wchan": "unix_stream_read_generic",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 7509,
+              "wchar": 0,
+              "syscr": 11,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "The command recipe can be recovered; replayability and completion of its input stream are not established.",
+      "output_transport_requirement": "Unknown until the intended input and required result delivery are established.",
+      "safe_disposition_strategy": "Identify input producer/EOF contract and complete it, or checkpoint the diagnostic inputs and prove a bounded first-party rerun.",
+      "objective_quiescence_or_checkpoint_condition": "Input completion plus result receipt, or reconstructable inputs and equivalent replacement result.",
+      "disposition_state": "unresolved",
+      "retention_decision": {
+        "name": "diagnostic_filter",
+        "pids": [3575664, 3575702],
+        "decision": "deliberately_retained",
+        "facts": [
+          "diagnostic-shaped fallback/version inspection",
+          "grep filter waits on socket input",
+          "producer outside child tree"
+        ],
+        "unknowns": ["producer", "pending data", "output", "replayability"],
+        "release_condition": "outside producer completion or owner declares output irrelevant",
+        "later_disposition": "conditionally_disposable_only_after_release_condition"
+      },
+      "production_disposition_executed": false,
+      "herdr_group": false,
+      "related_execution_roots": [],
+      "limits": [],
+      "evidence": [
+        {
+          "file": "jan-qualification.json",
+          "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4"
+        },
+        {
+          "file": "jan-fds.json",
+          "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb"
+        },
+        {
+          "file": "jan-classification.json",
+          "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd"
+        },
+        {
+          "file": "jan-launchers.json",
+          "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1"
+        },
+        {
+          "file": "jan-final-fds.json",
+          "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7"
+        },
+        {
+          "file": "jan-shell-dispositions.json",
+          "sha256": "c9ab8cb6f3dfce5758a1891039a22872a3286bb0f45912ff7a57bfca7a28c21f"
+        },
+        {
+          "file": "closure-observation/jan-fds.json",
+          "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327"
+        },
+        {
+          "file": "closure-observation/jan-qualification.json",
+          "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e"
+        },
+        {
+          "file": "jan-disposition-decision.json",
+          "sha256": "558476c6b6533f667893a6f328a2d38129aa7e90bacfcb5019a6d325bbe7cb0f"
+        }
+      ]
+    },
+    {
+      "host": "jan",
+      "observation_identity": "jan:4bb1d841-cab8-4db4-b82c-1c449c22654d:3670721:117393749",
+      "observed_at": "2026-09-14T21:24:02Z",
+      "disposition_observed_at": "2026-09-14T22:04:30Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:30Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 3670721,
+        "start_ticks": 117393749,
+        "ppid": 2645489,
+        "pgid": 2637708,
+        "sid": 2637707,
+        "exe": "/usr/bin/node",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-c36659.scope"]
+      },
+      "members": [
+        {
+          "pid": 3670721,
+          "start_ticks": 117393749,
+          "ppid": 2645489,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/bin/node"
+        },
+        {
+          "pid": 3670752,
+          "start_ticks": 117393797,
+          "ppid": 3670721,
+          "pgid": 2637708,
+          "sid": 2637707,
+          "exe": "/usr/lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-x64/copilot"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 3670721,
+            "fd": 0,
+            "socket_inode": "79830200",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 23
+              }
+            ]
+          },
+          {
+            "member_pid": 3670721,
+            "fd": 1,
+            "socket_inode": "79830202",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 26
+              }
+            ]
+          },
+          {
+            "member_pid": 3670721,
+            "fd": 2,
+            "socket_inode": "79830204",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 29
+              }
+            ]
+          },
+          {
+            "member_pid": 3670752,
+            "fd": 0,
+            "socket_inode": "79830200",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 23
+              }
+            ]
+          },
+          {
+            "member_pid": 3670752,
+            "fd": 1,
+            "socket_inode": "79830202",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 26
+              }
+            ]
+          },
+          {
+            "member_pid": 3670752,
+            "fd": 2,
+            "socket_inode": "79830204",
+            "vendor_peers": [
+              {
+                "pid": 2645489,
+                "fd": 29
+              }
+            ]
+          }
+        ]
+      },
+      "category": "interactive",
+      "role": "Node wrapper and Copilot Cloud CLI (--cloud --experimental) sharing one stdio transport",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 3670721,
+            "state": "S",
+            "wchan": "do_epoll_wait",
+            "utime_ticks": 15,
+            "stime_ticks": 5,
+            "io": {
+              "rchar": 78918,
+              "wchar": 13,
+              "syscr": 96,
+              "syscw": 5,
+              "read_bytes": 1204224,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 3670752,
+            "state": "S",
+            "wchan": "do_epoll_wait",
+            "utime_ticks": 2088,
+            "stime_ticks": 1146,
+            "io": {
+              "rchar": 13239875,
+              "wchar": 1666335,
+              "syscr": 59837,
+              "syscw": 142949,
+              "read_bytes": 4038873088,
+              "write_bytes": 1765376,
+              "cancelled_write_bytes": 12288
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "Executable restart does not establish recovery of this agent context, request or output.",
+      "output_transport_requirement": "Unknown until supported agent checkpoint/completion and client continuity are proven.",
+      "safe_disposition_strategy": "Use the agent/client supported completion or checkpoint; preserve the pair as one execution.",
+      "objective_quiescence_or_checkpoint_condition": "No in-flight required agent state, durable resume identity where applicable, and verified client result delivery/resume.",
+      "disposition_state": "unresolved",
+      "retention_decision": {
+        "name": "copilot_cloud_cli",
+        "pids": [3670721, 3670752],
+        "decision": "deliberately_retained",
+        "facts": [
+          "Copilot 1.0.83",
+          "--cloud and --experimental",
+          "no declared ACP/stdio/server/headless/resume mode"
+        ],
+        "unknowns": [
+          "conversation/task",
+          "approvals",
+          "cloud work",
+          "buffered output",
+          "reconnect"
+        ],
+        "release_condition": "client completion/quiescence or demonstrated Copilot-owned export/resume"
+      },
+      "production_disposition_executed": false,
+      "herdr_group": false,
+      "related_execution_roots": [],
+      "limits": [],
+      "evidence": [
+        {
+          "file": "jan-qualification.json",
+          "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4"
+        },
+        {
+          "file": "jan-fds.json",
+          "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb"
+        },
+        {
+          "file": "jan-classification.json",
+          "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd"
+        },
+        {
+          "file": "jan-launchers.json",
+          "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1"
+        },
+        {
+          "file": "jan-final-fds.json",
+          "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7"
+        },
+        {
+          "file": "jan-shell-dispositions.json",
+          "sha256": "c9ab8cb6f3dfce5758a1891039a22872a3286bb0f45912ff7a57bfca7a28c21f"
+        },
+        {
+          "file": "copilot-disposition.json",
+          "sha256": "3ec6a9dcb17e1549f709202a09f15193f147cd6551df68f54851c3bf13475705"
+        },
+        {
+          "file": "closure-observation/jan-fds.json",
+          "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327"
+        },
+        {
+          "file": "closure-observation/jan-qualification.json",
+          "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e"
+        },
+        {
+          "file": "jan-disposition-decision.json",
+          "sha256": "558476c6b6533f667893a6f328a2d38129aa7e90bacfcb5019a6d325bbe7cb0f"
+        }
+      ]
+    },
+    {
+      "host": "chef-platform-aws-01",
+      "observation_identity": "chef-platform-aws-01:289fb4bb-4b01-4bae-b030-5b322394dc7f:2416470:154439191",
+      "observed_at": "2026-09-14T21:24:01Z",
+      "disposition_observed_at": "2026-09-14T22:04:29Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:29Z",
+        "root_present": true,
+        "same_root_start_identity": true
+      },
+      "root": {
+        "pid": 2416470,
+        "start_ticks": 154439191,
+        "ppid": 1084895,
+        "pgid": 1084718,
+        "sid": 1084717,
+        "exe": "/usr/bin/bash",
+        "cgroup": [
+          "0::/user.slice/user-1000.slice/user@1000.service/tmux-spawn-b3fe7728-a69d-4717-8652-3f760e25a879.scope"
+        ]
+      },
+      "members": [
+        {
+          "pid": 2416470,
+          "start_ticks": 154439191,
+          "ppid": 1084895,
+          "pgid": 1084718,
+          "sid": 1084717,
+          "exe": "/usr/bin/bash"
+        },
+        {
+          "pid": 2416480,
+          "start_ticks": 154439193,
+          "ppid": 2416470,
+          "pgid": 1084718,
+          "sid": 1084717,
+          "exe": "/usr/bin/python3.12 (deleted)"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 2416470,
+            "fd": 0,
+            "socket_inode": "203349662",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 24
+              }
+            ]
+          },
+          {
+            "member_pid": 2416470,
+            "fd": 1,
+            "socket_inode": "203349664",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 29
+              }
+            ]
+          },
+          {
+            "member_pid": 2416470,
+            "fd": 2,
+            "socket_inode": "203349666",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 31
+              }
+            ]
+          },
+          {
+            "member_pid": 2416480,
+            "fd": 1,
+            "socket_inode": "203349664",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 29
+              }
+            ]
+          },
+          {
+            "member_pid": 2416480,
+            "fd": 2,
+            "socket_inode": "203349666",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 31
+              }
+            ]
+          }
+        ]
+      },
+      "category": "transient_job",
+      "role": "Read-only GitHub workflow diagnostic, Python computation still active",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": null,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 2416470,
+            "state": "S",
+            "wchan": "do_wait",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 38750,
+              "wchar": 330,
+              "syscr": 327,
+              "syscw": 6,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 2416480,
+            "state": "R",
+            "wchan": "0",
+            "utime_ticks": 47107309,
+            "stime_ticks": 41180,
+            "io": {
+              "rchar": 2478598,
+              "wchar": 19534,
+              "syscr": 1001,
+              "syscw": 32,
+              "read_bytes": 8192,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "Program and fixed repository list remain in the parent heredoc. Earlier mutable API responses and report delivery are not proven durable. Deleted refers to the Python executable, not program source.",
+      "output_transport_requirement": "Required prior report delivery is unknown; a fresh scan alone does not preserve an earlier observation.",
+      "safe_disposition_strategy": "Retain a private recipe checkpoint and establish whether a current rerun satisfies the diagnostic contract; then run a bounded first-party replacement before retiring the original.",
+      "objective_quiescence_or_checkpoint_condition": "Diagnostic result contract and input revision semantics known; required old result saved or equivalent rerun accepted/proven.",
+      "disposition_state": "unresolved",
+      "retention_decision": {
+        "decision": "deliberately_retained",
+        "basis": "the running execution has unproven result durability and resume semantics; an active CPU-bound child cannot be safely replaced merely because a future scan is reconstructable",
+        "release_condition": [
+          "the current process completes and its required result/report delivery is durably recorded by its owner",
+          "an owner accepts abandonment of prior output and confirms that a fresh bounded scan satisfies the diagnostic contract",
+          "a durable checkpoint exists before transition: the private source and fixed inputs are preserved; historical API values/output are either durably captured or their loss is explicitly recorded; and a versioned result/cursor artifact is available where the diagnostic contract requires it"
+        ]
+      },
+      "production_disposition_executed": false,
+      "herdr_group": false,
+      "related_execution_roots": [],
+      "limits": [
+        "CPU activity is observed. The expensive regex is a hypothesis for the current execution location, not a sampled stack."
+      ],
+      "evidence": [
+        {
+          "file": "chef-platform-aws-01-qualification.json",
+          "sha256": "fd2343c1dbf5271d7992ea9e233e66689a7875adafbb7cb1b5517f4c7f0a37a5"
+        },
+        {
+          "file": "chef-platform-aws-01-fds.json",
+          "sha256": "c29febceb949cca4bc633b5e9292f4e5b9b34f3799c794abb2255a344f8c1449"
+        },
+        {
+          "file": "chef-platform-aws-01-classification.json",
+          "sha256": "a6b5d5c98c3543e9587a0874f0441a9e590fa42f9460936e72f9604bbfaf083f"
+        },
+        {
+          "file": "chef-platform-aws-01-launchers.json",
+          "sha256": "055cccd8df2c744dd2eafe15645a72ecdbc5bd5b3ecab820e101754504ce7567"
+        },
+        {
+          "file": "chef-platform-aws-01-final-fds.json",
+          "sha256": "77055534bb6e5be93fea22f86f1ec36d381c8f3aa2d800c59c431025f1e640c8"
+        },
+        {
+          "file": "aws-code-structure.json",
+          "sha256": "51a4a70cb85f21a179c832384bdf8d039aae6d4e482ec326c2a2f93aa31ce44d"
+        },
+        {
+          "file": "aws-code-operations.json",
+          "sha256": "dc3884c2a76533c7d213f12ef77e1ed552514114567809ec76e845a57c13786a"
+        },
+        {
+          "file": "aws-dispositions.json",
+          "sha256": "1e762a0c1eb8ba7d1a4a4f8ff972fca1ebda71214ad28a921925fb1789f5883b"
+        },
+        {
+          "file": "aws-scanner-checkpoint.json",
+          "sha256": "4974cfa6066657865e12253fdbd1f7612c93884a49fa1ba5efc8631d763059f0"
+        },
+        {
+          "file": "closure-observation/chef-platform-aws-01-fds.json",
+          "sha256": "2698ae823105f71e66190f4bb29abe258977e2b01d4189975605c4dd4dda928f"
+        },
+        {
+          "file": "closure-observation/chef-platform-aws-01-qualification.json",
+          "sha256": "83d0fc087cacc5b533937d0f6933aa0123d10073c5241e0342550858dfd1cffc"
+        },
+        {
+          "file": "aws-scanner-disposition.json",
+          "sha256": "7ced01f7617e25931be75549bd7aac77108c1b53c8fc00551ccfd268ab5cfc85"
+        }
+      ]
+    },
+    {
+      "host": "chef-platform-aws-01",
+      "observation_identity": "chef-platform-aws-01:289fb4bb-4b01-4bae-b030-5b322394dc7f:3774735:175276794",
+      "observed_at": "2026-09-14T21:24:01Z",
+      "disposition_observed_at": "2026-09-14T22:04:29Z",
+      "last_process_observation": {
+        "at": "2026-09-14T22:04:29Z",
+        "root_present": false,
+        "same_root_start_identity": false
+      },
+      "root": {
+        "pid": 3774735,
+        "start_ticks": 175276794,
+        "ppid": 1084895,
+        "pgid": 1084718,
+        "sid": 1084717,
+        "exe": "/usr/bin/bash",
+        "cgroup": [
+          "0::/user.slice/user-1000.slice/user@1000.service/tmux-spawn-b3fe7728-a69d-4717-8652-3f760e25a879.scope"
+        ]
+      },
+      "members": [
+        {
+          "pid": 3774735,
+          "start_ticks": 175276794,
+          "ppid": 1084895,
+          "pgid": 1084718,
+          "sid": 1084717,
+          "exe": "/usr/bin/bash"
+        },
+        {
+          "pid": 3774750,
+          "start_ticks": 175276798,
+          "ppid": 3774735,
+          "pgid": 1084718,
+          "sid": 1084717,
+          "exe": "/usr/bin/git"
+        },
+        {
+          "pid": 3774751,
+          "start_ticks": 175276798,
+          "ppid": 3774750,
+          "pgid": 1084718,
+          "sid": 1084717,
+          "exe": "/usr/lib/git-core/git"
+        },
+        {
+          "pid": 3774752,
+          "start_ticks": 175276798,
+          "ppid": 3774751,
+          "pgid": 1084718,
+          "sid": 1084717,
+          "exe": "/usr/lib/git-core/git-remote-http"
+        }
+      ],
+      "transport": {
+        "kind": "vendor_stdio_socketpair",
+        "logical_execution_count": 1,
+        "edges": [
+          {
+            "member_pid": 3774735,
+            "fd": 0,
+            "socket_inode": "209142797",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 28
+              }
+            ]
+          },
+          {
+            "member_pid": 3774735,
+            "fd": 1,
+            "socket_inode": "209142799",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 33
+              }
+            ]
+          },
+          {
+            "member_pid": 3774735,
+            "fd": 2,
+            "socket_inode": "209142801",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 39
+              }
+            ]
+          },
+          {
+            "member_pid": 3774750,
+            "fd": 0,
+            "socket_inode": "209142797",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 28
+              }
+            ]
+          },
+          {
+            "member_pid": 3774750,
+            "fd": 1,
+            "socket_inode": "209142799",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 33
+              }
+            ]
+          },
+          {
+            "member_pid": 3774750,
+            "fd": 2,
+            "socket_inode": "209142801",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 39
+              }
+            ]
+          },
+          {
+            "member_pid": 3774751,
+            "fd": 2,
+            "socket_inode": "209142801",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 39
+              }
+            ]
+          },
+          {
+            "member_pid": 3774752,
+            "fd": 2,
+            "socket_inode": "209142801",
+            "vendor_peers": [
+              {
+                "pid": 1084895,
+                "fd": 39
+              }
+            ]
+          }
+        ]
+      },
+      "category": "transient_job",
+      "role": "Shell and Git HTTPS push for a clean local branch",
+      "activity": {
+        "observed_at": "2026-09-14T21:25:52Z",
+        "useful_work_active": false,
+        "sleeping_is_not_quiescence": true,
+        "members": [
+          {
+            "pid": 3774735,
+            "state": "S",
+            "wchan": "do_wait",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 83486,
+              "wchar": 2280,
+              "syscr": 524,
+              "syscw": 18,
+              "read_bytes": 0,
+              "write_bytes": 28672,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 3774750,
+            "state": "S",
+            "wchan": "anon_pipe_read",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 9177,
+              "wchar": 89,
+              "syscr": 51,
+              "syscw": 5,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 3774751,
+            "state": "S",
+            "wchan": "do_wait",
+            "utime_ticks": 0,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 7316,
+              "wchar": 0,
+              "syscr": 21,
+              "syscw": 0,
+              "read_bytes": 0,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          },
+          {
+            "pid": 3774752,
+            "state": "S",
+            "wchan": "n_tty_read",
+            "utime_ticks": 2,
+            "stime_ticks": 0,
+            "io": {
+              "rchar": 594746,
+              "wchar": 775,
+              "syscr": 609,
+              "syscw": 16,
+              "read_bytes": 35225600,
+              "write_bytes": 0,
+              "cancelled_write_bytes": 0
+            }
+          }
+        ]
+      },
+      "intrinsically_restartable_or_reconstructable": "Local Git graph and full parent invocation are checkpointed; an isolated restore and unprivileged first-party machine.run verified commit 936b345. The original four processes are gone. Remote push remains pending.",
+      "output_transport_requirement": "No. Local work and remaining command intent are durably checkpointed. No claim that the remote push completed.",
+      "safe_disposition_strategy": "Executed private checkpoint, isolated restore and first-party verification, then cancelled only four qualified PIDs. Resume any required push from the durable checkpoint after remote authorization/reconciliation.",
+      "objective_quiescence_or_checkpoint_condition": "Satisfied for removing the vendor transport: clean original branch and matching bundle/restore/first-party hashes, parent recipe retained, exact PID cancellation and no remaining original processes.",
+      "disposition_state": "checkpointed",
+      "retention_decision": null,
+      "production_disposition_executed": true,
+      "herdr_group": false,
+      "related_execution_roots": [],
+      "limits": [
+        "The observed HTTP 404 is ambiguous. It proves neither absent repository/ref nor completed push.",
+        "n_tty_read does not by itself prove a credential prompt."
+      ],
+      "evidence": [
+        {
+          "file": "chef-platform-aws-01-qualification.json",
+          "sha256": "fd2343c1dbf5271d7992ea9e233e66689a7875adafbb7cb1b5517f4c7f0a37a5"
+        },
+        {
+          "file": "chef-platform-aws-01-fds.json",
+          "sha256": "c29febceb949cca4bc633b5e9292f4e5b9b34f3799c794abb2255a344f8c1449"
+        },
+        {
+          "file": "chef-platform-aws-01-classification.json",
+          "sha256": "a6b5d5c98c3543e9587a0874f0441a9e590fa42f9460936e72f9604bbfaf083f"
+        },
+        {
+          "file": "chef-platform-aws-01-launchers.json",
+          "sha256": "055cccd8df2c744dd2eafe15645a72ecdbc5bd5b3ecab820e101754504ce7567"
+        },
+        {
+          "file": "chef-platform-aws-01-final-fds.json",
+          "sha256": "77055534bb6e5be93fea22f86f1ec36d381c8f3aa2d800c59c431025f1e640c8"
+        },
+        {
+          "file": "aws-git-metadata.json",
+          "sha256": "71de54588baffae45a29dc16fde0ea88f7e718044ff2749f49450169505b46bb"
+        },
+        {
+          "file": "aws-git-checkpoint.json",
+          "sha256": "1f2299ac32fdd8f0f6e9f32f56cc8ec52ea9a3cc3a53699555c4e799b9a8791f"
+        },
+        {
+          "file": "aws-git-checkpoint-first-party-verified.json",
+          "sha256": "b69124e2631d8cb09c4211fd9fb067438dc94f0a8c22c1702566e622fdd6be6f"
+        },
+        {
+          "file": "aws-git-cancellation.json",
+          "sha256": "831b3c8a28c3961fae28e5e2e3df50c8b6aacd7b4e69d6c6e1db138f225536cf"
+        },
+        {
+          "file": "qualified-cancellation-disposable-v2.json",
+          "sha256": "d6459f2dbf1a061b9884dd65475f2f068397159e94f306a95baf6918f387160c"
+        },
+        {
+          "file": "aws-checkpoint-cancel-reconstruct-v2.json",
+          "sha256": "b70bf9ee5a0677cb62833fc885d1edf69c832814c66c635df2476cd104e777d8"
+        },
+        {
+          "file": "closure-observation/chef-platform-aws-01-fds.json",
+          "sha256": "2698ae823105f71e66190f4bb29abe258977e2b01d4189975605c4dd4dda928f"
+        },
+        {
+          "file": "closure-observation/chef-platform-aws-01-qualification.json",
+          "sha256": "83d0fc087cacc5b533937d0f6933aa0123d10073c5241e0342550858dfd1cffc"
+        }
+      ]
+    }
+  ]
+}

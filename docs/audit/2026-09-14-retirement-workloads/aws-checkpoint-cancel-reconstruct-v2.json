@@ -1,0 +1,38 @@
+{
+  "schema": "commander-aws-checkpoint-cancel-reconstruct/v2",
+  "started_at": "2026-09-14T22:01:58.304Z",
+  "result": "pass",
+  "release_source": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "client": "published-release-HttpMcpClient",
+  "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+  "session_id": "m4-checkpoint-reconstruct-debc407ea93e474b",
+  "job_id": "job_m4checkpoint83d9789f76a642709b51",
+  "checkpoint_bundle_sha256": "e4167473cf6fca43ef2dcd95493637b3c9f51afbd6bf739cb706212c9dafc25c",
+  "checkpoint_head": "936b34506e3e863a6dff55aff5764bcb2193e66d",
+  "remote_write_executed": false,
+  "daemon_or_service_restart_executed": false,
+  "vendor_touched": false,
+  "existing_workload_touched": false,
+  "restore_before_cancel": {
+    "marker_after_verified_bundle_and_head": true,
+    "job_pid": 1256097,
+    "process_group_members_before": 1
+  },
+  "cancel": {
+    "before_state": "running",
+    "cancel_state": "cancelled",
+    "cancel_signal": "15",
+    "owner": "commanderd"
+  },
+  "reconnect": {
+    "fresh_client": true,
+    "post_cancel_state": "cancelled",
+    "post_cancel_signal": "15",
+    "job_identity_preserved": true
+  },
+  "cancel_cleanup": { "job_pid_absent": true, "owned_process_group_members_after": 0 },
+  "reconstruction": { "new_independent_job": true, "status": "exited", "exit_code": 0 },
+  "recovery_boundary": "The immutable Git bundle and its recipe permit reconstruction into a new private directory. The cancelled live native job was not resumed or migrated. No commanderd/gateway daemon restart was executed; current source explicitly records native-owner restart jobs as lost and not reattachable.",
+  "cleanup": { "owned_private_roots_removed": true },
+  "finished_at": "2026-09-14T22:02:03.900Z"
+}
