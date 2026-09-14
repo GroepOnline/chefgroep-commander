@@ -231,6 +231,9 @@ function meetsRequirements(target, request, allowWarmPool) {
 }
 
 function evaluateTarget(target, request, { now, capabilityMaxAgeMs, allowWarmPool }) {
+  if (request.mode === 'explicit' && target.device_id !== request.device_id) {
+    return { reason: 'device_mismatch', effective_capabilities: null };
+  }
   if (target.state !== 'ready') return { reason: `state_${target.state}`, effective_capabilities: null };
   const freshness = capabilityState(target, now, capabilityMaxAgeMs);
   if (freshness !== 'fresh') return { reason: `capability_state_${freshness}`, effective_capabilities: null };
@@ -330,6 +333,7 @@ export class PlacementResolver {
       target_id: target.target_id,
       holder_id: request.holder_id,
       capacity: this.#capacity(target),
+      placement_request: request,
       ...(request.ttl_ms === null ? {} : { ttl_ms: request.ttl_ms }),
     });
   }
@@ -411,24 +415,25 @@ export class PlacementResolver {
     requireId('holder_id', holder_id);
     const held = this.#leases.get(id);
     if (!held) throw new PlacementError('lease is expired or unknown', 'PLACEMENT_LEASE_EXPIRED', { reason: 'lease_expired' });
+    const originalRequest = this.#leases.placementRequestFor(id);
+    if (originalRequest === null) {
+      throw new PlacementError('lease has no original placement request', 'PLACEMENT_LEASE_UNBOUND', {
+        reason: 'unknown_placement',
+      });
+    }
+    const request = normalizeRequest(originalRequest);
     const target = this.#snapshot().targets.get(held.target_id);
     if (!target) {
       throw new PlacementError(`target ${held.target_id} left the inventory`, 'PLACEMENT_TARGET_MISSING', {
         reason: 'unknown_target',
       });
     }
-    const gate = this.#gate();
-    if (target.state !== 'ready') {
-      throw new PlacementError(`target ${held.target_id} is not placeable (state_${target.state})`, 'PLACEMENT_TARGET_INELIGIBLE', {
-        reason: `state_${target.state}`,
-      });
-    }
-    const freshness = capabilityState(target, gate.now, gate.capabilityMaxAgeMs);
-    if (freshness !== 'fresh') {
+    const { reason } = evaluateTarget(target, request, this.#gate());
+    if (reason) {
       throw new PlacementError(
-        `target ${held.target_id} is not placeable (capability_state_${freshness})`,
+        `target ${held.target_id} is not placeable (${reason})`,
         'PLACEMENT_TARGET_INELIGIBLE',
-        { reason: `capability_state_${freshness}` },
+        { reason },
       );
     }
     return this.#leases.renew({ lease_id: id, holder_id, ...(ttl_ms === null ? {} : { ttl_ms }) });

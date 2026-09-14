@@ -41,6 +41,7 @@ function frozenLease(lease) {
 export class TargetLeaseTable {
   #leases = new Map();
   #byTarget = new Map();
+  #placementRequests = new Map();
   #defaultTtlMs;
   #now;
 
@@ -56,6 +57,7 @@ export class TargetLeaseTable {
 
   #forget(leaseId, targetId) {
     this.#leases.delete(leaseId);
+    this.#placementRequests.delete(leaseId);
     const held = this.#byTarget.get(targetId);
     if (!held) return;
     held.delete(leaseId);
@@ -90,7 +92,7 @@ export class TargetLeaseTable {
     return null;
   }
 
-  acquire({ target_id, holder_id, capacity = 1, ttl_ms = this.#defaultTtlMs } = {}) {
+  acquire({ target_id, holder_id, capacity = 1, ttl_ms = this.#defaultTtlMs, placement_request = null } = {}) {
     validateId('target_id', target_id);
     validateId('holder_id', holder_id);
     validateCapacity(capacity);
@@ -101,6 +103,7 @@ export class TargetLeaseTable {
     if (held.size >= capacity) {
       throw new TargetLeaseError(`target ${target_id} is at lease capacity ${capacity}`, 'LEASE_CONFLICT');
     }
+    const placementRequest = structuredClone(placement_request);
     const now = this.#now();
     const lease = {
       lease_id: `tlease_${crypto.randomBytes(16).toString('hex')}`,
@@ -111,9 +114,17 @@ export class TargetLeaseTable {
       revision: 1,
     };
     this.#leases.set(lease.lease_id, lease);
+    if (placementRequest !== null) this.#placementRequests.set(lease.lease_id, placementRequest);
     held.add(lease.lease_id);
     this.#byTarget.set(target_id, held);
     return frozenLease(lease);
+  }
+
+  placementRequestFor(lease_id) {
+    validateId('lease_id', lease_id);
+    this.reap();
+    // Keep the original request shared by resolvers without exposing mutable lease state.
+    return structuredClone(this.#placementRequests.get(lease_id) ?? null);
   }
 
   renew({ lease_id, holder_id, ttl_ms = this.#defaultTtlMs } = {}) {
