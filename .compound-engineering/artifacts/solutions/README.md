@@ -10,3 +10,4 @@ Learnings:
 - `conventions/merge-gate-is-not-review-decision-or-combined-status.md` — latch is Checks API `merge-gate` plus a newly minted exact-head APPROVE
 - `conventions/product-git-is-nested-repo-fast-forward-origin-main.md` — product git is the nested clone; fast-forward by naming `origin/main`
 - `environment/node-test-suite-needs-fts5-node-not-exec-daemon-node.md` — Cloud PATH must resolve an FTS5 Node, not `/exec-daemon/node`
+- `verification/2026-09-12-unique-diff-census-repeated-git-walks.md` — census cost is repeated git walks; encode live invariants in the harness, not extra FOUNDATION prose

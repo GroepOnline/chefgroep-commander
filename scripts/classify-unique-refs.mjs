@@ -235,6 +235,14 @@ export function isCursorPluginRemote(name) {
   return /^cursor\/.*-8400$/.test(normalizeRef(name));
 }
 
+function uniquenessStats(analysis) {
+  return {
+    threeDotEmpty: analysis.threeDotEmpty,
+    twoDotAddsBehavior: analysis.addsBehavior || analysis.addsSettingsOnly,
+    netAdditiveProduct: analysis.netAdditiveProduct,
+  };
+}
+
 function classBPruneEligible(analysis) {
   return analysis.restricted.length === 0;
 }
@@ -280,6 +288,7 @@ function classifyOne(rawRef, ctx) {
       missingPr: false,
       prs: attachedPrs(ref, ctx.pullRequests, null),
       reason: 'recovery-by-name before any diff',
+      stats: null,
     };
   }
 
@@ -304,6 +313,7 @@ function classifyOne(rawRef, ctx) {
       reason: foundationLeftover
         ? 'FOUNDATION landed/superseded leftover (#65 table); ahead-count is not uniqueness'
         : `merged PR #${merged.pr} leftover; three-dot stats are not uniqueness`,
+      stats: uniquenessStats(analysis),
     };
   }
 
@@ -318,6 +328,7 @@ function classifyOne(rawRef, ctx) {
       prs,
       reason:
         'remaining unique-diff is tracked .cursor/settings.json; not a land candidate and not auto-pruned',
+      stats: uniquenessStats(analysis),
     };
   }
 
@@ -337,6 +348,7 @@ function classifyOne(rawRef, ctx) {
       missingPr: false,
       prs,
       reason,
+      stats: uniquenessStats(analysis),
     };
   }
 
@@ -357,6 +369,7 @@ function classifyOne(rawRef, ctx) {
         : disposition === 'parked'
           ? 'additive unique M5 fabric; parked until FOUNDATION unpark'
           : 'two-dot unique-diff adds behavior main does not implement',
+    stats: uniquenessStats(analysis),
   };
 }
 
