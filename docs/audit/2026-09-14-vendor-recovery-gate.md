@@ -92,7 +92,7 @@ intact. Stopping the disposable server ended that shell and closed its private
 sockets. Restart restored the pane ID/layout but created a new shell without
 the variable. PID/start/PPID/PGID/TTY records bind both shells to their test
 servers. This proves normal restart behavior; it does not prove experimental
-live handoff or migration from a vendor-owned process tree.
+live handoff or migration from the observed process tree beneath the vendor runtime.
 
 Both probes reported zero remaining owned processes. The final preservation
 check found the same PID/start identities and cgroups for 13 selected existing
