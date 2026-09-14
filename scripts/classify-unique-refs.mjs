@@ -236,7 +236,7 @@ export function isCursorPluginRemote(name) {
 }
 
 function classBPruneEligible(analysis) {
-  return !analysis.settingsRemaining;
+  return analysis.restricted.length === 0;
 }
 
 export function classifyUniqueRefs(options) {
