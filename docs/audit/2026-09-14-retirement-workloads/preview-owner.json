@@ -1,0 +1,24 @@
+{
+  "host": "jan",
+  "at": "2026-09-14T21:36:30Z",
+  "processes": [
+    {
+      "pid": 61478,
+      "start_ticks": 144783356,
+      "cwd": "/home/jan/tmp/design-system-continue",
+      "git": {
+        "head": "e2cfa8b5217df3b0d6d958dc06f0eba3dbc912d9",
+        "branch": "feat/interaction-primitives-jan",
+        "origin_repo": "GroepOnline/design-system"
+      },
+      "identity_still_matches": true
+    },
+    {
+      "pid": 61818,
+      "start_ticks": 144788937,
+      "cwd": "/root/.npm/_npx/4b4c857f6efdfb61/node_modules/@wonderwhy-er/desktop-commander/dist",
+      "git": null,
+      "identity_still_matches": true
+    }
+  ]
+}

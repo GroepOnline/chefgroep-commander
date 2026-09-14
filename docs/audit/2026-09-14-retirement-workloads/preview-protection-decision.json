@@ -1,0 +1,13 @@
+{
+  "schema": "commander-preview-protection/v1",
+  "decided_at": "2026-09-14T21:51:43Z",
+  "host": "jan",
+  "root_pids": [61478, 61818],
+  "decision": "deliberately_retained",
+  "authority": "Current operator instruction explicitly protects the design-system preview while use is unknown.",
+  "protected_function": "Loopback Python origin on 8085 and its existing Cloudflare Quick Tunnel URL",
+  "forbidden_transition": "Stop, replace, change public URL or interrupt origin solely to remove vendor presence",
+  "release_condition": "Objective preview completion, or equivalent origin and caller continuity with the existing endpoint no longer needed",
+  "vendor_off_satisfied": false,
+  "evidence": ["preview-owner.json", "cloudflared-continuity.json"]
+}

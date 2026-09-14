@@ -1,0 +1,81 @@
+{
+  "schema": "cloudflared-continuity-probe/v1",
+  "at": "2026-09-14T21:29:37Z",
+  "read_only": true,
+  "identity_ok": true,
+  "identity": {
+    "61478": {
+      "start_ticks": 144783356,
+      "expected_start_ticks": 144783356,
+      "match": true
+    },
+    "61818": {
+      "start_ticks": 144788937,
+      "expected_start_ticks": 144788937,
+      "match": true
+    }
+  },
+  "processes": {
+    "61478": {
+      "cwd_path_sha256": "8c160e1ec70a48c7e91814b5f500c09d853498465f093997b9f2566a068bc8f1",
+      "cwd_mode_octal": "0755",
+      "cwd_uid": 0,
+      "cwd_gid": 0,
+      "top_level": {
+        "entries_scanned": 51,
+        "truncated": false,
+        "type_counts": {
+          "directory": 25,
+          "file": 26
+        },
+        "suffix_counts": {
+          "<none>": 28,
+          ".md": 11,
+          ".json": 4,
+          ".html": 4,
+          ".yaml": 1,
+          ".sh": 2,
+          ".css": 1
+        }
+      }
+    },
+    "61818": {
+      "cwd_path_sha256": "f3b8e30f1877d46342162e4bb9b12a49db2ffb3645fe8fc5a5ca13c168ab0bcc",
+      "cwd_mode_octal": "0755",
+      "cwd_uid": 0,
+      "cwd_gid": 0,
+      "top_level": {
+        "entries_scanned": 36,
+        "truncated": false,
+        "type_counts": {
+          "file": 29,
+          "directory": 7
+        },
+        "suffix_counts": {
+          ".js": 16,
+          ".ts": 13,
+          "<none>": 7
+        }
+      }
+    }
+  },
+  "metrics": {
+    "status": 200,
+    "selected_counters": {
+      "cloudflared_tunnel_ha_connections": 1.0,
+      "cloudflared_tunnel_request_errors": 0.0
+    }
+  },
+  "quicktunnel": {
+    "status": 200,
+    "hostname_fingerprint_sha256": "80862322c8b02797e4f625dd30f83b234f43ec16298310866a8405c10fbae8b8",
+    "hostname_allow_suffix_match": true
+  },
+  "prohibitions_honored": [
+    "no_environment",
+    "no_file_content",
+    "no_stdout_or_log_capture",
+    "no_credentials",
+    "no_signals_or_service_control"
+  ]
+}

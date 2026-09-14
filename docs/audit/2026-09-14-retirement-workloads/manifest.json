@@ -1,0 +1,517 @@
+{
+  "schema": "commander-retirement-evidence-manifest/v1",
+  "local_evidence_root": "/home/joep/Overleg/commander/m4-disposition-20260914",
+  "repository_base": "323981092ae3cb31fd3b0152f0137d0b648262a9",
+  "runtime_source": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "repository_copies": [
+    {
+      "file": "post-disposition-preservation.json",
+      "local_source": "publication/post-disposition-preservation.json",
+      "sha256": "e67ae52678bcabf927365b28eac5cd03da446d85f120c8bc5fe5a8e13a99bfab",
+      "raw_source": "post-disposition-preservation.json",
+      "raw_sha256": "492db394cf0c3f63bf3406fb165cd4aedf99c7a56b8f7f841785517e3c398611",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "aws-git-checkpoint.json",
+      "local_source": "publication/aws-git-checkpoint.json",
+      "sha256": "b2a0a27cbca358fc30f767e1141f8638f3c9677173f088cdaf11ff2f698ce250",
+      "raw_source": "aws-git-checkpoint.json",
+      "raw_sha256": "1f2299ac32fdd8f0f6e9f32f56cc8ec52ea9a3cc3a53699555c4e799b9a8791f",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "aws-git-checkpoint-first-party-verified.json",
+      "local_source": "publication/aws-git-checkpoint-first-party-verified.json",
+      "sha256": "b69124e2631d8cb09c4211fd9fb067438dc94f0a8c22c1702566e622fdd6be6f",
+      "raw_source": "aws-git-checkpoint-first-party-verified.json",
+      "raw_sha256": "b69124e2631d8cb09c4211fd9fb067438dc94f0a8c22c1702566e622fdd6be6f",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "aws-git-cancellation.json",
+      "local_source": "publication/aws-git-cancellation.json",
+      "sha256": "d8397260f626088771a6cf3c7a57f9f1f3a930dbe6b83cac962e230076e174aa",
+      "raw_source": "aws-git-cancellation.json",
+      "raw_sha256": "831b3c8a28c3961fae28e5e2e3df50c8b6aacd7b4e69d6c6e1db138f225536cf",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "qualified-cancellation-disposable-v2.json",
+      "local_source": "publication/qualified-cancellation-disposable-v2.json",
+      "sha256": "342d949ecc79a7e1472712088b25880fcac2ac1394c57ee205ec02c5e16a07c6",
+      "raw_source": "qualified-cancellation-disposable-v2.json",
+      "raw_sha256": "d6459f2dbf1a061b9884dd65475f2f068397159e94f306a95baf6918f387160c",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "cloudflared-continuity.json",
+      "local_source": "publication/cloudflared-continuity.json",
+      "sha256": "e1dc4e8ca0002c4c9da030a25c9054bdfc039dbb36ee88d7ae2c5ae109e33e0d",
+      "raw_source": "cloudflared-continuity.json",
+      "raw_sha256": "e1dc4e8ca0002c4c9da030a25c9054bdfc039dbb36ee88d7ae2c5ae109e33e0d",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "preview-owner.json",
+      "local_source": "publication/preview-owner.json",
+      "sha256": "1325dd8ed71276111f8f4669c9f211705b99a0179e38fe33e8a3c2015620101c",
+      "raw_source": "preview-owner.json",
+      "raw_sha256": "1325dd8ed71276111f8f4669c9f211705b99a0179e38fe33e8a3c2015620101c",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "copilot-disposition.json",
+      "local_source": "publication/copilot-disposition.json",
+      "sha256": "e34a036ed159f82d60583a5e5f88dc310f7559d8544dd45343705c7b76eb90cc",
+      "raw_source": "copilot-disposition.json",
+      "raw_sha256": "3ec6a9dcb17e1549f709202a09f15193f147cd6551df68f54851c3bf13475705",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "fleet-inventory.json",
+      "local_source": "publication/fleet-inventory.json",
+      "sha256": "3d4cfd9bdf1c50edfe990fbe20401e1447b40ebcd99382de4d13af895807c27b",
+      "raw_source": "closure-observation/fleet-inventory.json",
+      "raw_sha256": "00b44ea5cb9af689e0612a3ff7159aa4716898028030e8bcd9880dd48dddefda",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "retirement-workloads.json",
+      "local_source": "publication/retirement-workloads.json",
+      "sha256": "8a49a2a8c3c1fc62a38e64ae5590b417379167f30c6b8af24493aac21163be88",
+      "raw_source": "retirement-workloads.json",
+      "raw_sha256": "ea7145959599d89ac2e54643ccd0b84f82a3755dee7ca349abc4e6de6cdd60f4",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "jan-disposition-decision.json",
+      "local_source": "publication/jan-disposition-decision.json",
+      "sha256": "04d4f2157279e99f66d9d2109bd8c5be137e0186d159b61fa8af758f128a81bf",
+      "raw_source": "jan-disposition-decision.json",
+      "raw_sha256": "558476c6b6533f667893a6f328a2d38129aa7e90bacfcb5019a6d325bbe7cb0f",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "aws-scanner-disposition.json",
+      "local_source": "publication/aws-scanner-disposition.json",
+      "sha256": "7ced01f7617e25931be75549bd7aac77108c1b53c8fc00551ccfd268ab5cfc85",
+      "raw_source": "aws-scanner-disposition.json",
+      "raw_sha256": "7ced01f7617e25931be75549bd7aac77108c1b53c8fc00551ccfd268ab5cfc85",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "preview-protection-decision.json",
+      "local_source": "publication/preview-protection-decision.json",
+      "sha256": "637d1ec283355384ae8b2a8d76f68695f128c9b3b31b74a99ea775e0d919df7a",
+      "raw_source": "preview-protection-decision.json",
+      "raw_sha256": "c0b0828ceb5db9eb2fecb2900852d4971f1c5b8538be290ddd6d5d201e92e8e7",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "closure-preservation.json",
+      "local_source": "publication/closure-preservation.json",
+      "sha256": "3c7a48146f8d061fd91c05d5b588f30fecb0be7197c1df7e6eb948e9cd1c6be7",
+      "raw_source": "closure-observation/preservation.json",
+      "raw_sha256": "472d93f4ca3c3f2b54eb4e2da03a9618d4ae55bf70996dca4d737eacc0dc808e",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "aws-scanner-checkpoint.json",
+      "local_source": "publication/aws-scanner-checkpoint.json",
+      "sha256": "4974cfa6066657865e12253fdbd1f7612c93884a49fa1ba5efc8631d763059f0",
+      "raw_source": "aws-scanner-checkpoint.json",
+      "raw_sha256": "4974cfa6066657865e12253fdbd1f7612c93884a49fa1ba5efc8631d763059f0",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "aws-checkpoint-cancel-reconstruct-v2.json",
+      "local_source": "publication/aws-checkpoint-cancel-reconstruct-v2.json",
+      "sha256": "e4a8cf5bc95107ff2fdc8353b5cb03393592256ebde11dceaf0c1d40a3a3fe2f",
+      "raw_source": "aws-checkpoint-cancel-reconstruct-v2.json",
+      "raw_sha256": "b70bf9ee5a0677cb62833fc885d1edf69c832814c66c635df2476cd104e777d8",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "aws-checkpoint-cancel-reconstruct-v2.mjs",
+      "local_source": "publication/aws-checkpoint-cancel-reconstruct-v2.mjs",
+      "sha256": "2e22b32f1732418bfbda1e65ce8a34bfc9f2ec15be25698cf85e0635763fdbc0",
+      "raw_source": "aws-checkpoint-cancel-reconstruct-v2.mjs",
+      "raw_sha256": "b4ef5111dd422e25ca97573f31926f16db9dae3e45f348d834e7df7700c3f976",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "jan-disposable-native-herdr-reconnect-v2.json",
+      "local_source": "publication/jan-disposable-native-herdr-reconnect-v2.json",
+      "sha256": "aa368d5a85d29752506aefce558c67058c6273471bfd72438f6014f751fb264c",
+      "raw_source": "jan-disposable-native-herdr-reconnect-v2.json",
+      "raw_sha256": "63b39b7bb51ce4ec9c44668316203d47938afa1733218ffee91da02dc1cd7bbf",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    },
+    {
+      "file": "run-jan-disposable-native-herdr-reconnect-v2.mjs",
+      "local_source": "publication/run-jan-disposable-native-herdr-reconnect-v2.mjs",
+      "sha256": "9bfb4de9cd22378383b08352d0309373bd5f45190abe24ef5c703e671fa1e02b",
+      "raw_source": "run-jan-disposable-native-herdr-reconnect-v2.mjs",
+      "raw_sha256": "a01f8746b9a95804bda925dc1e204affa2138cf5ef6276ad732875b16a785b5c",
+      "representation": "repository_formatted; original sanitized receipt retained separately"
+    }
+  ],
+  "raw_evidence": [
+    {
+      "file": "../m4-ancestor-20260914/disposable-detach-final.json",
+      "sha256": "635b4aae218388994113fea656563803bd6ab2282c57f43fa14f1af7ff47f674",
+      "bytes": 40260
+    },
+    {
+      "file": "aws-checkpoint-cancel-reconstruct-v2.json",
+      "sha256": "b70bf9ee5a0677cb62833fc885d1edf69c832814c66c635df2476cd104e777d8",
+      "bytes": 1569
+    },
+    {
+      "file": "aws-checkpoint-cancel-reconstruct.json",
+      "sha256": "2f8991ce62243647cc49679fb3521aea26d36277915c849db2174d3732977053",
+      "bytes": 1368
+    },
+    {
+      "file": "aws-checkpoint-cancel-reconstruct.mjs",
+      "sha256": "a8833dcc3712a2c8ef3a1af83fb2447668641f7711b460c6157b55cb316e1ffe",
+      "bytes": 6590
+    },
+    {
+      "file": "aws-code-operations.json",
+      "sha256": "dc3884c2a76533c7d213f12ef77e1ed552514114567809ec76e845a57c13786a",
+      "bytes": 873
+    },
+    {
+      "file": "aws-code-structure.json",
+      "sha256": "51a4a70cb85f21a179c832384bdf8d039aae6d4e482ec326c2a2f93aa31ce44d",
+      "bytes": 2786
+    },
+    {
+      "file": "aws-dispositions.json",
+      "sha256": "1e762a0c1eb8ba7d1a4a4f8ff972fca1ebda71214ad28a921925fb1789f5883b",
+      "bytes": 3357
+    },
+    {
+      "file": "aws-git-cancellation.json",
+      "sha256": "831b3c8a28c3961fae28e5e2e3df50c8b6aacd7b4e69d6c6e1db138f225536cf",
+      "bytes": 672
+    },
+    {
+      "file": "aws-git-checkpoint-diagnostic.json",
+      "sha256": "26a24fb01d0fa91bb1adbcbbea89a5fa21da26116aecc7467e912ef4c0312413",
+      "bytes": 521
+    },
+    {
+      "file": "aws-git-checkpoint-execution.json",
+      "sha256": "07d986ba7ea04cbbd5cc26ac672d29e2dbb76b7b8e8d2b9a3fc9ca9c0ce73f2c",
+      "bytes": 349
+    },
+    {
+      "file": "aws-git-checkpoint-first-party-verified.json",
+      "sha256": "b69124e2631d8cb09c4211fd9fb067438dc94f0a8c22c1702566e622fdd6be6f",
+      "bytes": 591
+    },
+    {
+      "file": "aws-git-checkpoint-first-party.json",
+      "sha256": "07d986ba7ea04cbbd5cc26ac672d29e2dbb76b7b8e8d2b9a3fc9ca9c0ce73f2c",
+      "bytes": 349
+    },
+    {
+      "file": "aws-git-checkpoint.json",
+      "sha256": "1f2299ac32fdd8f0f6e9f32f56cc8ec52ea9a3cc3a53699555c4e799b9a8791f",
+      "bytes": 1019
+    },
+    {
+      "file": "aws-git-metadata.json",
+      "sha256": "71de54588baffae45a29dc16fde0ea88f7e718044ff2749f49450169505b46bb",
+      "bytes": 862
+    },
+    {
+      "file": "aws-scanner-checkpoint.json",
+      "sha256": "4974cfa6066657865e12253fdbd1f7612c93884a49fa1ba5efc8631d763059f0",
+      "bytes": 1328
+    },
+    {
+      "file": "aws-scanner-disposition.json",
+      "sha256": "7ced01f7617e25931be75549bd7aac77108c1b53c8fc00551ccfd268ab5cfc85",
+      "bytes": 3652
+    },
+    {
+      "file": "build-retirement-inventory.py",
+      "sha256": "e32452ad4b1abc680979805e10f57cebea2ebfbe5fef28a8db0d8babfc8a5125",
+      "bytes": 18095
+    },
+    {
+      "file": "cancel-checkpointed-aws-git.py",
+      "sha256": "3868878f01b849e3a8a842cd69fa89b17a2eac144202f178a9ac6cc142436422",
+      "bytes": 4092
+    },
+    {
+      "file": "checkpoint-aws-git-via-commander.mjs",
+      "sha256": "cebe406ab4aea202fd35387ce5d288a50d634eb9c0f4d4dae4d30f3add1840fb",
+      "bytes": 4915
+    },
+    {
+      "file": "checkpoint-aws-scanner.py",
+      "sha256": "418756971f81b7cd344538d82e02487fda3149e017680827330671c7b47865cb",
+      "bytes": 4818
+    },
+    {
+      "file": "checkpoint-sudo-diagnostic.json",
+      "sha256": "d858465d874e3246d3872e9e14b3fdcdadf90e42b1141a31d939500e7d5fe3af",
+      "bytes": 390
+    },
+    {
+      "file": "chef-platform-aws-01-classification.json",
+      "sha256": "a6b5d5c98c3543e9587a0874f0441a9e590fa42f9460936e72f9604bbfaf083f",
+      "bytes": 6631
+    },
+    {
+      "file": "chef-platform-aws-01-fds.json",
+      "sha256": "c29febceb949cca4bc633b5e9292f4e5b9b34f3799c794abb2255a344f8c1449",
+      "bytes": 37334
+    },
+    {
+      "file": "chef-platform-aws-01-final-fds.json",
+      "sha256": "77055534bb6e5be93fea22f86f1ec36d381c8f3aa2d800c59c431025f1e640c8",
+      "bytes": 30002
+    },
+    {
+      "file": "chef-platform-aws-01-final-qualification.json",
+      "sha256": "6c37bcd402048be10f614721cdac9fb090d4b35b8822a41cb443e8dc92d2c336",
+      "bytes": 36160
+    },
+    {
+      "file": "chef-platform-aws-01-launchers.json",
+      "sha256": "055cccd8df2c744dd2eafe15645a72ecdbc5bd5b3ecab820e101754504ce7567",
+      "bytes": 1479
+    },
+    {
+      "file": "chef-platform-aws-01-qualification.json",
+      "sha256": "fd2343c1dbf5271d7992ea9e233e66689a7875adafbb7cb1b5517f4c7f0a37a5",
+      "bytes": 50658
+    },
+    {
+      "file": "closure-observation/capture-fleet.py",
+      "sha256": "23de051c35e5765361e3697d0d33d001b23c864aa7b044ca8136825ddd9b5212",
+      "bytes": 991
+    },
+    {
+      "file": "closure-observation/chef-platform-aws-01-fds-transport.json",
+      "sha256": "13b02d94230242ba9e4ec06a6d38bb6b9be3d0645db70ceefacbf521b79e53e2",
+      "bytes": 265
+    },
+    {
+      "file": "closure-observation/chef-platform-aws-01-fds.json",
+      "sha256": "2698ae823105f71e66190f4bb29abe258977e2b01d4189975605c4dd4dda928f",
+      "bytes": 19083
+    },
+    {
+      "file": "closure-observation/chef-platform-aws-01-fleet-probe.json",
+      "sha256": "d371550409ee27d1c7da2176b28944bc40fdf6d0dce02d976fc2ebd5a3cf500b",
+      "bytes": 1928
+    },
+    {
+      "file": "closure-observation/chef-platform-aws-01-fleet-transport.json",
+      "sha256": "050449dcce56e325fec86f1e73d8634aa64798bc197ea92dca7ceaf5647dc59f",
+      "bytes": 653
+    },
+    {
+      "file": "closure-observation/chef-platform-aws-01-qualification-transport.json",
+      "sha256": "93041d68655df346c4994b6a0ba5f7254ac477adb25cf55917f378e280327fc8",
+      "bytes": 265
+    },
+    {
+      "file": "closure-observation/chef-platform-aws-01-qualification.json",
+      "sha256": "83d0fc087cacc5b533937d0f6933aa0123d10073c5241e0342550858dfd1cffc",
+      "bytes": 36160
+    },
+    {
+      "file": "closure-observation/collect-processes.py",
+      "sha256": "52cab279aac2261753b3811512527ab69e0531b7385d8985bc766a90afa55509",
+      "bytes": 1121
+    },
+    {
+      "file": "closure-observation/compare-preservation.py",
+      "sha256": "e46cc95895609162081588e19fd48f75413dba0c15d05f02fd483059f779d354",
+      "bytes": 2939
+    },
+    {
+      "file": "closure-observation/comparison-initial-rejection.json",
+      "sha256": "7a0ad0a3f920c4f6ef67fdd655a45bd5a39a2738c0673ff860e0a9c2c4cbd294",
+      "bytes": 391
+    },
+    {
+      "file": "closure-observation/fleet-inventory.json",
+      "sha256": "00b44ea5cb9af689e0612a3ff7159aa4716898028030e8bcd9880dd48dddefda",
+      "bytes": 5472
+    },
+    {
+      "file": "closure-observation/fleet.stdout.json",
+      "sha256": "00b44ea5cb9af689e0612a3ff7159aa4716898028030e8bcd9880dd48dddefda",
+      "bytes": 5472
+    },
+    {
+      "file": "closure-observation/jan-fds-transport.json",
+      "sha256": "e44cda915e0a409a3e9db388b407b72b3498d4ecfb554253360f26ab0bd4ebc8",
+      "bytes": 265
+    },
+    {
+      "file": "closure-observation/jan-fds.json",
+      "sha256": "8fc1946c5a0d613ef457a676486cbe35abe50d65ef109e93d4b462d00cba8327",
+      "bytes": 75064
+    },
+    {
+      "file": "closure-observation/jan-fleet-probe.json",
+      "sha256": "d4680096b697348c60f192780596f9f3e7c8c0cbb98ba3bd8a7f4ff5b1617267",
+      "bytes": 2109
+    },
+    {
+      "file": "closure-observation/jan-fleet-transport.json",
+      "sha256": "58be93098663e2ec83deed2aa3dc6feaea4a60512c6e75ee361c458c35826416",
+      "bytes": 619
+    },
+    {
+      "file": "closure-observation/jan-qualification-transport.json",
+      "sha256": "9373d2df9f6fa995f9f7f19784fd2214b314c9158462baa26b70ff846ae4b130",
+      "bytes": 265
+    },
+    {
+      "file": "closure-observation/jan-qualification.json",
+      "sha256": "cda6214b749e4c1b8d9149d2002883158651fa5636ee74c6d5174abff3a9b56e",
+      "bytes": 99862
+    },
+    {
+      "file": "closure-observation/preservation.json",
+      "sha256": "472d93f4ca3c3f2b54eb4e2da03a9618d4ae55bf70996dca4d737eacc0dc808e",
+      "bytes": 4480
+    },
+    {
+      "file": "cloudflared-continuity.json",
+      "sha256": "e1dc4e8ca0002c4c9da030a25c9054bdfc039dbb36ee88d7ae2c5ae109e33e0d",
+      "bytes": 1924
+    },
+    {
+      "file": "copilot-disposition.json",
+      "sha256": "3ec6a9dcb17e1549f709202a09f15193f147cd6551df68f54851c3bf13475705",
+      "bytes": 1282
+    },
+    {
+      "file": "disposable-herdr-commander-machine-run.json",
+      "sha256": "6dc98638e36e18d0be8eb2a42d7e8c62cfb7a8ebafa11e45ea564776348812e1",
+      "bytes": 1218
+    },
+    {
+      "file": "jan-classification.json",
+      "sha256": "4c6681a569a3e7ed82706ef6b93703ec5d9125b951958c563717ba980dec44dd",
+      "bytes": 10987
+    },
+    {
+      "file": "jan-disposable-native-herdr-reconnect-v2.json",
+      "sha256": "63b39b7bb51ce4ec9c44668316203d47938afa1733218ffee91da02dc1cd7bbf",
+      "bytes": 3099
+    },
+    {
+      "file": "jan-disposable-native-herdr-reconnect.json",
+      "sha256": "60db0d7e493e04e0355d1e76058148aa409ff82d3d5c3863b90553476bad3ef6",
+      "bytes": 1800
+    },
+    {
+      "file": "jan-disposition-decision.json",
+      "sha256": "558476c6b6533f667893a6f328a2d38129aa7e90bacfcb5019a6d325bbe7cb0f",
+      "bytes": 2109
+    },
+    {
+      "file": "jan-fds.json",
+      "sha256": "ee45ac6ad729fb07c2d68d38ce0abc6442cd6777d05786fdda2bc580eeef64eb",
+      "bytes": 86198
+    },
+    {
+      "file": "jan-final-fds.json",
+      "sha256": "277e2f6d0bc848d84251f1da4505d752477d2c32e7888b298c12af816ccd7eb7",
+      "bytes": 86198
+    },
+    {
+      "file": "jan-final-qualification.json",
+      "sha256": "86c352133b14d0a8283eb4d64400670abb2f9568819c8cbabe0eb51ffd8fe0d7",
+      "bytes": 99878
+    },
+    {
+      "file": "jan-launchers.json",
+      "sha256": "346d6d015d014c13e3f8eca3dc219319790f20950faf5545c4f4b06906f4ecf1",
+      "bytes": 1326
+    },
+    {
+      "file": "jan-qualification.json",
+      "sha256": "49c39d3b358e45313d7bbebcf341d3a7618dae991e9841c1a253a0c65a4f42f4",
+      "bytes": 99776
+    },
+    {
+      "file": "jan-shell-dispositions.json",
+      "sha256": "c9ab8cb6f3dfce5758a1891039a22872a3286bb0f45912ff7a57bfca7a28c21f",
+      "bytes": 2619
+    },
+    {
+      "file": "preview-owner.json",
+      "sha256": "1325dd8ed71276111f8f4669c9f211705b99a0179e38fe33e8a3c2015620101c",
+      "bytes": 636
+    },
+    {
+      "file": "preview-protection-decision.json",
+      "sha256": "c0b0828ceb5db9eb2fecb2900852d4971f1c5b8538be290ddd6d5d201e92e8e7",
+      "bytes": 779
+    },
+    {
+      "file": "qualified-cancellation-disposable-failed.json",
+      "sha256": "0ab3af89cef81ffbf80230e17722af5d926cb115ae43bc5fe1dc4fde350f093a",
+      "bytes": 405
+    },
+    {
+      "file": "qualified-cancellation-disposable-v2.json",
+      "sha256": "d6459f2dbf1a061b9884dd65475f2f068397159e94f306a95baf6918f387160c",
+      "bytes": 265
+    },
+    {
+      "file": "routing-source-handoff.md",
+      "sha256": "dec441a84f5ea509a53bca5ae3952883aba8e533f0c8458262e5f52b6810a1c0",
+      "bytes": 6891
+    },
+    {
+      "file": "routing-source-verification.json",
+      "sha256": "d2f4c0f9f0abe5f011fa04fd874e7fe3ffcc5e1532593287531ace1bf6d60170",
+      "bytes": 1368
+    },
+    {
+      "file": "run-disposable-herdr-commander-machine-run.mjs",
+      "sha256": "9a06cc18dd6cab1c358d90a5d01978247b4c093c0a47cd678ca356c578f86514",
+      "bytes": 7886
+    },
+    {
+      "file": "run-jan-disposable-native-herdr-reconnect.mjs",
+      "sha256": "500198814a80968dac9a5549f7b4fbb3f3a3880027348fce12cc13472467a0bd",
+      "bytes": 8493
+    },
+    {
+      "file": "test-qualified-cancellation-v2.py",
+      "sha256": "b87564a748ecef4e0f0fba2529ea525c43ac6036aeb669506f069019c39b3b84",
+      "bytes": 1491
+    },
+    {
+      "file": "test-qualified-cancellation.py",
+      "sha256": "0d819c613eec0a9d5e26ebe3798564660d011742dbd90366028bda9edbba1e3f",
+      "bytes": 1379
+    },
+    {
+      "file": "verify-checkpoint-via-commander.mjs",
+      "sha256": "69089ea7b27bc66c2184537dd7da85e4ff23f7c833be42b847df83aafd5ffe1e",
+      "bytes": 2390
+    },
+    {
+      "file": "retirement-workloads.json",
+      "sha256": "ea7145959599d89ac2e54643ccd0b84f82a3755dee7ca349abc4e6de6cdd60f4",
+      "bytes": 63591
+    }
+  ]
+}

@@ -1,0 +1,84 @@
+{
+  "schema": "commander-disposition-preservation/v1",
+  "hosts": {
+    "jan": {
+      "observed_at": "2026-09-14T21:45:42Z",
+      "preserved_pid_start_parent_group_session_executable_cgroup": [
+        32077, 32084, 32086, 32087, 32104, 36829, 36849, 36887, 48761, 61478, 61818, 1207886,
+        1207893, 1207896, 2645270, 2645489, 2810710, 3575664, 3575702, 3670721, 3670752
+      ],
+      "expected_checkpointed_processes_gone": [],
+      "unexpected_new_descendant_pids": [],
+      "herdr_pty_masters": [
+        {
+          "fd": 11,
+          "type": "device",
+          "path": "/dev/ptmx",
+          "device": 1282,
+          "inode": 86,
+          "flags": "02104002",
+          "mnt_id": "24",
+          "ino": "86",
+          "tty-index": "16"
+        },
+        {
+          "fd": 17,
+          "type": "device",
+          "path": "/dev/ptmx",
+          "device": 1282,
+          "inode": 86,
+          "flags": "02104002",
+          "mnt_id": "24",
+          "ino": "86",
+          "tty-index": "17"
+        },
+        {
+          "fd": 20,
+          "type": "device",
+          "path": "/dev/ptmx",
+          "device": 1282,
+          "inode": 86,
+          "flags": "02104002",
+          "mnt_id": "24",
+          "ino": "86",
+          "tty-index": "18"
+        },
+        {
+          "fd": 24,
+          "type": "device",
+          "path": "/dev/ptmx",
+          "device": 1282,
+          "inode": 86,
+          "flags": "02104002",
+          "mnt_id": "24",
+          "ino": "86",
+          "tty-index": "19"
+        },
+        {
+          "fd": 27,
+          "type": "device",
+          "path": "/dev/ptmx",
+          "device": 1282,
+          "inode": 86,
+          "flags": "02104002",
+          "mnt_id": "24",
+          "ino": "86",
+          "tty-index": "20"
+        }
+      ],
+      "global_admission_control_proven": false
+    },
+    "chef-platform-aws-01": {
+      "observed_at": "2026-09-14T21:45:40Z",
+      "preserved_pid_start_parent_group_session_executable_cgroup": [
+        1084853, 1084895, 2416470, 2416480
+      ],
+      "expected_checkpointed_processes_gone": [3774735, 3774750, 3774751, 3774752],
+      "unexpected_new_descendant_pids": [],
+      "herdr_pty_masters": [],
+      "global_admission_control_proven": false
+    }
+  },
+  "no_new_logical_vendor_execution_observed": true,
+  "observation_only_not_global_admission_proof": true
+}

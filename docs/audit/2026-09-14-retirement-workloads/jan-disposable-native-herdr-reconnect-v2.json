@@ -1,0 +1,171 @@
+{
+  "schema": "commander-disposable-native-herdr-reconnect/v2",
+  "started_at": "2026-09-14T22:02:56.960Z",
+  "result": "pass",
+  "release": {
+    "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+    "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+    "artifact_digest_basis": "established_v0.2.3_fleet_baseline_not_rehashed_in_this_disposable_test",
+    "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+    "manifest_git_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406"
+  },
+  "execution_mode": "native",
+  "herdr": {
+    "path": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+    "sha256": "f8163eb1e4883cc0650aec9a59d8e9f99824f25b210daa3fbe48221ee1f578f7"
+  },
+  "production_service_mutated": false,
+  "jan_live_socket_touched": false,
+  "vendor_mutated": false,
+  "events": [
+    {
+      "step": "native_gateway_one",
+      "execution_mode": "native",
+      "native_available": true,
+      "supervisor": {
+        "pid": 4181382,
+        "start_ticks": 173341686,
+        "ppid": 4181178,
+        "pgid": 4181165,
+        "session": 4181165,
+        "state": "S"
+      },
+      "status": "exited",
+      "exit_code": 0,
+      "job_id_pattern": true,
+      "stdout_sha256": "201a4317f8dbdee731ec471de4c0064fca043bdcf2de4ce66454c88e73537170"
+    },
+    {
+      "step": "gateway_commanderd_stop_same_external_herdr",
+      "old_supervisor_gone": true,
+      "server": {
+        "pid": 4181194,
+        "start_ticks": 173341374,
+        "ppid": 4181178,
+        "pgid": 4181194,
+        "session": 4181194,
+        "state": "R"
+      },
+      "shells": [
+        {
+          "pid": 4181206,
+          "start_ticks": 173341414,
+          "ppid": 4181194,
+          "pgid": 4181206,
+          "session": 4181206,
+          "state": "R"
+        },
+        {
+          "pid": 4181245,
+          "start_ticks": 173341437,
+          "ppid": 4181194,
+          "pgid": 4181245,
+          "session": 4181245,
+          "state": "R"
+        },
+        {
+          "pid": 4181252,
+          "start_ticks": 173341440,
+          "ppid": 4181194,
+          "pgid": 4181252,
+          "session": 4181252,
+          "state": "R"
+        },
+        {
+          "pid": 4181269,
+          "start_ticks": 173341453,
+          "ppid": 4181194,
+          "pgid": 4181269,
+          "session": 4181269,
+          "state": "S"
+        },
+        {
+          "pid": 4181282,
+          "start_ticks": 173341465,
+          "ppid": 4181194,
+          "pgid": 4181282,
+          "session": 4181282,
+          "state": "S"
+        }
+      ],
+      "ptmx": 5,
+      "marker_preserved": true
+    },
+    {
+      "step": "native_gateway_two_fresh_client",
+      "execution_mode": "native",
+      "native_available": true,
+      "supervisor": {
+        "pid": 4181482,
+        "start_ticks": 173341866,
+        "ppid": 4181178,
+        "pgid": 4181165,
+        "session": 4181165,
+        "state": "S"
+      },
+      "supervisor_distinct": true,
+      "status": "exited",
+      "exit_code": 0,
+      "job_id_pattern": true,
+      "stdout_sha256": "201a4317f8dbdee731ec471de4c0064fca043bdcf2de4ce66454c88e73537170"
+    },
+    {
+      "step": "post_restart_external_herdr_preserved",
+      "server": {
+        "pid": 4181194,
+        "start_ticks": 173341374,
+        "ppid": 4181178,
+        "pgid": 4181194,
+        "session": 4181194,
+        "state": "S"
+      },
+      "shells": [
+        {
+          "pid": 4181206,
+          "start_ticks": 173341414,
+          "ppid": 4181194,
+          "pgid": 4181206,
+          "session": 4181206,
+          "state": "R"
+        },
+        {
+          "pid": 4181245,
+          "start_ticks": 173341437,
+          "ppid": 4181194,
+          "pgid": 4181245,
+          "session": 4181245,
+          "state": "D"
+        },
+        {
+          "pid": 4181252,
+          "start_ticks": 173341440,
+          "ppid": 4181194,
+          "pgid": 4181252,
+          "session": 4181252,
+          "state": "R"
+        },
+        {
+          "pid": 4181269,
+          "start_ticks": 173341453,
+          "ppid": 4181194,
+          "pgid": 4181269,
+          "session": 4181269,
+          "state": "S"
+        },
+        {
+          "pid": 4181282,
+          "start_ticks": 173341465,
+          "ppid": 4181194,
+          "pgid": 4181282,
+          "session": 4181282,
+          "state": "R"
+        }
+      ],
+      "ptmx": 5,
+      "marker_preserved": true
+    },
+    { "step": "final_native_supervisor_cleanup", "second_supervisor_gone": true }
+  ],
+  "external_herdr_absent_after_cleanup": true,
+  "finished_at": "2026-09-14T22:03:03.713Z"
+}

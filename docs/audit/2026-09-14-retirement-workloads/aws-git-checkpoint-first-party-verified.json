@@ -1,0 +1,17 @@
+{
+  "schema": "commander-checkpoint-execution/v1",
+  "release_source": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "client": "published-release-HttpMcpClient",
+  "method": "machine.run",
+  "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+  "status": "exited",
+  "exit_code": 0,
+  "isError": false,
+  "stderr_present": false,
+  "receipt": {
+    "checkpoint_readable_as_first_party_user": true,
+    "bundle_sha256": "e4167473cf6fca43ef2dcd95493637b3c9f51afbd6bf739cb706212c9dafc25c",
+    "restored_head": "936b34506e3e863a6dff55aff5764bcb2193e66d",
+    "remote_push_pending": true
+  }
+}

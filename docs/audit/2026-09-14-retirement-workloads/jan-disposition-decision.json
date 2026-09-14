@@ -1,0 +1,73 @@
+{
+  "schema": "commander-jan-disposition-decision/v1",
+  "decided_at": "2026-09-14T21:52:16Z",
+  "identity_check": {
+    "read_only": true,
+    "all_matched": true,
+    "pids": {
+      "1207886": 147842546,
+      "1207893": 147842549,
+      "1207896": 147842550,
+      "2810710": 127993596,
+      "3575664": 130475274,
+      "3575702": 130475287,
+      "3670721": 117393749,
+      "3670752": 117393797
+    }
+  },
+  "logical_executions": [
+    {
+      "name": "chatgpt_bootstrap_installer",
+      "pids": [1207886, 1207893, 1207896],
+      "decision": "deliberately_retained",
+      "facts": [
+        "start-qualified runuser/bash/sh chain",
+        "safe semantic projection: ChatGPT HTTPS fetch-to-shell",
+        "child waits for terminal read"
+      ],
+      "unknowns": ["fetched bytes", "phase", "idempotency", "effects", "output"],
+      "release_condition": "owner completion or abandonment"
+    },
+    {
+      "name": "plain_bash",
+      "pids": [2810710],
+      "decision": "deliberately_retained",
+      "facts": ["start-qualified shell with existing transport stdio"],
+      "unknowns": ["purpose", "shell memory", "output", "caller intent"],
+      "release_condition": "session owner terminal or abandoned declaration"
+    },
+    {
+      "name": "diagnostic_filter",
+      "pids": [3575664, 3575702],
+      "decision": "deliberately_retained",
+      "facts": [
+        "diagnostic-shaped fallback/version inspection",
+        "grep filter waits on socket input",
+        "producer outside child tree"
+      ],
+      "unknowns": ["producer", "pending data", "output", "replayability"],
+      "release_condition": "outside producer completion or owner declares output irrelevant",
+      "later_disposition": "conditionally_disposable_only_after_release_condition"
+    },
+    {
+      "name": "copilot_cloud_cli",
+      "pids": [3670721, 3670752],
+      "decision": "deliberately_retained",
+      "facts": [
+        "Copilot 1.0.83",
+        "--cloud and --experimental",
+        "no declared ACP/stdio/server/headless/resume mode"
+      ],
+      "unknowns": ["conversation/task", "approvals", "cloud work", "buffered output", "reconnect"],
+      "release_condition": "client completion/quiescence or demonstrated Copilot-owned export/resume"
+    }
+  ],
+  "safe_live_migration_proposal": null,
+  "immediately_disposable": [],
+  "non_claims": [
+    "No process was signalled or detached.",
+    "No live process migration is proven.",
+    "No new approval or checkpoint-token gate is created.",
+    "No CHE-199/CHE-200/M5 acceptance is established."
+  ]
+}
