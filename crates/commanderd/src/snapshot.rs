@@ -21,10 +21,10 @@ use std::os::unix::ffi::OsStrExt;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
-#[cfg(any(unix, test))]
-use std::sync::Arc;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+#[cfg(any(unix, test))]
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SNAPSHOT_PREFIX: &str = "snap_";
@@ -660,11 +660,15 @@ impl NativeSnapshotStore {
 
     #[cfg(test)]
     fn maybe_fail_revert(&self) -> io::Result<()> {
-        match self.fail_revert_after.fetch_update(
-            Ordering::SeqCst,
-            Ordering::SeqCst,
-            |remaining| Some(if remaining == 0 { usize::MAX } else { remaining - 1 }),
-        ) {
+        match self
+            .fail_revert_after
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |remaining| {
+                Some(if remaining == 0 {
+                    usize::MAX
+                } else {
+                    remaining - 1
+                })
+            }) {
             Ok(0) => Err(io::Error::other("injected revert failure")),
             _ => Ok(()),
         }
@@ -766,10 +770,16 @@ impl BoundTarget {
     #[cfg(unix)]
     fn open(allowed: &AllowedDirectory, path: PathBuf) -> io::Result<Self> {
         let relative = path.strip_prefix(&allowed.path).map_err(|_| {
-            permission_denied(format!("snapshot path escapes allowed root: {}", path.display()))
+            permission_denied(format!(
+                "snapshot path escapes allowed root: {}",
+                path.display()
+            ))
         })?;
         let name = relative.file_name().ok_or_else(|| {
-            invalid_input(format!("snapshot target is not a file path: {}", path.display()))
+            invalid_input(format!(
+                "snapshot target is not a file path: {}",
+                path.display()
+            ))
         })?;
         let name = name.to_os_string();
         let parent = relative.parent().unwrap_or_else(|| Path::new(""));
@@ -822,15 +832,12 @@ impl BoundTarget {
 
     #[cfg(unix)]
     fn write_atomic(&self, bytes: &[u8], private: bool) -> io::Result<()> {
-        let existing_permissions = match openat_file(
-            &self.parent,
-            &self.name,
-            libc::O_RDONLY | nofollow_flag(),
-        ) {
-            Ok(file) => Some(file.metadata()?.permissions()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        };
+        let existing_permissions =
+            match openat_file(&self.parent, &self.name, libc::O_RDONLY | nofollow_flag()) {
+                Ok(file) => Some(file.metadata()?.permissions()),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+                Err(error) => return Err(error),
+            };
         let (temporary_name, mut temporary) = self.create_temporary()?;
         let result = (|| {
             if private {
@@ -1430,7 +1437,10 @@ mod tests {
         let fixture = Fixture::new("post-hash-delete-conflict");
         let file = fixture.work.join("removed.txt");
         fs::write(&file, b"before").unwrap();
-        let snapshot = fixture.store.create(&[fixture.target(&file, "delete", None)]).unwrap();
+        let snapshot = fixture
+            .store
+            .create(&[fixture.target(&file, "delete", None)])
+            .unwrap();
         fs::remove_file(&file).unwrap();
         fs::write(&file, b"replacement").unwrap();
 
@@ -1501,7 +1511,10 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(fs::read(fixture.outside.join("note.txt")).unwrap(), b"outside");
+        assert_eq!(
+            fs::read(fixture.outside.join("note.txt")).unwrap(),
+            b"outside"
+        );
         assert_eq!(fs::read(displaced.join("note.txt")).unwrap(), b"inside");
     }
 
@@ -1529,7 +1542,10 @@ mod tests {
             .unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-        assert_eq!(fs::read(fixture.outside.join("note.txt")).unwrap(), b"after");
+        assert_eq!(
+            fs::read(fixture.outside.join("note.txt")).unwrap(),
+            b"after"
+        );
         assert_eq!(fs::read(displaced.join("note.txt")).unwrap(), b"after");
     }
 
