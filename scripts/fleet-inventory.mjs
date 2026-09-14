@@ -147,9 +147,10 @@ function identityReasons(probe, deviceId) {
   const reported = probe.gateway?.device_id || null;
   const reasons = [];
   if (!configured && !reported) reasons.push('device_id_unverified');
-  else if ((configured && configured !== deviceId) || (reported && reported !== deviceId)) {
-    reasons.push('device_id_mismatch');
+  if (reported !== deviceId) {
+    reasons.push(reported ? 'device_id_mismatch' : 'gateway_device_id_unverified');
   }
+  if (configured && configured !== deviceId) reasons.push('device_id_mismatch');
   if (probe.device_id?.consistent === false) {
     reasons.push('device_id_inconsistent_between_config_and_gateway');
   }
@@ -186,17 +187,23 @@ function healthAndClassification({ probe, release, detail, desired, sourceSha, a
       reasons.push('artifact_digest_unrecorded');
   } else if (probe.gateway?.status === 'degraded') {
     health = 'degraded';
+    reasons.push('gateway_status_degraded');
+  } else if (probe.gateway?.status !== 'healthy') {
+    health = 'unhealthy';
+    reasons.push('gateway_status_not_healthy');
   }
-  if (
-    desired.native_profile &&
-    release &&
-    detail.execution_mode &&
-    detail.execution_mode !== 'native'
-  ) {
-    reasons.push('execution_mode_not_native');
+  if (desired.native_profile && release) {
+    if (detail.execution_mode !== 'native') reasons.push('execution_mode_not_native');
+    if (probe.gateway?.native_configured !== true) reasons.push('native_not_configured');
+    if (probe.gateway?.native_available !== true) reasons.push('native_not_available');
+    if (detail.profile !== 'native') reasons.push('release_profile_not_native');
   }
-  if (classification === 'on_desired' && detail.vendor_desktop_commander_running === true) {
-    reasons.push('vendor_desktop_commander_still_running');
+  if (classification === 'on_desired') {
+    if (detail.vendor_desktop_commander_running === true) {
+      reasons.push('vendor_desktop_commander_still_running');
+    } else if (detail.vendor_desktop_commander_running !== false) {
+      reasons.push('vendor_desktop_commander_state_unverified');
+    }
   }
   return { health, classification, onDesired, reasons };
 }

@@ -248,6 +248,64 @@ test('vendor still running on a converged device and non-native execution both b
   assert.equal(compat.evaluation.promotion_blocked, true);
 });
 
+test('native promotion requires explicit healthy gateway, runtime, release, vendor and live identity proof', () => {
+  const cases = [
+    {
+      name: 'missing gateway status',
+      overrides: { gateway: { status: null } },
+      reason: 'gateway_status_not_healthy',
+      health: 'unhealthy',
+    },
+    {
+      name: 'degraded gateway status',
+      overrides: { gateway: { status: 'degraded' } },
+      reason: 'gateway_status_degraded',
+      health: 'degraded',
+    },
+    {
+      name: 'missing native execution mode',
+      overrides: { gateway: { execution_mode: null } },
+      reason: 'execution_mode_not_native',
+    },
+    {
+      name: 'native runtime not configured',
+      overrides: { gateway: { native_configured: false } },
+      reason: 'native_not_configured',
+    },
+    {
+      name: 'native runtime availability unknown',
+      overrides: { gateway: { native_available: null } },
+      reason: 'native_not_available',
+    },
+    {
+      name: 'source profile release',
+      overrides: { release: { profile: 'source' } },
+      reason: 'release_profile_not_native',
+    },
+    {
+      name: 'vendor state unknown',
+      overrides: { vendor_desktop_commander: { running: null } },
+      reason: 'vendor_desktop_commander_state_unverified',
+    },
+    {
+      name: 'missing live gateway device id',
+      overrides: { gateway: { device_id: null } },
+      reason: 'gateway_device_id_unverified',
+    },
+  ];
+
+  for (const { name, overrides, reason, health = 'healthy' } of cases) {
+    const record = classifyDevice(device('dev-jan'), desired, {
+      ok: true,
+      probe: probe('dev-jan', overrides),
+    });
+    assert.equal(record.classification, 'on_desired', name);
+    assert.equal(record.assignment.observed.health, health, name);
+    assert.ok(record.evaluation.reasons.includes(reason), name);
+    assert.equal(record.evaluation.promotion_blocked, true, name);
+  }
+});
+
 test('vendor-only host without Commander release is not_installed/vendor_only and blocked', () => {
   const record = classifyDevice(device('dev-bc'), desired, {
     ok: true,
