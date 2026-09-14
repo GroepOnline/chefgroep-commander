@@ -64,6 +64,7 @@ function probe(deviceId, overrides = {}) {
       execution_mode: 'native',
       native_configured: true,
       native_available: true,
+      release: { source_sha: DESIRED_SHA, commanderd_sha256: 'e'.repeat(64) },
       degraded_reasons: [],
     },
     vendor_desktop_commander: { running: false },
@@ -167,12 +168,119 @@ test('unreachable probe is offline exception, never success', () => {
   assert.ok(record.evaluation.reasons.includes('probe_unreachable'));
 });
 
+test('promotion requires running release identity and matching installed path, not just current manifest', () => {
+  for (const [overrides, reason] of [
+    [{ gateway: { release: null } }, 'runtime_release_unverified'],
+    [{ gateway: { release: { source_sha: OLD_SHA } } }, 'runtime_release_mismatch'],
+    [{ gateway: { release: { commanderd_sha256: 'f'.repeat(64) } } }, 'runtime_release_mismatch'],
+    [{ install: { current_sha: OLD_SHA } }, 'installed_release_path_mismatch'],
+  ]) {
+    const record = classifyDevice(device('dev-jan'), desired, {
+      ok: true,
+      probe: probe('dev-jan', overrides),
+    });
+    assert.equal(record.evaluation.promotion_blocked, true, reason);
+    assert.notEqual(record.classification, 'on_desired', reason);
+    assert.notEqual(record.assignment.state, 'activated', reason);
+    assert.ok(record.evaluation.reasons.includes(reason));
+  }
+});
+
+test('probe rejects FIFO manifests, symlinked/FIFO/oversized digest records and vendor detection errors', () => {
+  for (const variant of ['manifest_fifo', 'digest_symlink', 'digest_fifo', 'digest_oversize']) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-special-'));
+    try {
+      const installRoot = path.join(home, 'install');
+      const release = path.join(installRoot, 'releases', DESIRED_SHA);
+      fs.mkdirSync(release, { recursive: true });
+      fs.symlinkSync(release, path.join(installRoot, 'current'));
+      const manifest = path.join(release, 'release-manifest.json');
+      fs.writeFileSync(
+        manifest,
+        JSON.stringify({ product: 'chefgroep-commander', schema_version: 2, git_sha: DESIRED_SHA })
+      );
+      const digest = path.join(installRoot, 'releases', `${DESIRED_SHA}.artifact.sha256`);
+      if (variant === 'manifest_fifo') fs.unlinkSync(manifest);
+      if (variant.endsWith('_fifo')) {
+        const result = spawnSync('mkfifo', [variant === 'manifest_fifo' ? manifest : digest]);
+        assert.equal(result.status, 0);
+      } else if (variant === 'digest_symlink') {
+        const target = path.join(home, 'outside');
+        fs.writeFileSync(target, `${DESIRED_DIGEST}\n`);
+        fs.symlinkSync(target, digest);
+      } else fs.writeFileSync(digest, `${DESIRED_DIGEST}${' '.repeat(300)}`);
+      const bin = path.join(home, 'bin');
+      fs.mkdirSync(bin);
+      fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 3\n', { mode: 0o700 });
+      fs.writeFileSync(path.join(bin, 'pgrep'), '#!/bin/sh\nexit 2\n', { mode: 0o700 });
+      const configRoot = path.join(home, '.config/chefgroep-commander');
+      fs.mkdirSync(configRoot, { recursive: true });
+      fs.writeFileSync(path.join(configRoot, 'env'), 'COMMANDER_HOST=invalid.example\n');
+      const result = spawnSync(process.execPath, ['deploy/linux/inventory-probe.mjs'], {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 5000,
+        env: {
+          ...process.env,
+          HOME: home,
+          XDG_CONFIG_HOME: path.join(home, '.config'),
+          COMMANDER_INSTALL_ROOT: installRoot,
+          PATH: `${bin}:${process.env.PATH}`,
+        },
+      });
+      assert.equal(result.status, 0, `${variant}: ${result.error || result.stderr}`);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.vendor_desktop_commander.running, null);
+      if (variant === 'manifest_fifo') assert.equal(report.release, null);
+      else assert.equal(report.release.artifact_digest, null);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  }
+});
+
+test('probe does not coerce malformed native boolean health fields into positive evidence', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-booleans-'));
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        ok: true,
+        status: 'healthy',
+        runtime: { execution_mode: 'native', native: { configured: 'false', available: 1 } },
+      })
+    );
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const config = path.join(home, '.config/chefgroep-commander');
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(
+      path.join(config, 'env'),
+      `COMMANDER_HOST=127.0.0.1\nCOMMANDER_PORT=${server.address().port}\n`
+    );
+    const { stdout } = await execFileAsync(process.execPath, ['deploy/linux/inventory-probe.mjs'], {
+      cwd: root,
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { ...process.env, HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') },
+    });
+    const report = JSON.parse(stdout);
+    assert.equal(report.gateway.native_configured, null);
+    assert.equal(report.gateway.native_available, null);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('device still on the previous release is behind and drifted with desired staged', () => {
   const record = classifyDevice(device('dev-joep'), desired, {
     ok: true,
     probe: probe('dev-joep', {
       install: { current_sha: OLD_SHA, previous_sha: null, staged_shas: [OLD_SHA, DESIRED_SHA] },
       release: { version: '0.2.2', git_sha: OLD_SHA, artifact_digest: OLD_DIGEST },
+      gateway: { release: { source_sha: OLD_SHA } },
     }),
   });
   assert.equal(record.classification, 'behind');
@@ -203,6 +311,7 @@ test('rolled back device reports rolled_back state', () => {
     probe: probe('dev-jan', {
       install: { current_sha: OLD_SHA, previous_sha: DESIRED_SHA },
       release: { version: '0.2.2', git_sha: OLD_SHA, artifact_digest: OLD_DIGEST },
+      gateway: { release: { source_sha: OLD_SHA } },
     }),
   });
   assert.equal(record.assignment.state, 'rolled_back');
@@ -341,6 +450,7 @@ test('rings gate promotion and offline devices never count toward convergence', 
         probe: probe('dev-joep', {
           install: { current_sha: OLD_SHA, previous_sha: null, staged_shas: [OLD_SHA] },
           release: { version: '0.2.2', git_sha: OLD_SHA, artifact_digest: OLD_DIGEST },
+          gateway: { release: { source_sha: OLD_SHA } },
         }),
       },
     ],
@@ -502,6 +612,7 @@ test('on-device probe reads manifest, digest sidecar, config identity and loopba
           status: 'healthy',
           device_id: 'dev-fixture',
           protocol_version: 1,
+          release: { source_sha: DESIRED_SHA, commanderd_sha256: 'e'.repeat(64) },
           runtime: {
             execution_mode: 'native',
             native: { configured: true, available: true },

@@ -22,11 +22,32 @@ const configRoot = path.join(
 );
 const errors = [];
 
+function readRegularText(file, limit) {
+  const fd = fs.openSync(
+    file,
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  );
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > limit) throw new Error('invalid probe file');
+    const buffer = Buffer.alloc(limit + 1);
+    let length = 0;
+    for (;;) {
+      const count = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      if (!count) return buffer.subarray(0, length).toString('utf8');
+      length += count;
+      if (length > limit) throw new Error('probe file too large');
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function readConfigEnv(file) {
   const values = {};
   let text;
   try {
-    text = fs.readFileSync(file, 'utf8');
+    text = readRegularText(file, 64 * 1024);
   } catch {
     return { present: false, values };
   }
@@ -68,10 +89,8 @@ function shaFromReleasePath(releasePath) {
 function readManifest(currentPath) {
   const manifestPath = path.join(currentPath, 'release-manifest.json');
   let manifest;
-  let descriptor;
   try {
-    descriptor = fs.openSync(manifestPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-    manifest = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
+    manifest = JSON.parse(readRegularText(manifestPath, 64 * 1024));
   } catch (error) {
     if (error?.code === 'ELOOP') {
       errors.push('release_manifest_is_symlink');
@@ -79,8 +98,6 @@ function readManifest(currentPath) {
       errors.push('release_manifest_unreadable');
     }
     return null;
-  } finally {
-    if (descriptor !== undefined) fs.closeSync(descriptor);
   }
   if (manifest.product !== 'chefgroep-commander' || ![1, 2].includes(manifest.schema_version)) {
     errors.push('release_manifest_invalid');
@@ -96,11 +113,12 @@ function readArtifactDigest(sha) {
   if (!sha) return missing;
   let text;
   try {
-    text = fs.readFileSync(path.join(installRoot, 'releases', `${sha}.artifact.sha256`), 'utf8');
-  } catch {
+    text = readRegularText(path.join(installRoot, 'releases', `${sha}.artifact.sha256`), 256);
+  } catch (error) {
+    if (error?.code !== 'ENOENT') errors.push('artifact_digest_sidecar_unreadable');
     return missing;
   }
-  const value = text.trim().split(/\s+/)[0].toLowerCase();
+  const value = text.trim().toLowerCase();
   if (!DIGEST_RE.test(value)) {
     errors.push('artifact_digest_sidecar_invalid');
     return missing;
@@ -161,7 +179,9 @@ function vendorRunning() {
     timeout: 5000,
   });
   if (result.error) return null;
-  return result.status === 0;
+  if (result.status === 0) return true;
+  if (result.status === 1) return false;
+  return null;
 }
 
 function isLoopbackOrPrivate(host) {
@@ -196,6 +216,7 @@ async function probeGateway(host, port) {
     execution_mode: null,
     native_configured: null,
     native_available: null,
+    release: null,
     degraded_reasons: [],
   };
   if (!isLoopbackOrPrivate(host)) {
@@ -218,8 +239,19 @@ async function probeGateway(host, port) {
     gateway.protocol_version = body.protocol_version ?? null;
     const runtime = body.runtime || {};
     gateway.execution_mode = runtime.execution_mode || null;
-    gateway.native_configured = runtime.native ? Boolean(runtime.native.configured) : null;
-    gateway.native_available = runtime.native ? Boolean(runtime.native.available) : null;
+    gateway.native_configured =
+      typeof runtime.native?.configured === 'boolean' ? runtime.native.configured : null;
+    gateway.native_available =
+      typeof runtime.native?.available === 'boolean' ? runtime.native.available : null;
+    if (
+      SHA_RE.test(body.release?.source_sha || '') &&
+      DIGEST_RE.test(body.release?.commanderd_sha256 || '')
+    ) {
+      gateway.release = {
+        source_sha: body.release.source_sha,
+        commanderd_sha256: body.release.commanderd_sha256,
+      };
+    }
     gateway.degraded_reasons = Array.isArray(runtime.degraded_reasons)
       ? runtime.degraded_reasons
       : [];

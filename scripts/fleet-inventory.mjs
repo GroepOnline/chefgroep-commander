@@ -115,6 +115,7 @@ function emptyDetail() {
     gateway_reachable: null,
     gateway_status: null,
     execution_mode: null,
+    runtime_source_sha: null,
     vendor_desktop_commander_running: null,
     previous_sha: null,
     staged_shas: [],
@@ -134,6 +135,7 @@ function detailFromProbe(probe, release) {
     gateway_reachable: probe.gateway?.reachable === true,
     gateway_status: probe.gateway?.status ?? null,
     execution_mode: probe.gateway?.execution_mode ?? null,
+    runtime_source_sha: probe.gateway?.release?.source_sha ?? null,
     vendor_desktop_commander_running: probe.vendor_desktop_commander?.running ?? null,
     previous_sha: probe.install?.previous_sha ?? null,
     staged_shas: Array.isArray(probe.install?.staged_shas) ? probe.install.staged_shas : [],
@@ -169,7 +171,7 @@ function observedRelease(release) {
 function healthAndClassification({ probe, release, detail, desired, sourceSha, artifactDigest }) {
   const reasons = [];
   const running = detail.gateway_reachable && probe.gateway?.ok === true;
-  const onDesired = sourceSha === desired.source_sha && artifactDigest === desired.artifact_digest;
+  let onDesired = sourceSha === desired.source_sha && artifactDigest === desired.artifact_digest;
   let health = 'healthy';
   let classification = 'on_desired';
   if (!release) {
@@ -191,6 +193,30 @@ function healthAndClassification({ probe, release, detail, desired, sourceSha, a
   } else if (probe.gateway?.status !== 'healthy') {
     health = 'unhealthy';
     reasons.push('gateway_status_not_healthy');
+  }
+  if (release && running) {
+    if (!probe.gateway?.release || !SHA_RE.test(probe.gateway.release.source_sha || '')) {
+      reasons.push('runtime_release_unverified');
+    } else if (
+      probe.gateway.release.source_sha !== sourceSha ||
+      probe.gateway.release.commanderd_sha256 !== release.commanderd_sha256
+    ) {
+      reasons.push('runtime_release_mismatch');
+    }
+    if (probe.install?.current_sha !== sourceSha) reasons.push('installed_release_path_mismatch');
+    if (
+      reasons.some((reason) =>
+        [
+          'runtime_release_unverified',
+          'runtime_release_mismatch',
+          'installed_release_path_mismatch',
+        ].includes(reason)
+      )
+    ) {
+      onDesired = false;
+      health = 'unhealthy';
+      classification = 'unhealthy';
+    }
   }
   if (desired.native_profile && release) {
     if (detail.execution_mode !== 'native') reasons.push('execution_mode_not_native');

@@ -25,6 +25,7 @@ import {
 } from '../../files/src/workspace-transaction.js';
 import { ServiceControlError, SystemdServiceController } from './service-control.mjs';
 import { probeNativeCommanderd, runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
+import { readGatewayReleaseIdentity } from './release-identity.mjs';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -540,6 +541,7 @@ export function createGateway(options) {
   }
   const nativeCommanderdPath =
     options.nativeCommanderdPath || process.env.COMMANDER_COMMANDERD_BIN || null;
+  const releaseIdentity = readGatewayReleaseIdentity(import.meta.url, nativeCommanderdPath);
   const nativeCommanderdProbe = nativeCommanderdPath
     ? probeNativeCommanderd(nativeCommanderdPath)
     : null;
@@ -1508,6 +1510,7 @@ export function createGateway(options) {
           protocol_version: PROTOCOL_VERSION,
           remote_routes: remoteRouter?.size || 0,
           auth_required: authConfigured,
+          release: releaseIdentity,
           runtime,
         })
       );

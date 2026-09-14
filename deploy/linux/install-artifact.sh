@@ -31,7 +31,9 @@ fi
 if tar -tvzf "$ARTIFACT" | awk 'BEGIN{bad=0} /^[^-d]/ {bad=1} END{exit bad?0:1}'; then
   echo "unsafe artifact member: only regular files and directories are allowed" >&2; exit 1
 fi
-STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
+STAGE="$(mktemp -d)"; TMP_RELEASE=""; TMP_DIGEST_FILE=""
+cleanup() { rm -rf "$STAGE" "${TMP_RELEASE:-}"; rm -f "${TMP_DIGEST_FILE:-}"; }
+trap cleanup EXIT
 tar -xzf "$ARTIFACT" -C "$STAGE"
 if find "$STAGE" ! -type f ! -type d -print -quit | grep -q .; then
   echo "unsafe extracted member: only regular files and directories are allowed" >&2; exit 1
@@ -191,42 +193,89 @@ verify_release_reuse() {
 if [[ -d "$RELEASE" ]]; then
   verify_release_reuse "$RELEASE"
 else
-  TMP_RELEASE="$INSTALL_ROOT/releases/.${SHA}.tmp.$$"
-  mkdir -p "$TMP_RELEASE"
+  TMP_RELEASE="$(mktemp -d "$INSTALL_ROOT/releases/.${SHA}.tmp.XXXXXX")" || {
+    echo "failed to create exclusive release staging directory for $SHA" >&2
+    exit 1
+  }
   cp -a "$STAGE/." "$TMP_RELEASE/"
   chmod -R u+rwX,go-rwx "$TMP_RELEASE"
   [[ "$PROFILE" != native ]] || chmod 0755 "$TMP_RELEASE/bin/commanderd"
   if ! mv -T -n "$TMP_RELEASE" "$RELEASE"; then
-    if [[ ! -d "$RELEASE" || ! -e "$TMP_RELEASE" ]]; then
-      rm -rf "$TMP_RELEASE"
-      echo "failed to stage immutable release $SHA" >&2
-      exit 1
-    fi
+    [[ -d "$RELEASE" ]] || { echo "failed to publish immutable release $SHA" >&2; exit 1; }
   fi
+  # GNU mv -n can return success after skipping a concurrent winner.
   if [[ -e "$TMP_RELEASE" ]]; then
-    rm -rf "$TMP_RELEASE"
     verify_release_reuse "$RELEASE"
+    rm -rf "$TMP_RELEASE"
   fi
+  TMP_RELEASE=""
 fi
 # CHE-200 inventory identity: the tarball digest is not derivable from the extracted tree, so
 # record it next to the release (never inside it, the tree must stay byte-identical for reuse).
 ARTIFACT_DIGEST_FILE="$INSTALL_ROOT/releases/$SHA.artifact.sha256"
-if [[ -e "$ARTIFACT_DIGEST_FILE" ]]; then
-  [[ -f "$ARTIFACT_DIGEST_FILE" && ! -L "$ARTIFACT_DIGEST_FILE" ]] || { echo "artifact digest record for $SHA is not a regular file" >&2; exit 1; }
-  RECORDED_HASH="$(head -n1 "$ARTIFACT_DIGEST_FILE" | awk '{print tolower($1)}')"
+read_artifact_digest_record() {
+  node - "$1" <<'NODE'
+const fs = require('node:fs');
+let fd;
+try {
+  fd = fs.openSync(process.argv[2], fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile()) throw new Error('artifact digest record is not a regular file');
+  if (stat.size < 64 || stat.size > 65) throw new Error('artifact digest record has invalid size');
+  // One bounded read also detects growth after fstat without following a replacement path.
+  const data = Buffer.alloc(66);
+  const bytes = fs.readSync(fd, data, 0, data.length, 0);
+  const digest = data.subarray(0, bytes).toString('utf8');
+  if (!/^[0-9a-f]{64}\n?$/i.test(digest)) throw new Error('artifact digest record is malformed');
+  process.stdout.write(`${digest.trim().toLowerCase()}\n`);
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+} finally {
+  if (fd !== undefined) fs.closeSync(fd);
+}
+NODE
+}
+if [[ -e "$ARTIFACT_DIGEST_FILE" || -L "$ARTIFACT_DIGEST_FILE" ]]; then
+  RECORDED_HASH="$(read_artifact_digest_record "$ARTIFACT_DIGEST_FILE")" || {
+    echo "artifact digest record for $SHA is unsafe" >&2
+    exit 1
+  }
   if [[ "$RECORDED_HASH" != "${ACTUAL_HASH,,}" ]]; then
     echo "artifact digest ${ACTUAL_HASH,,} differs from recorded $RECORDED_HASH for staged release $SHA; use the identical immutable artifact or remove the release" >&2
     exit 1
   fi
 else
-  TMP_DIGEST_FILE="$ARTIFACT_DIGEST_FILE.tmp.$$"
-  ( umask 077; printf '%s\n' "${ACTUAL_HASH,,}" > "$TMP_DIGEST_FILE" )
-  mv -T -n "$TMP_DIGEST_FILE" "$ARTIFACT_DIGEST_FILE" || true
-  if [[ -e "$TMP_DIGEST_FILE" ]]; then
-    rm -f "$TMP_DIGEST_FILE"
-    RECORDED_HASH="$(head -n1 "$ARTIFACT_DIGEST_FILE" 2>/dev/null | awk '{print tolower($1)}')"
-    [[ "$RECORDED_HASH" == "${ACTUAL_HASH,,}" ]] || { echo "concurrent artifact digest record for $SHA differs; use the identical immutable artifact" >&2; exit 1; }
-  fi
+  TMP_DIGEST_FILE="$(mktemp "$INSTALL_ROOT/releases/.${SHA}.artifact.sha256.tmp.XXXXXX")" || {
+    echo "failed to create exclusive artifact digest staging file for $SHA" >&2
+    exit 1
+  }
+  node - "$TMP_DIGEST_FILE" "${ACTUAL_HASH,,}" <<'NODE'
+const fs = require('node:fs');
+let fd;
+try {
+  fd = fs.openSync(process.argv[2], fs.constants.O_WRONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  const stat = fs.fstatSync(fd);
+  if (!stat.isFile() || stat.nlink !== 1 || stat.size !== 0) throw new Error('artifact digest staging file is unsafe');
+  fs.fchmodSync(fd, 0o600);
+  fs.writeFileSync(fd, `${process.argv[3]}\n`);
+  fs.fsyncSync(fd);
+} finally {
+  if (fd !== undefined) fs.closeSync(fd);
+}
+NODE
+  # link is an atomic create-if-absent; -T never follows a destination directory link.
+  ln -T "$TMP_DIGEST_FILE" "$ARTIFACT_DIGEST_FILE" 2>/dev/null || true
+  rm -f "$TMP_DIGEST_FILE"
+  TMP_DIGEST_FILE=""
+  RECORDED_HASH="$(read_artifact_digest_record "$ARTIFACT_DIGEST_FILE")" || {
+    echo "artifact digest record for $SHA is unsafe" >&2
+    exit 1
+  }
+  [[ "$RECORDED_HASH" == "${ACTUAL_HASH,,}" ]] || {
+    echo "concurrent artifact digest record for $SHA differs; use the identical immutable artifact" >&2
+    exit 1
+  }
 fi
 install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then

@@ -66,6 +66,18 @@ Commander still running on a converged device blocks promotion; a ring's `entry_
 every earlier ring is fully on the desired identity with nothing blocked. Exit code `2` means promotion
 is blocked somewhere. The report observes; it does not authorize activation or retirement (CHE-196).
 
+Installed files and the running gateway are separate observations. `/healthz` adds `release`
+with the source SHA, version and native binary digest verified when that gateway starts. This
+identity comes from the loaded gateway's own release directory and stays fixed until restart.
+Source checkouts, missing manifests and binaries outside that release return `release: null`.
+Promotion requires this startup identity to match both the manifest and the SHA in the installed
+release path. Switching `current` without restarting cannot count as an activated release.
+Older gateways without this evidence remain visible but cannot pass the promotion gate.
+
+Probe manifest, digest and config reads reject symlinks, special files and oversized input.
+Vendor detection errors remain unknown; only a successful no-match result proves absence.
+Malformed native health flags never become positive evidence.
+
 ## Host migration
 
 Export while first-party is stopped: `export-state.sh --output=state.tar.gz`. Import defaults to `replacement-device`, which removes `COMMANDER_DEVICE_ID` and `COMMANDER_SESSION_ID` so a second machine cannot impersonate the original. Use `--mode=same-device` only for disaster recovery of the same logical device.
