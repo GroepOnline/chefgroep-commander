@@ -1,0 +1,167 @@
+{
+  "schema_version": "canary-parity/v1",
+  "result": "pass",
+  "fail_reasons": [],
+  "release": {
+    "source_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+    "artifact_digest": "ba43d03b3c2cbba01bbc320927cbb76247d50f227196d792914bf05d02b167e1",
+    "native_component_digest": "5dd64f8526644623ca45a26233ff177988f85b13c5df0ebcb80a389a36d5a5ab",
+    "activated_path": "/home/jan/.local/share/chefgroep-commander/current",
+    "protocol_schema_version": "v1",
+    "runtime_config_fingerprint": "364340b89c6f7f6e8cc8169ab3db720b1e3b7c623968a667d64421fab0b3e7c8",
+    "policy_capability_fingerprint": "aed6d9207e79a026a490b710cc505a426dae94d9e7f4b2ed967539e9fec0635b",
+    "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+    "test_manifest_version": "canary-runtime/v3"
+  },
+  "rollback": {
+    "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+    "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213"
+  },
+  "host": {
+    "architecture": "x64",
+    "commander_host": "127.0.0.1"
+  },
+  "client_paths": [
+    "chatgpt:loopback-http",
+    "local-agent:stdio"
+  ],
+  "client_results": {
+    "chatgpt:loopback-http": [
+      {
+        "id": "initialize",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "tools.list",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "files.read_write",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "search",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "machine.run",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "machine.task",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "restart_reconnect",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "security_matrix",
+        "result": "pass",
+        "detail": "probe_completed"
+      }
+    ],
+    "local-agent:stdio": [
+      {
+        "id": "initialize",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "tools.list",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "files.read_write",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "search",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "machine.run",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "machine.task",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "restart_reconnect",
+        "result": "pass",
+        "detail": "probe_completed"
+      },
+      {
+        "id": "security_matrix",
+        "result": "pass",
+        "detail": "probe_completed"
+      }
+    ]
+  },
+  "collector": {
+    "task_timeout_ms": 90000,
+    "stdio_launcher": {
+      "path": "/home/jan/.local/share/chefgroep-commander/releases/54c9d9f2ea5e8712b870408b8634ba9b240c74f9/packages/mcp-compat/bin/commander-stdio.mjs",
+      "sha256": "87959b38c59c30c0633dd8a664dc44f8f327756484baeb95cac434220726d9d1",
+      "version": "0.2.2"
+    }
+  },
+  "contract_actions": [
+    {
+      "id": "initialize",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    },
+    {
+      "id": "tools.list",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    },
+    {
+      "id": "files.read_write",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    },
+    {
+      "id": "search",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    },
+    {
+      "id": "machine.run",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    },
+    {
+      "id": "machine.task",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    },
+    {
+      "id": "restart_reconnect",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    },
+    {
+      "id": "security_matrix",
+      "result": "pass",
+      "detail": "both_client_paths_completed"
+    }
+  ],
+  "vendor_service_mutated": false,
+  "vendor_service_state": "unknown",
+  "ignored_difference_classes": []
+}

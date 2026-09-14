@@ -1,0 +1,83 @@
+{
+  "schema": "commander-release-transition/v1",
+  "ok": true,
+  "hostname": "chef-platform-aws-01",
+  "operation": "install",
+  "expected_current_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+  "target_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "artifact_sha256": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+  "started_at": "2026-09-14T05:20:31Z",
+  "limits": [
+    "published_tag_and_main_gate_owned_by_parent",
+    "vendor_untouched",
+    "health_and_restart_only_not_behavioral_canary",
+    "SIGKILL_or_host_loss_prevents_automatic_recovery"
+  ],
+  "node_version": "22.23.2",
+  "before": {
+    "config_sha256": "277dc25cdfc90b9c171e257fb6c985b9dc701d5f0c5c3980c4f542a8df7c6b00",
+    "config_mode": 384,
+    "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+    "workspace": "/home/chef/.local/share/chefgroep-commander/canary-workspace-20260914",
+    "workspace_head": "bfbc4c1967fd414e981943ada94aa930ca160a9f",
+    "jobs_path": "/home/chef/.local/state/chefgroep-commander/jobs",
+    "jobs_inode": 5515153,
+    "job_records_sha256": "ab9f5301570856295263a8aa53df23a03e349a8c569032e0603b152e77936522",
+    "source_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+    "native_sha256": "5dd64f8526644623ca45a26233ff177988f85b13c5df0ebcb80a389a36d5a5ab",
+    "process": {
+      "pid": 842515,
+      "start_ticks": "196893112",
+      "cwd": "/home/chef/.local/share/chefgroep-commander/releases/54c9d9f2ea5e8712b870408b8634ba9b240c74f9"
+    },
+    "health": {
+      "status": "healthy",
+      "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+      "execution_mode": "native",
+      "counts": {
+        "jobs_running": 0,
+        "tasks_running": 0,
+        "jobs_lost": 0,
+        "tasks_lost": 0
+      },
+      "release_source_sha": null,
+      "release_version": null,
+      "release_native_sha256": null,
+      "release_identity_limit": "v0.2.2_health_lacks_source_sha"
+    }
+  },
+  "after": {
+    "config_sha256": "277dc25cdfc90b9c171e257fb6c985b9dc701d5f0c5c3980c4f542a8df7c6b00",
+    "config_mode": 384,
+    "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+    "workspace": "/home/chef/.local/share/chefgroep-commander/canary-workspace-20260914",
+    "workspace_head": "bfbc4c1967fd414e981943ada94aa930ca160a9f",
+    "jobs_path": "/home/chef/.local/state/chefgroep-commander/jobs",
+    "jobs_inode": 5515153,
+    "job_records_sha256": "ab9f5301570856295263a8aa53df23a03e349a8c569032e0603b152e77936522",
+    "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+    "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+    "process": {
+      "pid": 872211,
+      "start_ticks": "197244389",
+      "cwd": "/home/chef/.local/share/chefgroep-commander/releases/2a1f05861e34a6b692ada9803fd4d93a0d207406"
+    },
+    "health": {
+      "status": "healthy",
+      "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+      "execution_mode": "native",
+      "counts": {
+        "jobs_running": 0,
+        "tasks_running": 0,
+        "jobs_lost": 0,
+        "tasks_lost": 0
+      },
+      "release_source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+      "release_version": "0.2.3",
+      "release_native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+      "release_identity_limit": null
+    }
+  },
+  "private_log": "/home/chef/.cache/commander-release-20260914/.release-transition-s0i6d4jr/private.log",
+  "finished_at": "2026-09-14T05:20:59Z"
+}

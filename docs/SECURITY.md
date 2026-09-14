@@ -101,7 +101,7 @@ External clients (including ChatGPT) speak Streamable HTTP MCP to the gateway (A
 - **Cloudflare Access/Tunnel** (alternative/fallback public edge): authenticate at Cloudflare Access/OAuth where that path requires it.
 - **Direct Streamable HTTP** and **stdio** remain valid.
 
-Loopback gateway binds are unauthenticated test-only. Gateway-to-device routing uses the private network (Tailscale). `commanderd` has no OpenAI dependency and no public inbound port from any ingress adapter. Device identity should evolve toward per-device keypairs/mTLS-equivalent authenticated channels rather than shared bearer secrets. Do not reintroduce Desktop Commander hosted remote or Supabase.
+Loopback gateway binds are unauthenticated test-only. Gateway-to-device routing uses the private network (Tailscale). `commanderd` has no OpenAI dependency and no public inbound port from any ingress adapter. Device identity should evolve toward per-device keypairs/mTLS-equivalent authenticated channels rather than shared bearer secrets; the target model (keypair pairing with operator-verified fingerprint, four separate device states, signed per-action leases) is `docs/adr/ADR-0017-device-enrollment-and-signed-execution-leases.md`. Do not reintroduce Desktop Commander hosted remote or Supabase.
 
 Enabling the OpenAI adapter is an explicit, optional egress exception. Core daemon/gateway unexpected-egress tests stay fail-closed; they must not require OpenAI reachability.
 

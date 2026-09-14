@@ -44,6 +44,22 @@ Required CI job that fails closed unless the exact PR head satisfies Commander m
 
 Merge-ready proof: required merge-gate SUCCESS and an independent APPROVE covering the same PR-head commit OID. Both conjuncts must match today's head after rebase or a new push. A review on an ungated SHA is not the latch. GitHub may rewrite an old APPROVE onto a newer head OID without minting a new review; that retarget is not exact-head proof. Mint a new APPROVE after merge-gate succeeds on today's head.
 
+### coverage arena
+
+N parallel candidates with **different** briefs and one shared quality rubric. Ship each SHIP case as its own PR. Do not pick one base or graft product code across cases. Coordinator-owned shared wiring (`package.json` lint/test glob) may be patched per branch, then that SHA is re-gated. See `.cursor/skills/chefgroep-arena/`.
+
+### same-brief arena
+
+N parallel attempts at **one** brief. Pick a base and graft losers into it. This is donor `/arena`. ChefGroep overlay uses it only when the artifact is singular and the shapes compete.
+
+### file-ownership wall
+
+Disjoint path set per baker in a coverage arena. Bakers do not edit another case, root `package.json` scripts, or `.husky/`. Crossing the wall is HOLD.
+
+### SHA-scoped judge
+
+An arena verdict binds the baker commit OID the judge was given. A later tip is a different SHA and needs a new gate. Distinct from the merge exact-head latch.
+
 ### unique-diff uniqueness
 
 A branch is unique only when, on paths changed since merge-base with named `origin/main`, the two-dot diff still adds behavior `main` does not implement. Ahead-count and a non-empty three-dot patch after squash are not uniqueness. Class A means unique work to land, park, or hold-without-PR. Class B means leftover or superseded, including diffs that would only delete later `main`-owned lines. Class C means a recovery branch, labeled by name before any diff.

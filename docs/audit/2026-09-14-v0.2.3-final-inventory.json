@@ -1,0 +1,153 @@
+{
+  "schema_version": "fleet-inventory/v1",
+  "generated_at": "2026-09-14T05:35:35.371Z",
+  "desired": {
+    "version": "0.2.3",
+    "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+    "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+    "native_profile": true,
+    "rollback_source_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9"
+  },
+  "rings": [
+    {
+      "name": "canary",
+      "devices": 2,
+      "on_desired": 2,
+      "offline": 0,
+      "blocked": [
+        "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "dev_3f34e265afd9edd9a7abdbdef149b381"
+      ],
+      "promotion_blocked": true,
+      "entry_allowed": true
+    }
+  ],
+  "summary": {
+    "total": 2,
+    "online": 2,
+    "offline": 0,
+    "on_desired": 2,
+    "behind": 0,
+    "digest_drift": 0,
+    "unhealthy": 0,
+    "not_installed": 0,
+    "identity_mismatch": 0,
+    "vendor_running": 2,
+    "promotion_blocked": true,
+    "converged": false,
+    "exceptions": [
+      "dev_450b84a5ad2fba668a0b1b748dc67302",
+      "dev_3f34e265afd9edd9a7abdbdef149b381"
+    ]
+  },
+  "devices": [
+    {
+      "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+      "target": "jan",
+      "ring": "canary",
+      "label": "jan",
+      "connectivity": "online",
+      "classification": "on_desired",
+      "assignment": {
+        "schema_version": "fleet-assignment/v1",
+        "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "desired": {
+          "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+          "native_profile": true
+        },
+        "observed": {
+          "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+          "health": "healthy"
+        },
+        "state": "activated",
+        "abort_class": "on_desired"
+      },
+      "evaluation": {
+        "result": "fail",
+        "reasons": [
+          "vendor_desktop_commander_still_running"
+        ],
+        "promotion_blocked": true
+      },
+      "observed_detail": {
+        "hostname": "jan",
+        "probed_at": "2026-09-14T05:35:34.885Z",
+        "version": "0.2.3",
+        "profile": "native",
+        "artifact_digest_source": "sidecar",
+        "service_active": "active",
+        "gateway_reachable": true,
+        "gateway_status": "healthy",
+        "execution_mode": "native",
+        "runtime_source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "vendor_desktop_commander_running": true,
+        "previous_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+        "staged_shas": [
+          "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+          "a8343229f323a84da1e49ce9dc73157061e326df",
+          "f2f5da0d53b10c81f63b0d0e6f3e2ab2e9b480ed",
+          "f6e2ebf3c70e235d5b25ccade671750a6d1c13ca",
+          "fc58064ce53ff75113ab1c1ad3f182c4001bdd7b"
+        ],
+        "reported_device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "probe_errors": []
+      },
+      "probe_error": null
+    },
+    {
+      "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+      "target": "chef-platform-aws-01",
+      "ring": "canary",
+      "label": "AWS canary peer",
+      "connectivity": "online",
+      "classification": "on_desired",
+      "assignment": {
+        "schema_version": "fleet-assignment/v1",
+        "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "desired": {
+          "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+          "native_profile": true
+        },
+        "observed": {
+          "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+          "health": "healthy"
+        },
+        "state": "activated",
+        "abort_class": "on_desired"
+      },
+      "evaluation": {
+        "result": "fail",
+        "reasons": [
+          "vendor_desktop_commander_still_running"
+        ],
+        "promotion_blocked": true
+      },
+      "observed_detail": {
+        "hostname": "chef-platform-aws-01",
+        "probed_at": "2026-09-14T05:35:35.273Z",
+        "version": "0.2.3",
+        "profile": "native",
+        "artifact_digest_source": "sidecar",
+        "service_active": "active",
+        "gateway_reachable": true,
+        "gateway_status": "healthy",
+        "execution_mode": "native",
+        "runtime_source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "vendor_desktop_commander_running": true,
+        "previous_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+        "staged_shas": [
+          "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "54c9d9f2ea5e8712b870408b8634ba9b240c74f9"
+        ],
+        "reported_device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "probe_errors": []
+      },
+      "probe_error": null
+    }
+  ]
+}

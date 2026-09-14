@@ -1,0 +1,299 @@
+{
+  "schema": "commander-runtime-receipt/v1",
+  "observed_at": "2026-09-14T05:22:49Z",
+  "result": "pass",
+  "hostname": "jan",
+  "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+  "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "version": "0.2.3",
+  "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+  "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+  "config_sha256": "5e0d52654c4a27aac1f7a86a740249755d075c1f4fb8f2dc823b3b682e0da083",
+  "startup_release": {
+    "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+    "version": "0.2.3",
+    "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+  },
+  "legacy_v022_identity_exception": false,
+  "service": {
+    "pid": 2531695,
+    "ppid": 867,
+    "start_ticks": 167332316,
+    "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+  },
+  "runtime_counters": {
+    "jobs_running": 0,
+    "tasks_running": 0,
+    "jobs_lost": 0,
+    "tasks_lost": 0
+  },
+  "workspace_clean": true,
+  "ledgers": [
+    {
+      "ledger": "runtime.json",
+      "present": true,
+      "counts": {
+        "sessions": {
+          "open": 12
+        },
+        "jobs": {},
+        "tasks": {}
+      },
+      "records": []
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "present": true,
+      "counts": {
+        "sessions": {},
+        "jobs": {
+          "exited": 13
+        },
+        "tasks": {}
+      },
+      "records": [
+        {
+          "job_id": "job_928f821056e1354836feb708af1790ce",
+          "state": "exited",
+          "pid": 4056615,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_682a3edb1451f7e84f05454a05fc4d2a",
+          "state": "exited",
+          "pid": 4077969,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_63b7c8f7ac3a38529e31638ea3cc134a",
+          "state": "exited",
+          "pid": 4078339,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_99b50bfe9c379cf2c918f53dd9e47977",
+          "state": "exited",
+          "pid": 2359711,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_93c6eec01861a353a8a31b76deeabf0b",
+          "state": "exited",
+          "pid": 2377094,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_94725de5f0752b5633596394d80a4a85",
+          "state": "exited",
+          "pid": 2378148,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_d9a2f57f10d331d913ef793b45b6d79f",
+          "state": "exited",
+          "pid": 2394059,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_320bd436774471fe441f4441f59c6b7e",
+          "state": "exited",
+          "pid": 2394993,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_a85769584d5f6f8bda789e87f4ee0404",
+          "state": "exited",
+          "pid": 2429075,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_c015ee37e995f9be4b9e62e4956e4a04",
+          "state": "exited",
+          "pid": 2436220,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_396f09135d1284262da7912b6f80f88e",
+          "state": "exited",
+          "pid": 2531682,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_00e4ef2cddc212f6454229dac09633c0",
+          "state": "exited",
+          "pid": 2531924,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_8b89c6efa93ad0d2598667b4e87dae33",
+          "state": "exited",
+          "pid": 2532904,
+          "process_evidence": "absent"
+        }
+      ]
+    },
+    {
+      "ledger": "native-tasks-runtime.json",
+      "present": true,
+      "counts": {
+        "sessions": {},
+        "jobs": {
+          "failed": 1,
+          "exited": 6
+        },
+        "tasks": {
+          "failed": 1,
+          "exited": 6
+        }
+      },
+      "records": [
+        {
+          "job_id": "job_fb9ac815baa48d88cbdd446e7485d091",
+          "state": "failed",
+          "pid": 2359721,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_27d0149d8bdf6d966d50cd25d0fd68a4",
+          "state": "exited",
+          "pid": 2377104,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_e85bb8d03bd822becf250ce9a9bfc3ee",
+          "state": "exited",
+          "pid": 2378157,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_27549b4243a0a6d655acf1547fd4f565",
+          "state": "exited",
+          "pid": 2394070,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_4a9d36e9cef74c22ed38ba09455f560b",
+          "state": "exited",
+          "pid": 2395002,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_2fda5ebc6044534d6997b47575bd894d",
+          "state": "exited",
+          "pid": 2531934,
+          "process_evidence": "absent"
+        },
+        {
+          "job_id": "job_09c9ab7dd1b254255e871a8fa974d874",
+          "state": "exited",
+          "pid": 2532913,
+          "process_evidence": "absent"
+        },
+        {
+          "task_id": "task_b77e86c37b78f68fd8d4fe3d04498b4b",
+          "state": "failed",
+          "pid": null,
+          "process_evidence": "no_pid_recorded",
+          "job_id": "job_fb9ac815baa48d88cbdd446e7485d091"
+        },
+        {
+          "task_id": "task_7d55064f506df551c9273df38415b2c3",
+          "state": "exited",
+          "pid": null,
+          "process_evidence": "no_pid_recorded",
+          "job_id": "job_27d0149d8bdf6d966d50cd25d0fd68a4"
+        },
+        {
+          "task_id": "task_0716bd4812652bcc0843bcecd5abe101",
+          "state": "exited",
+          "pid": null,
+          "process_evidence": "no_pid_recorded",
+          "job_id": "job_e85bb8d03bd822becf250ce9a9bfc3ee"
+        },
+        {
+          "task_id": "task_8c30791c564e63fba70a395b87091c21",
+          "state": "exited",
+          "pid": null,
+          "process_evidence": "no_pid_recorded",
+          "job_id": "job_27549b4243a0a6d655acf1547fd4f565"
+        },
+        {
+          "task_id": "task_29f7a73510f4264c2ddb088f4a0a7b08",
+          "state": "exited",
+          "pid": null,
+          "process_evidence": "no_pid_recorded",
+          "job_id": "job_4a9d36e9cef74c22ed38ba09455f560b"
+        },
+        {
+          "task_id": "task_504a4a0cc69d22509c963f1734130e20",
+          "state": "exited",
+          "pid": null,
+          "process_evidence": "no_pid_recorded",
+          "job_id": "job_2fda5ebc6044534d6997b47575bd894d"
+        },
+        {
+          "task_id": "task_4a16b51f3d3290c3a8754bcb489b0026",
+          "state": "exited",
+          "pid": null,
+          "process_evidence": "no_pid_recorded",
+          "job_id": "job_09c9ab7dd1b254255e871a8fa974d874"
+        }
+      ]
+    }
+  ],
+  "firstparty_descendants": [
+    {
+      "pid": 2531921,
+      "ppid": 2531695,
+      "start_ticks": 167335337,
+      "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+    },
+    {
+      "pid": 2531933,
+      "ppid": 2531695,
+      "start_ticks": 167335356,
+      "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+    }
+  ],
+  "firstparty_cgroup": [
+    {
+      "pid": 2531695,
+      "ppid": 867,
+      "start_ticks": 167332316,
+      "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+    },
+    {
+      "pid": 2531921,
+      "ppid": 2531695,
+      "start_ticks": 167335337,
+      "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+    },
+    {
+      "pid": 2531933,
+      "ppid": 2531695,
+      "start_ticks": 167335356,
+      "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+    }
+  ],
+  "vendor_observation_only": [
+    {
+      "pid": 2523231,
+      "ppid": 1,
+      "start_ticks": 167300612,
+      "cgroup": "0::/system.slice/desktop-commander-remote.service"
+    },
+    {
+      "pid": 2523306,
+      "ppid": 2523231,
+      "start_ticks": 167300848,
+      "cgroup": "0::/system.slice/desktop-commander-remote.service"
+    },
+    {
+      "pid": 2645489,
+      "ppid": 2645270,
+      "start_ticks": 114090663,
+      "cgroup": "0::/user.slice/user-1000.slice/session-c36659.scope"
+    }
+  ],
+  "codex_launcher_sha256": "ab4ad21dc21047e09102c4ebdeeb34fc19cb3668d757d66b4fd9aeb9f51d5134"
+}

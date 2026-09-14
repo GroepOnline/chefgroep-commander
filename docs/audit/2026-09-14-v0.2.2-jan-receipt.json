@@ -1,0 +1,142 @@
+{
+  "observed_at": "2026-09-14T03:58:21Z",
+  "service": {
+    "MainPID": "2393777",
+    "ActiveState": "active",
+    "ActiveEnterTimestamp": "Mon 2026-09-14 05:55:48 CEST"
+  },
+  "health": {
+    "ok": true,
+    "status": "healthy",
+    "service": "chefgroep-commander-gateway",
+    "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+    "protocol_version": "2025-06-18",
+    "remote_routes": 0,
+    "auth_required": false,
+    "runtime": {
+      "status": "healthy",
+      "ok": true,
+      "execution_mode": "native",
+      "native": {
+        "configured": true,
+        "available": true
+      },
+      "persistence": {
+        "configured": true,
+        "runtime_ledger": "ok",
+        "native_run_ledger": "ok",
+        "native_task_ledger": "ok"
+      },
+      "runtime": {
+        "jobs_running": 0,
+        "jobs_lost": 0,
+        "tasks_running": 0,
+        "tasks_lost": 0
+      },
+      "degraded_reasons": []
+    }
+  },
+  "workspace_clean": true,
+  "jobs": [
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_928f821056e1354836feb708af1790ce",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_682a3edb1451f7e84f05454a05fc4d2a",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_63b7c8f7ac3a38529e31638ea3cc134a",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_99b50bfe9c379cf2c918f53dd9e47977",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_93c6eec01861a353a8a31b76deeabf0b",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_94725de5f0752b5633596394d80a4a85",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_d9a2f57f10d331d913ef793b45b6d79f",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "job_id": "job_320bd436774471fe441f4441f59c6b7e",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-tasks-runtime.json",
+      "job_id": "job_fb9ac815baa48d88cbdd446e7485d091",
+      "state": "failed",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-tasks-runtime.json",
+      "job_id": "job_27d0149d8bdf6d966d50cd25d0fd68a4",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-tasks-runtime.json",
+      "job_id": "job_e85bb8d03bd822becf250ce9a9bfc3ee",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-tasks-runtime.json",
+      "job_id": "job_27549b4243a0a6d655acf1547fd4f565",
+      "state": "exited",
+      "pid_live": false
+    },
+    {
+      "ledger": "native-tasks-runtime.json",
+      "job_id": "job_4a9d36e9cef74c22ed38ba09455f560b",
+      "state": "exited",
+      "pid_live": false
+    }
+  ],
+  "vendor_processes": [
+    {
+      "pid": 2325764,
+      "same_process": false
+    },
+    {
+      "pid": 2325794,
+      "same_process": false
+    },
+    {
+      "pid": 2645489,
+      "same_process": true
+    }
+  ],
+  "operator_restart": {
+    "previous_pid": 2376903,
+    "new_pid": 2393777,
+    "at_utc": "2026-09-14T03:55:48Z"
+  },
+  "codex_launcher_sha256": "ab4ad21dc21047e09102c4ebdeeb34fc19cb3668d757d66b4fd9aeb9f51d5134",
+  "child_memories": false,
+  "child_sessions": "ephemeral"
+}
