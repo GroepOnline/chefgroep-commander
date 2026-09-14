@@ -195,7 +195,12 @@ function healthAndClassification({ probe, release, detail, desired, sourceSha, a
     reasons.push('gateway_status_not_healthy');
   }
   if (release && running) {
-    if (!probe.gateway?.release || !SHA_RE.test(probe.gateway.release.source_sha || '')) {
+    if (
+      !probe.gateway?.release ||
+      !SHA_RE.test(probe.gateway.release.source_sha || '') ||
+      !DIGEST_RE.test(probe.gateway.release.commanderd_sha256 || '') ||
+      !DIGEST_RE.test(release.commanderd_sha256 || '')
+    ) {
       reasons.push('runtime_release_unverified');
     } else if (
       probe.gateway.release.source_sha !== sourceSha ||

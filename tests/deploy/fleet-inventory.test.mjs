@@ -171,6 +171,10 @@ test('unreachable probe is offline exception, never success', () => {
 test('promotion requires running release identity and matching installed path, not just current manifest', () => {
   for (const [overrides, reason] of [
     [{ gateway: { release: null } }, 'runtime_release_unverified'],
+    [
+      { gateway: { release: { commanderd_sha256: null } }, release: { commanderd_sha256: null } },
+      'runtime_release_unverified',
+    ],
     [{ gateway: { release: { source_sha: OLD_SHA } } }, 'runtime_release_mismatch'],
     [{ gateway: { release: { commanderd_sha256: 'f'.repeat(64) } } }, 'runtime_release_mismatch'],
     [{ install: { current_sha: OLD_SHA } }, 'installed_release_path_mismatch'],
