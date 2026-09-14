@@ -14,8 +14,8 @@ Live PTYs/processes are device-local runtime state and are not migrated as runni
 
 The [Jan/AWS recovery investigation](audit/2026-09-14-vendor-recovery-gate.md)
 demonstrates this boundary with disposable native jobs and a real Herdr PTY.
-It also found vendor-owned live workloads outside the named vendor system
-services. Service state alone is therefore insufficient for retirement safety;
+It also found live workloads beneath vendor process trees outside the named
+vendor system services. Ancestry alone does not establish a live dependency. Service state alone is therefore insufficient for retirement safety;
 qualify the relevant process owners, descendants and recovery behavior before
 changing an existing runtime.
 

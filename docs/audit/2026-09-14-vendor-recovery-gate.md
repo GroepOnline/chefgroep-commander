@@ -1,8 +1,8 @@
 # Vendor recovery gate, 2026-09-14
 
 The Jan/AWS v0.2.3 canary remains healthy. Vendor retirement and M5 remain
-blocked because live vendor-owned workloads have no demonstrated lossless
-recovery procedure. This investigation did not stop an installed service or an
+blocked because live workloads observed beneath vendor process trees have no
+demonstrated preservation procedure for vendor removal. This investigation did not stop an installed service or an
 existing session. It exercised disposable native jobs and a separate Herdr
 server, then re-observed both hosts.
 
@@ -108,8 +108,9 @@ token or an expiring authorization artifact. The repository contracts do not
 require such an artifact here.
 
 CHE-196 retirement acceptance remains unsatisfied. Current code and the disposable tests do not supply a
-lossless transition for the identified existing vendor session/job handles and
-live state. A future transition must either prove preservation for that actual
+lossless transition for the identified existing Herdr/session live state, or
+establish that the vendor ancestor can be removed without losing required
+handles, output buffers, jobs or client access. A future transition must either prove preservation for that actual
 ownership shape, or establish an explicitly accepted quiesced checkpoint after
 the affected work is complete. Restarting the vendor service or switching the
 first-party release symlink cannot recreate those in-memory handles.
