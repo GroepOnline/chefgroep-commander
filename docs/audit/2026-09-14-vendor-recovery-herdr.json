@@ -1,0 +1,74 @@
+{
+  "schema": "commander-disposable-herdr/v1",
+  "started_at": "2026-09-14T17:38:47Z",
+  "private_root": "/tmp/commander-m4-disposable-herdr-dgw7mgxl",
+  "binary": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+  "binary_sha256": "f8163eb1e4883cc0650aec9a59d8e9f99824f25b210daa3fbe48221ee1f578f7",
+  "existing_server_mutated": false,
+  "vendor_mutated": false,
+  "update_checks_disabled_by_private_config": true,
+  "egress_measured": false,
+  "events": [
+    {
+      "step": "api_reconnect",
+      "same_shell_pid": 3722287,
+      "shell_has_real_pty": true,
+      "volatile_memory_preserved": true,
+      "ownership_chain": [
+        {
+          "pid": 3722287,
+          "start_ticks": 171756407,
+          "state": "S",
+          "ppid": 3722276,
+          "pgid": 3722287,
+          "session": 3722287,
+          "tty": 34829
+        },
+        {
+          "pid": 3722276,
+          "start_ticks": 171756379,
+          "state": "S",
+          "ppid": 3722275,
+          "pgid": 3722276,
+          "session": 3722276,
+          "tty": 34823
+        }
+      ]
+    },
+    {
+      "step": "server_stop_restart",
+      "layout_restored": true,
+      "old_pid": 3722287,
+      "new_pid": 3722320,
+      "old_shell_gone": true,
+      "volatile_memory_restored": false,
+      "first_party_session_file_preserved": true,
+      "old_pane_id": "w1:p1",
+      "new_pane_id": "w1:p1",
+      "private_sockets_closed_before_restart": true,
+      "new_ownership_chain": [
+        {
+          "pid": 3722320,
+          "start_ticks": 171756445,
+          "state": "S",
+          "ppid": 3722314,
+          "pgid": 3722320,
+          "session": 3722320,
+          "tty": 34830
+        },
+        {
+          "pid": 3722314,
+          "start_ticks": 171756442,
+          "state": "S",
+          "ppid": 3722275,
+          "pgid": 3722314,
+          "session": 3722314,
+          "tty": 34829
+        }
+      ]
+    }
+  ],
+  "result": "pass",
+  "remaining_owned_processes": [],
+  "finished_at": "2026-09-14T17:38:48Z"
+}

@@ -1,0 +1,84 @@
+{
+  "schema": "commander-disposable-native/v1",
+  "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+  "started_at": "2026-09-14T17:32:11Z",
+  "private_root": "/tmp/commander-m4-disposable-native-p4mecrmm",
+  "device_id": "dev_m4_p4mecrmm",
+  "events": [
+    {
+      "step": "io",
+      "pass": true,
+      "uses_real_pty": false,
+      "snapshot": {
+        "device_id": "dev_m4_p4mecrmm",
+        "session_id": "ses_m4_disposable",
+        "job_id": "job_m4_io",
+        "pid": 3713695,
+        "pgid": 3713695,
+        "state": "exited",
+        "exit_code": 0,
+        "signal": null,
+        "stdout": "tty=False\necho=disposable-io\n",
+        "stderr": "",
+        "stdout_cursor": 29,
+        "stderr_cursor": 0
+      }
+    },
+    {
+      "step": "normal_shutdown",
+      "pass": true,
+      "job_state": "cancelled"
+    },
+    {
+      "step": "owner_crash_restart",
+      "pass": true,
+      "ready": {
+        "event": "ready",
+        "device_id": "dev_m4_p4mecrmm",
+        "reconcile": {
+          "jobs_checked": 1,
+          "process_groups_killed": 1,
+          "jobs_lost": 1,
+          "tasks_lost": 1
+        }
+      },
+      "job": {
+        "job_id": "job_m4_crash",
+        "session_id": "ses_m4_disposable",
+        "pid": 3713702,
+        "pgid": 3713702,
+        "state": "lost",
+        "exit_code": null,
+        "signal": null,
+        "runtime_owner": "commanderd",
+        "reason": "native_owner_restart_not_reattachable",
+        "updated_at_ms": 1789407131647
+      },
+      "task": {
+        "task_id": "task_m4_crash",
+        "session_id": "ses_m4_disposable",
+        "job_id": "job_m4_crash",
+        "agent_type": "synthetic",
+        "cwd": "/tmp/commander-m4-disposable-native-p4mecrmm",
+        "state": "lost",
+        "reason": "native_linked_job_lost_after_restart",
+        "updated_at_ms": 1789407131647
+      },
+      "prior_live_snapshot_available": false,
+      "owned_orphan_reaped": true
+    }
+  ],
+  "installed_services_mutated": false,
+  "vendor_mutated": false,
+  "session_store": {
+    "identity_restored": true,
+    "cwd_restored": true,
+    "overlay_restored": true,
+    "public_values_omitted": true,
+    "cross_device_rejected": true
+  },
+  "result": "pass",
+  "remaining_owned_processes": [],
+  "finished_at": "2026-09-14T17:32:11Z"
+}
