@@ -69,8 +69,12 @@ preservation, not comparison of valuable shell memory.
 
 ## Controlled ancestor-loss experiment
 
-The [helper](disposable-ancestor.py) used Jan's exact installed vendor 0.2.48 and
-Herdr 0.8.6 binaries. It created a fresh network namespace containing only
+The experiment used Jan's exact installed vendor 0.2.48 and Herdr 0.8.6 binaries.
+The [reproduction helper](disposable-ancestor.py) differs from the retained
+executed helper only in Python statement formatting. Their parsed syntax trees
+are identical; both byte hashes and that equivalence are recorded in the manifest.
+
+The experiment created a fresh network namespace containing only
 loopback, a private HOME/XDG/config/workspace and fresh sockets. It created five
 fish shells and synthetic volatile markers, whose values were written to
 private observation files before and after each transition. Vendor MCP stdio
