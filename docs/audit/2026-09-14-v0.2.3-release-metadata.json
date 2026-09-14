@@ -1,0 +1,52 @@
+{
+  "assets": [
+    {
+      "apiUrl": "https://api.github.com/repos/GroepOnline/chefgroep-commander/releases/assets/562648577",
+      "contentType": "application/x-gtar",
+      "createdAt": "2026-09-14T05:17:37Z",
+      "digest": "sha256:7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+      "downloadCount": 0,
+      "id": "RA_kwDOUBlZSM4hiVYB",
+      "label": "",
+      "name": "chefgroep-commander-2a1f05861e34-x86_64-unknown-linux-gnu.tar.gz",
+      "size": 12352093,
+      "state": "uploaded",
+      "updatedAt": "2026-09-14T05:17:39Z",
+      "url": "https://github.com/GroepOnline/chefgroep-commander/releases/download/v0.2.3/chefgroep-commander-2a1f05861e34-x86_64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "apiUrl": "https://api.github.com/repos/GroepOnline/chefgroep-commander/releases/assets/562648579",
+      "contentType": "application/octet-stream",
+      "createdAt": "2026-09-14T05:17:38Z",
+      "digest": "sha256:d59145f4ed4f78c4d9d8f84f5d02afeac5963ecebd7abc41293170582e6c08e0",
+      "downloadCount": 0,
+      "id": "RA_kwDOUBlZSM4hiVYD",
+      "label": "",
+      "name": "chefgroep-commander-2a1f05861e34-x86_64-unknown-linux-gnu.tar.gz.sha256",
+      "size": 131,
+      "state": "uploaded",
+      "updatedAt": "2026-09-14T05:17:38Z",
+      "url": "https://github.com/GroepOnline/chefgroep-commander/releases/download/v0.2.3/chefgroep-commander-2a1f05861e34-x86_64-unknown-linux-gnu.tar.gz.sha256"
+    },
+    {
+      "apiUrl": "https://api.github.com/repos/GroepOnline/chefgroep-commander/releases/assets/562648576",
+      "contentType": "application/octet-stream",
+      "createdAt": "2026-09-14T05:17:37Z",
+      "digest": "sha256:bb167a50cf19d1cd4c1c1ea4cb9bb4f392cc80ea5351c8953d87775e5a502b80",
+      "downloadCount": 0,
+      "id": "RA_kwDOUBlZSM4hiVYA",
+      "label": "",
+      "name": "SHA256SUMS",
+      "size": 1690913,
+      "state": "uploaded",
+      "updatedAt": "2026-09-14T05:17:38Z",
+      "url": "https://github.com/GroepOnline/chefgroep-commander/releases/download/v0.2.3/SHA256SUMS"
+    }
+  ],
+  "body": "Immutable native artifact for ChefGroep Commander v0.2.3.\n\n- Source SHA: 2a1f05861e34a6b692ada9803fd4d93a0d207406\n- Git tree: 72f50387e8793d398f5e2e2c0bd56edb09fd678a\n- Native target: x86_64-unknown-linux-gnu\n- rustc: rustc 1.98.0 (88d9e12ae 2026-08-18);binary: rustc;commit-hash: 88d9e12ae178fab0fb5cc050a94da85685d449ea;commit-date: 2026-08-18;host: x86_64-unknown-linux-gnu;release: 1.98.0;LLVM version: 22.1.8\n- Donor pin: v0.2.47 9bd8422dd676d5ab93d977bcdcafb3ec58788bd3\n- Rollback target: v0.2.2\n\nCanary-to-stable promotion must reuse this artifact. Do not rebuild between stages. See docs/RELEASE.md.\n",
+  "isDraft": false,
+  "isPrerelease": false,
+  "publishedAt": "2026-09-14T05:17:39Z",
+  "tagName": "v0.2.3",
+  "url": "https://github.com/GroepOnline/chefgroep-commander/releases/tag/v0.2.3"
+}

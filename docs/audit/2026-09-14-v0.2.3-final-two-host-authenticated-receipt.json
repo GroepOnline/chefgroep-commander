@@ -1,0 +1,252 @@
+{
+  "schema": "commander-two-host-canary/v1",
+  "test_id": "fc3e9a7f-4a4c-4e68-84ae-6e17c2f5e463",
+  "started_at": "2026-09-14T05:33:47Z",
+  "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+  "limits": [
+    "side_by_side_only",
+    "vendor_untouched_not_vendor_off_proof",
+    "no_task_on_aws_acceptance",
+    "no_stable_ring_promotion",
+    "ordinary_failures_and_signals_cleanup;_SIGKILL_or_host_loss_requires_recover"
+  ],
+  "before": {
+    "jan": {
+      "side": "jan",
+      "hostname": "jan",
+      "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+      "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+      "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+      "artifact_evidence": "installer_digest_sidecar",
+      "manifest_sha256": "16542362a24ce0f5d2741c913a7cc362afc5fbc9679b9ce9cd8851df65a3d23f",
+      "config_sha256": "5e0d52654c4a27aac1f7a86a740249755d075c1f4fb8f2dc823b3b682e0da083",
+      "config_mode": 384,
+      "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+      "workspace": "/home/jan/.local/share/chefgroep-commander/canary-workspace-20260914",
+      "health": {
+        "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "status": "healthy",
+        "execution_mode": "native",
+        "auth_required": false,
+        "remote_routes": 0,
+        "runtime": {
+          "jobs_running": 0,
+          "jobs_lost": 0,
+          "tasks_running": 0,
+          "tasks_lost": 0
+        }
+      },
+      "children": {
+        "supervisor_children": 0,
+        "workload_children": 0
+      }
+    },
+    "aws": {
+      "side": "aws",
+      "hostname": "chef-platform-aws-01",
+      "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+      "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+      "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+      "artifact_evidence": "installer_digest_sidecar",
+      "manifest_sha256": "16542362a24ce0f5d2741c913a7cc362afc5fbc9679b9ce9cd8851df65a3d23f",
+      "config_sha256": "277dc25cdfc90b9c171e257fb6c985b9dc701d5f0c5c3980c4f542a8df7c6b00",
+      "config_mode": 384,
+      "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+      "workspace": "/home/chef/.local/share/chefgroep-commander/canary-workspace-20260914",
+      "health": {
+        "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "status": "healthy",
+        "execution_mode": "native",
+        "auth_required": false,
+        "remote_routes": 0,
+        "runtime": {
+          "jobs_running": 0,
+          "jobs_lost": 0,
+          "tasks_running": 0,
+          "tasks_lost": 0
+        }
+      },
+      "children": {
+        "supervisor_children": 0,
+        "workload_children": 0
+      },
+      "probe_sha256": "ffea308022485bf578a15a90722fe7bfad071549bde0ef1f38a79c63716a82cf"
+    }
+  },
+  "prepared": {
+    "aws": {
+      "original_sha256": "277dc25cdfc90b9c171e257fb6c985b9dc701d5f0c5c3980c4f542a8df7c6b00",
+      "prepared_sha256": "d2a2e88608dfd31513aac630d0fdab7634c083a947918d67b518a701a3637cd6",
+      "transaction": "/home/chef/.local/state/chefgroep-commander/two-host/fc3e9a7f-4a4c-4e68-84ae-6e17c2f5e463"
+    },
+    "jan": {
+      "original_sha256": "5e0d52654c4a27aac1f7a86a740249755d075c1f4fb8f2dc823b3b682e0da083",
+      "prepared_sha256": "b89d4334440ca0cf1232505526121d379e8c7fc89f73bf492fff4e3f87aec4b0",
+      "transaction": "/home/jan/.local/state/chefgroep-commander/two-host/fc3e9a7f-4a4c-4e68-84ae-6e17c2f5e463"
+    }
+  },
+  "cleanup": {
+    "jan": {
+      "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+      "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+      "health": {
+        "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "status": "healthy",
+        "execution_mode": "native",
+        "auth_required": false,
+        "remote_routes": 0,
+        "runtime": {
+          "jobs_running": 0,
+          "jobs_lost": 0,
+          "tasks_running": 0,
+          "tasks_lost": 0
+        }
+      },
+      "children": {
+        "supervisor_children": 0,
+        "workload_children": 0
+      },
+      "config_sha256": "5e0d52654c4a27aac1f7a86a740249755d075c1f4fb8f2dc823b3b682e0da083",
+      "byte_exact_restored": true
+    },
+    "aws": {
+      "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+      "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+      "health": {
+        "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "status": "healthy",
+        "execution_mode": "native",
+        "auth_required": false,
+        "remote_routes": 0,
+        "runtime": {
+          "jobs_running": 0,
+          "jobs_lost": 0,
+          "tasks_running": 0,
+          "tasks_lost": 0
+        }
+      },
+      "children": {
+        "supervisor_children": 0,
+        "workload_children": 0
+      },
+      "config_sha256": "277dc25cdfc90b9c171e257fb6c985b9dc701d5f0c5c3980c4f542a8df7c6b00",
+      "byte_exact_restored": true
+    },
+    "tunnel_reaped": true,
+    "forward_port_released": true,
+    "probe_pid_absence": {
+      "jan": {
+        "all_absent": true,
+        "pids": [
+          {
+            "pid": 2580346,
+            "absent": true
+          }
+        ]
+      },
+      "aws": {
+        "all_absent": true,
+        "pids": [
+          {
+            "pid": 901809,
+            "absent": true
+          }
+        ]
+      }
+    }
+  },
+  "ok": true,
+  "temporary_health": {
+    "aws": {
+      "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+      "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+      "health": {
+        "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "status": "healthy",
+        "execution_mode": "native",
+        "auth_required": true,
+        "remote_routes": 0,
+        "runtime": {
+          "jobs_running": 0,
+          "jobs_lost": 0,
+          "tasks_running": 0,
+          "tasks_lost": 0
+        }
+      },
+      "children": {
+        "supervisor_children": 0,
+        "workload_children": 0
+      }
+    },
+    "jan": {
+      "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+      "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+      "health": {
+        "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "status": "healthy",
+        "execution_mode": "native",
+        "auth_required": true,
+        "remote_routes": 1,
+        "runtime": {
+          "jobs_running": 0,
+          "jobs_lost": 0,
+          "tasks_running": 0,
+          "tasks_lost": 0
+        }
+      },
+      "children": {
+        "supervisor_children": 0,
+        "workload_children": 0
+      }
+    }
+  },
+  "probe_helper_sha256": "184af359fea1b6447464b4aa0f50f9c8c60fa7e09bca33340d2a61898ab9f426",
+  "probes": {
+    "assertions": [
+      "activated_native_source_matches",
+      "required_tools_available",
+      "peer_requires_temporary_bearer",
+      "jan_native_run:structured_success",
+      "jan_real_hostname_and_device",
+      "jan_real_process_address",
+      "jan_native_run:structured_success",
+      "jan_native_owner_terminal",
+      "aws_native_run:structured_success",
+      "aws_real_hostname_and_device",
+      "aws_real_process_address",
+      "aws_native_run:structured_success",
+      "aws_native_owner_terminal",
+      "aws_workspace:structured_success",
+      "remote_probe_read_matches_preflight",
+      "aws_workspace:structured_success",
+      "remote_probe_search_matches",
+      "unknown_device_rejected",
+      "jan_job_rejected_on_other_device",
+      "aws_job_rejected_on_other_device",
+      "missing_device_rejected"
+    ],
+    "jobs": [
+      {
+        "side": "jan",
+        "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "job_id": "job_111684a137917dd6d7932b5bc1c67620",
+        "pid": 2580346,
+        "owner": "commanderd",
+        "state": "exited"
+      },
+      {
+        "side": "aws",
+        "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "job_id": "job_f0c13a3ce2ad606ccbf37a58f4712808",
+        "pid": 901809,
+        "owner": "commanderd",
+        "state": "exited"
+      }
+    ],
+    "helper_source_sha256": "207ca6bcd7d89a1754f9f7745d26abb3b36597b2143d2ae8bc6105b54bf47efd",
+    "ok": true
+  },
+  "failure": null,
+  "finished_at": "2026-09-14T05:33:55Z"
+}

@@ -1,0 +1,12 @@
+{
+  "schema": "commander-readonly-performance-sample/v1",
+  "observed_at": "2026-09-14T05:32:19Z",
+  "host": "chef-platform-aws-01",
+  "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "tree_entries": 13835,
+  "sample_stat_processes": 512,
+  "sample_seconds": 2.011,
+  "single_process_all_lstat_seconds": 0.097,
+  "operation": "read-only installed release metadata sampling",
+  "limit": "sample is not a timed full installer execution; original60s activation timeout and recovery recorded separately"
+}
