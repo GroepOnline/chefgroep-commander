@@ -38,6 +38,29 @@ execution belong on an approved fleet/CI target; a failed fleet route does not
 authorize falling back to a laptop build. Daytona remains a governed execution
 provider, not a substitute GitHub merge queue or independent reviewer.
 
+## Isolation and stack procedure
+
+Joep isolates with registered linked worktrees under
+`../.worktrees/chefgroep-commander/`. Do not nest `.worktrees/` inside the
+product checkout. Generic skill defaults that gitignore `.worktrees/` inside the
+clone do not override this layout.
+
+Cloud isolation is sequential checkout of one pull-request head on the agent VM,
+not Joep’s sibling prefix. Do not add worktrees under `/workspace`. Restore
+`docs/audit/egress-scan.json` before switching heads if the Node suite rewrote
+it.
+
+Stack procedure: one GitHub pull request is one exact-head evidence unit.
+Owners stop at STACK-READY. The operator lands after the exact-head latch.
+Tracked `.cursor/settings.json` stays Compound Engineering disabled and does not
+list pstack. Isolation here does not vendor a `pstack/` tree and does not use
+Origin `gh stack` as the merge queue.
+
+Never `git worktree remove --force` a linked worktree whose dirty state is not
+this agent's. See `docs/reviews/40-REVIEW.md`. Feature remotes prune only after
+`scripts/classify-unique-refs.mjs` reports class B versus named `origin/main`.
+Recovery refs stay until hunk-by-hunk review.
+
 ## Consolidation record — 2026-09-06
 
 The old wrapper tracked only `.gitignore` and `AGENTS.md` and had no remote.
