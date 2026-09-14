@@ -1,0 +1,37 @@
+{
+  "source_commit": "887fa21709c833677c37797c3b491b47cd505328",
+  "installed": true,
+  "installed_at": "2026-09-14T23:40:49.800155+00:00",
+  "before_sha256": "739f8af6f5d3d5e64a45fc6db58d3b70906efb1642c64ff209f6cf41f48c4a13",
+  "after_sha256": "f24d27174976c02a9c697bf114df4ae058fb58358caf871ba79676eb8c56c52f",
+  "file_scope": [
+    "herdr-chatgpt-bridge/SKILL.md"
+  ],
+  "preimage_guard": "SHA256, inode, mtime, ctime, owner and mode checked immediately before atomic os.replace; advisory lock on preimage inode",
+  "atomicity": "single-file replacement; no filesystem-wide transaction or guarantee against noncooperating concurrent writers",
+  "installed_frontmatter_preserved": true,
+  "sidecar_and_adapter_symlinks_preserved": true,
+  "rollback_precondition_sha256": "f24d27174976c02a9c697bf114df4ae058fb58358caf871ba79676eb8c56c52f",
+  "packages_source_sha": "887fa21709c833677c37797c3b491b47cd505328",
+  "package_count": 3,
+  "packages_source_dirty": false,
+  "package_entries_verified": true,
+  "chatgpt_uploaded": false,
+  "chatgpt_adoption_verified": false,
+  "clients_reloaded": false,
+  "transports_restarted": false,
+  "remote_ci_complete": false,
+  "remote_ci_queued": [
+    "no-intel-regression",
+    "skillbeheer",
+    "validate"
+  ],
+  "runrun_changed": false,
+  "target_relative": "herdr-chatgpt-bridge/SKILL.md",
+  "provenance": {
+    "raw_receipt": "chefgroep-skills/runtime/commander-routing-887fa21709c833677c37797c3b491b47cd505328/installation-receipt.json",
+    "raw_sha256": "21184504ab2f0a00b0a5410bcb31c0b50cd6e81795b2a566d9e8de2721c0ca10",
+    "byte_identical": false,
+    "transformation": "Omit absolute installed and rollback paths; retain source, installed hashes, scoped effects and acceptance limits."
+  }
+}

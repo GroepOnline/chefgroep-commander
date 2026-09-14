@@ -1,0 +1,42 @@
+{
+  "at": "20260914T232721Z",
+  "host": "chef-platform-aws-01",
+  "before_sha256": "b7cc16704dd374b197df90c2bf6fdfea2a78ac59a6765f59b8e7d0a13530166b",
+  "after_sha256": "a211a370136c62fd6b49e7832a979510a6b1b268e8f43ddaff762aec8e2a2f44",
+  "before_processes": [
+    {
+      "pid": 1292932,
+      "start_ticks": "203612956",
+      "exe": "/usr/bin/node"
+    },
+    {
+      "pid": 901845,
+      "start_ticks": "197321917",
+      "exe": "/usr/bin/node"
+    }
+  ],
+  "before_guard_sha256": "8bbb08aec354ea6adedf6ed5648551f840f88525c12dbdb1b7ec9937af2b4559",
+  "before_enabled": "disabled",
+  "result": "activated",
+  "enabled": true,
+  "freebind": true,
+  "after_guard_sha256": "8bbb08aec354ea6adedf6ed5648551f840f88525c12dbdb1b7ec9937af2b4559",
+  "after_processes": [
+    {
+      "pid": 1292932,
+      "start_ticks": "203612956",
+      "exe": "/usr/bin/node"
+    },
+    {
+      "pid": 901845,
+      "start_ticks": "197321917",
+      "exe": "/usr/bin/node"
+    }
+  ],
+  "after_listeners": [
+    "LISTEN 0      511                      127.0.0.1:18794      0.0.0.0:*    users:((\"node\",pid=1292932,fd=22))                        ",
+    "LISTEN 0      511                      127.0.0.1:18791      0.0.0.0:*    users:((\"node\",pid=901845,fd=22))                         ",
+    "LISTEN 0      4096               100.100.163.100:18794      0.0.0.0:*    users:((\"systemd\",pid=1,fd=118))                          "
+  ],
+  "host_receipt": "/var/lib/commander-dev-ingress/freebind-20260914T232721Z/receipt.json"
+}

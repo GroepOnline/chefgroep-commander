@@ -1,0 +1,67 @@
+{
+  "schema": "commander-m4-governance-public/v1",
+  "provenance": {
+    "raw_receipt": "alpha-delivery-20260915/current-governance.json",
+    "raw_sha256": "b428df022d8d3a0eec47e37ee3d774d32944f4fcb94bd10a72cfbc7102131353",
+    "byte_identical": false,
+    "transformation": "Allowlist projection: retain exact GitHub source/merge identities and observation times; replace full Linear acceptance text with a bounded gate summary. Omit Linear URLs, UUIDs, descriptions, attachments, relations, actor details and state histories. CHE-199 current state is supplemented by the primary agent's reported get/save/readback at 23:34:13 UTC; that correction is explicitly attributed and is not present in the raw snapshot."
+  },
+  "github": {
+    "observed_at": "2026-09-14T23:32:27.611535+00:00",
+    "main_sha": "5435a28adcb4ee9cc0884a428a0ec40d2d1680a1",
+    "pull_requests": [
+      {
+        "number": 101,
+        "state": "MERGED",
+        "head_sha": "6bfd17b5f938b02b3158160316ba71a7e8774f2b",
+        "merge_sha": "a565d102b58b07692aa09db0279b4fd8603eaf24",
+        "merged_at": "2026-09-14T21:23:21Z"
+      },
+      {
+        "number": 102,
+        "state": "MERGED",
+        "head_sha": "8a75c60a256358c7762b8795fc9067772c85b1fe",
+        "merge_sha": "323981092ae3cb31fd3b0152f0137d0b648262a9",
+        "merged_at": "2026-09-14T21:53:22Z"
+      },
+      {
+        "number": 103,
+        "state": "MERGED",
+        "head_sha": "915c8e731447e24710a501a589dcd4669e9e89f3",
+        "merge_sha": "5435a28adcb4ee9cc0884a428a0ec40d2d1680a1",
+        "merged_at": "2026-09-14T22:49:36Z"
+      }
+    ]
+  },
+  "tracker": {
+    "CHE-196": {
+      "status": "In Progress",
+      "observed_at": "2026-09-14T23:31:56.790Z",
+      "source": "Linear get_issue"
+    },
+    "CHE-199": {
+      "status": "In Progress",
+      "observed_at": "2026-09-14T23:34:13Z",
+      "source": "Primary agent reported fresh get/save/readback; not independently queried by publication worker",
+      "prior_snapshot_status": "Done",
+      "prior_snapshot_observed_at": "2026-09-14T23:31:56.751Z",
+      "acceptance_completed": false
+    },
+    "CHE-200": {
+      "status": "In Progress",
+      "observed_at": "2026-09-14T23:31:56.790Z",
+      "source": "Linear get_issue"
+    }
+  },
+  "m4_complete": false,
+  "remaining_acceptance": [
+    "Complete vendor-off replacement parity from real ChatGPT plus at least one local agent client, including restart/reconnect and fail-closed auth/policy behavior.",
+    "Exercise and record canary rollback and post-rollback smoke; attach machine-readable acceptance to CHE-196.",
+    "Complete staged fleet health/drift/rollback gates and final vendor retirement with explicit exceptions; retained workload preservation is not retirement."
+  ],
+  "boundaries": [
+    "Merged documentation, release integrity and healthy existing canaries do not complete the operational M4 acceptance.",
+    "Alpha client acceptance is not assessed by this governance receipt.",
+    "No M5 or fleet-promotion authorization is inferred."
+  ]
+}

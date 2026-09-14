@@ -1,0 +1,73 @@
+{
+  "at": "2026-09-14T23:32:17.832Z",
+  "before": {
+    "result": [],
+    "success": true,
+    "errors": [],
+    "messages": [],
+    "result_info": {
+      "page": 1,
+      "per_page": 100,
+      "count": 0,
+      "total_count": 0,
+      "total_pages": 1
+    },
+    "status": 200
+  },
+  "desired": {
+    "type": "CNAME",
+    "name": "commander-dev.chefgroep.online",
+    "content": "5028fcee-14d8-4edc-a56f-5d7c4fbd497b.cfargotunnel.com",
+    "proxied": true,
+    "ttl": 1,
+    "comment": "ChefGroep Commander authenticated dev alpha; owner GroepOnline/chefgroep-commander; ingress owner company-control"
+  },
+  "applied": {
+    "result": {
+      "id": "593ad73e23988bd7741d04c4463b5c86",
+      "name": "commander-dev.chefgroep.online",
+      "type": "CNAME",
+      "content": "5028fcee-14d8-4edc-a56f-5d7c4fbd497b.cfargotunnel.com",
+      "proxiable": true,
+      "proxied": true,
+      "ttl": 1,
+      "settings": {
+        "flatten_cname": false
+      },
+      "meta": {},
+      "comment": "ChefGroep Commander authenticated dev alpha; owner GroepOnline/chefgroep-commander; ingress owner company-control",
+      "tags": [],
+      "created_on": "2026-09-14T23:32:16.681482Z",
+      "modified_on": "2026-09-14T23:32:16.681482Z",
+      "comment_modified_on": "2026-09-14T23:32:16.681482Z"
+    },
+    "success": true,
+    "errors": [],
+    "messages": [],
+    "status": 200
+  },
+  "after": {
+    "result": {
+      "id": "593ad73e23988bd7741d04c4463b5c86",
+      "name": "commander-dev.chefgroep.online",
+      "type": "CNAME",
+      "content": "5028fcee-14d8-4edc-a56f-5d7c4fbd497b.cfargotunnel.com",
+      "proxiable": true,
+      "proxied": true,
+      "ttl": 1,
+      "settings": {
+        "flatten_cname": false
+      },
+      "meta": {},
+      "comment": "ChefGroep Commander authenticated dev alpha; owner GroepOnline/chefgroep-commander; ingress owner company-control",
+      "tags": [],
+      "created_on": "2026-09-14T23:32:16.681482Z",
+      "modified_on": "2026-09-14T23:32:16.681482Z",
+      "comment_modified_on": "2026-09-14T23:32:16.681482Z"
+    },
+    "success": true,
+    "errors": [],
+    "messages": [],
+    "status": 200
+  }
+}

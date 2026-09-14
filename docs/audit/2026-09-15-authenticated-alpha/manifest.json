@@ -87,6 +87,91 @@
       "raw_sha256": "34329752880aa48a275c3d5c400923d0b3396813c14b2bf994e98f68cf169918",
       "byte_identical": true,
       "transformation": "none"
+    },
+    {
+      "file": "boot-enablement.json",
+      "sha256": "84716922e4b336434c828a1b39b2b17ed2e2658062e575e4a56a667047ad7a51",
+      "raw_receipt": "alpha-delivery-20260915/alpha-boot-enablement.json",
+      "raw_sha256": "84716922e4b336434c828a1b39b2b17ed2e2658062e575e4a56a667047ad7a51",
+      "byte_identical": true,
+      "transformation": "none; source receipt is a structured transcription as declared in its own receipt_format"
+    },
+    {
+      "file": "protected-workload-preservation.json",
+      "sha256": "496ccff8904e6dcec324a81432ddaf239110c0dc8f53e53105d5bab3c67031b9",
+      "raw_receipt": "alpha-delivery-20260915/protected-workload-preservation.json",
+      "raw_sha256": "18d7f4fd4a44924554a7b5115e3c475fbd3b088abe7e29d6c1a5cd881bffa737",
+      "byte_identical": false,
+      "transformation": "Allowlist projection: retain observation times, source/artifact/native identity, counts, equality results, health/service outcomes and evidence limits. Omit absolute paths, host process IDs, boot/device identifiers, UID, process topology, executable paths and runtime internals. Use aws as the display label for chef-platform-aws-01. No values inferred from omitted identifiers."
+    },
+    {
+      "file": "current-governance.json",
+      "sha256": "b07d2e427860ad1e3022397e0e0b2c3ae735c980c19821f5efef54b2fb8ea278",
+      "raw_receipt": "alpha-delivery-20260915/current-governance.json",
+      "raw_sha256": "b428df022d8d3a0eec47e37ee3d774d32944f4fcb94bd10a72cfbc7102131353",
+      "byte_identical": false,
+      "transformation": "Allowlist projection: retain exact GitHub source/merge identities and observation times; replace full Linear acceptance text with a bounded gate summary. Omit Linear URLs, UUIDs, descriptions, attachments, relations, actor details and state histories. CHE-199 current state is supplemented by the primary agent's reported get/save/readback at 23:34:13 UTC; that correction is explicitly attributed and is not present in the raw snapshot."
+    },
+    {
+      "file": "routing-installation.json",
+      "sha256": "f39dc8ba8ff4482631721dccf69641d5b678efed37775adf74b57fb0d1611ec5",
+      "raw_receipt": "chefgroep-skills/runtime/commander-routing-887fa21709c833677c37797c3b491b47cd505328/installation-receipt.json",
+      "raw_sha256": "21184504ab2f0a00b0a5410bcb31c0b50cd6e81795b2a566d9e8de2721c0ca10",
+      "byte_identical": false,
+      "transformation": "Omit absolute installed and rollback paths; retain source, installed hashes, scoped effects and acceptance limits."
+    },
+    {
+      "file": "dns-activation.json",
+      "sha256": "cadbaddd344d6129273ec9f82e742725cd0585606f59fe463b68939a0b8b7787",
+      "raw_receipt": "alpha-delivery-20260915/dns-activation.json",
+      "raw_sha256": "cadbaddd344d6129273ec9f82e742725cd0585606f59fe463b68939a0b8b7787",
+      "byte_identical": true,
+      "transformation": "none; bounded operational receipt contains no credentials or terminal contents"
+    },
+    {
+      "file": "public-ingress-first-attempt.json",
+      "sha256": "7c55ec18443e171740bf402ff7460988b9078ad61cbfcac398c97b0f9c53ddd9",
+      "raw_receipt": "alpha-delivery-20260915/public-ingress-smoke.json",
+      "raw_sha256": "7c55ec18443e171740bf402ff7460988b9078ad61cbfcac398c97b0f9c53ddd9",
+      "byte_identical": true,
+      "transformation": "none; bounded operational receipt contains no credentials or terminal contents"
+    },
+    {
+      "file": "relay-boot-activation.json",
+      "sha256": "0a4dcc964716254e501bf0d13d0f4b3e5402605931e77eb6df0259891dc20f1a",
+      "raw_receipt": "m4-disposition-20260914/alpha-ingress/freebind-activation-receipt.json",
+      "raw_sha256": "0a4dcc964716254e501bf0d13d0f4b3e5402605931e77eb6df0259891dc20f1a",
+      "byte_identical": true,
+      "transformation": "none; bounded operational receipt contains no credentials or terminal contents"
+    },
+    {
+      "file": "edge-activation.json",
+      "sha256": "fe7175d788ffc3dfe3dc2fcfc555bbd2b11a3b5aebdc4e5d4ae535e2d77f57d0",
+      "raw_receipt": "m4-disposition-20260914/alpha-ingress/edge-activation-receipt.json",
+      "raw_sha256": "fe7175d788ffc3dfe3dc2fcfc555bbd2b11a3b5aebdc4e5d4ae535e2d77f57d0",
+      "byte_identical": true,
+      "transformation": "none; bounded operational receipt contains no credentials or terminal contents"
+    },
+    {
+      "file": "public-ingress-verification.json",
+      "sha256": "fc5789d7c230b440875e9ed2a936fb06e1abcda20e6bccc60447496b18b8c71a",
+      "raw_receipt": "m4-disposition-20260914/alpha-ingress/edge-public-verification.json",
+      "raw_sha256": "fc5789d7c230b440875e9ed2a936fb06e1abcda20e6bccc60447496b18b8c71a",
+      "byte_identical": true,
+      "transformation": "none; bounded operational receipt contains no credentials or terminal contents"
+    },
+    {
+      "file": "edge-protection-preserved.json",
+      "sha256": "b79d6d295a9be4a0fc8cb66e9c323dfc797405be2760d550f9e88cac6150598b",
+      "raw_receipt": "m4-disposition-20260914/alpha-ingress/edge-global-protection-preserved.json",
+      "raw_sha256": "b79d6d295a9be4a0fc8cb66e9c323dfc797405be2760d550f9e88cac6150598b",
+      "byte_identical": true,
+      "transformation": "none; bounded operational receipt contains no credentials or terminal contents"
+    },
+    {
+      "file": "alpha-acceptance.json",
+      "sha256": "90d0840515320b0c15074a015ae7e3024ab992b064667ab60baa821b3a4d2773",
+      "provenance": "derived summary referencing dated receipts; pending items are not execution claims"
     }
   ]
 }
