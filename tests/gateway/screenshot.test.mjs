@@ -218,9 +218,10 @@ test('machine.screenshot routes an explicit remote device before local screen po
 
 test('machine.screenshot rejects unauthenticated remote forward when capture auth is required (AE2)', async () => {
   let forwardCalled = false;
+  const hasCalls = [];
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-remote-noauth'; },
+    has(deviceId) { hasCalls.push(deviceId); return deviceId === 'dev-screen-remote-noauth'; },
     async forward(deviceId, message) {
       forwardCalled = true;
       return { jsonrpc: '2.0', id: message.id, result: { content: [], isError: false } };
@@ -242,8 +243,110 @@ test('machine.screenshot rejects unauthenticated remote forward when capture aut
         arguments: { device_id: 'dev-screen-remote-noauth' },
       },
     });
+    assert.equal(shot.json.error.code, -32007);
     assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_AUTH_REQUIRED');
     assert.equal(forwardCalled, false);
+    // ADR-0016: the caller is authenticated before the route lookup.
+    assert.deepEqual(hasCalls, []);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot authenticates the caller before route lookup: anonymous callers cannot enumerate devices', async () => {
+  const hasCalls = [];
+  let forwardCalled = false;
+  let captureCalled = false;
+  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { hasCalls.push(deviceId); return deviceId === 'dev-screen-remote-known'; },
+    async forward(deviceId, message) {
+      forwardCalled = true;
+      return { jsonrpc: '2.0', id: message.id, result: { content: [], isError: false } };
+    },
+  };
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    screenPolicy,
+    screenCapture: async () => { captureCalled = true; throw new Error('must not run'); },
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url);
+    for (const device_id of ['dev-screen-remote-known', 'dev-screen-remote-missing']) {
+      const shot = await post(url, initialized.sessionId, {
+        jsonrpc: '2.0', id: 53, method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id } },
+      });
+      assert.equal(shot.json.error.code, -32007, device_id);
+      assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_AUTH_REQUIRED', device_id);
+      assert.equal(shot.json.error.message, 'screen capture requires gateway bearer authentication');
+    }
+    assert.deepEqual(hasCalls, []);
+    assert.equal(forwardCalled, false);
+    assert.equal(captureCalled, false);
+    // Other tools keep UNKNOWN_DEVICE ahead of the hop gate; their forward still refuses.
+    const run = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 54, method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'dev-screen-remote-missing', command: 'true' } },
+    });
+    assert.equal(run.json.error.data.code, 'UNKNOWN_DEVICE');
+    const runKnown = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 55, method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'dev-screen-remote-known', command: 'true' } },
+    });
+    assert.equal(runKnown.json.error.data.code, 'GATEWAY_AUTH_REQUIRED');
+    assert.equal(forwardCalled, false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('machine.screenshot returns UNKNOWN_DEVICE for an authenticated caller without capturing or forwarding', async () => {
+  const hasCalls = [];
+  let forwardCalled = false;
+  let captureCalled = false;
+  let measureCalled = false;
+  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  const remoteRouter = {
+    size: 1,
+    has(deviceId) { hasCalls.push(deviceId); return deviceId === 'dev-screen-remote-known'; },
+    routeFor(deviceId) { return deviceId === 'dev-screen-remote-known' ? 'https://remote.example' : null; },
+    async forward(deviceId, message) {
+      forwardCalled = true;
+      return { jsonrpc: '2.0', id: message.id, result: { content: [], isError: false } };
+    },
+  };
+  const bearerToken = 'screen-unknown-device-token-123456';
+  const gw = createGateway({
+    deviceId: 'dev-screen-local',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    remoteRouter,
+    bearerToken,
+    screenPolicy,
+    screenCapture: async () => { captureCalled = true; throw new Error('must not run'); },
+    measureScreenshots: async () => { measureCalled = true; return { files: 0, bytes: 0 }; },
+  });
+  const { url } = await gw.listen();
+  try {
+    const initialized = await init(url, bearerToken);
+    const shot = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 56, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote-missing' } },
+    }, bearerToken);
+    assert.equal(shot.response.status, 200);
+    assert.equal(shot.json.error.code, -32001);
+    assert.equal(shot.json.error.data.code, 'UNKNOWN_DEVICE');
+    assert.deepEqual(hasCalls, ['dev-screen-remote-missing']);
+    assert.equal(forwardCalled, false);
+    assert.equal(captureCalled, false);
+    assert.equal(measureCalled, false);
+    assert.equal(JSON.stringify(shot.json).includes('image'), false);
   } finally {
     await gw.close();
   }
