@@ -4,6 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { HttpMcpClient } from '../../packages/mcp-compat/src/loopback-client.mjs';
 import {
   assertHealthyNative,
   assertMachineRunResult,
@@ -62,18 +64,64 @@ test('startIsolated removes the temp dir when listen fails', async () => {
   }
 });
 
-test('stopIsolated removes the cwd when close throws', async () => {
+test('stopIsolated removes the cwd and propagates a close failure', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-verify-'));
   await fs.writeFile(path.join(cwd, 'keep'), 'x');
-  await stopIsolated({
-    cwd,
-    gateway: {
-      async close() {
-        throw new Error('close failed');
+  await assert.rejects(
+    stopIsolated({
+      cwd,
+      gateway: {
+        async close() {
+          throw new Error('close failed');
+        },
       },
+    }),
+    /close failed/
+  );
+  await assert.rejects(() => fs.access(cwd), /ENOENT/);
+});
+
+test('isolated MCP authenticates the configured bearer and rejects missing or wrong tokens', { timeout: 10_000 }, async () => {
+  const token = 'verify-test-bearer';
+  const isolated = await startIsolated(ROOT, {
+    token,
+    // Exercise the real HTTP auth boundary without requiring or executing a native binary.
+    create(options) {
+      return createGateway({
+        ...options,
+        nativeCommanderdPath: path.join(options.cwd, 'missing-commanderd'),
+      });
     },
   });
-  await assert.rejects(() => fs.access(cwd), /ENOENT/);
+  const clients = [];
+  try {
+    const health = await (await fetch(isolated.listening.healthUrl)).json();
+    assert.equal(health.auth_required, true);
+    for (const supplied of ['', 'wrong-test-bearer', token]) {
+      const client = new HttpMcpClient(isolated.listening.url, { token: supplied, timeoutMs: 1000 });
+      clients.push(client);
+      if (supplied === token) {
+        assert.equal((await client.initialize()).serverInfo.name, 'chefgroep-commander-gateway');
+        assert.ok(client.sessionId);
+      } else {
+        await assert.rejects(client.initialize(), { code: 'http_401' });
+      }
+    }
+  } finally {
+    for (const client of clients) client.close();
+    await stopIsolated(isolated);
+  }
+});
+
+test('healthy native status cannot hide missing required bearer authentication', () => {
+  const health = {
+    status: 200,
+    json: { status: 'healthy', runtime: { execution_mode: 'native' }, auth_required: false },
+  };
+  assert.throws(() => assertHealthyNative(health, { requireAuth: true }), /authentication is required/);
+  assert.doesNotThrow(() => assertHealthyNative(health, { requireAuth: false }));
+  health.json.auth_required = true;
+  assert.doesNotThrow(() => assertHealthyNative(health, { requireAuth: true }));
 });
 
 test('classifyScreenshotSkip never treats capture failures as no-display skips', () => {

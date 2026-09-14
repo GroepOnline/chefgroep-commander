@@ -59,6 +59,8 @@ Ready: helper prints `healthUrl` and `execution_mode`. Teardown: helper
 
 `.cursor/mcp.json` is IDE SSOT. Cloud Agents do not auto-load it; drive HTTP
 yourself. Opt-in bearer: `COMMANDER_MCP_TOKEN` (never commit, never log).
+The isolated helper configures the gateway with that same bearer. When a token
+is configured, health verification fails unless `auth_required` is true.
 
 ## Doctor
 
@@ -74,7 +76,7 @@ Worth driving only when:
 - `/healthz` is HTTP 200, `status` is `healthy`
 - `runtime.execution_mode` is `native` on Cloud
 - host is loopback (`127.0.0.1`)
-- `auth_required` matches whether `COMMANDER_MCP_TOKEN` is set
+- `auth_required` is true whenever `COMMANDER_MCP_TOKEN` is set
 
 Shared instance device id is `dev-cloud-$(hostname)` (often `dev-cloud-cursor`).
 
@@ -147,7 +149,9 @@ Standards:
 
 ## Cleanup
 
-Isolated helper: process exit closes the gateway and removes its temp cwd.
+Isolated helper: closes the gateway and removes its temp cwd before publishing
+proof. A close failure still removes the temp cwd, but fails verification and
+does not emit successful evidence.
 
 Manual isolated CLI: `kill <pid>` of the process you started. Do not
 `pkill -f gateway` / `pkill -f commanderd`.

@@ -109,8 +109,14 @@ async function readHealth(healthUrl) {
   return { status: response.status, json };
 }
 
-export function assertHealthyNative(health) {
+export function assertHealthyNative(
+  health,
+  { requireAuth = Boolean(process.env.COMMANDER_MCP_TOKEN) } = {}
+) {
   if (health.status !== 200) throw new Error(`healthz HTTP ${health.status}`);
+  if (requireAuth && health.json?.auth_required !== true) {
+    throw new Error('healthz authentication is required but not enabled');
+  }
   if (health.json?.status !== 'healthy') {
     throw new Error(`healthz status ${health.json?.status ?? 'missing'}`);
   }
@@ -303,7 +309,10 @@ export async function runFeature(feature, mcpUrl, deviceId, binaryPath, options 
   }
 }
 
-export async function startIsolated(root, { create = createGateway } = {}) {
+export async function startIsolated(
+  root,
+  { create = createGateway, token = process.env.COMMANDER_MCP_TOKEN } = {}
+) {
   const binary = path.join(root, 'target/release/commanderd');
   if (create === createGateway) {
     await fs.access(binary, fs.constants.X_OK);
@@ -321,6 +330,7 @@ export async function startIsolated(root, { create = createGateway } = {}) {
       persistDir,
       nativeCommanderdPath: binary,
       allowedDirectories: [cwd],
+      bearerToken: token || null,
     });
     const listening = await gateway.listen();
     const started = { gateway, listening, cwd, binary };
@@ -347,15 +357,12 @@ export async function startIsolated(root, { create = createGateway } = {}) {
 
 export async function stopIsolated(isolated) {
   if (!isolated) return;
-  if (isolated.gateway) {
-    try {
-      await isolated.gateway.close();
-    } catch {
-      // Best-effort; the temp dir still has to go.
+  try {
+    await isolated.gateway?.close();
+  } finally {
+    if (isolated.cwd) {
+      await fs.rm(isolated.cwd, { recursive: true, force: true });
     }
-  }
-  if (isolated.cwd) {
-    await fs.rm(isolated.cwd, { recursive: true, force: true });
   }
 }
 
@@ -387,6 +394,8 @@ async function main() {
   let mcpUrl = args.url;
   let deviceId = null;
   let binaryPath = path.join(root, 'target/release/commanderd');
+  let evidence;
+  let output;
   try {
     if (args.isolated) {
       isolated = await startIsolated(root);
@@ -412,29 +421,28 @@ async function main() {
         execution_mode: after.execution_mode,
       };
     }
-    const evidence = {
+    evidence = {
       helper: HELPER_NAME,
       isolated: args.isolated,
       feature: args.feature,
       result,
     };
-    await writeOut(args.out, evidence);
-    process.stdout.write(`${JSON.stringify(evidence)}\n`);
+    output = evidence;
   } catch (error) {
-    if (error.skip) {
-      await writeOut(args.out, {
-        helper: HELPER_NAME,
-        isolated: args.isolated,
-        result: error.skip,
-      });
-      process.stdout.write(`${JSON.stringify(error.skip)}\n`);
-      process.exitCode = 2;
-      return;
-    }
-    throw error;
+    if (!error.skip) throw error;
+    evidence = {
+      helper: HELPER_NAME,
+      isolated: args.isolated,
+      result: error.skip,
+    };
+    output = error.skip;
+    process.exitCode = 2;
   } finally {
     await stopIsolated(isolated);
   }
+  // Publish proof only after teardown has also succeeded.
+  await writeOut(args.out, evidence);
+  process.stdout.write(`${JSON.stringify(output)}\n`);
 }
 
 const isMain =

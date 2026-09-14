@@ -39,3 +39,5 @@ Preconditions:
   writes a zero-byte bearer file (`AUTH_CONFIG_ERROR`).
 - Do not export `COMMANDER_*` into the shell that later runs `npm test`.
 - A 200 with `execution_mode` other than `native` on Cloud is not a pass.
+- With `COMMANDER_MCP_TOKEN` configured, `auth_required` must be true or the
+  helper fails. The isolated helper applies the same token to its own gateway.
