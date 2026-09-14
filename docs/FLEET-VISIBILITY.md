@@ -18,10 +18,20 @@ states), `docs/SECURITY.md` (audit fields and redaction), CHE-200 acceptance.
   shown as converged, healthy or successfully rolled out (CHE-200,
   `scripts/fleet-assignment.mjs` `offline_is_exception_not_success`).
 - Identity is `device_id` and public-key fingerprint. Hostname is a display label.
-- Version truth is the triple `version` / `source_sha` / `artifact_digest` read
-  from the installed release manifest on the device
-  (`deploy/linux/read-release-manifest.mjs`), compared with the desired triple.
-  A matching version string with a different digest is drift.
+- Running release identity is `/healthz.release`: `version`, `source_sha` and
+  `commanderd_sha256`, verified from the loaded gateway's own release directory
+  and native binary at startup (`packages/gateway/src/release-identity.mjs`,
+  PR #100). It stays fixed until restart. An installed `current` pointer or a
+  matching version string alone is insufficient evidence of activation.
+- Installed release identity is separate: manifest `version`, `git_sha` and
+  `commanderd_sha256`, plus the verified tarball SHA-256 recorded by the installer
+  in `releases/<sha>.artifact.sha256`. The tarball digest is not the native binary
+  digest and is not supplied by `/healthz.release`.
+- Convergence requires the installed source SHA and tarball digest to match the
+  desired release, the installed path SHA to match its manifest, and the running
+  source SHA and native digest to match that installed manifest. Missing or
+  mismatched runtime identity blocks promotion, including older gateways that
+  return no `release`. See [Migration](MIGRATION.md).
 - Views show redacted metadata only: command hashes, evidence references, blob
   refs and counts. Raw command strings, environment, secrets and bulk output are
   not rendered from these views (`docs/SECURITY.md`; ADR-0005).
@@ -39,17 +49,26 @@ One row per enrolled or pending device.
 | fingerprint          | device public key                                                | hex, truncated with full value on hover/detail                   |
 | connectivity         | `online` / `offline`, `last_seen`                                | from gateway route table / heartbeat                             |
 | connection / session | active gateway connection id, open `session_id`s                 | ADR-0002 addressing                                              |
-| version              | installed manifest `version`                                     |                                                                  |
-| source SHA           | installed manifest `git_sha`                                     |                                                                  |
-| artifact digest      | installed tarball SHA-256                                        |                                                                  |
-| desired version      | CHE-200 assignment `desired.source_sha` / `artifact_digest`      | per ring                                                         |
-| drift                | desired ≠ observed on SHA or digest, or config drift             | `drifted` health                                                 |
+| running version      | `/healthz.release.version`                                       | fixed at gateway startup; unknown if release identity is absent   |
+| running source SHA   | `/healthz.release.source_sha`                                    | must match installed manifest and desired source SHA             |
+| running native digest | `/healthz.release.commanderd_sha256`                            | startup-verified native bytes; must match installed manifest      |
+| installed release    | manifest `version`, `git_sha`, `commanderd_sha256`; current path SHA | separate from running identity                                |
+| artifact digest      | installer `releases/<sha>.artifact.sha256`                       | verified tarball SHA-256, separate from native digest             |
+| desired release      | CHE-200 assignment `desired.source_sha` / `artifact_digest`      | per ring                                                         |
+| drift                | desired, installed and running identities; config drift         | runtime mismatch is unhealthy and blocks promotion               |
 | capabilities         | daemon-reported capability set (screen, native search, targets…) |                                                                  |
 | health               | `healthy` / `degraded` / `unhealthy` / `drifted` / `offline`     | schema enum                                                      |
 | active run / lease   | current `run_id`, lease capability, expiry                       | from #92 placement/lease state once landed                       |
 | last error           | last audited failure class + timestamp                           | class, not raw output                                            |
 
 Filters: ring, health, drift, offline, enrollment state, version.
+
+PR #100's inventory output currently exposes the installed version as
+`observed_detail.version` and the running SHA as `observed_detail.runtime_source_sha`. The gateway
+also exposes the running version and native digest in `/healthz.release`; the
+probe consumes the native digest for comparison. A future view must retain these
+source distinctions and must not label `observed_detail.version` as the running version.
+This contract does not claim that all proposed view fields are implemented.
 
 ## View 2 — Device runs
 
@@ -90,28 +109,33 @@ One row per release identity, then per ring.
 | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
 | desired release                                                                            | `vX.Y.Z`, source SHA, artifact digest (GitHub Release + manifest)                         |
 | rollback target                                                                            | Release body `Rollback target:` and per-device `rollback.sh` availability                 |
-| devices on desired                                                                         | count + list, matched on SHA and digest                                                   |
+| devices on desired                                                                         | installed source/tarball match desired; running source/native digest match installed manifest |
 | devices behind                                                                             | still on previous Commander release, or vendor Desktop Commander                          |
 | devices offline                                                                            | separate count; excluded from convergence                                                 |
-| ring                                                                                       | canary → small batch → remaining supported fleet; state per                               |
-| `docs/fleet-assignment.schema.json` (`preflight` … `verified`, `rolled_back`, `exception`) |
+| ring                                                                                       | canary → small batch → remaining supported fleet; state from `docs/fleet-assignment.schema.json` (`preflight` … `verified`, `rolled_back`, `exception`) |
 | last smoke                                                                                 | remote execution, restart/reconnect, post-rollback smoke timestamps and result per device |
 | promotion                                                                                  | blocked / allowed, with the blocking reason (`promotion_blocked`)                         |
 
-Convergence is declared only when every online supported device matches the
-desired SHA and digest, every ring passed its gates, and exceptions are listed
-explicitly. That report is the CHE-200 acceptance artifact and the input to the
-CHE-196 retirement gate.
+Convergence is declared only when every online supported device has matching
+desired, installed and running identities, every ring passed its gates, and
+exceptions are listed explicitly. The completed report is the CHE-200 acceptance
+artifact and the input to the CHE-196 retirement gate; this contract itself is
+neither fleet acceptance nor vendor-retirement evidence.
 
 ## Data path before any UI
 
-1. CHE-200 inventory collector: per device, read the installed manifest, service
-   state, health and capabilities; emit `fleet-assignment/v1` entries against the
-   desired release. Offline devices emit `health: offline`. Implemented by
+1. CHE-200 inventory collector: per device, read the installed manifest and
+   tarball digest record, resolved current path SHA, service state, and gateway
+   health including its startup-bound `release` identity. Compare the running
+   source SHA and native digest with the installed manifest before counting a
+   device toward convergence. Emit `fleet-inventory/v1`, containing
+   `fleet-assignment/v1` entries against the desired release. Offline devices
+   emit `health: offline`. Implemented by
    `deploy/linux/inventory-probe.mjs` + `scripts/fleet-inventory.mjs`
    (`docs/fleet-inventory.schema.json`, usage in `docs/MIGRATION.md`; PR #100).
-   The recorded tarball digest comes from `install-artifact.sh`'s
-   `releases/<sha>.artifact.sha256` record.
+   Missing runtime identity, source/native mismatch or an installed path/manifest
+   mismatch blocks promotion. Moving `current` without restarting the loaded
+   gateway cannot satisfy this check.
 2. Gateway exposes the route table (connectivity, sessions, active leases) and
    the device registry (ADR-0017 states) as read-only structured results.
 3. Audit query API over the existing store with the keys above.

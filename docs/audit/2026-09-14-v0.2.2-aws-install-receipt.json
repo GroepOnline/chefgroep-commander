@@ -1,0 +1,40 @@
+{
+  "source_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+  "artifact_digest": "ba43d03b3c2cbba01bbc320927cbb76247d50f227196d792914bf05d02b167e1",
+  "health": {
+    "ok": true,
+    "status": "healthy",
+    "service": "chefgroep-commander-gateway",
+    "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+    "protocol_version": "2025-06-18",
+    "remote_routes": 0,
+    "auth_required": false,
+    "runtime": {
+      "status": "healthy",
+      "ok": true,
+      "execution_mode": "native",
+      "native": {
+        "configured": true,
+        "available": true
+      },
+      "persistence": {
+        "configured": true,
+        "runtime_ledger": "empty",
+        "native_run_ledger": "empty",
+        "native_task_ledger": "empty"
+      },
+      "runtime": {
+        "jobs_running": 0,
+        "jobs_lost": 0,
+        "tasks_running": 0,
+        "tasks_lost": 0
+      },
+      "degraded_reasons": []
+    }
+  },
+  "workspace": "/home/chef/.local/share/chefgroep-commander/canary-workspace-20260914",
+  "current": "/home/chef/.local/share/chefgroep-commander/releases/54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+  "installed_at_utc": "2026-09-14T04:06:56Z",
+  "purpose": "second side-by-side canary peer; no stable fleet promotion",
+  "vendor_action": "none"
+}
