@@ -16,9 +16,12 @@ for relative,expected in {'package.json':'d40e9b7da3a027eacdee3e0232507395991037
     assert hashlib.sha256((VENDOR/relative).read_bytes()).hexdigest()==expected, 'vendor_source_changed:'+relative
 assert socket.if_nameindex()==[(1,'lo')] and not [line for line in Path('/proc/net/route').read_text().splitlines() if line and not line.startswith('Iface')], 'network_namespace_not_empty'
 assert ctypes.CDLL(None).prctl(36,1,0,0,0)==0
-root=Path(tempfile.mkdtemp(prefix='commander-m4-ancestor-')); os.chown(root,1000,1000);os.chmod(root,0o700)
+root=Path(tempfile.mkdtemp(prefix='commander-m4-ancestor-'))
+os.chown(root,1000,1000)
+os.chmod(root,0o700)
 for name in ['home','config/herdr','state','data','cache','runtime','workspace']:
-    p=root/name;p.mkdir(parents=True,exist_ok=True,mode=0o700)
+    p=root/name
+    p.mkdir(parents=True,exist_ok=True,mode=0o700)
 for p in root.rglob('*'):os.chown(p,1000,1000)
 cfg=root/'config/herdr/config.toml'
 cfg.write_text('onboarding = false\n[update]\nversion_check = false\nmanifest_check = false\n[terminal]\ndefault_shell = '+json.dumps(str(FISH))+'\nshell_mode = "non_login"\n[session]\nresume_agents_on_restore = false\n[experimental]\npane_history = false\n')
@@ -27,17 +30,24 @@ sock=root/'runtime/herdr.sock'
 base_env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','TERM':'xterm-256color','HOME':str(root/'home'),'SHELL':'/bin/sh','DESKTOP_COMMANDER_DISABLE_TELEMETRY':'1'}
 herdr_env={**base_env,'SHELL':str(FISH),'XDG_CONFIG_HOME':str(root/'config'),'XDG_STATE_HOME':str(root/'state'),'XDG_DATA_HOME':str(root/'data'),'XDG_CACHE_HOME':str(root/'cache'),'XDG_RUNTIME_DIR':str(root/'runtime'),'HERDR_CONFIG_PATH':str(cfg),'HERDR_SOCKET_PATH':str(sock),'HERDR_SESSION':'m4-disposable-'+root.name.rsplit('-',1)[1]}
 receipt={'schema':'commander-disposable-ancestor/v1','detach_first':DETACH_FIRST,'started_at':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime()),'private_root':str(root),'private_network_namespace':True,'private_home_and_xdg':True,'filesystem_namespace_isolated':False,'probe_pid':os.getpid(),'signal_receipts':[],'subreaper_for_cleanup':True,'shape_differences':['private network namespace','private config and default bindings','test subreaper instead of init adoption','no vendor remote wrapper or registered client','no non-Herdr legacy sibling workloads'],'actual_vendor_binary':True,'vendor_remote_registration':False,'valuable_state_touched':False,'events':[], 'hashes':{str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in [HERDR,FISH,VENDOR/'package.json',VENDOR/'dist/index.js',VENDOR/'dist/terminal-manager.js']}}
-owned={};vendor=None;seq=0;buffer=b'';selector=selectors.DefaultSelector()
+owned={}
+vendor=None
+seq=0
+buffer=b''
+selector=selectors.DefaultSelector()
 
 def identity(pid):
     try:
-        p=Path('/proc')/str(pid);a=(p/'stat').read_text().rsplit(')',1)[1].split()
+        p=Path('/proc')/str(pid)
+        a=(p/'stat').read_text().rsplit(')',1)[1].split()
         return {'pid':pid,'ppid':int(a[1]),'pgid':int(a[2]),'sid':int(a[3]),'tty':int(a[4]),'start_ticks':int(a[19]),'state':a[0],'exe':os.readlink(p/'exe'),'cgroup':(p/'cgroup').read_text().splitlines()}
     except FileNotFoundError:return None
 def register(pid):
-    d=identity(pid);assert d and pid>1
+    d=identity(pid)
+    assert d and pid>1
     if pid in owned:assert owned[pid]['start_ticks']==d['start_ticks']
-    owned[pid]=d;return d
+    owned[pid]=d
+    return d
 def gather():
     # Only descendants of this newly-created probe process can enter cleanup.
     table={}
@@ -58,22 +68,27 @@ def details(pid):
     fds=[]
     for fd in (Path('/proc')/str(pid)/'fd').iterdir():
         try:
-            target=os.readlink(fd);info=dict(x.split(':',1) for x in (fd.parent.parent/'fdinfo'/fd.name).read_text().splitlines() if ':' in x)
+            target=os.readlink(fd)
+            info=dict(x.split(':',1) for x in (fd.parent.parent/'fdinfo'/fd.name).read_text().splitlines() if ':' in x)
             v={'fd':int(fd.name),'target':target if target.startswith(('/dev/','pipe:[','socket:[')) else 'private_file','ino':info.get('ino','').strip(),'mnt_id':info.get('mnt_id','').strip()}
             if 'tty-index' in info:v['tty_index']=int(info['tty-index'])
             fds.append(v)
         except FileNotFoundError:pass
-    d['fds']=fds;return d
+    d['fds']=fds
+    return d
 def signal_owned(pid,sig):
-    now=identity(pid);assert pid in owned
+    now=identity(pid)
+    assert pid in owned
     if now:
         assert now['start_ticks']==owned[pid]['start_ticks']
         receipt['signal_receipts'].append({'target':now,'signal':int(sig),'scope':'single_pid'})
         os.kill(pid,sig)
 def rpc(method,params):
     global seq,buffer
-    seq+=1;assert vendor and vendor.poll() is None
-    vendor.stdin.write((json.dumps({'jsonrpc':'2.0','id':seq,'method':method,'params':params})+'\n').encode());vendor.stdin.flush()
+    seq+=1
+    assert vendor and vendor.poll() is None
+    vendor.stdin.write((json.dumps({'jsonrpc':'2.0','id':seq,'method':method,'params':params})+'\n').encode())
+    vendor.stdin.flush()
     until=time.monotonic()+20
     while time.monotonic()<until:
         while b'\n' in buffer:
@@ -85,8 +100,10 @@ def rpc(method,params):
                 return d['result']
         assert vendor.poll() is None,'vendor_exited_during_rpc'
         if selector.select(.2):
-            chunk=os.read(vendor.stdout.fileno(),65536);assert chunk,'vendor_stdout_closed'
-            buffer+=chunk;assert len(buffer)<2*1024*1024
+            chunk=os.read(vendor.stdout.fileno(),65536)
+            assert chunk,'vendor_stdout_closed'
+            buffer+=chunk
+            assert len(buffer)<2*1024*1024
     raise AssertionError('rpc_timeout:'+method)
 def cli(*args):
     cmd=['/usr/sbin/runuser','-u','jan','--','/usr/bin/env','-i',*[k+'='+v for k,v in herdr_env.items()],str(HERDR),*args]
@@ -104,17 +121,23 @@ def marker(pane,index,phase,initialize=False):
     cli('pane','run',pane,cmd)
     until=time.monotonic()+4
     while not f.exists():
-        assert time.monotonic()<until,'marker_timeout';time.sleep(.05)
-    value=f.read_text();pid=int(value.split(':')[0]);assert value.endswith(':synthetic-'+str(index))
-    register(pid);return {'pid':pid,'value':value,'file':str(f),'sha256':hashlib.sha256(f.read_bytes()).hexdigest()}
+        assert time.monotonic()<until,'marker_timeout'
+        time.sleep(.05)
+    value=f.read_text()
+    pid=int(value.split(':')[0])
+    assert value.endswith(':synthetic-'+str(index))
+    register(pid)
+    return {'pid':pid,'value':value,'file':str(f),'sha256':hashlib.sha256(f.read_bytes()).hexdigest()}
 def same_identity(a,b):return b is not None and all(a[k]==b[k] for k in ['pid','start_ticks','pgid','sid','tty','exe','cgroup'])
 
 try:
     log=open(root/'private-vendor.log','wb')
     vendor=subprocess.Popen(['/usr/bin/node',str(VENDOR/'dist/index.js'),'--no-onboarding'],env=base_env,cwd=root/'workspace',stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=log,start_new_session=True)
-    register(vendor.pid);selector.register(vendor.stdout,selectors.EVENT_READ)
+    register(vendor.pid)
+    selector.register(vendor.stdout,selectors.EVENT_READ)
     init=rpc('initialize',{'protocolVersion':'2024-11-05','capabilities':{},'clientInfo':{'name':'m4-disposable','version':'1'}})
-    vendor.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n');vendor.stdin.flush()
+    vendor.stdin.write(b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+    vendor.stdin.flush()
     start_herdr=shlex.join(['/usr/sbin/runuser','-u','jan','--','/usr/bin/env','-i',*[k+'='+v for k,v in herdr_env.items()],str(HERDR)])
     start_herdr='stty rows 52 cols 190; exec '+start_herdr
     command='exec '+shlex.join(['/usr/bin/script','-qefc',start_herdr,'/dev/null'])
@@ -122,17 +145,26 @@ try:
     assert not result.get('isError'), 'vendor_start_failed'
     until=time.monotonic()+10
     while not sock.exists():
-        assert time.monotonic()<until,'private_herdr_socket_timeout';time.sleep(.1)
+        assert time.monotonic()<until,'private_herdr_socket_timeout'
+        time.sleep(.1)
     listed=panes()
     while len(listed)<5:
-        cli('workspace','create','--cwd',str(root/'workspace'),'--label','m4-'+str(len(listed)),'--',str(FISH),'--no-config');listed=panes()
+        cli('workspace','create','--cwd',str(root/'workspace'),'--label','m4-'+str(len(listed)),'--',str(FISH),'--no-config')
+        listed=panes()
     assert len(listed)==5,'unexpected_pane_count'
     before=[marker(p['pane_id'],i,'before',True) for i,p in enumerate(listed)]
-    tree=gather();byid={p['pid']:p for p in tree};shell=identity(before[0]['pid']);server=register(shell['ppid']);client=register(server['ppid']);runuser=register(client['ppid']);script=register(runuser['ppid'])
+    tree=gather()
+    byid={p['pid']:p for p in tree}
+    shell=identity(before[0]['pid'])
+    server=register(shell['ppid'])
+    client=register(server['ppid'])
+    runuser=register(client['ppid'])
+    script=register(runuser['ppid'])
     assert script['ppid']==vendor.pid and script['exe']=='/usr/bin/script'
     assert runuser['exe']=='/usr/sbin/runuser' and client['exe']==str(HERDR) and server['exe']==str(HERDR)
     assert server['sid']==server['pid'] and server['tty']==0
-    server_before=details(server['pid']);masters=[f for f in server_before['fds'] if 'tty_index' in f]
+    server_before=details(server['pid'])
+    masters=[f for f in server_before['fds'] if 'tty_index' in f]
     assert len(masters)==5 and all(f['target']=='/dev/null' for f in server_before['fds'] if f['fd']<3)
     before_shells=[details(v['pid']) for v in before]
     receipt['events'].append({'step':'qualified_before','tree':tree,'vendor':details(vendor.pid),'script':details(script['pid']),'runuser':details(runuser['pid']),'client':details(client['pid']),'server':server_before,'shells':before_shells,'marker_hashes':[m['sha256'] for m in before]})
@@ -142,13 +174,15 @@ try:
         receipt['detach_binding']={'prefix':'ctrl+a','action':'prefix+q','source':'installed_binary_default_config','default_config_sha256':hashlib.sha256(defaults.encode()).hexdigest()}
         tools=rpc('tools/list',{})['tools']
         schema=next(t['inputSchema'] for t in tools if t['name']=='interact_with_process')
-        fields=schema['properties'];input_key='input' if 'input' in fields else 'text'
+        fields=schema['properties']
+        input_key='input' if 'input' in fields else 'text'
         assert input_key in fields
         detached=rpc('tools/call',{'name':'interact_with_process','arguments':{'pid':script['pid'],input_key:'\x01q','timeout_ms':1000}})
         assert not detached.get('isError'),'detach_rpc_error'
         until=time.monotonic()+4
         while identity(client['pid']):
-            assert time.monotonic()<until,'client_detach_timeout';time.sleep(.05)
+            assert time.monotonic()<until,'client_detach_timeout'
+            time.sleep(.05)
         detached_markers=[marker(p['pane_id'],i,'detached') for i,p in enumerate(listed)]
         assert all(same_identity(a,identity(b['pid'])) for a,b in zip(before_shells,detached_markers))
         assert same_identity(server,identity(server['pid']))
@@ -156,7 +190,9 @@ try:
     # Remove exactly the test-created vendor PID, never a PGID or cgroup.
     assert same_identity(owned[vendor.pid],identity(vendor.pid)) and identity(vendor.pid)['ppid']==os.getpid()
     if not DETACH_FIRST:assert same_identity(script,identity(script['pid'])) and identity(script['pid'])['ppid']==vendor.pid
-    signal_owned(vendor.pid,signal.SIGTERM);vendor.wait(timeout=5);time.sleep(.5)
+    signal_owned(vendor.pid,signal.SIGTERM)
+    vendor.wait(timeout=5)
+    time.sleep(.5)
     after_vendor=[marker(p['pane_id'],i,'after-vendor') for i,p in enumerate(listed)]
     server_after=details(server['pid'])
     assert same_identity(server,server_after)
@@ -173,7 +209,8 @@ try:
         receipt['events'].append({'step':'script_already_exited_after_vendor_loss'})
     time.sleep(.5)
     after_wrapper=[marker(p['pane_id'],i,'after-wrapper') for i,p in enumerate(listed)]
-    server_final=details(server['pid']);assert same_identity(server,server_final)
+    server_final=details(server['pid'])
+    assert same_identity(server,server_final)
     assert [f for f in server_final['fds'] if 'tty_index' in f]==masters
     assert all(same_identity(a,identity(b['pid'])) for a,b in zip(before_shells,after_wrapper))
     receipt['events'].append({'step':'wrapper_absence_verified','signal_sent':wrapper_now is not None,'same_server':True,'same_pty_masters':True,'same_shells_and_markers':True,'direct_herdr_reconnect':True,'server':server_final,'wrapper_states':[identity(p['pid']) for p in [script,runuser,client]]})
@@ -192,7 +229,9 @@ try:
     receipt['events'].append({'step':'new_tui_without_vendor','same_server':True,'same_shells_and_markers':True,'successful_tui_handshakes':len(handshake_lines),'new_wrapper':identity(fresh_client.pid)})
     receipt['result']='pass'
 except BaseException as e:
-    receipt['result']='fail';receipt['error_type']=type(e).__name__;receipt['error']=str(e)[:500]
+    receipt['result']='fail'
+    receipt['error_type']=type(e).__name__
+    receipt['error']=str(e)[:500]
     receipt['failure_snapshot']=[details(pid) for pid in owned if identity(pid)]
 finally:
     # Cleanup solely this probe's captured descendants, qualified by start ticks.

@@ -212,5 +212,15 @@
   ],
   "raw_digest_policy": "Raw digests identify retained original bytes. Repository JSON formatting may differ; do not compare a raw digest against a reformatted projection.",
   "negative_experiment_helper": "The negative run predates the final helper hash assertions and wrapper-label correction. Its transport records the original executed-helper digest.",
-  "runtime_mutation_scope": "Only new disposable descendants, network namespace and private files. No production signals, service controls, client detach or configuration writes."
+  "runtime_mutation_scope": "Only new disposable descendants, network namespace and private files. No production signals, service controls, client detach or configuration writes.",
+  "reproduction_helper": {
+    "repository_path": "disposable-ancestor.py",
+    "repository_sha256": "9bb5ef1a34a1724202eff8577a57bea02b4ef17447ec0c6ed92e72ee2029454b",
+    "retained_executed_path": "disposable-ancestor.py",
+    "retained_executed_sha256": "1579f755cc1e620ad5907e6d4faf175677b91c9c42f41e9d8fe26e1d63aa486a",
+    "relation": "Only Python statement semicolons split into equivalent lines; comments and other tokens retained.",
+    "ast_dump_sha256": "9a313e5e33ab06e19aba0e323184f5c4ca5b08f812a448756e1c90e589bf9892",
+    "ast_equivalent": true,
+    "new_runtime_experiment_performed": false
+  }
 }
