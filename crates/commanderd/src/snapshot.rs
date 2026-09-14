@@ -770,13 +770,13 @@ impl BoundTarget {
         })?;
         let name = relative.file_name().ok_or_else(|| {
             invalid_input(format!("snapshot target is not a file path: {}", path.display()))
-        })?;
+        })?.to_os_string();
         let parent = relative.parent().unwrap_or_else(|| Path::new(""));
         let parent = open_relative_directory(&allowed.handle, parent, &path)?;
         Ok(Self {
             path,
             parent,
-            name: name.to_os_string(),
+            name,
         })
     }
 
