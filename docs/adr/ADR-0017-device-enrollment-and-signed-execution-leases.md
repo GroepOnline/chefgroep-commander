@@ -89,6 +89,16 @@ credential is never presented as availability.
   names this daemon's own `device_id`, names the requested action/capability,
   has not expired and the nonce has not been seen. Anything else is denied
   before execution and audited as a denial.
+- Before starting the action, `commanderd` atomically claims the signed
+  issuer/key identifier and nonce in a durable device-local replay store. The
+  claim must be committed before any execution side effect. Concurrent requests
+  for the same lease cannot both claim it; restarting the daemon must not make
+  a claimed lease usable again.
+- Claims remain until the signed expiry plus the allowed clock-skew window.
+  Validation and retention use the same bounded clock-skew policy. An
+  unavailable, corrupt or unwritable replay store denies execution; an empty
+  in-memory fallback is forbidden. A crash after claiming but before execution
+  consumes that lease, so a retry needs a newly authorized lease.
 - Leases are proof of authorization for one bounded action; they are not session
   credentials and are never reused across devices or runs.
 - Compromise of one device therefore exposes only that device's key and its
@@ -112,8 +122,10 @@ credential is never presented as availability.
 - Sequencing: this ADR is implemented after the `v0.2.3` cut and the CHE-200 ring
   rollout (`docs/plans/2026-09-13-001-v0.2.3-cutover-plan.md`). #93 lands first as
   the workload half; the device half follows in its own PRs with tests for
-  pairing mismatch, expired/replayed lease, wrong-device lease and per-device
-  revoke isolation.
+  pairing mismatch, expired/replayed lease, concurrent nonce claims, replay
+  after daemon restart, claim-before-execution crash recovery, replay-store
+  failure, expiry/skew retention, wrong-device lease and per-device revoke
+  isolation.
 
 ## Rejected alternatives
 
