@@ -34,10 +34,11 @@ test('search prefers native commanderd and keeps Node only as explicit compatibi
   assert.doesNotMatch(core, /handle\.readFile\(/);
 });
 
-test('commanderd owns embedded search while snapshot remains the separate remainder', () => {
+test('commanderd owns embedded search and native snapshots; Node files remain compatibility', () => {
   const search = read('crates/commanderd/src/search.rs');
   const main = read('crates/commanderd/src/main.rs');
   const snap = read('crates/commanderd/src/snapshot.rs');
+  const nodeSnap = read('packages/files/src/snapshot.js');
   assert.match(search, /NativeSearchEngine/);
   assert.match(search, /commanderd-native/);
   assert.match(search, /assert_portable_pattern/);
@@ -46,5 +47,12 @@ test('commanderd owns embedded search while snapshot remains the separate remain
   assert.match(main, /search-json/);
   assert.match(search, /node_modules/);
   assert.doesNotMatch(search, /TRANSITIONAL Node/);
-  assert.match(snap, /native snapshot ownership is still pending/i);
+  assert.match(snap, /NativeSnapshotStore/);
+  assert.match(snap, /fn resolve_confined/);
+  assert.match(snap, /content-addressed/);
+  assert.match(snap, /fn revert_paths/);
+  assert.match(snap, /BANNED_STATE_COMPONENTS/);
+  assert.match(snap, /SNAPSHOT_PREFIX/);
+  assert.doesNotMatch(snap, /native snapshot ownership is still pending/i);
+  assert.match(nodeSnap, /export class SnapshotStore/);
 });

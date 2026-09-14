@@ -31,3 +31,5 @@ Stacked on CHE-164 (`8b59632`, draft PR #5), which is stacked on CHE-163 (`b13a4
 ## Historical remainder status
 
 At CHE-165 landing time, embedded Rust search was not implemented. That remainder is superseded by CHE-213: native `commanderd search-json` is now the authoritative search path when native Commander is configured, while the Node walker remains only a compatibility fallback. Snapshot ownership is a separate seam.
+
+Native snapshot ownership now has a device-local `commanderd` store: it captures content-addressed pre-images, persists `snap_…` manifests with crash-safe writes, reports `files_changed`, and performs full or path-selective reversible reverts within explicit canonical roots. The Node file engine remains the compatibility path and has not been removed, so this lands the native snapshot seam without marking CHE-165 fully complete.
