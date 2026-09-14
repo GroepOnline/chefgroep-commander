@@ -1,20 +1,30 @@
 //! Device-local content-addressed pre-image snapshots and revert.
 //!
-//! Callers pass already-authorized target roots when opening the store. Every
-//! captured and reverted path is resolved against those roots again so that
-//! persisted metadata, selective path input, and symlink changes cannot escape
-//! the caller's filesystem scope.
+//! Callers pass already-authorized target roots when opening the store. Target
+//! access is then performed relative to opened directory handles with symlink
+//! traversal disabled, so persisted metadata, selective path input, and pathname
+//! replacement cannot redirect capture or revert outside the caller's scope.
 
 use getrandom::fill as fill_random;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+#[cfg(unix)]
+use std::ffi::{CString, OsStr, OsString};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd};
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
+#[cfg(any(unix, test))]
+use std::sync::Arc;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const SNAPSHOT_PREFIX: &str = "snap_";
@@ -110,12 +120,66 @@ pub struct RevertResult {
     pub files_changed: Vec<FileChanged>,
 }
 
+#[derive(Debug)]
+pub struct RevertFailure {
+    recovery: RevertResult,
+    source: io::Error,
+}
+
+impl RevertFailure {
+    /// Durable recovery receipt for the subset applied before failure.
+    pub fn recovery(&self) -> &RevertResult {
+        &self.recovery
+    }
+}
+
+impl fmt::Display for RevertFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}; recover applied paths with snapshot {}",
+            self.source, self.recovery.snapshot_id
+        )
+    }
+}
+
+impl std::error::Error for RevertFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+/// Extract the durable receipt from a failed, partially applied revert.
+pub fn revert_recovery(error: &io::Error) -> Option<&RevertResult> {
+    error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<RevertFailure>())
+        .map(RevertFailure::recovery)
+}
+
+/// Extract the underlying I/O failure while preserving the recovery receipt.
+pub fn revert_failure(error: &io::Error) -> Option<&io::Error> {
+    error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<RevertFailure>())
+        .map(|failure| &failure.source)
+}
+
 #[derive(Clone, Debug)]
 pub struct NativeSnapshotStore {
     root: PathBuf,
     meta_dir: PathBuf,
     blob_dir: PathBuf,
-    allowed_directories: Vec<PathBuf>,
+    allowed_directories: Vec<AllowedDirectory>,
+    #[cfg(test)]
+    fail_revert_after: Arc<AtomicUsize>,
+}
+
+#[derive(Clone, Debug)]
+struct AllowedDirectory {
+    path: PathBuf,
+    #[cfg(unix)]
+    handle: Arc<File>,
 }
 
 #[derive(Debug)]
@@ -128,10 +192,19 @@ struct CapturedFile {
 
 #[derive(Debug)]
 struct RevertPlan {
-    target: PathBuf,
+    target: BoundTarget,
     current: Option<Vec<u8>>,
     desired: Option<Vec<u8>>,
     op: String,
+}
+
+#[derive(Debug)]
+struct BoundTarget {
+    path: PathBuf,
+    #[cfg(unix)]
+    parent: File,
+    #[cfg(unix)]
+    name: OsString,
 }
 
 impl NativeSnapshotStore {
@@ -170,8 +243,11 @@ impl NativeSnapshotStore {
                     directory.display()
                 )));
             }
-            if !allowed.contains(&canonical) {
-                allowed.push(canonical);
+            if !allowed
+                .iter()
+                .any(|allowed: &AllowedDirectory| allowed.path == canonical)
+            {
+                allowed.push(AllowedDirectory::open(canonical)?);
             }
         }
         if allowed.is_empty() {
@@ -193,6 +269,8 @@ impl NativeSnapshotStore {
             meta_dir,
             blob_dir,
             allowed_directories: allowed,
+            #[cfg(test)]
+            fail_revert_after: Arc::new(AtomicUsize::new(usize::MAX)),
         })
     }
 
@@ -223,7 +301,7 @@ impl NativeSnapshotStore {
                 )));
             }
             captured.push(CapturedFile {
-                pre_image: read_regular_file_if_exists(&path)?,
+                pre_image: self.read_confined_target(&path)?,
                 path,
                 op: target.op.clone(),
                 post_hash: target.post_hash.clone(),
@@ -296,9 +374,12 @@ impl NativeSnapshotStore {
             } else {
                 None
             };
+            let current = self.read_confined_target(&target)?;
+            let target = self.bind_target(&target)?;
+            assert_post_hash(file, current.as_deref())?;
             plans.push(RevertPlan {
-                current: read_regular_file_if_exists(&target)?,
                 target,
+                current,
                 desired,
                 op: if file.existed {
                     "restore".to_string()
@@ -311,7 +392,7 @@ impl NativeSnapshotStore {
         let recovery_files: Vec<_> = plans
             .iter()
             .map(|plan| CapturedFile {
-                path: plan.target.clone(),
+                path: plan.target.path.clone(),
                 op: plan.op.clone(),
                 pre_image: plan.current.clone(),
                 post_hash: plan.desired.as_deref().map(sha256),
@@ -327,29 +408,43 @@ impl NativeSnapshotStore {
 
         let mut files_changed = Vec::with_capacity(plans.len());
         for plan in &plans {
-            // Optimistic concurrency check immediately before each mutation.
-            self.assert_current_unchanged(plan)?;
-            let resolved = self.resolve_confined(&plan.target)?;
-            if resolved != plan.target {
-                return Err(permission_denied(format!(
-                    "snapshot target changed identity: {}",
-                    plan.target.display()
-                )));
-            }
-            match &plan.desired {
-                Some(bytes) => atomic_write_file(&plan.target, bytes, false)?,
-                None => {
-                    if plan.current.is_some() {
-                        fs::remove_file(&plan.target)?;
-                        sync_parent(&plan.target)?;
+            let result = (|| {
+                // Optimistic concurrency check immediately before each mutation.
+                self.assert_current_unchanged(plan)?;
+                #[cfg(test)]
+                self.maybe_fail_revert()?;
+                match &plan.desired {
+                    Some(bytes) => plan.target.write_atomic(bytes, false),
+                    None => {
+                        if plan.current.is_some() {
+                            plan.target.remove()?;
+                        }
+                        Ok(())
                     }
                 }
-            }
-            files_changed.push(FileChanged {
-                path: path_string(&plan.target)?,
+            })();
+            let changed = FileChanged {
+                path: path_string(&plan.target.path)?,
                 op: plan.op.clone(),
                 hash: plan.desired.as_deref().map(sha256),
-            });
+            };
+            if let Err(source) = result {
+                // A rename/unlink may have committed before parent fsync failed.
+                // Include that path when its observed state is already desired.
+                if plan.target.read().ok().flatten().as_deref() == plan.desired.as_deref() {
+                    files_changed.push(changed);
+                }
+                let recovery = RevertResult {
+                    snapshot_id: recovery.snapshot_id.clone(),
+                    reverted_snapshot_id: record.snapshot_id.clone(),
+                    files_changed: files_changed.clone(),
+                };
+                return Err(io::Error::new(
+                    source.kind(),
+                    RevertFailure { recovery, source },
+                ));
+            }
+            files_changed.push(changed);
         }
 
         Ok(RevertResult {
@@ -438,10 +533,7 @@ impl NativeSnapshotStore {
             created_at_ms: now_ms(),
             files,
         };
-        let mut payload = serde_json::to_vec_pretty(&record)
-            .map_err(|error| invalid_data(format!("serialize snapshot metadata: {error}")))?;
-        payload.push(b'\n');
-        atomic_write_file(&self.meta_path(&record.snapshot_id), &payload, true)?;
+        self.persist_record(&record)?;
         Ok(record)
     }
 
@@ -532,6 +624,7 @@ impl NativeSnapshotStore {
                     stored.display()
                 )));
             }
+            self.bind_target(&stored)?;
             if !unique_paths.insert(stored) {
                 return Err(invalid_data("snapshot metadata contains duplicate paths"));
             }
@@ -540,17 +633,41 @@ impl NativeSnapshotStore {
     }
 
     fn assert_current_unchanged(&self, plan: &RevertPlan) -> io::Result<()> {
-        let current = read_regular_file_if_exists(&plan.target)?;
+        let current = plan.target.read()?;
         if current != plan.current {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
                 format!(
                     "snapshot revert conflict: target changed during revert: {}",
-                    plan.target.display()
+                    plan.target.path.display()
                 ),
             ));
         }
         Ok(())
+    }
+
+    fn persist_record(&self, record: &SnapshotRecord) -> io::Result<()> {
+        let mut payload = serde_json::to_vec_pretty(record)
+            .map_err(|error| invalid_data(format!("serialize snapshot metadata: {error}")))?;
+        payload.push(b'\n');
+        atomic_write_file(&self.meta_path(&record.snapshot_id), &payload, true)
+    }
+
+    #[cfg(test)]
+    fn fail_revert_after(&self, applied: usize) {
+        self.fail_revert_after.store(applied, Ordering::SeqCst);
+    }
+
+    #[cfg(test)]
+    fn maybe_fail_revert(&self) -> io::Result<()> {
+        match self.fail_revert_after.fetch_update(
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+            |remaining| Some(if remaining == 0 { usize::MAX } else { remaining - 1 }),
+        ) {
+            Ok(0) => Err(io::Error::other("injected revert failure")),
+            _ => Ok(()),
+        }
     }
 
     fn resolve_confined(&self, path: &Path) -> io::Result<PathBuf> {
@@ -561,17 +678,35 @@ impl NativeSnapshotStore {
             )));
         }
         let resolved = canonicalize_allow_missing(path)?;
-        if !self
+        let allowed = self
             .allowed_directories
             .iter()
-            .any(|allowed| resolved == *allowed || resolved.starts_with(allowed))
-        {
+            .filter(|allowed| resolved == allowed.path || resolved.starts_with(&allowed.path))
+            .try_fold(false, |matched, allowed| {
+                Ok::<_, io::Error>(matched || root_identity_matches(allowed)?)
+            })?;
+        if !allowed {
             return Err(permission_denied(format!(
-                "snapshot path escapes allowed roots: {}",
+                "snapshot path escapes or no longer matches an allowed root: {}",
                 path.display()
             )));
         }
         Ok(resolved)
+    }
+
+    fn read_confined_target(&self, path: &Path) -> io::Result<Option<Vec<u8>>> {
+        self.bind_target(path)?.read()
+    }
+
+    fn bind_target(&self, path: &Path) -> io::Result<BoundTarget> {
+        let resolved = self.resolve_confined(path)?;
+        let allowed = self
+            .allowed_directories
+            .iter()
+            .filter(|allowed| resolved == allowed.path || resolved.starts_with(&allowed.path))
+            .max_by_key(|allowed| allowed.path.components().count())
+            .ok_or_else(|| permission_denied("snapshot path has no allowed root"))?;
+        BoundTarget::open(allowed, resolved)
     }
 
     fn allocate_snapshot_id(&self) -> io::Result<SnapshotId> {
@@ -598,15 +733,292 @@ impl NativeSnapshotStore {
     }
 }
 
-fn read_regular_file_if_exists(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match fs::metadata(path) {
-        Ok(metadata) if metadata.is_file() => fs::read(path).map(Some),
-        Ok(_) => Err(invalid_input(format!(
-            "snapshot target is not a regular file: {}",
-            path.display()
-        ))),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
+impl AllowedDirectory {
+    fn open(path: PathBuf) -> io::Result<Self> {
+        #[cfg(unix)]
+        let handle = Arc::new(open_directory(&path)?);
+        Ok(Self {
+            path,
+            #[cfg(unix)]
+            handle,
+        })
+    }
+}
+
+#[cfg(unix)]
+fn root_identity_matches(allowed: &AllowedDirectory) -> io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+
+    let current = fs::symlink_metadata(&allowed.path)?;
+    if current.file_type().is_symlink() {
+        return Ok(false);
+    }
+    let opened = allowed.handle.metadata()?;
+    Ok(current.dev() == opened.dev() && current.ino() == opened.ino())
+}
+
+#[cfg(not(unix))]
+fn root_identity_matches(_allowed: &AllowedDirectory) -> io::Result<bool> {
+    Ok(true)
+}
+
+impl BoundTarget {
+    #[cfg(unix)]
+    fn open(allowed: &AllowedDirectory, path: PathBuf) -> io::Result<Self> {
+        let relative = path.strip_prefix(&allowed.path).map_err(|_| {
+            permission_denied(format!("snapshot path escapes allowed root: {}", path.display()))
+        })?;
+        let name = relative.file_name().ok_or_else(|| {
+            invalid_input(format!("snapshot target is not a file path: {}", path.display()))
+        })?;
+        let parent = relative.parent().unwrap_or_else(|| Path::new(""));
+        let parent = open_relative_directory(&allowed.handle, parent, &path)?;
+        Ok(Self {
+            path,
+            parent,
+            name: name.to_os_string(),
+        })
+    }
+
+    #[cfg(not(unix))]
+    fn open(_allowed: &AllowedDirectory, path: PathBuf) -> io::Result<Self> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!(
+                "secure snapshot target handles are unavailable on this platform: {}",
+                path.display()
+            ),
+        ))
+    }
+
+    #[cfg(unix)]
+    fn read(&self) -> io::Result<Option<Vec<u8>>> {
+        match openat_file(&self.parent, &self.name, libc::O_RDONLY | nofollow_flag()) {
+            Ok(mut file) => {
+                let metadata = file.metadata()?;
+                if !metadata.is_file() {
+                    return Err(invalid_input(format!(
+                        "snapshot target is not a regular file: {}",
+                        self.path.display()
+                    )));
+                }
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
+                Ok(Some(bytes))
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg(not(unix))]
+    fn read(&self) -> io::Result<Option<Vec<u8>>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "secure snapshot target handles are unavailable on this platform",
+        ))
+    }
+
+    #[cfg(unix)]
+    fn write_atomic(&self, bytes: &[u8], private: bool) -> io::Result<()> {
+        let existing_permissions = match openat_file(
+            &self.parent,
+            &self.name,
+            libc::O_RDONLY | nofollow_flag(),
+        ) {
+            Ok(file) => Some(file.metadata()?.permissions()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        let (temporary_name, mut temporary) = self.create_temporary()?;
+        let result = (|| {
+            if private {
+                restrict_file_permissions(&temporary)?;
+            } else if let Some(permissions) = existing_permissions {
+                temporary.set_permissions(permissions)?;
+            }
+            temporary.write_all(bytes)?;
+            temporary.sync_all()?;
+            drop(temporary);
+            renameat(&self.parent, &temporary_name, &self.name)?;
+            self.parent.sync_all()
+        })();
+        if result.is_err() {
+            let _ = unlinkat(&self.parent, &temporary_name);
+        }
+        result
+    }
+
+    #[cfg(not(unix))]
+    fn write_atomic(&self, _bytes: &[u8], _private: bool) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "secure snapshot target handles are unavailable on this platform",
+        ))
+    }
+
+    #[cfg(unix)]
+    fn remove(&self) -> io::Result<()> {
+        unlinkat(&self.parent, &self.name)?;
+        self.parent.sync_all()
+    }
+
+    #[cfg(not(unix))]
+    fn remove(&self) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "secure snapshot target handles are unavailable on this platform",
+        ))
+    }
+
+    #[cfg(unix)]
+    fn create_temporary(&self) -> io::Result<(OsString, File)> {
+        let name = self.name.to_string_lossy();
+        for _ in 0..16 {
+            let mut random = [0_u8; 8];
+            fill_random(&mut random).map_err(random_error)?;
+            let candidate = OsString::from(format!(
+                ".{name}.{}.{}.tmp",
+                std::process::id(),
+                hex(&random)
+            ));
+            match openat_file(
+                &self.parent,
+                &candidate,
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | nofollow_flag(),
+            ) {
+                Ok(file) => return Ok((candidate, file)),
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "unable to allocate a temporary snapshot file",
+        ))
+    }
+}
+
+fn assert_post_hash(file: &SnapshotFile, current: Option<&[u8]>) -> io::Result<()> {
+    let matches = match (file.post_hash.as_deref(), current) {
+        (Some(expected), Some(bytes)) => sha256(bytes) == expected,
+        (None, None) => true,
+        _ => false,
+    };
+    if !matches {
+        return Err(io::Error::new(
+            io::ErrorKind::WouldBlock,
+            format!(
+                "snapshot revert conflict: current state does not match post_hash: {}",
+                file.path
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+const fn nofollow_flag() -> i32 {
+    libc::O_NOFOLLOW
+}
+
+#[cfg(unix)]
+fn open_directory(path: &Path) -> io::Result<File> {
+    let path = c_string(path.as_os_str())?;
+    let fd = unsafe {
+        libc::open(
+            path.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC | nofollow_flag(),
+        )
+    };
+    file_from_fd(fd)
+}
+
+#[cfg(unix)]
+fn open_relative_directory(root: &File, relative: &Path, display: &Path) -> io::Result<File> {
+    let mut current = root.try_clone()?;
+    for component in relative.components() {
+        let Component::Normal(name) = component else {
+            return Err(permission_denied(format!(
+                "snapshot path has invalid component: {}",
+                display.display()
+            )));
+        };
+        current = openat_file(
+            &current,
+            name,
+            libc::O_RDONLY | libc::O_DIRECTORY | nofollow_flag(),
+        )
+        .map_err(|error| {
+            if error.raw_os_error() == Some(libc::ELOOP) {
+                permission_denied(format!(
+                    "snapshot path contains a symlinked ancestor: {}",
+                    display.display()
+                ))
+            } else {
+                error
+            }
+        })?;
+    }
+    Ok(current)
+}
+
+#[cfg(unix)]
+fn openat_file(directory: &File, name: &OsStr, flags: i32) -> io::Result<File> {
+    let name = c_string(name)?;
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            name.as_ptr(),
+            flags | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    file_from_fd(fd)
+}
+
+#[cfg(unix)]
+fn renameat(directory: &File, source: &OsStr, destination: &OsStr) -> io::Result<()> {
+    let source = c_string(source)?;
+    let destination = c_string(destination)?;
+    let result = unsafe {
+        libc::renameat(
+            directory.as_raw_fd(),
+            source.as_ptr(),
+            directory.as_raw_fd(),
+            destination.as_ptr(),
+        )
+    };
+    syscall_result(result)
+}
+
+#[cfg(unix)]
+fn unlinkat(directory: &File, name: &OsStr) -> io::Result<()> {
+    let name = c_string(name)?;
+    let result = unsafe { libc::unlinkat(directory.as_raw_fd(), name.as_ptr(), 0) };
+    syscall_result(result)
+}
+
+#[cfg(unix)]
+fn c_string(value: &OsStr) -> io::Result<CString> {
+    CString::new(value.as_bytes()).map_err(|_| invalid_input("snapshot path contains a NUL byte"))
+}
+
+#[cfg(unix)]
+fn file_from_fd(fd: i32) -> io::Result<File> {
+    if fd < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(unsafe { File::from_raw_fd(fd) })
+    }
+}
+
+#[cfg(unix)]
+fn syscall_result(result: i32) -> io::Result<()> {
+    if result < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(())
     }
 }
 
@@ -990,6 +1402,154 @@ mod tests {
         let recovery = fixture.store.load(reverted.snapshot_id.as_str()).unwrap();
         assert_eq!(recovery.files.len(), 1);
         assert_eq!(recovery.files[0].path, path_string(&first).unwrap());
+    }
+
+    #[test]
+    fn stale_snapshot_post_hash_conflicts_without_overwriting_drift() {
+        let fixture = Fixture::new("post-hash-conflict");
+        let file = fixture.work.join("note.txt");
+        fs::write(&file, b"A").unwrap();
+        let snapshot = fixture
+            .store
+            .create(&[fixture.target(&file, "write", Some(b"B"))])
+            .unwrap();
+        fs::write(&file, b"C").unwrap();
+
+        let error = fixture
+            .store
+            .revert_all(snapshot.snapshot_id.as_str())
+            .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(&file).unwrap(), b"C");
+    }
+
+    #[test]
+    fn expected_deletion_conflicts_when_a_file_now_exists() {
+        let fixture = Fixture::new("post-hash-delete-conflict");
+        let file = fixture.work.join("removed.txt");
+        fs::write(&file, b"before").unwrap();
+        let snapshot = fixture.store.create(&[fixture.target(&file, "delete", None)]).unwrap();
+        fs::remove_file(&file).unwrap();
+        fs::write(&file, b"replacement").unwrap();
+
+        let error = fixture
+            .store
+            .revert_all(snapshot.snapshot_id.as_str())
+            .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(&file).unwrap(), b"replacement");
+    }
+
+    #[test]
+    fn partial_revert_error_returns_a_durable_recovery_receipt() {
+        let fixture = Fixture::new("partial-recovery");
+        let first = fixture.work.join("first.txt");
+        let second = fixture.work.join("second.txt");
+        fs::write(&first, b"A0").unwrap();
+        fs::write(&second, b"B0").unwrap();
+        let snapshot = fixture
+            .store
+            .create(&[
+                fixture.target(&first, "write", Some(b"A1")),
+                fixture.target(&second, "write", Some(b"B1")),
+            ])
+            .unwrap();
+        fs::write(&first, b"A1").unwrap();
+        fs::write(&second, b"B1").unwrap();
+        fixture.store.fail_revert_after(1);
+
+        let error = fixture
+            .store
+            .revert_all(snapshot.snapshot_id.as_str())
+            .unwrap_err();
+        let receipt = revert_recovery(&error).expect("partial revert must return recovery receipt");
+
+        assert_eq!(receipt.files_changed.len(), 1);
+        assert_eq!(receipt.files_changed[0].path, path_string(&first).unwrap());
+        assert_eq!(fs::read(&first).unwrap(), b"A0");
+        assert_eq!(fs::read(&second).unwrap(), b"B1");
+        let recovery = fixture.store.load(receipt.snapshot_id.as_str()).unwrap();
+        assert_eq!(recovery.files.len(), 2);
+        let recovered = fixture
+            .store
+            .revert_paths(receipt.snapshot_id.as_str(), std::slice::from_ref(&first))
+            .unwrap();
+        assert_eq!(recovered.files_changed.len(), 1);
+        assert_eq!(fs::read(&first).unwrap(), b"A1");
+        assert_eq!(fs::read(&second).unwrap(), b"B1");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn opened_allowed_root_prevents_ancestor_replacement_escape() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = Fixture::new("root-replacement");
+        let file = fixture.work.join("note.txt");
+        fs::write(&file, b"inside").unwrap();
+        let displaced = fixture.root.join("displaced-work");
+        fs::rename(&fixture.work, &displaced).unwrap();
+        symlink(&fixture.outside, &fixture.work).unwrap();
+        fs::write(fixture.outside.join("note.txt"), b"outside").unwrap();
+
+        let error = fixture
+            .store
+            .create(&[fixture.target(&file, "write", Some(b"after"))])
+            .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(fixture.outside.join("note.txt")).unwrap(), b"outside");
+        assert_eq!(fs::read(displaced.join("note.txt")).unwrap(), b"inside");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_allowed_root_cannot_redirect_revert() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = Fixture::new("revert-root-replacement");
+        let file = fixture.work.join("note.txt");
+        fs::write(&file, b"before").unwrap();
+        let snapshot = fixture
+            .store
+            .create(&[fixture.target(&file, "write", Some(b"after"))])
+            .unwrap();
+        fs::write(&file, b"after").unwrap();
+        let displaced = fixture.root.join("displaced-work");
+        fs::rename(&fixture.work, &displaced).unwrap();
+        symlink(&fixture.outside, &fixture.work).unwrap();
+        fs::write(fixture.outside.join("note.txt"), b"after").unwrap();
+
+        let error = fixture
+            .store
+            .revert_all(snapshot.snapshot_id.as_str())
+            .unwrap_err();
+
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(fixture.outside.join("note.txt")).unwrap(), b"after");
+        assert_eq!(fs::read(displaced.join("note.txt")).unwrap(), b"after");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_target_is_never_followed() {
+        use std::os::unix::fs::symlink;
+
+        let fixture = Fixture::new("target-symlink");
+        let outside = fixture.outside.join("outside.txt");
+        let file = fixture.work.join("note.txt");
+        fs::write(&outside, b"outside").unwrap();
+        symlink(&outside, &file).unwrap();
+
+        let error = fixture
+            .store
+            .create(&[fixture.target(&file, "write", Some(b"after"))])
+            .unwrap_err();
+
+        assert_ne!(error.kind(), io::ErrorKind::NotFound);
+        assert_eq!(fs::read(&outside).unwrap(), b"outside");
     }
 
     #[test]
