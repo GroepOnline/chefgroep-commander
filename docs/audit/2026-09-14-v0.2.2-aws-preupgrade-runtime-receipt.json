@@ -1,0 +1,87 @@
+{
+  "schema": "commander-runtime-receipt/v1",
+  "observed_at": "2026-09-14T05:04:46Z",
+  "result": "pass",
+  "hostname": "chef-platform-aws-01",
+  "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+  "source_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+  "version": "0.2.2",
+  "artifact_digest": "ba43d03b3c2cbba01bbc320927cbb76247d50f227196d792914bf05d02b167e1",
+  "native_sha256": "5dd64f8526644623ca45a26233ff177988f85b13c5df0ebcb80a389a36d5a5ab",
+  "config_sha256": "277dc25cdfc90b9c171e257fb6c985b9dc701d5f0c5c3980c4f542a8df7c6b00",
+  "startup_release": null,
+  "legacy_v022_identity_exception": true,
+  "service": {
+    "pid": 842515,
+    "ppid": 1725820,
+    "start_ticks": 196893112,
+    "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+  },
+  "runtime_counters": {
+    "jobs_running": 0,
+    "tasks_running": 0,
+    "jobs_lost": 0,
+    "tasks_lost": 0
+  },
+  "workspace_clean": true,
+  "ledgers": [
+    {
+      "ledger": "runtime.json",
+      "present": true,
+      "counts": {
+        "sessions": {
+          "open": 1
+        },
+        "jobs": {},
+        "tasks": {}
+      },
+      "records": []
+    },
+    {
+      "ledger": "native-run-runtime.json",
+      "present": true,
+      "counts": {
+        "sessions": {},
+        "jobs": {
+          "exited": 1
+        },
+        "tasks": {}
+      },
+      "records": [
+        {
+          "job_id": "job_1185c3e91d158b78927a7ef62d4fadd9",
+          "state": "exited",
+          "pid": 842472,
+          "process_evidence": "absent"
+        }
+      ]
+    },
+    {
+      "ledger": "native-tasks-runtime.json",
+      "present": false
+    }
+  ],
+  "firstparty_descendants": [],
+  "firstparty_cgroup": [
+    {
+      "pid": 842515,
+      "ppid": 1725820,
+      "start_ticks": 196893112,
+      "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/app.slice/chefgroep-commander.service"
+    }
+  ],
+  "vendor_observation_only": [
+    {
+      "pid": 861221,
+      "ppid": 861169,
+      "start_ticks": 197145372,
+      "cgroup": "0::/system.slice/desktop-commander-remote.service"
+    },
+    {
+      "pid": 1084895,
+      "ppid": 1084853,
+      "start_ticks": 143728553,
+      "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/tmux-spawn-b3fe7728-a69d-4717-8652-3f760e25a879.scope"
+    }
+  ]
+}
