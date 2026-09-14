@@ -1,0 +1,134 @@
+{
+  "schema": "commander-m4-probe-bundle/v1",
+  "tool_source_sha": "9c0cb139fc0c32ca7e8e3d5cfd2164115eb177b6",
+  "probes": [
+    {
+      "schema_version": "fleet-inventory-probe/v1",
+      "probed_at": "2026-09-14T20:37:53.473Z",
+      "host": {
+        "hostname": "jan",
+        "platform": "linux",
+        "arch": "x64",
+        "node": "v22.23.2"
+      },
+      "device_id": {
+        "configured": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "reported": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "consistent": true
+      },
+      "config": {
+        "present": true
+      },
+      "install": {
+        "root": "/home/jan/.local/share/chefgroep-commander",
+        "current": "/home/jan/.local/share/chefgroep-commander/releases/2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "current_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "previous_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+        "staged_shas": [
+          "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+          "a8343229f323a84da1e49ce9dc73157061e326df",
+          "f2f5da0d53b10c81f63b0d0e6f3e2ab2e9b480ed",
+          "f6e2ebf3c70e235d5b25ccade671750a6d1c13ca",
+          "fc58064ce53ff75113ab1c1ad3f182c4001bdd7b"
+        ]
+      },
+      "release": {
+        "version": "0.2.3",
+        "git_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "profile": "native",
+        "native_target": "x86_64-unknown-linux-gnu",
+        "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+        "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+        "artifact_digest_source": "sidecar"
+      },
+      "service": {
+        "active": "active",
+        "enabled": "enabled"
+      },
+      "gateway": {
+        "host": "127.0.0.1",
+        "port": 18791,
+        "reachable": true,
+        "ok": true,
+        "status": "healthy",
+        "device_id": "dev_450b84a5ad2fba668a0b1b748dc67302",
+        "protocol_version": "2025-06-18",
+        "execution_mode": "native",
+        "native_configured": true,
+        "native_available": true,
+        "release": {
+          "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+        },
+        "degraded_reasons": []
+      },
+      "vendor_desktop_commander": {
+        "running": true
+      },
+      "errors": []
+    },
+    {
+      "schema_version": "fleet-inventory-probe/v1",
+      "probed_at": "2026-09-14T20:37:53.871Z",
+      "host": {
+        "hostname": "chef-platform-aws-01",
+        "platform": "linux",
+        "arch": "x64",
+        "node": "v22.23.2"
+      },
+      "device_id": {
+        "configured": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "reported": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "consistent": true
+      },
+      "config": {
+        "present": true
+      },
+      "install": {
+        "root": "/home/chef/.local/share/chefgroep-commander",
+        "current": "/home/chef/.local/share/chefgroep-commander/releases/2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "current_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "previous_sha": "54c9d9f2ea5e8712b870408b8634ba9b240c74f9",
+        "staged_shas": [
+          "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "54c9d9f2ea5e8712b870408b8634ba9b240c74f9"
+        ]
+      },
+      "release": {
+        "version": "0.2.3",
+        "git_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+        "profile": "native",
+        "native_target": "x86_64-unknown-linux-gnu",
+        "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+        "artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+        "artifact_digest_source": "sidecar"
+      },
+      "service": {
+        "active": "active",
+        "enabled": "enabled"
+      },
+      "gateway": {
+        "host": "127.0.0.1",
+        "port": 18791,
+        "reachable": true,
+        "ok": true,
+        "status": "healthy",
+        "device_id": "dev_3f34e265afd9edd9a7abdbdef149b381",
+        "protocol_version": "2025-06-18",
+        "execution_mode": "native",
+        "native_configured": true,
+        "native_available": true,
+        "release": {
+          "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+          "commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+        },
+        "degraded_reasons": []
+      },
+      "vendor_desktop_commander": {
+        "running": true
+      },
+      "errors": []
+    }
+  ]
+}

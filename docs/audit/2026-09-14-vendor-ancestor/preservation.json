@@ -1,0 +1,55 @@
+{
+  "schema": "commander-m4-preservation/v1",
+  "observations": [
+    {
+      "host": "jan",
+      "before_at": "2026-09-14T20:23:23Z",
+      "after_at": "2026-09-14T20:37:27Z",
+      "preserved_pid_start_group_cgroup": [
+        203339, 203583, 203584, 2645270, 32077, 32084, 32086, 32087, 32104, 36829, 36849, 36887,
+        48761, 61478, 61818, 1207886, 1207893, 1207896, 2645489, 2810710, 3575664, 3575702, 3670721,
+        3670752, 2732473
+      ],
+      "changed": [
+        {
+          "pid": 3970789,
+          "status": "gone",
+          "changes": {
+            "start_ticks": [172689237, null],
+            "ppid": [1, null],
+            "pgid": [3970789, null],
+            "sid": [3970789, null],
+            "tty": [0, null],
+            "exe": ["/usr/bin/node", null],
+            "cgroup": [["0::/system.slice/desktop-commander-remote.service"], null]
+          }
+        },
+        {
+          "pid": 3970819,
+          "status": "gone",
+          "changes": {
+            "start_ticks": [172689469, null],
+            "ppid": [3970789, null],
+            "pgid": [3970789, null],
+            "sid": [3970789, null],
+            "tty": [0, null],
+            "exe": ["/usr/bin/node", null],
+            "cgroup": [["0::/system.slice/desktop-commander-remote.service"], null]
+          }
+        }
+      ],
+      "operator_production_mutation": false,
+      "herdr_same_pty_masters": true
+    },
+    {
+      "host": "chef-platform-aws-01",
+      "before_at": "2026-09-14T20:23:23Z",
+      "after_at": "2026-09-14T20:37:26Z",
+      "preserved_pid_start_group_cgroup": [
+        1084853, 1084895, 2416470, 3774735, 3774750, 3774751, 3774752, 1213161, 1213189
+      ],
+      "changed": [],
+      "operator_production_mutation": false
+    }
+  ]
+}
