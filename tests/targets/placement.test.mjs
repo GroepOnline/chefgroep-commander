@@ -304,6 +304,17 @@ test('renew extends a held lease but fails closed once capability state goes sta
   assert.equal(error.reason, 'capability_state_stale');
 });
 
+test('renew rejects an invalid holder_id as PlacementError rather than leaking TargetLeaseError', () => {
+  const { resolver: placement } = resolver({ targets: [persistentDevice()] });
+  const { lease } = placement.resolve(poolRequest({ holder_id: 'holder-a' }));
+  for (const holder_id of [undefined, '', '???']) {
+    const error = placementError(() => placement.renew({ lease_id: lease.lease_id, holder_id }));
+    assert.equal(error.code, 'PLACEMENT_INVALID');
+    assert.match(error.message, /holder_id/);
+  }
+  assert.equal(placement.leases.activeFor('device:build-01'), 1);
+});
+
 test('capability intersection is a pure, order-independent function of both sets', () => {
   const policy = ['fs.read:/srv/**', 'process.exec:trusted', 'process.exec:trusted'];
   const target = ['process.exec:trusted', 'network.egress:none', 'fs.read:/srv/**'];
