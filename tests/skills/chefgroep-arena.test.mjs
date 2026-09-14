@@ -33,6 +33,11 @@ test('chefgroep-arena skill is a promotion-ready overlay of donor /arena', () =>
   assert.match(body, /kater_pr_gate/);
   assert.match(body, /not `ce-babysit-pr`/);
   assert.match(body, /Do not copy Cursor Task slugs/);
+  assert.match(body, /invoking runtime's currently exposed catalog/);
+  assert.match(body, /active model policy/);
+  assert.match(body, /report that lane unavailable/);
+  assert.doesNotMatch(body, /claude-fable-5-1-thinking-max/);
+  assert.doesNotMatch(body, /gpt-5\.6-sol-max/);
   assert.match(body, /cargo test --workspace --locked/);
   assert.match(body, /verify-chefgroep-commander/);
 });

@@ -128,9 +128,10 @@ Assign isolated git worktrees (`best-of-n-runner`, or
 `/tmp/arena-<slug>/` — never treat scratch as a Git checkout to commit from.
 Before every `git` mutation, `git worktree list` and run `git -C <tree>`.
 
-Default runners when no `pstack-models` rule exists: one each on
-`claude-fable-5-1-thinking-max`, `gpt-5.6-sol-max`, `grok-4.6-fast-xhigh`,
-`claude-opus-5-thinking-xhigh`. Coverage may mix families per case.
+Select baker routes from the invoking runtime's currently exposed catalog and
+active model policy. Do not copy model IDs from another client or synthesize
+fallback aliases. If no permitted route is available for a baker or judge lane,
+report that lane unavailable. Coverage may mix available model families per case.
 
 ### Fan out
 
