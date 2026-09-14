@@ -48,6 +48,15 @@ session identity contract, audit behavior and revocation limits are in
 The gateway remains bound to loopback. The ingress must route `/mcp` and the
 advertised `/.well-known/oauth-protected-resource...` path to this gateway.
 
+## Remote hops
+
+An explicit remote `device_id` is forwarded through the injected remote router. The
+hop is gated per caller identity, not per server configuration: an anonymous caller
+cannot forward when gateway auth is required. `machine.screenshot` authenticates the
+caller before the route lookup, then answers `UNKNOWN_DEVICE` precisely, then
+forwards; local `screenPolicy` never runs for a remote target. See
+[ADR-0016](../../docs/adr/ADR-0016-authenticate-screenshot-hops-before-remote-forward.md).
+
 ## Tests
 
 From repo root: `npm test` (includes `tests/gateway`).
