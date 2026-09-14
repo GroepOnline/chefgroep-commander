@@ -8,7 +8,7 @@ No runtime implementation or release bump is introduced.
 
 The [machine-readable alpha result](alpha-acceptance.json) remains
 `pending_real_client_acceptance`; it lists passed infrastructure checks and the
-remaining real-client and rollback work separately.
+remaining real-client work separately from M4 rollback acceptance.
 
 ## Deployment boundary
 
@@ -105,6 +105,35 @@ An unmatched path remained edge-blocked and all five sampled existing ACP
 route responses were unchanged. The [subsequent settings comparison](edge-protection-preserved.json)
 confirmed that global BIC, security level and Bot Management settings were unchanged.
 No positive user grant, ChatGPT action or vendor-off acceptance is inferred.
+
+## Bounded withdrawal and restore
+
+The rollback for this initial, separate alpha is withdrawal to its previous
+absent state while retaining its durable files. This recipe has not been
+executed and is not the CHE-199 release rollback drill.
+
+Before withdrawing a used alpha, establish a coordinated quiescent checkpoint:
+clients have stopped submitting work, jobs and tasks are terminal, and required
+results are retained. DNS removal alone is not admission control because cached
+clients may still connect. If that checkpoint cannot be established, preserve
+the service and live work instead of stopping it.
+
+At that checkpoint, compare the DNS record with [its exact receipt](dns-activation.json)
+and remove only that record. Stop/disable only `commander-dev-ingress.socket`,
+its relay service and `chefgroep-commander-alpha.service`. Keep the dedicated
+state, workspace, configuration, credential and immutable release files. Do not
+stop a shared cloudflared connector or the original Jan/AWS canaries. If removing
+the two edge exceptions, first compare their contents with the activation receipt
+and delete only those rule IDs; preserve every other rule and global setting.
+The harmless source restriction can remain while the relay is absent.
+
+For restoration, verify the retained source/artifact/device/configuration
+identities, start/enable the alpha and its relay, and prove loopback and approved
+connector-origin health and negative auth. Restore the exact edge exceptions
+only if absent, then recreate the recorded DNS intent only if its name is free.
+Repeat public discovery, authentication challenges and the client reconnect test.
+Any changed identity or conflicting DNS/rule content requires reconciliation;
+this recipe never overwrites a newer shared configuration.
 
 ## Alpha admission and staged client testing
 

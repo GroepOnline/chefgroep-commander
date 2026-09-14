@@ -48,8 +48,10 @@
     "real_client_denials_revoke_reconnect": {
       "status": "pending"
     },
-    "alpha_rollback_drill": {
-      "status": "pending"
+    "deployment_rollback_recipe": {
+      "status": "documented",
+      "evidence": "README.md#bounded-withdrawal-and-restore",
+      "executed": false
     }
   },
   "distinct_gates": {
