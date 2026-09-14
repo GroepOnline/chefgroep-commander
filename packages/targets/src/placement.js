@@ -407,7 +407,9 @@ export class PlacementResolver {
   }
 
   renew({ lease_id, holder_id, ttl_ms = null } = {}) {
-    const held = this.#leases.get(requireId('lease_id', lease_id));
+    const id = requireId('lease_id', lease_id);
+    requireId('holder_id', holder_id);
+    const held = this.#leases.get(id);
     if (!held) throw new PlacementError('lease is expired or unknown', 'PLACEMENT_LEASE_EXPIRED', { reason: 'lease_expired' });
     const target = this.#snapshot().targets.get(held.target_id);
     if (!target) {
@@ -429,7 +431,7 @@ export class PlacementResolver {
         { reason: `capability_state_${freshness}` },
       );
     }
-    return this.#leases.renew({ lease_id, holder_id, ...(ttl_ms === null ? {} : { ttl_ms }) });
+    return this.#leases.renew({ lease_id: id, holder_id, ...(ttl_ms === null ? {} : { ttl_ms }) });
   }
 
   release({ lease_id, holder_id = null } = {}) {
