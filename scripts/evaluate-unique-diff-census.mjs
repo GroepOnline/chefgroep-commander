@@ -143,6 +143,19 @@ function measureLiveCensus() {
   }
 }
 
+export function evaluationExitCode(payload) {
+  return payload.tests_passed === 1 &&
+    payload.live_census_ok === 1 &&
+    payload.empty_base_fail_closed === 1 &&
+    payload.live_class_mismatches === 0 &&
+    payload.origin_head_skipped === 1 &&
+    payload.recovery_class_c === 1 &&
+    payload.daytona_hold === 1 &&
+    payload.plugin_8400_not_land === 1
+    ? 0
+    : 1;
+}
+
 function main() {
   const tests = measureCensusTests();
   const live = measureLiveCensus();
@@ -168,7 +181,9 @@ function main() {
     process.stderr.write(`${live.live_mismatch_names.join('\n')}\n`);
   }
   process.stdout.write(`${JSON.stringify(payload)}\n`);
-  return tests.tests_passed === 1 && live.live_census_ok === 1 ? 0 : 1;
+  return evaluationExitCode(payload);
 }
 
-process.exitCode = main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  process.exitCode = main();
+}

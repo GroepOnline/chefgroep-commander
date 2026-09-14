@@ -22,6 +22,8 @@ classifier already encodes class A/B/C. Repeating `classifyUniqueRefs` and
    prose. Gates are structural (recovery class C by name, Daytona
    hold-without-PR, empty `--base` fail-closed, `cursor/*-8400` never land,
    origin HEAD skipped). Do not pin GitHub PR numbers.
+   Any failed or missing guard, or nonzero mismatch count, must return a nonzero
+   exit code even when the fixture tests and live classification complete.
 4. Do not nest worktrees under the product checkout. Cloud stays serial in-place.
 
 ## Measured (2026-09-12, `cursor/optimize-unique-diff-census-8c6e`)
