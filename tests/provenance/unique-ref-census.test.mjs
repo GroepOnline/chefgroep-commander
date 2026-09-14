@@ -210,6 +210,13 @@ function buildCensusRepo() {
   commitAll(dir, 'stale rewrite that is not net-additive');
 
   git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'fix/delete-stale-doc']);
+  fs.rmSync(path.join(dir, 'docs/stale-base.md'));
+  commitAll(dir, 'delete stale documentation');
+
+  git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['branch', 'stale/no-unique-diff']);
+
   git(dir, ['checkout', '-q', '-b', 'cursor/plugin-land-8400']);
   writeFile(dir, 'docs/plugin-land.md', 'net additive plugin remote\n');
   writeFile(
@@ -218,6 +225,17 @@ function buildCensusRepo() {
     '{\n  "plugins": { "compound-engineering": { "enabled": true } }\n}\n'
   );
   commitAll(dir, '8400 remote with additive docs and settings');
+
+  git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'feat/rename-only']);
+  git(dir, ['mv', 'README', 'README-renamed']);
+  commitAll(dir, 'pure rename');
+
+  git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'feat/rename-additive']);
+  git(dir, ['mv', 'README', 'README-renamed']);
+  fs.appendFileSync(path.join(dir, 'README-renamed'), 'new behavior\n');
+  commitAll(dir, 'rename plus additive behavior');
 
   git(dir, ['checkout', '-q', 'main']);
   return dir;
@@ -238,6 +256,8 @@ const FIXTURE_REFS = [
   'fix/daytona-computer-use-readiness',
   'cursor/plugin-settings-8400',
   'stale/behind-rewrite',
+  'fix/delete-stale-doc',
+  'stale/no-unique-diff',
   'cursor/plugin-land-8400',
 ];
 
@@ -326,6 +346,18 @@ test('fixture heads for #90 and #94 are class A and carry those PR numbers', () 
   assert.equal(snap.pruneEligible, false);
 });
 
+test('rename-aware numstat keeps pure renames non-additive and counts edits on the renamed path', () => {
+  const dir = fixtureDir;
+  const pureRename = naiveUniqueness({ repoDir: dir, baseRef: 'main', ref: 'feat/rename-only' });
+  const additiveRename = naiveUniqueness({
+    repoDir: dir,
+    baseRef: 'main',
+    ref: 'feat/rename-additive',
+  });
+  assert.equal(pureRename.twoDotAddsBehavior, false);
+  assert.equal(additiveRename.twoDotAddsBehavior, true);
+});
+
 test('census fixtures list #90-#94 once each and reject a second surface for the same head', () => {
   const result = fixtureResult;
   assertUniqueSurfaces(result.refs);
@@ -411,11 +443,27 @@ test('plugin-settings remote is not a class A land candidate and is not auto-pru
   assert.equal(isCursorPluginRemote('cursor/plugin-settings-8400'), true);
 });
 
-test('stale rewrite with no net-additive path is class B leftover', () => {
+test('shorter rewrite stays class B but is ineligible for destructive pruning', () => {
   const row = byRef(fixtureResult.refs).get('stale/behind-rewrite');
   assert.equal(row.class, 'B');
   assert.equal(row.landCandidate, false);
+  assert.equal(row.pruneEligible, false);
   assert.match(row.reason, /net-additive|delete|main-owned/i);
+});
+
+test('deletion-only unique change stays class B but is ineligible for destructive pruning', () => {
+  const row = byRef(fixtureResult.refs).get('fix/delete-stale-doc');
+  assert.equal(row.class, 'B');
+  assert.equal(row.landCandidate, false);
+  assert.equal(row.pruneEligible, false);
+  assert.match(row.reason, /delete|main-owned/i);
+});
+
+test('empty unique diff remains eligible for destructive pruning', () => {
+  const row = byRef(fixtureResult.refs).get('stale/no-unique-diff');
+  assert.equal(row.class, 'B');
+  assert.equal(row.landCandidate, false);
+  assert.equal(row.pruneEligible, true);
 });
 
 test('cursor/*-8400 remotes are never land candidates even with additive docs', () => {
