@@ -44,6 +44,18 @@ Required CI job that fails closed unless the exact PR head satisfies Commander m
 
 Merge-ready proof: required merge-gate SUCCESS and an independent APPROVE covering the same PR-head commit OID. Both conjuncts must match today's head after rebase or a new push. A review on an ungated SHA is not the latch. GitHub may rewrite an old APPROVE onto a newer head OID without minting a new review; that retarget is not exact-head proof. Mint a new APPROVE after merge-gate succeeds on today's head.
 
+### unique-diff uniqueness
+
+A branch is unique only when, on paths changed since merge-base with named `origin/main`, the two-dot diff still adds behavior `main` does not implement. Ahead-count and a non-empty three-dot patch after squash are not uniqueness. Class A means unique work to land, park, or hold-without-PR. Class B means leftover or superseded, including diffs that would only delete later `main`-owned lines. Class C means a recovery branch, labeled by name before any diff.
+
+### linked worktree
+
+A Git worktree whose `.git` file points at the product common directory. On Joep they live under `../.worktrees/chefgroep-commander/`, never nested inside the product checkout. Cloud isolation is sequential checkout of one pull-request head on the agent VM, not that sibling prefix.
+
+### recovery branch
+
+A preservation ref, usually under `recovery/`, holding historical patches and dirty trees. It is not current source authority. Do not rebase it onto `main` or overlay it as a tree. Delete only after hunk-by-hunk review, never because ahead-count looks stale.
+
 ### peeled commit
 
 The commit object an annotated git tag points at. On a `git tag -a` push, GitHub's `GITHUB_SHA` is the tag object. Commander manifests, installer `--expected-sha`, and publish ancestor gates compare the peeled commit. Artifact upload/download names may still use the raw event SHA so the pair stays matched.
@@ -71,6 +83,10 @@ xAI's native Grok command-line harness. Compound Engineering keys named `grok` (
 ### grok-cursor
 
 Grok served through Cursor's agent CLI as an intermediary. Distinct from grok-cli and from in-session Cursor Task subagents. A `grok` peer or harness key does not select this route by itself. Pi never uses this route.
+
+### stack procedure
+
+One GitHub pull request is one exact-head evidence unit. Coupled work waits until the parent squash is on named `origin/main`, then the child unique head is rebuilt and both latch conjuncts are reminted. Owners stop at STACK-READY. The operator lands. This is a landing procedure, not the Cursor pstack plugin, not a vendored `pstack/` tree, and not Origin `gh stack`.
 
 ## Flagged ambiguities
 
