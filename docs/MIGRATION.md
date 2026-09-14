@@ -2,6 +2,11 @@
 
 ChefGroep Commander must remain movable between releases and machines without making the vendor runtime the rollback mechanism or copying a device identity by accident.
 
+The [vendor ancestor preservation audit](audit/2026-09-14-vendor-ancestor/README.md)
+records the tested Herdr client-detach sequence, the unsafe unprepared path and
+the remaining live stdio ownership boundary on Jan/AWS. Its retirement decision
+is denied; the disposable result does not authorize stopping existing workloads.
+
 ## What is portable
 
 - immutable runtime release artifact, pinned by Git SHA + SHA-256;

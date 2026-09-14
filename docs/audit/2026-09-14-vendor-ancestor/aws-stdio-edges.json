@@ -1,0 +1,161 @@
+{
+  "source": "aws-after-fds.json",
+  "observed_at": "2026-09-14T20:37:26Z",
+  "vendor_pid": 1084895,
+  "links": [
+    {
+      "pid": 2416470,
+      "start_ticks": 154439191,
+      "exe": "/usr/bin/bash",
+      "fd": 0,
+      "socket_inode": "203349662",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 24,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 2416470,
+      "start_ticks": 154439191,
+      "exe": "/usr/bin/bash",
+      "fd": 1,
+      "socket_inode": "203349664",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 29,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 2416470,
+      "start_ticks": 154439191,
+      "exe": "/usr/bin/bash",
+      "fd": 2,
+      "socket_inode": "203349666",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 31,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774735,
+      "start_ticks": 175276794,
+      "exe": "/usr/bin/bash",
+      "fd": 0,
+      "socket_inode": "209142797",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 28,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774735,
+      "start_ticks": 175276794,
+      "exe": "/usr/bin/bash",
+      "fd": 1,
+      "socket_inode": "209142799",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 33,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774735,
+      "start_ticks": 175276794,
+      "exe": "/usr/bin/bash",
+      "fd": 2,
+      "socket_inode": "209142801",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 39,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774750,
+      "start_ticks": 175276798,
+      "exe": "/usr/bin/git",
+      "fd": 0,
+      "socket_inode": "209142797",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 28,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774750,
+      "start_ticks": 175276798,
+      "exe": "/usr/bin/git",
+      "fd": 1,
+      "socket_inode": "209142799",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 33,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774750,
+      "start_ticks": 175276798,
+      "exe": "/usr/bin/git",
+      "fd": 2,
+      "socket_inode": "209142801",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 39,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774751,
+      "start_ticks": 175276798,
+      "exe": "/usr/lib/git-core/git",
+      "fd": 2,
+      "socket_inode": "209142801",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 39,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3774752,
+      "start_ticks": 175276798,
+      "exe": "/usr/lib/git-core/git-remote-http",
+      "fd": 2,
+      "socket_inode": "209142801",
+      "vendor_peers": [
+        {
+          "pid": 1084895,
+          "fd": 39,
+          "is_vendor": true
+        }
+      ]
+    }
+  ]
+}

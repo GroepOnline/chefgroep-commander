@@ -1,0 +1,216 @@
+{
+  "schema": "commander-m4-ancestor-evidence-manifest/v1",
+  "source_main_at_observation": "ea5937411a31acd4b84278b0825fdad6f9362985",
+  "collector_source_sha": "9c0cb139fc0c32ca7e8e3d5cfd2164115eb177b6",
+  "retained_evidence_root": "/home/joep/Overleg/commander/m4-ancestor-20260914",
+  "raw_receipts": [
+    {
+      "path": "disposable-ancestor.py",
+      "sha256": "1579f755cc1e620ad5907e6d4faf175677b91c9c42f41e9d8fe26e1d63aa486a",
+      "bytes": 16068
+    },
+    {
+      "path": "disposable-detach-final.json",
+      "sha256": "635b4aae218388994113fea656563803bd6ab2282c57f43fa14f1af7ff47f674",
+      "bytes": 40260
+    },
+    {
+      "path": "disposable-detach-final-transport.json",
+      "sha256": "bcd214dde099483e8bcb44bdd004b0ebc29abf280d9850cc46b34d4b7a2e153b",
+      "bytes": 581
+    },
+    {
+      "path": "disposable-ancestor-attempt3.json",
+      "sha256": "4614da5a444bab0f66c475946a48a1626fd7ffc1b92345dc0c0f8cd779d6a5fd",
+      "bytes": 26326
+    },
+    {
+      "path": "disposable-ancestor-attempt3-transport.json",
+      "sha256": "2656e67873d582fab528d1375519710a5ad0d5f43dce4b7f08afea1523a44ed4",
+      "bytes": 559
+    },
+    {
+      "path": "attempt3-private-lifecycle.json",
+      "sha256": "76f94755557a7e298550db98366ea83670ba3bc57442d07493c4b1db5d9ec093",
+      "bytes": 1859
+    },
+    {
+      "path": "jan-before-qualification.json",
+      "sha256": "130be5d7911f98cf6b6e4cecb04d62304b488825f4395cc084418087bb106ff9",
+      "bytes": 99776
+    },
+    {
+      "path": "aws-before-qualification.json",
+      "sha256": "42c4119e3ab9d1b05c0247cfd675ef67567e288f8011c73a876a238f1be81ef2",
+      "bytes": 50556
+    },
+    {
+      "path": "jan-before-fds.json",
+      "sha256": "a4d31c2fd74bb4a9cec7caf6368c675e1cf4a6c16ae5f65342cc0b3da8703e63",
+      "bytes": 103555
+    },
+    {
+      "path": "aws-before-fds.json",
+      "sha256": "389502d37cb278c426662fe6467094e0a0d5f915747a1bc807e1bc77947237f9",
+      "bytes": 35545
+    },
+    {
+      "path": "jan-after-fds.json",
+      "sha256": "94cd049e463c77cd758b5ceba1b22938be35738c9939058ed42a1a9b8a10a827",
+      "bytes": 92563
+    },
+    {
+      "path": "aws-after-fds.json",
+      "sha256": "e9debf00f127da954661e710a2ad5a37df6cc93d57643411725bf239cbd9cd94",
+      "bytes": 35545
+    },
+    {
+      "path": "jan-after-fds-transport.json",
+      "sha256": "967fec299a10f4caf553ccb0cc7be31a17643915ebdea290d24d47df22f102c7",
+      "bytes": 469
+    },
+    {
+      "path": "aws-after-fds-transport.json",
+      "sha256": "44043fcf88da3ee64ab21ae9b61b3cad2b82340d76e554154e43a874cd9288cc",
+      "bytes": 486
+    },
+    {
+      "path": "jan-after-qualification.json",
+      "sha256": "86f71e2d8aad59e0a2a20ad17bc25c181f32385a59d402eb22fbd3d097610996",
+      "bytes": 99776
+    },
+    {
+      "path": "aws-after-qualification.json",
+      "sha256": "623e419ca78d64f986e3d27779c7bb1f351e6cd116308f065cefbac8c08bc84a",
+      "bytes": 50556
+    },
+    {
+      "path": "jan-after-transport.json",
+      "sha256": "e2f6f567e921c7232f7425c7353465cbd68adfed5472fdae5d5cbed54491f6aa",
+      "bytes": 469
+    },
+    {
+      "path": "aws-after-transport.json",
+      "sha256": "012b949462ccf11ef2358dc9538980549b262f9a10e61270779966609142c9e2",
+      "bytes": 486
+    },
+    {
+      "path": "jan-preservation.json",
+      "sha256": "a6fb73b73e0487fd09dc1997d264a3268ec6656e91d18211def3fad5d7428709",
+      "bytes": 1741
+    },
+    {
+      "path": "aws-preservation.json",
+      "sha256": "6a40c63238dd8e4e68d4a42e89e93717216fbe8c773338c57eea38113a4ee6d9",
+      "bytes": 333
+    },
+    {
+      "path": "jan-after-stdio-edges.json",
+      "sha256": "878b7284ef1d6cb29445acb87eb8934b6cfc8622b63ab515ef3b599dedfe33ad",
+      "bytes": 8550
+    },
+    {
+      "path": "aws-after-stdio-edges.json",
+      "sha256": "e732bbd518d382a3c2a01fa3d01b438ac044fa677bfd72a7c5189433c9b47b79",
+      "bytes": 3148
+    },
+    {
+      "path": "fleet-inventory.json",
+      "sha256": "b46d09eb4bb52a2b96f5c969bf7a8dcf048eb7d9abf9015fedab7acd17a1d2ef",
+      "bytes": 5496
+    },
+    {
+      "path": "jan-fleet-probe.json",
+      "sha256": "94989ae406b900f0af74db36c5ed509f12b736d4815c0a298a84b99be8299ebe",
+      "bytes": 2109
+    },
+    {
+      "path": "chef-platform-aws-01-fleet-probe.json",
+      "sha256": "c8e51c40f037ef842c844d8c0d32b6d8a1f2af67848ba8b6bd6e52009ab9cda2",
+      "bytes": 1928
+    },
+    {
+      "path": "jan-fleet-transport.json",
+      "sha256": "42a21a3e1f1caf0f70c75c5d3daa90ca5371b6013edca2c85417a574af3e15a6",
+      "bytes": 551
+    },
+    {
+      "path": "chef-platform-aws-01-fleet-transport.json",
+      "sha256": "13e5dcb9d4ce13be70c8066acb807a75d50c872efd4454f9a746a5dad50eb8d6",
+      "bytes": 585
+    },
+    {
+      "path": "freeze.py",
+      "sha256": "ba78cfed7e9425b45cec4c36dbf68261cfcfb8f55e3743a57734ad740c1cace5",
+      "bytes": 2901
+    },
+    {
+      "path": "qualify.py",
+      "sha256": "926321911f508b2160ba1f87e47949f17fb0b87ecf7c3e114ad90f54367b65eb",
+      "bytes": 11837
+    },
+    {
+      "path": "capture-fleet.py",
+      "sha256": "0950452f437de93b54c6515a7c9d8d7d15131bb6e6e6b7fb8f5bdea3c9aa06bb",
+      "bytes": 943
+    },
+    {
+      "path": "vendor-lifecycle-review.md",
+      "sha256": "b9d7ed40db2ccf688588c1579001e996678b32c808d2e985814dd397b8206b9f",
+      "bytes": 5545
+    },
+    {
+      "path": "ancestor-evidence-review.md",
+      "sha256": "1ea8dd24db8dfd154a0ca60ce28464adb62b414b764083f714ab8dbbf5bb0a5d",
+      "bytes": 2769
+    },
+    {
+      "path": "acceptance-review.md",
+      "sha256": "d5862205c0cddc8886cf6ef4b6d67a8f679e28972a73b9e902e4d51cee2084ac",
+      "bytes": 5983
+    },
+    {
+      "path": "disposable-ancestor-attempt1-transport.json",
+      "sha256": "522f5349e50a1fc423362231b4933300b06fbcdd962560ff20163258fb5e68ec",
+      "bytes": 558
+    },
+    {
+      "path": "disposable-ancestor-attempt1.json",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "disposable-ancestor-attempt2-transport.json",
+      "sha256": "7983c1e79825130dd0a7820f747a9fdc950caa8aff6eb399cc0419e3e2a85001",
+      "bytes": 559
+    },
+    {
+      "path": "disposable-ancestor-attempt2.json",
+      "sha256": "a0d3a118050e5630cc2aead9ef1387ffedf097f8931331f556feb4ecdd02167d",
+      "bytes": 1955
+    },
+    {
+      "path": "disposable-detach-attempt4-transport.json",
+      "sha256": "1e80b95a0e005b3a114385f2ac1025a7cce008c87a6d6580d35e272a2e3e9b7e",
+      "bytes": 581
+    },
+    {
+      "path": "disposable-detach-attempt4.json",
+      "sha256": "5df2ae9d35e6f5d1af5fca1b12c7f09703ef18d99388422b04aa74734f7ca661",
+      "bytes": 44871
+    },
+    {
+      "path": "disposable-detach-attempt5-transport.json",
+      "sha256": "540729a09d8656d9a261ebab13606508e71b07d52df961c3a87e631723d52e03",
+      "bytes": 581
+    },
+    {
+      "path": "disposable-detach-attempt5.json",
+      "sha256": "183dc1e64ca5b2999f02a08b890a6c00a984e0ebc32941af6f361e61c7fc7b9a",
+      "bytes": 40011
+    }
+  ],
+  "raw_digest_policy": "Raw digests identify retained original bytes. Repository JSON formatting may differ; do not compare a raw digest against a reformatted projection.",
+  "negative_experiment_helper": "The negative run predates the final helper hash assertions and wrapper-label correction. Its transport records the original executed-helper digest.",
+  "runtime_mutation_scope": "Only new disposable descendants, network namespace and private files. No production signals, service controls, client detach or configuration writes."
+}

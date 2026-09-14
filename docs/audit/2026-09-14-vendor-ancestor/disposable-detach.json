@@ -1,0 +1,1524 @@
+{
+  "schema": "commander-disposable-ancestor/v1",
+  "detach_first": true,
+  "started_at": "2026-09-14T20:34:08Z",
+  "private_root": "/tmp/commander-m4-ancestor-xr4fbmj7",
+  "private_network_namespace": true,
+  "private_home_and_xdg": true,
+  "filesystem_namespace_isolated": false,
+  "probe_pid": 4005178,
+  "signal_receipts": [
+    {
+      "target": {
+        "pid": 4005182,
+        "ppid": 4005178,
+        "pgid": 4005182,
+        "sid": 4005182,
+        "tty": 0,
+        "start_ticks": 172808568,
+        "state": "S",
+        "exe": "/usr/bin/node",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+      },
+      "signal": 15,
+      "scope": "single_pid"
+    }
+  ],
+  "subreaper_for_cleanup": true,
+  "shape_differences": [
+    "private network namespace",
+    "private config and default bindings",
+    "test subreaper instead of init adoption",
+    "no vendor remote wrapper or registered client",
+    "no non-Herdr legacy sibling workloads"
+  ],
+  "actual_vendor_binary": true,
+  "vendor_remote_registration": false,
+  "valuable_state_touched": false,
+  "events": [
+    {
+      "step": "qualified_before",
+      "tree": [
+        {
+          "pid": 4005182,
+          "ppid": 4005178,
+          "pgid": 4005182,
+          "sid": 4005182,
+          "tty": 0,
+          "start_ticks": 172808568,
+          "state": "S",
+          "exe": "/usr/bin/node",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005217,
+          "ppid": 4005182,
+          "pgid": 4005182,
+          "sid": 4005182,
+          "tty": 0,
+          "start_ticks": 172808759,
+          "state": "S",
+          "exe": "/usr/bin/script",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005221,
+          "ppid": 4005217,
+          "pgid": 4005221,
+          "sid": 4005221,
+          "tty": 34823,
+          "start_ticks": 172808760,
+          "state": "S",
+          "exe": "/usr/sbin/runuser",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005223,
+          "ppid": 4005221,
+          "pgid": 4005221,
+          "sid": 4005221,
+          "tty": 34823,
+          "start_ticks": 172808761,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005224,
+          "ppid": 4005223,
+          "pgid": 4005224,
+          "sid": 4005224,
+          "tty": 0,
+          "start_ticks": 172808762,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005232,
+          "ppid": 4005224,
+          "pgid": 4005232,
+          "sid": 4005232,
+          "tty": 34829,
+          "start_ticks": 172808792,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005243,
+          "ppid": 4005178,
+          "pgid": 4005232,
+          "sid": 4005232,
+          "tty": 34829,
+          "start_ticks": 172808797,
+          "state": "S",
+          "exe": "/usr/bin/dash",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005245,
+          "ppid": 4005243,
+          "pgid": 4005232,
+          "sid": 4005232,
+          "tty": 34829,
+          "start_ticks": 172808797,
+          "state": "R",
+          "exe": "/usr/bin/python3.11",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005269,
+          "ppid": 4005224,
+          "pgid": 4005269,
+          "sid": 4005269,
+          "tty": 34830,
+          "start_ticks": 172808814,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005284,
+          "ppid": 4005224,
+          "pgid": 4005284,
+          "sid": 4005284,
+          "tty": 34837,
+          "start_ticks": 172808819,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005300,
+          "ppid": 4005224,
+          "pgid": 4005300,
+          "sid": 4005300,
+          "tty": 34838,
+          "start_ticks": 172808833,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        },
+        {
+          "pid": 4005316,
+          "ppid": 4005224,
+          "pgid": 4005316,
+          "sid": 4005316,
+          "tty": 34839,
+          "start_ticks": 172808839,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+        }
+      ],
+      "vendor": {
+        "pid": 4005182,
+        "ppid": 4005178,
+        "pgid": 4005182,
+        "sid": 4005182,
+        "tty": 0,
+        "start_ticks": 172808568,
+        "state": "S",
+        "exe": "/usr/bin/node",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "pipe:[158478908]",
+            "ino": "158478908",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 1,
+            "target": "pipe:[158478909]",
+            "ino": "158478909",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 2,
+            "target": "private_file",
+            "ino": "5418857",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 3,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 4,
+            "target": "private_file",
+            "ino": "158477463",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 5,
+            "target": "pipe:[158477464]",
+            "ino": "158477464",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 6,
+            "target": "pipe:[158477464]",
+            "ino": "158477464",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 7,
+            "target": "pipe:[158477465]",
+            "ino": "158477465",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 8,
+            "target": "pipe:[158477465]",
+            "ino": "158477465",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 9,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 10,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 11,
+            "target": "private_file",
+            "ino": "158481007",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 12,
+            "target": "pipe:[158481008]",
+            "ino": "158481008",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 13,
+            "target": "pipe:[158481008]",
+            "ino": "158481008",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 14,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 15,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 16,
+            "target": "private_file",
+            "ino": "158477466",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 17,
+            "target": "pipe:[158477467]",
+            "ino": "158477467",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 18,
+            "target": "pipe:[158477467]",
+            "ino": "158477467",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 19,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 20,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 21,
+            "target": "socket:[158478945]",
+            "ino": "158478945",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 23,
+            "target": "socket:[158478947]",
+            "ino": "158478947",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 25,
+            "target": "socket:[158478949]",
+            "ino": "158478949",
+            "mnt_id": "9"
+          }
+        ]
+      },
+      "script": {
+        "pid": 4005217,
+        "ppid": 4005182,
+        "pgid": 4005182,
+        "sid": 4005182,
+        "tty": 0,
+        "start_ticks": 172808759,
+        "state": "S",
+        "exe": "/usr/bin/script",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "socket:[158478946]",
+            "ino": "158478946",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 1,
+            "target": "socket:[158478948]",
+            "ino": "158478948",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 2,
+            "target": "socket:[158478950]",
+            "ino": "158478950",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 3,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 7
+          },
+          {
+            "fd": 4,
+            "target": "/dev/pts/7",
+            "ino": "10",
+            "mnt_id": "25"
+          },
+          {
+            "fd": 5,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 6,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          }
+        ]
+      },
+      "runuser": {
+        "pid": 4005221,
+        "ppid": 4005217,
+        "pgid": 4005221,
+        "sid": 4005221,
+        "tty": 34823,
+        "start_ticks": 172808760,
+        "state": "S",
+        "exe": "/usr/sbin/runuser",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "/dev/pts/7",
+            "ino": "10",
+            "mnt_id": "25"
+          },
+          {
+            "fd": 1,
+            "target": "/dev/pts/7",
+            "ino": "10",
+            "mnt_id": "25"
+          },
+          {
+            "fd": 2,
+            "target": "/dev/pts/7",
+            "ino": "10",
+            "mnt_id": "25"
+          },
+          {
+            "fd": 3,
+            "target": "socket:[158481415]",
+            "ino": "158481415",
+            "mnt_id": "9"
+          }
+        ]
+      },
+      "client": {
+        "pid": 4005223,
+        "ppid": 4005221,
+        "pgid": 4005221,
+        "sid": 4005221,
+        "tty": 34823,
+        "start_ticks": 172808761,
+        "state": "S",
+        "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "/dev/pts/7",
+            "ino": "10",
+            "mnt_id": "25"
+          },
+          {
+            "fd": 1,
+            "target": "/dev/pts/7",
+            "ino": "10",
+            "mnt_id": "25"
+          },
+          {
+            "fd": 2,
+            "target": "/dev/pts/7",
+            "ino": "10",
+            "mnt_id": "25"
+          },
+          {
+            "fd": 3,
+            "target": "private_file",
+            "ino": "5418877",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 4,
+            "target": "socket:[158478970]",
+            "ino": "158478970",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 5,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 6,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 7,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 8,
+            "target": "socket:[158478970]",
+            "ino": "158478970",
+            "mnt_id": "9"
+          }
+        ]
+      },
+      "server": {
+        "pid": 4005224,
+        "ppid": 4005223,
+        "pgid": 4005224,
+        "sid": 4005224,
+        "tty": 0,
+        "start_ticks": 172808762,
+        "state": "S",
+        "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 1,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 2,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 3,
+            "target": "private_file",
+            "ino": "5418863",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 4,
+            "target": "private_file",
+            "ino": "5418865",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 5,
+            "target": "socket:[158481417]",
+            "ino": "158481417",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 6,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 7,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 8,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 9,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 10,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 11,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 12,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 13
+          },
+          {
+            "fd": 13,
+            "target": "socket:[158477496]",
+            "ino": "158477496",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 14,
+            "target": "socket:[158481126]",
+            "ino": "158481126",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 15,
+            "target": "socket:[158481126]",
+            "ino": "158481126",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 17,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 18,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 19,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 14
+          },
+          {
+            "fd": 20,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 21,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 22,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 21
+          },
+          {
+            "fd": 23,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 24,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 25,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 22
+          },
+          {
+            "fd": 27,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 28,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 23
+          }
+        ]
+      },
+      "shells": [
+        {
+          "pid": 4005232,
+          "ppid": 4005224,
+          "pgid": 4005232,
+          "sid": 4005232,
+          "tty": 34829,
+          "start_ticks": 172808792,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+          "fds": [
+            {
+              "fd": 0,
+              "target": "/dev/pts/13",
+              "ino": "16",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 1,
+              "target": "/dev/pts/13",
+              "ino": "16",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 2,
+              "target": "/dev/pts/13",
+              "ino": "16",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 10,
+              "target": "private_file",
+              "ino": "5418855",
+              "mnt_id": "27"
+            },
+            {
+              "fd": 11,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 12,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 13,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            }
+          ]
+        },
+        {
+          "pid": 4005269,
+          "ppid": 4005224,
+          "pgid": 4005269,
+          "sid": 4005269,
+          "tty": 34830,
+          "start_ticks": 172808814,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+          "fds": [
+            {
+              "fd": 0,
+              "target": "/dev/pts/14",
+              "ino": "17",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 1,
+              "target": "/dev/pts/14",
+              "ino": "17",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 2,
+              "target": "/dev/pts/14",
+              "ino": "17",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 10,
+              "target": "private_file",
+              "ino": "5418855",
+              "mnt_id": "27"
+            },
+            {
+              "fd": 11,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 12,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 13,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            }
+          ]
+        },
+        {
+          "pid": 4005284,
+          "ppid": 4005224,
+          "pgid": 4005284,
+          "sid": 4005284,
+          "tty": 34837,
+          "start_ticks": 172808819,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+          "fds": [
+            {
+              "fd": 0,
+              "target": "/dev/pts/21",
+              "ino": "24",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 1,
+              "target": "/dev/pts/21",
+              "ino": "24",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 2,
+              "target": "/dev/pts/21",
+              "ino": "24",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 10,
+              "target": "private_file",
+              "ino": "5418855",
+              "mnt_id": "27"
+            },
+            {
+              "fd": 11,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 12,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 13,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            }
+          ]
+        },
+        {
+          "pid": 4005300,
+          "ppid": 4005224,
+          "pgid": 4005300,
+          "sid": 4005300,
+          "tty": 34838,
+          "start_ticks": 172808833,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+          "fds": [
+            {
+              "fd": 0,
+              "target": "/dev/pts/22",
+              "ino": "25",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 1,
+              "target": "/dev/pts/22",
+              "ino": "25",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 2,
+              "target": "/dev/pts/22",
+              "ino": "25",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 10,
+              "target": "private_file",
+              "ino": "5418855",
+              "mnt_id": "27"
+            },
+            {
+              "fd": 11,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 12,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 13,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            }
+          ]
+        },
+        {
+          "pid": 4005316,
+          "ppid": 4005224,
+          "pgid": 4005316,
+          "sid": 4005316,
+          "tty": 34839,
+          "start_ticks": 172808839,
+          "state": "S",
+          "exe": "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish",
+          "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+          "fds": [
+            {
+              "fd": 0,
+              "target": "/dev/pts/23",
+              "ino": "26",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 1,
+              "target": "/dev/pts/23",
+              "ino": "26",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 2,
+              "target": "/dev/pts/23",
+              "ino": "26",
+              "mnt_id": "25"
+            },
+            {
+              "fd": 10,
+              "target": "private_file",
+              "ino": "5418855",
+              "mnt_id": "27"
+            },
+            {
+              "fd": 11,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 12,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            },
+            {
+              "fd": 13,
+              "target": "private_file",
+              "ino": "2069",
+              "mnt_id": "15"
+            }
+          ]
+        }
+      ],
+      "marker_hashes": [
+        "2e10d4d62b07a7ba48d9f3fd630fc285e823869a1831be290132fdb6fe350f83",
+        "a20404f618fce1b22791a6fbf79a05e542a97500bd2029142511fa0929fbaf63",
+        "9331b602aa97d926522c2b6bd99492287a4c406059ed502a360d809babf29d92",
+        "0f7c999ba5ae7ee951f2b9e9ac79714bc7129cea17f2538a14e998ee769f0f23",
+        "8108d7d661a2948bb3c922e57c2939528489e015c6b61b7f11bd0ec9da822024"
+      ]
+    },
+    {
+      "step": "documented_client_detach",
+      "client_gone": true,
+      "same_server": true,
+      "same_shells_and_markers": true,
+      "server": {
+        "pid": 4005224,
+        "ppid": 4005178,
+        "pgid": 4005224,
+        "sid": 4005224,
+        "tty": 0,
+        "start_ticks": 172808762,
+        "state": "S",
+        "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 1,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 2,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 3,
+            "target": "private_file",
+            "ino": "5418863",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 4,
+            "target": "private_file",
+            "ino": "5418865",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 5,
+            "target": "socket:[158481417]",
+            "ino": "158481417",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 6,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 7,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 8,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 9,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 10,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 11,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 12,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 13
+          },
+          {
+            "fd": 13,
+            "target": "socket:[158477496]",
+            "ino": "158477496",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 17,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 18,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 19,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 14
+          },
+          {
+            "fd": 20,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 21,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 22,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 21
+          },
+          {
+            "fd": 23,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 24,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 25,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 22
+          },
+          {
+            "fd": 27,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 28,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 23
+          }
+        ]
+      }
+    },
+    {
+      "step": "vendor_pid_removed",
+      "signal": "SIGTERM",
+      "vendor_exit": -15,
+      "same_server": true,
+      "same_pty_masters": true,
+      "same_shells_and_markers": true,
+      "direct_herdr_reconnect": true,
+      "vendor_protocol_connection_survives": false,
+      "server": {
+        "pid": 4005224,
+        "ppid": 4005178,
+        "pgid": 4005224,
+        "sid": 4005224,
+        "tty": 0,
+        "start_ticks": 172808762,
+        "state": "S",
+        "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 1,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 2,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 3,
+            "target": "private_file",
+            "ino": "5418863",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 4,
+            "target": "private_file",
+            "ino": "5418865",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 5,
+            "target": "socket:[158481417]",
+            "ino": "158481417",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 6,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 7,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 8,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 9,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 10,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 11,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 12,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 13
+          },
+          {
+            "fd": 13,
+            "target": "socket:[158477496]",
+            "ino": "158477496",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 17,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 18,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 19,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 14
+          },
+          {
+            "fd": 20,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 21,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 22,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 21
+          },
+          {
+            "fd": 23,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 24,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 25,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 22
+          },
+          {
+            "fd": 27,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 28,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 23
+          }
+        ]
+      },
+      "wrapper_states": [null, null, null]
+    },
+    {
+      "step": "script_already_exited_after_vendor_loss"
+    },
+    {
+      "step": "wrapper_absence_verified",
+      "signal_sent": false,
+      "same_server": true,
+      "same_pty_masters": true,
+      "same_shells_and_markers": true,
+      "direct_herdr_reconnect": true,
+      "server": {
+        "pid": 4005224,
+        "ppid": 4005178,
+        "pgid": 4005224,
+        "sid": 4005224,
+        "tty": 0,
+        "start_ticks": 172808762,
+        "state": "S",
+        "exe": "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"],
+        "fds": [
+          {
+            "fd": 0,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 1,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 2,
+            "target": "/dev/null",
+            "ino": "4",
+            "mnt_id": "24"
+          },
+          {
+            "fd": 3,
+            "target": "private_file",
+            "ino": "5418863",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 4,
+            "target": "private_file",
+            "ino": "5418865",
+            "mnt_id": "27"
+          },
+          {
+            "fd": 5,
+            "target": "socket:[158481417]",
+            "ino": "158481417",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 6,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 7,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 8,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 9,
+            "target": "private_file",
+            "ino": "2069",
+            "mnt_id": "15"
+          },
+          {
+            "fd": 10,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 11,
+            "target": "pipe:[158477495]",
+            "ino": "158477495",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 12,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 13
+          },
+          {
+            "fd": 13,
+            "target": "socket:[158477496]",
+            "ino": "158477496",
+            "mnt_id": "9"
+          },
+          {
+            "fd": 17,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 18,
+            "target": "pipe:[158479018]",
+            "ino": "158479018",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 19,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 14
+          },
+          {
+            "fd": 20,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 21,
+            "target": "pipe:[158477528]",
+            "ino": "158477528",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 22,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 21
+          },
+          {
+            "fd": 23,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 24,
+            "target": "pipe:[158481549]",
+            "ino": "158481549",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 25,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 22
+          },
+          {
+            "fd": 27,
+            "target": "pipe:[158477682]",
+            "ino": "158477682",
+            "mnt_id": "14"
+          },
+          {
+            "fd": 28,
+            "target": "/dev/ptmx",
+            "ino": "86",
+            "mnt_id": "24",
+            "tty_index": 23
+          }
+        ]
+      },
+      "wrapper_states": [null, null, null]
+    },
+    {
+      "step": "new_tui_without_vendor",
+      "same_server": true,
+      "same_shells_and_markers": true,
+      "successful_tui_handshakes": 2,
+      "new_wrapper": {
+        "pid": 4005543,
+        "ppid": 4005178,
+        "pgid": 4005543,
+        "sid": 4005543,
+        "tty": 0,
+        "start_ticks": 172809223,
+        "state": "S",
+        "exe": "/usr/bin/script",
+        "cgroup": ["0::/user.slice/user-1000.slice/session-73221.scope"]
+      }
+    }
+  ],
+  "hashes": {
+    "/home/linuxbrew/.linuxbrew/Cellar/groeponline-herdr/0.8.6/bin/herdr": "f8163eb1e4883cc0650aec9a59d8e9f99824f25b210daa3fbe48221ee1f578f7",
+    "/home/linuxbrew/.linuxbrew/Cellar/fish/4.8.1/bin/fish": "7e3db0796060b44d677da077d994b827b46954e149765179fdb17a367c3ef0d2",
+    "/root/.npm/_npx/4b4c857f6efdfb61/node_modules/@wonderwhy-er/desktop-commander/package.json": "d40e9b7da3a027eacdee3e0232507395991037749317ef145c7c68713e4ca0d9",
+    "/root/.npm/_npx/4b4c857f6efdfb61/node_modules/@wonderwhy-er/desktop-commander/dist/index.js": "a4145198dc75cd34e7c7452c2054b4cc0d29e199ae1459961a17e4da25a13500",
+    "/root/.npm/_npx/4b4c857f6efdfb61/node_modules/@wonderwhy-er/desktop-commander/dist/terminal-manager.js": "f0fe1012640d77a297a3784ee0b672d5c6c7f4242dfcf73c613c95f985609a57"
+  },
+  "detach_binding": {
+    "prefix": "ctrl+a",
+    "action": "prefix+q",
+    "source": "installed_binary_default_config",
+    "default_config_sha256": "af86a3f57d71fea7132a60a67adb47c1398ce559c031f0f56f0093ad626968ad"
+  },
+  "result": "pass",
+  "remaining_owned_processes": [],
+  "finished_at": "2026-09-14T20:34:17Z"
+}
