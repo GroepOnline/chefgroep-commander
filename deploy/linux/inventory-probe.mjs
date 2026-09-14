@@ -5,6 +5,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { isIP } from 'node:net';
 import { spawnSync } from 'node:child_process';
 
 const SCHEMA_VERSION = 'fleet-inventory-probe/v1';
@@ -67,15 +68,19 @@ function shaFromReleasePath(releasePath) {
 function readManifest(currentPath) {
   const manifestPath = path.join(currentPath, 'release-manifest.json');
   let manifest;
+  let descriptor;
   try {
-    if (fs.lstatSync(manifestPath).isSymbolicLink()) {
+    descriptor = fs.openSync(manifestPath, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    manifest = JSON.parse(fs.readFileSync(descriptor, 'utf8'));
+  } catch (error) {
+    if (error?.code === 'ELOOP') {
       errors.push('release_manifest_is_symlink');
-      return null;
+    } else {
+      errors.push('release_manifest_unreadable');
     }
-    manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-  } catch {
-    errors.push('release_manifest_unreadable');
     return null;
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
   }
   if (manifest.product !== 'chefgroep-commander' || ![1, 2].includes(manifest.schema_version)) {
     errors.push('release_manifest_invalid');
@@ -160,16 +165,23 @@ function vendorRunning() {
 }
 
 function isLoopbackOrPrivate(host) {
-  return (
-    host === 'localhost' ||
-    host.startsWith('127.') ||
-    host === '::1' ||
-    host.startsWith('100.') ||
-    host.startsWith('10.') ||
-    host.startsWith('192.168.') ||
-    /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
-    host.startsWith('fd')
-  );
+  if (host === 'localhost') return true;
+  const family = isIP(host);
+  if (family === 4) {
+    const octets = host.split('.').map(Number);
+    return (
+      octets[0] === 127 ||
+      octets[0] === 10 ||
+      (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127) ||
+      (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31) ||
+      (octets[0] === 192 && octets[1] === 168)
+    );
+  }
+  if (family === 6) {
+    const normalized = host.toLowerCase();
+    return normalized === '::1' || normalized.startsWith('fc') || normalized.startsWith('fd');
+  }
+  return false;
 }
 
 async function probeGateway(host, port) {

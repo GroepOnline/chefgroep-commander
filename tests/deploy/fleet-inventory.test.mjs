@@ -533,6 +533,82 @@ test('on-device probe reads manifest, digest sidecar, config identity and loopba
   }
 });
 
+test('on-device probe rejects hostname lookalikes instead of making external requests', () => {
+  for (const host of ['127.attacker.example', '100.attacker.example', 'fdattacker.example']) {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-host-'));
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-bin-'));
+    try {
+      const configRoot = path.join(home, '.config', 'chefgroep-commander');
+      fs.mkdirSync(configRoot, { recursive: true });
+      fs.writeFileSync(path.join(configRoot, 'env'), `COMMANDER_HOST=${host}\nCOMMANDER_PORT=80\n`);
+      fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 3\n', { mode: 0o700 });
+      fs.writeFileSync(path.join(bin, 'pgrep'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+
+      const result = spawnSync(process.execPath, ['deploy/linux/inventory-probe.mjs'], {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          HOME: home,
+          XDG_CONFIG_HOME: path.join(home, '.config'),
+          PATH: `${bin}:${process.env.PATH}`,
+        },
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.gateway.host, host);
+      assert.equal(report.gateway.reachable, false);
+      assert.ok(report.errors.includes('gateway_host_not_private'));
+    } finally {
+      for (const dir of [home, bin]) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('on-device probe refuses a symlinked release manifest', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-manifest-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-bin-'));
+  try {
+    const installRoot = path.join(home, '.local', 'share', 'chefgroep-commander');
+    const release = path.join(installRoot, 'releases', DESIRED_SHA);
+    fs.mkdirSync(release, { recursive: true });
+    const forgedManifest = path.join(home, 'forged-release-manifest.json');
+    fs.writeFileSync(
+      forgedManifest,
+      JSON.stringify({
+        product: 'chefgroep-commander',
+        schema_version: 2,
+        version: 'forged',
+        git_sha: DESIRED_SHA,
+      })
+    );
+    fs.symlinkSync(forgedManifest, path.join(release, 'release-manifest.json'));
+    fs.symlinkSync(release, path.join(installRoot, 'current'));
+    const configRoot = path.join(home, '.config', 'chefgroep-commander');
+    fs.mkdirSync(configRoot, { recursive: true });
+    fs.writeFileSync(path.join(configRoot, 'env'), 'COMMANDER_HOST=external.example\n');
+    fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 3\n', { mode: 0o700 });
+    fs.writeFileSync(path.join(bin, 'pgrep'), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
+
+    const result = spawnSync(process.execPath, ['deploy/linux/inventory-probe.mjs'], {
+      cwd: root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: home,
+        XDG_CONFIG_HOME: path.join(home, '.config'),
+        PATH: `${bin}:${process.env.PATH}`,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    assert.equal(report.release, null);
+    assert.ok(report.errors.includes('release_manifest_is_symlink'));
+  } finally {
+    for (const dir of [home, bin]) fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('on-device probe with no install and no gateway reports offline-safe nulls', async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-empty-'));
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-probe-bin-'));

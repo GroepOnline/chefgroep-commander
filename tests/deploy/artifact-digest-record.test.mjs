@@ -18,6 +18,18 @@ function nativeTarget() {
   return null;
 }
 
+function readRegularFile(file) {
+  let descriptor;
+  try {
+    descriptor = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    const stat = fs.fstatSync(descriptor);
+    assert.equal(stat.isFile(), true);
+    return { text: fs.readFileSync(descriptor, 'utf8'), mode: stat.mode & 0o777 };
+  } finally {
+    if (descriptor !== undefined) fs.closeSync(descriptor);
+  }
+}
+
 function buildNative(sha, dir, target) {
   const binary = path.join(dir, 'commanderd');
   fs.writeFileSync(binary, '#!/bin/sh\necho "usage: commanderd <command>" >&2\nexit 2\n', {
@@ -62,8 +74,9 @@ test('install records the tarball digest beside the release and fails closed whe
 
     const releases = path.join(home, '.local', 'share', 'chefgroep-commander', 'releases');
     const sidecar = path.join(releases, `${sha}.artifact.sha256`);
-    assert.equal(fs.readFileSync(sidecar, 'utf8').trim(), built.hash.toLowerCase());
-    assert.equal(fs.statSync(sidecar).mode & 0o777, 0o600);
+    let observedSidecar = readRegularFile(sidecar);
+    assert.equal(observedSidecar.text.trim(), built.hash.toLowerCase());
+    assert.equal(observedSidecar.mode, 0o600);
     assert.equal(
       fs.existsSync(path.join(releases, sha, `${sha}.artifact.sha256`)),
       false,
@@ -76,14 +89,16 @@ test('install records the tarball digest beside the release and fails closed whe
 
     result = run('bash', args, env);
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(fs.readFileSync(sidecar, 'utf8').trim(), built.hash.toLowerCase());
+    observedSidecar = readRegularFile(sidecar);
+    assert.equal(observedSidecar.text.trim(), built.hash.toLowerCase());
 
     fs.writeFileSync(sidecar, `${'f'.repeat(64)}\n`);
     result = run('bash', args, env);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /differs from recorded/);
+    observedSidecar = readRegularFile(sidecar);
     assert.equal(
-      fs.readFileSync(sidecar, 'utf8').trim(),
+      observedSidecar.text.trim(),
       'f'.repeat(64),
       'divergent record is never overwritten'
     );
