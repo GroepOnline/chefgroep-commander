@@ -1,0 +1,427 @@
+{
+  "source": "jan-after-fds.json",
+  "observed_at": "2026-09-14T20:37:27Z",
+  "vendor_pid": 2645489,
+  "links": [
+    {
+      "pid": 32077,
+      "start_ticks": 119187176,
+      "exe": "/usr/bin/script",
+      "fd": 0,
+      "socket_inode": "82756155",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 27,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 32077,
+      "start_ticks": 119187176,
+      "exe": "/usr/bin/script",
+      "fd": 1,
+      "socket_inode": "82756157",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 34,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 32077,
+      "start_ticks": 119187176,
+      "exe": "/usr/bin/script",
+      "fd": 2,
+      "socket_inode": "82756159",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 37,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 61478,
+      "start_ticks": 144783356,
+      "exe": "/usr/bin/python3.11",
+      "fd": 0,
+      "socket_inode": "128921236",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 58,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 61478,
+      "start_ticks": 144783356,
+      "exe": "/usr/bin/python3.11",
+      "fd": 1,
+      "socket_inode": "128921238",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 61,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 61478,
+      "start_ticks": 144783356,
+      "exe": "/usr/bin/python3.11",
+      "fd": 2,
+      "socket_inode": "128921240",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 64,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 61818,
+      "start_ticks": 144788937,
+      "exe": "/usr/bin/cloudflared",
+      "fd": 0,
+      "socket_inode": "128926973",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 59,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 61818,
+      "start_ticks": 144788937,
+      "exe": "/usr/bin/cloudflared",
+      "fd": 1,
+      "socket_inode": "128926975",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 65,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 61818,
+      "start_ticks": 144788937,
+      "exe": "/usr/bin/cloudflared",
+      "fd": 2,
+      "socket_inode": "128926977",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 67,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 1207886,
+      "start_ticks": 147842546,
+      "exe": "/usr/sbin/runuser",
+      "fd": 0,
+      "socket_inode": "133556794",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 33,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 1207886,
+      "start_ticks": 147842546,
+      "exe": "/usr/sbin/runuser",
+      "fd": 1,
+      "socket_inode": "133556796",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 43,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 1207886,
+      "start_ticks": 147842546,
+      "exe": "/usr/sbin/runuser",
+      "fd": 2,
+      "socket_inode": "133556798",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 49,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 1207893,
+      "start_ticks": 147842549,
+      "exe": "/usr/bin/bash",
+      "fd": 0,
+      "socket_inode": "133556794",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 33,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 1207893,
+      "start_ticks": 147842549,
+      "exe": "/usr/bin/bash",
+      "fd": 1,
+      "socket_inode": "133556796",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 43,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 1207893,
+      "start_ticks": 147842549,
+      "exe": "/usr/bin/bash",
+      "fd": 2,
+      "socket_inode": "133556798",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 49,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 1207896,
+      "start_ticks": 147842550,
+      "exe": "/usr/bin/dash",
+      "fd": 1,
+      "socket_inode": "133556796",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 43,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 2810710,
+      "start_ticks": 127993596,
+      "exe": "/usr/bin/bash",
+      "fd": 0,
+      "socket_inode": "97166593",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 35,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 2810710,
+      "start_ticks": 127993596,
+      "exe": "/usr/bin/bash",
+      "fd": 1,
+      "socket_inode": "97166595",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 44,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 2810710,
+      "start_ticks": 127993596,
+      "exe": "/usr/bin/bash",
+      "fd": 2,
+      "socket_inode": "97166597",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 46,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3575664,
+      "start_ticks": 130475274,
+      "exe": "/usr/bin/bash",
+      "fd": 0,
+      "socket_inode": "101526073",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 22,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3575664,
+      "start_ticks": 130475274,
+      "exe": "/usr/bin/bash",
+      "fd": 1,
+      "socket_inode": "101526075",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 28,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3575664,
+      "start_ticks": 130475274,
+      "exe": "/usr/bin/bash",
+      "fd": 2,
+      "socket_inode": "101526077",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 32,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3575702,
+      "start_ticks": 130475287,
+      "exe": "/usr/bin/grep",
+      "fd": 0,
+      "socket_inode": "101526073",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 22,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3575702,
+      "start_ticks": 130475287,
+      "exe": "/usr/bin/grep",
+      "fd": 2,
+      "socket_inode": "101526077",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 32,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3670721,
+      "start_ticks": 117393749,
+      "exe": "/usr/bin/node",
+      "fd": 0,
+      "socket_inode": "79830200",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 23,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3670721,
+      "start_ticks": 117393749,
+      "exe": "/usr/bin/node",
+      "fd": 1,
+      "socket_inode": "79830202",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 26,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3670721,
+      "start_ticks": 117393749,
+      "exe": "/usr/bin/node",
+      "fd": 2,
+      "socket_inode": "79830204",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 29,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3670752,
+      "start_ticks": 117393797,
+      "exe": "/usr/lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-x64/copilot",
+      "fd": 0,
+      "socket_inode": "79830200",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 23,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3670752,
+      "start_ticks": 117393797,
+      "exe": "/usr/lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-x64/copilot",
+      "fd": 1,
+      "socket_inode": "79830202",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 26,
+          "is_vendor": true
+        }
+      ]
+    },
+    {
+      "pid": 3670752,
+      "start_ticks": 117393797,
+      "exe": "/usr/lib/node_modules/@github/copilot/node_modules/@github/copilot-linux-x64/copilot",
+      "fd": 2,
+      "socket_inode": "79830204",
+      "vendor_peers": [
+        {
+          "pid": 2645489,
+          "fd": 29,
+          "is_vendor": true
+        }
+      ]
+    }
+  ]
+}

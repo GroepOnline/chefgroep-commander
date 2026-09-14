@@ -1,0 +1,207 @@
+{
+  "schema": "commander-retirement-eligibility/v1",
+  "generated_at": "2026-09-14T20:39:58Z",
+  "method": "local synthesis of existing read-only receipts and installed-source review; no host probe or runtime action",
+  "gate": {
+    "decision": "denied",
+    "reasons": [
+      "legacy_vendor_transport_preservation_or_quiescence_unproven",
+      "no_safe_live_new_work_admission_gate",
+      "disposable_herdr_detach_proof_does_not_cover_live_non_herdr_cohorts"
+    ]
+  },
+  "release_identity": {
+    "first_party_source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+    "first_party_artifact_digest_sha256": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+    "first_party_commanderd_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+    "first_party_release_version": "0.2.3",
+    "first_party_profile": "native",
+    "binding_authority": {
+      "receipt": "fleet-inventory.json",
+      "generated_at": "2026-09-14T20:37:53.986Z",
+      "scope": "both Jan and AWS are online, healthy, and on_desired for this exact source/artifact tuple",
+      "limitation": "this is the only receipt used to bind the first-party tuple; both devices remain promotion-blocked because vendor Desktop Commander is still running"
+    },
+    "status": "first-party tuple asserted only by the fresh fleet receipt; this does not establish vendor retirement eligibility",
+    "tool_source_commit": "9c0cb139fc0c32ca7e8e3d5cfd2164115eb177b6",
+    "tool_hashes": {
+      "vendor_0_2_48_package_manifest_sha256": "d40e9b7da3a027eacdee3e0232507395991037749317ef145c7c68713e4ca0d9",
+      "vendor_0_2_48_index_sha256": "a4145198dc75cd34e7c7452c2054b4cc0d29e199ae1459961a17e4da25a13500",
+      "vendor_0_2_48_terminal_manager_sha256": "f0fe1012640d77a297a3784ee0b672d5c6c7f4242dfcf73c613c95f985609a57",
+      "herdr_0_8_6_binary_sha256": "f8163eb1e4883cc0650aec9a59d8e9f99824f25b210daa3fbe48221ee1f578f7"
+    }
+  },
+  "cohorts": {
+    "jan": {
+      "observed_at": {
+        "qualification": "2026-09-14T20:20:59Z",
+        "fd_freeze": "2026-09-14T20:23:23Z"
+      },
+      "owner_evidence": {
+        "manual_vendor_runtime": {
+          "version": "0.2.48",
+          "pids": [2645270, 2645489],
+          "cgroup": "0::/user.slice/user-1000.slice/session-c36659.scope",
+          "direct_vendor_descendant": 2645489,
+          "descendant_count_at_qualification": 19
+        },
+        "named_vendor_service": {
+          "version": "0.2.47",
+          "pids": [3970789, 3970819],
+          "cgroup": "0::/system.slice/desktop-commander-remote.service"
+        }
+      },
+      "socket_edge_evidence": {
+        "vendor_pid": 2645489,
+        "socketpair_peer_link_count": 30,
+        "socketpair_peer_pid_count": 11,
+        "peer_pids": [
+          32077, 61478, 61818, 1207886, 1207893, 1207896, 2810710, 3575664, 3575702, 3670721,
+          3670752
+        ],
+        "observed_at": "2026-09-14T20:23:23Z",
+        "meaning": "observed socketpair peer relations at the original timestamp; not a statement that peers are vendor-owned, idle, preserved, or dependent on ancestor survival"
+      },
+      "herdr": {
+        "observed_in_live_cohort": true,
+        "prior_detach": "required_and_proven_only_for_the_disposable_herdr_shape",
+        "live_handoff_or_quiescence": "unproven"
+      },
+      "non_herdr_transport": {
+        "preservation": "unproven",
+        "quiescence": "unproven",
+        "admission_control_executed": false
+      },
+      "eligibility": "denied"
+    },
+    "aws": {
+      "observed_at": {
+        "qualification": "2026-09-14T20:21:31Z",
+        "fd_freeze": "2026-09-14T20:23:23Z"
+      },
+      "owner_evidence": {
+        "manual_vendor_runtime": {
+          "version": "0.2.48",
+          "pids": [1084853, 1084895],
+          "cgroup": "0::/user.slice/user-1000.slice/user@1000.service/tmux-spawn-b3fe7728-a69d-4717-8652-3f760e25a879.scope",
+          "direct_vendor_descendant": 1084895,
+          "descendant_count_at_qualification": 6
+        },
+        "named_vendor_service": {
+          "version": "0.2.47",
+          "pids": [1213161, 1213189],
+          "cgroup": "0::/system.slice/desktop-commander-remote.service"
+        }
+      },
+      "socket_edge_evidence": {
+        "vendor_pid": 1084895,
+        "socketpair_peer_link_count": 11,
+        "socketpair_peer_pid_count": 5,
+        "peer_pids": [2416470, 3774735, 3774750, 3774751, 3774752],
+        "observed_at": "2026-09-14T20:23:23Z",
+        "meaning": "observed socketpair peer relations at the original timestamp; not a statement that peers are vendor-owned, idle, preserved, or dependent on ancestor survival"
+      },
+      "herdr": {
+        "observed_in_this_socket_cohort": false,
+        "disposable_herdr_detach_proof_applies": false
+      },
+      "non_herdr_transport": {
+        "preservation": "unproven",
+        "quiescence": "unproven",
+        "admission_control_executed": false
+      },
+      "eligibility": "denied"
+    }
+  },
+  "admission_control": {
+    "source_reviewed_at": "2026-09-14T20:23:00Z",
+    "safe_new_work_gate": "absent",
+    "executed": false,
+    "scope": "installed vendor 0.2.48 source: no fail-closed per-tool gate retaining existing MCP stdin/stdio/output buffers"
+  },
+  "disposable_herdr_evidence": {
+    "result": "pass_for_isolated_shape_only",
+    "detach_first": true,
+    "observed_at": {
+      "started": "2026-09-14T20:34:08Z",
+      "finished": "2026-09-14T20:34:17Z"
+    },
+    "limitation": "does not prove preservation, detach, or quiescence for live Jan/AWS non-Herdr socket cohorts"
+  },
+  "preservation_receipts": {
+    "jan": {
+      "receipt": "jan-preservation.json",
+      "before_at": "2026-09-14T20:23:23Z",
+      "after_at": "2026-09-14T20:37:27Z",
+      "result": "selected process PID/start/group/cgroup identities preserved; Herdr PTY masters unchanged",
+      "limitation": "the historical named-service pair 3970789/3970819 was gone in this comparison; preservation evidence does not prove vendor-off, client quiescence, or transport handoff"
+    },
+    "aws": {
+      "receipt": "aws-preservation.json",
+      "before_at": "2026-09-14T20:23:23Z",
+      "after_at": "2026-09-14T20:37:26Z",
+      "result": "all selected process PID/start/group/cgroup identities preserved",
+      "limitation": "preservation evidence does not prove vendor-off, client quiescence, or transport handoff"
+    }
+  },
+  "latest_vendor_service_observation": {
+    "jan": {
+      "receipt": "jan-after-qualification.json",
+      "observed_at": "2026-09-14T20:38:08Z",
+      "historical_named_service_pids": [3970789, 3970819],
+      "historical_named_service_status": "replaced; old PIDs absent",
+      "live_named_service": {
+        "unit": "desktop-commander-remote.service",
+        "version": "0.2.47",
+        "pids": [4012458, 4012492],
+        "status": "active vendor runtime"
+      },
+      "manual_vendor_runtime": {
+        "version": "0.2.48",
+        "pids": [2645270, 2645489],
+        "cgroup": "0::/user.slice/user-1000.slice/session-c36659.scope",
+        "status": "present"
+      }
+    },
+    "aws": {
+      "receipt": "aws-after-qualification.json",
+      "observed_at": "2026-09-14T20:38:07Z",
+      "manual_vendor_runtime_pids": [1084853, 1084895],
+      "named_vendor_service_pids": [1213161, 1213189],
+      "status": "both selected vendor runtime pairs present; unrelated cross-host or older Jan IDs marked not_present_in_snapshot are not a survival finding"
+    }
+  },
+  "non_events": {
+    "new_vendor_off_executed": false,
+    "new_vendor_restart_executed": false,
+    "new_rollback_executed": false,
+    "chatgpt_acceptance_recorded": false,
+    "historical_rollback": "retained separately and is not evidence of a newly executed rollback"
+  },
+  "receipts": [
+    "jan-before-qualification.json",
+    "aws-before-qualification.json",
+    "jan-before-fds.json",
+    "aws-before-fds.json",
+    "jan-vendor-stdio-edges.json",
+    "aws-vendor-stdio-edges.json",
+    "disposable-detach-final.json",
+    "vendor-lifecycle-review.md",
+    "fleet-inventory.json",
+    "jan-preservation.json",
+    "aws-preservation.json",
+    "jan-after-qualification.json",
+    "aws-after-qualification.json"
+  ],
+  "receipts_storage": "Referenced raw receipts are retained in the local evidence bundle identified by manifest.json. Committed fleet/experiment/edge projections use this directory.",
+  "current_socket_observations": {
+    "jan": {
+      "observed_at": "2026-09-14T20:37:27Z",
+      "repository_receipt": "jan-stdio-edges.json"
+    },
+    "aws": {
+      "observed_at": "2026-09-14T20:37:26Z",
+      "repository_receipt": "aws-stdio-edges.json"
+    }
+  }
+}

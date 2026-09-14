@@ -1,0 +1,17 @@
+{
+  "herdr-client.log": [
+    "2026-09-14T20:27:49.200021Z  INFO herdr::client: handshake succeeded version=18 encoding=TerminalAnsi",
+    "2026-09-14T20:27:50.533953Z  INFO herdr::logging: herdr exiting event=\"app.shutdown\" subsystem=\"client\" outcome=\"completed\" pid=3995581"
+  ],
+  "herdr-server.log": [
+    "2026-09-14T20:27:49.200114Z  INFO herdr::server::headless: client connected client_id=2 cols=190 rows=52 cell_width_px=0 cell_height_px=0 render_encoding=TerminalAnsi",
+    "2026-09-14T20:27:49.957096Z  INFO herdr::logging: pane child exited event=\"pane.exit\" subsystem=\"pane\" outcome=\"completed\" pane_id=1 status=\"ExitStatus { code: 0, signal: None }\"",
+    "2026-09-14T20:27:50.533666Z  INFO herdr::server::headless: server shutdown initiated",
+    "2026-09-14T20:27:50.583832Z  INFO herdr::server::headless: completing server shutdown",
+    "2026-09-14T20:27:50.636212Z  INFO herdr::logging: pane child exited event=\"pane.exit\" subsystem=\"pane\" outcome=\"completed\" pane_id=3 status=\"ExitStatus { code: 1, signal: Some(\\\"Hangup\\\") }\"",
+    "2026-09-14T20:27:50.646848Z  INFO herdr::logging: pane child exited event=\"pane.exit\" subsystem=\"pane\" outcome=\"completed\" pane_id=5 status=\"ExitStatus { code: 1, signal: Some(\\\"Hangup\\\") }\"",
+    "2026-09-14T20:27:50.657933Z  INFO herdr::logging: pane child exited event=\"pane.exit\" subsystem=\"pane\" outcome=\"completed\" pane_id=2 status=\"ExitStatus { code: 1, signal: Some(\\\"Hangup\\\") }\"",
+    "2026-09-14T20:27:50.669266Z  INFO herdr::logging: pane child exited event=\"pane.exit\" subsystem=\"pane\" outcome=\"completed\" pane_id=4 status=\"ExitStatus { code: 1, signal: Some(\\\"Hangup\\\") }\"",
+    "2026-09-14T20:27:50.680350Z  INFO herdr::logging: herdr exiting event=\"app.shutdown\" subsystem=\"server\" outcome=\"completed\" pid=3995582"
+  ]
+}
