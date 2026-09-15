@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-gateway",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "type": "module",
   "description": "Stateless Commander gateway. Streamable HTTP MCP for ChatGPT and other remote agents. Loopback-only until Cloudflare Access.",

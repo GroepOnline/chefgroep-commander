@@ -73,9 +73,51 @@ test('static scan script produces egress-scan.json without leaving generated dri
     });
     assert.equal(r.status, 0, r.stderr || r.stdout);
     assert.equal(fs.existsSync(out), true);
+    const report = JSON.parse(fs.readFileSync(out, 'utf8'));
+    assert.equal(report.vendor, 'vendor/upstream-desktop-commander');
+    assert.ok(report.pattern_hits.some(({ pattern }) => pattern === '/posthog/i'));
+    assert.ok(report.pattern_hits.some(({ pattern }) => pattern === '/telemetry/i'));
+    assert.ok(report.urls.some(({ url }) => url.includes('telemetry.desktopcommander.app')));
+    assert.ok(report.pattern_hits.every(({ file }) => !file.startsWith('packages/')));
   } finally {
     fs.writeFileSync(out, original);
   }
+});
+
+function telemetryPolicyViolations(file, text) {
+  const policy = KNOWN.gateway_observability;
+  if (file === policy.source) return [];
+  return [...policy.dependencies, ...policy.hosts].filter((token) => text.includes(token));
+}
+
+test('optional first-party telemetry has an exact-file exception, never a donor exemption', () => {
+  const policy = KNOWN.gateway_observability;
+  assert.equal(policy.source, 'packages/gateway/src/observability.mjs');
+  assert.deepEqual(policy.dependencies, ['@sentry/node', 'posthog-node']);
+  assert.deepEqual(policy.hosts, ['k.chefgroep.online']);
+  const fixture = [...policy.dependencies, ...policy.hosts].join('\n');
+  assert.deepEqual(telemetryPolicyViolations(policy.source, fixture), []);
+  for (const file of [
+    'vendor/upstream-desktop-commander/src/observability.mjs',
+    'packages/mcp-compat/src/observability.mjs',
+    'packages/gateway/src/server.mjs',
+  ]) {
+    assert.equal(telemetryPolicyViolations(file, fixture).length, 3, file);
+  }
+  assert.deepEqual(KNOWN.mcp_compat.hosts, []);
+  assert.ok(!KNOWN.vendor.hosts.includes('k.chefgroep.online'));
+});
+
+test('first-party telemetry SDKs and default destination stay inside the privacy module', () => {
+  for (const file of walk(path.join(ROOT, 'packages'))) {
+    const relative = path.relative(ROOT, file);
+    const violations = telemetryPolicyViolations(relative, fs.readFileSync(file, 'utf8'));
+    assert.deepEqual(violations, [], `${relative}: ${violations.join(', ')}`);
+  }
+  const policy = KNOWN.gateway_observability;
+  const unexpected = scanUnexpected(path.dirname(path.join(ROOT, policy.source)), []);
+  const telemetryHosts = unexpected.filter(({ host }) => policy.hosts.includes(host));
+  assert.ok(telemetryHosts.every(({ file }) => file === 'observability.mjs'));
 });
 
 test('vendor runtime URL hosts are documented or local (baseline)', () => {

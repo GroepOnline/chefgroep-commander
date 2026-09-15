@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { createObservability } from './observability.mjs';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -1478,6 +1479,8 @@ export function createGateway(options) {
     return jsonRpcError(id, -32601, `Method not found: ${method}`);
   }
 
+  const observability = createObservability({ env: options.observabilityEnv ?? process.env });
+
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '';
     const headers = {
@@ -1652,6 +1655,7 @@ export function createGateway(options) {
       }
       body = await handleRpc(msg, sessionId, identity);
     } catch (err) {
+      observability.captureError('gateway_rpc');
       body = jsonRpcError(msg.id ?? null, -32603, err.message);
     }
 
@@ -1673,8 +1677,13 @@ export function createGateway(options) {
     server,
     deviceId,
     async listen() {
+      observability.start({ startupFailed: runtimeStartupError });
       const listening = await new Promise((resolve, reject) => {
-        const onError = (err) => reject(err);
+        const onError = (err) => {
+          observability.captureError('gateway_listen');
+          void observability.close();
+          reject(err);
+        };
         server.once('error', onError);
         server.listen(port, host, () => {
           server.removeListener('error', onError);
@@ -1696,6 +1705,7 @@ export function createGateway(options) {
       return listening;
     },
     async close() {
+      try {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
       await new Promise((resolve, reject) => {
@@ -1703,6 +1713,12 @@ export function createGateway(options) {
       });
       await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
       taskSupervisor.dispose?.();
+      } catch (err) {
+        observability.captureError('gateway_close');
+        throw err;
+      } finally {
+        await observability.close();
+      }
     },
   };
 }

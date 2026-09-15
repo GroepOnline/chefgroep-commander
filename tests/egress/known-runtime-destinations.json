@@ -41,5 +41,16 @@
       "tally.so",
       "mcp.desktopcommander.app"
     ]
+  },
+  "gateway_observability": {
+    "source": "packages/gateway/src/observability.mjs",
+    "hosts": [
+      "k.chefgroep.online"
+    ],
+    "dependencies": [
+      "@sentry/node",
+      "posthog-node"
+    ],
+    "note": "Optional first-party gateway only. Sentry DSN and optional PostHog host are operator configuration; this is not a donor, mcp-compat, or test-network exemption."
   }
 }

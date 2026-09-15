@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-policy",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "private": true,
   "description": "Capability policy: principal, sandboxed vs trusted, secrets broker, budgets. blockedCommands is UX-only.",
   "type": "module",
