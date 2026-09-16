@@ -10,7 +10,7 @@ function usage() {
 }
 
 function print(value) {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
+  process.stdout.write(JSON.stringify(value) + '\n');
 }
 
 const args = process.argv.slice(2);
