@@ -22,3 +22,9 @@ test('interceptor rejects unexpected public hosts', async () => {
     /unexpected egress/,
   );
 });
+
+test('first-party telemetry does not grant tests live network access', async () => {
+  for (const host of ['k.chefgroep.online', 'ingest.sentry.io']) {
+    await assert.rejects(() => fetch(`https://${host}/`), /unexpected egress/);
+  }
+});
