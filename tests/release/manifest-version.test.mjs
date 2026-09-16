@@ -30,20 +30,14 @@ function artifactTarball(dir) {
   return path.join(dir, name);
 }
 
-function manifestEntryPath(tarball) {
-  const listed = run('tar', ['-tzf', tarball]);
-  assert.equal(listed.status, 0, listed.stderr);
-  const entries = listed.stdout.split('\n').filter(Boolean);
-  const match = entries.find((entry) => entry === './release-manifest.json' || entry === 'release-manifest.json');
-  assert.ok(match, `release-manifest.json not in tarball; entries=${entries.slice(0, 20).join(',')}`);
-  return match;
-}
-
 function extractManifest(tarball) {
-  const entry = manifestEntryPath(tarball);
-  const extracted = run('tar', ['-xOf', tarball, entry]);
-  assert.equal(extracted.status, 0, extracted.stderr);
-  return { entry, manifest: JSON.parse(extracted.stdout) };
+  for (const entry of ['./release-manifest.json', 'release-manifest.json']) {
+    const extracted = run('tar', ['-xOf', tarball, entry]);
+    if (extracted.status === 0) {
+      return { entry, manifest: JSON.parse(extracted.stdout) };
+    }
+  }
+  assert.fail('release-manifest.json not in tarball');
 }
 
 test('isolated unpacked source artifact can import the gateway', () => {
