@@ -537,12 +537,8 @@ export class JobSupervisor {
 
   listJobs({ device_id, session_id } = {}) {
     assertDeviceAffinity(device_id || this.device_id, this.device_id);
-    const out = [];
-    for (const job of this.jobs.values()) {
-      if (session_id && job.session_id !== session_id) continue;
-      out.push(job);
-    }
-    return out;
+    if (!session_id) return Array.from(this.jobs.values());
+    return Array.from(this.jobs.values()).filter(job => job.session_id === session_id);
   }
 
   /**
