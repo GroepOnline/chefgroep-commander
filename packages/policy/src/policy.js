@@ -8,52 +8,80 @@ import {
   rejectTrustedOnlyForClass,
 } from './capabilities.js';
 import { RateLimiter } from './rate-limit.js';
+import { QuotaLedger } from './ledger.js';
 import { SecretBroker, looksLikeSecretKey, stripUngrantedSecrets } from './secrets.js';
 import { uxCommandBlocked } from './ux-blocked.js';
+import { applyWorkloadPolicy, parseWorkload, resolveLeaseWorkload } from './workload.js';
 
 function asPrincipal(raw) {
   if (!raw || typeof raw !== 'object') return { id: 'anonymous', kind: 'mcp' };
   return { id: String(raw.id || 'anonymous'), kind: String(raw.kind || 'mcp') };
 }
 
+function requestedRateLimits(opts) {
+  return {
+    execPerMinute: opts.rateLimits?.execPerMinute ?? Infinity,
+    writePerMinute: opts.rateLimits?.writePerMinute ?? Infinity,
+    screenPerMinute:
+      opts.rateLimits?.screenPerMinute ?? opts.rateLimits?.capturePerMinute ?? Infinity,
+  };
+}
+
+function requestedBudgets(opts) {
+  return {
+    wallTimeMs: opts.budgets?.wallTimeMs ?? null,
+    stepCount: opts.budgets?.stepCount ?? null,
+    captureFiles: opts.budgets?.captureFiles ?? null,
+    captureBytes: opts.budgets?.captureBytes ?? null,
+  };
+}
+
+function parsedCapabilityList(capabilities, policyClass) {
+  const names = [];
+  const parsed = [];
+  for (const raw of capabilities) {
+    const item = parseCapability(raw);
+    rejectTrustedOnlyForClass(item, policyClass);
+    names.push(item.raw);
+    parsed.push(item);
+  }
+  return { names, parsed };
+}
+
 export class Policy {
   constructor(opts = {}) {
-    const policyClass = opts.class ?? 'sandboxed';
-    if (!POLICY_CLASSES.includes(policyClass)) {
-      throw new PolicyDeniedError(`unknown policy class ${policyClass}`);
+    const requestedClass = opts.class ?? 'sandboxed';
+    if (!POLICY_CLASSES.includes(requestedClass)) {
+      throw new PolicyDeniedError(`unknown policy class ${requestedClass}`);
     }
     this.principal = asPrincipal(opts.principal);
-    this.class = policyClass;
+    this.workload = parseWorkload(opts.workload, { requireWorkload: opts.requireWorkload === true });
+    const overlay = applyWorkloadPolicy(this.workload.kind, {
+      class: requestedClass,
+      capabilities: opts.capabilities || [],
+      rateLimits: requestedRateLimits(opts),
+      budgets: requestedBudgets(opts),
+    });
+    this.class = overlay.class;
     this.allowedDirectories = Array.isArray(opts.allowedDirectories)
       ? [...opts.allowedDirectories]
       : [];
     this.blockedCommands = Array.isArray(opts.blockedCommands) ? [...opts.blockedCommands] : [];
-    this.rateLimits = {
-      execPerMinute: opts.rateLimits?.execPerMinute ?? Infinity,
-      writePerMinute: opts.rateLimits?.writePerMinute ?? Infinity,
-      screenPerMinute:
-        opts.rateLimits?.screenPerMinute ?? opts.rateLimits?.capturePerMinute ?? Infinity,
-    };
-    this.budgets = {
-      wallTimeMs: opts.budgets?.wallTimeMs ?? null,
-      stepCount: opts.budgets?.stepCount ?? null,
-      captureFiles: opts.budgets?.captureFiles ?? null,
-      captureBytes: opts.budgets?.captureBytes ?? null,
-    };
+    this.rateLimits = overlay.rateLimits;
+    this.budgets = overlay.budgets;
     this.broker = opts.broker instanceof SecretBroker ? opts.broker : (opts.broker ?? null);
     this.now = opts.now ?? (() => Date.now());
     this._limiter = new RateLimiter();
+    this._ledger = opts.ledger instanceof QuotaLedger ? opts.ledger : new QuotaLedger();
     this._steps = 0;
     this._startedAt = this.now();
+    const installed = parsedCapabilityList(overlay.capabilities, this.class);
+    this.capabilities = installed.names;
+    this._parsed = installed.parsed;
+  }
 
-    this.capabilities = [];
-    this._parsed = [];
-    for (const raw of opts.capabilities || []) {
-      const parsed = parseCapability(raw);
-      rejectTrustedOnlyForClass(parsed, this.class);
-      this.capabilities.push(parsed.raw);
-      this._parsed.push(parsed);
-    }
+  get quotaLedger() {
+    return this._ledger;
   }
 
   static sandboxed(opts = {}) {
@@ -90,11 +118,14 @@ export class Policy {
   static forMcp(opts = {}) {
     return Policy.sandboxed({
       principal: opts.principal ?? { id: 'mcp', kind: 'chatgpt' },
+      workload: opts.workload,
+      requireWorkload: opts.requireWorkload,
       allowedDirectories: opts.allowedDirectories ?? [],
       rateLimits: opts.rateLimits ?? { execPerMinute: 60, writePerMinute: 120 },
       budgets: opts.budgets ?? { wallTimeMs: 120_000, stepCount: 50 },
       blockedCommands: opts.blockedCommands ?? [],
       broker: opts.broker ?? null,
+      ledger: opts.ledger,
       now: opts.now,
     });
   }
@@ -111,12 +142,14 @@ export class Policy {
     });
     const cloneOpts = {
       principal: this.principal,
+      workload: this.workload,
       allowedDirectories: dirs,
       capabilities: extras,
       rateLimits: this.rateLimits,
       budgets: this.budgets,
       blockedCommands: this.blockedCommands,
       broker: this.broker,
+      ledger: this._ledger,
       now: this.now,
     };
     const next = this.class === 'trusted' ? Policy.trusted(cloneOpts) : Policy.sandboxed(cloneOpts);
@@ -127,24 +160,28 @@ export class Policy {
   }
 
   /**
-   * Request-scoped lease: identical capabilities, class, rate limits, broker,
-   * and clock as this policy, but a fresh step count and wall-time start. The
-   * _limiter is shared so per-principal rate limits still apply across
-   * concurrent requests; _steps and _startedAt are fresh so gateway uptime
-   * does not starve new tasks (#56). Unlike withAllowedDirectories this must
-   * NOT rebuild capability defaults: a policy without process.exec must stay
-   * without it.
+   * Request-scoped lease: fresh step count and wall-time start. The limiter and
+   * quota ledger are shared. Passing `workload` applies that kind's class cap
+   * and quota envelope. Omitting `workload` inherits this policy's workload
+   * (legacy callers stay interactive). `requireWorkload: true` without a kind
+   * fail-safes to background. Background never upgrades to interactive.
+   * Unlike withAllowedDirectories this must NOT rebuild capability defaults:
+   * a policy without process.exec must stay without it, aside from background
+   * demotion of trusted-only grants.
    */
-  lease({ principal = this.principal } = {}) {
+  lease({ principal = this.principal, workload, requireWorkload = false } = {}) {
+    const resolved = resolveLeaseWorkload(this.workload, { workload, requireWorkload });
     const next = new Policy({
       class: this.class,
       principal,
+      workload: resolved,
       allowedDirectories: this.allowedDirectories,
       capabilities: this.capabilities,
       blockedCommands: this.blockedCommands,
       rateLimits: this.rateLimits,
       budgets: this.budgets,
       broker: this.broker,
+      ledger: this._ledger,
       now: this.now,
     });
     next._limiter = this._limiter;
@@ -185,7 +222,7 @@ export class Policy {
     if (!covered) {
       throw new PolicyDeniedError(
         `denied ${kind} on ${abs} for principal ${this.principal.id} (${this.class})`,
-        { capability: kind, principal: this.principal.id, action }
+        { capability: kind, principal: this.principal.id, action, workload: this.workload.kind }
       );
     }
     if (action === 'write') this.consume('write');
@@ -206,6 +243,7 @@ export class Policy {
           capability: `process.exec:${needed}`,
           principal: this.principal.id,
           action: 'exec',
+          workload: this.workload.kind,
         }
       );
     }
@@ -220,6 +258,7 @@ export class Policy {
         capability: 'process.shell',
         principal: this.principal.id,
         action: 'shell',
+        workload: this.workload.kind,
       });
     }
     return true;
@@ -272,15 +311,45 @@ export class Policy {
     }
     if (usage) {
       if (this.budgets.captureFiles != null && usage.files >= this.budgets.captureFiles) {
+        this._ledger.record(
+          {
+            principal: this.principal,
+            workload: this.workload,
+            action: 'screen',
+            decision: 'deny',
+            reason: 'capture_file_budget',
+          },
+          this.now()
+        );
         throw new PolicyDeniedError(
           `capture file budget exceeded (${usage.files} >= ${this.budgets.captureFiles})`,
-          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' }
+          {
+            capability: 'screen.capture',
+            principal: this.principal.id,
+            action: 'screen.capture',
+            workload: this.workload.kind,
+          }
         );
       }
       if (this.budgets.captureBytes != null && usage.bytes >= this.budgets.captureBytes) {
+        this._ledger.record(
+          {
+            principal: this.principal,
+            workload: this.workload,
+            action: 'screen',
+            decision: 'deny',
+            reason: 'capture_byte_budget',
+          },
+          this.now()
+        );
         throw new PolicyDeniedError(
           `capture byte budget exceeded (${usage.bytes} >= ${this.budgets.captureBytes})`,
-          { capability: 'screen.capture', principal: this.principal.id, action: 'screen.capture' }
+          {
+            capability: 'screen.capture',
+            principal: this.principal.id,
+            action: 'screen.capture',
+            workload: this.workload.kind,
+          }
         );
       }
     }
@@ -312,60 +381,66 @@ export class Policy {
   }
 
   consume(action) {
+    const key = `${this.principal.id}:${this.workload.kind}:${action}`;
+    const record = (decision, reason = null) => {
+      this._ledger.record(
+        {
+          principal: this.principal,
+          workload: this.workload,
+          action,
+          decision,
+          reason,
+        },
+        this.now()
+      );
+    };
     if (action === 'exec') {
-      if (
-        !this._limiter.tryConsume(
-          `${this.principal.id}:exec`,
-          this.rateLimits.execPerMinute,
-          60_000,
-          this.now()
-        )
-      ) {
+      if (!this._limiter.tryConsume(key, this.rateLimits.execPerMinute, 60_000, this.now())) {
+        record('deny', 'rate_limit');
         throw new PolicyDeniedError('exec rate limit exceeded', {
           principal: this.principal.id,
           action: 'exec',
+          workload: this.workload.kind,
         });
       }
       this._steps += 1;
       if (this.budgets.stepCount != null && this._steps > this.budgets.stepCount) {
+        record('deny', 'step_budget');
         throw new PolicyDeniedError(
           `step budget exceeded (${this._steps} > ${this.budgets.stepCount})`,
           {
             principal: this.principal.id,
             action: 'exec',
+            workload: this.workload.kind,
           }
         );
       }
+      record('allow');
     }
     if (action === 'write') {
-      if (
-        !this._limiter.tryConsume(
-          `${this.principal.id}:write`,
-          this.rateLimits.writePerMinute,
-          60_000,
-          this.now()
-        )
-      ) {
+      if (!this._limiter.tryConsume(key, this.rateLimits.writePerMinute, 60_000, this.now())) {
+        record('deny', 'rate_limit');
         throw new PolicyDeniedError('write rate limit exceeded', {
           principal: this.principal.id,
           action: 'write',
+          workload: this.workload.kind,
         });
       }
+      record('allow');
     }
     if (action === 'screen' || action === 'capture') {
+      const screenKey = `${this.principal.id}:${this.workload.kind}:screen`;
       if (
-        !this._limiter.tryConsume(
-          `${this.principal.id}:screen`,
-          this.rateLimits.screenPerMinute,
-          60_000,
-          this.now()
-        )
+        !this._limiter.tryConsume(screenKey, this.rateLimits.screenPerMinute, 60_000, this.now())
       ) {
+        record('deny', 'rate_limit');
         throw new PolicyDeniedError('screen capture rate limit exceeded', {
           principal: this.principal.id,
           action: 'screen.capture',
+          workload: this.workload.kind,
         });
       }
+      record('allow');
     }
   }
 

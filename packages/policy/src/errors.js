@@ -6,5 +6,6 @@ export class PolicyDeniedError extends Error {
     this.capability = extra.capability ?? null;
     this.principal = extra.principal ?? null;
     this.action = extra.action ?? null;
+    this.workload = extra.workload ?? null;
   }
 }
