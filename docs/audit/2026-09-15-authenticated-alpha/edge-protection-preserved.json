@@ -1,0 +1,50 @@
+{
+  "at": "2026-09-14T23:40:13.628666+00:00",
+  "global_settings_unchanged": true,
+  "results": [
+    {
+      "path": "/zones/8373e4632d5e6fd78405ec74ce760d80/settings/browser_check",
+      "unchanged": true,
+      "result": {
+        "id": "browser_check",
+        "value": "on",
+        "modified_on": null,
+        "editable": true
+      }
+    },
+    {
+      "path": "/zones/8373e4632d5e6fd78405ec74ce760d80/settings/security_level",
+      "unchanged": true,
+      "result": {
+        "id": "security_level",
+        "value": "high",
+        "modified_on": "2026-07-02T07:07:40.772267Z",
+        "editable": true
+      }
+    },
+    {
+      "path": "/zones/8373e4632d5e6fd78405ec74ce760d80/bot_management",
+      "unchanged": true,
+      "result": {
+        "enable_js": true,
+        "optimize_wordpress": false,
+        "suppress_session_score": false,
+        "sbfm_likely_automated": "allow",
+        "sbfm_definitely_automated": "allow",
+        "sbfm_verified_bots": "allow",
+        "sbfm_static_resource_protection": false,
+        "ai_bots_protection": "block",
+        "content_bots_protection": "block",
+        "crawler_protection": "enabled",
+        "ai_training": "disabled",
+        "ai_search": "disabled",
+        "ai_user": "disabled",
+        "is_robots_txt_managed": true,
+        "bot_preference_sync_enabled": false,
+        "cf_robots_variant": "off",
+        "ai_bots_migration_opt_out": false,
+        "using_latest_model": true
+      }
+    }
+  ]
+}

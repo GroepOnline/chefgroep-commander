@@ -1,0 +1,78 @@
+{
+  "schema": "commander-alpha-preservation-public/v1",
+  "provenance": {
+    "raw_receipt": "alpha-delivery-20260915/protected-workload-preservation.json",
+    "raw_sha256": "18d7f4fd4a44924554a7b5115e3c475fbd3b088abe7e29d6c1a5cd881bffa737",
+    "byte_identical": false,
+    "transformation": "Allowlist projection: retain observation times, source/artifact/native identity, counts, equality results, health/service outcomes and evidence limits. Omit absolute paths, host process IDs, boot/device identifiers, UID, process topology, executable paths and runtime internals. Use aws as the display label for chef-platform-aws-01. No values inferred from omitted identifiers."
+  },
+  "result": "pass",
+  "baseline": {
+    "observed_at": "2026-09-14T22:04:29Z/22:04:30Z",
+    "sha256": "3c7a48146f8d061fd91c05d5b588f30fecb0be7197c1df7e6eb948e9cd1c6be7"
+  },
+  "hosts": {
+    "jan": {
+      "observed_at": "2026-09-14T23:26:21.536665+00:00",
+      "protected_identity_count": 21,
+      "all_protected_identities_preserved": true,
+      "retained_non_herdr_groups": 6,
+      "all_group_identities_and_root_stdio_preserved": true,
+      "no_new_or_missing_descendants": true,
+      "original_canary_all_identity_and_health_checks_pass": true,
+      "original_canary_runtime_counters": {
+        "jobs_running": 0,
+        "tasks_running": 0,
+        "jobs_lost": 0,
+        "tasks_lost": 0
+      },
+      "vendor_service_active": true,
+      "vendor_service_enabled": true,
+      "vendor_service_pid_changed_since_baseline": true,
+      "preservation_pass": true
+    },
+    "aws": {
+      "observed_at": "2026-09-14T23:26:21.255806+00:00",
+      "protected_identity_count": 4,
+      "all_protected_identities_preserved": true,
+      "retained_non_herdr_groups": 1,
+      "all_group_identities_and_root_stdio_preserved": true,
+      "no_new_or_missing_descendants": true,
+      "original_canary_all_identity_and_health_checks_pass": true,
+      "original_canary_runtime_counters": {
+        "jobs_running": 0,
+        "tasks_running": 0,
+        "jobs_lost": 0,
+        "tasks_lost": 0
+      },
+      "vendor_service_active": true,
+      "vendor_service_enabled": true,
+      "vendor_service_pid_changed_since_baseline": true,
+      "preservation_pass": true,
+      "checkpointed_git_original_processes_absent": true
+    }
+  },
+  "protected_identity_count": 25,
+  "retained_non_herdr_group_count": 7,
+  "herdr": {
+    "server_identity_preserved": true,
+    "shell_count": 5,
+    "all_shell_identities_and_stdio_preserved": true,
+    "pty_master_count": 5,
+    "same_pty_master_descriptors": true
+  },
+  "original_canary_release": {
+    "version": "0.2.3",
+    "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+    "artifact_sha256": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+    "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084"
+  },
+  "inventory_passes_per_host": 1,
+  "service_actions_issued": false,
+  "valuable_process_signals_issued": false,
+  "limits": [
+    "Preservation observation only; no renewed host investigation or repository edits.",
+    "Named vendor service process identities changed since baseline; cause and actor were not established by this check.",
+    "Existing canaries remain separate from the new alpha. This receipt establishes no alpha client acceptance, vendor retirement, fleet promotion or M5 completion."
+  ]
+}

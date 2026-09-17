@@ -1,0 +1,19 @@
+{
+  "schema": "commander-alpha-stage/v1",
+  "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "published_artifact_digest": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+  "artifact_digest_basis": "established release receipt; every copied payload checked with SHA256SUMS",
+  "native_sha256": "56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084",
+  "device_id": "dev_e8994d39f9f6e8c1856d7427c64bd2ab",
+  "resource": "https://commander-dev.chefgroep.online/mcp",
+  "release_path": "/opt/chefgroep-commander-alpha/releases/2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "state_path": "/var/lib/chefgroep-commander-alpha",
+  "unit": "/etc/systemd/system/chefgroep-commander-alpha.service",
+  "unit_sha256": "e5817a94780c07321b4da31ca47b595295c2dd099c10b39065291f5a0244f318",
+  "env_sha256": "d2f2d9348f4f0b9e3fb3d40b3cfb3acfc1855b6594a860be078a02de39be5207",
+  "credential_bytes_exposed": false,
+  "execution_boundary": "trusted operator in dedicated service; not a general sandbox or network egress filter",
+  "service_started": false,
+  "ingress_changed": false,
+  "canary_changed": false
+}

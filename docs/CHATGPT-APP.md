@@ -14,7 +14,9 @@ COMMANDER_APP_UI=1
 COMMANDER_BEARER_TOKEN_FILE=<existing-private-token-file>
 ```
 
-Bearer authentication is required before app runtime construction. The widget
+Configure bearer or OAuth authentication before exposing the app deployment.
+`COMMANDER_APP_UI=1` enables the view; it does not enforce authentication.
+Unauthenticated loopback deployments retain their separate contract. The widget
 never receives that token. Its only I/O is the host MCP Apps bridge. All assets
 are inline and its declared CSP allows no external connections or assets.
 
@@ -74,7 +76,30 @@ Secure MCP Tunnel can be used where supported; it is not sufficient for public
 submission. Configure gateway bearer delivery at the trusted ingress. Do not
 label a protected service `noauth` or put bearer values in a plugin package.
 For public per-user access, implement and verify the documented OAuth 2.1 path
-before claiming public readiness; current gateway bearer auth is not OAuth.
+before claiming public readiness. The gateway's optional OAuth introspection
+adapter is available; a static bearer deployment does not become OAuth by
+enabling the app view. See [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md)
+and [gateway configuration](../packages/gateway/README.md).
+
+An OAuth deployment sets `COMMANDER_OAUTH_RESOURCE`,
+`COMMANDER_OAUTH_AUTHORIZATION_SERVER`, `COMMANDER_OAUTH_INTROSPECTION_URL`,
+`COMMANDER_OAUTH_SERVICE_TOKEN_FILE` and `COMMANDER_OAUTH_PLANE`. The resource
+URL identifies this gateway; the issuer owns human login, consent and grants.
+These are deployment settings, not required ChefGroep dependencies. Keep the
+resource-server credential in a private file and out of plugin packages.
+
+Use a separate service identity, workspace and jobs directory for an operator
+alpha. `COMMANDER_ALLOWED_DIRS` is filesystem API policy, not an OS sandbox for
+shell commands. OAuth session binding also does not provide tenant isolation
+for shared durable jobs or workspaces. Admit only the operators intended for
+that deployment until stronger ownership policy is implemented.
+
+Persisting configuration and ledgers does not make arbitrary live executions
+reattachable. Native jobs still belong to their running supervisor; a supervisor
+restart reconciles non-reattachable jobs as lost. A separately owned Herdr server
+can retain its own PTYs while Commander reconnects, but this does not prove live
+shell survival across a Herdr-server restart or host reboot. Service definitions
+and explicit checkpoints supply restart behavior for workloads that need it.
 
 Run the protocol canary against the approved loopback gateway first (the token
 is read from `COMMANDER_MCP_TOKEN`, never a CLI argument):

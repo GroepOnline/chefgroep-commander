@@ -1,0 +1,94 @@
+{
+  "at": "2026-09-14T23:39:15.954413+00:00",
+  "status": "applied_and_readback_verified",
+  "created": [
+    {
+      "ruleset_path": "/zones/8373e4632d5e6fd78405ec74ce760d80/rulesets/5872dc53c9994de5a93045cad6c3f470",
+      "rule": {
+        "action": "set_config",
+        "action_parameters": {
+          "bic": false
+        },
+        "description": "Commander dev MCP and discovery: disable browser-only BIC; origin authorization, managed WAF and rate limits remain active",
+        "enabled": true,
+        "expression": "(http.host eq \"commander-dev.chefgroep.online\" and http.request.uri.path in {\"/healthz\" \"/.well-known/oauth-protected-resource\" \"/.well-known/oauth-protected-resource/mcp\" \"/mcp\"})",
+        "id": "8c60fe3f8d4b4262a8590b4a0a70b22f",
+        "last_updated": "2026-09-14T23:39:22.278656Z",
+        "ref": "commander-dev-api-bic",
+        "version": "1"
+      },
+      "after_version": "2",
+      "readback_preserved_all_existing_rules": true
+    },
+    {
+      "ruleset_path": "/zones/8373e4632d5e6fd78405ec74ce760d80/rulesets/7375c56f078c47b0a514406d02468361",
+      "rule": {
+        "action": "skip",
+        "action_parameters": {
+          "phases": [
+            "http_request_sbfm"
+          ]
+        },
+        "description": "Commander dev MCP and discovery: skip content-bot false positives only on API paths; origin auth, managed WAF and rate limits remain active",
+        "enabled": true,
+        "expression": "(http.host eq \"commander-dev.chefgroep.online\" and http.request.uri.path in {\"/healthz\" \"/.well-known/oauth-protected-resource\" \"/.well-known/oauth-protected-resource/mcp\" \"/mcp\"})",
+        "id": "c3584c7d8c104d23889b67419524c69d",
+        "last_updated": "2026-09-14T23:39:25.059682Z",
+        "logging": {
+          "enabled": true
+        },
+        "ref": "commander-dev-api-content-bots",
+        "version": "1"
+      },
+      "after_version": "54",
+      "readback_preserved_all_existing_rules": true
+    }
+  ],
+  "dry_runs": [
+    {
+      "path": "/zones/8373e4632d5e6fd78405ec74ce760d80/rulesets/5872dc53c9994de5a93045cad6c3f470/rules",
+      "success": true
+    },
+    {
+      "path": "/zones/8373e4632d5e6fd78405ec74ce760d80/rulesets/7375c56f078c47b0a514406d02468361/rules",
+      "success": true
+    }
+  ],
+  "attempts": [
+    {
+      "path": "/zones/8373e4632d5e6fd78405ec74ce760d80/rulesets/5872dc53c9994de5a93045cad6c3f470/rules",
+      "body": {
+        "action": "set_config",
+        "action_parameters": {
+          "bic": false
+        },
+        "description": "Commander dev MCP and discovery: disable browser-only BIC; origin authorization, managed WAF and rate limits remain active",
+        "enabled": true,
+        "expression": "(http.host eq \"commander-dev.chefgroep.online\" and http.request.uri.path in {\"/healthz\" \"/.well-known/oauth-protected-resource\" \"/.well-known/oauth-protected-resource/mcp\" \"/mcp\"})",
+        "ref": "commander-dev-api-bic"
+      },
+      "before_version": "1",
+      "before_rules_sha256": "28a6569d21b1abf5934b033711b5ac4d6af22c7da90b2cd69b4ecc83ed5dcceb"
+    },
+    {
+      "path": "/zones/8373e4632d5e6fd78405ec74ce760d80/rulesets/7375c56f078c47b0a514406d02468361/rules",
+      "body": {
+        "action": "skip",
+        "action_parameters": {
+          "phases": [
+            "http_request_sbfm"
+          ]
+        },
+        "description": "Commander dev MCP and discovery: skip content-bot false positives only on API paths; origin auth, managed WAF and rate limits remain active",
+        "enabled": true,
+        "expression": "(http.host eq \"commander-dev.chefgroep.online\" and http.request.uri.path in {\"/healthz\" \"/.well-known/oauth-protected-resource\" \"/.well-known/oauth-protected-resource/mcp\" \"/mcp\"})",
+        "logging": {
+          "enabled": true
+        },
+        "ref": "commander-dev-api-content-bots"
+      },
+      "before_version": "53",
+      "before_rules_sha256": "7d20c7420bbc63cd7c97170549beee51b0ed3eb154f1c3cee61e03e47b9666ef"
+    }
+  ]
+}

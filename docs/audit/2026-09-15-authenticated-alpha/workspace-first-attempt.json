@@ -1,0 +1,10 @@
+{
+  "status": "partial_failure",
+  "created_only": [
+    ".git",
+    "README.md"
+  ],
+  "failed_at": "git add",
+  "cause": "systemd StateDirectory resolves through /var/lib/private; Git safe.directory must match canonical path",
+  "global_git_config_changed": false
+}

@@ -1,0 +1,154 @@
+{
+  "at": "2026-09-14T23:39:50.632356+00:00",
+  "clients": {
+    "python": "default Python-urllib User-Agent",
+    "curl": "curl 8.22.0 (x86_64-pc-linux-gnu) libcurl/8.22.0 OpenSSL/3.6.4 zlib/1.3.1.zlib-ng brotli/1.2.0 zstd/1.5.7 libidn2/2.3.8 libpsl/0.23.3 libssh2/1.11.1 nghttp2/1.70.0 ngtcp2/1.25.0 nghttp3/1.18.0 mit-krb5/1.22.2 OpenLDAP/2.7.1"
+  },
+  "probes": [
+    {
+      "client": "python",
+      "path": "/healthz",
+      "invalid_token": false,
+      "status": 200,
+      "cf_ray": "a3b33bb098202656-AMS",
+      "authenticate": null,
+      "body": "{\"ok\":true,\"status\":\"healthy\",\"service\":\"chefgroep-commander-gateway\",\"device_id\":\"dev_e8994d39f9f6e8c1856d7427c64bd2ab\",\"protocol_version\":\"2025-06-18\",\"remote_routes\":0,\"auth_required\":true,\"release\":{\"source_sha\":\"2a1f05861e34a6b692ada9803fd4d93a0d207406\",\"version\":\"0.2.3\",\"commanderd_sha256\":\"56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084\"},\"runtime\":{\"status\":\"healthy\",\"ok\":true,\"execution_mode\":\"native\",\"native\":{\"configured\":true,\"available\":true},\"persistence\":{\"configured\":true,\"runtime_ledger\":\"empty\",\"native_run_ledger\":\"empty\",\"native_task_ledger\":\"empty\"},\"runtime\":{\"jobs_running\":0,\"jobs_lost\":0,\"tasks_running\":0,\"tasks_lost\":0},\"degraded_reasons\":[]}}"
+    },
+    {
+      "client": "python",
+      "path": "/.well-known/oauth-protected-resource",
+      "invalid_token": false,
+      "status": 200,
+      "cf_ray": "a3b33bb11de066a8-AMS",
+      "authenticate": null,
+      "body": "{\"resource\":\"https://commander-dev.chefgroep.online/mcp\",\"authorization_servers\":[\"https://chefgroep-auth-development.divine-salad-6a18.workers.dev\"],\"scopes_supported\":[\"commander:read\",\"commander:execute\"],\"bearer_methods_supported\":[\"header\"]}"
+    },
+    {
+      "client": "python",
+      "path": "/.well-known/oauth-protected-resource/mcp",
+      "invalid_token": false,
+      "status": 200,
+      "cf_ray": "a3b33bb18faa9ffa-AMS",
+      "authenticate": null,
+      "body": "{\"resource\":\"https://commander-dev.chefgroep.online/mcp\",\"authorization_servers\":[\"https://chefgroep-auth-development.divine-salad-6a18.workers.dev\"],\"scopes_supported\":[\"commander:read\",\"commander:execute\"],\"bearer_methods_supported\":[\"header\"]}"
+    },
+    {
+      "client": "python",
+      "path": "/mcp",
+      "invalid_token": false,
+      "status": 401,
+      "cf_ray": "a3b33bb209bb1307-AMS",
+      "authenticate": "Bearer resource_metadata=\"https://commander-dev.chefgroep.online/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\"",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "client": "python",
+      "path": "/mcp",
+      "invalid_token": true,
+      "status": 401,
+      "cf_ray": "a3b33bb26d29b1fb-AMS",
+      "authenticate": "Bearer resource_metadata=\"https://commander-dev.chefgroep.online/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\"",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "client": "python",
+      "path": "/commander-ingress-unmatched-check",
+      "invalid_token": false,
+      "status": 403,
+      "cf_ray": "a3b33bb3eabbc28a-AMS",
+      "authenticate": null,
+      "body": "Your request was blocked."
+    },
+    {
+      "client": "curl",
+      "path": "/healthz",
+      "invalid_token": false,
+      "status": 200,
+      "cf_ray": "a3b33bb46826931d-AMS",
+      "authenticate": null,
+      "body": "{\"ok\":true,\"status\":\"healthy\",\"service\":\"chefgroep-commander-gateway\",\"device_id\":\"dev_e8994d39f9f6e8c1856d7427c64bd2ab\",\"protocol_version\":\"2025-06-18\",\"remote_routes\":0,\"auth_required\":true,\"release\":{\"source_sha\":\"2a1f05861e34a6b692ada9803fd4d93a0d207406\",\"version\":\"0.2.3\",\"commanderd_sha256\":\"56e5419a27a66f6f3fd8de3b87a7bdcf79dffdf83d8bc0c3057015ab4d750084\"},\"runtime\":{\"status\":\"healthy\",\"ok\":true,\"execution_mode\":\"native\",\"native\":{\"configured\":true,\"available\":true},\"persistence\":{\"configured\":true,\"runtime_ledger\":\"empty\",\"native_run_ledger\":\"empty\",\"native_task_ledger\":\"empty\"},\"runtime\":{\"jobs_running\":0,\"jobs_lost\":0,\"tasks_running\":0,\"tasks_lost\":0},\"degraded_reasons\":[]}}"
+    },
+    {
+      "client": "curl",
+      "path": "/.well-known/oauth-protected-resource",
+      "invalid_token": false,
+      "status": 200,
+      "cf_ray": "a3b33bb4df45c8ad-AMS",
+      "authenticate": null,
+      "body": "{\"resource\":\"https://commander-dev.chefgroep.online/mcp\",\"authorization_servers\":[\"https://chefgroep-auth-development.divine-salad-6a18.workers.dev\"],\"scopes_supported\":[\"commander:read\",\"commander:execute\"],\"bearer_methods_supported\":[\"header\"]}"
+    },
+    {
+      "client": "curl",
+      "path": "/.well-known/oauth-protected-resource/mcp",
+      "invalid_token": false,
+      "status": 200,
+      "cf_ray": "a3b33bb54eab37c9-AMS",
+      "authenticate": null,
+      "body": "{\"resource\":\"https://commander-dev.chefgroep.online/mcp\",\"authorization_servers\":[\"https://chefgroep-auth-development.divine-salad-6a18.workers.dev\"],\"scopes_supported\":[\"commander:read\",\"commander:execute\"],\"bearer_methods_supported\":[\"header\"]}"
+    },
+    {
+      "client": "curl",
+      "path": "/mcp",
+      "invalid_token": false,
+      "status": 401,
+      "cf_ray": "a3b33bb5db9e1c8f-AMS",
+      "authenticate": "Bearer resource_metadata=\"https://commander-dev.chefgroep.online/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\"",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "client": "curl",
+      "path": "/mcp",
+      "invalid_token": true,
+      "status": 401,
+      "cf_ray": "a3b33bb69a200a67-AMS",
+      "authenticate": "Bearer resource_metadata=\"https://commander-dev.chefgroep.online/.well-known/oauth-protected-resource/mcp\", error=\"invalid_token\"",
+      "body": "{\"error\":\"unauthorized\"}"
+    },
+    {
+      "client": "curl",
+      "path": "/commander-ingress-unmatched-check",
+      "invalid_token": false,
+      "status": 403,
+      "cf_ray": "a3b33bb75fb2feb4-AMS",
+      "authenticate": null,
+      "body": "Your request was blocked."
+    }
+  ],
+  "canonical_metadata_url": "https://commander-dev.chefgroep.online/.well-known/oauth-protected-resource/mcp",
+  "canonical_metadata_resolves": true,
+  "acp_public_routes": [
+    {
+      "path": "/internal/controller/healthz",
+      "status": 403,
+      "location_origin": null,
+      "location_path": null
+    },
+    {
+      "path": "/internal/gateway/healthz",
+      "status": 403,
+      "location_origin": null,
+      "location_path": null
+    },
+    {
+      "path": "/browser/",
+      "status": 302,
+      "location_origin": "https://chefgroep.cloudflareaccess.com",
+      "location_path": "/cdn-cgi/access/login/agents.chefgroep.online"
+    },
+    {
+      "path": "/terminal/",
+      "status": 302,
+      "location_origin": "https://chefgroep.cloudflareaccess.com",
+      "location_path": "/cdn-cgi/access/login/agents.chefgroep.online"
+    },
+    {
+      "path": "/commander-ingress-unmatched-check",
+      "status": 302,
+      "location_origin": "https://chefgroep.cloudflareaccess.com",
+      "location_path": "/cdn-cgi/access/login/agents.chefgroep.online"
+    }
+  ],
+  "acp_public_routes_unchanged": true,
+  "positive_user_grant_tested": false,
+  "failures": []
+}

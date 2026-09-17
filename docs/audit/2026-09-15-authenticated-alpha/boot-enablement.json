@@ -1,0 +1,23 @@
+{
+  "schema": "commander-alpha-boot-enablement/v1",
+  "at": "2026-09-14T23:18:02.283769+00:00",
+  "unit": "chefgroep-commander-alpha.service",
+  "before": {
+    "MainPID": 1292932,
+    "ActiveState": "active",
+    "SubState": "running",
+    "UnitFileState": "disabled"
+  },
+  "after": {
+    "MainPID": 1292932,
+    "ActiveState": "active",
+    "SubState": "running",
+    "UnitFileState": "enabled"
+  },
+  "unit_sha256": "e5817a94780c07321b4da31ca47b595295c2dd099c10b39065291f5a0244f318",
+  "startup_link": "/etc/systemd/system/multi-user.target.wants/chefgroep-commander-alpha.service",
+  "link_target": "/etc/systemd/system/chefgroep-commander-alpha.service",
+  "service_restarted": false,
+  "host_reboot_executed": false,
+  "receipt_format": "structured transcription of successful SSH helper response; no raw command/environment content"
+}

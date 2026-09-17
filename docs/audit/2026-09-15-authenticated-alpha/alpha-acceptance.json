@@ -1,0 +1,65 @@
+{
+  "schema": "commander-operator-alpha-acceptance/v1",
+  "recorded_at": "2026-09-14T23:44:51.083465+00:00",
+  "status": "pending_real_client_acceptance",
+  "source_sha": "2a1f05861e34a6b692ada9803fd4d93a0d207406",
+  "artifact_sha256": "7b21e63f9fe7dccf5860a05a217563198e3d19eb02135b58551997d311809213",
+  "endpoint": "https://commander-dev.chefgroep.online/mcp",
+  "checks": {
+    "isolated_native_runtime": {
+      "status": "pass",
+      "evidence": "stage-receipt.json"
+    },
+    "idle_restart_preserves_durable_state": {
+      "status": "pass",
+      "evidence": "restart-receipt.json"
+    },
+    "boot_enabled": {
+      "status": "pass",
+      "evidence": "boot-enablement.json"
+    },
+    "relay_restart_and_boot_configuration": {
+      "status": "pass",
+      "evidence": "relay-boot-activation.json"
+    },
+    "public_tls_discovery_and_negative_auth": {
+      "status": "pass",
+      "evidence": "public-ingress-verification.json"
+    },
+    "existing_edge_rules_preserved": {
+      "status": "pass",
+      "evidence": "edge-activation.json"
+    },
+    "global_edge_settings_preserved": {
+      "status": "pass",
+      "evidence": "edge-protection-preserved.json"
+    },
+    "protected_legacy_workloads": {
+      "status": "pass",
+      "evidence": "protected-workload-preservation.json"
+    },
+    "targeted_portable_routing_installed": {
+      "status": "pass",
+      "evidence": "routing-installation.json"
+    },
+    "real_chatgpt_positive_grant_and_actions": {
+      "status": "pending"
+    },
+    "real_client_denials_revoke_reconnect": {
+      "status": "pending"
+    },
+    "deployment_rollback_recipe": {
+      "status": "documented",
+      "evidence": "README.md#bounded-withdrawal-and-restore",
+      "executed": false
+    }
+  },
+  "distinct_gates": {
+    "live_native_child_recovery_across_daemon_restart": "unsupported; deterministic lost-state cleanup is the current contract",
+    "host_reboot_test": "not_run",
+    "vendor_retirement": "not_complete",
+    "CHE-199": "not_complete",
+    "CHE-200": "not_complete",
+    "M5": "parked"
+  }
+}
