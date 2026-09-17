@@ -26,6 +26,17 @@ Local audit uses SQLite with **application-level append-only semantics** and has
 
 This lane does **not** activate production ChefShare or Brain writes.
 
+## Implementation status
+
+CHE-193's first slice adds runtime-validated, content-addressed `EvidenceRef`
+identifiers and bounded, secret-rejecting `BrainStatement` summaries. A pure
+builder maps existing truncated RunResult stdout/stderr blob refs into these
+types without copying output. The references remain identifiers after an
+ephemeral target is destroyed.
+
+Production ChefShare uploads and Brain writes remain off; this slice adds no
+network client or MCP tool.
+
 ## Consequences
 
 - `RunResult` carries `snapshot_id` / `audit_id`, not full histories.
