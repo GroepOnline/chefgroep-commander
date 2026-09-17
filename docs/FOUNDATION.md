@@ -26,6 +26,16 @@ its real ChatGPT acceptance remains open.
 | First-party canary collector            | PRs #53, #59–#60; collector/stdio tests                                                     | Source and real installed-agent proof complete; see the dated canary evidence below |
 | GitHub wiki and CI checkout recovery    | PR #80                                                                                      | Reviewed in this campaign; merge state belongs to GitHub                            |
 | CodeQL on declared self-hosted capacity | PR #76                                                                                      | Reviewed in this campaign; new-head CI required after base update                   |
+| Remote screenshot hop authentication    | PR #90 (CHE-222); `packages/gateway/src/server.mjs`, `tests/gateway/screenshot.test.mjs`   | Landed                                                                              |
+| Native content-addressed snapshots      | PR #94 (CHE-165); `crates/commanderd/src/snapshot.rs`, `tests/files/search-remainder.test.mjs` | Landed                                                                           |
+| Verified fleet inventory & digests      | PR #100 (CHE-200); `scripts/fleet-inventory.mjs`, `tests/deploy/fleet-inventory.test.mjs` | Landed                                                                              |
+| Privacy-safe gateway telemetry          | PR #105 (CHE-248); `packages/gateway/src/observability.mjs`, `tests/gateway/observability.test.mjs` | Landed                                                                       |
+| Authenticated alpha ops evidence        | PR #104; `docs/ALPHA-DELIVERY.md`, `docs/audit/2026-09-15-authenticated-alpha`              | Landed                                                                              |
+| Code quality optimizations              | PR #106; `packages/jobs/src/supervisor.js`, `packages/ingress-openai-tunnel/src/cli.mjs`    | Landed                                                                              |
+| Workload identity & quota envelopes     | PR #93 (CHE-191); `packages/policy/src/workload.js`, `tests/policy/workload.test.mjs`       | Landed; unparked and reconciled                                                     |
+| Placement resolver with exclusive leases| PR #92 (CHE-192); `packages/targets/src/placement.js`, `tests/targets/placement.test.mjs`   | Landed; unparked and reconciled                                                     |
+| ChefShare evidence refs & Brain statements | PR #91 (CHE-193); `packages/evidence/src/index.js`, `tests/evidence/evidence.test.mjs`  | Landed; unparked and reconciled                                                     |
+
 
 ## Branch and worktree reconciliation
 

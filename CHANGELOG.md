@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.5
+
+- Policy: distinct interactive and background workload execution envelopes, separate rate-limit quota buckets, and typed non-upgrading workload identity (CHE-191, #93).
+- Targets: Placement resolver with exclusive leases, ordered floor evaluation, lifecycle constraints, and concurrency enforcement without tool-surface explosion (CHE-192, #92).
+- Evidence: ChefShare content-addressed evidence refs and Brain-safe statement sanitization rejecting audit/credential secrets and terminal blobs (CHE-193, #91).
+- Ops: recorded isolated authenticated alpha and public ingress evidence (#104).
+- Refactor: code quality optimizations across ingress tunnel CLI and job supervisor (#106).
+- Release hierarchy: added formal v0.0.1 genesis anchor and complete hierarchy documentation.
+- Rollback target: v0.2.4.
+
+## 0.2.4
+
+- Opt-in privacy-safe gateway telemetry with Sentry and PostHog adapters (CHE-248, #105, ADR-0018).
+- Retirement workloads, logical dispositions, and native recovery proofs (#103).
+- Bounded Herdr ancestor preservation evidence (#102).
+- Vendor session recovery blocker evidence and gate qualification (#101).
+- Rollback target: v0.2.3.
+
 ## 0.2.3
 
 - Remote `machine.screenshot` hops authenticate the caller before device routing or forward (CHE-222, #90).
@@ -14,10 +32,20 @@
 ## 0.2.2
 
 - Package locked production JavaScript dependencies inside release artifacts.
+- Rollback target: v0.2.1.
 
 ## 0.2.1
 
 - Native noninteractive `machine.task` closes child stdin after spawn so `codex exec` can complete, and cancels the native child if that closure fails.
+- Rollback target: v0.2.0.
+
+## 0.2.0
+
+- Standalone target fabric and provisioned compute architecture (ADR-0009).
+- Daytona browser desktop profile and computer-use readiness verification (ADR-0012).
+- Core/provider/extension standalone boundary isolation (ADR-0010, #62, #63).
+- Request-scoped execution budgets and rate-limited leases (#58, #80).
+- Rollback target: v0.1.0.
 
 ## 0.1.0
 
@@ -27,3 +55,13 @@ First cuttable Commander release line. Semver is now a product field, not a plac
 - Runtime health and doctor expose cutover diagnostics (CHE-214).
 - Foundation through `machine.run`, `machine.task`, Tailscale routing, and edge auth is on `main`.
 - Vendor Desktop Commander remains the production rollback path until CHE-199.
+- Rollback target: none (vendor fallback).
+
+## 0.0.1
+
+Genesis bootstrap release.
+
+- Initial repository genesis, core architecture bootstrap, and donor specification.
+- Upstream donor baseline pin: Desktop Commander v0.2.47 (CHE-161, #1).
+- Baseline architecture, security model, and execution roadmap definition (ADR-0001 through ADR-0004).
+- Rollback target: none (Genesis).
