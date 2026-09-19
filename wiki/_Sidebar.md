@@ -1,3 +1,13 @@
+## 19 September 2026 source-anchored research
+
+- [Start: complete research index](2026-09-19-Research-Index)
+- [Current source, release and fleet](2026-09-19-Current-State)
+- [Architecture atlas](2026-09-19-Architecture-Atlas)
+- [Desktop Commander code provenance](2026-09-19-Code-Provenance)
+- [Execution and security](2026-09-19-Execution-and-Security)
+- [Operations and roadmap](2026-09-19-Operations-and-Roadmap)
+- [Evidence and unresolved questions](2026-09-19-Evidence-Ledger)
+
 ## Commander Wiki
 
 - [Home](Home)

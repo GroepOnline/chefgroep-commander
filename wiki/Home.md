@@ -1,5 +1,10 @@
 # ChefGroep Commander Wiki
 
+## Full-source forensic edition (19 September 2026)
+
+[**Open the current research index**](2026-09-19-Research-Index): an exact-commit architecture/operations investigation and reproducible Desktop Commander code provenance study. This updates the research baseline to `main@221e360ae77a62e6a8cb512041564a171dea8745`; the original 11 September wiki page below is preserved as a historical snapshot, not today's fleet status. Vendor-off CHE-199 and rollout CHE-200 are **not complete**.
+
+
 > **Source snapshot — 2026-09-11.** Core architecture and imports were inspected at `main@54c9d9f` (source version `0.2.2`). GitHub lists a published `v0.2.2` release. Neither source nor publication proves installation, fleet health or vendor retirement. The repository foundation reconciliation records the branch recovery separately.
 
 Commander is ChefGroep's first-party, model-agnostic execution substrate. It provides one governed boundary for identity, policy, explicit target selection, jobs/tasks, filesystem changes, runtime execution and audit across ChatGPT, Codex, Pi, Claude, ChefApp, CI and future clients.
