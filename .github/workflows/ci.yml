@@ -40,6 +40,10 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: JavaScript syntax lint
         run: npm run lint
+      - name: Agent graph source freshness and generated files
+        run: |
+          node --check scripts/generate-agent-graph.mjs
+          node scripts/generate-agent-graph.mjs --check
       - name: Version and convergence preflight
         run: |
           node scripts/check-version-sync.mjs

@@ -4,6 +4,10 @@
 
 This edition distinguishes **source**, **released artifact**, **installed artifact**, **running process**, **actual end-user acceptance**, and **plan**. It does not claim all of those agree. `main` and GitHub establish current committed source; actual devices establish current runtime; issue acceptance remains independent. All assertions here name their provenance and date. Never substitute an issue's historical completion for its current status.
 
+## Live-from-source graph extension
+
+The [agent, tool and CI map](Agent-Graph), [dependency map](Code-Graph), and [interactive offline explorer](../docs/graph/agent-graph.html) are generated from tracked source and configuration. The graph refresh workflow opens review PRs on drift, while PR CI rejects stale outputs. The 19 September provenance and fleet observations below remain historical evidence, not auto-updated live fleet facts.
+
 ## Read the full research in this order
 
 1. [Current truth, release and live fleet](2026-09-19-Current-State): dates, exact SHAs, tests and blockers.

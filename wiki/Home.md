@@ -2,6 +2,8 @@
 
 ## Full-source forensic edition (19 September 2026)
 
+[Source-generated agent and CI graph](Agent-Graph) · [Source-generated module graph](Code-Graph) · [Interactive offline explorer](../docs/graph/agent-graph.html). Generated outputs are checked in CI and refreshed via review PRs, never silently pushed to protected main.
+
 [**Open the current research index**](2026-09-19-Research-Index): an exact-commit architecture/operations investigation and reproducible Desktop Commander code provenance study. This updates the research baseline to `main@221e360ae77a62e6a8cb512041564a171dea8745`; the original 11 September wiki page below is preserved as a historical snapshot, not today's fleet status. Vendor-off CHE-199 and rollout CHE-200 are **not complete**.
 
 

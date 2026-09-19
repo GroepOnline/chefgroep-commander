@@ -1,123 +1,60 @@
-# Code graph
+# Generated code graph
 
-> **Snapshot method — 2026-09-09, `main@66c78118831818a0876f3bec61f546c90839d047`.** Edges below were derived from workspace manifests and direct cross-package source imports found in the repository. They describe compile/import coupling, not every runtime call. Dynamic loading, test-only edges and deployment wiring may be absent.
+> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `1f380076005624415c9e456333917addce6bbc3548fa1463f987949819d9e56b`. Inputs: 321 tracked files.
 
-## Package dependency graph
+Static dependencies: 17 modules and 30 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
 
 ```mermaid
 flowchart LR
-  protocol[packages/protocol]
-  audit[packages/audit]
-  policy[packages/policy]
-  jobs[packages/jobs]
-  files[packages/files]
-  tasks[packages/tasks]
-  gateway[packages/gateway]
-  mcp[packages/mcp-compat]
-  ingress[packages/ingress]
-  oai[packages/ingress-openai-tunnel]
-  screen[packages/screen]
-  targets[packages/targets]
-  execution[packages/execution]
-  workspace[packages/execution-workspace]
-  daemon[crates/commanderd]
-  rprotocol[crates/protocol]
-  daytona[@daytona/sdk]
-
-  audit --> protocol
-  jobs --> protocol
-  jobs --> policy
-  jobs --> audit
-  files --> protocol
-  files --> policy
-  tasks --> protocol
-  tasks --> jobs
-  gateway --> protocol
-  gateway --> jobs
-  gateway --> policy
-  gateway --> audit
-  gateway --> tasks
-  gateway --> files
-  gateway --> screen
-  gateway --> targets
-  mcp --> protocol
-  mcp --> audit
-  mcp --> jobs
-  mcp --> files
-  mcp --> policy
-  oai --> ingress
-  oai --> jobs
-  oai --> policy
-  workspace --> files
-  workspace --> execution
-  targets --> daytona
-  daemon --> rprotocol
+  module_crates_commanderd["crates/commanderd"]
+  module_crates_protocol["crates/protocol"]
+  module_packages_audit["packages/audit"]
+  module_packages_evidence["packages/evidence"]
+  module_packages_execution["packages/execution"]
+  module_packages_execution_workspace["packages/execution-workspace"]
+  module_packages_files["packages/files"]
+  module_packages_gateway["packages/gateway"]
+  module_packages_ingress["packages/ingress"]
+  module_packages_ingress_openai_tunnel["packages/ingress-openai-tunnel"]
+  module_packages_jobs["packages/jobs"]
+  module_packages_mcp_compat["packages/mcp-compat"]
+  module_packages_policy["packages/policy"]
+  module_packages_protocol["packages/protocol"]
+  module_packages_screen["packages/screen"]
+  module_packages_targets["packages/targets"]
+  module_packages_tasks["packages/tasks"]
+  module_crates_commanderd --> module_crates_protocol
+  module_packages_audit --> module_packages_protocol
+  module_packages_evidence --> module_packages_audit
+  module_packages_evidence --> module_packages_protocol
+  module_packages_execution_workspace --> module_packages_execution
+  module_packages_execution_workspace --> module_packages_files
+  module_packages_execution --> module_packages_protocol
+  module_packages_files --> module_packages_policy
+  module_packages_files --> module_packages_protocol
+  module_packages_gateway --> module_packages_audit
+  module_packages_gateway --> module_packages_files
+  module_packages_gateway --> module_packages_jobs
+  module_packages_gateway --> module_packages_policy
+  module_packages_gateway --> module_packages_protocol
+  module_packages_gateway --> module_packages_screen
+  module_packages_gateway --> module_packages_targets
+  module_packages_gateway --> module_packages_tasks
+  module_packages_ingress_openai_tunnel --> module_packages_ingress
+  module_packages_ingress_openai_tunnel --> module_packages_jobs
+  module_packages_ingress_openai_tunnel --> module_packages_policy
+  module_packages_jobs --> module_packages_audit
+  module_packages_jobs --> module_packages_policy
+  module_packages_jobs --> module_packages_protocol
+  module_packages_mcp_compat --> module_packages_audit
+  module_packages_mcp_compat --> module_packages_files
+  module_packages_mcp_compat --> module_packages_jobs
+  module_packages_mcp_compat --> module_packages_policy
+  module_packages_mcp_compat --> module_packages_protocol
+  module_packages_tasks --> module_packages_jobs
+  module_packages_tasks --> module_packages_protocol
 ```
 
-## Layered interpretation
+The [previous handwritten code graph](Code-Graph-2026-09-09-Archive) is preserved as a dated reference, not current authority.
 
-```mermaid
-flowchart TB
-  subgraph Facades_and_ingress
-    mcp2[mcp-compat]
-    oai2[ingress-openai-tunnel]
-    ingress2[ingress]
-  end
-  subgraph Control_plane
-    gateway2[gateway]
-    targets2[targets]
-  end
-  subgraph Execution_services
-    tasks2[tasks]
-    jobs2[jobs]
-    files2[files]
-    screen2[screen]
-    execution2[execution]
-    workspace2[execution-workspace]
-  end
-  subgraph Foundations
-    policy2[policy]
-    audit2[audit]
-    protocol2[protocol]
-  end
-  subgraph Native_runtime
-    daemon2[commanderd]
-    rprotocol2[Rust protocol]
-  end
-
-  Facades_and_ingress --> Control_plane
-  Control_plane --> Execution_services
-  Execution_services --> Foundations
-  Control_plane --> Native_runtime
-  daemon2 --> rprotocol2
-```
-
-## High-coupling observations
-
-- `gateway` is the principal composition root and therefore has the widest dependency surface.
-- `protocol` is the shared leaf contract for JS packages and should remain low-dependency.
-- `jobs` combines protocol, policy and audit concerns; changes here have broad execution impact.
-- `mcp-compat` deliberately spans old compatibility and new first-party packages, making it a migration seam rather than a clean foundation.
-- `ingress-openai-tunnel` correctly depends on generic ingress, but also reuses jobs environment handling and policy secret checks.
-- `execution-workspace` is a bridge between generic execution state and transactional file behavior.
-- Rust `commanderd` depends on the Rust protocol crate; cross-language conformance must be tested because the JS and Rust graphs are separate at compile time.
-
-## Boundary risks
-
-1. Cross-package imports frequently reference another package's `src/` paths, so internal refactors can break consumers.
-2. The graph is documented manually and can drift.
-3. Dynamic/runtime provider and adapter wiring is not visible from static imports alone.
-4. Package ownership is conceptual because the root Node manifest does not declare package workspaces.
-5. JS and Rust protocol implementations can diverge without shared generated vectors.
-
-## Recommended generated outputs
-
-A future `scripts/codegraph.mjs` should emit:
-
-- `artifacts/codegraph.json` — nodes, typed edges and source locations;
-- `artifacts/codegraph.dot` — tooling/interchange;
-- `wiki/Code-Graph.md` — deterministic human view;
-- forbidden-edge findings, cycles and deep-import violations;
-- a SHA/method header so the graph cannot be mistaken for live truth.
-
-Generation should parse ESM/TS imports, package entry points, `Cargo.toml` path dependencies and selected runtime registries. CI should regenerate and fail on a diff.
+See [agent and CI graph](Agent-Graph), [interactive explorer](../docs/graph/agent-graph.html), and [machine-readable JSON](../docs/graph/agent-graph.json). The interactive HTML is self-contained and can be opened as a local file, not as an executable GitHub Markdown preview.

@@ -1,5 +1,9 @@
 ## 19 September 2026 source-anchored research
 
+- [Agent / tool / CI graph](Agent-Graph)
+- [Interactive graph explorer](../docs/graph/agent-graph.html)
+- [Generated dependency graph](Code-Graph)
+
 - [Start: complete research index](2026-09-19-Research-Index)
 - [Current source, release and fleet](2026-09-19-Current-State)
 - [Architecture atlas](2026-09-19-Architecture-Atlas)
