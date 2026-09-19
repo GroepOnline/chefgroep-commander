@@ -52,6 +52,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+          command -v gh >/dev/null || { echo 'GitHub CLI required on the authorized heavy runner.' >&2; exit 1; }
           node scripts/generate-agent-graph.mjs
           node scripts/generate-agent-graph.mjs --check
           git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
