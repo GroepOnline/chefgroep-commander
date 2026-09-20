@@ -129,3 +129,8 @@ test('check-version-sync script exits 0 on repo root', () => {
   const r = spawnSync(process.execPath, [SCRIPT, ROOT], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });
+
+test('the checked-in Commander release manifests agree before publication', () => {
+  const r = runCheck(ROOT);
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+});

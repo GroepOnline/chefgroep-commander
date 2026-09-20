@@ -6,6 +6,22 @@ import { createHash } from 'node:crypto';
 
 const SEMVER_TAG = /^v(\d+\.\d+\.\d+)$/;
 
+function compareSemver(left, right) {
+  const a = String(left).match(SEMVER_TAG)?.[1].split('.').map(Number);
+  const b = String(right).match(SEMVER_TAG)?.[1].split('.').map(Number);
+  if (!a || !b) fail('cannot compare non-SemVer release tags');
+  for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i];
+  return 0;
+}
+
+function verifyMonotonic(tag, releases) {
+  if (!SEMVER_TAG.test(tag)) fail('tag is not v<semver>');
+  const newerOrEqual = releases.filter((row) => row && row.isDraft !== true &&
+    row.tagName !== tag && SEMVER_TAG.test(String(row.tagName || '')) &&
+    compareSemver(row.tagName, tag) >= 0);
+  if (newerOrEqual.length) fail(`release ${tag} is not newer than published ${newerOrEqual[0].tagName}`);
+}
+
 function fail(message) {
   console.error(message);
   process.exit(1);
@@ -45,8 +61,9 @@ function printRollback(tag, releases) {
     fail('tag is not v<semver>');
   }
   const prior = releases
-    .filter((row) => row && row.isDraft !== true && row.tagName !== tag && SEMVER_TAG.test(String(row.tagName || '')))
-    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+    .filter((row) => row && row.isDraft !== true && row.tagName !== tag &&
+      SEMVER_TAG.test(String(row.tagName || '')) && compareSemver(row.tagName, tag) < 0)
+    .sort((a, b) => compareSemver(b.tagName, a.tagName));
   process.stdout.write(`${prior[0]?.tagName || 'none'}\n`);
 }
 
@@ -96,7 +113,13 @@ function verifyAncestor(commit, mainRef, gitDir) {
 
 const argv = process.argv.slice(2);
 const printRollbackMode = argv.includes('--print-rollback');
-const flags = parseArgs(argv.filter((a) => a !== '--print-rollback'));
+const verifyMonotonicMode = argv.includes('--verify-monotonic');
+const flags = parseArgs(argv.filter((a) => a !== '--print-rollback' && a !== '--verify-monotonic'));
+
+if (verifyMonotonicMode) {
+  verifyMonotonic(flags.tag || '', parseReleases(flags['releases-json']));
+  process.exit(0);
+}
 
 if (printRollbackMode) {
   printRollback(flags.tag || '', parseReleases(flags['releases-json']));
