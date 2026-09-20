@@ -26,34 +26,39 @@ jobs:
   release:
     runs-on: [self-hosted, Linux, X64, pr-isolated]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 1
+          persist-credentials: false
       - name: Validate release contract
         run: node scripts/cloud-agent-doctor.mjs
-      - name: Resolve version
-        id: version
+      - name: Resolve version, create tag and generate changelog
+        id: release
         run: |
+          git config user.name "ChefGroep Release Bot"
+          git config user.email "chefgroep-bot@users.noreply.github.com"
+          
+          git fetch --tags --depth=1 origin "+refs/tags/*:refs/tags/*"
+          
           VERSION="$(jq -r '.version' package.json)"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Create immutable tag
-        env:
-          TAG: ${{ steps.version.outputs.tag }}
-        run: |
-          if git rev-parse "$TAG" >/dev/null 2>&1; then
-            EXISTING="$(git rev-list -n 1 "$TAG")"
+          VERSION_TAG="v$VERSION"
+          
+          if git rev-parse "$VERSION_TAG" >/dev/null 2>&1; then
+            EXISTING="$(git rev-list -n 1 "$VERSION_TAG")"
             test "$EXISTING" = "$GITHUB_SHA" || {
-              echo "Tag $TAG already exists at $EXISTING, not $GITHUB_SHA" >&2
+              echo "Tag $VERSION_TAG already exists at $EXISTING, not $GITHUB_SHA" >&2
               exit 1
             }
           else
-            git tag -a "$TAG" "$GITHUB_SHA" -m "ChefGroep Commander $TAG"
-            git push origin "$TAG"
+            git tag -a "$VERSION_TAG" "$GITHUB_SHA" -m "ChefGroep Commander $VERSION_TAG"
+            git push origin "$VERSION_TAG"
           fi
+          
+          echo "tag=$VERSION_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
+          TAG: ${{ steps.release.outputs.tag }}
         run: |
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "ChefGroep Commander $TAG" --generate-notes
