@@ -44,6 +44,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Reject product version drift before expensive build
+        run: node scripts/check-version-sync.mjs
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
@@ -53,9 +55,9 @@ jobs:
           set -euo pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            [[ "$(rustc -V | awk '{print $2}')" == 1.98.0 ]]
-            [[ "$(zig version)" == 0.16.0 ]]
-            [[ "$(cargo-zigbuild -V | awk '{print $2}')" == 0.23.4 ]]
+            [[ "$(rustc -V | awk '{print $2}')" = "1.98.0" ]]
+            [[ "$(zig version)" = "0.16.0" ]]
+            [[ "$(cargo-zigbuild -V | awk '{print $2}')" = "0.23.4" ]]
           fi
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-a
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-b
@@ -100,6 +102,12 @@ jobs:
         with:
           name: chefgroep-commander-${{ github.sha }}
           path: dist
+      - name: Verify release versions and exact tag commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/check-version-sync.mjs
+          test "$(git rev-parse "${GITHUB_REF_NAME}^{commit}")" = "$GITHUB_SHA"
       - name: Gate and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,7 +130,8 @@ jobs:
             --manifest="$RUNNER_TEMP/manifest/release-manifest.json" \
             --artifact="$artifact" \
             --sha256-file="$sidecar"
-          RELEASES="$(gh release list --limit 50 --json tagName,isDraft,createdAt)"
+          RELEASES="$(gh release list --limit 1000 --json tagName,isDraft,createdAt)"
+          node scripts/check-release-publish-gates.mjs --verify-monotonic --tag="$TAG" --releases-json="$RELEASES"
           ROLLBACK="$(node scripts/check-release-publish-gates.mjs --print-rollback --tag="$TAG" --releases-json="$RELEASES")"
           MANIFEST="$RUNNER_TEMP/manifest/release-manifest.json"
           notes="$(mktemp)"
