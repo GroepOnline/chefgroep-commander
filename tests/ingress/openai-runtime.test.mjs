@@ -29,7 +29,7 @@ test('supervised start/status/health/ready/stop without zombie child', async () 
     assert.equal(started.state, 'running');
     assert.equal(started.healthy, true);
     assert.equal(started.ready, true);
-    assert.equal(started.version, '0.0.13');
+    assert.equal(started.version, '0.0.14');
     assert.ok(started.pid);
     const health = await runtime.health();
     assert.equal(health.healthy, true);

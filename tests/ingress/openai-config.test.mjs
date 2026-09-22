@@ -27,34 +27,34 @@ import { buildProcessPlan, computeBackoff } from '../../packages/ingress-openai-
 import { planPinnedInstall } from '../../packages/ingress-openai-tunnel/src/install-pinned.mjs';
 import { FAKE_BIN, makeAdapterHarness, sha256File as harnessHash, tunnelId } from './helpers.mjs';
 
-test('lockfile pins exact v0.0.13 and never latest', () => {
+test('lockfile pins exact v0.0.14 and never latest', () => {
   const lock = loadTunnelClientLock();
   assert.equal(lock.path, DEFAULT_LOCK);
   assert.equal(lock.schema, 'chefgroep-commander.openai-tunnel-client.lock/v1');
   assert.equal(lock.release.tag, PINNED_TAG);
-  assert.equal(lock.release.version, '0.0.13');
+  assert.equal(lock.release.version, '0.0.14');
   assert.equal(lock.release.source_commit, PINNED_SOURCE_COMMIT);
-  assert.equal(lock.tag, 'v0.0.13');
-  assert.equal(lock.version, '0.0.13');
+  assert.equal(lock.tag, 'v0.0.14');
+  assert.equal(lock.version, '0.0.14');
   assert.equal(lock.fleet.chosen_flavor, FLEET_FLAVOR);
   assert.deepEqual([...lock.fleet.required_triples].sort(), ['linux-amd64', 'linux-arm64']);
-  assert.equal(lock.artifacts.checksum_manifest.sha256, 'e6495395e8f5d952b0edc34a0b552426e38472973a7602f94b3868fbcd9aceb4');
+  assert.equal(lock.artifacts.checksum_manifest.sha256, '3c09650be77841e72747951f415b7be32b01be46ca7f534d873fe162c1fb6887');
   assert.equal(fs.existsSync(path.resolve('packages/ingress-openai-tunnel/tunnel-client.lock.json')), false);
   for (const artifact of lock.artifacts.fleet_runtime) {
     assert.match(artifact.sha256, /^[0-9a-f]{64}$/);
     assert.doesNotMatch(artifact.url, /\/latest\//);
-    assert.match(artifact.url, /\/v0\.0\.13\//);
+    assert.match(artifact.url, /\/v0\.0\.14\//);
     assert.equal(artifact.flavor, 'tunnel-client-runtime');
     assert.equal(artifact.os, 'linux');
   }
   const linuxAmd64 = selectArtifact(lock, { platform: 'linux', arch: 'x64', flavor: 'runtime' });
-  assert.equal(linuxAmd64.sha256, '06886920f19537b77b8087bd4f534f0126e6c139f1ab452428ab8db2bf6a2769');
+  assert.equal(linuxAmd64.sha256, '29d29cf860ada54e4d3c82c715f4fbfcff2abcdc2584c0fc26431308dfa2505b');
   assert.equal(linuxAmd64.flavor, 'tunnel-client-runtime');
   const linuxArm64 = selectArtifact(lock, { platform: 'linux', arch: 'arm64' });
-  assert.equal(linuxArm64.sha256, '33c5ca6f5e310162e8e2c3351408a363b6080978e584a5e47dfafe044173f07e');
+  assert.equal(linuxArm64.sha256, '7a4a6a4eb995c175aa0243434ff79ae9e4c2675d1c25e0d983622c48098159fb');
   assert.equal(hostPlatformArch('linux', 'arm64').id, 'linux-arm64');
   const plan = planPinnedInstall({ lock, platform: 'linux', arch: 'x64' });
-  assert.equal(plan.tag, 'v0.0.13');
+  assert.equal(plan.tag, 'v0.0.14');
   assert.equal(plan.source_commit, PINNED_SOURCE_COMMIT);
   assert.equal(plan.artifact.url.includes('/latest/'), false);
   assert.throws(
@@ -129,7 +129,7 @@ test('missing/wrong binary, checksum, version and arch fail closed', () => {
     platform: process.platform,
     arch: process.arch,
   });
-  assert.equal(verified.version, '0.0.13');
+  assert.equal(verified.version, '0.0.14');
   assert.equal(binarySupportsRuntimes(FAKE_BIN), true);
   assert.equal(sha256File(FAKE_BIN), good);
 });

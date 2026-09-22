@@ -1,8 +1,16 @@
 {
   "schema": "chefgroep-commander.openai-tunnel-client.lock/v1",
-  "pinned_at": "2026-08-27T20:00:00Z",
+  "pinned_at": "2026-09-22T04:45:00Z",
   "pin_policy": {
-    "never": ["latest", "0.0", "v0.0", "master", "main", "dev", "prerelease aliases"],
+    "never": [
+      "latest",
+      "0.0",
+      "v0.0",
+      "master",
+      "main",
+      "dev",
+      "prerelease aliases"
+    ],
     "must_pin": "exact GitHub release tag plus source commit SHA plus per-artifact SHA-256",
     "binaries_in_git": false,
     "reason": "Commander never vendors tunnel-client binaries. A later ingress runtime lane fetches this exact tag and verifies SHA-256 before exec."
@@ -28,28 +36,36 @@
     "go_module": "github.com/openai/tunnel-client"
   },
   "release": {
-    "version": "0.0.13",
-    "tag": "v0.0.13",
+    "version": "0.0.14",
+    "tag": "v0.0.14",
     "prerelease": false,
     "draft": false,
-    "html_url": "https://github.com/openai/tunnel-client/releases/tag/v0.0.13",
-    "published_at": "2026-08-26T20:04:23Z",
-    "source_commit": "4b5267f823be0b046bb883aacb51603cfde3a0ea",
-    "source_commit_date": "2026-08-26T19:46:51Z",
+    "html_url": "https://github.com/openai/tunnel-client/releases/tag/v0.0.14",
+    "published_at": "2026-09-01T21:04:04Z",
+    "source_commit": "0f870e50a973fa820d4c409000059e181e8d242b",
+    "source_commit_date": "2026-09-01T20:32:47Z",
     "source_commit_message": "Sync from Copyberry",
-    "annotated_tag_object": "0db92ee8943dd4b89d3310d854c699eab775177b",
-    "source_commit_url": "https://github.com/openai/tunnel-client/commit/4b5267f823be0b046bb883aacb51603cfde3a0ea",
+    "annotated_tag_object": "f80d310ef554bf9547a53c839f9e11abe3c8fa35",
+    "source_commit_url": "https://github.com/openai/tunnel-client/commit/0f870e50a973fa820d4c409000059e181e8d242b",
     "notes": [
-      "Peeled git tag refs/tags/v0.0.13^{} is 4b5267f823be0b046bb883aacb51603cfde3a0ea.",
+      "Peeled git tag refs/tags/v0.0.14^{} is 0f870e50a973fa820d4c409000059e181e8d242b.",
       "The GitHub Releases target_commitish is the branch name master; do not treat that as the pin. The peeled tag SHA is the pin.",
-      "v0.0.13-dev is a prerelease and is rejected.",
+      "v0.0.14 is the current supported release documented by OpenAI for the MCP 2026-07-28 rollout; exact pinning is retained for Commander fleet reproducibility.",
       "Homebrew openai/tools/tunnel-client and GHCR :latest / :0.0 aliases are not pins."
     ]
   },
   "fleet": {
-    "required_platforms": ["linux"],
-    "required_architectures": ["amd64", "arm64"],
-    "required_triples": ["linux-amd64", "linux-arm64"],
+    "required_platforms": [
+      "linux"
+    ],
+    "required_architectures": [
+      "amd64",
+      "arm64"
+    ],
+    "required_triples": [
+      "linux-amd64",
+      "linux-arm64"
+    ],
     "chosen_flavor": "tunnel-client-runtime",
     "flavor_rationale": "Narrow run-only binary that long-polls the OpenAI tunnel control plane and forwards Streamable HTTP to an existing MCP_SERVER_URL (commander-gateway). Full tunnel-client is admin/onboarding/Codex-plugin surface; runtime-cloudflared mixes Cloudflare into this adapter.",
     "rejected_flavors_for_fleet_pin": {
@@ -60,34 +76,34 @@
   "artifacts": {
     "checksum_manifest": {
       "name": "SHA256SUMS.txt",
-      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/SHA256SUMS.txt",
-      "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.13/SHA256SUMS.txt",
-      "sha256": "e6495395e8f5d952b0edc34a0b552426e38472973a7602f94b3868fbcd9aceb4",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/SHA256SUMS.txt",
+      "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.14/SHA256SUMS.txt",
+      "sha256": "3c09650be77841e72747951f415b7be32b01be46ca7f534d873fe162c1fb6887",
       "snapshot": "third_party/openai-tunnel-client.SHA256SUMS.txt"
     },
     "public_url_manifest": {
       "name": "PUBLIC_URLS.txt",
-      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/PUBLIC_URLS.txt",
-      "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.13/PUBLIC_URLS.txt",
-      "sha256": "faecfe93da1b2c6f2ce469b7bcc729f7e84aadf1da62b1c5681639c6e1349d8f",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/PUBLIC_URLS.txt",
+      "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.14/PUBLIC_URLS.txt",
+      "sha256": "32520a8f9a7b2b5ec1df4143cfabef74361fee10ee1cce6fa01c9757420d3812",
       "snapshot": "third_party/openai-tunnel-client.PUBLIC_URLS.txt"
     },
     "provenance": {
-      "name": "tunnel-client-v0.0.13-provenance.sigstore.json",
-      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-v0.0.13-provenance.sigstore.json",
-      "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.13/tunnel-client-v0.0.13-provenance.sigstore.json",
-      "sha256": "23223ccc3136ec4437f231a8d905062d3ac12ce345e962d295a3dc61da79abe7",
+      "name": "tunnel-client-v0.0.14-provenance.sigstore.json",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-v0.0.14-provenance.sigstore.json",
+      "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.14/tunnel-client-v0.0.14-provenance.sigstore.json",
+      "sha256": "3e1fa63b7ebe8333ce9031c6eac343bdf3fd911a3db27321d855d9d1f28541f2",
       "predicate_type": "https://slsa.dev/provenance/v1",
       "signer_workflow": "openai/tunnel-client/.github/workflows/release.yml",
       "notes": [
         "The provenance bundle is intentionally omitted from SHA256SUMS.txt because it is emitted after that file is attested.",
-        "sha256 recorded here is the GitHub Releases asset digest observed 2026-08-27."
+        "sha256 recorded here is the GitHub Releases asset digest observed 2026-09-22."
       ]
     },
     "scan_manifest": {
-      "name": "tunnel-client-runtime-v0.0.13-scan-manifest.json",
-      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-scan-manifest.json",
-      "sha256": "a6a3adb5f880ee64a0e67211aa00891f24fd4af8f73c758ca6b92c466255ca46"
+      "name": "tunnel-client-runtime-v0.0.14-scan-manifest.json",
+      "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-runtime-v0.0.14-scan-manifest.json",
+      "sha256": "b99d551648cca807e96bae36ddefa76967ccfc25f4d8431d54025206b000636b"
     },
     "fleet_runtime": [
       {
@@ -96,19 +112,19 @@
         "triple": "linux-amd64",
         "fleet_required": true,
         "flavor": "tunnel-client-runtime",
-        "name": "tunnel-client-runtime-v0.0.13-linux-amd64.zip",
-        "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-amd64.zip",
-        "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.13/tunnel-client-runtime-v0.0.13-linux-amd64.zip",
-        "sha256": "06886920f19537b77b8087bd4f534f0126e6c139f1ab452428ab8db2bf6a2769",
+        "name": "tunnel-client-runtime-v0.0.14-linux-amd64.zip",
+        "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-runtime-v0.0.14-linux-amd64.zip",
+        "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.14/tunnel-client-runtime-v0.0.14-linux-amd64.zip",
+        "sha256": "29d29cf860ada54e4d3c82c715f4fbfcff2abcdc2584c0fc26431308dfa2505b",
         "spdx": {
-          "name": "tunnel-client-runtime-v0.0.13-linux-amd64.spdx.json",
-          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-amd64.spdx.json",
-          "sha256": "f34431d1d2e85b431166d3be3025e6b9e4d0edc4be5833069d6658e242e7e890",
+          "name": "tunnel-client-runtime-v0.0.14-linux-amd64.spdx.json",
+          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-runtime-v0.0.14-linux-amd64.spdx.json",
+          "sha256": "eca013b20e4945f44e4e0c79cbd203d4dfbc7a6e3b74742ea667cca0ec74afb9",
           "format": "SPDX-2.3"
         },
         "licenses": {
-          "name": "tunnel-client-runtime-v0.0.13-linux-amd64-licenses.txt",
-          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-amd64-licenses.txt",
+          "name": "tunnel-client-runtime-v0.0.14-linux-amd64-licenses.txt",
+          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-runtime-v0.0.14-linux-amd64-licenses.txt",
           "sha256": "83316f604f7de61342e72a03f1d8532f948933dec8ea7ca9febf6fbc338bbba3"
         }
       },
@@ -118,19 +134,19 @@
         "triple": "linux-arm64",
         "fleet_required": true,
         "flavor": "tunnel-client-runtime",
-        "name": "tunnel-client-runtime-v0.0.13-linux-arm64.zip",
-        "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-arm64.zip",
-        "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.13/tunnel-client-runtime-v0.0.13-linux-arm64.zip",
-        "sha256": "33c5ca6f5e310162e8e2c3351408a363b6080978e584a5e47dfafe044173f07e",
+        "name": "tunnel-client-runtime-v0.0.14-linux-arm64.zip",
+        "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-runtime-v0.0.14-linux-arm64.zip",
+        "alternate_url": "https://persistent.oaistatic.com/tunnel-client/v0.0.14/tunnel-client-runtime-v0.0.14-linux-arm64.zip",
+        "sha256": "7a4a6a4eb995c175aa0243434ff79ae9e4c2675d1c25e0d983622c48098159fb",
         "spdx": {
-          "name": "tunnel-client-runtime-v0.0.13-linux-arm64.spdx.json",
-          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-arm64.spdx.json",
-          "sha256": "f8aae5495516a48eeaf13b533086637eef33835af3139ea400a484ae9319f3f0",
+          "name": "tunnel-client-runtime-v0.0.14-linux-arm64.spdx.json",
+          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-runtime-v0.0.14-linux-arm64.spdx.json",
+          "sha256": "a19c93cb89b3917d596ef3e6c00c95ab2a367401aa6f74b4c8befe8289c8618b",
           "format": "SPDX-2.3"
         },
         "licenses": {
-          "name": "tunnel-client-runtime-v0.0.13-linux-arm64-licenses.txt",
-          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.13/tunnel-client-runtime-v0.0.13-linux-arm64-licenses.txt",
+          "name": "tunnel-client-runtime-v0.0.14-linux-arm64-licenses.txt",
+          "url": "https://github.com/openai/tunnel-client/releases/download/v0.0.14/tunnel-client-runtime-v0.0.14-linux-arm64-licenses.txt",
           "sha256": "b7a5fbdcc3fb133e232c4a4b12950c79f42234eec6dab558225b01119de3d9d0"
         }
       }
@@ -144,10 +160,10 @@
         "windows-arm64"
       ],
       "runtime_zips": {
-        "darwin-amd64": "c2d4b4183e5b4dcf507a8e0bac2c1c32f19bdaf51dd967daaeb22130bd46d039",
-        "darwin-arm64": "98ce4dc6e03d9d5dc6de1d080dbc768a7ecd79bfb11aaa01da5bbc1e332b111b",
-        "windows-amd64": "b4627a84fa026bf3b8cf8372e1e897dd9a8e6e6fc9af78837bb06c70abe06ddd",
-        "windows-arm64": "408c20e024838e6d7f66b4e40850181498ad73c9a6cf615c8029904bdfe21d41"
+        "darwin-amd64": "581c594632f907d250901e869025a504a2d031cca251133286dfce262fc3e821",
+        "darwin-arm64": "dd0f7b4f5cb35dcb85c77814ed113abf05f9fcdc69c739d31facf74325b112d2",
+        "windows-amd64": "c276db68609ac9771b07f078eac3dc23f8943a42f9dedd4c50a4001cb74df149",
+        "windows-arm64": "b42c6774efe63888bed2b2256d9dbf47a3f312845a9fd7b991555bbb80d1a810"
       }
     }
   },
@@ -156,9 +172,9 @@
     "release_license_sidecars": true,
     "sigstore_provenance_bundle": true,
     "repo_baseline_spdx": [
-      "https://github.com/openai/tunnel-client/blob/v0.0.13/compliance/tunnel-client.spdx.json",
-      "https://github.com/openai/tunnel-client/blob/v0.0.13/compliance/tunnel-client-runtime.spdx.json",
-      "https://github.com/openai/tunnel-client/blob/v0.0.13/compliance/tunnel-client-runtime-cloudflared.spdx.json"
+      "https://github.com/openai/tunnel-client/blob/v0.0.14/compliance/tunnel-client.spdx.json",
+      "https://github.com/openai/tunnel-client/blob/v0.0.14/compliance/tunnel-client-runtime.spdx.json",
+      "https://github.com/openai/tunnel-client/blob/v0.0.14/compliance/tunnel-client-runtime-cloudflared.spdx.json"
     ],
     "baseline_caveat": "Checked-in compliance/*.spdx.json files are dependency baselines, not proof that a release ZIP contains those bytes. Validate downloaded ZIPs against the matching release sidecar and SHA256SUMS.txt."
   },
@@ -167,7 +183,9 @@
       {
         "host": "api.openai.com",
         "port": "443/TCP",
-        "paths": ["/v1/tunnels/*"],
+        "paths": [
+          "/v1/tunnels/*"
+        ],
         "direction": "outbound HTTPS long-poll + response"
       }
     ],
