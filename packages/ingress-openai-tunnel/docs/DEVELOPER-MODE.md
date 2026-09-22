@@ -23,6 +23,15 @@ submission evidence.
 Start the normal first-party gateway on loopback. Do not start the OpenAI
 adapter yet and do not touch vendor Desktop Commander.
 
+**Choose the actual app-enabled gateway, not merely any MCP listener.** One host
+can run a headless first-party gateway and a separate bearer-protected MCP App
+gateway on different loopback ports. An HTTP 200 from `initialize` on the
+headless listener is insufficient: the listener used by the tunnel must pass
+the canary's resource, UI metadata, and workspace-inspection checks. Inspect
+the gateway service's local configuration rather than assuming the installer
+default of `127.0.0.1:18791` is the app-enabled listener. Keep both listeners
+loopback-only.
+
 Run the focused repository gates:
 
 ```bash
@@ -56,8 +65,18 @@ In the OpenAI Platform organization that owns this development integration:
 3. Create a runtime key restricted to **Tunnels: Read + Use**.
 4. Record the returned `tunnel_id` outside Git.
 
-The host running the adapter needs outbound HTTPS to `api.openai.com:443` and
-must be able to reach `http://127.0.0.1:18791/mcp`.
+The host running the adapter needs outbound HTTPS to `api.openai.com:443`
+and must reach the **verified** app-enabled loopback MCP URL. The default
+`http://127.0.0.1:18791/mcp` is not necessarily the right listener.
+
+If tunnel creation returns
+`403 tunnel_principal_association_unverified`, the Platform organization and
+ChatGPT workspace cannot be automatically linked. Request a reviewed
+association override from OpenAI Support (retain the request ID outside Git).
+Creating a tunnel with only the Platform organization is useful for
+transport-only testing, but **does not satisfy the ChatGPT workspace
+attachment gate**. Do not commandeer an existing tunnel without first
+verifying that no other app or client depends on it.
 
 ## 3. Install the pinned runtime without starting it
 
@@ -67,9 +86,25 @@ On the approved Linux ingress host:
 bash deploy/linux/install-openai-ingress.sh --apply
 ```
 
-Write the tunnel id, restricted runtime key, and existing gateway bearer to the
-three pre-created mode-0600 secret files named by
-`~/.config/chefgroep-commander/ingress-openai.json`.
+Before starting the service, confirm that the **installed**
+`~/.local/share/chefgroep-commander/current` release contains the tested
+ingress adapter. Running this installer from a development checkout does
+*not* deploy that checkout's Commander source; the shipped systemd unit
+executes the installed `current` release.
+
+Write the tunnel id, **one** restricted runtime key, and gateway authorization
+header to the three pre-created mode-0600 secret files named by
+`~/.config/chefgroep-commander/ingress-openai.json`. The bearer file must
+contain the **complete Authorization header value** (`Bearer <token>`),
+not the raw gateway token. If the selected loopback gateway intentionally has
+no bearer, set `secrets.gateway_bearer_file` to `null` in the private adapter
+config instead of filling the placeholder with a dummy value. Prefer the
+bearer-protected app-enabled gateway when available.
+
+Set `mcp_url` in that private config to the **same** loopback MCP URL that
+passed the app canary; never expose either local gateway to the public
+internet. Check that every referenced secret file contains exactly one value
+and is owned by the ingress service user with mode 0600.
 
 Then explicitly enable only the optional ingress unit:
 
