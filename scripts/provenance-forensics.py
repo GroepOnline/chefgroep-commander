@@ -27,12 +27,14 @@ for p in donors:
             unique_donors[hashlib.sha256('\n'.join(chunk).encode()).hexdigest()].append((rel(p),i+1))
 results=[]
 for p in files:
-    original=lines(p); relative=rel(p)
+    original=lines(p)
+    relative=rel(p)
     match_path=relative.split('/src/',1)[1]
     partner=by_relative.get(match_path) if relative.startswith('packages/mcp-compat/src/') else None
     same_blocks=blocks(original, lines(partner)) if partner else []
     copied={i for a,b,n in same_blocks for i in range(a,a+n) if code(original[i])}
-    moved=set(); donor_matches=defaultdict(int)
+    moved=set()
+    donor_matches=defaultdict(int)
     for i in range(len(original)-6):
         chunk=original[i:i+7]
         if sum(code(z) for z in chunk)<5 or sum(len(z.strip()) for z in chunk)<140: continue
@@ -51,8 +53,14 @@ for x in results:
     unit=x['path'].split('/')[1]
     key=x['path'].split('/')[0]+'/'+unit
     a=summary['per_package'].setdefault(key,{'files':0,'substantive_loc':0,'matched_loc':0,'same_path_files':0,'exact_files':0})
-    a['files']+=1;a['substantive_loc']+=x['loc_substantive'];a['matched_loc']+=x['all_matched_loc'];a['same_path_files']+=bool(x['same_path_donor']);a['exact_files']+=x['exact_donor_file']
+    a['files']+=1
+    a['substantive_loc']+=x['loc_substantive']
+    a['matched_loc']+=x['all_matched_loc']
+    a['same_path_files']+=bool(x['same_path_donor'])
+    a['exact_files']+=x['exact_donor_file']
 for a in summary['per_package'].values():a['matched_pct']=round(100*a['matched_loc']/max(1,a['substantive_loc']),2)
-out=root/'docs/audit/2026-09-19-provenance-forensics.json';out.write_text(json.dumps({'summary':summary,'files':results},indent=2,ensure_ascii=False)+'\n')
-print(json.dumps(summary,indent=2));print('TOP MATCHED:')
+out=root/'docs/audit/2026-09-19-provenance-forensics.json'
+out.write_text(json.dumps({'summary':summary,'files':results},indent=2,ensure_ascii=False)+'\n')
+print(json.dumps(summary,indent=2))
+print('TOP MATCHED:')
 for x in sorted(results,key=lambda z:-z['all_matched_loc'])[:24]: print(x['path'], 'matched',x['all_matched_loc'],'/',x['loc_substantive'],'same',x['same_path_donor'],'similarity',x['similarity_lines'],'exact',x['exact_donor_file'])
