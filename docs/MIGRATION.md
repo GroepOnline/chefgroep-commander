@@ -95,3 +95,26 @@ Malformed native health flags never become positive evidence.
 Export while first-party is stopped: `export-state.sh --output=state.tar.gz`. Import defaults to `replacement-device`, which removes `COMMANDER_DEVICE_ID` and `COMMANDER_SESSION_ID` so a second machine cannot impersonate the original. Use `--mode=same-device` only for disaster recovery of the same logical device.
 
 The target host never needs a GitHub token: an authenticated control plane fetches the immutable artifact and transfers it over an approved private channel. Public SSH/Funnel is not part of the migration contract.
+
+## Update awareness
+
+`deploy/linux/update.sh` is the device-side entrypoint:
+
+- `--check` compares `current/release-manifest.json` with the latest GitHub
+  Release (`gh` or `GITHUB_TOKEN`; the repo is private, so anonymous checks
+  fail closed as `unknown`). Exit `0` = current, `3` = update available,
+  `4` = unknown. `doctor.sh` reports the same as `update_status=`.
+- `--apply` downloads the latest tarball plus its `.sha256` sidecar, verifies
+  the digest and hands off to `install-artifact.sh --require-native --apply
+  --activate`. Rollback stays `rollback.sh`.
+
+**Auto-update is opt-in and off by default.** `--apply` additionally requires
+`COMMANDER_AUTO_UPDATE=1` in the Commander env file (or a one-shot `--confirm`).
+Rationale: Commander's release contract is immutable artifacts with explicit
+canary/rollback promotion (`docs/RELEASE.md`, `docs/CANARY.md`); a device
+silently chasing `releases/latest` would bypass both. The opt-in daily
+`chefgroep-commander-update-check.timer` (deployed disabled) only *checks* and
+logs; enabling it is the "afvinkje" for awareness without surrendering
+promotion control. The daemon itself never phones GitHub — the README's
+zero-unexpected-callback property is unchanged.
+
