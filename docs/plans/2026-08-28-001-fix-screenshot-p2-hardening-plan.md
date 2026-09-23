@@ -49,7 +49,7 @@ ChatGPT and other MCP callers consume `content[]` plus `structuredContent`. Toda
 
 **Consent and retention**
 
-- R7. Wayland/unknown `auto` never invokes X11 after helper codes `TIMEOUT` or `PORTAL_DENIED` (same as existing `CANCELLED`).
+- R7. Wayland and unknown (empty or non-`x11`) `auto` never invoke X11 after helper codes `TIMEOUT` or `PORTAL_DENIED` (same as existing `CANCELLED`).
 - R8. The per-file gateway timer unlinks the managed PNG when remaining TTL elapses, including after listen re-arm.
 
 **Local refs (settled product)**
@@ -253,13 +253,13 @@ Load-bearing: MCP spec does not cap `ImageContent.data`; base64 is the wire form
 
 ## Verification Contract
 
-| Gate | Command | Proves |
-| --- | --- | --- |
-| Screen | `npm run test:screen` or `node --test --test-reporter spec tests/screen/capture.test.mjs` | R1 helper-level, R7 |
-| Gateway | `npm run test:gateway` or `node --test --test-reporter spec tests/gateway/screenshot.test.mjs` | R1 MCP, R3–R5, R8, R9, R10 |
-| Protocol | `npm run test:protocol` (required, U3) | R5 / R6 |
-| Full | `npm test` (includes `check:convergence`) | No suite regression |
-| Native | Do not run `cargo` on laptop `joep` | Out of this slice |
+| Gate     | Command                                                                                        | Proves                     |
+| -------- | ---------------------------------------------------------------------------------------------- | -------------------------- |
+| Screen   | `npm run test:screen` or `node --test --test-reporter spec tests/screen/capture.test.mjs`      | R1 helper-level, R7        |
+| Gateway  | `npm run test:gateway` or `node --test --test-reporter spec tests/gateway/screenshot.test.mjs` | R1 MCP, R3–R5, R8, R9, R10 |
+| Protocol | `npm run test:protocol` (required, U3)                                                         | R5 / R6                    |
+| Full     | `npm test` (includes `check:convergence`)                                                      | No suite regression        |
+| Native   | Do not run `cargo` on laptop `joep`                                                            | Out of this slice          |
 
 Behavioral evaluation: ChatGPT account and live portal clicks are canary, not this plan's gate.
 
