@@ -117,4 +117,3 @@ silently chasing `releases/latest` would bypass both. The opt-in daily
 logs; enabling it is the "afvinkje" for awareness without surrendering
 promotion control. The daemon itself never phones GitHub — the README's
 zero-unexpected-callback property is unchanged.
-
