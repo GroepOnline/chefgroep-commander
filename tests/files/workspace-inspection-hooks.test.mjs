@@ -43,6 +43,26 @@ for (const filter of ['clean', 'process']) {
   });
 }
 
+test('workspace inspection ignores global clean filters without executing them', async (t) => {
+  const root = await repository(t);
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-filter-home-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const marker = path.join(root, '.git', 'global-filter-executed');
+  await fs.writeFile(path.join(home, '.gitconfig'),
+    `[filter "probe"]\n  clean = printf executed > ${marker}; cat\n`);
+  const originalHome = process.env.HOME;
+  try {
+    process.env.HOME = home;
+    await fs.writeFile(path.join(root, 'file.txt'), 'changed\n');
+    assert.equal(inspectWorkspace(root).dirty, true);
+    assert.equal(await fs.stat(marker).then(() => true, () => false), false,
+      'inspection executed a global clean filter');
+  } finally {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+  }
+});
+
 test('workspace inspection rejects gitlinks before descending into submodule configuration', async (t) => {
   const root = await repository(t);
   const head = git(root, 'rev-parse', 'HEAD');
