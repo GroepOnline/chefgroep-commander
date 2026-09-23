@@ -1,0 +1,58 @@
+# az-spot-commander CI runners
+
+The three repo runners for this repository run on the Azure spot VM
+`az-spot-runner-01` (`rg-gh-runners-weu`, West Europe, `Standard_E2as_v7`,
+eviction policy `Deallocate`) as user `runneradm`, managed by plain
+`svc.sh` systemd units (no memory drop-ins; the cf/kater runners on the same
+VM carry `MemoryMax=12G` drop-ins). VM facts and cost are recorded in
+`~/Overleg/infra/2026-09-22-runners-handoff.md`.
+
+| Runner | Labels (beyond self-hosted,Linux,X64) |
+| --- | --- |
+| `az-spot-commander-ci` | `pr-isolated`, `heavy` |
+| `az-spot-commander-ci-2` | `pr-isolated` |
+| `az-spot-commander-artifact` | `artifact-pr` |
+
+Toolchain pins are asserted by CI jobs in `.github/workflows/ci.yml` and
+must match `bootstrap-az-spot-runner.sh`:
+
+- rustup toolchain `1.98.0` (`rust-toolchain.toml`)
+- zig `0.16.0` via `uv tool install ziglang==0.16.0`
+- `cargo-zigbuild` `0.23.4`
+- Actions runner `2.337.0` (sha256 in the bootstrap)
+- Node 22.x system-wide; job-level node comes from `actions/setup-node`
+- `actionlint`/`gitleaks`/`zizmor` are installed per job by
+  `scripts/ci/install-ci-tool.sh`, never baked into the image
+
+## Provisioning / repair
+
+From the laptop (requires `chef-gh` with repo admin):
+
+```bash
+deploy/ci-runners/register-az-spot-commander-runners.sh            # all slots
+deploy/ci-runners/register-az-spot-commander-runners.sh az-spot-commander-ci
+```
+
+The wrapper is idempotent: existing toolchain installs are skipped, an
+existing runner directory only gets `svc.sh start`, and re-registration uses
+`--replace` so stale offline registrations are retaken instead of duplicated.
+
+Toolchain-only check on the VM:
+
+```bash
+ssh -i ~/.ssh/id_az_runner runneradm@100.86.238.72 'bash -s' \
+  < deploy/ci-runners/bootstrap-az-spot-runner.sh verify
+```
+
+## Spot eviction recovery
+
+Deallocate keeps the OS disk, so a stopped VM only needs a start; the
+systemd runner units come up with the guest boot:
+
+```bash
+az vm start -g rg-gh-runners-weu -n az-spot-runner-01
+```
+
+A start can fail while spot capacity is unavailable; retry until it
+succeeds. Runner registrations survive the restart — do not delete them
+from GitHub when a runner shows offline after an eviction.
