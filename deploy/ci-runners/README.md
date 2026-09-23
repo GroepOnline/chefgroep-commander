@@ -56,3 +56,9 @@ az vm start -g rg-gh-runners-weu -n az-spot-runner-01
 A start can fail while spot capacity is unavailable; retry until it
 succeeds. Runner registrations survive the restart — do not delete them
 from GitHub when a runner shows offline after an eviction.
+
+Self-healing: the Logic App `az-spot-runner-autostart` (same resource
+group, system-assigned managed identity with Virtual Machine Contributor
+on this VM only) calls the idempotent Start API every 15 minutes, so an
+eviction is repaired automatically once capacity returns. Manual `az vm
+start` remains the fallback for immediate recovery.
