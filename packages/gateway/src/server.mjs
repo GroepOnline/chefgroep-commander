@@ -1,4 +1,5 @@
 import http from 'node:http';
+import net from 'node:net';
 import { createObservability } from './observability.mjs';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
@@ -82,6 +83,10 @@ const SCREENSHOT_ERROR_MESSAGES = Object.freeze({
   PORTAL_CAPTURE_FAILED: 'XDG portal screenshot failed',
 });
 
+const TAILNET = new net.BlockList();
+TAILNET.addSubnet('100.64.0.0', 10, 'ipv4');
+TAILNET.addSubnet('fd7a:115c:a1e0::', 48, 'ipv6');
+
 function isLoopback(host) {
   return host === '127.0.0.1' || host === '::1' || host === 'localhost';
 }
@@ -90,15 +95,33 @@ function isPublicWildcard(host) {
   return host === '0.0.0.0' || host === '::' || host === '*';
 }
 
-function isTailnetAddress(host) {
-  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
-  if (v4) {
-    const octets = v4.slice(1).map((part) => Number(part));
-    if (octets.some((part) => !Number.isInteger(part) || part > 255)) return false;
-    // Tailscale and Headscale use the CGNAT range 100.64.0.0/10.
-    return octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
+/** CGNAT 100.64.0.0/10 or Tailscale IPv6 fd7a:115c:a1e0::/48. Not hostnames, wildcards, or IPv4-mapped forms. */
+export function isTailnetAddress(host) {
+  if (typeof host !== 'string' || host.includes('%') || host.includes('/')) return false;
+  const kind = net.isIP(host);
+  if (kind === 4) return TAILNET.check(host, 'ipv4');
+  if (kind === 6) {
+    if (host.includes('.')) return false;
+    return TAILNET.check(host, 'ipv6');
   }
-  return host.toLowerCase().startsWith('fd7a:115c:a1e0:');
+  return false;
+}
+
+function normalizePeer(address) {
+  const value = String(address || '').trim();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value);
+  return mapped ? mapped[1] : value;
+}
+
+/**
+ * SECURITY.md allows unauthenticated binds only for loopback tests.
+ * A tailnet peer on the tailnet fleet bind is the ADR-0007 addendum exception.
+ * Every other peer, including a loopback tunnel hitting that fleet bind, must authenticate.
+ */
+export function anonymousMcpAllowed(bindHost, remoteAddress) {
+  if (isLoopback(bindHost)) return true;
+  const peer = normalizePeer(remoteAddress);
+  return isTailnetAddress(bindHost) && isTailnetAddress(peer);
 }
 
 function bindRefused(host) {
@@ -117,26 +140,63 @@ export function resolveGatewayBind(options = {}, env = {}) {
   throw bindRefused(host);
 }
 
+function absoluteIssuer(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text || /\s/.test(text) || text.includes('\\') || text.includes('@')) return null;
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.hash) return null;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (url.protocol === 'http:') {
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    if (!isLoopback(host)) return null;
+  }
+  if (!text.startsWith(`${url.protocol}//`)) return null;
+  return text;
+}
+
 export function resolveAuthorizationServer(options = {}, env = {}) {
   if (options.oauthAuthorizationServer != null) {
-    return String(options.oauthAuthorizationServer).trim() || null;
+    return absoluteIssuer(options.oauthAuthorizationServer);
   }
   if (options.oauth?.authorizationServer != null) {
-    return String(options.oauth.authorizationServer).trim() || null;
+    return absoluteIssuer(options.oauth.authorizationServer);
   }
-  return String(env.COMMANDER_OAUTH_AUTHORIZATION_SERVER ?? '').trim() || null;
+  return absoluteIssuer(env.COMMANDER_OAUTH_AUTHORIZATION_SERVER);
 }
+
+const RESOURCE_HOST_RE =
+  /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:]+\])(?::([0-9]{1,5}))?$/;
 
 function protectedResourceUrl(req) {
   const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
-  if (!/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?$/.test(host)) return null;
-  let proto = req.socket?.encrypted ? 'https' : 'http';
-  const forwarded = req.headers['x-forwarded-proto'];
-  if (typeof forwarded === 'string') {
-    const first = forwarded.split(',')[0].trim().toLowerCase();
-    if (first === 'http' || first === 'https') proto = first;
+  const match = RESOURCE_HOST_RE.exec(host);
+  if (!match) return null;
+  if (match[1] != null) {
+    const port = Number(match[1]);
+    if (port < 1 || port > 65535) return null;
   }
-  return new URL(`${proto}://${host}/mcp`).href;
+  let proto = req.socket?.encrypted ? 'https' : 'http';
+  if (isLoopback(normalizePeer(req.socket?.remoteAddress))) {
+    const forwarded = req.headers['x-forwarded-proto'];
+    if (typeof forwarded === 'string') {
+      const first = forwarded.split(',')[0].trim().toLowerCase();
+      if (first === 'http' || first === 'https') proto = first;
+    }
+  }
+  let url;
+  try {
+    url = new URL(`${proto}://${host}/mcp`);
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.pathname !== '/mcp' || url.search || url.hash) return null;
+  if (url.host.toLowerCase() !== host.toLowerCase()) return null;
+  return url.href;
 }
 
 function normalizeScreenRetentionMs(raw) {
@@ -1615,6 +1675,9 @@ export function createGateway(options) {
       if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken)) identity = staticIdentity;
       else if (oauth) identity = await oauth.authenticate(req.headers.authorization);
       else if (bearerToken) throw new GatewayAuthenticationError('unauthorized');
+      else if (!anonymousMcpAllowed(host, req.socket?.remoteAddress)) {
+        throw new GatewayAuthenticationError('unauthorized');
+      }
       if (identity.kind === 'oauth' && !identity.scopes.includes('commander:read')) {
         const error = new GatewayAuthenticationError('insufficient scope', 403, 'insufficient_scope');
         error.scope = 'commander:read';

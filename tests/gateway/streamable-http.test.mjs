@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import { createGateway, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
+import { createGateway, isTailnetAddress, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
-  const binary = path.join(cwd, 'fake-commanderd');
+  const binary = path.join(cwd, 'fake-commanderd.cjs');
   await fs.writeFile(binary, `#!/usr/bin/env node
 const fs = require('node:fs');
 const readline = require('node:readline');
@@ -109,6 +111,68 @@ test('PID-only addressing is rejected before HTTP', () => {
   assert.equal(addr.job_id, 'j1');
 });
 
+function dispatch(gateway, { method = 'GET', path: urlPath = '/mcp', remoteAddress = '127.0.0.1', headers = {}, body = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const socket = new net.Socket();
+    Object.defineProperty(socket, 'remoteAddress', { value: remoteAddress });
+    const req = new http.IncomingMessage(socket);
+    req.method = method;
+    req.url = urlPath;
+    req.headers = {
+      host: '127.0.0.1',
+      accept: 'application/json',
+      'content-type': 'application/json',
+      ...headers,
+    };
+    const res = new http.ServerResponse(req);
+    const chunks = [];
+    res.write = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      return true;
+    };
+    res.end = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      resolve({
+        status: res.statusCode,
+        headers: res.getHeaders(),
+        body: Buffer.concat(chunks).toString('utf8'),
+      });
+    };
+    try {
+      gateway.server.emit('request', req, res);
+      if (body) req.push(body);
+      req.push(null);
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+test('fleet bind classification accepts only CGNAT and Tailscale IPv6', () => {
+  assert.equal(isTailnetAddress('100.64.0.0'), true);
+  assert.equal(isTailnetAddress('100.127.255.255'), true);
+  assert.equal(isTailnetAddress('fd7a:115c:a1e0::1'), true);
+  assert.equal(isTailnetAddress('fd7a:115c:a1e0:abcd::1'), true);
+  for (const rejected of [
+    '0.0.0.0',
+    '::',
+    '*',
+    '8.8.8.8',
+    '100.63.255.255',
+    '100.128.0.0',
+    '100.064.0.1',
+    '::ffff:100.64.0.1',
+    'fd7a:115c:a1e1::1',
+    'fd7a:115c:a1e0::1%tailscale0',
+    'fd7a:115c:a1e0:not-an-ip',
+    'example.com',
+    '100.64.1.5.example.com',
+  ]) {
+    assert.equal(isTailnetAddress(rejected), false, rejected);
+    assert.throws(() => resolveGatewayBind({}, { COMMANDER_FLEET_HOST: rejected }), /not loopback/);
+  }
+});
+
 test('createGateway rejects 0.0.0.0 and accepts a tailnet fleet host', () => {
   assert.throws(
     () => createGateway({ deviceId: 'dev-a', cwd: os.tmpdir(), host: '0.0.0.0' }),
@@ -175,6 +239,96 @@ test('protected-resource metadata echoes the issuer and the request host', async
   } finally {
     await gw.close();
   }
+});
+
+test('public POST /mcp without a token returns 401, including a non-tailnet peer on the fleet bind', async () => {
+  const token = 't'.repeat(32);
+  const authed = createGateway({
+    deviceId: 'dev-public-auth',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    bearerToken: token,
+  });
+  const listening = await authed.listen();
+  try {
+    const denied = await fetch(`http://127.0.0.1:${listening.port}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    assert.equal(denied.status, 401);
+    assert.equal(denied.headers.get('www-authenticate')?.startsWith('Bearer'), true);
+  } finally {
+    await authed.close();
+  }
+
+  const fleet = createGateway({
+    deviceId: 'dev-fleet-public',
+    cwd: os.tmpdir(),
+    host: '100.64.1.5',
+    fleetHost: '100.64.1.5',
+  });
+  assert.equal(fleet.host, '100.64.1.5');
+  const publicPeer = await dispatch(fleet, {
+    method: 'POST',
+    remoteAddress: '203.0.113.10',
+    headers: { host: '100.64.1.5' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+  });
+  assert.equal(publicPeer.status, 401);
+  const tunnelPeer = await dispatch(fleet, {
+    method: 'POST',
+    remoteAddress: '127.0.0.1',
+    headers: { host: '100.64.1.5' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+  });
+  assert.equal(tunnelPeer.status, 401);
+});
+
+test('a tailnet peer can reach the fleet bind without OAuth', async () => {
+  const fleet = createGateway({
+    deviceId: 'dev-fleet-peer',
+    cwd: os.tmpdir(),
+    host: '100.64.1.5',
+    fleetHost: '100.64.1.5',
+  });
+  const response = await dispatch(fleet, {
+    method: 'POST',
+    remoteAddress: '100.64.8.8',
+    headers: { host: '100.64.1.5' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+  });
+  assert.equal(response.status, 200);
+  const body = JSON.parse(response.body);
+  assert.equal(body.result.serverInfo.name, 'chefgroep-commander-gateway');
+  assert.equal(response.headers.location, undefined);
+});
+
+test('protected-resource metadata does not let Host spoof the issuer', async () => {
+  const issuer = 'https://issuer.example.test';
+  assert.equal(resolveAuthorizationServer({}, { COMMANDER_OAUTH_AUTHORIZATION_SERVER: 'javascript:alert(1)' }), null);
+  assert.equal(resolveAuthorizationServer({}, { COMMANDER_OAUTH_AUTHORIZATION_SERVER: 'https://user:pass@issuer.example.test' }), null);
+  const gw = createGateway({
+    deviceId: 'dev-host',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    env: { COMMANDER_OAUTH_AUTHORIZATION_SERVER: issuer },
+  });
+  const hostile = await dispatch(gw, {
+    remoteAddress: '203.0.113.10',
+    path: '/.well-known/oauth-protected-resource',
+    headers: { host: 'evil.example', 'x-forwarded-proto': 'https' },
+  });
+  assert.equal(hostile.status, 200);
+  const body = JSON.parse(hostile.body);
+  assert.deepEqual(body.authorization_servers, [issuer]);
+  assert.equal(body.resource, 'http://evil.example/mcp');
+  assert.equal(hostile.headers.location, undefined);
+  const broken = await dispatch(gw, {
+    path: '/.well-known/oauth-protected-resource',
+    headers: { host: '127.0.0.1:99999' },
+  });
+  assert.equal(broken.status, 400);
 });
 
 test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity', async () => {
