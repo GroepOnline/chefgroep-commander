@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized } from './auth.mjs';
-import { createOAuthAuthenticator, GatewayAuthenticationError, requiredOAuthScopes, sameGatewayIdentity } from './oauth.mjs';
+import { createOAuthAuthenticator, GatewayAuthenticationError, OAUTH_SCOPES, requiredOAuthScopes, sameGatewayIdentity } from './oauth.mjs';
 import { annotateTool, createAppSurface, validateInspectArguments, workspaceView, WORKSPACE_INSPECT_TOOL } from './app-surface.mjs';
 import {
   GatewayForwardAuthError,
@@ -84,6 +84,59 @@ const SCREENSHOT_ERROR_MESSAGES = Object.freeze({
 
 function isLoopback(host) {
   return host === '127.0.0.1' || host === '::1' || host === 'localhost';
+}
+
+function isPublicWildcard(host) {
+  return host === '0.0.0.0' || host === '::' || host === '*';
+}
+
+function isTailnetAddress(host) {
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+  if (v4) {
+    const octets = v4.slice(1).map((part) => Number(part));
+    if (octets.some((part) => !Number.isInteger(part) || part > 255)) return false;
+    // Tailscale and Headscale use the CGNAT range 100.64.0.0/10.
+    return octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127;
+  }
+  return host.toLowerCase().startsWith('fd7a:115c:a1e0:');
+}
+
+function bindRefused(host) {
+  return new Error(`gateway bind refused: ${host} is not loopback (ADR-0006)`);
+}
+
+/** Loopback, or the configured tailnet fleet host. Never 0.0.0.0. */
+export function resolveGatewayBind(options = {}, env = {}) {
+  const fleetHost = String(options.fleetHost ?? env.COMMANDER_FLEET_HOST ?? '').trim();
+  const explicit = options.host == null ? '' : String(options.host).trim();
+  const host = explicit || fleetHost || '127.0.0.1';
+  if (isPublicWildcard(host)) throw bindRefused(host);
+  if (isPublicWildcard(fleetHost)) throw bindRefused(fleetHost);
+  if (isLoopback(host)) return { host, fleetHost };
+  if (fleetHost && host === fleetHost && isTailnetAddress(host)) return { host, fleetHost };
+  throw bindRefused(host);
+}
+
+export function resolveAuthorizationServer(options = {}, env = {}) {
+  if (options.oauthAuthorizationServer != null) {
+    return String(options.oauthAuthorizationServer).trim() || null;
+  }
+  if (options.oauth?.authorizationServer != null) {
+    return String(options.oauth.authorizationServer).trim() || null;
+  }
+  return String(env.COMMANDER_OAUTH_AUTHORIZATION_SERVER ?? '').trim() || null;
+}
+
+function protectedResourceUrl(req) {
+  const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  if (!/^(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::\d{1,5})?$/.test(host)) return null;
+  let proto = req.socket?.encrypted ? 'https' : 'http';
+  const forwarded = req.headers['x-forwarded-proto'];
+  if (typeof forwarded === 'string') {
+    const first = forwarded.split(',')[0].trim().toLowerCase();
+    if (first === 'http' || first === 'https') proto = first;
+  }
+  return new URL(`${proto}://${host}/mcp`).href;
 }
 
 function normalizeScreenRetentionMs(raw) {
@@ -499,12 +552,10 @@ export function createGateway(options) {
   const appSurface = options.appUi === true ? createAppSurface({ bearerToken: options.bearerToken, authConfigured, domain: options.appDomain }) : null;
   const deviceId = options.deviceId;
   const cwd = options.cwd;
-  const host = options.host || '127.0.0.1';
+  const { host } = resolveGatewayBind(options, options.env);
+  const authorizationServer = resolveAuthorizationServer(options, options.env);
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
   if (!deviceId) throw new Error('createGateway requires deviceId');
-  if (!isLoopback(host)) {
-    throw new Error(`gateway bind refused: ${host} is not loopback (ADR-0006)`);
-  }
 
   const taskAllowedDirectories = Array.isArray(options.allowedDirectories)
     ? [...options.allowedDirectories]
@@ -1520,7 +1571,24 @@ export function createGateway(options) {
       return;
     }
 
-    if (oauth && req.method === 'GET' && [oauth.metadataPath, '/.well-known/oauth-protected-resource'].includes(url.pathname)) {
+    if (req.method === 'GET' && url.pathname === '/.well-known/oauth-protected-resource' && authorizationServer) {
+      const resource = protectedResourceUrl(req);
+      if (!resource) {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'invalid host' }));
+        return;
+      }
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({
+        resource,
+        authorization_servers: [authorizationServer],
+        scopes_supported: [...OAUTH_SCOPES],
+        bearer_methods_supported: ['header'],
+      }));
+      return;
+    }
+
+    if (oauth && req.method === 'GET' && url.pathname === oauth.metadataPath) {
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(oauth.metadata));
       return;
@@ -1676,6 +1744,7 @@ export function createGateway(options) {
   return {
     server,
     deviceId,
+    host,
     async listen() {
       observability.start({ startupFailed: runtimeStartupError });
       const listening = await new Promise((resolve, reject) => {

@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { createGateway, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
@@ -109,11 +109,72 @@ test('PID-only addressing is rejected before HTTP', () => {
   assert.equal(addr.job_id, 'j1');
 });
 
-test('createGateway refuses non-loopback bind', () => {
+test('createGateway rejects 0.0.0.0 and accepts a tailnet fleet host', () => {
   assert.throws(
     () => createGateway({ deviceId: 'dev-a', cwd: os.tmpdir(), host: '0.0.0.0' }),
     /not loopback/,
   );
+  assert.throws(
+    () => resolveGatewayBind({}, { COMMANDER_FLEET_HOST: '0.0.0.0' }),
+    /0\.0\.0\.0 is not loopback/,
+  );
+  assert.throws(
+    () => createGateway({ deviceId: 'dev-a', cwd: os.tmpdir(), host: '203.0.113.10', fleetHost: '203.0.113.10' }),
+    /not loopback/,
+  );
+  assert.equal(resolveGatewayBind({}).host, '127.0.0.1');
+  const tailnet = '100.64.1.5';
+  assert.deepEqual(resolveGatewayBind({}, { COMMANDER_FLEET_HOST: tailnet }), {
+    host: tailnet,
+    fleetHost: tailnet,
+  });
+  const gw = createGateway({
+    deviceId: 'dev-a',
+    cwd: os.tmpdir(),
+    env: { COMMANDER_FLEET_HOST: tailnet },
+  });
+  assert.equal(gw.host, tailnet);
+});
+
+test('protected-resource metadata echoes the issuer and the request host', async () => {
+  const issuer = 'https://issuer.example.test';
+  assert.equal(
+    resolveAuthorizationServer({}, { COMMANDER_OAUTH_AUTHORIZATION_SERVER: issuer }),
+    issuer,
+  );
+  assert.equal(resolveAuthorizationServer({}, {}), null);
+
+  const unconfigured = createGateway({
+    deviceId: 'dev-meta-off',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+  });
+  const open = await unconfigured.listen();
+  try {
+    const missing = await fetch(`http://${open.host}:${open.port}/.well-known/oauth-protected-resource`);
+    assert.equal(missing.status, 404);
+    assert.equal(JSON.stringify(await missing.json()).includes('authorization_servers'), false);
+  } finally {
+    await unconfigured.close();
+  }
+
+  const gw = createGateway({
+    deviceId: 'dev-meta',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    env: { COMMANDER_OAUTH_AUTHORIZATION_SERVER: issuer },
+  });
+  const listening = await gw.listen();
+  try {
+    const metadata = await fetch(`http://${listening.host}:${listening.port}/.well-known/oauth-protected-resource`);
+    assert.equal(metadata.status, 200);
+    const body = await metadata.json();
+    assert.deepEqual(body.authorization_servers, [issuer]);
+    assert.equal(body.resource, `http://${listening.host}:${listening.port}/mcp`);
+    assert.equal(JSON.stringify(body).includes('chefgroep.online'), false);
+  } finally {
+    await gw.close();
+  }
 });
 
 test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity', async () => {

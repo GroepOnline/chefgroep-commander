@@ -58,3 +58,11 @@ This is not a ChatGPT rewrite, not a new core, not a replacement for `commander-
 - `CONTROL_PLANE_API_KEY` and `CONTROL_PLANE_TUNNEL_ID` stay in the adapter's secret files. They are not copied into `commanderd` child environments.
 - Canary/rollback for this adapter is independent of the first-party Commander unit and of vendor Desktop Commander (see `docs/CANARY.md`).
 - ADR-0006's "ChatGPT connector URL is `https://<cloudflare-edge>/mcp` later" is now one of several connector configurations, not the only one.
+
+## Addendum (2026-09-24)
+
+Clients configure their own MCP URL. A public hostname such as a Cloudflare ingress may exist for deployment, but it is not the only client setup, and docs do not treat one `*.chefgroep.online` URL as the way to connect.
+
+A public connect uses ChefGroep Auth OAuth. The authorization server advertised to the client is `COMMANDER_OAUTH_AUTHORIZATION_SERVER`. If that variable is unset, the gateway does not invent an issuer.
+
+Fleet callers on the tailnet bind do not take that OAuth step. `COMMANDER_FLEET_HOST` is the tailnet address the gateway listens on. When it is empty, the listener stays on loopback.
