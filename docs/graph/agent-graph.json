@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "e67dd50412a4066ea5861393ca523bd24a4e6ab3c5f5d21b27aae8fb438dc563",
+  "input_sha256": "969df6ccea729ab7b10579e99f96de2823b5990a9894474393f8ad45e35f2a1a",
   "source_files": 152,
-  "test_files": 145,
+  "test_files": 146,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -587,6 +587,14 @@
       "label": "deploy/openai-ingress-installer.test.mjs",
       "kind": "test",
       "source": "tests/deploy/openai-ingress-installer.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/release-tree-metadata.test.mjs",
+      "label": "deploy/release-tree-metadata.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/release-tree-metadata.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

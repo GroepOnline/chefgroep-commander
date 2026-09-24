@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ARTIFACT=""; EXPECTED_HASH=""; EXPECTED_SHA=""; APPLY=0; ACTIVATE=0; START_MODE="none"; REQUIRE_NATIVE=0
+ARTIFACT=""; EXPECTED_HASH=""; EXPECTED_SHA=""; APPLY=0; ACTIVATE=0; START_MODE="none"; REQUIRE_NATIVE=0; VERIFY_TARGET=""
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=deploy/linux/native-exec.sh
+source "$SCRIPT_DIR/native-exec.sh"
 UNIT_INSTALL_ROOT="$HOME/.local/share/chefgroep-commander"
 INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$UNIT_INSTALL_ROOT}"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
 UNIT_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-usage(){ echo "usage: $0 --artifact=FILE --sha256=HEX [--expected-sha=SHA] [--require-native] [--apply] [--activate] [--start|--restart]" >&2; }
+usage(){ echo "usage: $0 --artifact=FILE --sha256=HEX [--expected-sha=SHA] [--require-native] [--verify-target=TRIPLE | --apply [--activate] [--start|--restart]]" >&2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --artifact=*) ARTIFACT="${1#*=}";;
     --sha256=*) EXPECTED_HASH="${1#*=}";;
     --expected-sha=*) EXPECTED_SHA="${1#*=}";;
     --require-native) REQUIRE_NATIVE=1;;
+    --verify-target=*) VERIFY_TARGET="${1#*=}";;
     --apply) APPLY=1;;
     --activate) ACTIVATE=1;;
     --start) START_MODE=start;;
@@ -23,6 +26,10 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ -f "$ARTIFACT" && "$EXPECTED_HASH" =~ ^[0-9a-fA-F]{64}$ ]] || { usage; exit 2; }
+if [[ -n "$VERIFY_TARGET" ]]; then
+  (( APPLY == 0 && ACTIVATE == 0 )) && [[ "$START_MODE" == none ]] || { echo "--verify-target is dry-run only" >&2; exit 2; }
+  native_target_arch "$VERIFY_TARGET" >/dev/null || { echo "unsupported --verify-target: $VERIFY_TARGET" >&2; exit 2; }
+fi
 ACTUAL_HASH="$(sha256sum "$ARTIFACT" | awk '{print $1}')"
 [[ "${ACTUAL_HASH,,}" == "${EXPECTED_HASH,,}" ]] || { echo "artifact sha256 mismatch" >&2; exit 1; }
 if tar -tzf "$ARTIFACT" | awk 'BEGIN{bad=0} /^\//{bad=1} /(^|\/)\.\.($|\/)/{bad=1} END{exit bad?0:1}'; then
@@ -83,12 +90,10 @@ if [[ "$SCHEMA" == 2 ]]; then
   [[ -f "$STAGE/$COMMANDERD_PATH" && ! -L "$STAGE/$COMMANDERD_PATH" && -x "$STAGE/$COMMANDERD_PATH" ]] || { echo "native commanderd binary missing or not a regular executable file" >&2; exit 1; }
   ACTUAL_COMMANDERD_HASH="$(sha256sum "$STAGE/$COMMANDERD_PATH" | awk '{print $1}')"
   [[ "$ACTUAL_COMMANDERD_HASH" == "$COMMANDERD_HASH" ]] || { echo "native commanderd sha256 mismatch" >&2; exit 1; }
-  case "$(uname -s):$(uname -m)" in
-    Linux:x86_64) HOST_TARGET=x86_64-unknown-linux-gnu;;
-    Linux:aarch64|Linux:arm64) HOST_TARGET=aarch64-unknown-linux-gnu;;
-    *) echo "unsupported native host: $(uname -s)/$(uname -m)" >&2; exit 1;;
-  esac
-  [[ "$NATIVE_TARGET" == "$HOST_TARGET" ]] || { echo "native target mismatch: artifact=$NATIVE_TARGET host=$HOST_TARGET" >&2; exit 1; }
+  HOST_ARCH="$(host_native_arch)" || { echo "unsupported native host: $(uname -s)/$(uname -m)" >&2; exit 1; }
+  HOST_TARGET="$HOST_ARCH-unknown-linux-gnu"
+  EXPECTED_TARGET="${VERIFY_TARGET:-$HOST_TARGET}"
+  [[ "$NATIVE_TARGET" == "$EXPECTED_TARGET" ]] || { echo "native target mismatch: artifact=$NATIVE_TARGET host=$EXPECTED_TARGET" >&2; exit 1; }
   if (( REQUIRE_NATIVE == 1 )); then
     [[ "$GLIBC_REQUIRED" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "native artifact lacks glibc compatibility evidence" >&2; exit 1; }
     case "$NATIVE_BUILD_BACKEND" in
@@ -108,14 +113,16 @@ if [[ "$SCHEMA" == 2 ]]; then
       *) echo "native artifact has unsupported build backend: $NATIVE_BUILD_BACKEND" >&2; exit 1;;
     esac
   fi
-  if [[ -n "$GLIBC_REQUIRED" ]]; then
+  # A foreign target's glibc floor is enforced at build time; the probe below
+  # loads it against the cross sysroot, not this host's libc.
+  if [[ -n "$GLIBC_REQUIRED" && "$EXPECTED_TARGET" == "$HOST_TARGET" ]]; then
     HOST_GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
     [[ "$HOST_GLIBC" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "unable to determine host glibc version" >&2; exit 1; }
     HIGHEST_GLIBC="$(printf '%s\n%s\n' "$GLIBC_REQUIRED" "$HOST_GLIBC" | sort -Vu | tail -1)"
     [[ "$HIGHEST_GLIBC" == "$HOST_GLIBC" ]] || { echo "native glibc requirement exceeds host compatibility" >&2; exit 1; }
   fi
   set +e
-  COMMANDERD_SMOKE_OUTPUT="$("$STAGE/$COMMANDERD_PATH" 2>&1)"
+  COMMANDERD_SMOKE_OUTPUT="$(native_exec "$NATIVE_TARGET" "$STAGE/$COMMANDERD_PATH" 2>&1)"
   COMMANDERD_SMOKE_STATUS=$?
   set -e
   [[ $COMMANDERD_SMOKE_STATUS -eq 2 && "$COMMANDERD_SMOKE_OUTPUT" == *"usage: commanderd"* ]] || {

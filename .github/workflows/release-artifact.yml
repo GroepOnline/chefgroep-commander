@@ -20,11 +20,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every entry needs a registered runner with its arch label and must be
-        # listed in publish.env.RELEASE_TARGETS; ARM64 has no runner yet.
+        # Every target must be listed in publish.env.RELEASE_TARGETS. aarch64 is
+        # cross-built with the pinned Zig backend on X64 and probed under qemu
+        # (ADR-0019); `arch` is the runner label, not the artifact architecture.
         include:
           - arch: X64
             target: x86_64-unknown-linux-gnu
+            cross: false
+          - arch: X64
+            target: aarch64-unknown-linux-gnu
+            cross: true
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON(format('["self-hosted","Linux","{0}","artifact-pr"]', matrix.arch)) || fromJSON(format('["self-hosted","Linux","{0}","artifact-builder"]', matrix.arch)) }}
     timeout-minutes: 30
     env:
@@ -58,12 +63,12 @@ jobs:
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
-          COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
-          COMMANDER_NATIVE_ZIG_TARGET: ${{ github.event_name == 'pull_request' && format('{0}.2.36', matrix.target) || '' }}
+          COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && !matrix.cross && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
+          COMMANDER_NATIVE_ZIG_TARGET: ${{ (github.event_name == 'pull_request' || matrix.cross) && format('{0}.2.36', matrix.target) || '' }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          if [[ -n "$COMMANDER_NATIVE_ZIG_TARGET" ]]; then
             [[ "$(rustc -V | awk '{print $2}')" = "1.98.0" ]]
             [[ "$(zig version)" = "0.16.0" ]]
             [[ "$(cargo-zigbuild -V | awk '{print $2}')" = "0.23.4" ]]
@@ -77,13 +82,15 @@ jobs:
           echo "ARTIFACT=$artifact" >> "$GITHUB_ENV"
       - name: Verify artifact installer dry-run
         shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           hash="$(awk '{print $1}' "${ARTIFACT}.sha256")"
           HOME="$RUNNER_TEMP/commander-artifact-home" \
             COMMANDER_INSTALL_ROOT="$RUNNER_TEMP/commander-artifact-install" \
             XDG_CONFIG_HOME="$RUNNER_TEMP/commander-artifact-config" \
-            deploy/linux/install-artifact.sh --artifact="$ARTIFACT" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native
+            deploy/linux/install-artifact.sh --artifact="$ARTIFACT" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native --verify-target="$NATIVE_TARGET"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.target }}
@@ -121,7 +128,7 @@ jobs:
       - name: Gate and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TARGETS: x86_64-unknown-linux-gnu
+          RELEASE_TARGETS: x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
         shell: bash
         run: |
           set -euo pipefail

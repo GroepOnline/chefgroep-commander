@@ -177,7 +177,7 @@ test('release artifacts retain isolated PR builds and trusted container publishi
   const build = jobBlock(artifactWorkflow, 'build');
   assert.match(build, /github\.event_name == 'pull_request'.*artifact-pr.*artifact-builder/);
   assert.match(build, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
-  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ github\.event_name == 'pull_request'/);
+  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ \(github\.event_name == 'pull_request' \|\| matrix\.cross\)/);
   const publish = jobBlock(artifactWorkflow, 'publish');
   assert.match(publish, /^    runs-on: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m);
   assert.match(publish, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);

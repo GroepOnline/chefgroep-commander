@@ -36,6 +36,10 @@ install_system_deps() {
   command -v jq >/dev/null         || need+=(jq)
   command -v shellcheck >/dev/null || need+=(shellcheck)
   command -v docker >/dev/null     || need+=(docker.io)
+  # aarch64 release leg: cross ABI check and qemu startup probe (ADR-0019).
+  command -v qemu-aarch64 >/dev/null || need+=(qemu-user)
+  command -v aarch64-linux-gnu-objdump >/dev/null || need+=(binutils-aarch64-linux-gnu)
+  [ -d /usr/aarch64-linux-gnu/lib ] || need+=(libc6-arm64-cross)
   if [ "$(command -v node >/dev/null && node -v | cut -c2-3 || echo 0)" -lt 22 ]; then
     echo "system node < 22 or missing; install Node 22.x (deb.nodesource.com) first" >&2
     exit 1
@@ -54,12 +58,13 @@ install_tools() {
   fi
   "$HOME/.cargo/bin/rustup" toolchain install "$RUST_TOOLCHAIN" --profile minimal
   "$HOME/.cargo/bin/rustup" toolchain list | grep -F "$RUST_TOOLCHAIN-"
+  "$HOME/.cargo/bin/rustup" target add --toolchain "$RUST_TOOLCHAIN" aarch64-unknown-linux-gnu
 
   # uv (official installer, user-local) -> zig via the pinned ziglang tool.
   if ! command -v uv >/dev/null && [ ! -x "$HOME/.local/bin/uv" ]; then
     curl -fsSL https://astral.sh/uv/install.sh | bash
   fi
-  "$HOME/.local/bin/uv" tool install "ziglang==$ZIGLANG_VERSION"
+  "$(command -v uv || echo "$HOME/.local/bin/uv")" tool install "ziglang==$ZIGLANG_VERSION"
 
   # cargo-zigbuild pinned, installed with the pinned toolchain.
   if [ ! -x "$HOME/.cargo/bin/cargo-zigbuild" ] ||
@@ -82,6 +87,8 @@ verify() {
   [ "$("$HOME/.cargo/bin/rustc" +"$RUST_TOOLCHAIN" -V | awk '{print $2}')" = "$RUST_TOOLCHAIN" ] || { echo "FAIL rustc $RUST_TOOLCHAIN"; fail=1; }
   [ "$("$HOME/.local/bin/zig" version)" = "$ZIGLANG_VERSION" ] || { echo "FAIL zig $ZIGLANG_VERSION"; fail=1; }
   [ "$("$HOME/.cargo/bin/cargo-zigbuild" -V | awk '{print $2}')" = "$CARGO_ZIGBUILD_VERSION" ] || { echo "FAIL cargo-zigbuild $CARGO_ZIGBUILD_VERSION"; fail=1; }
+  "$HOME/.cargo/bin/rustup" target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -qx aarch64-unknown-linux-gnu || { echo "FAIL rust target aarch64-unknown-linux-gnu"; fail=1; }
+  command -v qemu-aarch64 >/dev/null && command -v aarch64-linux-gnu-objdump >/dev/null && [ -d /usr/aarch64-linux-gnu/lib ] || { echo "FAIL aarch64 cross probe tools"; fail=1; }
   [ "$("$RUNNER_ROOT/az-spot-commander-ci/config.sh" --version 2>/dev/null || echo none)" = "$RUNNER_VERSION" ] || echo "note: runner ci slot not provisioned yet"
   [ "$fail" = 0 ] && echo "verify OK: rustc=$RUST_TOOLCHAIN zig=$ZIGLANG_VERSION cargo-zigbuild=$CARGO_ZIGBUILD_VERSION"
   exit "$fail"

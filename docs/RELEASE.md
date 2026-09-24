@@ -27,9 +27,11 @@ Gates that fail closed:
 
 ## What the Release contains
 
-- native tarball (`schema_version` 2);
+For each target in `RELEASE_TARGETS` (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`; ADR-0019), all published together or not at all:
+
+- native tarball (`schema_version` 2) whose manifest `native_target` matches;
 - `.sha256` sidecar;
-- inner `SHA256SUMS`;
+- inner `SHA256SUMS`, published as `<tarball>.SHA256SUMS`;
 - provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`.
 
 Source-profile tarballs (`schema_version` 1) stay a development/compatibility bundle. They also carry `version`. They are not the production cutover artifact.
@@ -38,7 +40,7 @@ Host rollback (`deploy/linux/rollback.sh --to=previous|vendor|<git-sha>`) is a d
 
 ## After publish
 
-CHE-199 owns the vendor-off canary. Install the published tarball with `install-artifact.sh --require-native`. Do not retire vendor Desktop Commander until that canary and the rollback drill are green.
+CHE-199 owns the vendor-off canary. Install the published tarball for the host architecture with `install-artifact.sh --require-native`; on ARM64 hosts this is the first native proof of the cross-built artifact. Do not retire vendor Desktop Commander until that canary and the rollback drill are green.
 
 ## Complete Release Hierarchy
 

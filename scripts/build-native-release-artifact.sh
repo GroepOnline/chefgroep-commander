@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
+# shellcheck source=deploy/linux/native-exec.sh
+source "$ROOT/deploy/linux/native-exec.sh"
 SHA="${1:-$(git -C "$ROOT" rev-parse HEAD)}"
 OUT_DIR="${2:-$ROOT/dist}"
 BUILD_IMAGE="${COMMANDER_NATIVE_BUILD_IMAGE:-}"
@@ -80,8 +82,9 @@ else
   BINARY="$BUILD/target/release/commanderd"
 fi
 [[ -x "$BINARY" ]] || { echo "commanderd binary missing after build" >&2; exit 1; }
-command -v objdump >/dev/null 2>&1 || { echo "objdump is required to verify native ABI" >&2; exit 1; }
-GLIBC_REQUIRED="$(objdump -T "$BINARY" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -Vu | tail -1)"
+OBJDUMP="$(native_objdump "$TARGET")" || { echo "unsupported native target: $TARGET" >&2; exit 1; }
+command -v "$OBJDUMP" >/dev/null 2>&1 || { echo "$OBJDUMP is required to verify native ABI" >&2; exit 1; }
+GLIBC_REQUIRED="$("$OBJDUMP" -T "$BINARY" | grep -oE 'GLIBC_[0-9]+(\.[0-9]+)+' | sed 's/^GLIBC_//' | sort -Vu | tail -1)"
 [[ "$GLIBC_REQUIRED" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "unable to determine commanderd GLIBC requirement" >&2; exit 1; }
 if [[ -n "$GLIBC_MAX" ]]; then
   HIGHEST="$(printf '%s\n%s\n' "$GLIBC_REQUIRED" "$GLIBC_MAX" | sort -Vu | tail -1)"
@@ -92,7 +95,7 @@ if [[ -n "$GLIBC_MAX" ]]; then
 fi
 
 set +e
-SMOKE_OUTPUT="$("$BINARY" 2>&1)"
+SMOKE_OUTPUT="$(native_exec "$TARGET" "$BINARY" 2>&1)"
 SMOKE_STATUS=$?
 set -e
 [[ $SMOKE_STATUS -eq 2 && "$SMOKE_OUTPUT" == *"usage: commanderd"* ]] || {

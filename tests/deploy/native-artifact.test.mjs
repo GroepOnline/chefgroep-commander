@@ -383,7 +383,7 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(builder, /git -C "\$ROOT" archive "\$SHA"/);
   assert.match(builder, /cargo build[^\n]*--release --locked -p commanderd/);
   assert.match(builder, /native build image must be pinned by sha256 digest/);
-  assert.match(builder, /objdump -T/);
+  assert.match(builder, /"\$OBJDUMP" -T/);
   assert.match(builder, /above supported GLIBC_/);
   assert.match(builder, /--remap-path-prefix/);
 });
