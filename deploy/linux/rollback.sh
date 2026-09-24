@@ -20,6 +20,19 @@ assert_unit_install_root() {
     exit 1
   fi
 }
+# shellcheck source=deploy/linux/service-scope.sh
+source "$SCRIPT_DIR/service-scope.sh"
+read_commander_service_scope "$INSTALL_ROOT"
+if [[ "$USER_START_ALLOWED" != yes ]]; then
+  if (( RESTART == 1 )); then
+    echo "refusing restart: chefgroep-commander.service scope=${SCOPE}; systemctl --user would not restart the system unit" >&2
+    exit 1
+  fi
+  if [[ "$TO" == vendor && "$APPLY" == 1 ]]; then
+    echo "refusing vendor rollback: scope=${SCOPE}; systemctl --user would not stop the system unit" >&2
+    exit 1
+  fi
+fi
 if [[ "$TO" == vendor ]]; then
   echo "rollback_target=vendor"; echo "action=stop-first-party-only"; (( APPLY == 1 )) || exit 0
   systemctl --user disable --now chefgroep-commander.service 2>/dev/null || true

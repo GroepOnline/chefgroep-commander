@@ -134,6 +134,19 @@ fi
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
 (( NODE_MAJOR >= 22 )) || { echo "node>=22 required (got $NODE_MAJOR)" >&2; exit 1; }
 printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux_glibc_required=%s\nnative_build_backend=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$GLIBC_REQUIRED" "${NATIVE_BUILD_BACKEND:-container}" "$APPLY" "$ACTIVATE" "$START_MODE"
+# shellcheck source=deploy/linux/service-scope.sh
+source "$SCRIPT_DIR/service-scope.sh"
+read_commander_service_scope "$INSTALL_ROOT"
+printf 'service_scope=%s\ncurrent_kind=%s\nactivate_allowed=%s\nuser_start_allowed=%s\n' \
+  "$SCOPE" "$CURRENT_KIND" "$ACTIVATE_ALLOWED" "$USER_START_ALLOWED"
+if [[ "$START_MODE" != none && "$USER_START_ALLOWED" != yes ]]; then
+  echo "refusing ${START_MODE}: chefgroep-commander.service scope=${SCOPE}; systemctl --user would not control the running unit" >&2
+  exit 1
+fi
+if (( ACTIVATE == 1 )) && [[ "$ACTIVATE_ALLOWED" != yes ]]; then
+  echo "refusing activate: current_kind=${CURRENT_KIND} scope=${SCOPE}; directory current is the live tree, not a release symlink" >&2
+  exit 1
+fi
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
 assert_unit_install_root
 
@@ -290,7 +303,11 @@ NODE
     exit 1
   }
 fi
-install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
+if [[ "$SCOPE" == system || "$SCOPE" == conflict ]]; then
+  echo "user_unit=skipped"
+else
+  install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
+fi
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then
   cat > "$CONFIG_ROOT/env" <<ENV
 COMMANDER_HOST=127.0.0.1
