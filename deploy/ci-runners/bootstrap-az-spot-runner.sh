@@ -93,7 +93,7 @@ register_slot() {
   local dir="$RUNNER_ROOT/$slot"
   [ -n "${RUNNER_TOKEN:-}" ] || { echo "RUNNER_TOKEN env required" >&2; exit 2; }
   local labels; labels="$(slot_labels "$slot")"
-  [ ! -L "$dir" ] && [ ! -L "$dir/.runner" ] || { echo "symlinked runner directory/registration refused" >&2; exit 1; }
+  [ ! -L "$dir" ] && [ ! -L "$dir/.runner" ] && [ ! -L "$dir/.service" ] || { echo "symlinked runner directory/registration refused" >&2; exit 1; }
   mkdir -p "$dir"
   chmod 700 "$dir"
   for credential in "$dir/.credentials" "$dir/.credentials_rsaparams"; do
@@ -104,14 +104,19 @@ register_slot() {
     tar -xzf "$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" -C "$dir"
     "$dir/config.sh" --unattended --url "$REPO_URL" --token "$RUNNER_TOKEN" \
       --name "$slot" --labels "$labels" --replace
-    "$dir/svc.sh" install
+  fi
+  # Registration and systemd installation are separate steps. Recover a prior
+  # interrupted install without minting another runner identity. svc.sh requires
+  # root for system units, but the installed service must run as this operator.
+  if [ ! -f "$dir/.service" ]; then
+    sudo -n "$dir/svc.sh" install "$(id -un)"
   fi
   # config.sh may regenerate these files even when the directory already existed.
   for credential in "$dir/.credentials" "$dir/.credentials_rsaparams"; do
     [ ! -L "$credential" ] || { echo "symlinked runner credential refused" >&2; exit 1; }
     [ ! -f "$credential" ] || chmod 600 "$credential"
   done
-  "$dir/svc.sh" start || true
+  sudo -n "$dir/svc.sh" start
   systemctl is-active "actions.runner.GroepOnline-chefgroep-commander.$slot.service"
 }
 

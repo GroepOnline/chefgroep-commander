@@ -61,8 +61,11 @@ infrastructure step, never part of a source-only test.
 
 The wrapper validates slot names before minting a short-lived registration
 token and streams that credential on SSH stdin, not in process arguments.
-Existing runner directories only get `svc.sh start`; initial registration
-uses `--replace` so stale offline registrations are retaken, not duplicated.
+Initial registration uses `--replace` so stale offline registrations are
+retaken, not duplicated. A registered runner missing its `.service` marker
+gets its system service installed without registering again. Installation and
+startup use noninteractive `sudo`; the service runs as the invoking runner
+user. Missing sudo authority or a failed startup stops provisioning.
 
 Toolchain-only check on the VM:
 

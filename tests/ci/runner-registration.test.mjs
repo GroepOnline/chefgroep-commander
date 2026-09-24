@@ -7,6 +7,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../../deploy/ci-runners/register-az-spot-commander-runners.sh', import.meta.url));
+function mockSudo(dir) {
+  // Services refuse direct invocation, just like GitHub's root-only svc.sh.
+  fs.writeFileSync(path.join(dir, 'sudo'), '#!/bin/sh\n[ "$1" = -n ] || exit 90\nshift\nexport MOCK_ROOT=1\nexec "$@"\n', { mode: 0o700 });
+}
 function run(slot) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-runner-mock-'));
   const argsFile = path.join(dir, 'ssh-args');
@@ -60,6 +64,7 @@ test('register_slot resolves its target dir with nounset and an existing slot', 
     fs.mkdirSync(slotDir, { recursive: true });
     fs.writeFileSync(path.join(slotDir, '.runner'), '{}');
     fs.writeFileSync(path.join(slotDir, 'svc.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    mockSudo(dir);
     fs.writeFileSync(path.join(dir, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o700 });
     const bootstrap = fileURLToPath(new URL('../../deploy/ci-runners/bootstrap-az-spot-runner.sh', import.meta.url));
     const source = fs.readFileSync(bootstrap, 'utf8');
@@ -89,6 +94,7 @@ test('registration hardens an existing runner directory and credentials', () => 
     fs.writeFileSync(path.join(slotDir, '.credentials'), 'fake-test-value', { mode: 0o664 });
     fs.chmodSync(path.join(slotDir, '.credentials'), 0o664);
     fs.writeFileSync(path.join(slotDir, 'svc.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    mockSudo(dir);
     fs.writeFileSync(path.join(dir, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o700 });
     const bootstrap = fileURLToPath(new URL('../../deploy/ci-runners/bootstrap-az-spot-runner.sh', import.meta.url));
     const source = fs.readFileSync(bootstrap, 'utf8');
@@ -111,5 +117,40 @@ test('registration hardens an existing runner directory and credentials', () => 
     assert.notEqual(unsafe.status, 0);
     assert.match(unsafe.stderr, /symlinked runner credential refused/);
     assert.equal(fs.statSync(external).mode & 0o777, 0o664);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('registered runner recovers a missing system service and fails if service startup fails', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-runner-service-'));
+  try {
+    const slot = 'az-spot-commander-ci';
+    const slotDir = path.join(dir, 'actions-runners', slot);
+    const calls = path.join(dir, 'service-calls');
+    fs.mkdirSync(slotDir, { recursive: true });
+    fs.writeFileSync(path.join(slotDir, '.runner'), '{}');
+    fs.writeFileSync(path.join(slotDir, 'svc.sh'), `#!/bin/sh
+[ "$MOCK_ROOT" = 1 ] || { echo 'Must run as sudo' >&2; exit 1; }
+printf '%s\\n' "$*" >> "$SERVICE_CALLS"
+case "$1" in
+  install) [ "$2" = "$(id -un)" ] || exit 2; touch "$(dirname "$0")/.service" ;;
+  start) [ "$FAIL_START" != 1 ] || exit 7 ;;
+esac
+`, { mode: 0o700 });
+    mockSudo(dir);
+    fs.writeFileSync(path.join(dir, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o700 });
+    const bootstrap = fileURLToPath(new URL('../../deploy/ci-runners/bootstrap-az-spot-runner.sh', import.meta.url));
+    const env = { PATH: `${dir}:/usr/bin:/bin`, HOME: dir, RUNNER_TOKEN: 'ghs_fake', SERVICE_CALLS: calls };
+    const invoke = (extra = {}) => spawnSync('bash', [bootstrap, 'register', slot], {
+      encoding: 'utf8', timeout: 5000, env: { ...env, ...extra },
+    });
+    const first = invoke();
+    assert.equal(first.status, 0, first.stderr);
+    const user = spawnSync('id', ['-un'], { encoding: 'utf8' }).stdout.trim();
+    assert.equal(fs.readFileSync(calls, 'utf8'), `install ${user}\nstart\n`);
+    assert.equal(invoke().status, 0);
+    assert.equal(fs.readFileSync(calls, 'utf8'), `install ${user}\nstart\nstart\n`);
+    const failed = invoke({ FAIL_START: '1' });
+    assert.equal(failed.status, 7);
+    assert.doesNotMatch(failed.stdout, /active/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
