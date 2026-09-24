@@ -13,8 +13,9 @@ if (url.protocol !== 'http:' || (url.hostname !== '127.0.0.1' && url.hostname !=
   console.error(`refusing non-loopback URL: ${url.href}`);
   process.exit(1);
 }
+const host = url.hostname === 'localhost' ? '127.0.0.1' : url.hostname;
 const port = Number(url.port || 80);
-const origin = `${url.protocol}//${url.hostname}:${port}`;
+const origin = `${url.protocol}//${host}:${port}`;
 
 function fail(message) {
   console.error(`FAIL ${message}`);
@@ -56,7 +57,7 @@ async function rpc(method, params, id) {
   const response = await fetch(`${origin}/mcp`, {
     method: 'POST',
     headers: {
-      host: `${url.hostname}:${port}`,
+      host: `${host}:${port}`,
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
       'mcp-protocol-version': '2025-03-26',
@@ -70,7 +71,7 @@ async function rpc(method, params, id) {
   return message.result;
 }
 
-await listen(url.hostname === 'localhost' ? '127.0.0.1' : url.hostname, port);
+await listen(host, port);
 const healthResponse = await fetch(`${origin}/healthz`);
 const healthText = await healthResponse.text();
 if (healthResponse.status !== 200) fail(`/healthz HTTP ${healthResponse.status}: ${healthText}`);
@@ -119,8 +120,7 @@ if (
   fail(`contract safety ${contractText}`);
 }
 if (
-  /token|secret|password|authorization/i.test(contractText) &&
-  contract.secrets_included !== false
+  /token|secret|password|authorization/i.test(contractText.replaceAll('"secrets_included"', ''))
 ) {
   fail('contract text looks like a secret dump');
 }
@@ -128,7 +128,7 @@ if (
 const summary = {
   ok: true,
   url: origin,
-  listening: `${url.hostname}:${port}`,
+  listening: `${host}:${port}`,
   health_status: health.status,
   protocol_version: initialized.protocolVersion,
   server: initialized.serverInfo,
