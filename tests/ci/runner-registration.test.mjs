@@ -154,3 +154,57 @@ esac
     assert.doesNotMatch(failed.stdout, /active/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('register refuses to extract before a verified runner tarball exists', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-runner-tarball-'));
+  try {
+    const bootstrap = fileURLToPath(new URL('../../deploy/ci-runners/bootstrap-az-spot-runner.sh', import.meta.url));
+    const result = spawnSync('bash', [bootstrap, 'register', 'az-spot-commander-ci'], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { PATH: '/usr/bin:/bin', HOME: dir, RUNNER_TOKEN: 'ghs_fake' },
+    });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /runner tarball missing or failed digest check/);
+    assert.equal(fs.existsSync(path.join(dir, 'actions-runners', 'az-spot-commander-ci', 'config.sh')), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('system package install is noninteractive and node older than 22 stops first', () => {
+  const bootstrap = fileURLToPath(new URL('../../deploy/ci-runners/bootstrap-az-spot-runner.sh', import.meta.url));
+  const source = fs.readFileSync(bootstrap, 'utf8');
+  const start = source.indexOf('install_system_deps() {');
+  const end = source.indexOf('\ninstall_tools() {', start);
+  assert.ok(start >= 0 && end > start);
+  const fn = source.slice(start, end);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-runner-deps-'));
+  try {
+    const sudoLog = path.join(dir, 'sudo-log');
+    fs.writeFileSync(path.join(dir, 'node'), '#!/bin/sh\nif [ "$1" = "-p" ]; then printf "%s\\n" "$FAKE_NODE_MAJOR"; exit 0; fi\nexit 1\n', { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'sudo'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$SUDO_LOG"\nexit 0\n', { mode: 0o700 });
+    const scriptText = `set -euo pipefail\n${fn}\ninstall_system_deps\n`;
+    const bash = '/bin/bash';
+    const old = spawnSync(bash, ['-c', scriptText], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir, FAKE_NODE_MAJOR: '20', SUDO_LOG: sudoLog },
+    });
+    assert.notEqual(old.status, 0);
+    assert.match(old.stderr, /system node < 22/);
+    assert.equal(fs.existsSync(sudoLog), false);
+    const current = spawnSync(bash, ['-c', scriptText], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { PATH: dir, HOME: dir, FAKE_NODE_MAJOR: '22', SUDO_LOG: sudoLog },
+    });
+    assert.equal(current.status, 0, current.stderr);
+    const sudoArgs = fs.readFileSync(sudoLog, 'utf8');
+    assert.match(sudoArgs, /^-n apt-get update -y$/m);
+    assert.match(sudoArgs, /^-n apt-get install -y /m);
+    assert.doesNotMatch(sudoArgs, /^apt-get /m);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
