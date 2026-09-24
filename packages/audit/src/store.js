@@ -17,6 +17,40 @@ const SCHEMA_SQL = fs.readFileSync(
   'utf8'
 );
 
+// A fully initialized audit database must reopen read-only while another
+// process holds its append transaction. Replaying CREATE/INSERT on every
+// connection takes a writer lock and can time out on shared CI hosts.
+const REQUIRED_SCHEMA_OBJECTS = Object.freeze([
+  'events', 'blobs', 'checkpoints', 'meta', 'events_fts',
+  'events_type_device_idx', 'events_type_principal_idx',
+  'events_execution_adapter_idx', 'events_execution_repo_idx',
+  'events_ai', 'events_no_update', 'events_no_delete',
+  'blobs_no_update', 'blobs_no_delete',
+  'checkpoints_no_update', 'checkpoints_no_delete',
+]);
+
+function schemaReady(db) {
+  const names = new Set(
+    db.prepare('SELECT name FROM sqlite_schema').all().map(({ name }) => name)
+  );
+  if (!REQUIRED_SCHEMA_OBJECTS.every((name) => names.has(name))) return false;
+  return db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get()?.value === '1';
+}
+
+function initializeSchema(db) {
+  if (schemaReady(db)) return;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    // Another process may have initialized the schema while this connection
+    // waited for the writer lock. Recheck after acquiring it.
+    if (!schemaReady(db)) db.exec(SCHEMA_SQL);
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch { /* transaction may already be closed */ }
+    throw error;
+  }
+}
+
 const BANNED_HOME_DIRS = ['.claude-server-commander', '.desktop-commander-device'];
 
 export class TamperError extends Error {
@@ -162,9 +196,14 @@ export class AuditStore {
     assertIsolatedAuditPath(dbPath);
     this.path = dbPath;
     this.db = new DatabaseSync(dbPath);
-    this.db.exec('PRAGMA busy_timeout = 5000');
-    this.db.exec('PRAGMA foreign_keys = ON');
-    this.db.exec(SCHEMA_SQL);
+    try {
+      this.db.exec('PRAGMA busy_timeout = 15000');
+      this.db.exec('PRAGMA foreign_keys = ON');
+      initializeSchema(this.db);
+    } catch (error) {
+      this.db.close();
+      throw error;
+    }
   }
 
   head() {
