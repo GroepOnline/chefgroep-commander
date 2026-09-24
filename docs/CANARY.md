@@ -107,6 +107,80 @@ Defaults:
 - config: `~/.config/chefgroep-commander/env`
 - versioned releases: `~/.local/share/chefgroep-commander/releases/<sha>`
 
+## System-unit ARM64 canary
+
+`install-artifact.sh`, `rollback.sh`, and `doctor.sh` target a **user** unit. A host that already runs `chefgroep-commander.service` from `/etc/systemd/system` is a different install. On that host `systemctl --user` does not see the running process, `--start` would try to bind `127.0.0.1:18791` a second time, and `--activate` refuses to replace a directory `current` (the live source tree is not a release symlink and has no `release-manifest.json`, so `rollback.sh` cannot restore it).
+
+Observed on `bc-scan-arm` (Ubuntu 24.04 aarch64, glibc 2.39, Node 22 with `node:sqlite` FTS5): the system unit runs as `ubuntu`, `WorkingDirectory` is `~/.local/share/chefgroep-commander/current` (a directory), `EnvironmentFile` is `~/.config/chefgroep-commander/env`, and `ExecStart` is that user's Node plus a relative `packages/gateway/src/cli.mjs`. Health is loopback `:18791/healthz`. Leave the system unit file in place. Do not install the shipped user unit over it: that file has no `User=` and uses `WantedBy=default.target`.
+
+Do not stop or edit `desktop-commander-remote.service`, Brain, Qdrant, Postgres, Kater, or the MCP bridge. Do not print env values. `Linger=yes` is already set for `ubuntu`; it does not make the system unit a user unit.
+
+`install-artifact.sh` prints `service_scope`, `current_kind`, `activate_allowed`, and `user_start_allowed` after artifact verification. Scope `system` skips the user unit file. `--activate` fails while `current` is a directory. `--start` and `--restart` fail while a system unit owns the name. `rollback.sh --restart` and `rollback.sh --to=vendor --apply` fail the same way. `doctor.sh` reports `service_scope=system` from the system manager.
+
+An already configured `COMMANDER_DEVICE_ID` is kept when it is a single durable token (`dev_…` or a hostname token). `--apply` must not mint a new id over the live one.
+
+Once a release tarball contains `aarch64-unknown-linux-gnu` `bin/commanderd` (cross-build lands with the fleet-convergence work; `--verify-target` there is dry-run only):
+
+1. Copy the tarball and `.sha256` sidecar to the host. As `ubuntu`, dry-run and stop if scope, kind, or target is wrong. No approval yet:
+
+```bash
+bash deploy/linux/install-artifact.sh \
+  --artifact=RELEASE.tar.gz --sha256=SHA256 --expected-sha=GIT_SHA --require-native
+```
+
+Expect `service_scope=system`, `current_kind=directory`, `activate_allowed=no`, `user_start_allowed=no`, and `native_target=aarch64-unknown-linux-gnu`.
+
+2. Stage only. This writes `releases/<sha>` and does not switch `current`, start a unit, or write a user unit:
+
+```bash
+bash deploy/linux/install-artifact.sh \
+  --artifact=RELEASE.tar.gz --sha256=SHA256 --expected-sha=GIT_SHA --require-native --apply
+```
+
+3. **Approval.** Stop the system unit. Do not disable it, and do not touch any other unit:
+
+```bash
+sudo systemctl stop chefgroep-commander.service
+```
+
+4. As `ubuntu`, preserve the directory tree, then copy the env file beside itself (`env.pre-native-canary`) without printing it. Preserve refuses while the service is active and refuses to overwrite `preserved-source`:
+
+```bash
+bash deploy/linux/preserve-directory-current.sh
+bash deploy/linux/preserve-directory-current.sh --apply
+cp -a ~/.config/chefgroep-commander/env ~/.config/chefgroep-commander/env.pre-native-canary
+```
+
+5. Activate the staged release. Do not pass `--start` or `--restart`:
+
+```bash
+bash deploy/linux/install-artifact.sh \
+  --artifact=RELEASE.tar.gz --sha256=SHA256 --expected-sha=GIT_SHA \
+  --require-native --apply --activate
+```
+
+`current` becomes a symlink. The env file gains `COMMANDER_COMMANDERD_BIN` pointed at `current/bin/commanderd`. The system unit's relative `cli.mjs` path still matches.
+
+6. **Approval.** Start the same system unit, then read only `status`, `release`, and `runtime.native` from `/healthz`:
+
+```bash
+sudo systemctl start chefgroep-commander.service
+bash deploy/linux/doctor.sh --require-native
+systemctl is-active desktop-commander-remote.service
+```
+
+7. Rollback of this first cut is the preserved directory, not `rollback.sh --to=previous` (that tree has no release manifest). **Approval** to stop and start again:
+
+```bash
+sudo systemctl stop chefgroep-commander.service
+rm -f ~/.local/share/chefgroep-commander/current
+mv ~/.local/share/chefgroep-commander/preserved-source ~/.local/share/chefgroep-commander/current
+cp -a ~/.config/chefgroep-commander/env.pre-native-canary ~/.config/chefgroep-commander/env
+sudo systemctl start chefgroep-commander.service
+```
+
+After `current` is a symlink to a manifest release, a later release rollback is `rollback.sh --to=previous --apply` **without** `--restart`, then the same approved `sudo systemctl restart chefgroep-commander.service`. `--restart` on this scope fails closed on purpose.
+
 ## Canary gates
 
 1. Vendor Desktop Commander remains running and unchanged.
@@ -119,7 +193,9 @@ Defaults:
 
 ## Rollback
 
-Stop only the first-party unit:
+A system-unit host follows [System-unit ARM64 canary](#system-unit-arm64-canary). `systemctl --user` does not control that unit.
+
+Stop only the first-party user unit:
 
 ```bash
 systemctl --user disable --now chefgroep-commander.service

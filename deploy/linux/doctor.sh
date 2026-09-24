@@ -32,14 +32,22 @@ if (( NODE_MAJOR < 22 )); then
   exit 1
 fi
 
-ACTIVE="$(systemctl --user is-active chefgroep-commander.service 2>/dev/null || true)"
-ENABLED="$(systemctl --user is-enabled chefgroep-commander.service 2>/dev/null || true)"
+# shellcheck source=deploy/linux/service-scope.sh
+source "$SCRIPT_DIR/service-scope.sh"
+read_commander_service_scope "$INSTALL_ROOT"
+if [[ "$SCOPE" == system ]]; then
+  ACTIVE="$(systemctl is-active chefgroep-commander.service 2>/dev/null || true)"
+  ENABLED="$(systemctl is-enabled chefgroep-commander.service 2>/dev/null || true)"
+else
+  ACTIVE="$(systemctl --user is-active chefgroep-commander.service 2>/dev/null || true)"
+  ENABLED="$(systemctl --user is-enabled chefgroep-commander.service 2>/dev/null || true)"
+fi
 CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || echo missing)"
 DOCTOR_ARGS=()
 (( REQUIRE_NATIVE == 1 )) && DOCTOR_ARGS+=(--require-native)
 (( ALLOW_LOST == 1 )) && DOCTOR_ARGS+=(--allow-lost)
 
-printf 'service_active=%s\nservice_enabled=%s\ncurrent=%s\n' "$ACTIVE" "$ENABLED" "$CURRENT"
+printf 'service_scope=%s\nservice_active=%s\nservice_enabled=%s\ncurrent=%s\n' "$SCOPE" "$ACTIVE" "$ENABLED" "$CURRENT"
 
 set +e
 HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/healthz")"
