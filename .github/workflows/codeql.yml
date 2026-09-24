@@ -59,7 +59,9 @@ jobs:
           queries: security-extended
           # Host RAM/CPU discovery can exceed the runner cgroup budget.
           ram: 3072
-          threads: 2
+          # Two shared CI runners and other repositories compete for just 2 vCPUs.
+          # One analysis thread avoids starving the mandatory Node suites.
+          threads: 1
           config: |
             paths-ignore:
               - vendor
@@ -69,4 +71,6 @@ jobs:
         with:
           category: '/language:${{ matrix.language }}'
           ram: 3072
-          threads: 2
+          # Two shared CI runners and other repositories compete for just 2 vCPUs.
+          # One analysis thread avoids starving the mandatory Node suites.
+          threads: 1

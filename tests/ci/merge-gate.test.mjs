@@ -237,6 +237,7 @@ test('CodeQL separates PR and trusted runner selection with bounded resources', 
   for (const phase of ['init', 'analyze']) {
     const step = analyze.match(new RegExp(`uses: github/codeql-action/${phase}@[^\\n]+\\n        with:([\\s\\S]*?)(?=^      -|$(?![\\s\\S]))`, 'm'))?.[1] || '';
     assert.match(step, /^          ram: 3072\s*$/m, phase);
-    assert.match(step, /^          threads: 2\s*$/m, phase);
+    // The shared Spot host has two total vCPUs across six services.
+    assert.match(step, /^          threads: 1\s*$/m, phase);
   }
 });

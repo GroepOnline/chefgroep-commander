@@ -1,5 +1,21 @@
 # az-spot-commander CI runners
 
+SECURITY AND CAPACITY HOLD (observed 2026-09-24): the three Commander runners
+share one 2-vCPU Spot VM with the ChefFactory and kater runners. All five
+runner directories are owned by `runneradm`, which has `sudo`, `docker` and
+`lxd` group membership. The `pr-isolated` GitHub label is only a scheduling
+selector, **not an operating-system or repository security boundary**.
+The live directories and credential files have been restricted to mode 0700
+and 0600, and the bootstrap enforces those permissions on registration. This
+prevents other Unix users reading them but does **not** isolate runners that
+still share `runneradm`, nor does it undo exposure to previous jobs. Do not
+run untrusted third-party PR code on the shared host. Migrate the PR workers
+to a dedicated, disposable host without privileged groups; keep artifact and
+trusted release publication on separate trust lanes. Isolate or retire the
+other same-UID runners before treating this machine as hardened. An Azure
+Spot quota of three low-priority cores (two already consumed) currently
+prevents adding another two-core Spot VM without an approved increase.
+
 The three repo runners for this repository run on the Azure spot VM
 `az-spot-runner-01` (`rg-gh-runners-weu`, West Europe, `Standard_E2as_v7`,
 eviction policy `Deallocate`) as user `runneradm`, managed by plain

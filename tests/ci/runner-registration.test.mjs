@@ -77,3 +77,39 @@ test('register_slot resolves its target dir with nounset and an existing slot', 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('registration hardens an existing runner directory and credentials', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-runner-permissions-'));
+  try {
+    const root = path.join(dir, 'actions-runners');
+    const slotDir = path.join(root, 'az-spot-commander-ci');
+    fs.mkdirSync(slotDir, { recursive: true, mode: 0o755 });
+    fs.chmodSync(slotDir, 0o755);
+    fs.writeFileSync(path.join(slotDir, '.runner'), '{}');
+    fs.writeFileSync(path.join(slotDir, '.credentials'), 'fake-test-value', { mode: 0o664 });
+    fs.chmodSync(path.join(slotDir, '.credentials'), 0o664);
+    fs.writeFileSync(path.join(slotDir, 'svc.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o700 });
+    const bootstrap = fileURLToPath(new URL('../../deploy/ci-runners/bootstrap-az-spot-runner.sh', import.meta.url));
+    const source = fs.readFileSync(bootstrap, 'utf8');
+    const fn = source.slice(source.indexOf('register_slot() {'), source.indexOf('\ncase "${1:-}" in'));
+    const scriptText = `set -euo pipefail\nRUNNER_ROOT="$1"\nRUNNER_TOKEN=ghs_fake\nslot_labels() { echo pr-isolated; }\n${fn}\nregister_slot az-spot-commander-ci\n`;
+    const result = spawnSync('bash', ['-c', scriptText, 'mock', root], {
+      encoding: 'utf8', timeout: 5000, env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.statSync(slotDir).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(path.join(slotDir, '.credentials')).mode & 0o777, 0o600);
+    const external = path.join(dir, 'external-credential');
+    fs.writeFileSync(external, 'never-chmod', { mode: 0o664 });
+    fs.chmodSync(external, 0o664);
+    fs.rmSync(path.join(slotDir, '.credentials'));
+    fs.symlinkSync(external, path.join(slotDir, '.credentials'));
+    const unsafe = spawnSync('bash', ['-c', scriptText, 'mock', root], {
+      encoding: 'utf8', timeout: 5000, env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+    });
+    assert.notEqual(unsafe.status, 0);
+    assert.match(unsafe.stderr, /symlinked runner credential refused/);
+    assert.equal(fs.statSync(external).mode & 0o777, 0o664);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
