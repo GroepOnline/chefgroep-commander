@@ -96,7 +96,7 @@ jobs:
           name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
           compression-level: 0
 
   publish:
