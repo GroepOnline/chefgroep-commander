@@ -45,7 +45,10 @@ targets. Existing Commander policy still applies. The complete action mapping,
 session identity contract, audit behavior and revocation limits are in
 [ADR-0015](../../docs/adr/ADR-0015-optional-oauth-introspection.md).
 
-The gateway remains bound to loopback. The ingress must route `/mcp` and the
+The default listener is loopback. `COMMANDER_FLEET_HOST` may add the host's tailnet
+address; that address is reachability, not a caller identity, and the process
+will not listen there unless a bearer token or `COMMANDER_OAUTH_AUTHORIZATION_SERVER`
+is configured. Public wildcards stay refused. The ingress must route `/mcp` and the
 advertised `/.well-known/oauth-protected-resource...` path to this gateway.
 
 ## Remote hops
