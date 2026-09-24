@@ -98,4 +98,15 @@ else
   printf 'adapter_id=\nadapter_type=\nadapter_state=absent\nadapter_healthy=false\nadapter_ready=false\nadapter_health_is_not_commander_health=true\n'
 fi
 
+# Update awareness (report only; never gates doctor). Exit 3 = update available.
+if [[ -x "$SCRIPT_DIR/update.sh" ]]; then
+  UPDATE_STATUS=0
+  "$SCRIPT_DIR/update.sh" --check >/dev/null 2>&1 || UPDATE_STATUS=$?
+  case "$UPDATE_STATUS" in
+    0) printf 'update_status=current\n';;
+    3) printf 'update_status=available\n';;
+    *) printf 'update_status=unknown\n';;
+  esac
+fi
+
 exit "$GATE"
