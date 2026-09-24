@@ -40,13 +40,16 @@ install_system_deps() {
   command -v qemu-aarch64 >/dev/null || need+=(qemu-user)
   command -v aarch64-linux-gnu-objdump >/dev/null || need+=(binutils-aarch64-linux-gnu)
   [ -d /usr/aarch64-linux-gnu/lib ] || need+=(libc6-arm64-cross)
-  if [ "$(command -v node >/dev/null && node -v | cut -c2-3 || echo 0)" -lt 22 ]; then
+  local node_major
+  node_major="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+  if [ "$node_major" -lt 22 ]; then
     echo "system node < 22 or missing; install Node 22.x (deb.nodesource.com) first" >&2
     exit 1
   fi
   if [ "${#need[@]}" -gt 0 ]; then
-    sudo apt-get update -y
-    sudo apt-get install -y "${need[@]}"
+    # Noninteractive: a password prompt would hang an SSH provisioner.
+    sudo -n apt-get update -y
+    sudo -n apt-get install -y "${need[@]}"
   fi
 }
 
@@ -108,7 +111,12 @@ register_slot() {
     [ ! -f "$credential" ] || chmod 600 "$credential"
   done
   if [ ! -f "$dir/.runner" ]; then
-    tar -xzf "$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" -C "$dir"
+    local tarball="$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
+    if [ ! -f "$tarball" ] || ! printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check --status; then
+      echo "runner tarball missing or failed digest check; run: $0 tools" >&2
+      exit 1
+    fi
+    tar -xzf "$tarball" -C "$dir"
     "$dir/config.sh" --unattended --url "$REPO_URL" --token "$RUNNER_TOKEN" \
       --name "$slot" --labels "$labels" --replace
   fi
