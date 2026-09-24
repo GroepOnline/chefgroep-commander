@@ -118,10 +118,11 @@ function normalizePeer(address) {
  * A tailnet peer on the tailnet fleet bind is the ADR-0007 addendum exception.
  * Every other peer, including a loopback tunnel hitting that fleet bind, must authenticate.
  */
-export function anonymousMcpAllowed(bindHost, remoteAddress) {
-  if (isLoopback(bindHost)) return true;
+export function anonymousMcpAllowed(bindHost, remoteAddress, { bearerConfigured = false } = {}) {
+  const local = normalizePeer(bindHost);
+  if (isLoopback(local)) return !bearerConfigured;
   const peer = normalizePeer(remoteAddress);
-  return isTailnetAddress(bindHost) && isTailnetAddress(peer);
+  return isTailnetAddress(local) && isTailnetAddress(peer);
 }
 
 function bindRefused(host) {
@@ -612,7 +613,7 @@ export function createGateway(options) {
   const appSurface = options.appUi === true ? createAppSurface({ bearerToken: options.bearerToken, authConfigured, domain: options.appDomain }) : null;
   const deviceId = options.deviceId;
   const cwd = options.cwd;
-  const { host } = resolveGatewayBind(options, options.env);
+  const { host, fleetHost } = resolveGatewayBind(options, options.env);
   const authorizationServer = resolveAuthorizationServer(options, options.env);
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
   if (!deviceId) throw new Error('createGateway requires deviceId');
@@ -1672,12 +1673,11 @@ export function createGateway(options) {
 
     let identity = anonymousIdentity;
     try {
+      const bindHost = req.socket?.localAddress || host;
       if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken)) identity = staticIdentity;
+      else if (anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, { bearerConfigured: Boolean(bearerToken) })) identity = anonymousIdentity;
       else if (oauth) identity = await oauth.authenticate(req.headers.authorization);
-      else if (bearerToken) throw new GatewayAuthenticationError('unauthorized');
-      else if (!anonymousMcpAllowed(host, req.socket?.remoteAddress)) {
-        throw new GatewayAuthenticationError('unauthorized');
-      }
+      else throw new GatewayAuthenticationError('unauthorized');
       if (identity.kind === 'oauth' && !identity.scopes.includes('commander:read')) {
         const error = new GatewayAuthenticationError('insufficient scope', 403, 'insufficient_scope');
         error.scope = 'commander:read';
@@ -1804,6 +1804,7 @@ export function createGateway(options) {
     res.end(JSON.stringify(body));
   });
 
+  const extraServers = [];
   return {
     server,
     deviceId,
@@ -1820,12 +1821,23 @@ export function createGateway(options) {
         server.listen(port, host, () => {
           server.removeListener('error', onError);
           const addr = server.address();
-          resolve({
+          const openFleet = fleetHost && fleetHost !== host
+            ? new Promise((resolveFleet, rejectFleet) => {
+              const fleetServer = http.createServer();
+              fleetServer.on('request', (req, res) => server.emit('request', req, res));
+              fleetServer.once('error', rejectFleet);
+              fleetServer.listen(port, fleetHost, () => {
+                extraServers.push(fleetServer);
+                resolveFleet();
+              });
+            })
+            : Promise.resolve();
+          openFleet.then(() => resolve({
             host: addr.address,
             port: addr.port,
             url: `http://${addr.address}:${addr.port}/mcp`,
             healthUrl: `http://${addr.address}:${addr.port}/healthz`,
-          });
+          }), reject);
         });
       });
       try {
@@ -1840,9 +1852,9 @@ export function createGateway(options) {
       try {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
-      await new Promise((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      });
+      await Promise.all([server, ...extraServers].map((item) => new Promise((resolve, reject) => {
+        item.close((err) => (err ? reject(err) : resolve()));
+      })));
       await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
       taskSupervisor.dispose?.();
       } catch (err) {

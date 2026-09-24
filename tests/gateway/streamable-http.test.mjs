@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import { createGateway, isTailnetAddress, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
+import { anonymousMcpAllowed, createGateway, isTailnetAddress, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
@@ -171,6 +171,13 @@ test('fleet bind classification accepts only CGNAT and Tailscale IPv6', () => {
     assert.equal(isTailnetAddress(rejected), false, rejected);
     assert.throws(() => resolveGatewayBind({}, { COMMANDER_FLEET_HOST: rejected }), /not loopback/);
   }
+});
+
+test('tailnet peers skip bearer auth and loopback does not', () => {
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1'), true);
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { bearerConfigured: true }), false);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86', { bearerConfigured: true }), true);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '203.0.113.10', { bearerConfigured: true }), false);
 });
 
 test('createGateway rejects 0.0.0.0 and accepts a tailnet fleet host', () => {
