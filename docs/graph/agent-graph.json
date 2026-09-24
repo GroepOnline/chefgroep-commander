@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "4e01dc06b3cf23c3aa249f046b27b57ff407e18f94f76823eb9486de28110f4c",
+  "input_sha256": "0fdad945d7c7f0f4dee318edaca46f3b374a4059bc201fc086807553d40b7705",
   "source_files": 152,
-  "test_files": 147,
+  "test_files": 148,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -611,6 +611,14 @@
       "label": "deploy/remote-install.test.mjs",
       "kind": "test",
       "source": "tests/deploy/remote-install.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/runtime-deps-lifetime.test.mjs",
+      "label": "deploy/runtime-deps-lifetime.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/runtime-deps-lifetime.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4516,7 +4524,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 185
+          "line": 192
         }
       ]
     },
@@ -4528,7 +4536,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 239
+          "line": 246
         }
       ]
     },
@@ -4540,7 +4548,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 130
+          "line": 137
         }
       ]
     },
@@ -4552,7 +4560,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 99
+          "line": 103
         }
       ]
     },
@@ -4612,7 +4620,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 159
+          "line": 166
         }
       ]
     },
