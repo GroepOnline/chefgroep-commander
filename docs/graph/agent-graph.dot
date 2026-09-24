@@ -113,6 +113,7 @@ digraph ChefCommander {
   "module:packages/mcp-compat" -> "module:packages/jobs" [label="imports"];
   "module:packages/mcp-compat" -> "module:packages/policy" [label="imports"];
   "module:packages/mcp-compat" -> "module:packages/protocol" [label="imports"];
+  "module:packages/policy" -> "module:packages/audit" [label="imports"];
   "module:packages/tasks" -> "module:packages/jobs" [label="imports"];
   "module:packages/tasks" -> "module:packages/protocol" [label="imports"];
   "skill:verify-chefgroep-commander" -> "module:packages/gateway" [label="references"];

@@ -1,8 +1,8 @@
 # Generated code graph
 
-> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `52884cceb8ea2fc7cd2c34837248e923c67be9bf0eef8d018963a54b641337b9`. Inputs: 321 tracked files.
+> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `e67dd50412a4066ea5861393ca523bd24a4e6ab3c5f5d21b27aae8fb438dc563`. Inputs: 327 tracked files.
 
-Static dependencies: 17 modules and 30 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
+Static dependencies: 17 modules and 31 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
 
 ```mermaid
 flowchart LR
@@ -51,6 +51,7 @@ flowchart LR
   module_packages_mcp_compat --> module_packages_jobs
   module_packages_mcp_compat --> module_packages_policy
   module_packages_mcp_compat --> module_packages_protocol
+  module_packages_policy --> module_packages_audit
   module_packages_tasks --> module_packages_jobs
   module_packages_tasks --> module_packages_protocol
 ```

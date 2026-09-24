@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "52884cceb8ea2fc7cd2c34837248e923c67be9bf0eef8d018963a54b641337b9",
+  "input_sha256": "e67dd50412a4066ea5861393ca523bd24a4e6ab3c5f5d21b27aae8fb438dc563",
   "source_files": 152,
-  "test_files": 139,
+  "test_files": 145,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -471,10 +471,34 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/otel-core-advisory.test.mjs",
+      "label": "ci/otel-core-advisory.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/otel-core-advisory.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/precommit-hook.test.mjs",
       "label": "ci/precommit-hook.test.mjs",
       "kind": "test",
       "source": "tests/ci/precommit-hook.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/release-readiness.test.mjs",
+      "label": "ci/release-readiness.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/release-readiness.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/runner-registration.test.mjs",
+      "label": "ci/runner-registration.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/runner-registration.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -883,6 +907,14 @@
       "label": "gateway/service-control.test.mjs",
       "kind": "test",
       "source": "tests/gateway/service-control.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/standalone-composition.test.mjs",
+      "label": "gateway/standalone-composition.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/standalone-composition.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -1355,6 +1387,22 @@
       "label": "release/publish-gates.test.mjs",
       "kind": "test",
       "source": "tests/release/publish-gates.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/release/update-check.test.mjs",
+      "label": "release/update-check.test.mjs",
+      "kind": "test",
+      "source": "tests/release/update-check.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/release/update-shell.test.mjs",
+      "label": "release/update-shell.test.mjs",
+      "kind": "test",
+      "source": "tests/release/update-shell.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2377,6 +2425,18 @@
         {
           "path": "packages/mcp-compat/src/protocol-adapter.js",
           "line": 11
+        }
+      ]
+    },
+    {
+      "from": "module:packages/policy",
+      "to": "module:packages/audit",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/policy/src/workload.js",
+          "line": 1
         }
       ]
     },
@@ -4440,7 +4500,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 180
+          "line": 185
         }
       ]
     },
@@ -4452,7 +4512,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 233
+          "line": 239
         }
       ]
     },
@@ -4464,7 +4524,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 127
+          "line": 130
         }
       ]
     },
@@ -4476,7 +4536,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 97
+          "line": 99
         }
       ]
     },
@@ -4488,7 +4548,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 69
+          "line": 70
         }
       ]
     },
@@ -4536,7 +4596,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 155
+          "line": 159
         }
       ]
     },
