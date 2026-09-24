@@ -261,6 +261,18 @@ test('reject a release older than an already published stable version', () => {
   assert.match(r.stderr, /not newer than published v0\.2\.4/);
 });
 
+test('monotonic rejection names the highest blocking release, not list order', () => {
+  const releases = [
+    { tagName: 'v0.2.4', isDraft: false },
+    { tagName: 'v0.9.0', isDraft: false },
+    { tagName: 'v0.0.1', isDraft: false },
+  ];
+  const r = run(['--verify-monotonic', '--tag=v0.2.3',
+    `--releases-json=${JSON.stringify(releases)}`]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /not newer than published v0\.9\.0/);
+});
+
 test('allow a strictly newer release despite later-dated backfill', () => {
   const releases = [{ tagName: 'v0.2.4', isDraft: false },
     { tagName: 'v0.0.1', isDraft: false }];
