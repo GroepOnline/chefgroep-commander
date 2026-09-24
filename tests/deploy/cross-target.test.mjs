@@ -16,34 +16,43 @@ function fakeHost(t, machine, tools = {}) {
   return bin;
 }
 
-function helperRun(bin, script) {
-  return spawnSync('/bin/bash', ['-c', `source "${helper}"\n${script}`], {
+function helperRun(bin, command, ...args) {
+  return spawnSync('/bin/bash', ['-c', 'source "$1"\nshift\n"$@"', 'commander-cross-test', helper, command, ...args], {
     encoding: 'utf8', timeout: 5000, env: { PATH: bin },
   });
 }
 
 test('same-architecture targets execute directly without qemu', (t) => {
   const bin = fakeHost(t, 'x86_64', { probe: 'echo "direct $*"; exit 2' });
-  const result = helperRun(bin, 'native_exec x86_64-unknown-linux-gnu probe --flag');
+  const result = helperRun(bin, 'native_exec', 'x86_64-unknown-linux-gnu', 'probe', '--flag');
   assert.equal(result.status, 2);
   assert.equal(result.stdout.trim(), 'direct --flag');
-  assert.equal(helperRun(bin, 'native_objdump x86_64-unknown-linux-gnu').stdout.trim(), 'objdump');
-  assert.equal(helperRun(bin, 'native_objdump aarch64-unknown-linux-gnu').stdout.trim(), 'aarch64-linux-gnu-objdump');
+  const literal = helperRun(
+    bin,
+    'native_exec',
+    'x86_64-unknown-linux-gnu',
+    'probe',
+    '$(printf injected)',
+  );
+  assert.equal(literal.status, 2);
+  assert.equal(literal.stdout.trim(), 'direct $(printf injected)');
+  assert.equal(helperRun(bin, 'native_objdump', 'x86_64-unknown-linux-gnu').stdout.trim(), 'objdump');
+  assert.equal(helperRun(bin, 'native_objdump', 'aarch64-unknown-linux-gnu').stdout.trim(), 'aarch64-linux-gnu-objdump');
 });
 
 test('foreign targets fail closed without qemu or cross sysroot', (t) => {
   const bare = fakeHost(t, 'x86_64', { probe: 'echo ran; exit 2' });
-  let result = helperRun(bare, 'native_exec aarch64-unknown-linux-gnu probe');
+  let result = helperRun(bare, 'native_exec', 'aarch64-unknown-linux-gnu', 'probe');
   assert.equal(result.status, 127);
   assert.match(result.stderr, /qemu-aarch64 is required/);
   assert.doesNotMatch(result.stdout, /ran/);
 
   const withQemu = fakeHost(t, 'aarch64', { 'qemu-x86_64': 'echo qemu; exit 2' });
-  result = helperRun(withQemu, 'native_exec x86_64-unknown-linux-gnu /bin/true');
+  result = helperRun(withQemu, 'native_exec', 'x86_64-unknown-linux-gnu', '/bin/true');
   assert.equal(result.status, 127);
   assert.match(result.stderr, /\/usr\/x86_64-linux-gnu sysroot is required/);
 
-  result = helperRun(bare, 'native_exec riscv64gc-unknown-linux-gnu probe');
+  result = helperRun(bare, 'native_exec', 'riscv64gc-unknown-linux-gnu', 'probe');
   assert.equal(result.status, 127);
   assert.match(result.stderr, /unsupported native target/);
 });

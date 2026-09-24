@@ -122,9 +122,13 @@ export function isRemoteGatewayBind({ host, fleetHost } = {}) {
   return [host, fleetHost].some((item) => item && classifyGatewayBind(item) === 'remote');
 }
 
-/** Anonymous MCP exists only for a loopback listener that has no bearer configured. */
-export function anonymousMcpAllowed(bindHost, _remoteAddress, { bearerConfigured = false, remoteBound = false } = {}) {
-  if (remoteBound) return false;
+/** Anonymous MCP exists only for a loopback listener without configured authentication. */
+export function anonymousMcpAllowed(
+  bindHost,
+  _remoteAddress,
+  { bearerConfigured = false, remoteBound = false, oauthConfigured = false } = {},
+) {
+  if (remoteBound || oauthConfigured) return false;
   if (classifyGatewayBind(bindHost) !== 'loopback') return false;
   return !bearerConfigured;
 }
@@ -1700,7 +1704,11 @@ export function createGateway(options) {
     try {
       const bindHost = req.socket?.localAddress || host;
       if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken)) identity = staticIdentity;
-      else if (anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, { bearerConfigured: Boolean(bearerToken), remoteBound })) identity = anonymousIdentity;
+      else if (anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, {
+        bearerConfigured: Boolean(bearerToken),
+        remoteBound,
+        oauthConfigured: Boolean(oauth),
+      })) identity = anonymousIdentity;
       else if (oauth) identity = await oauth.authenticate(req.headers.authorization);
       else throw new GatewayAuthenticationError('unauthorized');
       if (identity.kind === 'oauth' && !identity.scopes.includes('commander:read')) {

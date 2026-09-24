@@ -7,6 +7,16 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 
+function dependencyPins(value, dependency) {
+  if (!value || typeof value !== 'object') return [];
+  const pins = [];
+  for (const [key, nested] of Object.entries(value)) {
+    if (key === dependency && typeof nested === 'string') pins.push(nested);
+    pins.push(...dependencyPins(nested, dependency));
+  }
+  return pins;
+}
+
 // GHSA-8988-4f7v-96qf / CVE-2026-54285: core <2.8.0 is vulnerable.
 test('all locked OpenTelemetry core copies are patched, including nested Sentry copies', () => {
   const entries = Object.entries(lock.packages ?? {}).filter(([location]) =>
@@ -19,9 +29,12 @@ test('all locked OpenTelemetry core copies are patched, including nested Sentry 
     assert.ok(major > 2 || (major === 2 && minor >= 8),
       `${location}@${packageInfo.version} is vulnerable to GHSA-8988-4f7v-96qf`);
   }
-  const pinned = JSON.stringify(lock).matchAll(/"@opentelemetry\/core": "(\d+\.\d+\.\d+)"/g);
-  for (const [, version] of pinned) {
-    const [major, minor] = version.split('.').map(Number);
+  const pinned = dependencyPins(lock, '@opentelemetry/core')
+    .filter((version) => /^\d+\.\d+\.\d+$/.test(version));
+  assert.ok(pinned.length > 0, 'lockfile has no OpenTelemetry core dependency pins');
+  for (const version of pinned) {
+    const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+    const [major, minor] = match.slice(1).map(Number);
     assert.ok(major > 2 || (major === 2 && minor >= 8),
       `lock still pins vulnerable @opentelemetry/core@${version}`);
   }
