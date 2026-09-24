@@ -86,4 +86,9 @@ test('artifact runner bootstrap provisions and verifies the aarch64 cross lane',
   assert.match(bootstrap, /FAIL rust target aarch64-unknown-linux-gnu/);
   assert.match(bootstrap, /FAIL aarch64 cross probe tools/);
   assert.doesNotMatch(bootstrap, /^\s*"\$HOME\/\.local\/bin\/uv" tool install/m, 'uv found on PATH must be the uv that is invoked');
+  assert.match(bootstrap, /ln -sfn "\$HOME\/\.local\/bin\/python-zig" "\$HOME\/\.local\/bin\/zig"/, 'the ziglang wheel only ships python-zig; verify checks zig');
+  const publisher = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
+  assert.match(publisher, /LABELS="artifact-builder"/);
+  assert.doesNotMatch(publisher, /usermod -aG (sudo|lxd|adm)/, 'the trusted publisher user never gets sudo-class groups');
+  assert.match(fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8'), /--protected-parameters "RUNNER_TOKEN=/, 'the registration token only travels as a protected parameter');
 });

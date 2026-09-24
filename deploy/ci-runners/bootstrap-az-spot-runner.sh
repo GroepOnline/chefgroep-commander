@@ -68,6 +68,8 @@ install_tools() {
     curl -fsSL https://astral.sh/uv/install.sh | bash
   fi
   "$(command -v uv || echo "$HOME/.local/bin/uv")" tool install "ziglang==$ZIGLANG_VERSION"
+  # The ziglang wheel only exposes `python-zig`; CI and cargo-zigbuild call `zig`.
+  ln -sfn "$HOME/.local/bin/python-zig" "$HOME/.local/bin/zig"
 
   # cargo-zigbuild pinned, installed with the pinned toolchain.
   if [ ! -x "$HOME/.cargo/bin/cargo-zigbuild" ] ||

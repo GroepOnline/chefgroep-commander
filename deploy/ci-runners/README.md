@@ -45,6 +45,29 @@ must match `bootstrap-az-spot-runner.sh`:
 - `actionlint`/`gitleaks`/`zizmor` are installed per job by
   `scripts/ci/install-ci-tool.sh`, never baked into the image
 
+## Trusted publisher (`artifact-builder`)
+
+Tag publishing and `main` artifact builds route to `artifact-builder`. That
+label lives only on `platform-commander-publisher`, on the platform VM
+`chef-platform-az-01` (`rg-chef-platform-weu`, West Europe, regular
+`Standard_D2as_v5`). The VM runs no pull-request runners, has an NSG without
+inbound rules and is not on the tailnet; it is managed only through Azure
+run-command. The runner user `ghr-publisher` has no sudo but is in `docker`,
+because the x86_64 release leg builds inside the pinned Rust image.
+
+```bash
+deploy/ci-runners/provision-platform-publisher.sh
+```
+
+The wrapper streams `bootstrap-platform-publisher.sh` plus
+`bootstrap-az-spot-runner.sh` as one managed run-command and passes the
+registration token only as a protected parameter. Rerunning it is idempotent:
+an existing registration is kept and the service is only started if stopped.
+
+Residual risk: a repository runner accepts any workflow in this repository
+that names its label. Restricting it to `main` and tags needs an org runner
+group with workflow restrictions, which requires org-admin rights.
+
 ## Provisioning / repair
 
 From the laptop (requires `chef-gh` with repo admin):
