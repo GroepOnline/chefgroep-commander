@@ -15,6 +15,11 @@ trusted release publication on separate trust lanes. Isolate or retire the
 other same-UID runners before treating this machine as hardened. An Azure
 Spot quota of three low-priority cores (two already consumed) currently
 prevents adding another two-core Spot VM without an approved increase.
+The CI, CodeQL, and artifact workflows refuse fork PR jobs on the shared host;
+`merge-gate` fails if mandatory jobs are skipped. This is only a temporary
+defense against ordinary fork events: it is **not** safe to run attacker-modified
+workflow files or untrusted same-repo branches on a root-capable runner.
+GitHub-side approval and a dedicated disposable VM remain necessary.
 
 The three repo runners for this repository run on the Azure spot VM
 `az-spot-runner-01` (`rg-gh-runners-weu`, West Europe, `Standard_E2as_v7`,
