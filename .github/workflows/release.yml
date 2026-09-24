@@ -1,62 +1,36 @@
-name: Release ChefGroep Commander
+name: Commander release readiness (non-publishing)
 
 on:
   push:
     branches: [main]
     paths:
       - package.json
-      - packages/**/package.json
+      - 'packages/**/package.json'
   workflow_dispatch:
-    inputs:
-      version_bump:
-        description: 'Version bump type'
-        required: true
-        default: 'auto'
-        type: choice
-        options:
-          - auto
-          - major
-          - minor
-          - patch
 
+# Publication remains exclusive to release-artifact.yml on an explicitly cut tag.
 permissions:
   contents: read
 
+# Supersede stale read-only checks instead of occupying extra runner slots.
+concurrency:
+  group: commander-release-readiness-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  release:
+  readiness:
+    if: github.ref == 'refs/heads/main'
     runs-on: [self-hosted, Linux, X64, pr-isolated]
-    permissions:
-      contents: write
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
-      - name: Validate release contract
-        run: node scripts/cloud-agent-doctor.mjs
-      - name: Resolve version, create tag and generate changelog
-        id: release
-        run: |
-          git config user.name "ChefGroep Release Bot"
-          git config user.email "chefgroep-bot@users.noreply.github.com"
-          git fetch --tags --depth=1 origin "+refs/tags/*:refs/tags/*"
-          VERSION="$(jq -r '.version' package.json)"
-          VERSION_TAG="v$VERSION"
-          if git rev-parse "$VERSION_TAG" >/dev/null 2>&1; then
-            EXISTING="$(git rev-list -n 1 "$VERSION_TAG")"
-            test "$EXISTING" = "$GITHUB_SHA" || {
-              echo "Tag $VERSION_TAG already exists at $EXISTING, not $GITHUB_SHA" >&2
-              exit 1
-            }
-          else
-            git tag -a "$VERSION_TAG" "$GITHUB_SHA" -m "ChefGroep Commander $VERSION_TAG"
-            git push origin "$VERSION_TAG"
-          fi
-          echo "tag=$VERSION_TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-      - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.release.outputs.tag }}
-        run: |
-          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "ChefGroep Commander $TAG" --generate-notes
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify version synchronization and tag ownership
+        run: bash scripts/check-release-readiness.sh
+      - name: Explain publication boundary
+        run: echo 'Preflight only; native artifact verification and publishing remain in release-artifact.yml.'
