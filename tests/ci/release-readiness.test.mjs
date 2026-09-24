@@ -20,6 +20,21 @@ test('release readiness cannot tag, publish or obtain write permissions', () => 
   assert.match(publisher, /Gate and publish GitHub Release/);
 });
 
+test('release readiness triggers for every version and preflight input', () => {
+  for (const path of [
+    'package.json',
+    'package-lock.json',
+    'Cargo.toml',
+    '.github/workflows/release.yml',
+    '.github/workflows/release-artifact.yml',
+    'scripts/check-release-readiness.sh',
+    'scripts/check-version-sync.mjs',
+  ]) {
+    assert.match(workflow, new RegExp(`^\\s*- [\\'\\"]?${path.replaceAll('.', '\\.')}`, 'm'), path);
+  }
+  assert.match(workflow, /'packages\/\*\*\/package\.json'/);
+});
+
 function git(cwd, ...args) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);

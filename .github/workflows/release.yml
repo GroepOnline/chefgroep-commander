@@ -5,7 +5,13 @@ on:
     branches: [main]
     paths:
       - package.json
+      - package-lock.json
+      - Cargo.toml
       - 'packages/**/package.json'
+      - .github/workflows/release.yml
+      - .github/workflows/release-artifact.yml
+      - scripts/check-release-readiness.sh
+      - scripts/check-version-sync.mjs
   workflow_dispatch:
 
 # Publication remains exclusive to release-artifact.yml on an explicitly cut tag.
