@@ -92,13 +92,15 @@ test('workspace git subprocesses exclude service secrets and ambient Git routing
   const originalPath = process.env.PATH;
   // A test-owned executable checks the actual subprocess environment before
   // forwarding to Git. It reports only exit status, never credential values.
-  await fs.writeFile(path.join(bin, 'git'), `#!${process.execPath}
-const { spawnSync } = require('node:child_process');
-if ('COMMANDER_MCP_TOKEN' in process.env || Object.keys(process.env).some(key => key.startsWith('GIT_'))) process.exit(97);
-const result = spawnSync('git', process.argv.slice(2), {
-  env: { ...process.env, PATH: ${JSON.stringify(originalPath)} }, stdio: 'inherit'
-});
-process.exit(result.status ?? 98);
+  const quotedPath = originalPath.replaceAll("'", "'\\''");
+  // Shell, not Node: os.tmpdir() lives inside this ESM package, so a require()
+  // wrapper is parsed as a module and never reaches the real git binary.
+  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh
+set -eu
+if [ -n "\${COMMANDER_MCP_TOKEN+x}" ]; then exit 97; fi
+printenv | awk -F= 'index($1, "GIT_") == 1 { exit 97 }'
+export PATH='${quotedPath}'
+exec git "$@"
 `, { mode: 0o700 });
   const moduleUrl = new URL('../../packages/files/src/workspace-guard.js', import.meta.url).href;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `

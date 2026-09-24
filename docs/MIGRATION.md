@@ -101,9 +101,13 @@ The target host never needs a GitHub token: an authenticated control plane fetch
 `deploy/linux/update.sh` is the device-side entrypoint:
 
 - `--check` compares `current/release-manifest.json` with the latest GitHub
-  Release (`gh` or `GITHUB_TOKEN`; the repo is private, so anonymous checks
-  fail closed as `unknown`). Exit `0` = current, `3` = update available,
-  `4` = unknown. `doctor.sh` reports the same as `update_status=`.
+  Release through authenticated `gh`, which also reads `GH_TOKEN`/`GITHUB_TOKEN`
+  (the repo is private, so anonymous checks
+  fail closed as `unknown`). Lookup is bounded so a hung client cannot stall
+  `doctor.sh`. Only a tarball named for this host's native target counts.
+  Exit `0` = current, `3` = update available, `4` = unknown (including a
+  foreign-arch or ambiguous release). `doctor.sh` reports the same as
+  `update_status=`.
 - `--apply` downloads the latest tarball plus its `.sha256` sidecar, verifies
   the digest and hands off to `install-artifact.sh --require-native --apply
   --activate`. Rollback stays `rollback.sh`.
