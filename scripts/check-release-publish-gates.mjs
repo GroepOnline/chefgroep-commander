@@ -18,7 +18,8 @@ function verifyMonotonic(tag, releases) {
   if (!SEMVER_TAG.test(tag)) fail('tag is not v<semver>');
   const newerOrEqual = releases.filter((row) => row && row.isDraft !== true &&
     row.tagName !== tag && SEMVER_TAG.test(String(row.tagName || '')) &&
-    compareSemver(row.tagName, tag) >= 0);
+    compareSemver(row.tagName, tag) >= 0)
+    .sort((a, b) => compareSemver(b.tagName, a.tagName));
   if (newerOrEqual.length) fail(`release ${tag} is not newer than published ${newerOrEqual[0].tagName}`);
 }
 
