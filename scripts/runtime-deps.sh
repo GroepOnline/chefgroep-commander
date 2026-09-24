@@ -1,0 +1,120 @@
+#!/usr/bin/env bash
+# Shared production-dependency install for release artifacts.
+# The locked graph is content-addressed: the first build runs npm ci, later
+# builds in the same Node/npm/platform reuse that tree. Determinism tests set
+# COMMANDER_RUNTIME_DEPS_CACHE=0 to generate the graph twice and compare bytes.
+
+commander_kill_descendants() {
+  local pid="$1"
+  local skip="${2:-}"
+  local child
+  local children=()
+  while read -r child; do
+    child="${child//[[:space:]]/}"
+    [[ -n "$child" && "$child" != "$skip" ]] || continue
+    children+=("$child")
+  done < <(ps -o pid= --ppid "$pid" 2>/dev/null || true)
+  for child in "${children[@]}"; do
+    commander_kill_descendants "$child" "$skip"
+    kill -TERM "$child" 2>/dev/null || true
+  done
+}
+
+commander_stop_parent_watcher() {
+  if [[ -z "${COMMANDER_PARENT_WATCHER:-}" ]]; then
+    return 0
+  fi
+  kill -TERM "$COMMANDER_PARENT_WATCHER" 2>/dev/null || true
+  wait "$COMMANDER_PARENT_WATCHER" 2>/dev/null || true
+  COMMANDER_PARENT_WATCHER=
+}
+
+commander_on_cancel() {
+  trap - TERM INT
+  commander_stop_parent_watcher
+  commander_kill_descendants "$$"
+  exit 143
+}
+
+# If the caller (the Node test process) dies, kill this build and its children
+# instead of leaving npm/cp/bash reparented and still running.
+commander_adopt_parent_lifetime() {
+  local parent="$PPID"
+  local self="$$"
+  commander_stop_parent_watcher
+  (
+    while kill -0 "$parent" 2>/dev/null; do
+      sleep 0.5
+    done
+    commander_kill_descendants "$self" "$BASHPID"
+    kill -TERM "$self" 2>/dev/null || true
+  ) &
+  COMMANDER_PARENT_WATCHER=$!
+  trap 'commander_on_cancel' TERM INT
+}
+
+commander_npm_ci() {
+  local prefix="$1"
+  local userconfig status
+  userconfig="$(mktemp)"
+  # npm 11 rejects a CLI/env allow-scripts policy for project installs. A
+  # developer ~/.npmrc must not change or fail the artifact graph.
+  set +e
+  env -u npm_config_allow_scripts -u NPM_CONFIG_ALLOW_SCRIPTS \
+    npm ci --prefix "$prefix" --omit=dev --ignore-scripts --bin-links=false --no-audit --no-fund --userconfig "$userconfig"
+  status=$?
+  set -e
+  rm -f "$userconfig"
+  return "$status"
+}
+
+commander_install_production_deps() {
+  local prefix="${1:?usage: commander_install_production_deps PREFIX}"
+  [[ -f "$prefix/package.json" && -f "$prefix/package-lock.json" ]] || {
+    echo "production install requires package.json and package-lock.json in $prefix" >&2
+    return 2
+  }
+  if [[ "${COMMANDER_RUNTIME_DEPS_CACHE:-}" == "0" ]]; then
+    commander_npm_ci "$prefix"
+    return 0
+  fi
+
+  local cache_root identity key dest lock_file tmp fd
+  if [[ -n "${COMMANDER_RUNTIME_DEPS_CACHE:-}" ]]; then
+    cache_root="$COMMANDER_RUNTIME_DEPS_CACHE"
+  else
+    cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/chefgroep-commander/runtime-deps"
+  fi
+  mkdir -p "$cache_root"
+  identity="$(
+    cd "$prefix" || exit 2
+    sha256sum package.json package-lock.json
+    node -p 'process.version + " " + process.platform + " " + process.arch'
+    npm -v
+    printf '%s\n' '--omit=dev --ignore-scripts --bin-links=false --no-audit --no-fund --userconfig=empty'
+  )"
+  key="$(printf '%s' "$identity" | sha256sum | awk '{print $1}')"
+  dest="$cache_root/$key"
+  lock_file="$cache_root/$key.lock"
+  exec {fd}>"$lock_file"
+  flock "$fd"
+  if [[ ! -f "$dest/READY" || ! -d "$dest/node_modules" ]]; then
+    tmp="$(mktemp -d "$cache_root/.partial.XXXXXX")"
+    cp -a "$prefix/package.json" "$prefix/package-lock.json" "$tmp/"
+    if ! commander_npm_ci "$tmp"; then
+      rm -rf "$tmp"
+      flock -u "$fd"
+      exec {fd}>&-
+      return 1
+    fi
+    rm -rf "$dest"
+    mkdir -p "$dest"
+    mv "$tmp/node_modules" "$dest/node_modules"
+    rm -rf "$tmp"
+    : >"$dest/READY"
+  fi
+  flock -u "$fd"
+  exec {fd}>&-
+  rm -rf "$prefix/node_modules"
+  cp -a "$dest/node_modules" "$prefix/node_modules"
+}

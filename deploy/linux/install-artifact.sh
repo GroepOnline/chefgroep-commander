@@ -136,15 +136,14 @@ normalize_release_modes() {
   [[ "$PROFILE" != native ]] || chmod 0755 "$root/bin/commanderd"
 }
 release_tree_metadata() {
-  local root="$1" path
+  local root="$1"
   (
     cd "$root"
-    printf '.\0'
-    stat -c '%f\0' .
-    while IFS= read -r -d '' path; do
-      printf '%s\0' "$path"
-      stat -c '%f\0' -- "$path"
-    done < <(find . -mindepth 1 -printf '%P\0' | sort -z)
+    # One sorted walk. A per-file bash stat loop deadlocks behind cmp(1)
+    # once the tree includes a production node_modules, and that stall is what
+    # pushed node-tests past the job timeout. %m is the permission bits;
+    # non-regular members and hardlinks are rejected before this compare.
+    find . -printf '%P\t%m\0' | sort -z
   )
 }
 
