@@ -1,15 +1,16 @@
 # @chefgroep/commander-mcp-cloudflare
 
-Authless Cloudflare Worker that speaks MCP at `/mcp`. It reports Commander
+Authless, loopback-only Cloudflare Worker that speaks MCP at `/mcp`. It reports Commander
 operator facts that are already public in this repository:
 
 - `commander_health` — this Worker is up
 - `commander_identity` — name, version, and MCP protocol versions
 - `gateway_contract` — documented loopback gateway bind (`127.0.0.1:18791`)
 
-It does not replace `commander-gateway`, does not proxy shell, filesystem, or
-device execution, and does not read service secrets. Do not `wrangler deploy`
-it. `npm run deploy` exits 1. Local loopback proof is `npm start`
+It rejects non-loopback request URLs, does not replace `commander-gateway`, does
+not proxy shell, filesystem, or device execution, and does not read service
+secrets. The Wrangler configuration disables `workers.dev`; do not
+`wrangler deploy` it. `npm run deploy` exits 1. Local loopback proof is `npm start`
 (`http://127.0.0.1:8788/mcp`).
 
 The `/mcp` handler follows the public authless Workers demo. See `NOTICE.md`.

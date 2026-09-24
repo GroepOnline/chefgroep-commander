@@ -1,13 +1,22 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   GATEWAY_CONTRACT,
   SERVER_NAME,
   surfaceHealth,
 } from '../../packages/mcp-cloudflare/src/contract.mjs';
-import { TOOLS, workerFetch } from '../../packages/mcp-cloudflare/src/server.mjs';
+import {
+  MCP_MAX_REQUEST_BYTES,
+  TOOLS,
+  workerFetch,
+} from '../../packages/mcp-cloudflare/src/server.mjs';
 
 const HOST = '127.0.0.1:8788';
+const WRANGLER_CONFIG = new URL(
+  '../../packages/mcp-cloudflare/wrangler.jsonc',
+  import.meta.url
+);
 
 function parseRpc(text, contentType) {
   if ((contentType || '').includes('text/event-stream')) {
@@ -52,6 +61,13 @@ test('gateway contract is the documented loopback bind and carries no secrets', 
   assert.doesNotMatch(encoded, /Bearer |BEGIN |AKIA/);
   assert.equal(surfaceHealth().name, SERVER_NAME);
   assert.equal(surfaceHealth().secrets_included, false);
+});
+
+test('Wrangler disables public workers.dev and preview URLs', async () => {
+  const config = await readFile(WRANGLER_CONFIG, 'utf8');
+  assert.match(config, /"workers_dev"\s*:\s*false/);
+  assert.match(config, /"preview_urls"\s*:\s*false/);
+  assert.doesNotMatch(config, /"routes?"\s*:/);
 });
 
 test('tool registration is the three read-only Commander facts', () => {
@@ -147,15 +163,43 @@ test('POST /mcp rejects shell-shaped arguments and unknown tools', async () => {
   assert.equal(missing.message.result?.content?.[0]?.text?.includes('18791') ?? false, false);
 });
 
-test('non-MCP paths and missing Host are not the gateway', async () => {
+test('non-MCP paths are not the gateway', async () => {
   const missing = await workerFetch(new Request('http://127.0.0.1:8788/device'), {}, {});
   assert.equal(missing.status, 404);
+});
 
-  const noHost = await workerFetch(
+test('every route rejects non-loopback URLs even when Host is spoofed', async () => {
+  for (const path of ['/', '/healthz', '/mcp']) {
+    const response = await workerFetch(
+      new Request(`https://commander.example${path}`, {
+        method: path === '/mcp' ? 'POST' : 'GET',
+        headers: {
+          host: HOST,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body:
+          path === '/mcp'
+            ? JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} })
+            : undefined,
+      }),
+      {},
+      {}
+    );
+    assert.equal(response.status, 403);
+  }
+});
+
+test('MCP ingress accepts only bounded JSON POST requests', async () => {
+  const get = await workerFetch(new Request('http://127.0.0.1:8788/mcp'), {}, {});
+  assert.equal(get.status, 405);
+  assert.equal(get.headers.get('allow'), 'POST');
+
+  const text = await workerFetch(
     new Request('http://127.0.0.1:8788/mcp', {
       method: 'POST',
       headers: {
-        'content-type': 'application/json',
+        'content-type': 'text/plain',
         accept: 'application/json, text/event-stream',
       },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
@@ -163,5 +207,19 @@ test('non-MCP paths and missing Host are not the gateway', async () => {
     {},
     {}
   );
-  assert.equal(noHost.status, 403);
+  assert.equal(text.status, 415);
+
+  const oversized = await workerFetch(
+    new Request('http://127.0.0.1:8788/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+      },
+      body: 'x'.repeat(MCP_MAX_REQUEST_BYTES + 1),
+    }),
+    {},
+    {}
+  );
+  assert.equal(oversized.status, 413);
 });

@@ -21,6 +21,50 @@ import {
 } from './contract.mjs';
 
 const emptyInput = z.object({}).strict();
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
+export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
+
+function isLoopbackRequest(request) {
+  try {
+    return LOOPBACK_HOSTNAMES.has(new URL(request.url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function boundedRequest(request) {
+  const declaredLength = request.headers.get('content-length');
+  if (declaredLength !== null) {
+    const length = Number(declaredLength);
+    if (!Number.isSafeInteger(length) || length < 0 || length > MCP_MAX_REQUEST_BYTES) {
+      return null;
+    }
+  }
+
+  if (!request.body) return request;
+
+  const reader = request.body.getReader();
+  const chunks = [];
+  let length = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > MCP_MAX_REQUEST_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+
+  const body = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Request(request, { body });
+}
 
 function textResult(value) {
   return {
@@ -75,15 +119,29 @@ export function createCommanderMcpServer() {
 
 const mcpHandler = createMcpHandler(createCommanderMcpServer);
 
-export function workerFetch(request, env, ctx) {
+export async function workerFetch(request, env, ctx) {
   const url = new URL(request.url);
+  if (!isLoopbackRequest(request)) {
+    return new Response('Forbidden', { status: 403 });
+  }
   if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/healthz')) {
     return Response.json(surfaceHealth(), {
       headers: { 'cache-control': 'no-store' },
     });
   }
   if (url.pathname === '/mcp') {
-    return mcpHandler(request, env, ctx);
+    if (request.method !== 'POST') {
+      return new Response('Method Not Allowed', {
+        status: 405,
+        headers: { allow: 'POST' },
+      });
+    }
+    if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+      return new Response('Unsupported Media Type', { status: 415 });
+    }
+    const bounded = await boundedRequest(request);
+    if (!bounded) return new Response('Payload Too Large', { status: 413 });
+    return mcpHandler(bounded, env, ctx);
   }
   return new Response('Not Found', { status: 404 });
 }
