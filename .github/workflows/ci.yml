@@ -70,7 +70,11 @@ jobs:
   node-tests:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
-    timeout-minutes: 15
+    # Repeated npm ci inside deploy/release tests, and a per-file stat walk
+    # that stalled behind cmp(1), cancelled this job at 15m and again at 30m
+    # on the shared 2-vCPU spot runner. Installs now reuse one locked
+    # production tree. 20 minutes is headroom for other repos on that VM.
+    timeout-minutes: 20
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
@@ -99,7 +103,10 @@ jobs:
   node-compat:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
-    timeout-minutes: 30
+    # Same suite as node-tests, on the minimum Node patch. The old 30/45 minute
+    # caps papered over repeated production installs. 20 minutes matches
+    # node-tests: enough for spot-runner contention, still a hang bound.
+    timeout-minutes: 20
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'

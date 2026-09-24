@@ -10,7 +10,7 @@ const start = installer.indexOf('release_tree_metadata() {');
 const end = installer.indexOf('\nnormalize_release_modes "$STAGE"', start);
 const metadata = installer.slice(start, end);
 
-test('release metadata batches stat while preserving path, type and permission identity', (t) => {
+test('release metadata is one walk that binds path, type and permission identity', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-tree-metadata-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const tree = path.join(dir, 'tree');
@@ -27,18 +27,21 @@ test('release metadata batches stat while preserving path, type and permission i
   });
   const first = invoke();
   assert.equal(first.status, 0, first.stderr);
-  assert.ok(fs.readFileSync(calls, 'utf8').trim().split('\n').length <= 3, 'metadata must not spawn stat per member');
-  const fields = first.stdout.split('\0');
-  fields.pop();
-  const pairs = new Map();
-  for (let i = 0; i < fields.length; i += 2) pairs.set(fields[i], parseInt(fields[i + 1], 16));
-  assert.equal(pairs.size, 1003);
-  assert.equal(pairs.get(unusual) & 0o777, 0o700);
-  assert.equal(pairs.get('link') & 0o170000, 0o120000);
+  assert.equal(fs.existsSync(calls), false, 'metadata must not spawn stat per member');
+  const records = first.stdout.split('\0');
+  records.pop();
+  const entries = new Map(records.map((record) => {
+    const cut = record.lastIndexOf('\t');
+    return [record.slice(0, cut), record.slice(cut + 1)];
+  }));
+  assert.equal(entries.size, 1003);
+  assert.equal(entries.get(''), `d${(fs.statSync(tree).mode & 0o777).toString(8)}`);
+  assert.equal(entries.get(unusual), 'f700');
+  assert.match(entries.get('link'), /^l/);
   fs.chmodSync(path.join(tree, 'file-0'), 0o700);
   fs.chmodSync(path.join(tree, unusual), 0o600);
   assert.notEqual(invoke().stdout, first.stdout, 'swapping equal permission counts must change the path-bound identity');
-  fs.writeFileSync(path.join(bin, 'stat'), '#!/bin/sh\nexit 12\n', { mode: 0o700 });
+  fs.writeFileSync(path.join(bin, 'find'), '#!/bin/sh\nexit 12\n', { mode: 0o700 });
   assert.notEqual(invoke().status, 0, 'failed metadata reads must not succeed');
 });
 

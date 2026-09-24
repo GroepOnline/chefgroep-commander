@@ -146,10 +146,11 @@ release_tree_metadata() {
   local root="$1"
   (
     cd "$root"
-    # Keep path/mode pairs together, including names containing newlines. Batch
-    # stat instead of spawning one process per dependency file on every reuse.
-    { printf '.\0'; find . -mindepth 1 -printf '%P\0'; } |
-      LC_ALL=C sort -z | xargs -0 stat --printf '%n\0%f\0' --
+    # One sorted walk with no per-file process: a per-file stat loop over a
+    # production node_modules outran the node-tests timeout. Each NUL record
+    # binds path, file type and permission bits, so names with newlines or
+    # swapped modes cannot compare equal.
+    find . -printf '%P\t%y%m\0' | LC_ALL=C sort -z
   )
 }
 
