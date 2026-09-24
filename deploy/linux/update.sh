@@ -24,31 +24,49 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-CHECK_JSON="$(node "$SCRIPT_DIR/check-update.mjs")"; CHECK_STATUS=$? || true
+# Check returns 3 when an update exists and 4 when the answer is unknown.
+# A bare assignment would trip `set -e` before we can handle these statuses.
+if CHECK_JSON="$(node "$SCRIPT_DIR/check-update.mjs")"; then
+  CHECK_STATUS=0
+else
+  CHECK_STATUS=$?
+fi
 echo "$CHECK_JSON"
 
 if [[ "$MODE" == "--check" ]]; then
   exit "$CHECK_STATUS"
 fi
 
-[[ "$CHECK_STATUS" == "3" ]] || { echo "no update to apply (status $CHECK_STATUS)" >&2; exit 0; }
+case "$CHECK_STATUS" in
+  3) ;; # verified newer release with a usable artifact
+  0) echo "no update to apply" >&2; exit 0 ;;
+  4) echo "cannot verify latest release; refusing update" >&2; exit 4 ;;
+  *) echo "update check failed (status $CHECK_STATUS)" >&2; exit "$CHECK_STATUS" ;;
+esac
 if [[ "${COMMANDER_AUTO_UPDATE:-0}" != "1" && "$CONFIRM" != "1" ]]; then
   echo "auto-update disabled: set COMMANDER_AUTO_UPDATE=1 or pass --confirm" >&2
   exit 1
 fi
 
 command -v gh >/dev/null || { echo "gh is required to download private release assets" >&2; exit 1; }
-TARBALL_URL="$(echo "$CHECK_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).assets.tarball.url))')"
-SIDECAR_URL="$(echo "$CHECK_JSON" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).assets.sidecar.url))')"
+# Download actual authenticated release bytes, not GitHub's asset metadata JSON.
+# Pin the exact release and asset names returned by the earlier authenticated check.
+LATEST_TAG="$(printf '%s' "$CHECK_JSON" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));if(!/^v\d+\.\d+\.\d+$/.test(j.latest_tag))process.exit(2);process.stdout.write(j.latest_tag)')"
+TARBALL_NAME="$(printf '%s' "$CHECK_JSON" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(j.assets.tarball.name)')"
+SIDECAR_NAME="$(printf '%s' "$CHECK_JSON" | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.stdout.write(j.assets.sidecar.name)')"
+for asset_name in "$TARBALL_NAME" "$SIDECAR_NAME"; do
+  [[ "$asset_name" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "invalid release asset name" >&2; exit 1; }
+done
+[[ "$TARBALL_NAME" == *.tar.gz && "$SIDECAR_NAME" == "$TARBALL_NAME.sha256" ]] || { echo "release asset pair mismatch" >&2; exit 1; }
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
-gh api "$TARBALL_URL" > "$STAGE/release.tar.gz"
-gh api "$SIDECAR_URL" > "$STAGE/release.tar.gz.sha256"
+gh release download "$LATEST_TAG" -R GroepOnline/chefgroep-commander -p "$TARBALL_NAME" -O "$STAGE/release.tar.gz"
+gh release download "$LATEST_TAG" -R GroepOnline/chefgroep-commander -p "$SIDECAR_NAME" -O "$STAGE/release.tar.gz.sha256"
 EXPECTED="$(awk '{print $1}' "$STAGE/release.tar.gz.sha256")"
 [[ "$EXPECTED" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "invalid sidecar digest" >&2; exit 1; }
 ACTUAL="$(sha256sum "$STAGE/release.tar.gz" | awk '{print $1}')"
 [[ "${ACTUAL,,}" == "${EXPECTED,,}" ]] || { echo "downloaded artifact sha256 mismatch" >&2; exit 1; }
 
-exec "$SCRIPT_DIR/install-artifact.sh" \
+"$SCRIPT_DIR/install-artifact.sh" \
   --artifact="$STAGE/release.tar.gz" \
   --sha256="$EXPECTED" \
   --require-native --apply --activate
