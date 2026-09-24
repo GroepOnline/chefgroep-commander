@@ -77,6 +77,10 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   assert.match(workflow, /--require-native --verify-target="\$NATIVE_TARGET"/);
   assert.match(workflow, /RELEASE_TARGETS: x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu/);
   assert.match(workflow, /-eq \$\{#targets\[@\]\}/);
+  const publish = workflow.slice(workflow.indexOf('\n  publish:'));
+  assert.match(publish, /id-token: write\n\s+attestations: write/);
+  assert.match(publish, /gh release create[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d/, 'only published tarballs are attested, with a pinned action');
+  assert.doesNotMatch(workflow.slice(0, workflow.indexOf('\n  publish:')), /id-token: write/, 'build jobs never mint OIDC tokens');
 });
 
 test('artifact runner bootstrap provisions and verifies the aarch64 cross lane', () => {

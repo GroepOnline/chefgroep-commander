@@ -32,7 +32,8 @@ For each target in `RELEASE_TARGETS` (`x86_64-unknown-linux-gnu`, `aarch64-unkno
 - native tarball (`schema_version` 2) whose manifest `native_target` matches;
 - `.sha256` sidecar;
 - inner `SHA256SUMS`, published as `<tarball>.SHA256SUMS`;
-- provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`.
+- provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`;
+- a GitHub build-provenance attestation per published tarball, made after the Release exists. Check one with `gh attestation verify <tarball> -R GroepOnline/chefgroep-commander`.
 
 Source-profile tarballs (`schema_version` 1) stay a development/compatibility bundle. They also carry `version`. They are not the production cutover artifact.
 
