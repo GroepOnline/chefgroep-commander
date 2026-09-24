@@ -145,6 +145,8 @@ Tailscale is gateway-to-device / private fleet, never ChatGPT-to-`commanderd`.
 
 `commanderd` has no OpenAI dependency and gets no public inbound port from the OpenAI adapter (or any other ingress adapter). Disabling the OpenAI adapter must not fail Commander health. Pin: `third_party/openai-tunnel-client.lock.json`. This is not a replacement for `commander-gateway`, Tailscale, or the MCP catalog.
 
+`packages/mcp-cloudflare` is an optional authless Workers tools surface for operator contract facts (identity and the documented `127.0.0.1:18791` gateway bind). It does not front `commander-gateway`, does not proxy device execution, and is not a public `workers.dev` deployment.
+
 ### Client transports (ADR-0006 / ADR-0007)
 
 | Client                             | MCP transport                                   | Ingress                                                                                                                |
