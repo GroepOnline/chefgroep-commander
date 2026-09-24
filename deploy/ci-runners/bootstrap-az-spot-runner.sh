@@ -88,7 +88,8 @@ verify() {
 }
 
 register_slot() {
-  local slot="$1" dir="$RUNNER_ROOT/$slot"
+  local slot="$1"
+  local dir="$RUNNER_ROOT/$slot"
   [ -n "${RUNNER_TOKEN:-}" ] || { echo "RUNNER_TOKEN env required" >&2; exit 2; }
   local labels; labels="$(slot_labels "$slot")"
   if [ ! -f "$dir/.runner" ]; then

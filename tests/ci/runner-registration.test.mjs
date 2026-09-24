@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('../../deploy/ci-runners/register-az-spot-commander-runners.sh', import.meta.url));
+function run(slot) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-runner-mock-'));
+  const argsFile = path.join(dir, 'ssh-args');
+  const stdinFile = path.join(dir, 'ssh-stdin');
+  const ghAudit = path.join(dir, 'gh-audit');
+  const token = 'ghs_fake_test_only';
+  fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\necho called > "$GH_AUDIT"\nprintf "%s\\n" ghs_fake_test_only\n', { mode: 0o700 });
+  fs.writeFileSync(path.join(dir, 'ssh'), '#!/bin/sh\nprintf "%s\\n" "$*" > "$SSH_ARGS_FILE"\ncat > "$SSH_STDIN_FILE"\n', { mode: 0o700 });
+  const result = spawnSync('bash', [script, slot], {
+    encoding: 'utf8', timeout: 5000,
+    env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir,
+      SSH_ARGS_FILE: argsFile, SSH_STDIN_FILE: stdinFile, GH_AUDIT: ghAudit },
+  });
+  return { dir, result, argsFile, stdinFile, ghAudit, token };
+}
+
+test('registration token is streamed over stdin and absent from SSH arguments', () => {
+  const r = run('az-spot-commander-ci');
+  try {
+    assert.equal(r.result.status, 0, r.result.stderr);
+    const args = fs.readFileSync(r.argsFile, 'utf8');
+    const streamed = fs.readFileSync(r.stdinFile, 'utf8');
+    assert.doesNotMatch(args, /ghs_fake_test_only/);
+    assert.doesNotMatch(r.result.stdout + r.result.stderr, /ghs_fake_test_only/);
+    assert.match(args, /bash -s -- register 'az-spot-commander-ci'/);
+    assert.ok(streamed.startsWith(`export RUNNER_TOKEN=${r.token}\n`));
+    assert.match(streamed, /set -euo pipefail/);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('invalid runner slot is rejected before minting any credential', () => {
+  const r = run('az-spot-commander-ci;touch /tmp/forbidden');
+  try {
+    assert.equal(r.result.status, 2);
+    assert.match(r.result.stderr, /unknown runner slot/);
+    assert.equal(fs.existsSync(r.ghAudit), false);
+    assert.equal(fs.existsSync(r.stdinFile), false);
+  } finally {
+    fs.rmSync(r.dir, { recursive: true, force: true });
+  }
+});
+
+test('register_slot resolves its target dir with nounset and an existing slot', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-runner-slot-'));
+  try {
+    const slot = 'az-spot-commander-ci';
+    const root = path.join(dir, 'actions-runners');
+    const slotDir = path.join(root, slot);
+    fs.mkdirSync(slotDir, { recursive: true });
+    fs.writeFileSync(path.join(slotDir, '.runner'), '{}');
+    fs.writeFileSync(path.join(slotDir, 'svc.sh'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
+    fs.writeFileSync(path.join(dir, 'systemctl'), '#!/bin/sh\necho active\n', { mode: 0o700 });
+    const bootstrap = fileURLToPath(new URL('../../deploy/ci-runners/bootstrap-az-spot-runner.sh', import.meta.url));
+    const source = fs.readFileSync(bootstrap, 'utf8');
+    const start = source.indexOf('register_slot() {');
+    const end = source.indexOf('\ncase "${1:-}" in', start);
+    assert.ok(start >= 0 && end > start);
+    const fn = source.slice(start, end);
+    const scriptText = `set -euo pipefail\nRUNNER_ROOT="$1"\nRUNNER_TOKEN=ghs_fake\nslot_labels() { echo pr-isolated; }\n${fn}\nregister_slot ${slot}\n`;
+    const result = spawnSync('bash', ['-c', scriptText, 'mock', root], {
+      encoding: 'utf8', timeout: 5000, env: { PATH: `${dir}:/usr/bin:/bin`, HOME: dir },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /active/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

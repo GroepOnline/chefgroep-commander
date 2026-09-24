@@ -33,9 +33,15 @@ deploy/ci-runners/register-az-spot-commander-runners.sh            # all slots
 deploy/ci-runners/register-az-spot-commander-runners.sh az-spot-commander-ci
 ```
 
-The wrapper is idempotent: existing toolchain installs are skipped, an
-existing runner directory only gets `svc.sh start`, and re-registration uses
-`--replace` so stale offline registrations are retaken instead of duplicated.
+Run `bootstrap-az-spot-runner.sh tools` on the approved VM separately before
+registering any slots; the laptop wrapper registers/starts runners but does
+**not** install or verify the toolchain. Registration is a privileged live
+infrastructure step, never part of a source-only test.
+
+The wrapper validates slot names before minting a short-lived registration
+token and streams that credential on SSH stdin, not in process arguments.
+Existing runner directories only get `svc.sh start`; initial registration
+uses `--replace` so stale offline registrations are retaken, not duplicated.
 
 Toolchain-only check on the VM:
 
