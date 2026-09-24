@@ -173,14 +173,16 @@ test('fleet bind classification accepts only CGNAT and Tailscale IPv6', () => {
   }
 });
 
-test('tailnet peers skip bearer auth and loopback does not', () => {
+test('anonymous MCP is loopback-only and a tailnet address is not an identity', () => {
   assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1'), true);
   assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { bearerConfigured: true }), false);
-  assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86', { bearerConfigured: true }), true);
-  assert.equal(anonymousMcpAllowed('100.64.1.5', '203.0.113.10', { bearerConfigured: true }), false);
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { remoteBound: true }), false);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86'), false);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86', { bearerConfigured: true }), false);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '203.0.113.10'), false);
 });
 
-test('createGateway rejects 0.0.0.0 and accepts a tailnet fleet host', () => {
+test('createGateway rejects public binds and a tailnet fleet host without authentication', () => {
   assert.throws(
     () => createGateway({ deviceId: 'dev-a', cwd: os.tmpdir(), host: '0.0.0.0' }),
     /not loopback/,
@@ -190,7 +192,13 @@ test('createGateway rejects 0.0.0.0 and accepts a tailnet fleet host', () => {
     /0\.0\.0\.0 is not loopback/,
   );
   assert.throws(
-    () => createGateway({ deviceId: 'dev-a', cwd: os.tmpdir(), host: '203.0.113.10', fleetHost: '203.0.113.10' }),
+    () => createGateway({
+      deviceId: 'dev-a',
+      cwd: os.tmpdir(),
+      host: '203.0.113.10',
+      fleetHost: '203.0.113.10',
+      bearerToken: 't'.repeat(32),
+    }),
     /not loopback/,
   );
   assert.equal(resolveGatewayBind({}).host, '127.0.0.1');
@@ -199,12 +207,22 @@ test('createGateway rejects 0.0.0.0 and accepts a tailnet fleet host', () => {
     host: tailnet,
     fleetHost: tailnet,
   });
+  assert.throws(
+    () => createGateway({
+      deviceId: 'dev-a',
+      cwd: os.tmpdir(),
+      env: { COMMANDER_FLEET_HOST: tailnet },
+    }),
+    /requires authentication/,
+  );
   const gw = createGateway({
     deviceId: 'dev-a',
     cwd: os.tmpdir(),
     env: { COMMANDER_FLEET_HOST: tailnet },
+    bearerToken: 't'.repeat(32),
   });
   assert.equal(gw.host, tailnet);
+  return gw.close();
 });
 
 test('protected-resource metadata echoes the issuer and the request host', async () => {
@@ -269,46 +287,40 @@ test('public POST /mcp without a token returns 401, including a non-tailnet peer
     await authed.close();
   }
 
-  const fleet = createGateway({
-    deviceId: 'dev-fleet-public',
-    cwd: os.tmpdir(),
-    host: '100.64.1.5',
-    fleetHost: '100.64.1.5',
-  });
-  assert.equal(fleet.host, '100.64.1.5');
-  const publicPeer = await dispatch(fleet, {
-    method: 'POST',
-    remoteAddress: '203.0.113.10',
-    headers: { host: '100.64.1.5' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
-  });
-  assert.equal(publicPeer.status, 401);
-  const tunnelPeer = await dispatch(fleet, {
-    method: 'POST',
-    remoteAddress: '127.0.0.1',
-    headers: { host: '100.64.1.5' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
-  });
-  assert.equal(tunnelPeer.status, 401);
+  assert.throws(
+    () => createGateway({
+      deviceId: 'dev-fleet-public',
+      cwd: os.tmpdir(),
+      host: '100.64.1.5',
+      fleetHost: '100.64.1.5',
+    }),
+    /requires authentication/,
+  );
 });
 
-test('a tailnet peer can reach the fleet bind without OAuth', async () => {
+test('a tailnet peer cannot call the fleet bind without a credential', async () => {
+  const token = 't'.repeat(32);
   const fleet = createGateway({
     deviceId: 'dev-fleet-peer',
     cwd: os.tmpdir(),
     host: '100.64.1.5',
     fleetHost: '100.64.1.5',
+    bearerToken: token,
   });
-  const response = await dispatch(fleet, {
-    method: 'POST',
-    remoteAddress: '100.64.8.8',
-    headers: { host: '100.64.1.5' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
-  });
-  assert.equal(response.status, 200);
-  const body = JSON.parse(response.body);
-  assert.equal(body.result.serverInfo.name, 'chefgroep-commander-gateway');
-  assert.equal(response.headers.location, undefined);
+  try {
+    const response = await dispatch(fleet, {
+      method: 'POST',
+      remoteAddress: '100.64.8.8',
+      headers: { host: '100.64.1.5' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    assert.equal(response.status, 401);
+    assert.equal(response.body, JSON.stringify({ error: 'unauthorized' }));
+    assert.equal(response.headers['mcp-session-id'], undefined);
+    assert.equal(fleet.sessionCount(), 0);
+  } finally {
+    await fleet.close();
+  }
 });
 
 test('protected-resource metadata does not let Host spoof the issuer', async () => {

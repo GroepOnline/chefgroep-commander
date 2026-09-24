@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
-import { bearerAuthorized } from './auth.mjs';
+import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import { createOAuthAuthenticator, GatewayAuthenticationError, OAUTH_SCOPES, requiredOAuthScopes, sameGatewayIdentity } from './oauth.mjs';
 import { annotateTool, createAppSurface, validateInspectArguments, workspaceView, WORKSPACE_INSPECT_TOOL } from './app-surface.mjs';
 import {
@@ -113,20 +113,37 @@ function normalizePeer(address) {
   return mapped ? mapped[1] : value;
 }
 
-/**
- * SECURITY.md allows unauthenticated binds only for loopback tests.
- * A tailnet peer on the tailnet fleet bind is the ADR-0007 addendum exception.
- * Every other peer, including a loopback tunnel hitting that fleet bind, must authenticate.
- */
-export function anonymousMcpAllowed(bindHost, remoteAddress, { bearerConfigured = false } = {}) {
-  const local = normalizePeer(bindHost);
-  if (isLoopback(local)) return !bearerConfigured;
-  const peer = normalizePeer(remoteAddress);
-  return isTailnetAddress(local) && isTailnetAddress(peer);
+/** `loopback` or `remote`. A tailnet address is remote: it is reachability, not a caller. */
+export function classifyGatewayBind(host) {
+  return isLoopback(normalizePeer(host)) ? 'loopback' : 'remote';
+}
+
+export function isRemoteGatewayBind({ host, fleetHost } = {}) {
+  return [host, fleetHost].some((item) => item && classifyGatewayBind(item) === 'remote');
+}
+
+/** Anonymous MCP exists only for a loopback listener that has no bearer configured. */
+export function anonymousMcpAllowed(bindHost, _remoteAddress, { bearerConfigured = false, remoteBound = false } = {}) {
+  if (remoteBound) return false;
+  if (classifyGatewayBind(bindHost) !== 'loopback') return false;
+  return !bearerConfigured;
 }
 
 function bindRefused(host) {
   return new Error(`gateway bind refused: ${host} is not loopback (ADR-0006)`);
+}
+
+export function assertRemoteBindAuthenticated(bind, mechanisms = {}) {
+  const remote = mechanisms.treatBindAsRemote === true || isRemoteGatewayBind(bind);
+  if (!remote) return;
+  if (mechanisms.bearerToken || mechanisms.authorizationServer || mechanisms.oauth) return;
+  const addresses = [bind.host, bind.fleetHost].filter((item) => item && classifyGatewayBind(item) === 'remote');
+  const where = addresses.length ? addresses.join(', ') : 'non-loopback listener';
+  const error = new Error(
+    `gateway bind refused: ${where} requires authentication before listen. Configure a non-empty bearer token or COMMANDER_OAUTH_AUTHORIZATION_SERVER. A network address is not an identity.`,
+  );
+  error.code = 'REMOTE_BIND_AUTH_REQUIRED';
+  throw error;
 }
 
 /** Loopback, or the configured tailnet fleet host. Never 0.0.0.0. */
@@ -606,17 +623,26 @@ function toolsList({ targetFabric = null } = {}) {
 }
 
 export function createGateway(options) {
-  const oauth = options.oauth ? createOAuthAuthenticator(options.oauth) : null;
-  const authConfigured = Boolean(options.bearerToken || oauth);
-  const staticIdentity = Object.freeze({ kind: 'static', sub: 'gateway-bearer', plane: 'local', principal: Object.freeze({ id: 'static:gateway-bearer', kind: 'service' }) });
-  const anonymousIdentity = Object.freeze({ kind: 'anonymous', sub: 'gateway-loopback', plane: 'local' });
-  const appSurface = options.appUi === true ? createAppSurface({ bearerToken: options.bearerToken, authConfigured, domain: options.appDomain }) : null;
   const deviceId = options.deviceId;
+  if (!deviceId) throw new Error('createGateway requires deviceId');
   const cwd = options.cwd;
   const { host, fleetHost } = resolveGatewayBind(options, options.env);
   const authorizationServer = resolveAuthorizationServer(options, options.env);
+  const bearerToken = configuredBearerToken(options.bearerToken);
+  const oauth = options.oauth ? createOAuthAuthenticator(options.oauth) : null;
+  const treatBindAsRemote = options.treatBindAsRemote === true;
+  assertRemoteBindAuthenticated({ host, fleetHost }, {
+    bearerToken,
+    authorizationServer,
+    oauth,
+    treatBindAsRemote,
+  });
+  const remoteBound = treatBindAsRemote || isRemoteGatewayBind({ host, fleetHost });
+  const authConfigured = Boolean(bearerToken || oauth || remoteBound);
+  const staticIdentity = Object.freeze({ kind: 'static', sub: 'gateway-bearer', plane: 'local', principal: Object.freeze({ id: 'static:gateway-bearer', kind: 'service' }) });
+  const anonymousIdentity = Object.freeze({ kind: 'anonymous', sub: 'gateway-loopback', plane: 'local' });
+  const appSurface = options.appUi === true ? createAppSurface({ bearerToken, authConfigured, domain: options.appDomain }) : null;
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
-  if (!deviceId) throw new Error('createGateway requires deviceId');
 
   const taskAllowedDirectories = Array.isArray(options.allowedDirectories)
     ? [...options.allowedDirectories]
@@ -725,7 +751,6 @@ export function createGateway(options) {
       ...(options.systemctlPath ? { systemctlPath: options.systemctlPath } : {}),
       ...(options.serviceTimeoutMs == null ? {} : { timeoutMs: options.serviceTimeoutMs }),
     });
-  const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   // Hop authentication is per caller identity, so the router is adapted inside
   // handleRpc rather than once at construction from "a bearer is configured".
@@ -1675,7 +1700,7 @@ export function createGateway(options) {
     try {
       const bindHost = req.socket?.localAddress || host;
       if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken)) identity = staticIdentity;
-      else if (anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, { bearerConfigured: Boolean(bearerToken) })) identity = anonymousIdentity;
+      else if (anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, { bearerConfigured: Boolean(bearerToken), remoteBound })) identity = anonymousIdentity;
       else if (oauth) identity = await oauth.authenticate(req.headers.authorization);
       else throw new GatewayAuthenticationError('unauthorized');
       if (identity.kind === 'oauth' && !identity.scopes.includes('commander:read')) {
@@ -1809,7 +1834,16 @@ export function createGateway(options) {
     server,
     deviceId,
     host,
+    sessionCount() {
+      return mcpSessions.size;
+    },
     async listen() {
+      assertRemoteBindAuthenticated({ host, fleetHost }, {
+        bearerToken,
+        authorizationServer,
+        oauth,
+        treatBindAsRemote,
+      });
       observability.start({ startupFailed: runtimeStartupError });
       const listening = await new Promise((resolve, reject) => {
         const onError = (err) => {
@@ -1853,7 +1887,7 @@ export function createGateway(options) {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
       await Promise.all([server, ...extraServers].map((item) => new Promise((resolve, reject) => {
-        item.close((err) => (err ? reject(err) : resolve()));
+        item.close((err) => (err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()));
       })));
       await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
       taskSupervisor.dispose?.();

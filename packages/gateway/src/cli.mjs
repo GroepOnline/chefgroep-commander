@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { createGateway } from './server.mjs';
+import { createGateway, isRemoteGatewayBind, resolveGatewayBind } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
-import { normalizeBearerToken } from './auth.mjs';
+import { GatewayAuthError, bearerFromTokenFile, normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy, parseDeviceInventory } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
@@ -45,10 +45,12 @@ function screenPerMinute(raw) {
   return value;
 }
 
-function loadTokenFile(envName) {
+function loadTokenFile(envName, { allowBlank = false } = {}) {
   const file = process.env[envName];
   if (!file) return null;
-  return normalizeBearerToken(fs.readFileSync(path.resolve(file), 'utf8'));
+  const raw = fs.readFileSync(path.resolve(file), 'utf8');
+  if (allowBlank) return bearerFromTokenFile(raw);
+  return normalizeBearerToken(raw);
 }
 
 function loadDeviceInventory() {
@@ -112,7 +114,11 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .map((value) => path.resolve(value));
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const deviceRegistry = loadDeviceInventory();
-const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE');
+const bearerFileConfigured = Boolean(process.env.COMMANDER_BEARER_TOKEN_FILE);
+const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE', { allowBlank: true });
+if (bearerFileConfigured && !incomingBearerToken && !isRemoteGatewayBind(resolveGatewayBind({ host, ...(fleetHost ? { fleetHost } : {}) }, process.env))) {
+  throw new GatewayAuthError('bearer token must not be empty');
+}
 const oauthConfigNames = [
   'COMMANDER_OAUTH_RESOURCE', 'COMMANDER_OAUTH_AUTHORIZATION_SERVER',
   'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
