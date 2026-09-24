@@ -47,5 +47,8 @@
     "@daytona/sdk": "0.207.0",
     "@sentry/node": "10.43.0",
     "posthog-node": "5.38.0"
+  },
+  "overrides": {
+    "@opentelemetry/core": "2.10.0"
   }
 }
