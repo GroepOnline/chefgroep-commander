@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "0fdad945d7c7f0f4dee318edaca46f3b374a4059bc201fc086807553d40b7705",
+  "input_sha256": "a7879f7be27da271ccc922e84b5487c8552a8ecf3fa3891001ecce274d5691bd",
   "source_files": 152,
-  "test_files": 148,
+  "test_files": 150,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -503,6 +503,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/deploy/arm-system-unit.test.mjs",
+      "label": "deploy/arm-system-unit.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/arm-system-unit.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/deploy/artifact-digest-record.test.mjs",
       "label": "deploy/artifact-digest-record.test.mjs",
       "kind": "test",
@@ -835,6 +843,14 @@
       "label": "gateway/control-leases.test.mjs",
       "kind": "test",
       "source": "tests/gateway/control-leases.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/fleet-bind-auth.test.mjs",
+      "label": "gateway/fleet-bind-auth.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/fleet-bind-auth.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2008,7 +2024,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 33
+          "line": 34
         }
       ]
     },
@@ -2020,10 +2036,6 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 20
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 21
         },
         {
@@ -2033,6 +2045,10 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 23
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 24
         }
       ]
     },
@@ -2048,10 +2064,6 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 17
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 18
         },
         {
@@ -2060,15 +2072,19 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 28
+          "line": 20
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 30
+          "line": 29
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 31
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 32
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -2088,7 +2104,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 32
+          "line": 33
         }
       ]
     },
@@ -2136,7 +2152,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 16
+          "line": 17
         }
       ]
     },
@@ -2148,7 +2164,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 319
+          "line": 450
         }
       ]
     },
@@ -2160,7 +2176,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 335
+          "line": 466
         }
       ]
     },
@@ -2172,7 +2188,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 271
+          "line": 402
         }
       ]
     },
@@ -2184,7 +2200,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 421
+          "line": 552
         }
       ]
     },
@@ -2196,7 +2212,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 401
+          "line": 532
         }
       ]
     },
@@ -2208,7 +2224,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 435
+          "line": 566
         }
       ]
     },
@@ -2220,11 +2236,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 353
+          "line": 484
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 792
+          "line": 929
         }
       ]
     },
@@ -3101,6 +3117,22 @@
       ]
     },
     {
+      "from": "test:tests/gateway/fleet-bind-auth.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/fleet-bind-auth.test.mjs",
+          "line": 8
+        },
+        {
+          "path": "tests/gateway/fleet-bind-auth.test.mjs",
+          "line": 9
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/forward-auth-adapter.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -3432,11 +3464,11 @@
       "evidence": [
         {
           "path": "tests/gateway/streamable-http.test.mjs",
-          "line": 6
+          "line": 8
         },
         {
           "path": "tests/gateway/streamable-http.test.mjs",
-          "line": 7
+          "line": 9
         }
       ]
     },
