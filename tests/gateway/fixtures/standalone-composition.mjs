@@ -51,7 +51,8 @@ async function exercise(targetFabric) {
     assert.equal(prepared.error.code, targetFabric ? -32602 : -32601);
     if (targetFabric) assert.equal(prepared.error.message, 'configured provider unavailable');
     // A failed provision request must not launch an agent or try another provider.
-    await assert.rejects(fs.access(marker), { code: 'ENOENT' });
+    // Check the actual read operation, not a separate access() probe that races with file creation.
+    await assert.rejects(fs.readFile(marker, 'utf8'), { code: 'ENOENT' });
     assert.equal(providerCalls, targetFabric ? 1 : 0);
     assert.equal(fallbackCalls, 0);
 
