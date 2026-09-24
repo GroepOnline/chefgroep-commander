@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const workflow = fs.readFileSync(path.join(root, '.github/workflows/release.yml'), 'utf8');
+const script = path.join(root, 'scripts/check-release-readiness.sh');
+
+test('release readiness cannot tag, publish or obtain write permissions', () => {
+  assert.doesNotMatch(workflow, /contents:\s*write|\bgit\s+push\b|\bgh\s+release\s+(?:create|edit|upload)\b/);
+  assert.match(workflow, /contents:\s*read/);
+  assert.match(workflow, /persist-credentials:\s*false/);
+  assert.match(workflow, /bash scripts\/check-release-readiness\.sh/);
+  assert.match(workflow, /refs\/heads\/main/);
+  const publisher = fs.readFileSync(path.join(root, '.github/workflows/release-artifact.yml'), 'utf8');
+  assert.match(publisher, /Gate and publish GitHub Release/);
+});
+
+test('release readiness triggers for every version and preflight input', () => {
+  for (const path of [
+    'package.json',
+    'package-lock.json',
+    'Cargo.toml',
+    '.github/workflows/release.yml',
+    '.github/workflows/release-artifact.yml',
+    'scripts/check-release-readiness.sh',
+    'scripts/check-version-sync.mjs',
+  ]) {
+    assert.match(workflow, new RegExp(`^\\s*- [\\'\\"]?${path.replaceAll('.', '\\.')}`, 'm'), path);
+  }
+  assert.match(workflow, /'packages\/\*\*\/package\.json'/);
+});
+
+function git(cwd, ...args) {
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  return r.stdout.trim();
+}
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-release-readiness-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'scripts'));
+  fs.mkdirSync(path.join(dir, '.github/workflows'), { recursive: true });
+  fs.copyFileSync(script, path.join(dir, 'scripts/check-release-readiness.sh'));
+  fs.copyFileSync(path.join(root, 'scripts/check-version-sync.mjs'),
+    path.join(dir, 'scripts/check-version-sync.mjs'));
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"version":"0.2.5"}\n');
+  fs.writeFileSync(path.join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.2.5"\n');
+  fs.writeFileSync(path.join(dir, '.github/workflows/release-artifact.yml'), 'name: trusted publisher\n');
+  git(dir, 'init', '-q', '-b', 'main');
+  git(dir, 'config', 'user.email', 'ci-fixture@example.invalid');
+  git(dir, 'config', 'user.name', 'CI Fixture');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'fixture');
+  return { dir, sha: git(dir, 'rev-parse', 'HEAD') };
+}
+
+function preflight(dir, sha, ref = 'refs/heads/main') {
+  return spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
+    cwd: dir, encoding: 'utf8', timeout: 5000,
+    env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: ref },
+  });
+}
+test('untagged synchronized main is a read-only preflight', (t) => {
+  const { dir, sha } = fixture(t);
+  const r = preflight(dir, sha);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /available for a separately authorized release cut/);
+  assert.equal(git(dir, 'tag', '--list'), '');
+  assert.equal(git(dir, 'status', '--porcelain'), '');
+});
+test('an existing tag to the exact commit is accepted without mutation', (t) => {
+  const { dir, sha } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'existing release');
+  const r = preflight(dir, sha);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /existing v0.2.5 matches/);
+  assert.equal(git(dir, 'rev-parse', 'v0.2.5^{commit}'), sha);
+});
+
+test('reject stale version tag pointing at an earlier commit', (t) => {
+  const { dir, sha } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'already cut');
+  fs.writeFileSync(path.join(dir, 'next.txt'), 'unreleased changes\n');
+  git(dir, 'add', 'next.txt');
+  git(dir, 'commit', '-qm', 'next commit');
+  const next = git(dir, 'rev-parse', 'HEAD');
+  const r = preflight(dir, next);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /bump version before cutting/);
+  assert.equal(git(dir, 'rev-parse', 'v0.2.5^{commit}'), sha);
+});
+test('reject non-main events and mismatched checked-out commits', (t) => {
+  const { dir, sha } = fixture(t);
+  const branch = preflight(dir, sha, 'refs/heads/feature');
+  assert.equal(branch.status, 2);
+  assert.match(branch.stderr, /main branch/);
+  const mismatch = preflight(dir, '0'.repeat(40));
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /exact triggering commit/);
+});
+
+test('a dirty manifest cannot fake the checked-out release version', (t) => {
+  const { dir, sha } = fixture(t);
+  fs.writeFileSync(path.join(dir, 'package.json'), '{"version":"9.9.9"}\n');
+  const r = preflight(dir, sha);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /clean checked-out version manifests/);
+  assert.equal(git(dir, 'tag', '--list'), '');
+});
+test('release readiness refuses committed version drift', (t) => {
+  const { dir } = fixture(t);
+  fs.writeFileSync(path.join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.2.4"\n');
+  git(dir, 'add', 'Cargo.toml');
+  git(dir, 'commit', '-qm', 'version drift');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /version sync mismatch/);
+});
