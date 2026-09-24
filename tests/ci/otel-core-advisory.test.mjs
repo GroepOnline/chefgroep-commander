@@ -19,4 +19,10 @@ test('all locked OpenTelemetry core copies are patched, including nested Sentry 
     assert.ok(major > 2 || (major === 2 && minor >= 8),
       `${location}@${packageInfo.version} is vulnerable to GHSA-8988-4f7v-96qf`);
   }
+  const pinned = JSON.stringify(lock).matchAll(/"@opentelemetry\/core": "(\d+\.\d+\.\d+)"/g);
+  for (const [, version] of pinned) {
+    const [major, minor] = version.split('.').map(Number);
+    assert.ok(major > 2 || (major === 2 && minor >= 8),
+      `lock still pins vulnerable @opentelemetry/core@${version}`);
+  }
 });
