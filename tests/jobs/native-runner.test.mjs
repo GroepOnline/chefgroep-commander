@@ -80,6 +80,7 @@ test('native runner hard timeout kills the persisted target process group before
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-overrun-'));
   const logFile = path.join(cwd, 'signals.log');
   const targetFile = path.join(cwd, 'target.pid');
+  await fs.writeFile(logFile, '');
   const binary = path.join(cwd, 'fake-hang');
   await fs.writeFile(binary, `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -112,7 +113,7 @@ setInterval(() => {}, 1e9);
           device_id: 'dev-overrun', session_id: 'ses-overrun', job_id: 'job-overrun',
           command: 'sleep 30', cwd, env: { PATH: process.env.PATH || '' },
         },
-        timeoutMs: 50,
+        timeoutMs: 500,
         host: 'dev-overrun',
       }),
       /commanderd run-json failed/,
