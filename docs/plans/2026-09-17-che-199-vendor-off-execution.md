@@ -1,10 +1,16 @@
 # CHE-199 Vendor-Off Canary Execution Plan
 
-**Date:** 2026-09-17  
-**Target:** Jan (dev_450b84a5ad2fba668a0b1b748dc67302)  
-**Context:** v0.2.3 canary/rollback proven, now requires vendor-off execution
+**Date:** 2026-09-17 (procedure); fleet placement corrected 2026-09-24  
+**Target:** ARM64 `bc-scan-arm` (Commander 0.2.4 compatibility mode) and `bc-scan-2`  
+**Context:** v0.2.3 canary/rollback was proven on Jan and AWS. Those hosts are not the execution target.
+
+## Fleet placement (2026-09-24)
+
+Jan is offline. `chef-platform-aws-01` is absent from live Tailscale and is not a fallback. `chef-control-az-01` is permanently retired and is not a target or a fallback. Where the 2026-09-17 notes below say Jan, run the procedure on `bc-scan-arm` or `bc-scan-2`. Do not SSH to Jan or `chef-platform-aws-01`.
 
 ## Current State Analysis
+
+Historical as of 2026-09-17:
 
 **What's Already Proven:**
 - ✅ v0.2.3 deployment on Jan: working
@@ -15,7 +21,7 @@
 - ✅ Fleet visibility system: operational
 
 **What's Missing for CHE-199:**
-- ❌ Vendor Desktop Commander stopped on Jan
+- ❌ Vendor Desktop Commander stopped on `bc-scan-arm` or `bc-scan-2`
 - ❌ Real ChatGPT app attachment (not just local tests)
 - ❌ Vendor-off parity matrix evidence
 - ❌ Machine-readable vendor-off evidence
@@ -209,7 +215,7 @@ node scripts/generate-vendor-off-evidence.mjs \
 **5.1 CHE-199 Acceptance Checklist**
 
 ✅ **Vendor Desktop Commander gestopt**
-- [ ] Vendor service gestopt op Jan
+- [ ] Vendor service gestopt op `bc-scan-arm` of `bc-scan-2`
 - [ ] Geen vendor processen actief
 - [ ] Geen vendor network calls
 
@@ -263,7 +269,7 @@ gh issue update CHE-199 \
 ## Success Criteria
 
 CHE-199 is complete when:
-1. Vendor Desktop Commander is stopped on Jan
+1. Vendor Desktop Commander is stopped on the execution host (`bc-scan-arm` or `bc-scan-2`)
 2. Real ChatGPT app attachment is verified
 3. Full vendor-off parity matrix passes
 4. No vendor network calls detected
@@ -283,9 +289,9 @@ CHE-199 is complete when:
 ## Dependencies
 
 **Required:**
-- Access to Jan (dev_450b84a5ad2fba668a0b1b748dc67302)
+- Access to `bc-scan-arm` or `bc-scan-2`
 - ChatGPT Developer Mode access
-- v0.2.3 artifacts installed on Jan
+- The installed Commander release on that host (0.2.4 compatibility mode on `bc-scan-arm`)
 - Fleet SSH access for vendor stop
 
 **Optional:**
@@ -297,7 +303,7 @@ CHE-199 is complete when:
 Once CHE-199 is complete:
 1. Update Linear CHE-199 status to Done
 2. Begin CHE-200 fleet assignment configuration
-3. Start staged fleet rollout (Ring 1: Jan)
+3. Start staged fleet rollout on `bc-scan-arm` and `bc-scan-2`
 4. Monitor Ring 1 for 24 hours
 5. Proceed to Ring 2 (Small Batch) if stable
 6. Complete fleet rollout per existing procedures
