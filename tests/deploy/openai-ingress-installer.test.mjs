@@ -18,7 +18,7 @@ function makeFixture() {
   const release = path.join(root, 'release');
   const bin = path.join(root, 'bin');
   const home = path.join(root, 'home with "quotes"');
-  const archive = path.join(root, 'runtime.zip');
+  const archive = path.join(root, 'tunnel-client-runtime-v0.0.14-linux-amd64.zip');
   const log = path.join(root, 'systemctl.log');
   fs.mkdirSync(path.join(release, 'deploy/linux'), { recursive: true });
   fs.mkdirSync(path.join(release, 'packages/ingress-openai-tunnel/src'), { recursive: true });
@@ -30,7 +30,7 @@ function makeFixture() {
   fs.writeFileSync(archive, 'fixture archive');
   fs.writeFileSync(
     path.join(release, 'packages/ingress-openai-tunnel/src/install-pinned.mjs'),
-    'process.stdout.write(JSON.stringify({ applied: true, archive: process.env.TEST_ARCHIVE }) + "\\n");\n',
+    'process.stdout.write(JSON.stringify({ applied: true, archive: process.env.TEST_ARCHIVE, artifact: { name: "tunnel-client-runtime-v0.0.14-linux-amd64.zip" } }) + "\\n");\n',
   );
   writeExecutable(
     path.join(bin, 'unzip'),
@@ -38,12 +38,22 @@ function makeFixture() {
 set -euo pipefail
 if [[ "${'$'}{1:-}" == "-Z1" ]]; then
   [[ "${'$'}{TEST_UNZIP_LIST_FAIL:-0}" != 1 ]] || exit 1
-  printf 'tunnel-client-runtime\\n'
+  if [[ "${'$'}{TEST_UNZIP_UNSAFE:-0}" == 1 ]]; then
+    printf 'tunnel-client-runtime\\nLICENSE\\n../NOTICE\\ntunnel-client-runtime-v0.0.14-linux-amd64-licenses.txt\\ntunnel-client-runtime-v0.0.14-linux-amd64.spdx.json\\n'
+  elif [[ "${'$'}{TEST_UNZIP_UNEXPECTED:-0}" == 1 ]]; then
+    printf 'tunnel-client-runtime\\nLICENSE\\nEXTRA\\ntunnel-client-runtime-v0.0.14-linux-amd64-licenses.txt\\ntunnel-client-runtime-v0.0.14-linux-amd64.spdx.json\\n'
+  else
+    printf 'tunnel-client-runtime\\nLICENSE\\nNOTICE\\ntunnel-client-runtime-v0.0.14-linux-amd64-licenses.txt\\ntunnel-client-runtime-v0.0.14-linux-amd64.spdx.json\\n'
+  fi
   exit 0
 fi
 [[ "${'$'}{TEST_UNZIP_EXTRACT_FAIL:-0}" != 1 ]] || exit 1
 DEST="${'$'}{!#}"
 printf 'fixture runtime\\n' >"${'$'}DEST/tunnel-client-runtime"
+printf 'license\\n' >"${'$'}DEST/LICENSE"
+printf 'notice\\n' >"${'$'}DEST/NOTICE"
+printf 'licenses\\n' >"${'$'}DEST/tunnel-client-runtime-v0.0.14-linux-amd64-licenses.txt"
+printf '{}\\n' >"${'$'}DEST/tunnel-client-runtime-v0.0.14-linux-amd64.spdx.json"
 `,
   );
   writeExecutable(
@@ -189,8 +199,13 @@ test('installer reuses an identical existing ingress unit', (t) => {
   assert.equal(fs.readFileSync(installed.unit, 'utf8'), before);
 });
 
-test('archive listing or extraction failure leaves no binary or config', (t) => {
-  for (const extraEnv of [{ TEST_UNZIP_LIST_FAIL: '1' }, { TEST_UNZIP_EXTRACT_FAIL: '1' }]) {
+test('archive contract or extraction failure leaves no binary or config', (t) => {
+  for (const extraEnv of [
+    { TEST_UNZIP_LIST_FAIL: '1' },
+    { TEST_UNZIP_EXTRACT_FAIL: '1' },
+    { TEST_UNZIP_UNSAFE: '1' },
+    { TEST_UNZIP_UNEXPECTED: '1' },
+  ]) {
     const fixture = makeFixture();
     t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
     const result = run(fixture, extraEnv);

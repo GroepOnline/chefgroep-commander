@@ -12,14 +12,14 @@ function read(rel) {
   return fs.readFileSync(path.join(ROOT, rel), 'utf8');
 }
 
-test('openai-tunnel-client lock is an exact v0.0.13 pin with linux amd64/arm64 runtime zips', () => {
+test('openai-tunnel-client lock is an exact v0.0.14 pin with linux amd64/arm64 runtime zips', () => {
   const lock = JSON.parse(read('third_party/openai-tunnel-client.lock.json'));
   assert.equal(lock.schema, 'chefgroep-commander.openai-tunnel-client.lock/v1');
-  assert.equal(lock.release.tag, 'v0.0.13');
+  assert.equal(lock.release.tag, 'v0.0.14');
   assert.notEqual(lock.release.tag, 'latest');
   assert.equal(lock.release.prerelease, false);
   assert.match(lock.release.source_commit, /^[a-f0-9]{40}$/);
-  assert.equal(lock.release.source_commit, '4b5267f823be0b046bb883aacb51603cfde3a0ea');
+  assert.equal(lock.release.source_commit, '0f870e50a973fa820d4c409000059e181e8d242b');
   assert.equal(lock.fleet.chosen_flavor, 'tunnel-client-runtime');
   assert.deepEqual(lock.fleet.required_triples, ['linux-amd64', 'linux-arm64']);
   assert.equal(lock.pin_policy.binaries_in_git, false);

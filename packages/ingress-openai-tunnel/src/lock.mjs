@@ -6,8 +6,8 @@ import { IngressConfigError } from '../../ingress/src/errors.mjs';
 export const LOCK_SCHEMA = 'chefgroep-commander.openai-tunnel-client.lock/v1';
 export const FLEET_FLAVOR = 'tunnel-client-runtime';
 export const FLEET_TRIPLES = Object.freeze(['linux-amd64', 'linux-arm64']);
-export const PINNED_TAG = 'v0.0.13';
-export const PINNED_SOURCE_COMMIT = '4b5267f823be0b046bb883aacb51603cfde3a0ea';
+export const PINNED_TAG = 'v0.0.14';
+export const PINNED_SOURCE_COMMIT = '0f870e50a973fa820d4c409000059e181e8d242b';
 
 const SHA256 = /^[0-9a-f]{64}$/;
 const GIT_SHA = /^[0-9a-f]{40}$/;

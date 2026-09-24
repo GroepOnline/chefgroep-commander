@@ -23,7 +23,7 @@ const SHA = /^[a-f0-9]{64}$/;
 const GIT = /^[a-f0-9]{40}$/;
 
 if (lock.schema !== 'chefgroep-commander.openai-tunnel-client.lock/v1') fail('unexpected lock schema');
-if (lock.release.tag !== 'v0.0.13') fail('tag must be the exact pin v0.0.13, not latest');
+if (lock.release.tag !== 'v0.0.14') fail('tag must be the exact pin v0.0.14, not latest');
 if (lock.release.version === 'latest' || lock.release.tag === 'latest') fail('latest is forbidden');
 if (lock.release.prerelease !== false) fail('prerelease tags are forbidden');
 if (!GIT.test(lock.release.source_commit)) fail('source_commit must be 40 hex');
