@@ -5,6 +5,7 @@ After=network-online.target
 [Service]
 Type=oneshot
 EnvironmentFile=-%h/.config/chefgroep-commander/env
-ExecStart=/bin/bash -lc '%h/.local/share/chefgroep-commander/current/deploy/linux/update.sh --check || test $? -eq 3'
-# Exit 3 means "update available"; it must not mark the oneshot failed.
+# Invoke the installed script directly. A login shell can abort in profile
+# startup before the check runs. Exit 3 means "update available".
+ExecStart=%h/.local/share/chefgroep-commander/current/deploy/linux/update.sh --check
 SuccessExitStatus=3
