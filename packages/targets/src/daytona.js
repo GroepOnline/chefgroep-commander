@@ -69,6 +69,13 @@ export class DaytonaSandboxProvider extends SandboxProvider {
     this.grantBroker = grantBroker;
     this.artifactResolver = artifactResolver;
     this.now = now;
+    if (typeof sleep !== 'function') throw new TypeError('desktop readiness sleep must be a function');
+    if (!Number.isSafeInteger(desktopReadinessAttempts) || desktopReadinessAttempts < 1 || desktopReadinessAttempts > 120) {
+      throw new TypeError('desktop readiness attempts must be an integer between 1 and 120');
+    }
+    if (!Number.isSafeInteger(desktopReadinessDelayMs) || desktopReadinessDelayMs < 0 || desktopReadinessDelayMs > 60_000) {
+      throw new TypeError('desktop readiness delay must be an integer between 0 and 60000 ms');
+    }
     this.sleep = sleep;
     this.desktopReadinessAttempts = desktopReadinessAttempts;
     this.desktopReadinessDelayMs = desktopReadinessDelayMs;
@@ -164,7 +171,7 @@ export class DaytonaSandboxProvider extends SandboxProvider {
           return [name, null];
         }
       }));
-      pending = statuses.filter(([, status]) => status?.running !== true).map(([name]) => name);
+      pending = statuses.filter(([name, status]) => status?.running !== true || status?.processName !== name).map(([name]) => name);
       if (!pending.length) break;
       if (attempt + 1 < this.desktopReadinessAttempts) await this.sleep(this.desktopReadinessDelayMs);
     }

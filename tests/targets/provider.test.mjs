@@ -484,3 +484,58 @@ test('workspace failure stops but preserves a newly-created named target', async
   assert.ok(box.calls.includes('stop'));
   assert.equal(box.state, 'stopped');
 });
+
+test('desktop readiness rejects running reports for the wrong or unnamed process', async () => {
+  for (const [index, returnedName] of ['xfce4', undefined].entries()) {
+    const client = new FakeDaytona();
+    let browserProbeCalled = false;
+    const originalCreate = client.create.bind(client);
+    client.create = async (params) => {
+      const box = await originalCreate(params);
+      box.computerUse = {
+        async start() { return { message: 'started' }; },
+        async getProcessStatus(name) {
+          return { processName: name === 'xvfb' ? returnedName : name, running: true };
+        },
+      };
+      box.process = {
+        async executeCommand() {
+          browserProbeCalled = true;
+          return { exitCode: 0, result: '/usr/bin/chromium\n' };
+        },
+      };
+      return box;
+    };
+    const name = `desktop-process-identity-${index}`;
+
+
+
+    let failure;
+    try {
+      await fabric(client, { sleep: async () => {}, desktopReadinessAttempts: 2, desktopReadinessDelayMs: 0 }).prepare({
+        request_id: name, provider: 'daytona', profile: 'browser', name,
+        ttl_minutes: 30, disposable: true, secret_refs: [],
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof TargetPolicyError, 'untrusted process identity accepted');
+    assert.equal(failure.stage, 'desktop');
+    assert.equal(failure.cleanup, 'deleted_disposable');
+    assert.match(failure.message, /processes not ready: xvfb/);
+    assert.equal(browserProbeCalled, false);
+    assert.ok(client.boxes.get(name).calls.includes('delete'));
+  }
+});
+
+test('browser readiness configuration rejects unbounded and invalid polling before provisioning', () => {
+  const client = new FakeDaytona();
+  for (const attempts of [0, -1, 1.5, Infinity, NaN, 121]) {
+    assert.throws(() => fabric(client, { desktopReadinessAttempts: attempts }), /readiness attempts/);
+  }
+  for (const delay of [-1, 0.5, Infinity, NaN, 60_001]) {
+    assert.throws(() => fabric(client, { desktopReadinessDelayMs: delay }), /readiness delay/);
+  }
+  assert.throws(() => fabric(client, { sleep: null }), /readiness sleep/);
+  assert.equal(client.created.length, 0);
+});
