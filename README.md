@@ -70,6 +70,7 @@ A Daytona sandbox is separately provisioned compute. It is not a sandbox wrapper
 
 ## Initial documents
 
+- `wiki/Agent-Graph.md` and `docs/graph/agent-graph.html` — source-derived agent/code/CI map and self-contained interactive explorer.
 - `docs/ARCHITECTURE.md` — target system design and boundaries.
 - `docs/OPERATING-MODEL.md` — practical model/harness/target/Daytona boundaries.
 - `docs/protocol/v1.md` — versioned types, addressing, audit chain, FTS redaction.
