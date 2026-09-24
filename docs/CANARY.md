@@ -28,6 +28,14 @@ emits `pass` only when every action completed. Runtime config and capability
 inputs are stored as SHA-256 fingerprints; their raw values are not written to
 the artifact.
 
+The HTTP probe deadline covers both response headers and the complete JSON
+body. Redirects are rejected so the validated loopback endpoint cannot forward
+the probe elsewhere. Failed responses cannot install a session identity.
+The stdio client drains diagnostics without retaining their contents and rejects
+pending and future calls immediately after a pipe failure, process exit, or
+explicit close.
+
+
 ```bash
 node scripts/canary-runtime-collector.mjs \
   --release-sha <40hex> --artifact-digest <64hex> \
