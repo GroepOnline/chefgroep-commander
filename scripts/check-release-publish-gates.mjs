@@ -140,6 +140,11 @@ if (!mainRef) {
   fail('missing --main-ref');
 }
 const manifest = readManifest(flags.manifest || '');
+if (flags['native-target'] && (
+  manifest.schema_version !== 2 || manifest.product !== 'chefgroep-commander' ||
+  manifest.artifact_format !== 'runtime-native-tar-gzip-v2' ||
+  manifest.native_target !== flags['native-target']
+)) fail(`manifest is not the expected native artifact for ${flags['native-target']}`);
 if (tagMatch[1] !== manifest.version) {
   fail(`tag version ${tagMatch[1]} does not match manifest version ${manifest.version}`);
 }

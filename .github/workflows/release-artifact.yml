@@ -17,7 +17,15 @@ concurrency:
 jobs:
   build:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","artifact-pr"]') || fromJSON('["self-hosted","Linux","X64","artifact-builder"]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every entry needs a registered runner with its arch label and must be
+        # listed in publish.env.RELEASE_TARGETS; ARM64 has no runner yet.
+        include:
+          - arch: X64
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON(format('["self-hosted","Linux","{0}","artifact-pr"]', matrix.arch)) || fromJSON(format('["self-hosted","Linux","{0}","artifact-builder"]', matrix.arch)) }}
     timeout-minutes: 30
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -51,7 +59,7 @@ jobs:
         shell: bash
         env:
           COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
-          COMMANDER_NATIVE_ZIG_TARGET: ${{ github.event_name == 'pull_request' && 'x86_64-unknown-linux-gnu.2.36' || '' }}
+          COMMANDER_NATIVE_ZIG_TARGET: ${{ github.event_name == 'pull_request' && format('{0}.2.36', matrix.target) || '' }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -78,7 +86,7 @@ jobs:
             deploy/linux/install-artifact.sh --artifact="$ARTIFACT" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}
+          name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
           retention-days: 90
@@ -101,17 +109,19 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: chefgroep-commander-${{ github.sha }}
+          pattern: chefgroep-commander-${{ github.sha }}-*
+          merge-multiple: true
           path: dist
       - name: Verify release versions and exact tag commit
         shell: bash
         run: |
           set -euo pipefail
           node scripts/check-version-sync.mjs
-          test "$(git rev-parse "${GITHUB_REF_NAME}^{commit}")" = "$GITHUB_SHA"
+          test "$(git rev-parse "${GITHUB_REF_NAME}^{commit}")" = "$(git rev-parse "${GITHUB_SHA}^{commit}")"
       - name: Gate and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TARGETS: x86_64-unknown-linux-gnu
         shell: bash
         run: |
           set -euo pipefail
@@ -120,23 +130,31 @@ jobs:
           fi
           TAG="${GITHUB_REF_NAME}"
           SOURCE_SHA="$(git rev-parse "${GITHUB_SHA}^{commit}")"
-          artifact="$(find dist -name '*.tar.gz' -print -quit)"
-          sidecar="$(find dist -name '*.sha256' -print -quit)"
-          mkdir -p "$RUNNER_TEMP/manifest"
-          tar -xzf "$artifact" -C "$RUNNER_TEMP/manifest" ./release-manifest.json ./SHA256SUMS
-          node scripts/check-release-publish-gates.mjs \
-            --tag="$TAG" \
-            --commit="$SOURCE_SHA" \
-            --main-ref=origin/main \
-            --manifest="$RUNNER_TEMP/manifest/release-manifest.json" \
-            --artifact="$artifact" \
-            --sha256-file="$sidecar"
           RELEASES="$(gh release list --limit 1000 --json tagName,isDraft,createdAt)"
           node scripts/check-release-publish-gates.mjs --verify-monotonic --tag="$TAG" --releases-json="$RELEASES"
           ROLLBACK="$(node scripts/check-release-publish-gates.mjs --print-rollback --tag="$TAG" --releases-json="$RELEASES")"
-          MANIFEST="$RUNNER_TEMP/manifest/release-manifest.json"
           notes="$(mktemp)"
-          node scripts/write-release-notes.mjs "$MANIFEST" "$notes" "$TAG" "$ROLLBACK"
-          gh release create "$TAG" "$artifact" "$sidecar" "$RUNNER_TEMP/manifest/SHA256SUMS" \
-            --title "ChefGroep Commander ${TAG}" \
-            --notes-file "$notes"
+          assets=()
+          read -ra targets <<< "$RELEASE_TARGETS"
+          # Every configured target is required, verified against one tag.
+          # Never publish a partial set or select an arbitrary first tarball.
+          for target in "${targets[@]}"; do
+            mapfile -t candidates < <(find dist -maxdepth 1 -type f -name "chefgroep-commander-*-${target}.tar.gz")
+            [[ ${#candidates[@]} -eq 1 ]] || { echo "expected exactly one artifact for $target" >&2; exit 1; }
+            artifact="${candidates[0]}"
+            manifest_dir="$RUNNER_TEMP/manifest-$target"
+            mkdir -p "$manifest_dir"
+            tar -xzf "$artifact" -C "$manifest_dir" ./release-manifest.json ./SHA256SUMS
+            node scripts/check-release-publish-gates.mjs \
+              --tag="$TAG" --commit="$SOURCE_SHA" --main-ref=origin/main \
+              --manifest="$manifest_dir/release-manifest.json" --native-target="$target" \
+              --artifact="$artifact" --sha256-file="$artifact.sha256"
+            sums="dist/$(basename "$artifact").SHA256SUMS"
+            cp "$manifest_dir/SHA256SUMS" "$sums"
+            node scripts/write-release-notes.mjs "$manifest_dir/release-manifest.json" "$manifest_dir/notes.md" "$TAG" "$ROLLBACK"
+            cat "$manifest_dir/notes.md" >> "$notes"
+            assets+=("$artifact" "$artifact.sha256" "$sums")
+          done
+          [[ $(find dist -maxdepth 1 -name '*.tar.gz' | wc -l) -eq ${#targets[@]} ]] || { echo 'unexpected release artifact' >&2; exit 1; }
+          gh release create "$TAG" "${assets[@]}" \
+            --title "ChefGroep Commander ${TAG}" --notes-file "$notes"

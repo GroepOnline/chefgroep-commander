@@ -45,9 +45,23 @@ test('pickAssets accepts exactly one tarball plus its sidecar', () => {
     'chefgroep-commander-ac2d6247735c-x86_64-unknown-linux-gnu.tar.gz',
     'chefgroep-commander-ac2d6247735c-x86_64-unknown-linux-gnu.tar.gz.sha256',
     'SHA256SUMS',
-  ]));
+  ]), { platform: 'linux', arch: 'x64' });
   assert.equal(good.tarball.name, 'chefgroep-commander-ac2d6247735c-x86_64-unknown-linux-gnu.tar.gz');
   assert.equal(good.sidecar.name, 'chefgroep-commander-ac2d6247735c-x86_64-unknown-linux-gnu.tar.gz.sha256');
   assert.equal(pickAssets(assets(['a.tar.gz', 'b.tar.gz', 'a.tar.gz.sha256', 'b.tar.gz.sha256'])), null);
   assert.equal(pickAssets(assets(['a.tar.gz', 'SHA256SUMS'])), null);
+});
+
+
+test('multi-architecture releases select only the host-native artifact and fail closed on ambiguity', () => {
+  const x64 = 'chefgroep-commander-ac2d6247735c-x86_64-unknown-linux-gnu.tar.gz';
+  const arm64 = 'chefgroep-commander-ac2d6247735c-aarch64-unknown-linux-gnu.tar.gz';
+  const assets = [x64, `${x64}.sha256`, arm64, `${arm64}.sha256`].map((name) => ({ name }));
+  const options = { platform: 'linux', arch: 'arm64' };
+  assert.equal(pickAssets(assets, options).tarball.name, arm64);
+  assert.equal(pickAssets(assets, { platform: 'linux', arch: 'x64' }).tarball.name, x64);
+  assert.equal(pickAssets(assets, { platform: 'darwin', arch: 'arm64' }), null);
+  assert.equal(pickAssets(assets.slice(0, 2), options), null);
+  assert.equal(pickAssets([...assets, { name: arm64 }], options), null);
+  assert.equal(pickAssets([...assets, { name: `${arm64}.sha256` }], options), null);
 });
