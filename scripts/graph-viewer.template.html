@@ -22,10 +22,11 @@
 </aside><main><div class="toolbar"><strong id="viewTitle">Agent routes</strong><div class="quick"><button type="button" id="zoomOut" aria-label="Zoom uit">−</button><button type="button" id="zoomIn" aria-label="Zoom in">+</button><button type="button" id="zoomReset">100%</button></div></div><div class="legend"><span>Paars: client/skill</span><span>Blauw: module</span><span>Groen: tool</span><span>Geel: CI</span></div><div class="viewport" id="viewport" tabindex="0" aria-label="Scrollable graph, selecteer knooppunten via zoekresultaten of toetsenbord"><svg id="graphSvg" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Gerichte afhankelijkhedengraph"></svg></div><p class="muted meta" id="viewMessage" role="status"></p><div class="note">Een statische import is geen runtime-call. Een genoemde client is niet automatisch gekoppeld. Voor echte uitvoering gelden de release- en canarybewijzen.</div></main>
 <aside aria-label="Inspector"><h2>Broninspecteur</h2><div id="detail" aria-live="polite">Selecteer een node om gerelateerde bronnen en bewijsregels te inspecteren.</div><h2 style="margin-top:25px">Selecteer via lijst</h2><div id="results" class="results"></div></aside></div>
 <footer>Offline, zonder CDN of netwerkverzoeken. JSON, DOT en Markdown worden vanuit dezelfde bron gegenereerd. Externe GitHub-bronlinks openen alleen na klikken.</footer>
-<script id="graphData" type="application/json">/*__GRAPH_DATA__*/</script>
 <script>
 'use strict';
-const data=JSON.parse(document.getElementById('graphData').textContent),nodeMap=new Map(data.nodes.map(n=>[n.id,n]));
+// Generated at build time, escaped for inline JavaScript; never reinterpret DOM text as executable content.
+const data=/*BEGIN_GENERATED_GRAPH*//*__GRAPH_DATA__*//*END_GENERATED_GRAPH*/;
+const nodeMap=new Map(data.nodes.map(n=>[n.id,n]));
 const $=id=>document.getElementById(id),svgNS='http://www.w3.org/2000/svg';
 let selected='',zoom=1,mode='agent',query='',depth=1,edgeKinds=new Set();
 const kindOrder=['agent','config','skill','surface','module','rust','tool','workflow','job','generator','test'];

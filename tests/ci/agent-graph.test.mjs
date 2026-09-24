@@ -70,9 +70,11 @@ test('CI has a source check and a review-only refresh workflow, never writes pro
 
 test('interactive file embeds exactly the same JSON and ships without remote scripts', () => {
   const html = read('docs/graph/agent-graph.html');
-  const match = html.match(/<script id="graphData" type="application\/json">([\s\S]*?)<\/script>/);
-  assert.ok(match, 'self-contained data');
+  const match = html.match(/const data=\/\*BEGIN_GENERATED_GRAPH\*\/([\s\S]*?)\/\*END_GENERATED_GRAPH\*\/;/);
+  assert.ok(match, 'self-contained build-time data');
   assert.deepEqual(JSON.parse(match[1]), graph);
+  assert.doesNotMatch(match[1], /<\/script/i, 'embedded JSON cannot terminate the script');
+  assert.doesNotMatch(html, /JSON\.parse\(document\.getElementById/, 'do not reinterpret DOM text as executable data');
   assert.doesNotMatch(html, /<script[^>]+src=/i);
   for (const id of ['mode', 'search', 'edgeFilters', 'depth', 'detail', 'zoomIn', 'zoomOut']) assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /documented-only/);
