@@ -67,9 +67,9 @@ jobs:
     # 2026-09-24: 15 min was too tight when the shared 2-vCPU spot runner
     # runs concurrent jobs from the other repo registrations on the same VM
     # (PR #119: suite is ~8 min uncontended; cancelled at 15m26s under load).
-    # The timeout still bounds a hung job; it must not kill healthy runs
-    # through scheduler contention.
-    timeout-minutes: 30
+    # Raising the bound to 30 still cancelled this job at exactly 30 minutes
+    # (run 35934203392). 45 matches node-compat and still bounds a real hang.
+    timeout-minutes: 45
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
