@@ -177,6 +177,7 @@ test('anonymous MCP is loopback-only and a tailnet address is not an identity', 
   assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1'), true);
   assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { bearerConfigured: true }), false);
   assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { remoteBound: true }), false);
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { oauthConfigured: true }), false);
   assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86'), false);
   assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86', { bearerConfigured: true }), false);
   assert.equal(anonymousMcpAllowed('100.64.1.5', '203.0.113.10'), false);
@@ -255,11 +256,14 @@ test('protected-resource metadata echoes the issuer and the request host', async
   });
   const listening = await gw.listen();
   try {
-    const metadata = await fetch(`http://${listening.host}:${listening.port}/.well-known/oauth-protected-resource`);
-    assert.equal(metadata.status, 200);
-    const body = await metadata.json();
+    const originMeta = await fetch(`http://${listening.host}:${listening.port}/.well-known/oauth-protected-resource`);
+    const mcpMeta = await fetch(`http://${listening.host}:${listening.port}/.well-known/oauth-protected-resource/mcp`);
+    assert.equal(originMeta.status, 200);
+    assert.equal(mcpMeta.status, 200);
+    const body = await originMeta.json();
     assert.deepEqual(body.authorization_servers, [issuer]);
     assert.equal(body.resource, `http://${listening.host}:${listening.port}/mcp`);
+    assert.deepEqual(await mcpMeta.json(), body);
     assert.equal(JSON.stringify(body).includes('chefgroep.online'), false);
   } finally {
     await gw.close();

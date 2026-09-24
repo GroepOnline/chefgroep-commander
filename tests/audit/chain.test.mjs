@@ -50,6 +50,12 @@ test('hash chain starts at genesis and links events', async () => {
     assert.equal(chainHash(head.previous_hash, head.canonical_json), head.event_hash);
     assert.equal(parsed.seq, 2);
     assert.equal(parsed.stdout, undefined);
+    const recent = store.listRecent(1);
+    assert.equal(recent.length, 1);
+    assert.equal(recent[0].audit_id, second.audit_id);
+    assert.equal(recent[0].redacted_summary, 'job exit');
+    assert.equal('canonical_json' in recent[0], false);
+    assert.throws(() => store.listRecent(0), /between 1 and 500/);
   });
 });
 

@@ -8,6 +8,7 @@ import {
   createOAuthAuthenticator,
   requiredOAuthScopes,
 } from '../../packages/gateway/src/oauth.mjs';
+import { rsaJwkPair, signRs256 } from '../../packages/gateway/src/jwt.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
 import { JobSupervisor } from '../../packages/jobs/src/index.js';
 import { FileEngine } from '../../packages/files/src/engine.js';
@@ -55,14 +56,21 @@ test('OAuth gateway requires authentication and advertises resource discovery', 
       response.headers.get('www-authenticate'),
       /resource_metadata="https:\/\/commander.example\/\.well-known\/oauth-protected-resource\/mcp"/
     );
-    const metadata = await fetch(new URL('/.well-known/oauth-protected-resource/mcp', address.url));
-    assert.equal(metadata.status, 200);
-    assert.deepEqual(await metadata.json(), {
+    const expectedMetadata = {
       resource: RESOURCE,
       authorization_servers: [ISSUER],
       scopes_supported: ['commander:read', 'commander:execute'],
       bearer_methods_supported: ['header'],
-    });
+      resource_name: 'ChefGroep Commander',
+    };
+    for (const path of [
+      '/.well-known/oauth-protected-resource',
+      '/.well-known/oauth-protected-resource/mcp',
+    ]) {
+      const metadata = await fetch(new URL(path, address.url));
+      assert.equal(metadata.status, 200, path);
+      assert.deepEqual(await metadata.json(), expectedMetadata);
+    }
     assert.equal((await (await fetch(address.healthUrl)).json()).auth_required, true);
   } finally {
     await gateway.close();
@@ -307,6 +315,7 @@ test('invalid OAuth configuration cannot create an accidentally open gateway', (
     { serviceToken: null },
     { plane: '' },
     { timeoutMs: 0 },
+    { jwksUrl: 'https://identity.example/jwks.json' },
   ]) {
     assert.throws(
       () =>
@@ -521,3 +530,89 @@ test('OAuth admission appends a valid durable Commander audit address', async (t
   assert.equal(supervisor.auditStore.head().principal, 'oauth:["internal","reader"]');
   assert.equal(supervisor.auditStore.head().type, 'gateway.request');
 });
+
+function jwtClaims(sub = 'alice', extra = {}) {
+  return {
+    iss: ISSUER,
+    aud: RESOURCE,
+    sub,
+    plane: 'internal',
+    scope: 'commander:read commander:execute',
+    exp: Math.floor(Date.now() / 1000) + 300,
+    ...extra,
+  };
+}
+
+test('JWKS authenticator admits a resource-bound RS256 token and rejects the wrong audience', async (t) => {
+  const pair = rsaJwkPair();
+  const jwks = { keys: [pair.jwk] };
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
+    jwks,
+  });
+  assert.equal(auth.mode, 'jwks');
+  const token = signRs256(jwtClaims(), pair.privateKey, { kid: pair.kid });
+  const identity = await auth.authenticate(`Bearer ${token}`);
+  assert.equal(identity.sub, 'alice');
+  assert.equal(identity.kind, 'oauth');
+  await assert.rejects(
+    auth.authenticate(
+      `Bearer ${signRs256(jwtClaims('alice', { aud: 'https://other.example/mcp' }), pair.privateKey, { kid: pair.kid })}`
+    ),
+    { status: 401 },
+  );
+  await assert.rejects(
+    auth.authenticate(
+      `Bearer ${signRs256(jwtClaims('alice', { exp: Math.floor(Date.now() / 1000) - 10 }), pair.privateKey, { kid: pair.kid })}`
+    ),
+    { status: 401 },
+  );
+  const gateway = createGateway({
+    deviceId: 'oauth-device',
+    cwd: os.tmpdir(),
+    oauth: {
+      resource: RESOURCE,
+      authorizationServer: ISSUER,
+      plane: 'internal',
+      jwks,
+    },
+  });
+  const address = await gateway.listen();
+  t.after(() => gateway.close());
+  const admitted = await request(address.url, { token });
+  assert.equal(admitted.status, 200);
+  assert.match(
+    (await request(address.url)).headers.get('www-authenticate'),
+    /resource_metadata="https:\/\/commander.example\/\.well-known\/oauth-protected-resource\/mcp"/
+  );
+});
+
+test('explicit JWKS URL is fetched without discovery and fails closed on transport errors', async () => {
+  const pair = rsaJwkPair();
+  const token = signRs256(jwtClaims(), pair.privateKey, { kid: pair.kid });
+  const calls = [];
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`,
+    fetchImpl: async (url) => {
+      calls.push(url);
+      assert.equal(url, `${ISSUER}/jwks.json`);
+      return Response.json({ keys: [pair.jwk] });
+    },
+  });
+  assert.equal((await auth.authenticate(`Bearer ${token}`)).sub, 'alice');
+  assert.equal(calls.length, 1);
+  const down = createOAuthAuthenticator({
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`,
+    fetchImpl: async () => new Response('no', { status: 500 }),
+  });
+  await assert.rejects(down.authenticate(`Bearer ${token}`), { status: 503 });
+});
+
