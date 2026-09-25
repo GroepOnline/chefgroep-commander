@@ -1,8 +1,8 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "dc957bb19bfc2a93f73de4dbaba1d1e9e157e7399163bedcef861fd13831c7db",
-  "source_files": 161,
+  "input_sha256": "83e99cb5002faf3283230d5bf047edef3db9e6d80b31c5428cde6b7fc07dc85d",
+  "source_files": 163,
   "test_files": 158,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
@@ -2469,6 +2469,18 @@
       ]
     },
     {
+      "from": "module:packages/mcp-cloudflare",
+      "to": "module:packages/gateway",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/mcp-cloudflare/src/chef-auth.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
       "from": "module:packages/mcp-compat",
       "to": "module:packages/audit",
       "kind": "imports",
@@ -3670,17 +3682,33 @@
     },
     {
       "from": "test:tests/ingress/mcp-cloudflare.test.mjs",
-      "to": "module:packages/mcp-cloudflare",
+      "to": "module:packages/gateway",
       "kind": "direct-test-import",
       "status": "source-verified",
       "evidence": [
         {
           "path": "tests/ingress/mcp-cloudflare.test.mjs",
           "line": 4
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/mcp-cloudflare.test.mjs",
+      "to": "module:packages/mcp-cloudflare",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/mcp-cloudflare.test.mjs",
+          "line": 5
         },
         {
           "path": "tests/ingress/mcp-cloudflare.test.mjs",
-          "line": 9
+          "line": 10
+        },
+        {
+          "path": "tests/ingress/mcp-cloudflare.test.mjs",
+          "line": 11
         }
       ]
     },
