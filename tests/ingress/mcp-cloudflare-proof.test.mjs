@@ -11,13 +11,23 @@ import {
 
 const proof = fileURLToPath(new URL('../../scripts/prove-mcp-cloudflare.mjs', import.meta.url));
 
-async function fixture(t, contract = GATEWAY_CONTRACT) {
+async function fixture(t, contract = GATEWAY_CONTRACT, redirects = {}) {
   const requests = [];
   const server = http.createServer(async (request, response) => {
     requests.push({ host: request.headers.host, path: request.url });
+    if (redirects[request.url]) {
+      response.writeHead(307, { location: redirects[request.url] });
+      response.end();
+      return;
+    }
     response.setHeader('content-type', 'application/json');
     if (request.url === '/healthz') {
       response.end(JSON.stringify(surfaceHealth()));
+      return;
+    }
+    if (request.url !== '/mcp' || request.method !== 'POST') {
+      response.writeHead(404);
+      response.end();
       return;
     }
     let body = '';
@@ -75,6 +85,20 @@ test('Cloudflare proof normalizes localhost to its IPv4-only listener', async (t
   assert.deepEqual(requests.map((request) => request.path), ['/healthz', '/mcp', '/mcp', '/mcp']);
   assert.ok(requests.every((request) => request.host === `127.0.0.1:${port}`));
 });
+
+for (const route of ['/healthz', '/mcp']) {
+  test(`Cloudflare proof never follows a ${route} redirect to another listener`, async (t) => {
+    const target = await fixture(t);
+    const source = await fixture(t, GATEWAY_CONTRACT, {
+      [route]: `http://127.0.0.1:${target.port}${route}`,
+    });
+    const result = await runProof(`http://127.0.0.1:${source.port}`);
+    assert.equal(result.code, 1, result.stderr);
+    assert.equal(result.signal, null);
+    assert.equal(result.stdout, '');
+    assert.deepEqual(target.requests, []);
+  });
+}
 
 for (const field of ['token', 'password', 'authorization']) {
   test(`Cloudflare proof rejects ${field} despite a false secrets flag`, async (t) => {

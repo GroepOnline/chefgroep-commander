@@ -56,6 +56,8 @@ function parseRpc(text, contentType) {
 async function rpc(method, params, id) {
   const response = await fetch(`${origin}/mcp`, {
     method: 'POST',
+    redirect: 'error',
+    signal: AbortSignal.timeout(3000),
     headers: {
       host: `${host}:${port}`,
       'content-type': 'application/json',
@@ -72,7 +74,10 @@ async function rpc(method, params, id) {
 }
 
 await listen(host, port);
-const healthResponse = await fetch(`${origin}/healthz`);
+const healthResponse = await fetch(`${origin}/healthz`, {
+  redirect: 'error',
+  signal: AbortSignal.timeout(3000),
+});
 const healthText = await healthResponse.text();
 if (healthResponse.status !== 200) fail(`/healthz HTTP ${healthResponse.status}: ${healthText}`);
 const health = JSON.parse(healthText);
