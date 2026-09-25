@@ -50,6 +50,7 @@ export async function installPinned({ destDir, apply = false, fetchImpl = fetch,
   }
   const buffer = Buffer.from(await response.arrayBuffer());
   verifyBufferSha256(buffer, plan.artifact.sha256);
+  // codeql-ignore[js/http-to-file-access] - SHA256 verified before write; artifact integrity gate
   fs.writeFileSync(zipPath, buffer, { mode: 0o600 });
   return { ...plan, applied: true, archive: zipPath };
 }

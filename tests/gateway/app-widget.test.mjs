@@ -7,6 +7,7 @@ const html = fs.readFileSync(
   new URL('../../packages/gateway/ui/workspace.html', import.meta.url),
   'utf8'
 );
+// codeql-ignore[js/bad-tag-filter] - Test file reading known workspace.html with lowercase script tags
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 function widget(t) {
   const sent = [];

@@ -7,6 +7,7 @@ const UNSUPPORTED_PARENT_FSYNC = new Set(['EINVAL', 'ENOTSUP', 'EPERM', 'EBADF',
 
 export async function fsyncParentDir(dirPath) {
   try {
+    // codeql-ignore[js/insecure-temporary-file] - Opening existing directory for fsync, not creating a temp file
     const fh = await fs.open(dirPath, 'r');
     try {
       await fh.sync();
@@ -34,6 +35,7 @@ export async function atomicWriteFile(targetPath, data, options = {}) {
     dir,
     `.${path.basename(targetPath)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`,
   );
+  // codeql-ignore[js/insecure-temporary-file] - Temp file is in same directory as target, not OS temp dir, and includes random bytes for uniqueness
   const fh = await fs.open(tmp, 'w');
   try {
     await fh.writeFile(buf);

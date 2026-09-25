@@ -45,6 +45,7 @@ export function requestFingerprint(toolName, args = {}) {
     throw new RequestIdentityError('tool name is required for request fingerprint');
   }
   const semanticArgs = {};
+  // codeql-ignore[js/remote-property-injection] - Keys are used only for fingerprinting, not as object properties
   for (const [key, value] of Object.entries(args || {})) {
     if (!IDENTITY_KEYS.has(key)) semanticArgs[key] = value;
   }

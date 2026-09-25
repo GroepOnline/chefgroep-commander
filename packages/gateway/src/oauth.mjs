@@ -88,6 +88,7 @@ export function createOAuthAuthenticator(options) {
           redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
           headers: {
+            // codeql-ignore[js/file-access-to-http] - serviceToken is a configuration parameter, not file data
             Authorization: `Bearer ${serviceToken}`,
             'Content-Type': 'application/json',
             Accept: 'application/json',
