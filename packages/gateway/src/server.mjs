@@ -6,8 +6,23 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
-import { createOAuthAuthenticator, GatewayAuthenticationError, OAUTH_SCOPES, requiredOAuthScopes, sameGatewayIdentity } from './oauth.mjs';
-import { annotateTool, createAppSurface, validateInspectArguments, workspaceView, WORKSPACE_INSPECT_TOOL } from './app-surface.mjs';
+import {
+  createOAuthAuthenticator,
+  GatewayAuthenticationError,
+  OAUTH_SCOPES,
+  bearerChallenge,
+  requiredOAuthScopes,
+  sameGatewayIdentity,
+} from './oauth.mjs';
+import {
+  annotateTool,
+  createAppSurface,
+  createOperatorWeb,
+  operatorSnapshot,
+  validateInspectArguments,
+  workspaceView,
+  WORKSPACE_INSPECT_TOOL,
+} from './app-surface.mjs';
 import {
   GatewayForwardAuthError,
   adaptRemoteRouterWithGatewayAuth,
@@ -646,6 +661,17 @@ export function createGateway(options) {
   const staticIdentity = Object.freeze({ kind: 'static', sub: 'gateway-bearer', plane: 'local', principal: Object.freeze({ id: 'static:gateway-bearer', kind: 'service' }) });
   const anonymousIdentity = Object.freeze({ kind: 'anonymous', sub: 'gateway-loopback', plane: 'local' });
   const appSurface = options.appUi === true ? createAppSurface({ bearerToken, authConfigured, domain: options.appDomain }) : null;
+  const operatorWeb =
+    options.connectUi === false
+      ? null
+      : createOperatorWeb({
+          oauth,
+          authorizationServer,
+          resource: oauth?.resource ?? null,
+          fetchImpl: options.webFetchImpl ?? options.oauth?.fetchImpl ?? fetch,
+          tokenEndpoint: options.webTokenEndpoint ?? options.oauth?.tokenEndpoint ?? null,
+          identityProviderLabel: options.identityProviderLabel,
+        });
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
 
   const taskAllowedDirectories = Array.isArray(options.allowedDirectories)
@@ -1661,27 +1687,61 @@ export function createGateway(options) {
       return;
     }
 
-    if (req.method === 'GET' && url.pathname === '/.well-known/oauth-protected-resource' && authorizationServer) {
-      const resource = protectedResourceUrl(req);
-      if (!resource) {
+    const metadataPaths = oauth?.metadataPaths
+      ?? (authorizationServer
+        ? ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']
+        : []);
+    if (req.method === 'GET' && metadataPaths.includes(url.pathname)) {
+      const document = oauth
+        ? oauth.metadata
+        : (() => {
+          const resource = protectedResourceUrl(req);
+          if (!resource) return null;
+          return {
+            resource,
+            authorization_servers: [authorizationServer],
+            scopes_supported: [...OAUTH_SCOPES],
+            bearer_methods_supported: ['header'],
+          };
+        })();
+      if (!document) {
         res.writeHead(400, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ error: 'invalid host' }));
         return;
       }
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({
-        resource,
-        authorization_servers: [authorizationServer],
-        scopes_supported: [...OAUTH_SCOPES],
-        bearer_methods_supported: ['header'],
-      }));
+      res.end(JSON.stringify(document));
       return;
     }
 
-    if (oauth && req.method === 'GET' && url.pathname === oauth.metadataPath) {
-      res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify(oauth.metadata));
-      return;
+    if (operatorWeb) {
+      const handled = await operatorWeb.handle(req, res, url, {
+        host,
+        readBody,
+        snapshot: () => {
+          const runtime = runtimeHealthSnapshot({
+            deviceId,
+            persistDir: options.persistDir || null,
+            nativeCommanderdPath,
+            startupError: runtimeStartupError,
+            nativeProbe: nativeCommanderdProbe,
+          });
+          return operatorSnapshot({
+            deviceId,
+            health: {
+              ok: runtime.ok,
+              status: runtime.status,
+              service: 'chefgroep-commander-gateway',
+              auth_required: authConfigured,
+              runtime,
+            },
+            mcpSessions,
+            remoteRouter,
+            taskSupervisor,
+          });
+        },
+      });
+      if (handled) return;
     }
 
     if (url.pathname !== '/mcp') {
@@ -1691,11 +1751,22 @@ export function createGateway(options) {
     }
 
     function authFailure(error) {
+      let challenge = 'Bearer';
+      if (error.status !== 503) {
+        if (oauth) challenge = oauth.challenge(error.code, error.scope);
+        else if (authorizationServer) {
+          const resource = protectedResourceUrl(req);
+          const metadataUrl = resource
+            ? `${new URL(resource).origin}/.well-known/oauth-protected-resource/mcp`
+            : null;
+          challenge = bearerChallenge({ metadataUrl, code: error.code, scope: error.scope });
+        }
+      }
       res.writeHead(error.status, {
         ...headers,
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
-        ...(error.status !== 503 ? { 'WWW-Authenticate': oauth ? oauth.challenge(error.code, error.scope) : 'Bearer' } : {}),
+        ...(error.status !== 503 ? { 'WWW-Authenticate': challenge } : {}),
       });
       res.end(JSON.stringify({ error: error.message }));
     }

@@ -446,6 +446,19 @@ export class AuditStore {
     return { ok: true, checkpoint: cp, head_hash: verified.head_hash };
   }
 
+  listRecent(limit = 50) {
+    const rawLimit = limit == null ? 50 : Number(limit);
+    if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 500) {
+      throw new Error('audit recent limit must be an integer between 1 and 500');
+    }
+    return this.db
+      .prepare(
+        `SELECT audit_id, ts, type, action, status, device_id, session_id, principal, redacted_summary
+         FROM events ORDER BY seq DESC LIMIT ?`
+      )
+      .all(rawLimit);
+  }
+
   searchFts(query) {
     const q = typeof query === 'string' ? query : '';
     if (q.length === 0) return [];

@@ -1,8 +1,8 @@
 # Generated code graph
 
-> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `f43d1d4696627a3e61d52efbd9a2ae951a9ca1fbf2e84f927861b90b45dc23b2`. Inputs: 341 tracked files.
+> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `4b404eb6060008c856d5386ae1f0aef2c9c43f92de6d305f051f6f372bc62272`. Inputs: 351 tracked files.
 
-Static dependencies: 18 modules and 31 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
+Static dependencies: 19 modules and 32 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
 
 ```mermaid
 flowchart LR
@@ -19,6 +19,7 @@ flowchart LR
   module_packages_jobs["packages/jobs"]
   module_packages_mcp_cloudflare["packages/mcp-cloudflare"]
   module_packages_mcp_compat["packages/mcp-compat"]
+  module_packages_operator_web["packages/operator-web"]
   module_packages_policy["packages/policy"]
   module_packages_protocol["packages/protocol"]
   module_packages_screen["packages/screen"]
@@ -36,6 +37,7 @@ flowchart LR
   module_packages_gateway --> module_packages_audit
   module_packages_gateway --> module_packages_files
   module_packages_gateway --> module_packages_jobs
+  module_packages_gateway --> module_packages_operator_web
   module_packages_gateway --> module_packages_policy
   module_packages_gateway --> module_packages_protocol
   module_packages_gateway --> module_packages_screen

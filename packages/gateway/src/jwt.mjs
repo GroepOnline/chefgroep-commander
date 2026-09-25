@@ -1,0 +1,65 @@
+import crypto from 'node:crypto';
+
+function decodePart(part, name) {
+  if (typeof part !== 'string' || !part || part.length > 8192) {
+    throw new Error(`invalid JWT ${name}`);
+  }
+  try {
+    return JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+  } catch {
+    throw new Error(`invalid JWT ${name}`);
+  }
+}
+
+export function parseJwt(token) {
+  if (typeof token !== 'string' || token.length > 8192) throw new Error('invalid JWT');
+  const parts = token.split('.');
+  if (parts.length !== 3) throw new Error('invalid JWT');
+  return {
+    header: decodePart(parts[0], 'header'),
+    payload: decodePart(parts[1], 'payload'),
+    signingInput: `${parts[0]}.${parts[1]}`,
+    signature: Buffer.from(parts[2], 'base64url'),
+  };
+}
+
+export function publicKeyFromJwk(jwk) {
+  if (!jwk || jwk.kty !== 'RSA' || jwk.alg && jwk.alg !== 'RS256') {
+    throw new Error('unsupported JWK');
+  }
+  return crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
+}
+
+export function verifyRs256(token, key) {
+  const parsed = parseJwt(token);
+  if (parsed.header.alg !== 'RS256' || parsed.header.typ && parsed.header.typ !== 'JWT') {
+    return false;
+  }
+  const verifier = crypto.createVerify('RSA-SHA256');
+  verifier.update(parsed.signingInput);
+  verifier.end();
+  return verifier.verify(key, parsed.signature);
+}
+
+export function signRs256(payload, privateKey, { kid, header = {} } = {}) {
+  const head = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT', ...(kid ? { kid } : {}), ...header })).toString(
+    'base64url',
+  );
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(`${head}.${body}`);
+  signer.end();
+  const signature = signer.sign(privateKey).toString('base64url');
+  return `${head}.${body}.${signature}`;
+}
+
+export function rsaJwkPair(kid = 'test-key') {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = publicKey.export({ format: 'jwk' });
+  return {
+    kid,
+    privateKey,
+    publicKey,
+    jwk: { kty: 'RSA', alg: 'RS256', use: 'sig', kid, n: jwk.n, e: jwk.e },
+  };
+}

@@ -77,6 +77,9 @@ function childEnv(overrides) {
     'COMMANDER_OAUTH_INTROSPECTION_URL',
     'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
     'COMMANDER_OAUTH_PLANE',
+    'COMMANDER_OAUTH_JWKS_URL',
+    'COMMANDER_OAUTH_TOKEN_URL',
+    'COMMANDER_CONNECT_UI',
     'COMMANDER_FLEET_HOST',
     'COMMANDER_HOST',
     'COMMANDER_PORT',
@@ -283,16 +286,23 @@ test('configured Auth issuer lets a remote bind construct and still rejects unau
     assert.equal(listening.host, '127.0.0.1');
     const denied = await mcp(listening.url, { body: initBody });
     assert.equal(denied.status, 401);
-    assert.equal(denied.headers.get('www-authenticate'), 'Bearer');
+    assert.match(
+      denied.headers.get('www-authenticate'),
+      /Bearer resource_metadata="http:\/\/127\.0\.0\.1:\d+\/\.well-known\/oauth-protected-resource\/mcp" error="invalid_token"/,
+    );
     assert.equal(gw.sessionCount(), 0);
     const health = await fetch(listening.healthUrl);
     const body = await health.json();
     assert.equal(body.auth_required, true);
+    assert.ok(!JSON.stringify(body).includes(ISSUER), 'healthz leaked the authorization server');
     assert.equal(Object.hasOwn(body, 'authorization_server'), false);
     assert.equal(Object.hasOwn(body, 'oauth'), false);
-    const metadata = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource`);
-    assert.equal(metadata.status, 200);
-    assert.deepEqual((await metadata.json()).authorization_servers, [ISSUER]);
+    const originMeta = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource`);
+    const mcpMeta = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource/mcp`);
+    assert.equal(originMeta.status, 200);
+    assert.equal(mcpMeta.status, 200);
+    assert.deepEqual((await originMeta.json()).authorization_servers, [ISSUER]);
+    assert.deepEqual((await mcpMeta.json()).authorization_servers, [ISSUER]);
   } finally {
     await gw.close();
   }

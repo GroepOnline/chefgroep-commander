@@ -2,7 +2,7 @@
 
 Status: Accepted
 Date: 2026-09-12
-Related: ADR-0006, ADR-0007, ADR-0010
+Related: ADR-0006, ADR-0007, ADR-0010, ADR-0020
 
 ## Decision
 
@@ -72,3 +72,17 @@ resource ownership policy.
 See `packages/gateway/README.md`. Deployment configuration owns the canonical
 resource URL, authorization server, expected plane, service credential file and
 network ingress. No ChefGroep hostname is embedded in core code.
+
+## Amendment (2026-09-24): explicit JWKS is an alternative to introspection
+
+ChefGroep Auth currently issues opaque Commander access tokens and validates them
+at `POST /v1/introspect`. That remains the live adapter. A deployment may instead
+set an explicit HTTPS JWKS URL (`COMMANDER_OAUTH_JWKS_URL`) and admit RS256 JWTs
+whose `iss`, single `aud` (this resource URL), `plane`, `sub`, `scope` and `exp`
+match the same contract. Introspection and JWKS cannot be enabled together. The
+gateway still does not perform OIDC discovery; the JWKS URL is configuration, not
+a fetched authorization-server metadata document.
+
+Protected-resource metadata is served at both `/.well-known/oauth-protected-resource`
+and `/.well-known/oauth-protected-resource{resource-path}`. Unauthenticated `/mcp`
+responses include `WWW-Authenticate: Bearer resource_metadata="…"`.

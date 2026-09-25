@@ -7,6 +7,16 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 
+test('package manifest retains the security override when branches are combined', () => {
+  const manifest = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  assert.equal(manifest.overrides?.['@opentelemetry/core'], '2.10.0');
+  for (const [location, entry] of Object.entries(lock.packages ?? {})) {
+    if (location.endsWith('node_modules/@opentelemetry/core')) {
+      assert.equal(entry.version, manifest.overrides['@opentelemetry/core'], location);
+    }
+  }
+});
+
 function dependencyPins(value, dependency) {
   if (!value || typeof value !== 'object') return [];
   const pins = [];

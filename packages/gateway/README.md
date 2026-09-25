@@ -37,13 +37,32 @@ The adapter requires `active: true`, a nonempty `sub`, matching `plane` and `aud
 a space-delimited `scope`, and an unexpired integer `exp` in Unix seconds. It
 introspects each request without caching success. Unavailable introspection returns
 503; invalid tokens return 401; insufficient scope returns 403. Discovery and the
-401/403 challenge advertise the resource's protected-resource metadata URL.
+401/403 challenge advertise the resource's protected-resource metadata URL at both
+`/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`.
+
+Alternatively, set `COMMANDER_OAUTH_JWKS_URL` with `COMMANDER_OAUTH_RESOURCE`,
+`COMMANDER_OAUTH_AUTHORIZATION_SERVER` and `COMMANDER_OAUTH_PLANE` to validate
+RS256 access tokens against an explicit JWKS document. Do not combine JWKS with
+introspection. Commander does not discover JWKS from OIDC metadata.
+
+| Variable                    | Value                                                                 |
+| --------------------------- | --------------------------------------------------------------------- |
+| `COMMANDER_OAUTH_JWKS_URL`  | HTTPS JWKS URL (optional; mutually exclusive with introspection)      |
+| `COMMANDER_OAUTH_TOKEN_URL` | Token endpoint the operator web uses (defaults to `{issuer}/oauth/token`) |
+| `COMMANDER_CONNECT_UI`      | Set `0` to disable the connect pages and operator dashboard           |
+
+The connect UI is served by the same gateway process (`/`, `/connect`, `/app`).
+Operator login is a cookie session after PKCE against ChefGroep Auth. It is not
+an MCP client token. Static bearer remains valid for machine callers and is a
+different identity. Ingress must route `/mcp`, both protected-resource metadata
+paths, `/`, `/connect`, `/app`, `/ui/*` and `/oauth/client.json` to this process.
 
 `commander:read` permits metadata, status and reading files within the configured
 policy. `commander:execute` additionally permits execution and mutation on allowed
 targets. Existing Commander policy still applies. The complete action mapping,
 session identity contract, audit behavior and revocation limits are in
-[ADR-0015](../../docs/adr/ADR-0015-optional-oauth-introspection.md).
+[ADR-0015](../../docs/adr/ADR-0015-optional-oauth-introspection.md). Operator web
+behavior is [ADR-0020](../../docs/adr/ADR-0020-connect-ui-and-operator-dashboard.md).
 
 The default listener is loopback. `COMMANDER_FLEET_HOST` may add the host's tailnet
 address; that address is reachability, not a caller identity, and the process

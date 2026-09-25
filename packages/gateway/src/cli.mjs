@@ -124,16 +124,32 @@ const oauthConfigNames = [
   'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
   'COMMANDER_OAUTH_PLANE',
 ];
+const oauthJwksUrl = process.env.COMMANDER_OAUTH_JWKS_URL;
+const jwksRequested = oauthJwksUrl !== undefined;
 const oauthAuthenticatorNames = oauthConfigNames.filter((key) => key !== 'COMMANDER_OAUTH_AUTHORIZATION_SERVER');
 const authenticatorRequested = oauthAuthenticatorNames.some((key) => process.env[key] !== undefined);
-if (authenticatorRequested && oauthConfigNames.some((key) => !process.env[key])) {
+const introspectionRequested = [
+  'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
+].some((key) => process.env[key] !== undefined);
+if (introspectionRequested && jwksRequested) {
+  throw new Error('OAuth cannot combine introspection and JWKS; configure one validation path');
+}
+if (!jwksRequested && authenticatorRequested && oauthConfigNames.some((key) => !process.env[key])) {
   throw new Error('OAuth requires resource, authorization server, introspection URL, service token file and plane');
 }
-const oauth = authenticatorRequested ? {
+if (jwksRequested && (!oauthJwksUrl || !process.env.COMMANDER_OAUTH_RESOURCE || !process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER || !process.env.COMMANDER_OAUTH_PLANE)) {
+  throw new Error('OAuth JWKS requires an explicit URL, resource, authorization server and plane');
+}
+const oauth = introspectionRequested ? {
   resource: process.env.COMMANDER_OAUTH_RESOURCE,
   authorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER,
   introspectionUrl: process.env.COMMANDER_OAUTH_INTROSPECTION_URL,
   serviceToken: loadTokenFile('COMMANDER_OAUTH_SERVICE_TOKEN_FILE'),
+  plane: process.env.COMMANDER_OAUTH_PLANE,
+} : oauthJwksUrl ? {
+  resource: process.env.COMMANDER_OAUTH_RESOURCE,
+  authorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER,
+  jwksUrl: oauthJwksUrl,
   plane: process.env.COMMANDER_OAUTH_PLANE,
 } : null;
 const routeBearerToken = loadTokenFile('COMMANDER_ROUTE_BEARER_TOKEN_FILE');
@@ -191,6 +207,8 @@ const gateway = createGateway({
   targetFabric,
   appUi: enabled(process.env.COMMANDER_APP_UI),
   appDomain: process.env.COMMANDER_APP_DOMAIN,
+  connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
+  webTokenEndpoint: process.env.COMMANDER_OAUTH_TOKEN_URL || null,
 });
 const listening = await gateway.listen();
 console.log(JSON.stringify({
