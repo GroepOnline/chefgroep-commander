@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily ChefGroep Commander update check (opt-in)
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=chefgroep-commander-update-check.service
+
+[Install]
+WantedBy=timers.target

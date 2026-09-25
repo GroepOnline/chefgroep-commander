@@ -67,6 +67,28 @@ test('runtime env refuses multiple persisted device identities', () => {
   } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
 });
 
+test('runtime env keeps a hostname device id already configured on the host', () => {
+  const f = fixture();
+  try {
+    const original = `COMMANDER_HOST=127.0.0.1\nCOMMANDER_DEVICE_ID=bc-scan-arm\nCOMMANDER_JOBS_DIR=${f.jobs}\n`;
+    fs.writeFileSync(f.file, original);
+    const result = run(f.file, f.jobs, f.home);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(f.file, 'utf8'), original);
+    assert.match(result.stdout, /device_identity_source=existing/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('runtime env still rejects a device id with a path separator', () => {
+  const f = fixture();
+  try {
+    fs.writeFileSync(f.file, `COMMANDER_DEVICE_ID=bad/id\nCOMMANDER_JOBS_DIR=${f.jobs}\n`);
+    const result = run(f.file, f.jobs, f.home);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /configured COMMANDER_DEVICE_ID is invalid/);
+  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+});
+
 test('runtime env refuses configured identity that conflicts with durable state', () => {
   const f = fixture();
   try {

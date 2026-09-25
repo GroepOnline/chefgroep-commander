@@ -17,13 +17,26 @@ export function normalizeBearerToken(raw) {
   return token;
 }
 
+/** Empty and whitespace-only material is not a configured bearer. */
+export function configuredBearerToken(raw) {
+  if (raw == null) return null;
+  const token = String(raw).trim();
+  return token || null;
+}
+
+/** Token-file contents. Blank files are unset; any other contents must be a valid bearer. */
+export function bearerFromTokenFile(contents) {
+  if (contents == null) return null;
+  if (!String(contents).trim()) return null;
+  return normalizeBearerToken(contents);
+}
+
 export function bearerAuthorized(header, configuredToken) {
   if (!configuredToken) return true;
   if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
   const supplied = header.slice('Bearer '.length).trim();
   if (!supplied) return false;
-  const expectedBuffer = Buffer.from(configuredToken);
-  const suppliedBuffer = Buffer.from(supplied);
-  if (expectedBuffer.length !== suppliedBuffer.length) return false;
-  return crypto.timingSafeEqual(expectedBuffer, suppliedBuffer);
+  const expected = crypto.createHash('sha256').update(String(configuredToken), 'utf8').digest();
+  const actual = crypto.createHash('sha256').update(supplied, 'utf8').digest();
+  return crypto.timingSafeEqual(expected, actual);
 }

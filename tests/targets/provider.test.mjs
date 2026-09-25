@@ -94,15 +94,16 @@ test('target.prepare creates Daytona CI profile without caller-side Daytona cred
 test('browser profile starts Daytona computer use, verifies a browser, and returns only brokered access', async () => {
   const client = new FakeDaytona();
   const browserCalls = [];
+  const processChecks = new Map();
   const originalCreate = client.create.bind(client);
   client.create = async (params) => {
     const box = await originalCreate(params);
     box.computerUse = {
-      async start() {
-        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
-      },
-      async getStatus() {
-        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
+      async start() { return { message: 'started' }; },
+      async getProcessStatus(name) {
+        const count = (processChecks.get(name) ?? 0) + 1;
+        processChecks.set(name, count);
+        return { processName: name, running: name !== 'xvfb' || count > 1 };
       },
     };
     box.process = {
@@ -113,7 +114,7 @@ test('browser profile starts Daytona computer use, verifies a browser, and retur
     };
     return box;
   };
-  const target = await fabric(client).prepare({
+  const target = await fabric(client, { sleep: async () => {}, desktopReadinessDelayMs: 0 }).prepare({
     request_id: 'desktop-1', provider: 'daytona', profile: 'browser', name: 'desktop-1',
     ttl_minutes: 45, disposable: true, secret_refs: [],
   });
@@ -124,6 +125,7 @@ test('browser profile starts Daytona computer use, verifies a browser, and retur
   assert.equal(client.created[0].domainAllowList, 'example.com,www.example.com,chefgroep.online,www.chefgroep.online');
   assert.equal(client.created[0].ttlMinutes, 45);
   assert.equal(client.boxes.get('desktop-1').calls.some((call) => Array.isArray(call) && call[0] === 'ttl'), false);
+  assert.equal(processChecks.get('xvfb'), 2);
   assert.equal(browserCalls.length, 1);
   assert.equal(browserCalls[0].timeout, 10);
   assert.match(browserCalls[0].command, /chromium/);
@@ -234,9 +236,7 @@ test('browser profile rejects refreshed CIDR or block-all network policy', async
       mutation(box);
       box.computerUse = {
         async start() {},
-        async getStatus() {
-          return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
-        },
+        async getProcessStatus(name) { return { processName: name, running: true }; },
       };
       box.process = { async executeCommand() { return { exitCode: 0, result: '/usr/bin/chromium\n' }; } };
       return box;
@@ -263,19 +263,15 @@ test('browser profile rejects stale computer-use start acknowledgement', async (
   client.create = async (params) => {
     const box = await originalCreate(params);
     box.computerUse = {
-      async start() {
-        return { status: Object.fromEntries(['xvfb', 'xfce4', 'x11vnc', 'novnc'].map((name) => [name, { running: true }])) };
-      },
-      async getStatus() {
-        return { status: { xvfb: { running: false }, xfce4: { running: true }, x11vnc: { running: true }, novnc: { running: true } } };
-      },
+      async start() { return { message: 'started' }; },
+      async getProcessStatus(name) { return { processName: name, running: name !== 'xvfb' }; },
     };
     box.process = { async executeCommand() { browserProbeCalled = true; throw new Error('browser probe must not run'); } };
     return box;
   };
   let failure;
   try {
-    await fabric(client).prepare({
+    await fabric(client, { sleep: async () => {}, desktopReadinessAttempts: 2, desktopReadinessDelayMs: 0 }).prepare({
       request_id: 'desktop-stale-status', provider: 'daytona', profile: 'browser', name: 'desktop-stale-status',
       ttl_minutes: 30, disposable: true, secret_refs: [],
     });
@@ -285,6 +281,7 @@ test('browser profile rejects stale computer-use start acknowledgement', async (
   assert.ok(failure instanceof TargetPolicyError);
   assert.equal(failure.stage, 'desktop');
   assert.equal(failure.cleanup, 'deleted_disposable');
+  assert.match(failure.message, /processes not ready: xvfb/);
   assert.equal(browserProbeCalled, false);
   assert.ok(client.boxes.get('desktop-stale-status').calls.includes('delete'));
 });
@@ -486,4 +483,59 @@ test('workspace failure stops but preserves a newly-created named target', async
   assert.equal(box.calls.includes('delete'), false);
   assert.ok(box.calls.includes('stop'));
   assert.equal(box.state, 'stopped');
+});
+
+test('desktop readiness rejects running reports for the wrong or unnamed process', async () => {
+  for (const [index, returnedName] of ['xfce4', undefined].entries()) {
+    const client = new FakeDaytona();
+    let browserProbeCalled = false;
+    const originalCreate = client.create.bind(client);
+    client.create = async (params) => {
+      const box = await originalCreate(params);
+      box.computerUse = {
+        async start() { return { message: 'started' }; },
+        async getProcessStatus(name) {
+          return { processName: name === 'xvfb' ? returnedName : name, running: true };
+        },
+      };
+      box.process = {
+        async executeCommand() {
+          browserProbeCalled = true;
+          return { exitCode: 0, result: '/usr/bin/chromium\n' };
+        },
+      };
+      return box;
+    };
+    const name = `desktop-process-identity-${index}`;
+
+
+
+    let failure;
+    try {
+      await fabric(client, { sleep: async () => {}, desktopReadinessAttempts: 2, desktopReadinessDelayMs: 0 }).prepare({
+        request_id: name, provider: 'daytona', profile: 'browser', name,
+        ttl_minutes: 30, disposable: true, secret_refs: [],
+      });
+    } catch (error) {
+      failure = error;
+    }
+    assert.ok(failure instanceof TargetPolicyError, 'untrusted process identity accepted');
+    assert.equal(failure.stage, 'desktop');
+    assert.equal(failure.cleanup, 'deleted_disposable');
+    assert.match(failure.message, /processes not ready: xvfb/);
+    assert.equal(browserProbeCalled, false);
+    assert.ok(client.boxes.get(name).calls.includes('delete'));
+  }
+});
+
+test('browser readiness configuration rejects unbounded and invalid polling before provisioning', () => {
+  const client = new FakeDaytona();
+  for (const attempts of [0, -1, 1.5, Infinity, NaN, 121]) {
+    assert.throws(() => fabric(client, { desktopReadinessAttempts: attempts }), /readiness attempts/);
+  }
+  for (const delay of [-1, 0.5, Infinity, NaN, 60_001]) {
+    assert.throws(() => fabric(client, { desktopReadinessDelayMs: delay }), /readiness delay/);
+  }
+  assert.throws(() => fabric(client, { sleep: null }), /readiness sleep/);
+  assert.equal(client.created.length, 0);
 });

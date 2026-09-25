@@ -10,8 +10,9 @@ import { createGateway } from '../../packages/gateway/src/server.mjs';
 
 async function fakeSystemctl() {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'commander-systemctl-'));
+  await fsp.writeFile(path.join(dir, 'package.json'), '{"type":"module"}');
   const log = path.join(dir, 'calls.jsonl');
-  const bin = path.join(dir, 'systemctl');
+  const bin = path.join(dir, 'systemctl.cjs');
   await fsp.writeFile(bin, `#!/usr/bin/env node
 const fs=require('node:fs');
 const args=process.argv.slice(2);

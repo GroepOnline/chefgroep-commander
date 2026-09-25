@@ -240,3 +240,43 @@ test('release notes start at column 0 and include rollback plus donor pin', () =
     fs.rmSync(scratch, { recursive: true, force: true });
   }
 });
+
+test('rollback selects highest lower SemVer, not a later backfill by date', () => {
+  const releases = [
+    { tagName: 'v0.2.4', isDraft: false, createdAt: '2026-09-16T00:00:00Z' },
+    { tagName: 'v0.0.1', isDraft: false, createdAt: '2026-09-17T00:00:00Z' },
+    { tagName: 'v0.3.0', isDraft: false, createdAt: '2026-09-18T00:00:00Z' },
+  ];
+  const r = run(['--print-rollback', '--tag=v0.2.5',
+    `--releases-json=${JSON.stringify(releases)}`]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), 'v0.2.4');
+});
+
+test('reject a release older than an already published stable version', () => {
+  const releases = [{ tagName: 'v0.2.4', isDraft: false }];
+  const r = run(['--verify-monotonic', '--tag=v0.2.3',
+    `--releases-json=${JSON.stringify(releases)}`]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /not newer than published v0\.2\.4/);
+});
+
+test('monotonic rejection names the highest blocking release, not list order', () => {
+  const releases = [
+    { tagName: 'v0.2.4', isDraft: false },
+    { tagName: 'v0.9.0', isDraft: false },
+    { tagName: 'v0.0.1', isDraft: false },
+  ];
+  const r = run(['--verify-monotonic', '--tag=v0.2.3',
+    `--releases-json=${JSON.stringify(releases)}`]);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /not newer than published v0\.9\.0/);
+});
+
+test('allow a strictly newer release despite later-dated backfill', () => {
+  const releases = [{ tagName: 'v0.2.4', isDraft: false },
+    { tagName: 'v0.0.1', isDraft: false }];
+  const r = run(['--verify-monotonic', '--tag=v0.2.5',
+    `--releases-json=${JSON.stringify(releases)}`]);
+  assert.equal(r.status, 0, r.stderr);
+});

@@ -37,7 +37,8 @@ async function initialize(url) {
 }
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
-  const binary = path.join(cwd, 'fake-commanderd');
+  await fs.writeFile(path.join(cwd, 'package.json'), '{"type":"module"}');
+  const binary = path.join(cwd, 'fake-commanderd.cjs');
   await fs.writeFile(binary, `#!/usr/bin/env node
 const fs = require('node:fs');
 const readline = require('node:readline');

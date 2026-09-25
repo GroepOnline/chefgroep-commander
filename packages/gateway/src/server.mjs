@@ -1,11 +1,12 @@
 import http from 'node:http';
+import net from 'node:net';
 import { createObservability } from './observability.mjs';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
-import { bearerAuthorized } from './auth.mjs';
-import { createOAuthAuthenticator, GatewayAuthenticationError, requiredOAuthScopes, sameGatewayIdentity } from './oauth.mjs';
+import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
+import { createOAuthAuthenticator, GatewayAuthenticationError, OAUTH_SCOPES, requiredOAuthScopes, sameGatewayIdentity } from './oauth.mjs';
 import { annotateTool, createAppSurface, validateInspectArguments, workspaceView, WORKSPACE_INSPECT_TOOL } from './app-surface.mjs';
 import {
   GatewayForwardAuthError,
@@ -82,8 +83,142 @@ const SCREENSHOT_ERROR_MESSAGES = Object.freeze({
   PORTAL_CAPTURE_FAILED: 'XDG portal screenshot failed',
 });
 
+const TAILNET = new net.BlockList();
+TAILNET.addSubnet('100.64.0.0', 10, 'ipv4');
+TAILNET.addSubnet('fd7a:115c:a1e0::', 48, 'ipv6');
+
 function isLoopback(host) {
   return host === '127.0.0.1' || host === '::1' || host === 'localhost';
+}
+
+function isPublicWildcard(host) {
+  return host === '0.0.0.0' || host === '::' || host === '*';
+}
+
+/** CGNAT 100.64.0.0/10 or Tailscale IPv6 fd7a:115c:a1e0::/48. Not hostnames, wildcards, or IPv4-mapped forms. */
+export function isTailnetAddress(host) {
+  if (typeof host !== 'string' || host.includes('%') || host.includes('/')) return false;
+  const kind = net.isIP(host);
+  if (kind === 4) return TAILNET.check(host, 'ipv4');
+  if (kind === 6) {
+    if (host.includes('.')) return false;
+    return TAILNET.check(host, 'ipv6');
+  }
+  return false;
+}
+
+function normalizePeer(address) {
+  const value = String(address || '').trim();
+  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value);
+  return mapped ? mapped[1] : value;
+}
+
+/** `loopback` or `remote`. A tailnet address is remote: it is reachability, not a caller. */
+export function classifyGatewayBind(host) {
+  return isLoopback(normalizePeer(host)) ? 'loopback' : 'remote';
+}
+
+export function isRemoteGatewayBind({ host, fleetHost } = {}) {
+  return [host, fleetHost].some((item) => item && classifyGatewayBind(item) === 'remote');
+}
+
+/** Anonymous MCP exists only for a loopback listener without configured authentication. */
+export function anonymousMcpAllowed(
+  bindHost,
+  _remoteAddress,
+  { bearerConfigured = false, remoteBound = false, oauthConfigured = false } = {},
+) {
+  if (remoteBound || oauthConfigured) return false;
+  if (classifyGatewayBind(bindHost) !== 'loopback') return false;
+  return !bearerConfigured;
+}
+
+function bindRefused(host) {
+  return new Error(`gateway bind refused: ${host} is not loopback (ADR-0006)`);
+}
+
+export function assertRemoteBindAuthenticated(bind, mechanisms = {}) {
+  const remote = mechanisms.treatBindAsRemote === true || isRemoteGatewayBind(bind);
+  if (!remote) return;
+  if (mechanisms.bearerToken || mechanisms.authorizationServer || mechanisms.oauth) return;
+  const addresses = [bind.host, bind.fleetHost].filter((item) => item && classifyGatewayBind(item) === 'remote');
+  const where = addresses.length ? addresses.join(', ') : 'non-loopback listener';
+  const error = new Error(
+    `gateway bind refused: ${where} requires authentication before listen. Configure a non-empty bearer token or COMMANDER_OAUTH_AUTHORIZATION_SERVER. A network address is not an identity.`,
+  );
+  error.code = 'REMOTE_BIND_AUTH_REQUIRED';
+  throw error;
+}
+
+/** Loopback, or the configured tailnet fleet host. Never 0.0.0.0. */
+export function resolveGatewayBind(options = {}, env = {}) {
+  const fleetHost = String(options.fleetHost ?? env.COMMANDER_FLEET_HOST ?? '').trim();
+  const explicit = options.host == null ? '' : String(options.host).trim();
+  const host = explicit || fleetHost || '127.0.0.1';
+  if (isPublicWildcard(host)) throw bindRefused(host);
+  if (isPublicWildcard(fleetHost)) throw bindRefused(fleetHost);
+  if (isLoopback(host)) return { host, fleetHost };
+  if (fleetHost && host === fleetHost && isTailnetAddress(host)) return { host, fleetHost };
+  throw bindRefused(host);
+}
+
+function absoluteIssuer(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text || /\s/.test(text) || text.includes('\\') || text.includes('@')) return null;
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.hash) return null;
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (url.protocol === 'http:') {
+    const host = url.hostname.replace(/^\[|\]$/g, '');
+    if (!isLoopback(host)) return null;
+  }
+  if (!text.startsWith(`${url.protocol}//`)) return null;
+  return text;
+}
+
+export function resolveAuthorizationServer(options = {}, env = {}) {
+  if (options.oauthAuthorizationServer != null) {
+    return absoluteIssuer(options.oauthAuthorizationServer);
+  }
+  if (options.oauth?.authorizationServer != null) {
+    return absoluteIssuer(options.oauth.authorizationServer);
+  }
+  return absoluteIssuer(env.COMMANDER_OAUTH_AUTHORIZATION_SERVER);
+}
+
+const RESOURCE_HOST_RE =
+  /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:]+\])(?::([0-9]{1,5}))?$/;
+
+function protectedResourceUrl(req) {
+  const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
+  const match = RESOURCE_HOST_RE.exec(host);
+  if (!match) return null;
+  if (match[1] != null) {
+    const port = Number(match[1]);
+    if (port < 1 || port > 65535) return null;
+  }
+  let proto = req.socket?.encrypted ? 'https' : 'http';
+  if (isLoopback(normalizePeer(req.socket?.remoteAddress))) {
+    const forwarded = req.headers['x-forwarded-proto'];
+    if (typeof forwarded === 'string') {
+      const first = forwarded.split(',')[0].trim().toLowerCase();
+      if (first === 'http' || first === 'https') proto = first;
+    }
+  }
+  let url;
+  try {
+    url = new URL(`${proto}://${host}/mcp`);
+  } catch {
+    return null;
+  }
+  if (url.username || url.password || url.pathname !== '/mcp' || url.search || url.hash) return null;
+  if (url.host.toLowerCase() !== host.toLowerCase()) return null;
+  return url.href;
 }
 
 function normalizeScreenRetentionMs(raw) {
@@ -492,19 +627,26 @@ function toolsList({ targetFabric = null } = {}) {
 }
 
 export function createGateway(options) {
+  const deviceId = options.deviceId;
+  if (!deviceId) throw new Error('createGateway requires deviceId');
+  const cwd = options.cwd;
+  const { host, fleetHost } = resolveGatewayBind(options, options.env);
+  const authorizationServer = resolveAuthorizationServer(options, options.env);
+  const bearerToken = configuredBearerToken(options.bearerToken);
   const oauth = options.oauth ? createOAuthAuthenticator(options.oauth) : null;
-  const authConfigured = Boolean(options.bearerToken || oauth);
+  const treatBindAsRemote = options.treatBindAsRemote === true;
+  assertRemoteBindAuthenticated({ host, fleetHost }, {
+    bearerToken,
+    authorizationServer,
+    oauth,
+    treatBindAsRemote,
+  });
+  const remoteBound = treatBindAsRemote || isRemoteGatewayBind({ host, fleetHost });
+  const authConfigured = Boolean(bearerToken || oauth || remoteBound);
   const staticIdentity = Object.freeze({ kind: 'static', sub: 'gateway-bearer', plane: 'local', principal: Object.freeze({ id: 'static:gateway-bearer', kind: 'service' }) });
   const anonymousIdentity = Object.freeze({ kind: 'anonymous', sub: 'gateway-loopback', plane: 'local' });
-  const appSurface = options.appUi === true ? createAppSurface({ bearerToken: options.bearerToken, authConfigured, domain: options.appDomain }) : null;
-  const deviceId = options.deviceId;
-  const cwd = options.cwd;
-  const host = options.host || '127.0.0.1';
+  const appSurface = options.appUi === true ? createAppSurface({ bearerToken, authConfigured, domain: options.appDomain }) : null;
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
-  if (!deviceId) throw new Error('createGateway requires deviceId');
-  if (!isLoopback(host)) {
-    throw new Error(`gateway bind refused: ${host} is not loopback (ADR-0006)`);
-  }
 
   const taskAllowedDirectories = Array.isArray(options.allowedDirectories)
     ? [...options.allowedDirectories]
@@ -613,7 +755,6 @@ export function createGateway(options) {
       ...(options.systemctlPath ? { systemctlPath: options.systemctlPath } : {}),
       ...(options.serviceTimeoutMs == null ? {} : { timeoutMs: options.serviceTimeoutMs }),
     });
-  const bearerToken = options.bearerToken || null;
   const screenRequireAuth = options.screenRequireAuth !== false;
   // Hop authentication is per caller identity, so the router is adapted inside
   // handleRpc rather than once at construction from "a bearer is configured".
@@ -1520,7 +1661,24 @@ export function createGateway(options) {
       return;
     }
 
-    if (oauth && req.method === 'GET' && [oauth.metadataPath, '/.well-known/oauth-protected-resource'].includes(url.pathname)) {
+    if (req.method === 'GET' && url.pathname === '/.well-known/oauth-protected-resource' && authorizationServer) {
+      const resource = protectedResourceUrl(req);
+      if (!resource) {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'invalid host' }));
+        return;
+      }
+      res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({
+        resource,
+        authorization_servers: [authorizationServer],
+        scopes_supported: [...OAUTH_SCOPES],
+        bearer_methods_supported: ['header'],
+      }));
+      return;
+    }
+
+    if (oauth && req.method === 'GET' && url.pathname === oauth.metadataPath) {
       res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(oauth.metadata));
       return;
@@ -1544,9 +1702,15 @@ export function createGateway(options) {
 
     let identity = anonymousIdentity;
     try {
+      const bindHost = req.socket?.localAddress || host;
       if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken)) identity = staticIdentity;
+      else if (anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, {
+        bearerConfigured: Boolean(bearerToken),
+        remoteBound,
+        oauthConfigured: Boolean(oauth),
+      })) identity = anonymousIdentity;
       else if (oauth) identity = await oauth.authenticate(req.headers.authorization);
-      else if (bearerToken) throw new GatewayAuthenticationError('unauthorized');
+      else throw new GatewayAuthenticationError('unauthorized');
       if (identity.kind === 'oauth' && !identity.scopes.includes('commander:read')) {
         const error = new GatewayAuthenticationError('insufficient scope', 403, 'insufficient_scope');
         error.scope = 'commander:read';
@@ -1673,10 +1837,21 @@ export function createGateway(options) {
     res.end(JSON.stringify(body));
   });
 
+  const extraServers = [];
   return {
     server,
     deviceId,
+    host,
+    sessionCount() {
+      return mcpSessions.size;
+    },
     async listen() {
+      assertRemoteBindAuthenticated({ host, fleetHost }, {
+        bearerToken,
+        authorizationServer,
+        oauth,
+        treatBindAsRemote,
+      });
       observability.start({ startupFailed: runtimeStartupError });
       const listening = await new Promise((resolve, reject) => {
         const onError = (err) => {
@@ -1688,12 +1863,23 @@ export function createGateway(options) {
         server.listen(port, host, () => {
           server.removeListener('error', onError);
           const addr = server.address();
-          resolve({
+          const openFleet = fleetHost && fleetHost !== host
+            ? new Promise((resolveFleet, rejectFleet) => {
+              const fleetServer = http.createServer();
+              fleetServer.on('request', (req, res) => server.emit('request', req, res));
+              fleetServer.once('error', rejectFleet);
+              fleetServer.listen(port, fleetHost, () => {
+                extraServers.push(fleetServer);
+                resolveFleet();
+              });
+            })
+            : Promise.resolve();
+          openFleet.then(() => resolve({
             host: addr.address,
             port: addr.port,
             url: `http://${addr.address}:${addr.port}/mcp`,
             healthUrl: `http://${addr.address}:${addr.port}/healthz`,
-          });
+          }), reject);
         });
       });
       try {
@@ -1708,9 +1894,9 @@ export function createGateway(options) {
       try {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
-      await new Promise((resolve, reject) => {
-        server.close((err) => (err ? reject(err) : resolve()));
-      });
+      await Promise.all([server, ...extraServers].map((item) => new Promise((resolve, reject) => {
+        item.close((err) => (err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()));
+      })));
       await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
       taskSupervisor.dispose?.();
       } catch (err) {

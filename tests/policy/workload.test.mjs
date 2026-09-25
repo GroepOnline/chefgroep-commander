@@ -203,6 +203,24 @@ test('quota ledger drops unsanitary feature ids and extra payload keys', () => {
   });
   const rec = ledger.records()[0];
   assert.equal(rec.feature, null);
+
+  const credentialShapedIds = [
+    'gh' + 'p_' + 'a'.repeat(36),
+    's' + 'k-' + 'a'.repeat(24),
+    'ey' + 'J' + 'a'.repeat(12) + '.' + 'b'.repeat(12) + '.' + 'c'.repeat(12),
+    'job-' + 'ey' + 'J' + 'a'.repeat(12) + '.' + 'b'.repeat(12) + '.' + 'c'.repeat(12),
+  ];
+  for (const feature of credentialShapedIds) {
+    const secretShaped = new QuotaLedger().record({
+      principal: { id: 'joep', kind: 'human' },
+      workload: { kind: 'background', id: feature },
+      action: 'exec',
+      decision: 'allow',
+    });
+    assert.equal(secretShaped.feature, null);
+    assert.equal(JSON.stringify(secretShaped).includes(feature), false);
+  }
+
   assert.equal(rec.env, undefined);
   assert.equal(rec.stdout, undefined);
   assert.equal(rec.command, undefined);
