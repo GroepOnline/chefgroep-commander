@@ -633,3 +633,26 @@ test('explicit JWKS URL is fetched without discovery and fails closed on transpo
   await assert.rejects(down.authenticate(`Bearer ${token}`), { status: 503 });
 });
 
+test('JWKS authentication enforces optional not-before NumericDate claims', async () => {
+  const pair = rsaJwkPair();
+  const seconds = Math.floor(Date.now() / 1000);
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
+    jwks: { keys: [pair.jwk] },
+    now: () => seconds * 1000,
+  });
+  const tokenFor = (nbf) => signRs256(
+    jwtClaims('alice', { nbf, exp: seconds + 7200 }),
+    pair.privateKey,
+    { kid: pair.kid },
+  );
+  for (const nbf of [seconds + 1, seconds + 3600, String(seconds), null, false, {}]) {
+    await assert.rejects(auth.authenticate(`Bearer ${tokenFor(nbf)}`), { status: 401 });
+  }
+  for (const nbf of [seconds, seconds - 1, undefined]) {
+    assert.equal((await auth.authenticate(`Bearer ${tokenFor(nbf)}`)).sub, 'alice');
+  }
+});
+

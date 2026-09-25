@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "79b08bffaa48a5dc1b6a22487fc8889b4e62d15fda2852d778018eb8369c3ebd",
+  "input_sha256": "2d5306e94589161d71c97e823acabed6dfd467f8edc1e99e2366fc39fae3c04f",
   "source_files": 158,
-  "test_files": 152,
+  "test_files": 153,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -899,6 +899,14 @@
       "label": "gateway/machine-task.test.mjs",
       "kind": "test",
       "source": "tests/gateway/machine-task.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/oauth-cli.test.mjs",
+      "label": "gateway/oauth-cli.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-cli.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
