@@ -12,10 +12,16 @@ Commander is not a chat app, agent harness, model router, inference service, CI 
 
 Client-specific code is limited to thin transport/ingress adapters such as Streamable HTTP/MCP, local stdio and optional ingress tunnels. Those adapters terminate on the same Commander contracts.
 
+## Optional capability
+
+Commander is optional across ChefGroep. Its gateway is canonical only for requests explicitly selecting Commander-backed execution. Herdr PTY, ACP, CI and native capability routes retain independent ownership and authorization; they do not require Commander to be installed or healthy. A failed Commander request remains failed until the caller deliberately selects and authorizes another route. No automatic side-effect reroute is implied.
+
+See [Optional execution routes](OPTIONAL-EXECUTION-ROUTES.md) for the contract and local verification limits.
+
 ## Layer boundary
 
 ```text
-ChatGPT / Codex / Pi / Claude / ChefApp / CI / other harness
+Caller explicitly selects Commander-backed execution
                          |
              optional orchestration/planning
               (for example ChefFactory)
@@ -32,7 +38,7 @@ ChatGPT / Codex / Pi / Claude / ChefApp / CI / other harness
                  result + evidence
 ```
 
-The harness may decide *what it wants*. Commander owns the deterministic execution boundary: whether the request is allowed, whether the requested target is eligible, what capabilities and budgets apply, how execution is monitored, and what evidence is recorded.
+For a Commander-backed request, the harness may decide *what it wants*. Commander owns the deterministic execution boundary: whether the request is allowed, whether the requested target is eligible, what capabilities and budgets apply, how execution is monitored, and what evidence is recorded.
 
 ## Existing fleet versus Daytona
 
@@ -113,12 +119,13 @@ Therefore there is no architectural reason to require an Astra-class model for C
 ## Architectural invariants
 
 1. Commander has no mandatory OpenAI, Astra, Sol, Terra or other model dependency.
-2. Chat apps and harnesses are interchangeable clients of the same execution contract.
+2. Chat apps and harnesses that select Commander use the same Commander execution contract.
 3. Daytona is one optional sandbox provider, not a wrapper around the existing fleet.
 4. Existing device execution stays explicitly addressed unless governed placement is deliberately introduced.
 5. Provider credentials stay service-side and never arrive through model prompts/MCP arguments.
 6. Prompts express intent; Commander policy grants authority.
 7. CI for the Commander repository is release/development infrastructure, not a Commander product responsibility.
 8. Model/provider routing belongs outside Commander.
-9. ChefFactory may orchestrate; Commander executes and records evidence.
-10. Runtime/cutover readiness is proven by live acceptance evidence, not architecture prose.
+9. ChefFactory may orchestrate; Commander executes and records evidence for requests that select it.
+10. Independent Herdr PTY, ACP, CI and native capability routes do not depend on Commander availability.
+11. Runtime/cutover readiness is proven by live acceptance evidence, not architecture prose.

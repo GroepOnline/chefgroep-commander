@@ -32,14 +32,22 @@ if (( NODE_MAJOR < 22 )); then
   exit 1
 fi
 
-ACTIVE="$(systemctl --user is-active chefgroep-commander.service 2>/dev/null || true)"
-ENABLED="$(systemctl --user is-enabled chefgroep-commander.service 2>/dev/null || true)"
+# shellcheck source=deploy/linux/service-scope.sh
+source "$SCRIPT_DIR/service-scope.sh"
+read_commander_service_scope "$INSTALL_ROOT"
+if [[ "$SCOPE" == system ]]; then
+  ACTIVE="$(systemctl is-active chefgroep-commander.service 2>/dev/null || true)"
+  ENABLED="$(systemctl is-enabled chefgroep-commander.service 2>/dev/null || true)"
+else
+  ACTIVE="$(systemctl --user is-active chefgroep-commander.service 2>/dev/null || true)"
+  ENABLED="$(systemctl --user is-enabled chefgroep-commander.service 2>/dev/null || true)"
+fi
 CURRENT="$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || echo missing)"
 DOCTOR_ARGS=()
 (( REQUIRE_NATIVE == 1 )) && DOCTOR_ARGS+=(--require-native)
 (( ALLOW_LOST == 1 )) && DOCTOR_ARGS+=(--allow-lost)
 
-printf 'service_active=%s\nservice_enabled=%s\ncurrent=%s\n' "$ACTIVE" "$ENABLED" "$CURRENT"
+printf 'service_scope=%s\nservice_active=%s\nservice_enabled=%s\ncurrent=%s\n' "$SCOPE" "$ACTIVE" "$ENABLED" "$CURRENT"
 
 set +e
 HEALTH="$(curl --fail --silent --show-error --max-time 2 "http://$HOST:$PORT/healthz")"
@@ -96,6 +104,17 @@ try {
 JS
 else
   printf 'adapter_id=\nadapter_type=\nadapter_state=absent\nadapter_healthy=false\nadapter_ready=false\nadapter_health_is_not_commander_health=true\n'
+fi
+
+# Update awareness (report only; never gates doctor). Exit 3 = update available.
+if [[ -x "$SCRIPT_DIR/update.sh" ]]; then
+  UPDATE_STATUS=0
+  "$SCRIPT_DIR/update.sh" --check >/dev/null 2>&1 || UPDATE_STATUS=$?
+  case "$UPDATE_STATUS" in
+    0) printf 'update_status=current\n';;
+    3) printf 'update_status=available\n';;
+    *) printf 'update_status=unknown\n';;
+  esac
 fi
 
 exit "$GATE"

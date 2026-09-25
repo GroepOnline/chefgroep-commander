@@ -1,0 +1,81 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const read = (p) => readFileSync(path.join(root, p), 'utf8');
+const graph = JSON.parse(read('docs/graph/agent-graph.json'));
+const ids = new Set(graph.nodes.map((n) => n.id));
+const edges = (kind) => graph.edges.filter((e) => e.kind === kind);
+
+test('generated graph is reproducible and does not drift from the exact source tree', () => {
+  const result = execFileSync(process.execPath, ['scripts/generate-agent-graph.mjs', '--check'], { cwd: root, encoding: 'utf8' });
+  assert.match(result, /GRAPH_CURRENT/);
+});
+
+test('every node and edge has unique IDs and source-anchored references', () => {
+  assert.equal(ids.size, graph.nodes.length);
+  assert.ok(graph.nodes.length >= 30);
+  assert.ok(graph.edges.length >= 30);
+  const edgeIds = new Set();
+  for (const node of graph.nodes) {
+    assert.ok(existsSync(path.join(root, node.source)), node.source);
+    assert.doesNotMatch(node.id, /^vendor:/);
+    assert.ok(['source-verified', 'documented-only'].includes(node.status));
+  }
+  for (const edge of graph.edges) {
+    assert.ok(ids.has(edge.from), edge.from);
+    assert.ok(ids.has(edge.to), edge.to);
+    const key = `${edge.from}|${edge.to}|${edge.kind}`;
+    assert.ok(!edgeIds.has(key), `duplicate ${key}`);
+    edgeIds.add(key);
+    assert.ok(edge.evidence.length, key);
+    for (const ref of edge.evidence) {
+      assert.ok(existsSync(path.join(root, ref.path)), ref.path);
+      assert.ok(Number.isInteger(ref.line) && ref.line >= 1);
+      assert.ok(ref.line <= read(ref.path).split('\n').length, `${ref.path}:${ref.line}`);
+    }
+  }
+});
+
+test('documented clients never masquerade as live connections and Cursor has concrete config evidence', () => {
+  for (const name of ['ChatGPT', 'Cursor', 'Codex', 'Pi', 'Kater', 'ChefApp', 'Claude']) {
+    const entry = graph.nodes.find((n) => n.id === `agent:${name}`);
+    assert.ok(entry, name);
+    assert.equal(entry.status, 'documented-only');
+  }
+  assert.ok(graph.edges.some((e) => e.from === 'agent:Cursor' && e.to === 'surface:cursor-config' && e.kind === 'configured'));
+  assert.ok(graph.edges.some((e) => e.from === 'surface:cursor-config' && e.to === 'surface:mcp'));
+  assert.equal(graph.nodes.filter((n) => n.kind === 'rust').length, 2);
+  assert.ok(edges('direct-test-import').length > 10);
+  assert.ok(edges('declares-tool').some((e) => e.to === 'tool:machine.run'));
+});
+
+test('CI has a source check and a review-only refresh workflow, never writes protected main directly', () => {
+  const ci = read('.github/workflows/ci.yml');
+  const refresh = read('.github/workflows/graph-refresh.yml');
+  assert.match(ci, /node scripts\/generate-agent-graph\.mjs --check/);
+  assert.match(refresh, /node scripts\/generate-agent-graph\.mjs\n/);
+  assert.match(refresh, /gh pr create/);
+  assert.match(refresh, /persist-credentials: false/);
+  assert.match(refresh, /--base main --head/);
+  assert.doesNotMatch(refresh, /git push origin main/);
+  assert.doesNotMatch(refresh, /^  pull_request:/m);
+  assert.ok(graph.edges.some((e) => e.kind === 'verifies-graph' && e.from === 'job:ci:quality'));
+  assert.ok(graph.edges.some((e) => e.kind === 'regenerates-graph' && e.from === 'job:graph-refresh:refresh'));
+});
+
+test('interactive file embeds exactly the same JSON and ships without remote scripts', () => {
+  const html = read('docs/graph/agent-graph.html');
+  const match = html.match(/const data=\/\*BEGIN_GENERATED_GRAPH\*\/([\s\S]*?)\/\*END_GENERATED_GRAPH\*\/;/);
+  assert.ok(match, 'self-contained build-time data');
+  assert.deepEqual(JSON.parse(match[1]), graph);
+  assert.doesNotMatch(match[1], /<\/script/i, 'embedded JSON cannot terminate the script');
+  assert.doesNotMatch(html, /JSON\.parse\(document\.getElementById/, 'do not reinterpret DOM text as executable data');
+  assert.doesNotMatch(html, /<script[^>]+src=/i);
+  for (const id of ['mode', 'search', 'edgeFilters', 'depth', 'detail', 'zoomIn', 'zoomOut']) assert.ok(html.includes(`id="${id}"`), id);
+  assert.match(html, /documented-only/);
+});

@@ -33,7 +33,9 @@ function readPackageVersion(root) {
 
 function readPackageLockVersion(root) {
   const lockPath = path.join(root, 'package-lock.json');
-  if (!fs.existsSync(lockPath)) return { value: null };
+  if (!fs.existsSync(lockPath)) {
+    return { error: 'missing root package-lock.json' };
+  }
   let lock;
   try {
     lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
@@ -102,7 +104,7 @@ if (lock.error) {
   console.error(lock.error);
   process.exit(1);
 }
-if (lock.value !== null && lock.value !== pkg.value) {
+if (lock.value !== pkg.value) {
   console.error(`version sync mismatch: package-lock.json=${lock.value} root package.json=${pkg.value}`);
   process.exit(1);
 }

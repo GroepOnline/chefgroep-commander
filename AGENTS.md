@@ -95,6 +95,10 @@ append to the last `&&` command and do not narrow it. Focused iteration:
 `docs/audit/egress-scan.json` after scanning. Never `git add -u` after the
 suite.
 
+## Source-derived agent graph
+
+Read `wiki/Agent-Graph.md` for declared clients, MCP tools, agent skills, CI and direct-source test relationships; use `docs/graph/agent-graph.json` for machine traversal and `docs/graph/agent-graph.html` for offline interactive exploration. Source/config declarations are not live session evidence. After edits to sources, agent config or workflows, regenerate with `node scripts/generate-agent-graph.mjs` and verify with `--check`. The pre-commit hook generates and stages only known graph outputs; CI rejects drift. Do not fabricate runtime or agent ownership links absent source/evidence. See `docs/graph/README.md`.
+
 ## Quality gate
 
 Every lane should leave:

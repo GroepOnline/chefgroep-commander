@@ -58,3 +58,19 @@ This is not a ChatGPT rewrite, not a new core, not a replacement for `commander-
 - `CONTROL_PLANE_API_KEY` and `CONTROL_PLANE_TUNNEL_ID` stay in the adapter's secret files. They are not copied into `commanderd` child environments.
 - Canary/rollback for this adapter is independent of the first-party Commander unit and of vendor Desktop Commander (see `docs/CANARY.md`).
 - ADR-0006's "ChatGPT connector URL is `https://<cloudflare-edge>/mcp` later" is now one of several connector configurations, not the only one.
+
+## Addendum (2026-09-24)
+
+Clients configure their own MCP URL. A public hostname such as a Cloudflare ingress may exist for deployment, but it is not the only client setup, and docs do not treat one `*.chefgroep.online` URL as the way to connect.
+
+A public connect uses ChefGroep Auth OAuth. The authorization server advertised to the client is `COMMANDER_OAUTH_AUTHORIZATION_SERVER`. If that variable is unset, the gateway does not invent an issuer.
+
+`COMMANDER_FLEET_HOST` is the tailnet address the gateway listens on beside loopback. When it is empty, the listener stays on loopback.
+
+## Amendment (2026-09-24): tailnet is transport, not identity
+
+A listen address does not authenticate the caller. Tailscale remains the private path between the gateway and devices. It is not a client identity, and a source address in `100.64.0.0/10` or `fd7a:115c:a1e0::/48` does not authorize `/mcp`.
+
+Loopback behavior is unchanged: a bearer token stays opt-in through `COMMANDER_BEARER_TOKEN_FILE` (or the `COMMANDER_MCP_TOKEN` launcher that writes that file). Any non-loopback listener, including the tailnet fleet host, fails closed at startup unless authentication is configured. Configured means a non-empty bearer token, or `COMMANDER_OAUTH_AUTHORIZATION_SERVER` set to the client-configured ChefGroep Auth issuer. A zero-byte or whitespace-only token file is not configured. The process prints the refusal, exits non-zero, and does not bind. Public wildcards (`0.0.0.0`, `::`) stay refused even when authentication is configured.
+
+While a non-loopback listener is configured, every `/mcp` method requires authentication. A missing or wrong credential returns 401 with `WWW-Authenticate`. No session is created and no tool runs. `/healthz` may stay unauthenticated and must not return tokens or the issuer. The earlier sentence that fleet callers skip authentication is withdrawn.

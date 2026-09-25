@@ -1,4 +1,9 @@
+# Format staged source first, then regenerate from the formatted content.
 npx lint-staged
+# Stage only known generated paths; do not stage unrelated user changes.
+node scripts/generate-agent-graph.mjs
+node scripts/generate-agent-graph.mjs --check
+git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
 
 # Git exports repository-local GIT_* variables to hooks. Clear them before the
 # full suite because several tests intentionally create/rename fixture repos;

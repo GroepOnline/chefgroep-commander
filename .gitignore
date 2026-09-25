@@ -6,6 +6,8 @@ coverage/
 .DS_Store
 .tmp/
 .home-isolated/
+# Checkout-local tool caches, temporary workspaces and state, never product source.
+/runtime/
 vendor/upstream-desktop-commander/node_modules/
 vendor/upstream-desktop-commander/dist/
 

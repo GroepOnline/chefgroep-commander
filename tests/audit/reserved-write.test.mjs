@@ -73,3 +73,46 @@ test('two processes append to the same audit.sqlite without duplicate seq', asyn
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+
+test('reopening initialized audit store does not require an active writer lock', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-audit-reopen-'));
+  const dbPath = path.join(dir, 'audit.sqlite');
+  const first = new AuditStore({ path: dbPath });
+  let reopened;
+  try {
+    first.db.exec('BEGIN IMMEDIATE');
+    // SQLite permits independent readers during a RESERVED writer lock.
+    // Initialization must not re-run DDL/INSERTs on every connection.
+    reopened = new AuditStore({ path: dbPath });
+    assert.equal(reopened.head(), null);
+  } finally {
+    reopened?.close();
+    first.db.exec('ROLLBACK');
+    first.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+
+test('reopening a partially initialized audit schema restores append-only guards', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-audit-partial-'));
+  const dbPath = path.join(dir, 'audit.sqlite');
+  const first = new AuditStore({ path: dbPath });
+  try {
+    first.db.exec('DROP TRIGGER events_no_delete');
+  } finally {
+    first.close();
+  }
+  try {
+    const reopened = new AuditStore({ path: dbPath });
+    try {
+      const names = reopened.db.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'").all().map(({ name }) => name);
+      assert.ok(names.includes('events_no_delete'));
+    } finally {
+      reopened.close();
+    }
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

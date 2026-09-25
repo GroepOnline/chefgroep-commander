@@ -38,6 +38,39 @@ execution belong on an approved fleet/CI target; a failed fleet route does not
 authorize falling back to a laptop build. Daytona remains a governed execution
 provider, not a substitute GitHub merge queue or independent reviewer.
 
+### Checkout-local tool data
+
+Some operator shells redirect tool cache, temporary-directory and XDG state
+variables to a checkout-local `runtime/` directory. On Joep's workstation this is
+the behavior of `~/Code/.policy/project-runtime.sh`, not Commander provisioning.
+The repository ignores `/runtime/` so these files cannot be staged accidentally
+by a normal `git add`. Do not force-add them.
+
+Treat its contents by ownership, not by the directory name:
+
+| Path or category | Contents | Cleanup boundary |
+| --- | --- | --- |
+| `runtime/cache/` | Package downloads, compiled tool caches and browser binaries | Use the owning tool's supported cache maintenance; preserve caches in active use |
+| `runtime/tmp/` | Temporary test, browser and agent workspaces | Check the owning process and recoverability first; temporary Git workspaces may contain uncommitted work |
+| `runtime/state/` | State for tools started from that shell | Not a cache; do not delete or move as part of cache cleanup |
+| Canary, candidate and recovery directories | Release copies, workspaces and acceptance evidence | Preserve until the owning workflow confirms they are no longer needed |
+
+Inspect sizes before cleanup. For example, from the checkout root:
+
+```sh
+du -sh runtime/cache runtime/tmp runtime/state
+npm --cache "$PWD/runtime/cache/npm" cache verify
+```
+
+The npm command verifies and garbage-collects that cache; it does not authorize
+deleting the surrounding runtime tree. Do not use broad `rm` or `git clean`
+commands against it. Do not copy state, credentials or raw terminal output into
+source or audit documents.
+
+Shell-local XDG overrides do not establish where an installed service stores its
+state. Inspect that service's declared environment and release identity before
+any runtime operation; never infer them from the editor's current directory.
+
 ## Isolation and stack procedure
 
 Joep isolates with registered linked worktrees under

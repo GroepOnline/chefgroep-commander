@@ -6,7 +6,7 @@ Accepted.
 
 ## Context
 
-Commander is used inside ChefGroep, but its execution model is useful independently of ChefFactory, Brain, ChefShare, Kater, Herdr and any single AI client or infrastructure provider. Existing code already keeps the primary protocol, gateway, jobs, files, policy, audit and daemon boundaries mostly independent. Some M5 composition code still contains ChefGroep-specific repository allowlists and a concrete ChefFactory workload-grant helper. If those assumptions spread into core contracts, Commander becomes harder to self-host, publish as open source, or operate as a separate hosted product.
+Commander is used inside ChefGroep, but its execution model is useful independently of ChefFactory, Brain, ChefShare, Kater, Herdr and any single AI client or infrastructure provider. Existing code already keeps the primary protocol, gateway, jobs, files, policy, audit and daemon boundaries mostly independent. Earlier M5 composition code contained ChefGroep-specific repository allowlists and a concrete ChefFactory workload-grant helper. Repository policy and grant issuance now use injected contracts. If those assumptions spread into core contracts, Commander becomes harder to self-host, publish as open source, or operate as a separate hosted product.
 
 ## Decision
 
@@ -42,12 +42,17 @@ This boundary permits three compositions without forks:
 
 Public multi-tenant SaaS remains a separate product concern and is not implied by this ADR.
 
-## Follow-up
+## Implemented boundary and evidence
 
 Implementation tracking: CHE-243.
 
-- replace hard-coded GroepOnline repository validation in generic target code with injected/configured repository policy;
-- keep `CommandWorkloadGrantBroker` as a concrete ChefGroep composition and define the broker contract independently;
-- add tests proving core startup/execution with all ChefGroep extensions absent;
-- document package/distribution boundaries before an OSS or hosted release;
-- prevent new ChefGroep-specific imports in core through architecture/convergence checks.
+- `RepositoryPolicy` / `GitHubRepositoryPolicy` and `TargetFabric({ repositoryPolicy })` replace generic hard-coded organization allowlists. Repository materialization requires an explicit policy; `tests/targets/standalone-boundary.test.mjs` covers tenant allowlists and `tests/targets/provider.test.mjs` covers target policy.
+- `WorkloadGrantBroker` defines the grant contract. `CommandWorkloadGrantBroker` runs a configured helper; the ChefFactory helper belongs in deployment composition, not generic target code.
+- `scripts/check-standalone-boundary.mjs` rejects ChefGroep product imports and organization-specific target invariants.
+- `tests/gateway/standalone-composition.test.mjs` starts a loopback gateway in a clean child environment with optional integration imports blocked. It exercises successful and timed-out `TaskRunner` work, unavailable provisioning, and explicit configured-provider failure without fallback. This proves the Node composition; native daemon and deployed provider parity require separate evidence.
+
+Commander is also optional for its consumers. Canonical gateway routing applies only to Commander-backed requests, as defined in [Optional execution routes](../OPTIONAL-EXECUTION-ROUTES.md).
+
+## Remaining follow-up
+
+Document package/distribution boundaries before an OSS or hosted release. Bind native standalone and real-provider acceptance to CI artifacts and runtime evidence; the Node composition test does not establish those gates.
