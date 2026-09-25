@@ -27,11 +27,11 @@ async function mcp(url, { method = 'POST', token, sessionId, body } = {}) {
   if (method === 'POST') headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   if (sessionId) headers['Mcp-Session-Id'] = sessionId;
-  const response = await fetch(url, {
-    method,
+  const response = await fetch(url, method === 'POST' ? {
+    method: 'POST',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  } : { method, headers });
   return response;
 }
 

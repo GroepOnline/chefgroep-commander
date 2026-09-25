@@ -354,6 +354,29 @@ test('operator token exchange supports configured cross-origin HTTPS and rejects
   }
 });
 
+test('operator token exchange rejects oversized provider responses before authentication', async (t) => {
+  let introspections = 0;
+  const { origin } = await listen(t, {
+    fetchImpl: async (url) => {
+      if (String(url) === `${ISSUER}/oauth/token`) {
+        return Response.json({ access_token: ACCESS, padding: 'x'.repeat(16 * 1024) });
+      }
+      introspections++;
+      return Response.json(active());
+    },
+  });
+  const login = await fetch(`${origin}/app/login`, { redirect: 'manual' });
+  const authorize = new URL(login.headers.get('location'));
+  const callback = await fetch(
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
+    { redirect: 'manual' },
+  );
+  assert.equal(callback.status, 503);
+  assert.equal(callback.headers.get('set-cookie'), null);
+  assert.equal(introspections, 0);
+  assert.doesNotMatch(await callback.text(), new RegExp(ACCESS));
+});
+
 test('publicAuditEvent never copies raw stdout into the operator snapshot', () => {
   assert.deepEqual(
     publicAuditEvent({

@@ -79,9 +79,15 @@ ChefGroep Auth currently issues opaque Commander access tokens and validates the
 at `POST /v1/introspect`. That remains the live adapter. A deployment may instead
 set an explicit HTTPS JWKS URL (`COMMANDER_OAUTH_JWKS_URL`) and admit RS256 JWTs
 whose `iss`, single `aud` (this resource URL), `plane`, `sub`, `scope` and `exp`
-match the same contract. Introspection and JWKS cannot be enabled together. The
+match the same contract. An optional `nbf` must be an integer NumericDate no later
+than the current time; future or malformed not-before claims are denied.
+Introspection and JWKS cannot be enabled together. The
 gateway still does not perform OIDC discovery; the JWKS URL is configuration, not
 a fetched authorization-server metadata document.
+
+Introspection, JWKS and operator token-exchange JSON responses share a 16 KiB
+streaming limit in addition to their request deadline. Oversized token responses
+are rejected before token validation or browser-session creation.
 
 Protected-resource metadata is served at both `/.well-known/oauth-protected-resource`
 and `/.well-known/oauth-protected-resource{resource-path}`. Unauthenticated `/mcp`

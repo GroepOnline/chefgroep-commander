@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { GatewayAuthenticationError } from './oauth.mjs';
+import { GatewayAuthenticationError, readBoundedOAuthJson } from './oauth.mjs';
 import { redact } from '../../audit/src/redact.js';
 import { renderPage } from '../../operator-web/src/pages.mjs';
 
@@ -261,7 +261,7 @@ export function createOperatorWeb({
             await response.body?.cancel();
             return send(401, { 'Content-Type': 'text/plain; charset=utf-8' }, 'token exchange failed');
           }
-          token = await response.json();
+          token = await readBoundedOAuthJson(response);
         } catch {
           return send(503, { 'Content-Type': 'text/plain; charset=utf-8' }, 'authorization server unavailable');
         }

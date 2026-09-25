@@ -43,7 +43,7 @@ export function bearerChallenge({ metadataUrl, code = 'invalid_token', scope = n
   return parts.join(' ');
 }
 
-async function boundedJson(response) {
+export async function readBoundedOAuthJson(response) {
   if (!response.body) throw new Error('missing JSON body');
   const reader = response.body.getReader();
   const chunks = [];
@@ -53,7 +53,7 @@ async function boundedJson(response) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > 16 * 1024) throw new Error('introspection response too large');
+      if (bytes > 16 * 1024) throw new Error('OAuth response too large');
       chunks.push(Buffer.from(value));
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -106,7 +106,7 @@ async function loadJwks(options) {
     await response.body?.cancel();
     throw new Error('jwks unavailable');
   }
-  return boundedJson(response);
+  return readBoundedOAuthJson(response);
 }
 
 function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
@@ -128,13 +128,16 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
   if (!verifyRs256(token, key)) throw new GatewayAuthenticationError('unauthorized');
   const payload = parsed.payload;
   const exp = payload.exp;
+  const nowSeconds = Math.floor(now() / 1000);
   if (
     payload.iss !== issuer ||
     !audienceMatches(payload.aud, resourceHref) ||
     payload.plane !== plane ||
     typeof payload.sub !== 'string' ||
     !Number.isSafeInteger(exp) ||
-    exp <= Math.floor(now() / 1000)
+    exp <= nowSeconds ||
+    (payload.nbf !== undefined &&
+      (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
   ) {
     throw new GatewayAuthenticationError('unauthorized');
   }
@@ -225,7 +228,7 @@ export function createOAuthAuthenticator(options) {
             await response.body?.cancel();
             throw new Error('introspection unavailable');
           }
-          result = await boundedJson(response);
+          result = await readBoundedOAuthJson(response);
         } catch (error) {
           if (error instanceof GatewayAuthenticationError) throw error;
           throw new GatewayAuthenticationError(
