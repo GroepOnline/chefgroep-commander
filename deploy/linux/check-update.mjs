@@ -5,7 +5,7 @@
 // culture, docs/MIGRATION.md "Update awareness").
 //
 // Exit codes: 0 = up to date, 3 = update available, 4 = unknown (no manifest,
-// no credentials, foreign/ambiguous native asset, or GitHub unreachable).
+// authentication unavailable, foreign/ambiguous native asset, or release API unreachable).
 // Exit 3 is only a verified newer release this host can install.
 import fs from 'node:fs';
 import path from 'node:path';

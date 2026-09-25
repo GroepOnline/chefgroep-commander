@@ -110,6 +110,20 @@ test('node compatibility gate proves the SQLite FTS5 capability Commander requir
   assert.match(compat, /FTS5_OK/);
 });
 
+test('full Node suites serialize without skipping compatibility after a failed primary suite', () => {
+  const compat = jobBlock(workflow, 'node-compat');
+  assert.match(compat, /^    needs: \[node-tests\]\s*$/m);
+  assert.match(
+    compat,
+    /^    if: always\(\) && !cancelled\(\) && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)\s*$/m
+  );
+  assert.doesNotMatch(compat, /continue-on-error|needs\.node-tests\.result == 'success'/);
+  assert.match(compat, /npm test/);
+  const gate = jobBlock(workflow, 'merge-gate');
+  assert.match(gate, /NODE_COMPAT_RESULT: \$\{\{ needs\.node-compat\.result \}\}/);
+  assert.match(gate, /if \[ "\$result" != "success" \]/);
+});
+
 test('minimum Node compatibility gate matches package and release runtime authority', () => {
   const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(rootPackage.engines.node, '>=22.22.1');
@@ -246,7 +260,7 @@ test('CodeQL separates PR and trusted runner selection with bounded resources', 
 });
 
 test('shared privileged runners reject fork PR payloads before checkout', () => {
-  const guard = /if: github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/;
+  const guard = /if: (?:always\(\) && !cancelled\(\) && \()?github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/;
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   for (const name of ['quality', 'node-tests', 'node-compat', 'native', 'security', 'artifact-smoke']) {
     assert.match(jobBlock(ci, name), guard, name);

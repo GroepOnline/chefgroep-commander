@@ -171,13 +171,16 @@ Mutations use optimistic concurrency and transactional write semantics:
 3. verify `expected_hash` and occurrence count;
 4. dry-run diff;
 5. persist pre-image snapshot;
-6. write temporary file;
+6. exclusively create the temporary file in a private staging directory on the destination filesystem;
 7. fsync;
 8. atomic rename;
 9. fsync parent directory where supported;
 10. append audit event.
 
 Conflicting writes fail instead of silently winning.
+The Node compatibility writer removes its staging file and directory after
+publication or a handled failure. The staging directory is owner-only; published
+files retain the existing creation-mode/umask behavior.
 
 ## Search
 

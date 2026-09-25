@@ -158,7 +158,7 @@ normalize_release_modes() {
 release_tree_metadata() {
   local root="$1"
   (
-    cd "$root"
+    cd "$root" || exit 1
     # One sorted walk with no per-file process: a per-file stat loop over a
     # production node_modules outran the node-tests timeout. Each NUL record
     # binds path, file type and permission bits, so names with newlines or

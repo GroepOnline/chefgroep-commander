@@ -1,4 +1,5 @@
 # shellcheck shell=bash
+# shellcheck disable=SC2034
 # Sourced by install, rollback, doctor, and preserve. Prints nothing.
 # Sets SCOPE, CURRENT_KIND, ACTIVATE_ALLOWED, USER_START_ALLOWED, SYSTEM_ACTIVE, USER_ACTIVE.
 

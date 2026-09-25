@@ -6,7 +6,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { bearerFromTokenFile } from '../../packages/gateway/src/auth.mjs';
-import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { anonymousMcpAllowed, createGateway } from '../../packages/gateway/src/server.mjs';
 
 const TOKEN = 'commander-fleet-auth-token-0123456789';
 const ISSUER = 'https://auth.example.test';
@@ -265,6 +265,10 @@ test('loopback without a token still accepts initialize', async () => {
 });
 
 test('configured Auth issuer lets a remote bind construct and still rejects unauthenticated MCP', async () => {
+  assert.equal(
+    anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { oauthConfigured: true }),
+    false,
+  );
   const classified = createGateway(gatewayOptions({
     host: TAILNET,
     fleetHost: TAILNET,
@@ -291,6 +295,8 @@ test('configured Auth issuer lets a remote bind construct and still rejects unau
     const body = await health.json();
     assert.equal(body.auth_required, true);
     assert.ok(!JSON.stringify(body).includes(ISSUER), 'healthz leaked the authorization server');
+    assert.equal(Object.hasOwn(body, 'authorization_server'), false);
+    assert.equal(Object.hasOwn(body, 'oauth'), false);
     const originMeta = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource`);
     const mcpMeta = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource/mcp`);
     assert.equal(originMeta.status, 200);

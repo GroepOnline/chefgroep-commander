@@ -49,6 +49,10 @@ function fixture(t) {
   fs.copyFileSync(path.join(root, 'scripts/check-version-sync.mjs'),
     path.join(dir, 'scripts/check-version-sync.mjs'));
   fs.writeFileSync(path.join(dir, 'package.json'), '{"version":"0.2.5"}\n');
+  fs.writeFileSync(
+    path.join(dir, 'package-lock.json'),
+    '{"version":"0.2.5","lockfileVersion":3,"packages":{"":{"version":"0.2.5"}}}\n',
+  );
   fs.writeFileSync(path.join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.2.5"\n');
   fs.writeFileSync(path.join(dir, '.github/workflows/release-artifact.yml'), 'name: trusted publisher\n');
   git(dir, 'init', '-q', '-b', 'main');
@@ -120,4 +124,14 @@ test('release readiness refuses committed version drift', (t) => {
   const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /version sync mismatch/);
+});
+
+test('release readiness refuses a commit without its npm lockfile', (t) => {
+  const { dir } = fixture(t);
+  fs.unlinkSync(path.join(dir, 'package-lock.json'));
+  git(dir, 'add', 'package-lock.json');
+  git(dir, 'commit', '-qm', 'delete lockfile');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /missing root package-lock\.json/);
 });

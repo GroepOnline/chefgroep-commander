@@ -101,7 +101,9 @@ jobs:
           done
 
   node-compat:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Both runner slots share two vCPUs. Avoid competing full Node suites.
+    needs: [node-tests]
+    if: always() && !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
     # Same suite as node-tests, on the minimum Node patch. The old 30/45 minute
     # caps papered over repeated production installs. 20 minutes matches

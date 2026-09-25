@@ -63,6 +63,7 @@ jobs:
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
+          COMMANDER_RUNTIME_DEPS_CACHE: '0'
           COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && !matrix.cross && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
           COMMANDER_NATIVE_ZIG_TARGET: ${{ (github.event_name == 'pull_request' || matrix.cross) && format('{0}.2.36', matrix.target) || '' }}
         run: |

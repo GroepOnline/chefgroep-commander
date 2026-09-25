@@ -84,10 +84,11 @@ test('two source-profile builds of HEAD produce identical .sha256 files', () => 
   const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
   const a = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-det-a-'));
   const b = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-det-b-'));
+  const fresh = { env: { COMMANDER_RUNTIME_DEPS_CACHE: '0' } };
   try {
-    const first = run('bash', [BUILD, sha, a]);
+    const first = run('bash', [BUILD, sha, a], fresh);
     assert.equal(first.status, 0, first.stderr || first.stdout);
-    const second = run('bash', [BUILD, sha, b]);
+    const second = run('bash', [BUILD, sha, b], fresh);
     assert.equal(second.status, 0, second.stderr || second.stdout);
     const hashA = fs.readFileSync(`${artifactTarball(a)}.sha256`);
     const hashB = fs.readFileSync(`${artifactTarball(b)}.sha256`);

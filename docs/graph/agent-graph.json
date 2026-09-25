@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "79b08bffaa48a5dc1b6a22487fc8889b4e62d15fda2852d778018eb8369c3ebd",
+  "input_sha256": "805d6c08c3ccccf048f8668aac97835107530fa9a7d8d3d011cce726e5af8cf6",
   "source_files": 158,
-  "test_files": 152,
+  "test_files": 156,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -631,6 +631,22 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/deploy/runtime-deps-cache.test.mjs",
+      "label": "deploy/runtime-deps-cache.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/runtime-deps-cache.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/runtime-deps-integrity.test.mjs",
+      "label": "deploy/runtime-deps-integrity.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/runtime-deps-integrity.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/deploy/runtime-deps-lifetime.test.mjs",
       "label": "deploy/runtime-deps-lifetime.test.mjs",
       "kind": "test",
@@ -715,6 +731,14 @@
       "label": "execution/workspace-adapter.test.mjs",
       "kind": "test",
       "source": "tests/execution/workspace-adapter.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/files/atomic-write.test.mjs",
+      "label": "files/atomic-write.test.mjs",
+      "kind": "test",
+      "source": "tests/files/atomic-write.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -899,6 +923,14 @@
       "label": "gateway/machine-task.test.mjs",
       "kind": "test",
       "source": "tests/gateway/machine-task.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/oauth-cli.test.mjs",
+      "label": "gateway/oauth-cli.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-cli.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -1812,7 +1844,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 126
+          "line": 132
         }
       ]
     },
@@ -1824,7 +1856,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 126
+          "line": 132
         }
       ]
     },
@@ -1836,7 +1868,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 114
+          "line": 120
         }
       ]
     },
@@ -1860,7 +1892,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 126
+          "line": 132
         }
       ]
     },
@@ -1872,7 +1904,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 126
+          "line": 132
         }
       ]
     },
@@ -2204,7 +2236,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 465
+          "line": 469
         }
       ]
     },
@@ -2216,7 +2248,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 481
+          "line": 485
         }
       ]
     },
@@ -2228,7 +2260,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 417
+          "line": 421
         }
       ]
     },
@@ -2240,7 +2272,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 567
+          "line": 571
         }
       ]
     },
@@ -2252,7 +2284,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 547
+          "line": 551
         }
       ]
     },
@@ -2264,7 +2296,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 581
+          "line": 585
         }
       ]
     },
@@ -2276,11 +2308,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 499
+          "line": 503
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 955
+          "line": 959
         }
       ]
     },
@@ -2885,6 +2917,18 @@
         {
           "path": "tests/execution/workspace-adapter.test.mjs",
           "line": 15
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/atomic-write.test.mjs",
+      "to": "module:packages/files",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/atomic-write.test.mjs",
+          "line": 6
         }
       ]
     },
@@ -4636,7 +4680,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 192
+          "line": 194
         }
       ]
     },
@@ -4648,7 +4692,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 246
+          "line": 248
         }
       ]
     },
@@ -4660,7 +4704,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 137
+          "line": 139
         }
       ]
     },
@@ -4732,7 +4776,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 166
+          "line": 168
         }
       ]
     },
