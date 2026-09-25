@@ -125,16 +125,20 @@ const oauthConfigNames = [
   'COMMANDER_OAUTH_PLANE',
 ];
 const oauthJwksUrl = process.env.COMMANDER_OAUTH_JWKS_URL;
+const jwksRequested = oauthJwksUrl !== undefined;
 const oauthAuthenticatorNames = oauthConfigNames.filter((key) => key !== 'COMMANDER_OAUTH_AUTHORIZATION_SERVER');
-const introspectionRequested = oauthAuthenticatorNames.some((key) => process.env[key] !== undefined);
-if (introspectionRequested && oauthJwksUrl) {
+const authenticatorRequested = oauthAuthenticatorNames.some((key) => process.env[key] !== undefined);
+const introspectionRequested = [
+  'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
+].some((key) => process.env[key] !== undefined);
+if (introspectionRequested && jwksRequested) {
   throw new Error('OAuth cannot combine introspection and JWKS; configure one validation path');
 }
-if (introspectionRequested && oauthConfigNames.some((key) => !process.env[key])) {
+if (!jwksRequested && authenticatorRequested && oauthConfigNames.some((key) => !process.env[key])) {
   throw new Error('OAuth requires resource, authorization server, introspection URL, service token file and plane');
 }
-if (oauthJwksUrl && (!process.env.COMMANDER_OAUTH_RESOURCE || !process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER || !process.env.COMMANDER_OAUTH_PLANE)) {
-  throw new Error('OAuth JWKS requires resource, authorization server and plane');
+if (jwksRequested && (!oauthJwksUrl || !process.env.COMMANDER_OAUTH_RESOURCE || !process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER || !process.env.COMMANDER_OAUTH_PLANE)) {
+  throw new Error('OAuth JWKS requires an explicit URL, resource, authorization server and plane');
 }
 const oauth = introspectionRequested ? {
   resource: process.env.COMMANDER_OAUTH_RESOURCE,
