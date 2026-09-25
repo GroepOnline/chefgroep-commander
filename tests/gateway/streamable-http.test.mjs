@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { anonymousMcpAllowed, createGateway, isTailnetAddress, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
-  const binary = path.join(cwd, 'fake-commanderd');
+  const binary = path.join(cwd, 'fake-commanderd.cjs');
   await fs.writeFile(binary, `#!/usr/bin/env node
 const fs = require('node:fs');
 const readline = require('node:readline');
@@ -109,11 +111,247 @@ test('PID-only addressing is rejected before HTTP', () => {
   assert.equal(addr.job_id, 'j1');
 });
 
-test('createGateway refuses non-loopback bind', () => {
+function dispatch(gateway, { method = 'GET', path: urlPath = '/mcp', remoteAddress = '127.0.0.1', headers = {}, body = '' } = {}) {
+  return new Promise((resolve, reject) => {
+    const socket = new net.Socket();
+    Object.defineProperty(socket, 'remoteAddress', { value: remoteAddress });
+    const req = new http.IncomingMessage(socket);
+    req.method = method;
+    req.url = urlPath;
+    req.headers = {
+      host: '127.0.0.1',
+      accept: 'application/json',
+      'content-type': 'application/json',
+      ...headers,
+    };
+    const res = new http.ServerResponse(req);
+    const chunks = [];
+    res.write = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      return true;
+    };
+    res.end = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      resolve({
+        status: res.statusCode,
+        headers: res.getHeaders(),
+        body: Buffer.concat(chunks).toString('utf8'),
+      });
+    };
+    try {
+      gateway.server.emit('request', req, res);
+      if (body) req.push(body);
+      req.push(null);
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+test('fleet bind classification accepts only CGNAT and Tailscale IPv6', () => {
+  assert.equal(isTailnetAddress('100.64.0.0'), true);
+  assert.equal(isTailnetAddress('100.127.255.255'), true);
+  assert.equal(isTailnetAddress('fd7a:115c:a1e0::1'), true);
+  assert.equal(isTailnetAddress('fd7a:115c:a1e0:abcd::1'), true);
+  for (const rejected of [
+    '0.0.0.0',
+    '::',
+    '*',
+    '8.8.8.8',
+    '100.63.255.255',
+    '100.128.0.0',
+    '100.064.0.1',
+    '::ffff:100.64.0.1',
+    'fd7a:115c:a1e1::1',
+    'fd7a:115c:a1e0::1%tailscale0',
+    'fd7a:115c:a1e0:not-an-ip',
+    'example.com',
+    '100.64.1.5.example.com',
+  ]) {
+    assert.equal(isTailnetAddress(rejected), false, rejected);
+    assert.throws(() => resolveGatewayBind({}, { COMMANDER_FLEET_HOST: rejected }), /not loopback/);
+  }
+});
+
+test('anonymous MCP is loopback-only and a tailnet address is not an identity', () => {
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1'), true);
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { bearerConfigured: true }), false);
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { remoteBound: true }), false);
+  assert.equal(anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { oauthConfigured: true }), false);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86'), false);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '100.65.83.86', { bearerConfigured: true }), false);
+  assert.equal(anonymousMcpAllowed('100.64.1.5', '203.0.113.10'), false);
+});
+
+test('createGateway rejects public binds and a tailnet fleet host without authentication', () => {
   assert.throws(
     () => createGateway({ deviceId: 'dev-a', cwd: os.tmpdir(), host: '0.0.0.0' }),
     /not loopback/,
   );
+  assert.throws(
+    () => resolveGatewayBind({}, { COMMANDER_FLEET_HOST: '0.0.0.0' }),
+    /0\.0\.0\.0 is not loopback/,
+  );
+  assert.throws(
+    () => createGateway({
+      deviceId: 'dev-a',
+      cwd: os.tmpdir(),
+      host: '203.0.113.10',
+      fleetHost: '203.0.113.10',
+      bearerToken: 't'.repeat(32),
+    }),
+    /not loopback/,
+  );
+  assert.equal(resolveGatewayBind({}).host, '127.0.0.1');
+  const tailnet = '100.64.1.5';
+  assert.deepEqual(resolveGatewayBind({}, { COMMANDER_FLEET_HOST: tailnet }), {
+    host: tailnet,
+    fleetHost: tailnet,
+  });
+  assert.throws(
+    () => createGateway({
+      deviceId: 'dev-a',
+      cwd: os.tmpdir(),
+      env: { COMMANDER_FLEET_HOST: tailnet },
+    }),
+    /requires authentication/,
+  );
+  const gw = createGateway({
+    deviceId: 'dev-a',
+    cwd: os.tmpdir(),
+    env: { COMMANDER_FLEET_HOST: tailnet },
+    bearerToken: 't'.repeat(32),
+  });
+  assert.equal(gw.host, tailnet);
+  return gw.close();
+});
+
+test('protected-resource metadata echoes the issuer and the request host', async () => {
+  const issuer = 'https://issuer.example.test';
+  assert.equal(
+    resolveAuthorizationServer({}, { COMMANDER_OAUTH_AUTHORIZATION_SERVER: issuer }),
+    issuer,
+  );
+  assert.equal(resolveAuthorizationServer({}, {}), null);
+
+  const unconfigured = createGateway({
+    deviceId: 'dev-meta-off',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+  });
+  const open = await unconfigured.listen();
+  try {
+    const missing = await fetch(`http://${open.host}:${open.port}/.well-known/oauth-protected-resource`);
+    assert.equal(missing.status, 404);
+    assert.equal(JSON.stringify(await missing.json()).includes('authorization_servers'), false);
+  } finally {
+    await unconfigured.close();
+  }
+
+  const gw = createGateway({
+    deviceId: 'dev-meta',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    env: { COMMANDER_OAUTH_AUTHORIZATION_SERVER: issuer },
+  });
+  const listening = await gw.listen();
+  try {
+    const originMeta = await fetch(`http://${listening.host}:${listening.port}/.well-known/oauth-protected-resource`);
+    const mcpMeta = await fetch(`http://${listening.host}:${listening.port}/.well-known/oauth-protected-resource/mcp`);
+    assert.equal(originMeta.status, 200);
+    assert.equal(mcpMeta.status, 200);
+    const body = await originMeta.json();
+    assert.deepEqual(body.authorization_servers, [issuer]);
+    assert.equal(body.resource, `http://${listening.host}:${listening.port}/mcp`);
+    assert.deepEqual(await mcpMeta.json(), body);
+    assert.equal(JSON.stringify(body).includes('chefgroep.online'), false);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('public POST /mcp without a token returns 401, including a non-tailnet peer on the fleet bind', async () => {
+  const token = 't'.repeat(32);
+  const authed = createGateway({
+    deviceId: 'dev-public-auth',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    bearerToken: token,
+  });
+  const listening = await authed.listen();
+  try {
+    const denied = await fetch(`http://127.0.0.1:${listening.port}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    assert.equal(denied.status, 401);
+    assert.equal(denied.headers.get('www-authenticate')?.startsWith('Bearer'), true);
+  } finally {
+    await authed.close();
+  }
+
+  assert.throws(
+    () => createGateway({
+      deviceId: 'dev-fleet-public',
+      cwd: os.tmpdir(),
+      host: '100.64.1.5',
+      fleetHost: '100.64.1.5',
+    }),
+    /requires authentication/,
+  );
+});
+
+test('a tailnet peer cannot call the fleet bind without a credential', async () => {
+  const token = 't'.repeat(32);
+  const fleet = createGateway({
+    deviceId: 'dev-fleet-peer',
+    cwd: os.tmpdir(),
+    host: '100.64.1.5',
+    fleetHost: '100.64.1.5',
+    bearerToken: token,
+  });
+  try {
+    const response = await dispatch(fleet, {
+      method: 'POST',
+      remoteAddress: '100.64.8.8',
+      headers: { host: '100.64.1.5' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' }),
+    });
+    assert.equal(response.status, 401);
+    assert.equal(response.body, JSON.stringify({ error: 'unauthorized' }));
+    assert.equal(response.headers['mcp-session-id'], undefined);
+    assert.equal(fleet.sessionCount(), 0);
+  } finally {
+    await fleet.close();
+  }
+});
+
+test('protected-resource metadata does not let Host spoof the issuer', async () => {
+  const issuer = 'https://issuer.example.test';
+  assert.equal(resolveAuthorizationServer({}, { COMMANDER_OAUTH_AUTHORIZATION_SERVER: 'javascript:alert(1)' }), null);
+  assert.equal(resolveAuthorizationServer({}, { COMMANDER_OAUTH_AUTHORIZATION_SERVER: 'https://user:pass@issuer.example.test' }), null);
+  const gw = createGateway({
+    deviceId: 'dev-host',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    env: { COMMANDER_OAUTH_AUTHORIZATION_SERVER: issuer },
+  });
+  const hostile = await dispatch(gw, {
+    remoteAddress: '203.0.113.10',
+    path: '/.well-known/oauth-protected-resource',
+    headers: { host: 'evil.example', 'x-forwarded-proto': 'https' },
+  });
+  assert.equal(hostile.status, 200);
+  const body = JSON.parse(hostile.body);
+  assert.deepEqual(body.authorization_servers, [issuer]);
+  assert.equal(body.resource, 'http://evil.example/mcp');
+  assert.equal(hostile.headers.location, undefined);
+  const broken = await dispatch(gw, {
+    path: '/.well-known/oauth-protected-resource',
+    headers: { host: '127.0.0.1:99999' },
+  });
+  assert.equal(broken.status, 400);
 });
 
 test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity', async () => {

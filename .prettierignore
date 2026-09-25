@@ -1,0 +1,6 @@
+# Source-generated artifacts: format generator/template, never its byte-exact outputs.
+docs/graph/agent-graph.json
+docs/graph/agent-graph.dot
+docs/graph/agent-graph.html
+wiki/Agent-Graph.md
+wiki/Code-Graph.md

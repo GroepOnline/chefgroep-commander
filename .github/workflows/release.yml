@@ -1,0 +1,42 @@
+name: Commander release readiness (non-publishing)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+      - package-lock.json
+      - Cargo.toml
+      - 'packages/**/package.json'
+      - .github/workflows/release.yml
+      - .github/workflows/release-artifact.yml
+      - scripts/check-release-readiness.sh
+      - scripts/check-version-sync.mjs
+  workflow_dispatch:
+
+# Publication remains exclusive to release-artifact.yml on an explicitly cut tag.
+permissions:
+  contents: read
+
+# Supersede stale read-only checks instead of occupying extra runner slots.
+concurrency:
+  group: commander-release-readiness-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  readiness:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, pr-isolated]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify version synchronization and tag ownership
+        run: bash scripts/check-release-readiness.sh
+      - name: Explain publication boundary
+        run: echo 'Preflight only; native artifact verification and publishing remain in release-artifact.yml.'

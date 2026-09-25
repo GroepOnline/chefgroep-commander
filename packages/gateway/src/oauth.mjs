@@ -1,4 +1,5 @@
 import { GatewayAuthError, normalizeBearerToken } from './auth.mjs';
+import { parseJwt, publicKeyFromJwk, verifyRs256 } from './jwt.mjs';
 
 export const OAUTH_SCOPES = Object.freeze(['commander:read', 'commander:execute']);
 
@@ -26,8 +27,24 @@ function httpsUrl(raw, name) {
   return url;
 }
 
-async function boundedJson(response) {
-  if (!response.body) throw new Error('missing introspection body');
+export function protectedResourceMetadataPaths(resourceHref) {
+  const url = new URL(resourceHref);
+  const suffix = url.pathname === '/' ? '' : url.pathname.replace(/\/+$/, '');
+  const paths = ['/.well-known/oauth-protected-resource'];
+  if (suffix && suffix !== '/') paths.push(`/.well-known/oauth-protected-resource${suffix}`);
+  return Object.freeze(paths);
+}
+
+export function bearerChallenge({ metadataUrl, code = 'invalid_token', scope = null } = {}) {
+  const parts = [];
+  if (metadataUrl) parts.push(`resource_metadata="${metadataUrl}"`);
+  if (code) parts.push(`error="${code}"`);
+  if (scope) parts.push(`scope="${scope}"`);
+  return parts.length ? `Bearer ${parts.join(', ')}` : 'Bearer';
+}
+
+export async function readBoundedOAuthJson(response) {
+  if (!response.body) throw new Error('missing JSON body');
   const reader = response.body.getReader();
   const chunks = [];
   let bytes = 0;
@@ -36,7 +53,7 @@ async function boundedJson(response) {
       const { done, value } = await reader.read();
       if (done) break;
       bytes += value.byteLength;
-      if (bytes > 16 * 1024) throw new Error('introspection response too large');
+      if (bytes > 16 * 1024) throw new Error('OAuth response too large');
       chunks.push(Buffer.from(value));
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -46,89 +63,210 @@ async function boundedJson(response) {
   }
 }
 
+function identityFromClaims(result, plane) {
+  if (
+    result?.active !== true ||
+    typeof result.sub !== 'string' ||
+    !result.sub ||
+    result.sub.length > 256 ||
+    result.plane !== plane ||
+    typeof result.scope !== 'string' ||
+    result.scope.length > 4096
+  ) {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
+  return Object.freeze({
+    kind: 'oauth',
+    sub: result.sub,
+    plane: result.plane,
+    scopes: Object.freeze(result.scope.split(' ').filter(Boolean)),
+    principal: Object.freeze({
+      id: `oauth:${JSON.stringify([result.plane, result.sub])}`,
+      kind: 'oauth',
+    }),
+  });
+}
+
+function audienceMatches(aud, resourceHref) {
+  return aud === resourceHref || (Array.isArray(aud) && aud.length === 1 && aud[0] === resourceHref);
+}
+
+async function loadJwks(options) {
+  if (options.jwks && typeof options.jwks === 'object') return options.jwks;
+  const jwksUrl = httpsUrl(options.jwksUrl, 'OAuth JWKS URL');
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? 3000;
+  const response = await fetchImpl(jwksUrl.href, {
+    method: 'GET',
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeoutMs),
+    headers: { Accept: 'application/json' },
+  });
+  if (!response.ok) {
+    await response.body?.cancel();
+    throw new Error('jwks unavailable');
+  }
+  return readBoundedOAuthJson(response);
+}
+
+function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
+  let parsed;
+  try {
+    parsed = parseJwt(token);
+  } catch {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
+  if (parsed.header.alg !== 'RS256') throw new GatewayAuthenticationError('unauthorized');
+  const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
+  const jwk = parsed.header.kid
+    ? keys.find((item) => item.kid === parsed.header.kid)
+    : keys.length === 1
+      ? keys[0]
+      : null;
+  if (!jwk) throw new GatewayAuthenticationError('unauthorized');
+  let key;
+  try {
+    key = publicKeyFromJwk(jwk);
+  } catch {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
+  if (!verifyRs256(token, key)) throw new GatewayAuthenticationError('unauthorized');
+  const payload = parsed.payload;
+  const exp = payload.exp;
+  const nowSeconds = Math.floor(now() / 1000);
+  if (
+    payload.iss !== issuer ||
+    !audienceMatches(payload.aud, resourceHref) ||
+    payload.plane !== plane ||
+    typeof payload.sub !== 'string' ||
+    !Number.isSafeInteger(exp) ||
+    exp <= nowSeconds ||
+    (payload.nbf !== undefined &&
+      (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
+  ) {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
+  const scope = typeof payload.scope === 'string' ? payload.scope : '';
+  return identityFromClaims(
+    {
+      active: true,
+      sub: payload.sub,
+      plane: payload.plane,
+      scope,
+      aud: resourceHref,
+      exp,
+    },
+    plane,
+  );
+}
+
 /** Optional resource-server adapter. No deployment-specific issuer or secret source. */
 export function createOAuthAuthenticator(options) {
   const resource = httpsUrl(options.resource, 'OAuth resource');
-  httpsUrl(options.authorizationServer, 'OAuth authorization server');
-  const introspection = httpsUrl(options.introspectionUrl, 'OAuth introspection endpoint');
+  const authorizationServer = httpsUrl(options.authorizationServer, 'OAuth authorization server');
   if (typeof options.plane !== 'string' || !/^[A-Za-z0-9:_-]{1,64}$/.test(options.plane)) {
     throw new GatewayAuthError('OAuth plane must be a non-empty identifier');
   }
-  const serviceToken = normalizeBearerToken(options.serviceToken);
-  if (!serviceToken)
-    throw new GatewayAuthError('OAuth introspection service credential is required');
   const timeoutMs = options.timeoutMs ?? 3000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10000) {
     throw new GatewayAuthError('OAuth timeout must be between 1 and 10000 milliseconds');
   }
+  const hasIntrospection = options.introspectionUrl != null || options.serviceToken != null;
+  const hasJwks = options.jwksUrl != null || options.jwks != null;
+  if (hasIntrospection && hasJwks) {
+    throw new GatewayAuthError('OAuth cannot combine introspection and JWKS on one authenticator');
+  }
+  if (!hasIntrospection && !hasJwks) {
+    throw new GatewayAuthError('OAuth requires an introspection endpoint or an explicit JWKS URL');
+  }
+  let introspection = null;
+  let serviceToken = null;
+  if (hasIntrospection) {
+    introspection = httpsUrl(options.introspectionUrl, 'OAuth introspection endpoint');
+    serviceToken = normalizeBearerToken(options.serviceToken);
+    if (!serviceToken) throw new GatewayAuthError('OAuth introspection service credential is required');
+  } else if (options.jwksUrl) {
+    httpsUrl(options.jwksUrl, 'OAuth JWKS URL');
+  }
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
-  const metadataPath = `/.well-known/oauth-protected-resource${resource.pathname === '/' ? '' : resource.pathname}`;
+  const metadataPaths = protectedResourceMetadataPaths(resource.href);
+  const metadataPath = metadataPaths[metadataPaths.length - 1];
   const metadataUrl = `${resource.origin}${metadataPath}`;
+  const metadata = Object.freeze({
+    resource: resource.href,
+    authorization_servers: [options.authorizationServer],
+    scopes_supported: [...OAUTH_SCOPES],
+    bearer_methods_supported: ['header'],
+    resource_name: 'ChefGroep Commander',
+  });
   return Object.freeze({
     metadataPath,
+    metadataPaths,
     metadataUrl,
-    metadata: Object.freeze({
-      resource: resource.href,
-      authorization_servers: [options.authorizationServer],
-      scopes_supported: [...OAUTH_SCOPES],
-      bearer_methods_supported: ['header'],
-    }),
+    metadata,
+    authorizationServer: authorizationServer.href,
+    resource: resource.href,
+    mode: hasIntrospection ? 'introspection' : 'jwks',
     challenge(code = 'invalid_token', scope = null) {
-      return `Bearer resource_metadata="${metadataUrl}", error="${code}"${scope ? `, scope="${scope}"` : ''}`;
+      return bearerChallenge({ metadataUrl, code, scope });
     },
     async authenticate(header) {
       const token =
         typeof header === 'string' ? /^Bearer ([^\s]{1,8192})$/.exec(header)?.[1] : null;
       if (!token) throw new GatewayAuthenticationError('unauthorized');
-      let result;
-      try {
-        const response = await fetchImpl(introspection.href, {
-          method: 'POST',
-          redirect: 'error',
-          signal: AbortSignal.timeout(timeoutMs),
-          headers: {
-            Authorization: `Bearer ${serviceToken}`,
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-          },
-          body: JSON.stringify({ token, resource: resource.href }),
-        });
-        if (!response.ok) {
-          await response.body?.cancel();
-          throw new Error('introspection unavailable');
+      if (hasIntrospection) {
+        let result;
+        try {
+          const response = await fetchImpl(introspection.href, {
+            method: 'POST',
+            redirect: 'error',
+            signal: AbortSignal.timeout(timeoutMs),
+            headers: {
+              Authorization: `Bearer ${serviceToken}`,
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify({ token, resource: resource.href }),
+          });
+          if (!response.ok) {
+            await response.body?.cancel();
+            throw new Error('introspection unavailable');
+          }
+          result = await readBoundedOAuthJson(response);
+        } catch (error) {
+          if (error instanceof GatewayAuthenticationError) throw error;
+          throw new GatewayAuthenticationError(
+            'authentication service unavailable',
+            503,
+            'temporarily_unavailable'
+          );
         }
-        result = await boundedJson(response);
-      } catch {
+        if (
+          result?.aud !== resource.href ||
+          !Number.isSafeInteger(result.exp) ||
+          result.exp <= Math.floor(now() / 1000)
+        ) {
+          throw new GatewayAuthenticationError('unauthorized');
+        }
+        return identityFromClaims(result, options.plane);
+      }
+      try {
+        const jwks = await loadJwks({ ...options, timeoutMs, fetchImpl });
+        return claimsFromJwt(token, jwks, {
+          resourceHref: resource.href,
+          issuer: options.authorizationServer,
+          plane: options.plane,
+          now,
+        });
+      } catch (error) {
+        if (error instanceof GatewayAuthenticationError) throw error;
         throw new GatewayAuthenticationError(
           'authentication service unavailable',
           503,
           'temporarily_unavailable'
         );
       }
-      if (
-        result?.active !== true ||
-        typeof result.sub !== 'string' ||
-        !result.sub ||
-        result.sub.length > 256 ||
-        result.plane !== options.plane ||
-        result.aud !== resource.href ||
-        !Number.isSafeInteger(result.exp) ||
-        result.exp <= Math.floor(now() / 1000) ||
-        typeof result.scope !== 'string' ||
-        result.scope.length > 4096
-      )
-        throw new GatewayAuthenticationError('unauthorized');
-      return Object.freeze({
-        kind: 'oauth',
-        sub: result.sub,
-        plane: result.plane,
-        scopes: Object.freeze(result.scope.split(' ').filter(Boolean)),
-        principal: Object.freeze({
-          id: `oauth:${JSON.stringify([result.plane, result.sub])}`,
-          kind: 'oauth',
-        }),
-      });
     },
   });
 }

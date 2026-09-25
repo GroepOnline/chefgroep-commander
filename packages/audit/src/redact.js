@@ -9,6 +9,7 @@ const PATTERNS = [
   [/ghp_[A-Za-z0-9]{20,}/g, '[REDACTED_GITHUB]'],
   [/github_pat_[A-Za-z0-9_]{20,}/g, '[REDACTED_GITHUB]'],
   [/sk-[A-Za-z0-9]{10,}/g, '[REDACTED_KEY]'],
+  [/eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g, '[REDACTED_JWT]'],
   [/AKIA[0-9A-Z]{16}/g, '[REDACTED_AWS]'],
   [/(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S+/gi, '[REDACTED_ASSIGNMENT]'],
 ];

@@ -32,6 +32,13 @@ Stateless control-plane service. Responsibilities:
 - never own shell/process state;
 - maintain device inventory that separates host health from execution-adapter health and rejects lifecycle/capability-ineligible routes.
 
+When OAuth is configured, the same process is the MCP resource server: RFC 9728
+metadata, first-connection `WWW-Authenticate`, and per-request token checks
+(ADR-0015). It also serves the Dutch connect pages and a read-only operator
+dashboard (ADR-0020). MCP client tokens and the human browser session are
+different credentials. The public MCP URL is configuration
+(`COMMANDER_OAUTH_RESOURCE`); core code does not embed a ChefGroep hostname.
+
 The gateway may scale horizontally. A request must carry explicit `device_id` and stable session/job identifiers; implicit default-host routing is forbidden for durable sessions.
 
 ### 2. `commanderd`
@@ -145,12 +152,14 @@ Tailscale is gateway-to-device / private fleet, never ChatGPT-to-`commanderd`.
 
 `commanderd` has no OpenAI dependency and gets no public inbound port from the OpenAI adapter (or any other ingress adapter). Disabling the OpenAI adapter must not fail Commander health. Pin: `third_party/openai-tunnel-client.lock.json`. This is not a replacement for `commander-gateway`, Tailscale, or the MCP catalog.
 
+`packages/mcp-cloudflare` is an optional authless, loopback-only Workers tools surface for operator contract facts (identity and the documented `127.0.0.1:18791` gateway bind). It rejects non-loopback request URLs, does not front `commander-gateway`, does not proxy device execution, and has `workers.dev` disabled. Any authenticated public Cloudflare ingress remains a separate ADR-0007 adapter.
+
 ### Client transports (ADR-0006 / ADR-0007)
 
 | Client                             | MCP transport                                   | Ingress                                                                                                                |
 | ---------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | ChatGPT (Developer Mode connector) | Streamable HTTP `POST /mcp` on the gateway      | Optional OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel, or direct HTTPS. Never vendor `mcp.desktopcommander.app`. |
-| Cursor / Codex (laptop)            | stdio `mcp-compat` **or** the same HTTP gateway | Stdio is local-only compatibility.                                                                                     |
+| Cursor / Codex (laptop)            | stdio `mcp-compat` **or** the same HTTP gateway | Stdio is local-only compatibility. Remote HTTP uses the connect URL on `/connect`. |
 | Kater / Herdr / CI                 | HTTP MCP to gateway (private)                   | Compact adapter; no 30 native tools.                                                                                   |
 
 Every `tools/call` includes `device_id`. PID is not a cross-device route key. Gateway bootstrap bind is loopback-only.

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
-import { createGateway } from './server.mjs';
+import { createGateway, isRemoteGatewayBind, resolveGatewayBind } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
-import { normalizeBearerToken } from './auth.mjs';
+import { GatewayAuthError, bearerFromTokenFile, normalizeBearerToken } from './auth.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy, parseDeviceInventory } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
@@ -45,10 +45,12 @@ function screenPerMinute(raw) {
   return value;
 }
 
-function loadTokenFile(envName) {
+function loadTokenFile(envName, { allowBlank = false } = {}) {
   const file = process.env[envName];
   if (!file) return null;
-  return normalizeBearerToken(fs.readFileSync(path.resolve(file), 'utf8'));
+  const raw = fs.readFileSync(path.resolve(file), 'utf8');
+  if (allowBlank) return bearerFromTokenFile(raw);
+  return normalizeBearerToken(raw);
 }
 
 function loadDeviceInventory() {
@@ -102,6 +104,7 @@ function grantHelperEnv() {
 const identity = getLocalIdentity();
 const deviceId = process.env.COMMANDER_DEVICE_ID || identity.device_id;
 const cwd = path.resolve(process.env.COMMANDER_CWD || process.cwd());
+const fleetHost = String(process.env.COMMANDER_FLEET_HOST || '').trim();
 const host = process.env.COMMANDER_HOST || '127.0.0.1';
 const port = positivePort(process.env.COMMANDER_PORT);
 const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
@@ -111,21 +114,42 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .map((value) => path.resolve(value));
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const deviceRegistry = loadDeviceInventory();
-const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE');
+const bearerFileConfigured = Boolean(process.env.COMMANDER_BEARER_TOKEN_FILE);
+const incomingBearerToken = loadTokenFile('COMMANDER_BEARER_TOKEN_FILE', { allowBlank: true });
+if (bearerFileConfigured && !incomingBearerToken && !isRemoteGatewayBind(resolveGatewayBind({ host, ...(fleetHost ? { fleetHost } : {}) }, process.env))) {
+  throw new GatewayAuthError('bearer token must not be empty');
+}
 const oauthConfigNames = [
   'COMMANDER_OAUTH_RESOURCE', 'COMMANDER_OAUTH_AUTHORIZATION_SERVER',
   'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
   'COMMANDER_OAUTH_PLANE',
 ];
-const oauthEnabled = oauthConfigNames.some((key) => process.env[key] !== undefined);
-if (oauthEnabled && oauthConfigNames.some((key) => !process.env[key])) {
+const oauthJwksUrl = process.env.COMMANDER_OAUTH_JWKS_URL;
+const jwksRequested = oauthJwksUrl !== undefined;
+const oauthAuthenticatorNames = oauthConfigNames.filter((key) => key !== 'COMMANDER_OAUTH_AUTHORIZATION_SERVER');
+const authenticatorRequested = oauthAuthenticatorNames.some((key) => process.env[key] !== undefined);
+const introspectionRequested = [
+  'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
+].some((key) => process.env[key] !== undefined);
+if (introspectionRequested && jwksRequested) {
+  throw new Error('OAuth cannot combine introspection and JWKS; configure one validation path');
+}
+if (!jwksRequested && authenticatorRequested && oauthConfigNames.some((key) => !process.env[key])) {
   throw new Error('OAuth requires resource, authorization server, introspection URL, service token file and plane');
 }
-const oauth = oauthEnabled ? {
+if (jwksRequested && (!oauthJwksUrl || !process.env.COMMANDER_OAUTH_RESOURCE || !process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER || !process.env.COMMANDER_OAUTH_PLANE)) {
+  throw new Error('OAuth JWKS requires an explicit URL, resource, authorization server and plane');
+}
+const oauth = introspectionRequested ? {
   resource: process.env.COMMANDER_OAUTH_RESOURCE,
   authorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER,
   introspectionUrl: process.env.COMMANDER_OAUTH_INTROSPECTION_URL,
   serviceToken: loadTokenFile('COMMANDER_OAUTH_SERVICE_TOKEN_FILE'),
+  plane: process.env.COMMANDER_OAUTH_PLANE,
+} : oauthJwksUrl ? {
+  resource: process.env.COMMANDER_OAUTH_RESOURCE,
+  authorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER,
+  jwksUrl: oauthJwksUrl,
   plane: process.env.COMMANDER_OAUTH_PLANE,
 } : null;
 const routeBearerToken = loadTokenFile('COMMANDER_ROUTE_BEARER_TOKEN_FILE');
@@ -167,6 +191,10 @@ const gateway = createGateway({
   deviceId,
   cwd,
   host,
+  ...(fleetHost ? { fleetHost } : {}),
+  ...(process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER
+    ? { oauthAuthorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER }
+    : {}),
   port,
   allowedDirectories,
   remoteRouter,
@@ -179,6 +207,8 @@ const gateway = createGateway({
   targetFabric,
   appUi: enabled(process.env.COMMANDER_APP_UI),
   appDomain: process.env.COMMANDER_APP_DOMAIN,
+  connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
+  webTokenEndpoint: process.env.COMMANDER_OAUTH_TOKEN_URL || null,
 });
 const listening = await gateway.listen();
 console.log(JSON.stringify({
