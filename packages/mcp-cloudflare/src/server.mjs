@@ -63,7 +63,7 @@ async function boundedRequest(request) {
     body.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  return new Request(request, { body });
+  return new Request(request, { method: 'POST', body });
 }
 
 function textResult(value) {
