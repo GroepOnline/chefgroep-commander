@@ -80,12 +80,28 @@ commander_install_production_deps() {
   fi
 
   local cache_root identity key dest lock_file tmp fd
-  if [[ -n "${COMMANDER_RUNTIME_DEPS_CACHE:-}" ]]; then
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    # Never let an untrusted PR reuse or populate the developer/runner HOME
+    # cache for another workflow job. RUNNER_TEMP is cleaned per Actions job.
+    if [[ -n "${COMMANDER_RUNTIME_DEPS_CACHE:-}" ]]; then
+      echo 'CI requires a job-scoped cache; explicit override is forbidden' >&2
+      return 2
+    fi
+    if [[ -z "${RUNNER_TEMP:-}" || "$RUNNER_TEMP" != /* || ! -d "$RUNNER_TEMP" || -L "$RUNNER_TEMP" ]]; then
+      echo 'CI requires an existing, absolute RUNNER_TEMP directory' >&2
+      return 2
+    fi
+    cache_root="$RUNNER_TEMP/commander-runtime-deps"
+  elif [[ -n "${COMMANDER_RUNTIME_DEPS_CACHE:-}" ]]; then
     cache_root="$COMMANDER_RUNTIME_DEPS_CACHE"
   else
     cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/chefgroep-commander/runtime-deps"
   fi
-  mkdir -p "$cache_root"
+  if [[ -L "$cache_root" ]]; then
+    echo "refusing symlinked runtime dependency cache: $cache_root" >&2
+    return 2
+  fi
+  (umask 077; mkdir -p -- "$cache_root")
   identity="$(
     cd "$prefix" || exit 2
     sha256sum package.json package-lock.json
