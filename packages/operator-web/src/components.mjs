@@ -11,7 +11,7 @@ export function StatusBadge(document, value) {
     exited: ['neutral', 'Afgerond'], running: ['neutral', 'Bezig'],
     error: ['error', 'Fout'], failed: ['error', 'Mislukt'],
     unhealthy: ['error', 'Niet bereikbaar'], lost: ['warning', 'Verbinding verloren'],
-    stale: ['warning', 'Verouderd'], unknown: ['neutral', 'Onbekend'],
+    stale: ['warning', 'Verouderd'], degraded: ['warning', 'Verminderd'], unknown: ['neutral', 'Onbekend'],
     unavailable: ['neutral', 'Niet beschikbaar'], stopped: ['neutral', 'Gestopt'],
   };
   const [tone, label] = labels[value] ?? ['neutral', value || 'Onbekend'];
@@ -208,9 +208,9 @@ export function mountTheme(document) {
   };
   apply();
   button.addEventListener('click', toggle);
-  preference.addEventListener('change', apply);
+  preference.addEventListener?.('change', apply);
   return () => {
     button.removeEventListener('click', toggle);
-    preference.removeEventListener('change', apply);
+    preference.removeEventListener?.('change', apply);
   };
 }

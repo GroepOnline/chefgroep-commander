@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -16,7 +17,7 @@ import { SystemdServiceController } from '../../packages/gateway/src/service-con
 
 const RESOURCE = 'https://commander.example/mcp';
 const ISSUER = 'https://identity.example';
-const SERVICE_TOKEN = 'resource-service-credential-0123456789';
+const SERVICE_TOKEN = crypto.randomBytes(32).toString('base64url');
 const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} };
 
 function oauthOptions(overrides = {}) {
@@ -312,6 +313,7 @@ test('invalid OAuth configuration cannot create an accidentally open gateway', (
     { resource: 'http://commander.example/mcp' },
     { authorizationServer: 'https://user:pass@identity.example' },
     { introspectionUrl: 'http://identity.example/introspect' },
+    { introspectionUrl: 'https://other-identity.example/introspect' },
     { serviceToken: null },
     { plane: '' },
     { timeoutMs: 0 },

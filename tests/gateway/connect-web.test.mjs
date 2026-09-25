@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
-import { publicAuditEvent } from '../../packages/gateway/src/web-app.mjs';
+import { operatorSnapshot, publicAuditEvent } from '../../packages/gateway/src/web-app.mjs';
 
 const RESOURCE = 'https://commander.example/mcp';
 const ISSUER = 'https://identity.example';
-const SERVICE_TOKEN = 'resource-service-credential-0123456789';
+const SERVICE_TOKEN = crypto.randomBytes(32).toString('base64url');
 const ACCESS = 'operator-access-token-not-for-html';
 
 function active() {
@@ -67,7 +68,8 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.match(html, /Clients koppelen/);
   assert.match(html, new RegExp(RESOURCE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.doesNotMatch(html, new RegExp(SERVICE_TOKEN));
-  assert.doesNotMatch(html, /<script[^>]*>[^<]+/);
+  assert.doesNotMatch(html, /<script[^>]*>[^<]+/i);
+  assert.match(html, /<script type="module" src="\/ui\/connect\.js"><\/script>/i);
   assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
   assert.doesNotMatch(home.headers.get('content-security-policy'), /unsafe-inline/);
   const connect = await fetch(origin + '/connect');
@@ -79,9 +81,13 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.match(body, /Andere MCP-client/);
   const css = await fetch(origin + '/ui/connect.css');
   assert.equal(css.status, 200);
-  assert.match(await css.text(), /#317cff/i);
+  assert.match(await css.text(), /#285dc0/i);
   const js = await fetch(origin + '/ui/connect.js');
   assert.equal(js.status, 200);
+  assert.match(await js.text(), /from '.\/snapshot\.mjs'/);
+  assert.equal((await fetch(origin + '/ui/snapshot.mjs')).status, 200);
+  assert.equal((await fetch(origin + '/ui/components.mjs')).status, 200);
+  assert.equal((await fetch(origin + '/ui/unknown.mjs')).status, 404);
   const client = await fetch(origin + '/oauth/client.json');
   assert.equal(client.status, 200);
   const metadata = await client.json();
@@ -117,10 +123,53 @@ test('operator login uses PKCE, stores a cookie session, and keeps the token out
   const snapshot = await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } });
   assert.equal(snapshot.status, 200);
   const data = await snapshot.json();
+  assert.equal(data.schema_version, 1);
+  assert.ok(Number.isFinite(Date.parse(data.observed_at)));
+  assert.equal(data.availability.health, 'ready');
   assert.equal(data.health.device_id, 'connect-device');
   assert.equal(data.devices[0].device_id, 'connect-device');
   assert.equal(JSON.stringify(data).includes(ACCESS), false);
   assert.ok(calls.some((item) => item.url === `${ISSUER}/oauth/token` && item.body.includes('code_verifier=')));
+});
+
+test('operator pages use an injected provider label and malformed cookies fail closed', async (t) => {
+  const { origin } = await listen(t, { identityProviderLabel: 'Example Identity' });
+  const page = await (await fetch(origin + '/')).text();
+  assert.match(page, /Example Identity/);
+  assert.doesNotMatch(page, /ChefGroep Auth/);
+  const response = await fetch(origin + '/app', { headers: { Cookie: 'other=value; commander-web=%E0%A4%A' }, redirect: 'manual' });
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), '/app/login');
+});
+
+test('operator snapshot bounds rows and marks failed or missing sources unavailable', () => {
+  const snapshot = operatorSnapshot({
+    deviceId: 'device-1',
+    health: { status: 'degraded', ok: true, service: 'gateway', auth_required: true },
+    mcpSessions: new Map(Array.from({ length: 205 }, (_, index) => [
+      `session-${index}`,
+      { created: index === 0 ? 'not-a-date' : '2026-09-24T10:00:00.000Z', identity: { kind: 'oauth', sub: `user-${index}` } },
+    ])),
+    remoteRouter: {
+      deviceRegistry: { list() { throw new Error('registry down'); } },
+      routes: new Map([['remote-1', {}]]),
+    },
+    taskSupervisor: {
+      listJobs() { throw new Error('jobs down'); },
+      auditStore: { listRecent() { throw new Error('audit down'); } },
+    },
+    now: () => Date.parse('2026-09-24T12:00:00.000Z'),
+  });
+  assert.equal(snapshot.observed_at, '2026-09-24T12:00:00.000Z');
+  assert.equal(snapshot.health.status, 'degraded');
+  assert.equal(snapshot.devices[0].health, 'stale');
+  assert.equal(snapshot.sessions.length, 200);
+  assert.equal(snapshot.sessions[0].created, null);
+  assert.equal(snapshot.availability.devices, 'unavailable');
+  assert.equal(snapshot.availability.jobs, 'unavailable');
+  assert.equal(snapshot.availability.audit, 'unavailable');
+  assert.deepEqual(snapshot.jobs, []);
+  assert.deepEqual(snapshot.audit, []);
 });
 
 test('dashboard snapshot reuses redacted audit fields and logout requires CSRF', async (t) => {
@@ -195,6 +244,19 @@ test('connect UI can be disabled and unauthenticated snapshots stay closed', asy
   assert.equal((await fetch(origin + '/connect')).status, 404);
   const opened = await listen(t);
   assert.equal((await fetch(opened.origin + '/app/api/snapshot')).status, 401);
+  assert.equal((await fetch(opened.origin + '/app/api/snapshot', { method: 'POST' })).status, 404);
+});
+
+test('operator token exchange cannot send a code outside the authorization-server origin', () => {
+  assert.throws(
+    () => createGateway({
+      deviceId: 'connect-token-origin',
+      cwd: os.tmpdir(),
+      oauth: oauth(async () => Response.json(active())),
+      webTokenEndpoint: 'https://other-identity.example/oauth/token',
+    }),
+    /token endpoint must use the authorization server HTTPS origin/,
+  );
 });
 
 test('publicAuditEvent never copies raw stdout into the operator snapshot', () => {

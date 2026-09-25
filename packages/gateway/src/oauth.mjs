@@ -44,7 +44,7 @@ export function bearerChallenge({ metadataUrl, code = 'invalid_token', scope = n
 }
 
 async function boundedJson(response) {
-    if (!response.body) throw new Error('missing JSON body');
+  if (!response.body) throw new Error('missing JSON body');
   const reader = response.body.getReader();
   const chunks = [];
   let bytes = 0;
@@ -175,6 +175,9 @@ export function createOAuthAuthenticator(options) {
   let serviceToken = null;
   if (hasIntrospection) {
     introspection = httpsUrl(options.introspectionUrl, 'OAuth introspection endpoint');
+    if (introspection.origin !== authorizationServer.origin) {
+      throw new GatewayAuthError('OAuth introspection endpoint must use the authorization server origin');
+    }
     serviceToken = normalizeBearerToken(options.serviceToken);
     if (!serviceToken) throw new GatewayAuthError('OAuth introspection service credential is required');
   } else if (options.jwksUrl) {

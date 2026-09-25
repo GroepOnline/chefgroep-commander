@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7f01bb570114972b7c7c482618c8803c207acbc24219978b40e449b6f8445788",
-  "source_files": 154,
-  "test_files": 151,
+  "input_sha256": "196217d85400540fb86fad2bb8ff4248c7c8d9721882a5fa2ae65f2bb0bae769",
+  "source_files": 158,
+  "test_files": 152,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -283,6 +283,14 @@
       "label": "packages/mcp-compat",
       "kind": "module",
       "source": "packages/mcp-compat/README.md",
+      "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
+      "status": "source-verified"
+    },
+    {
+      "id": "module:packages/operator-web",
+      "label": "packages/operator-web",
+      "kind": "module",
+      "source": "packages/operator-web/package.json",
       "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
       "status": "source-verified"
     },
@@ -907,6 +915,14 @@
       "label": "gateway/observability.test.mjs",
       "kind": "test",
       "source": "tests/gateway/observability.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/operator-web.test.mjs",
+      "label": "gateway/operator-web.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/operator-web.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2106,6 +2122,18 @@
     },
     {
       "from": "module:packages/gateway",
+      "to": "module:packages/operator-web",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/web-app.mjs",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
       "to": "module:packages/policy",
       "kind": "imports",
       "status": "source-verified",
@@ -2252,7 +2280,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 954
+          "line": 955
         }
       ]
     },
@@ -3100,11 +3128,11 @@
       "evidence": [
         {
           "path": "tests/gateway/connect-web.test.mjs",
-          "line": 4
+          "line": 5
         },
         {
           "path": "tests/gateway/connect-web.test.mjs",
-          "line": 5
+          "line": 6
         }
       ]
     },
@@ -3252,7 +3280,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 14
+          "line": 15
         }
       ]
     },
@@ -3264,19 +3292,19 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 6
-        },
-        {
-          "path": "tests/gateway/oauth.test.mjs",
           "line": 7
         },
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 11
+          "line": 8
         },
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 15
+          "line": 12
+        },
+        {
+          "path": "tests/gateway/oauth.test.mjs",
+          "line": 16
         }
       ]
     },
@@ -3288,7 +3316,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 13
+          "line": 14
         }
       ]
     },
@@ -3300,7 +3328,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 12
+          "line": 13
         }
       ]
     },
@@ -3313,6 +3341,22 @@
         {
           "path": "tests/gateway/observability.test.mjs",
           "line": 4
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/operator-web.test.mjs",
+      "to": "module:packages/operator-web",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/operator-web.test.mjs",
+          "line": 3
+        },
+        {
+          "path": "tests/gateway/operator-web.test.mjs",
+          "line": 8
         }
       ]
     },

@@ -16,7 +16,6 @@ export function mountOperator(document, { fetch: fetchImpl = document.defaultVie
     controller = createSnapshotController({
       fetch: fetchImpl,
       render(state) {
-        refresh.disabled = state.kind === 'loading';
         refresh.setAttribute('aria-busy', String(state.kind === 'loading'));
         if (login) login.hidden = state.kind !== 'unauthorized';
         status.dataset.state = state.kind;
@@ -64,5 +63,7 @@ export function mountOperator(document, { fetch: fetchImpl = document.defaultVie
 
 if (typeof document !== 'undefined') {
   const app = mountOperator(document);
-  window.addEventListener('pagehide', () => app.dispose(), { once: true });
+  window.addEventListener('pagehide', (event) => {
+    if (!event.persisted) app.dispose();
+  });
 }

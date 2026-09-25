@@ -37,6 +37,7 @@ digraph ChefCommander {
   "module:packages/ingress-openai-tunnel" [label="packages/ingress-openai-tunnel",group="module"];
   "module:packages/jobs" [label="packages/jobs",group="module"];
   "module:packages/mcp-compat" [label="packages/mcp-compat",group="module"];
+  "module:packages/operator-web" [label="packages/operator-web",group="module"];
   "module:packages/policy" [label="packages/policy",group="module"];
   "module:packages/protocol" [label="packages/protocol",group="module"];
   "module:packages/screen" [label="packages/screen",group="module"];
@@ -90,6 +91,7 @@ digraph ChefCommander {
   "module:packages/gateway" -> "module:packages/audit" [label="imports"];
   "module:packages/gateway" -> "module:packages/files" [label="imports"];
   "module:packages/gateway" -> "module:packages/jobs" [label="imports"];
+  "module:packages/gateway" -> "module:packages/operator-web" [label="imports"];
   "module:packages/gateway" -> "module:packages/policy" [label="imports"];
   "module:packages/gateway" -> "module:packages/protocol" [label="imports"];
   "module:packages/gateway" -> "module:packages/screen" [label="imports"];

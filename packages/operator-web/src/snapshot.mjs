@@ -69,7 +69,7 @@ export function decodeSnapshot(value) {
       job_id: optionalText, session_id: optionalText, device_id: optionalText, state: optionalText,
     }),
     audit: rows(data.audit, {
-      audit_id: optionalText, ts: optionalText, type: optionalText, action: optionalText,
+      audit_id: optionalText, ts: (item) => item === null ? null : timestamp(item), type: optionalText, action: optionalText,
       status: optionalText, device_id: optionalText, session_id: optionalText, principal: optionalText,
       redacted_summary: (item) => text(item, { max: 4096 }),
     }),

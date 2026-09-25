@@ -666,6 +666,7 @@ export function createGateway(options) {
           resource: oauth?.resource ?? null,
           fetchImpl: options.webFetchImpl ?? options.oauth?.fetchImpl ?? fetch,
           tokenEndpoint: options.webTokenEndpoint ?? options.oauth?.tokenEndpoint ?? null,
+          identityProviderLabel: options.identityProviderLabel,
         });
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
 
