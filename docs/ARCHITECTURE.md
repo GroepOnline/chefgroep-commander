@@ -145,7 +145,7 @@ Tailscale is gateway-to-device / private fleet, never ChatGPT-to-`commanderd`.
 
 `commanderd` has no OpenAI dependency and gets no public inbound port from the OpenAI adapter (or any other ingress adapter). Disabling the OpenAI adapter must not fail Commander health. Pin: `third_party/openai-tunnel-client.lock.json`. This is not a replacement for `commander-gateway`, Tailscale, or the MCP catalog.
 
-`packages/mcp-cloudflare` is an optional authless, loopback-only Workers tools surface for operator contract facts (identity and the documented `127.0.0.1:18791` gateway bind). It rejects non-loopback request URLs, does not front `commander-gateway`, does not proxy device execution, and has `workers.dev` disabled. Any authenticated public Cloudflare ingress remains a separate ADR-0007 adapter.
+`packages/mcp-cloudflare` is an optional authless, loopback-only Workers tools surface. It reports operator contract facts (identity and the documented `127.0.0.1:18791` gateway bind). While loopback `wrangler dev` is running, `local_action` runs one local command in that dev process and returns the exit code and output. It rejects non-loopback request URLs, does not front `commander-gateway`, does not proxy device execution, and has `workers.dev` disabled. Any authenticated public Cloudflare ingress remains a separate ADR-0007 adapter.
 
 ### Client transports (ADR-0006 / ADR-0007)
 

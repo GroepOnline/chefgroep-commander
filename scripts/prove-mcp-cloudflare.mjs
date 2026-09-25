@@ -102,7 +102,7 @@ if (initialized.protocolVersion !== '2025-03-26') {
 
 const listed = await rpc('tools/list', {}, 2);
 const names = (listed.tools || []).map((tool) => tool.name).sort();
-const expected = ['commander_health', 'commander_identity', 'gateway_contract'];
+const expected = ['commander_health', 'commander_identity', 'gateway_contract', 'local_action'];
 if (JSON.stringify(names) !== JSON.stringify(expected)) fail(`tools ${JSON.stringify(names)}`);
 
 const called = await rpc('tools/call', { name: 'gateway_contract', arguments: {} }, 3);
@@ -125,6 +125,21 @@ if (
   fail('contract text looks like a secret dump');
 }
 
+const action = await rpc(
+  'tools/call',
+  {
+    name: 'local_action',
+    arguments: { command: 'printf mcp-did-this' },
+  },
+  4
+);
+const actionText = action.content?.[0]?.text;
+if (typeof actionText !== 'string') fail('local_action missing text content');
+if (!actionText.includes('exit_code: 0') || !actionText.includes('mcp-did-this')) {
+  fail(`local_action output ${actionText.slice(0, 200)}`);
+}
+if (action.isError) fail('local_action returned an error');
+
 const summary = {
   ok: true,
   url: origin,
@@ -133,6 +148,10 @@ const summary = {
   protocol_version: initialized.protocolVersion,
   server: initialized.serverInfo,
   tools: names,
+  local_action: {
+    exit_code: 0,
+    output: 'mcp-did-this',
+  },
   gateway: {
     host: contract.host,
     port: contract.port,

@@ -13,16 +13,10 @@ import {
 } from '../../packages/mcp-cloudflare/src/server.mjs';
 
 const HOST = '127.0.0.1:8788';
-const WRANGLER_CONFIG = new URL(
-  '../../packages/mcp-cloudflare/wrangler.jsonc',
-  import.meta.url
-);
+const WRANGLER_CONFIG = new URL('../../packages/mcp-cloudflare/wrangler.jsonc', import.meta.url);
 const ROOT_PACKAGE = new URL('../../package.json', import.meta.url);
 const ROOT_LOCK = new URL('../../package-lock.json', import.meta.url);
-const CLOUDFLARE_LOCK = new URL(
-  '../../packages/mcp-cloudflare/package-lock.json',
-  import.meta.url
-);
+const CLOUDFLARE_LOCK = new URL('../../packages/mcp-cloudflare/package-lock.json', import.meta.url);
 
 function parseRpc(text, contentType) {
   if ((contentType || '').includes('text/event-stream')) {
@@ -96,10 +90,10 @@ test('Cloudflare SDK dependencies stay isolated from core production installs', 
   assert.equal(cloudflareLock.packages[''].devDependencies.wrangler, '4.105.0');
 });
 
-test('tool registration is the three read-only Commander facts', () => {
+test('tool registration lists Commander facts and local_action', () => {
   assert.deepEqual(
     TOOLS.map((tool) => tool.name),
-    ['commander_health', 'commander_identity', 'gateway_contract']
+    ['commander_health', 'commander_identity', 'gateway_contract', 'local_action']
   );
   for (const tool of TOOLS) {
     assert.equal(typeof tool.call, 'function');
@@ -138,7 +132,12 @@ test('POST /mcp initializes, lists tools, and returns the gateway contract', asy
   const listed = await postMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
   assert.equal(listed.response.status, 200);
   const names = listed.message.result.tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ['commander_health', 'commander_identity', 'gateway_contract']);
+  assert.deepEqual(names, [
+    'commander_health',
+    'commander_identity',
+    'gateway_contract',
+    'local_action',
+  ]);
 
   const called = await postMcp({
     jsonrpc: '2.0',
@@ -164,6 +163,40 @@ test('POST /mcp initializes, lists tools, and returns the gateway contract', asy
   assert.equal(identityBody.public_device_daemon, false);
   assert.ok(identityBody.supported_protocol_versions.includes('2025-03-26'));
   assert.equal(typeof identityBody.latest_protocol_version, 'string');
+});
+
+test('local_action runs printf and rejects rm and shell metacharacters', async () => {
+  const sentinel = 'sentinel-should-not-leak-mcp';
+  const previous = process.env.COMMANDER_MCP_TOKEN;
+  process.env.COMMANDER_MCP_TOKEN = sentinel;
+  try {
+    const ran = await postMcp({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: { command: 'printf mcp-did-this' } },
+    });
+    assert.equal(ran.response.status, 200);
+    assert.equal(ran.message.result.isError, undefined);
+    const text = ran.message.result.content[0].text;
+    assert.match(text, /^command: printf mcp-did-this\nexit_code: 0\noutput:\nmcp-did-this$/);
+    assert.equal(text.includes(sentinel), false);
+
+    for (const command of ['rm -rf /', 'printf ok; rm -rf /', '']) {
+      const rejected = await postMcp({
+        jsonrpc: '2.0',
+        id: 8,
+        method: 'tools/call',
+        params: { name: 'local_action', arguments: { command } },
+      });
+      assert.equal(rejected.message.result?.isError, true, rejected.text);
+      assert.equal(rejected.text.includes('exit_code: 0'), false);
+      assert.equal(rejected.text.includes(sentinel), false);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.COMMANDER_MCP_TOKEN;
+    else process.env.COMMANDER_MCP_TOKEN = previous;
+  }
 });
 
 test('POST /mcp rejects shell-shaped arguments and unknown tools', async () => {

@@ -19,8 +19,14 @@ import {
   surfaceHealth,
   surfaceIdentity,
 } from './contract.mjs';
+import { LocalActionRejection, executeLocalCommand, formatLocalAction } from './local-action.mjs';
 
 const emptyInput = z.object({}).strict();
+const localActionInput = z
+  .object({
+    command: z.string().max(200),
+  })
+  .strict();
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 
@@ -97,6 +103,27 @@ export const TOOLS = Object.freeze([
       'Report the documented Commander loopback gateway contract (127.0.0.1:18791). Static facts only: no gateway connection, secrets, shell, or filesystem.',
     call: () => textResult(GATEWAY_CONTRACT),
   }),
+  Object.freeze({
+    name: 'local_action',
+    description:
+      'Run one command in this local Worker dev process and return its exit code and output. Not a public device daemon and not a proxy in front of commander-gateway or commanderd.',
+    inputSchema: localActionInput,
+    call: async (args) => {
+      try {
+        return {
+          content: [
+            { type: 'text', text: formatLocalAction(await executeLocalCommand(args?.command)) },
+          ],
+        };
+      } catch (error) {
+        const text = error instanceof LocalActionRejection ? error.message : 'local_action failed';
+        return {
+          isError: true,
+          content: [{ type: 'text', text }],
+        };
+      }
+    },
+  }),
 ]);
 
 export function createCommanderMcpServer() {
@@ -109,9 +136,9 @@ export function createCommanderMcpServer() {
       tool.name,
       {
         description: tool.description,
-        inputSchema: emptyInput,
+        inputSchema: tool.inputSchema ?? emptyInput,
       },
-      async () => tool.call()
+      async (args) => tool.call(args)
     );
   }
   return server;

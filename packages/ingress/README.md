@@ -19,5 +19,6 @@ Status fields are provider-neutral: `adapter_id`, `type`, `state`, `healthy`,
 `version`.
 
 `packages/mcp-cloudflare` is not this registry. It is a local authless Worker
-that reports the loopback gateway contract. It does not register a `cloudflare`
-ingress adapter and it does not accept device traffic.
+that reports the loopback gateway contract and runs `local_action` only in that
+local Worker process. It does not register a `cloudflare` ingress adapter and
+it does not accept device traffic.
