@@ -85,6 +85,7 @@ button:disabled { cursor: wait; opacity: .6; }
 .breadcrumb { color: var(--muted); font-size: var(--text-sm); }
 .breadcrumb span { padding: 0 10px; color: var(--line); }
 .header-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.header-actions [data-authenticated-identity] { display: contents; }
 .header-actions form { margin: 0; }
 .account-label, .access-label { color: var(--muted); font-size: var(--text-xs); margin: 0; max-width: 240px; overflow-wrap: anywhere; }
 main { padding: 40px 42px 64px; width: 100%; max-width: 1400px; margin: 0 auto; flex: 1; }

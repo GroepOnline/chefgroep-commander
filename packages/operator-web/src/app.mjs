@@ -1,11 +1,24 @@
 import { createSnapshotController, SECTIONS } from './snapshot.mjs';
 import { DataPanel, mountCopyActions, mountTheme } from './components.mjs';
 
+export function clearAuthenticatedState(identity, observed) {
+  if (identity) {
+    identity.replaceChildren();
+    identity.hidden = true;
+    identity.dataset.state = 'unauthorized';
+  }
+  if (observed) {
+    observed.removeAttribute('datetime');
+    observed.textContent = 'Geen actuele waarneming';
+  }
+}
+
 export function mountOperator(document, { fetch: fetchImpl = document.defaultView.fetch.bind(document.defaultView) } = {}) {
   const cleanup = [mountCopyActions(document), mountTheme(document)];
   const status = document.querySelector('[data-snapshot-status]');
   const observed = document.querySelector('[data-observed]');
   const refresh = document.querySelector('[data-refresh]');
+  const identity = document.querySelector('[data-authenticated-identity]');
   let controller = null;
   if (status && refresh) {
     const panels = SECTIONS.map((name) => {
@@ -36,7 +49,7 @@ export function mountOperator(document, { fetch: fetchImpl = document.defaultVie
           panels.forEach((panel) => panel.loading(state.previous));
         } else if (state.kind === 'unauthorized') {
           status.textContent = 'Sessie verlopen. Log opnieuw in.';
-          if (observed) observed.textContent = 'Geen actuele waarneming';
+          clearAuthenticatedState(identity, observed);
           panels.forEach((panel) => panel.unauthorized());
         } else {
           status.textContent = state.previous

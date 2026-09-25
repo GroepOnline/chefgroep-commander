@@ -7,6 +7,7 @@ import { renderPage } from '../../operator-web/src/pages.mjs';
 const OPERATOR_ROOT = new URL('../../operator-web/src/', import.meta.url);
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const LOGIN_MS = 10 * 60 * 1000;
+const SNAPSHOT_MAX_BYTES = 1024 * 1024 - 1;
 const ASSET_CACHE = 'public, max-age=300';
 const ASSETS = Object.freeze({
   '/ui/connect.css': ['operator.css', 'text/css; charset=utf-8'],
@@ -128,19 +129,17 @@ export function createOperatorWeb({
     route,
     { type, body: readFileSync(new URL(file, OPERATOR_ROOT), 'utf8') },
   ]));
-  const authorizationOrigin = authorizationServer ? new URL(authorizationServer).origin : null;
   const resolvedTokenEndpoint = tokenEndpoint || (authorizationServer ? new URL('/oauth/token', authorizationServer).href : null);
   if (resolvedTokenEndpoint) {
     const endpoint = new URL(resolvedTokenEndpoint);
     if (
       endpoint.protocol !== 'https:' ||
-      endpoint.origin !== authorizationOrigin ||
       endpoint.username ||
       endpoint.password ||
       endpoint.search ||
       endpoint.hash
     ) {
-      throw new Error('Operator OAuth token endpoint must use the authorization server HTTPS origin');
+      throw new Error('Operator OAuth token endpoint must be HTTPS without credentials, query or fragment');
     }
   }
 
@@ -337,6 +336,15 @@ export function createOperatorWeb({
           res.end();
           return true;
         }
+        if (!session.identity.scopes.includes('commander:read')) {
+          sessions.delete(sid);
+          if (url.pathname === '/app/api/snapshot') {
+            return send(403, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ error: 'insufficient_scope' }));
+          }
+          res.writeHead(302, { Location: '/app/login', 'Cache-Control': 'no-store' });
+          res.end();
+          return true;
+        }
         if (url.pathname === '/app') {
           return send(
             200,
@@ -478,7 +486,7 @@ export function operatorSnapshot({
     availability.audit = 'unavailable';
     audit = [];
   }
-  return {
+  return boundSnapshot({
     schema_version: 1,
     observed_at: new Date(now()).toISOString(),
     availability,
@@ -493,5 +501,30 @@ export function operatorSnapshot({
     sessions,
     jobs,
     audit,
+  });
+}
+
+function boundSnapshot(snapshot) {
+  const sections = ['devices', 'sessions', 'jobs', 'audit'];
+  const bounded = {
+    ...snapshot,
+    devices: [],
+    sessions: [],
+    jobs: [],
+    audit: [],
   };
+  let bytes = Buffer.byteLength(JSON.stringify(bounded), 'utf8');
+  const rows = Math.max(...sections.map((name) => snapshot[name].length));
+  for (let index = 0; index < rows; index += 1) {
+    for (const name of sections) {
+      const row = snapshot[name][index];
+      if (row === undefined) continue;
+      const rowBytes = Buffer.byteLength(JSON.stringify(row), 'utf8');
+      const separatorBytes = bounded[name].length ? 1 : 0;
+      if (bytes + separatorBytes + rowBytes > SNAPSHOT_MAX_BYTES) continue;
+      bounded[name].push(row);
+      bytes += separatorBytes + rowBytes;
+    }
+  }
+  return bounded;
 }

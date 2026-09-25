@@ -175,9 +175,6 @@ export function createOAuthAuthenticator(options) {
   let serviceToken = null;
   if (hasIntrospection) {
     introspection = httpsUrl(options.introspectionUrl, 'OAuth introspection endpoint');
-    if (introspection.origin !== authorizationServer.origin) {
-      throw new GatewayAuthError('OAuth introspection endpoint must use the authorization server origin');
-    }
     serviceToken = normalizeBearerToken(options.serviceToken);
     if (!serviceToken) throw new GatewayAuthError('OAuth introspection service credential is required');
   } else if (options.jwksUrl) {

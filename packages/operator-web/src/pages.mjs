@@ -121,8 +121,8 @@ export function renderPage({ page, origin, mcpUrl, loginEnabled = false, user = 
     ...(loginEnabled ? [['/app', 'Operatorconsole', app]] : []),
   ];
   const identity = user
-    ? `<p class="account-label">Ingelogd als <span class="mono">${escape(user.sub)}</span></p>
-       <form method="post" action="/app/logout"><input type="hidden" name="csrf" value="${escape(csrf)}"><button class="button" type="submit">Uitloggen</button></form>`
+    ? `<div data-authenticated-identity><p class="account-label">Ingelogd als <span class="mono">${escape(user.sub)}</span></p>
+       <form method="post" action="/app/logout"><input type="hidden" name="csrf" value="${escape(csrf)}"><button class="button" type="submit">Uitloggen</button></form></div>`
     : loginEnabled ? '<a class="button" href="/app/login">Inloggen</a>' : '<span class="access-label">Login niet geconfigureerd</span>';
   return `<!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

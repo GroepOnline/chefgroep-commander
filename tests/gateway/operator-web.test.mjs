@@ -6,6 +6,7 @@ import {
   SnapshotError,
 } from '../../packages/operator-web/src/snapshot.mjs';
 import { mountCopyActions } from '../../packages/operator-web/src/components.mjs';
+import { clearAuthenticatedState } from '../../packages/operator-web/src/app.mjs';
 
 function snapshot(overrides = {}) {
   return {
@@ -124,4 +125,24 @@ test('copy action reports clipboard failure without replacing page content', asy
   await listener();
   assert.equal(message.textContent, 'Kopiëren niet toegestaan. Selecteer en kopieer de tekst.');
   dispose();
+});
+
+test('unauthorized state clears authenticated identity, CSRF controls, and observation datetime', () => {
+  const identity = {
+    hidden: false,
+    dataset: {},
+    children: ['identity', 'csrf'],
+    replaceChildren() { this.children = []; },
+  };
+  const observed = {
+    textContent: '24 sep 2026 14:00:00',
+    attributes: new Map([['datetime', '2026-09-24T12:00:00.000Z']]),
+    removeAttribute(name) { this.attributes.delete(name); },
+  };
+  clearAuthenticatedState(identity, observed);
+  assert.deepEqual(identity.children, []);
+  assert.equal(identity.hidden, true);
+  assert.equal(identity.dataset.state, 'unauthorized');
+  assert.equal(observed.attributes.has('datetime'), false);
+  assert.equal(observed.textContent, 'Geen actuele waarneming');
 });

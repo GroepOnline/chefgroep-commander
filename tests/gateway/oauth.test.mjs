@@ -308,12 +308,27 @@ test('introspection transport failures fail closed without exposing credentials'
   assert.equal(called, false);
 });
 
+test('configured cross-origin HTTPS introspection is provider-neutral and explicit', async () => {
+  const calls = [];
+  const auth = createOAuthAuthenticator(oauthOptions({
+    introspectionUrl: 'https://tokens.example/v1/introspect',
+    fetchImpl: async (url) => {
+      calls.push(url);
+      return Response.json(active());
+    },
+  }));
+  assert.equal((await auth.authenticate('Bearer sample')).sub, 'alice');
+  assert.deepEqual(calls, ['https://tokens.example/v1/introspect']);
+});
+
 test('invalid OAuth configuration cannot create an accidentally open gateway', () => {
   for (const override of [
     { resource: 'http://commander.example/mcp' },
     { authorizationServer: 'https://user:pass@identity.example' },
     { introspectionUrl: 'http://identity.example/introspect' },
-    { introspectionUrl: 'https://other-identity.example/introspect' },
+    { introspectionUrl: 'https://user:pass@tokens.example/introspect' },
+    { introspectionUrl: 'https://tokens.example/introspect?target=commander' },
+    { introspectionUrl: 'https://tokens.example/introspect#fragment' },
     { serviceToken: null },
     { plane: '' },
     { timeoutMs: 0 },
