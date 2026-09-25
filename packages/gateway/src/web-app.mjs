@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { GatewayAuthenticationError, readBoundedOAuthJson } from './oauth.mjs';
+import { GatewayAuthenticationError, readBoundedOAuthJson, sameGatewayIdentity } from './oauth.mjs';
 import { redact } from '../../audit/src/redact.js';
 import { renderPage } from '../../operator-web/src/pages.mjs';
 
@@ -326,7 +326,11 @@ export function createOperatorWeb({
           return true;
         }
         try {
-          session.identity = await oauth.authenticate(`Bearer ${session.accessToken}`);
+          const refreshedIdentity = await oauth.authenticate(`Bearer ${session.accessToken}`);
+          if (!sameGatewayIdentity(session.identity, refreshedIdentity)) {
+            throw new GatewayAuthenticationError('session identity mismatch');
+          }
+          session.identity = refreshedIdentity;
         } catch {
           sessions.delete(sid);
           if (url.pathname === '/app/api/snapshot') {

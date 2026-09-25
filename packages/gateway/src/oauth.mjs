@@ -36,11 +36,11 @@ export function protectedResourceMetadataPaths(resourceHref) {
 }
 
 export function bearerChallenge({ metadataUrl, code = 'invalid_token', scope = null } = {}) {
-  const parts = ['Bearer'];
+  const parts = [];
   if (metadataUrl) parts.push(`resource_metadata="${metadataUrl}"`);
   if (code) parts.push(`error="${code}"`);
   if (scope) parts.push(`scope="${scope}"`);
-  return parts.join(' ');
+  return parts.length ? `Bearer ${parts.join(', ')}` : 'Bearer';
 }
 
 export async function readBoundedOAuthJson(response) {

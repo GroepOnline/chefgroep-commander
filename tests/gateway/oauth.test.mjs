@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import {
+  bearerChallenge,
   createOAuthAuthenticator,
   requiredOAuthScopes,
 } from '../../packages/gateway/src/oauth.mjs';
@@ -19,6 +20,21 @@ const RESOURCE = 'https://commander.example/mcp';
 const ISSUER = 'https://identity.example';
 const SERVICE_TOKEN = crypto.randomBytes(32).toString('base64url');
 const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} };
+
+test('Bearer challenge uses comma-separated HTTP authentication parameters', () => {
+  const header = bearerChallenge({
+    metadataUrl: `${ISSUER}/.well-known/oauth-protected-resource`,
+    code: 'insufficient_scope',
+    scope: 'commander:read commander:execute',
+  });
+  assert.equal(
+    header,
+    `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource", error="insufficient_scope", scope="commander:read commander:execute"`,
+  );
+  assert.match(header, /^Bearer [a-z_]+="[^"]+"(?:, [a-z_]+="[^"]+")*$/);
+  assert.equal(bearerChallenge({ code: null }), 'Bearer');
+  assert.equal(bearerChallenge(), 'Bearer error="invalid_token"');
+});
 
 function oauthOptions(overrides = {}) {
   return {

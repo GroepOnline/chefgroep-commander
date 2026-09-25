@@ -288,7 +288,7 @@ test('configured Auth issuer lets a remote bind construct and still rejects unau
     assert.equal(denied.status, 401);
     assert.match(
       denied.headers.get('www-authenticate'),
-      /Bearer resource_metadata="http:\/\/127\.0\.0\.1:\d+\/\.well-known\/oauth-protected-resource\/mcp" error="invalid_token"/,
+      /Bearer resource_metadata="http:\/\/127\.0\.0\.1:\d+\/\.well-known\/oauth-protected-resource\/mcp", error="invalid_token"/,
     );
     assert.equal(gw.sessionCount(), 0);
     const health = await fetch(listening.healthUrl);

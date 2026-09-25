@@ -159,6 +159,30 @@ test('existing operator session is deleted when refreshed identity loses read sc
   assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 401);
 });
 
+for (const route of ['/app', '/app/api/snapshot']) {
+  test(`operator ${route} invalidates a cookie when the authenticated subject changes`, async (t) => {
+    let subject = 'operator';
+    const { origin } = await listen(t, {
+      fetchImpl: async (url) => String(url) === `${ISSUER}/oauth/token`
+        ? Response.json({ access_token: ACCESS })
+        : Response.json({ ...active(), sub: subject }),
+    });
+    const login = await fetch(`${origin}/app/login`, { redirect: 'manual' });
+    const state = new URL(login.headers.get('location')).searchParams.get('state');
+    const callback = await fetch(`${origin}/app/callback?code=test-code&state=${state}`, {
+      redirect: 'manual',
+    });
+    const headers = { Cookie: cookie(callback) };
+    subject = 'another-operator';
+    const denied = await fetch(`${origin}${route}`, { headers, redirect: 'manual' });
+    assert.equal(denied.status, route === '/app' ? 302 : 401);
+    if (route === '/app') assert.equal(denied.headers.get('location'), '/app/login');
+    assert.doesNotMatch(await denied.text(), /another-operator/);
+    subject = 'operator';
+    assert.equal((await fetch(`${origin}/app/api/snapshot`, { headers })).status, 401);
+  });
+}
+
 test('operator pages use an injected provider label and malformed cookies fail closed', async (t) => {
   const { origin } = await listen(t, { identityProviderLabel: 'Example Identity' });
   const page = await (await fetch(origin + '/')).text();
