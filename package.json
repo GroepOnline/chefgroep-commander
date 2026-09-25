@@ -2,9 +2,6 @@
   "name": "chefgroep-commander",
   "private": true,
   "version": "0.2.4",
-  "workspaces": [
-    "packages/mcp-cloudflare"
-  ],
   "description": "ChefGroep first-party execution substrate. Desktop Commander is a pinned donor, not the architecture.",
   "type": "module",
   "engines": {

@@ -17,6 +17,12 @@ const WRANGLER_CONFIG = new URL(
   '../../packages/mcp-cloudflare/wrangler.jsonc',
   import.meta.url
 );
+const ROOT_PACKAGE = new URL('../../package.json', import.meta.url);
+const ROOT_LOCK = new URL('../../package-lock.json', import.meta.url);
+const CLOUDFLARE_LOCK = new URL(
+  '../../packages/mcp-cloudflare/package-lock.json',
+  import.meta.url
+);
 
 function parseRpc(text, contentType) {
   if ((contentType || '').includes('text/event-stream')) {
@@ -68,6 +74,26 @@ test('Wrangler disables public workers.dev and preview URLs', async () => {
   assert.match(config, /"workers_dev"\s*:\s*false/);
   assert.match(config, /"preview_urls"\s*:\s*false/);
   assert.doesNotMatch(config, /"routes?"\s*:/);
+});
+
+test('Cloudflare SDK dependencies stay isolated from core production installs', async () => {
+  const rootPackage = JSON.parse(await readFile(ROOT_PACKAGE, 'utf8'));
+  const rootLock = JSON.parse(await readFile(ROOT_LOCK, 'utf8'));
+  const cloudflareLock = JSON.parse(await readFile(CLOUDFLARE_LOCK, 'utf8'));
+
+  assert.equal(rootPackage.workspaces, undefined);
+  assert.equal(rootPackage.dependencies.agents, undefined);
+  assert.equal(rootPackage.dependencies['@modelcontextprotocol/server'], undefined);
+  assert.equal(rootLock.packages['packages/mcp-cloudflare'], undefined);
+  assert.equal(rootLock.packages['node_modules/agents'], undefined);
+  assert.equal(rootLock.packages['node_modules/@modelcontextprotocol/server'], undefined);
+  assert.deepEqual(cloudflareLock.packages[''].dependencies, {
+    '@modelcontextprotocol/sdk': '1.30.0',
+    '@modelcontextprotocol/server': '2.0.0',
+    agents: '0.24.0',
+    zod: '4.4.3',
+  });
+  assert.equal(cloudflareLock.packages[''].devDependencies.wrangler, '4.105.0');
 });
 
 test('tool registration is the three read-only Commander facts', () => {

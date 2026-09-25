@@ -81,6 +81,8 @@ jobs:
         env:
           HUSKY: '0'
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install isolated Cloudflare MCP dependencies
+        run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Canonical Node test suite
         run: npm test
       - name: Restart persistence race regression
@@ -109,6 +111,8 @@ jobs:
         env:
           HUSKY: '0'
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install isolated Cloudflare MCP dependencies
+        run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Verify minimum supported Node runtime
         run: |
           node --version | grep -F 'v22.22.1'
