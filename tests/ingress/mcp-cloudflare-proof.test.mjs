@@ -39,21 +39,27 @@ async function fixture(t, contract = GATEWAY_CONTRACT, redirects = {}) {
         serverInfo: { name: SERVER_NAME, version: '0.2.4' },
       },
       'tools/list': {
-        tools: ['commander_health', 'commander_identity', 'gateway_contract']
-          .map((name) => ({ name })),
+        tools: ['commander_health', 'commander_identity', 'gateway_contract', 'local_action'].map(
+          (name) => ({ name })
+        ),
       },
       'tools/call': { content: [{ type: 'text', text: JSON.stringify(contract) }] },
     };
-    response.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: results[message.method] }));
+    response.end(
+      JSON.stringify({ jsonrpc: '2.0', id: message.id, result: results[message.method] })
+    );
   });
   await new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(0, '127.0.0.1', resolve);
   });
-  t.after(() => new Promise((resolve) => {
-    server.closeAllConnections();
-    server.close(resolve);
-  }));
+  t.after(
+    () =>
+      new Promise((resolve) => {
+        server.closeAllConnections();
+        server.close(resolve);
+      })
+  );
   return { port: server.address().port, requests };
 }
 
@@ -67,8 +73,12 @@ function runProof(url) {
     });
     let stdout = '';
     let stderr = '';
-    child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
-    child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+    child.stdout.setEncoding('utf8').on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk) => {
+      stderr += chunk;
+    });
     child.once('error', reject);
     child.once('close', (code, signal) => resolve({ code, signal, stdout, stderr }));
   });
@@ -82,7 +92,10 @@ test('Cloudflare proof normalizes localhost to its IPv4-only listener', async (t
   assert.equal(summary.ok, true);
   assert.equal(summary.url, `http://127.0.0.1:${port}`);
   assert.equal(summary.listening, `127.0.0.1:${port}`);
-  assert.deepEqual(requests.map((request) => request.path), ['/healthz', '/mcp', '/mcp', '/mcp']);
+  assert.deepEqual(
+    requests.map((request) => request.path),
+    ['/healthz', '/mcp', '/mcp', '/mcp']
+  );
   assert.ok(requests.every((request) => request.host === `127.0.0.1:${port}`));
 });
 

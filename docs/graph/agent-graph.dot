@@ -111,6 +111,7 @@ digraph ChefCommander {
   "module:packages/jobs" -> "module:packages/audit" [label="imports"];
   "module:packages/jobs" -> "module:packages/policy" [label="imports"];
   "module:packages/jobs" -> "module:packages/protocol" [label="imports"];
+  "module:packages/mcp-cloudflare" -> "module:packages/gateway" [label="imports"];
   "module:packages/mcp-compat" -> "module:packages/audit" [label="imports"];
   "module:packages/mcp-compat" -> "module:packages/files" [label="imports"];
   "module:packages/mcp-compat" -> "module:packages/jobs" [label="imports"];

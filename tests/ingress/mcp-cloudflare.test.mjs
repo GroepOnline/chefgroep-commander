@@ -1,28 +1,29 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { rsaJwkPair, signRs256 } from '../../packages/gateway/src/jwt.mjs';
 import {
   GATEWAY_CONTRACT,
   SERVER_NAME,
   surfaceHealth,
 } from '../../packages/mcp-cloudflare/src/contract.mjs';
+import { createLocalActionExecutor } from '../../packages/mcp-cloudflare/src/local-action.mjs';
 import {
   MCP_MAX_REQUEST_BYTES,
   TOOLS,
   workerFetch,
 } from '../../packages/mcp-cloudflare/src/server.mjs';
 
+const RESOURCE = 'https://commander.test/mcp';
+const ISSUER = 'https://auth.test';
+const PLANE = 'internal';
+const signingKey = rsaJwkPair('chef-auth-test');
+
 const HOST = '127.0.0.1:8788';
-const WRANGLER_CONFIG = new URL(
-  '../../packages/mcp-cloudflare/wrangler.jsonc',
-  import.meta.url
-);
+const WRANGLER_CONFIG = new URL('../../packages/mcp-cloudflare/wrangler.jsonc', import.meta.url);
 const ROOT_PACKAGE = new URL('../../package.json', import.meta.url);
 const ROOT_LOCK = new URL('../../package-lock.json', import.meta.url);
-const CLOUDFLARE_LOCK = new URL(
-  '../../packages/mcp-cloudflare/package-lock.json',
-  import.meta.url
-);
+const CLOUDFLARE_LOCK = new URL('../../packages/mcp-cloudflare/package-lock.json', import.meta.url);
 
 function parseRpc(text, contentType) {
   if ((contentType || '').includes('text/event-stream')) {
@@ -36,18 +37,47 @@ function parseRpc(text, contentType) {
   return JSON.parse(text);
 }
 
-async function postMcp(body, contentType = 'application/json') {
+function authEnv(overrides = {}) {
+  return {
+    COMMANDER_OAUTH_RESOURCE: RESOURCE,
+    COMMANDER_OAUTH_AUTHORIZATION_SERVER: ISSUER,
+    COMMANDER_OAUTH_PLANE: PLANE,
+    COMMANDER_OAUTH_JWKS: { keys: [signingKey.jwk] },
+    ...overrides,
+  };
+}
+
+function bearer(scope = 'commander:read commander:execute', claims = {}) {
+  const token = signRs256(
+    {
+      iss: ISSUER,
+      aud: RESOURCE,
+      plane: PLANE,
+      sub: 'operator',
+      scope,
+      exp: Math.floor(Date.now() / 1000) + 600,
+      ...claims,
+    },
+    signingKey.privateKey,
+    { kid: signingKey.kid }
+  );
+  return `Bearer ${token}`;
+}
+
+async function postMcp(body, contentType = 'application/json', { authorization, env = {} } = {}) {
+  const headers = {
+    host: HOST,
+    'content-type': contentType,
+    accept: 'application/json, text/event-stream',
+  };
+  if (authorization) headers.authorization = authorization;
   const response = await workerFetch(
     new Request('http://127.0.0.1:8788/mcp', {
       method: 'POST',
-      headers: {
-        host: HOST,
-        'content-type': contentType,
-        accept: 'application/json, text/event-stream',
-      },
+      headers,
       body: JSON.stringify(body),
     }),
-    {},
+    env,
     {}
   );
   const text = await response.text();
@@ -96,15 +126,19 @@ test('Cloudflare SDK dependencies stay isolated from core production installs', 
   assert.equal(cloudflareLock.packages[''].devDependencies.wrangler, '4.105.0');
 });
 
-test('tool registration is the three read-only Commander facts', () => {
+test('tool registration lists Commander facts and authenticated local_action', () => {
   assert.deepEqual(
     TOOLS.map((tool) => tool.name),
-    ['commander_health', 'commander_identity', 'gateway_contract']
+    ['commander_health', 'commander_identity', 'gateway_contract', 'local_action']
   );
   for (const tool of TOOLS) {
     assert.equal(typeof tool.call, 'function');
     assert.match(tool.description, /not|Does not|no gateway/i);
   }
+  const localAction = TOOLS.find((tool) => tool.name === 'local_action');
+  assert.match(localAction.description, /ChefGroep Auth/);
+  assert.match(localAction.description, /Authentik OIDC/);
+  assert.match(localAction.description, /no authless command path/);
 });
 
 test('GET /healthz and / return identity without proxying execution', async () => {
@@ -138,7 +172,12 @@ test('POST /mcp initializes, lists tools, and returns the gateway contract', asy
   const listed = await postMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
   assert.equal(listed.response.status, 200);
   const names = listed.message.result.tools.map((tool) => tool.name).sort();
-  assert.deepEqual(names, ['commander_health', 'commander_identity', 'gateway_contract']);
+  assert.deepEqual(names, [
+    'commander_health',
+    'commander_identity',
+    'gateway_contract',
+    'local_action',
+  ]);
 
   const called = await postMcp({
     jsonrpc: '2.0',
@@ -256,4 +295,124 @@ test('MCP ingress accepts only bounded JSON POST requests', async () => {
     {}
   );
   assert.equal(oversized.status, 413);
+});
+
+test('local_action refuses to run without ChefGroep Auth', async () => {
+  const sentinel = 'mcp-did-this';
+  const unconfigured = await postMcp({
+    jsonrpc: '2.0',
+    id: 6,
+    method: 'tools/call',
+    params: { name: 'local_action', arguments: { command: `printf ${sentinel}` } },
+  });
+  assert.equal(unconfigured.response.status, 401);
+  assert.equal(unconfigured.text.includes(sentinel), false);
+
+  const denied = await postMcp(
+    {
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: { command: `printf ${sentinel}` } },
+    },
+    'application/json',
+    { env: authEnv() }
+  );
+  assert.equal(denied.response.status, 401);
+  assert.equal(denied.text.includes(sentinel), false);
+  assert.equal(denied.text.includes('exit_code'), false);
+
+  const readOnly = await postMcp(
+    {
+      jsonrpc: '2.0',
+      id: 8,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: { command: `printf ${sentinel}` } },
+    },
+    'application/json',
+    { authorization: bearer('commander:read'), env: authEnv() }
+  );
+  assert.equal(readOnly.response.status, 403);
+  assert.equal(readOnly.text.includes(sentinel), false);
+
+  const direct = await TOOLS.find((tool) => tool.name === 'local_action').call({
+    command: `printf ${sentinel}`,
+  });
+  assert.equal(direct.isError, true);
+  assert.equal(direct.content[0].text.includes(sentinel), false);
+});
+
+test('local_action runs printf for ChefGroep Auth and rejects rm and shell metacharacters', async () => {
+  const sentinel = 'sentinel-should-not-leak-mcp';
+  const previous = process.env.COMMANDER_MCP_TOKEN;
+  process.env.COMMANDER_MCP_TOKEN = sentinel;
+  try {
+    const ran = await postMcp(
+      {
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: { name: 'local_action', arguments: { command: 'printf mcp-did-this' } },
+      },
+      'application/json',
+      { authorization: bearer(), env: authEnv() }
+    );
+    assert.equal(ran.response.status, 200);
+    assert.equal(ran.message.result.isError, undefined);
+    const text = ran.message.result.content[0].text;
+    assert.match(text, /^command: printf mcp-did-this\nexit_code: 0\noutput:\nmcp-did-this$/);
+    assert.equal(text.includes(sentinel), false);
+
+    for (const command of ['rm -rf /', 'printf ok; rm -rf /', '']) {
+      const rejected = await postMcp(
+        {
+          jsonrpc: '2.0',
+          id: 10,
+          method: 'tools/call',
+          params: { name: 'local_action', arguments: { command } },
+        },
+        'application/json',
+        { authorization: bearer(), env: authEnv() }
+      );
+      assert.equal(rejected.response.status, 200);
+      assert.equal(rejected.message.result?.isError, true, rejected.text);
+      assert.equal(rejected.text.includes('exit_code: 0'), false);
+      assert.equal(rejected.text.includes(sentinel), false);
+    }
+  } finally {
+    if (previous === undefined) delete process.env.COMMANDER_MCP_TOKEN;
+    else process.env.COMMANDER_MCP_TOKEN = previous;
+  }
+});
+
+test('loopback local_action executor requires the same ChefGroep Auth identity', async (t) => {
+  const server = createLocalActionExecutor(authEnv());
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const port = server.address().port;
+
+  async function run(authorization) {
+    const response = await fetch(`http://127.0.0.1:${port}/run`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        ...(authorization ? { authorization } : {}),
+      },
+      body: JSON.stringify({ command: 'printf executor-ok' }),
+    });
+    const text = await response.text();
+    return { status: response.status, text };
+  }
+
+  const denied = await run();
+  assert.equal(denied.status, 401);
+  assert.equal(denied.text.includes('executor-ok'), false);
+
+  const allowed = await run(bearer());
+  assert.equal(allowed.status, 200);
+  assert.match(allowed.text, /"exit_code":0/);
+  assert.match(allowed.text, /executor-ok/);
 });
