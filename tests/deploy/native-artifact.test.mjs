@@ -27,7 +27,7 @@ function fakeBinary(dir, body = '#!/bin/sh\necho \"usage: commanderd <command>\"
   fs.writeFileSync(file, body, { mode: 0o755 });
   return file;
 }
-function buildNative(sha, dir, nativeTarget = target(), body, glibcRequired = '2.17') {
+function buildNative(sha, dir, nativeTarget = target(), body, glibcRequired = '2.17', env = {}) {
   const binary = fakeBinary(dir, body);
   const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
     COMMANDER_NATIVE_BINARY: binary,
@@ -36,6 +36,7 @@ function buildNative(sha, dir, nativeTarget = target(), body, glibcRequired = '2
     COMMANDER_CARGO_VERSION: 'cargo test',
     COMMANDER_GLIBC_REQUIRED: glibcRequired,
     COMMANDER_NATIVE_BUILD_IMAGE: `rust:test@sha256:${'a'.repeat(64)}`,
+    ...env,
   });
   assert.equal(result.status, 0, result.stderr);
   return { ...artifactInfo(dir), binary };
@@ -106,8 +107,9 @@ test('native artifact carries target, exact binary digest and deterministic pack
   const b = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-b-'));
   const unpack = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-unpack-'));
   try {
-    const first = buildNative(sha, a, nativeTarget);
-    const second = buildNative(sha, b, nativeTarget);
+    const fresh = { COMMANDER_RUNTIME_DEPS_CACHE: '0' };
+    const first = buildNative(sha, a, nativeTarget, undefined, '2.17', fresh);
+    const second = buildNative(sha, b, nativeTarget, undefined, '2.17', fresh);
     assert.equal(first.hash, second.hash);
     let result = run('tar', ['-xzf', first.artifact, '-C', unpack]);
     assert.equal(result.status, 0, result.stderr);
@@ -380,6 +382,9 @@ test('artifact workflow is locked to exact-head native build and strict installe
   const builder = fs.readFileSync('scripts/build-native-release-artifact.sh', 'utf8');
   assert.match(workflow, /build-native-release-artifact\.sh "\$SOURCE_SHA" dist-a/);
   assert.match(workflow, /build-native-release-artifact\.sh "\$SOURCE_SHA" dist-b/);
+  const buildStep = workflow.split('- name: Build exact-head native runtime artifact twice')[1]?.split('- name:')[0];
+  assert.match(buildStep, /COMMANDER_RUNTIME_DEPS_CACHE: '0'/);
+  assert.match(builder, /COMMANDER_RUNTIME_DEPS_CACHE=0 \\\nCOMMANDER_NATIVE_BINARY=/);
   assert.match(workflow, /rust:1\.98\.0-bookworm@sha256:[a-f0-9]{64}/);
   assert.match(workflow, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
   assert.match(workflow, /artifact-pr/);

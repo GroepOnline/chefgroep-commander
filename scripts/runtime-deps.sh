@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Shared production-dependency install for release artifacts.
-# The locked graph is content-addressed: the first build runs npm ci, later
-# builds in the same Node/npm/platform reuse that tree. Determinism tests set
-# COMMANDER_RUNTIME_DEPS_CACHE=0 to generate the graph twice and compare bytes.
+# The cache key binds manifests and tool versions, not cached-file integrity.
+# Reuse trusts local build-user state and is not provenance evidence.
+# Authoritative artifact/determinism builds must set COMMANDER_RUNTIME_DEPS_CACHE=0
+# so independent npm ci installs cannot agree merely by copying poisoned bytes.
 
 commander_kill_descendants() {
   local pid="$1"

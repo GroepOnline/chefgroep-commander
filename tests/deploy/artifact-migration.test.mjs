@@ -62,9 +62,9 @@ test('source-tree builder reproduces the git builder byte-for-byte', () => {
   try {
     let result = spawnSync('bash', ['-lc', `git archive ${sha} | tar -x -C ${JSON.stringify(source)}`], { cwd: root, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
-    result = run('bash', ['scripts/build-release-artifact.sh', sha, a]);
+    result = run('bash', ['scripts/build-release-artifact.sh', sha, a], { COMMANDER_RUNTIME_DEPS_CACHE: '0' });
     assert.equal(result.status, 0, result.stderr);
-    result = run('bash', ['scripts/build-runtime-from-source.sh', source, sha, tree, epoch, b]);
+    result = run('bash', ['scripts/build-runtime-from-source.sh', source, sha, tree, epoch, b], { COMMANDER_RUNTIME_DEPS_CACHE: '0' });
     assert.equal(result.status, 0, result.stderr);
     const artifactA = fs.readdirSync(a).find((name) => name.endsWith('.tar.gz'));
     const artifactB = fs.readdirSync(b).find((name) => name.endsWith('.tar.gz'));
