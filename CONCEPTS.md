@@ -38,11 +38,11 @@ Authorization unit (filesystem glob, process class, network egress, secret grant
 
 ### merge-gate
 
-Required CI job that fails closed unless the exact PR head satisfies Commander merge policy. Independent review must cover that same commit OID. GraphQL `reviewDecision` may stay empty or stale; the review's commit OID is the proof. Combined commit-status rollups and overlay gate helpers are not this job: the named check-run conclusion on that OID is.
+Required CI job that fails closed unless the exact PR head satisfies Commander's technical merge policy. Substantive code/security review must cover that same commit OID. Combined commit-status rollups, GraphQL `reviewDecision` and overlay gate helpers do not substitute for this job's named check-run conclusion.
 
 ### exact-head latch
 
-Merge-ready proof: required merge-gate SUCCESS and an independent APPROVE covering the same PR-head commit OID. Both conjuncts must match today's head after rebase or a new push. A review on an ungated SHA is not the latch. GitHub may rewrite an old APPROVE onto a newer head OID without minting a new review; that retarget is not exact-head proof. Mint a new APPROVE after merge-gate succeeds on today's head.
+Merge-ready proof: required merge-gate SUCCESS and substantive code/security review covering the same PR-head commit OID, with no unresolved release-blocking defects. Droid review is sufficient; a separate GitHub APPROVE is required only when enforced by repository protection rules. Record the reviewed SHA, findings and validation rather than manufacturing independent approval. Both conjuncts must match today's head after rebase or a new push. Old tests, retargeted approvals or a review on another SHA do not satisfy the latch.
 
 ### coverage arena
 

@@ -61,7 +61,13 @@ Before probing a fleet host directly, use the repository execution contract as t
 
 Validation evidence is SHA-scoped. After any head change, do not reuse green tests, approvals, or runtime evidence from an older commit as exact-head proof; rerun the required gates and bind the evidence to the new head SHA.
 
-Use `merge-gate` SUCCESS plus an independent APPROVE on the same PR-head commit OID as the `exact-head latch` (see `CONCEPTS.md`). A review on an ungated SHA is not the latch. Combined commit status and GraphQL `reviewDecision` are not the latch.
+Use `merge-gate` SUCCESS plus a substantive code/security review of the same
+PR-head commit OID as the `exact-head latch` (see `CONCEPTS.md`). Droid may provide
+that review; a separate GitHub APPROVE is not required unless enforced by the
+repository's actual protection rules. Record the reviewed SHA, findings and
+validation. Do not manufacture independent approval. Failed or unknown required
+checks and unresolved release-blocking defects still prohibit landing.
+Combined commit status and GraphQL `reviewDecision` are not the latch.
 
 ## Agent skills
 

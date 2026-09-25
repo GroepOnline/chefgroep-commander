@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=runtime-deps.sh
+source "$SCRIPT_DIR/runtime-deps.sh"
 ROOT="$(git rev-parse --show-toplevel)"
 SHA="${1:-$(git -C "$ROOT" rev-parse HEAD)}"
 OUT_DIR="${2:-$ROOT/dist}"
@@ -37,8 +40,9 @@ if [[ "$PROFILE" != native ]]; then
   exec "$ROOT/scripts/build-runtime-from-source.sh" "$SOURCE" "$SHA" "$TREE" "$EPOCH" "$OUT_DIR"
 fi
 
+commander_adopt_parent_lifetime
 STAGE="$(mktemp -d)"
-trap 'rm -rf "$STAGE"' EXIT
+trap 'commander_stop_parent_watcher; rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/release" "$OUT_DIR"
 git -C "$ROOT" archive "$SHA" -- \
   package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux \
@@ -47,7 +51,7 @@ git -C "$ROOT" archive "$SHA" -- \
 # Artifacts must be runnable outside a checkout. Install only the exact locked
 # production dependency graph into the staged tree; lifecycle scripts and bin
 # links are deliberately disabled.
-npm ci --prefix "$STAGE/release" --omit=dev --ignore-scripts --bin-links=false --no-audit --no-fund
+commander_install_production_deps "$STAGE/release"
 
 VERSION="$(node -e 'const fs=require("node:fs"); const p=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const v=(typeof p.version==="string"?p.version:"").trim(); process.stdout.write(v);' "$STAGE/release/package.json")"
 [[ -n "$VERSION" ]] || { echo "missing or empty version in staged package.json ($STAGE/release/package.json)" >&2; exit 2; }

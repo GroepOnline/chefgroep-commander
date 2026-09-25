@@ -136,15 +136,11 @@ normalize_release_modes() {
   [[ "$PROFILE" != native ]] || chmod 0755 "$root/bin/commanderd"
 }
 release_tree_metadata() {
-  local root="$1" path
+  local root="$1"
   (
-    cd "$root"
-    printf '.\0'
-    stat -c '%f\0' .
-    while IFS= read -r -d '' path; do
-      printf '%s\0' "$path"
-      stat -c '%f\0' -- "$path"
-    done < <(find . -mindepth 1 -printf '%P\0' | sort -z)
+    cd "$root" || exit 1
+    # One walk binds each path, file type and mode without per-file processes.
+    find . -printf '%P\t%y%m\0' | LC_ALL=C sort -z
   )
 }
 
@@ -152,7 +148,7 @@ normalize_release_modes "$STAGE"
 mkdir -p "$INSTALL_ROOT/releases" "$CONFIG_ROOT" "$UNIT_ROOT"
 RELEASE="$INSTALL_ROOT/releases/$SHA"
 verify_release_reuse() {
-  local release="$1" staged_hash
+  local release="$1" staged_hash metadata_dir
   [[ -d "$release" ]] || { echo "concurrent release creation left no reusable tree for $SHA" >&2; return 1; }
   if [[ "$PROFILE" == native && ! -x "$release/bin/commanderd" ]]; then
     echo "release $SHA exists without native binary; remove $release before native install" >&2
@@ -181,10 +177,16 @@ verify_release_reuse() {
     echo "release tree contains hardlinked file for $SHA; remove $release before reuse" >&2
     return 1
   fi
-  if ! cmp -s <(release_tree_metadata "$STAGE") <(release_tree_metadata "$release"); then
+  metadata_dir="$(mktemp -d)" || return 1
+  # Check both reads before comparing; process substitutions hide walk failures.
+  if ! { release_tree_metadata "$STAGE" > "$metadata_dir/staged" &&
+         release_tree_metadata "$release" > "$metadata_dir/release" &&
+         cmp -s "$metadata_dir/staged" "$metadata_dir/release"; }; then
+    rm -rf "$metadata_dir"
     echo "release tree permissions differ for $SHA; remove $release before reuse" >&2
     return 1
   fi
+  rm -rf "$metadata_dir"
   if ! diff -qr -- "$STAGE" "$release" >/dev/null; then
     echo "staged release tree differs for $SHA; remove $release or use the identical immutable artifact" >&2
     return 1

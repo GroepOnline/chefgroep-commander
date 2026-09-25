@@ -17,6 +17,12 @@ Bump that one number, then let the check fail until every first-party package ma
 3. The tag push starts a new workflow run. One **Resolve commit identity** step rejects `vfoo` then peels the PR-head-or-event SHA to `SOURCE_SHA` before `setup-node`. Both jobs call that peeled commit `SOURCE_SHA`. Artifact upload/download names keep the raw event SHA so the pair matches. The job then builds that tree twice. `publish` downloads that same run's tarball. It does not cargo-rebuild.
 4. A successful merge-push to `main` also builds a preview artifact. That is not the GitHub Release. Canary-to-stable promotion reuses the published tarball bytes. Do not rebuild between those stages.
 
+Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
+determinism leg performs its own locked `npm ci`; two copies of one mutable
+`node_modules` cache are not independent evidence. The reusable dependency
+tree is a trusted build-user optimization for non-authoritative work, not an
+integrity-checked source for release provenance.
+
 Gates that fail closed:
 
 - tag is `v<semver>`, not `vfoo`;
