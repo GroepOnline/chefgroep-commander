@@ -40,6 +40,33 @@ function buildNative(sha, dir, nativeTarget = target(), body, glibcRequired = '2
   assert.equal(result.status, 0, result.stderr);
   return { ...artifactInfo(dir), binary };
 }
+
+const installerArtifacts = new Map();
+
+// Installer tests need independent copies, not another identical archive build.
+// The builder/determinism tests below continue to call buildNative directly.
+function installerArtifact(sha, dir, nativeTarget = target()) {
+  const key = `${sha}:${nativeTarget}`;
+  let cached = installerArtifacts.get(key);
+  if (!cached) {
+    const built = buildNative(sha, dir, nativeTarget);
+    cached = {
+      name: path.basename(built.artifact),
+      bytes: fs.readFileSync(built.artifact),
+      sidecar: fs.readFileSync(`${built.artifact}.sha256`),
+      binary: fs.readFileSync(built.binary),
+      hash: built.hash,
+    };
+    installerArtifacts.set(key, cached);
+    return built;
+  }
+  const artifact = path.join(dir, cached.name);
+  const binary = path.join(dir, 'commanderd');
+  fs.writeFileSync(artifact, cached.bytes);
+  fs.writeFileSync(`${artifact}.sha256`, cached.sidecar);
+  fs.writeFileSync(binary, cached.binary, { mode: 0o755 });
+  return { artifact, binary, hash: cached.hash };
+}
 function buildNativeZig(sha, dir, nativeTarget = target(), overrides = {}) {
   const binary = fakeBinary(dir);
   const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
@@ -167,7 +194,7 @@ test('native activation preserves config and points through current symlink', ()
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-install-art-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-native-install-home-'));
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     const configRoot = path.join(home, '.config', 'chefgroep-commander');
     fs.mkdirSync(configRoot, { recursive: true });
     fs.writeFileSync(path.join(configRoot, 'env'), 'KEEP_ME=yes\n\nCOMMANDER_PORT=19999\nCOMMANDER_COMMANDERD_BIN=/stale/path\n', { mode: 0o600 });
@@ -256,7 +283,7 @@ test('native install fail-closes when an existing source-only release directory 
     });
     assert.equal(result.status, 0, result.stderr);
 
-    const native = buildNative(sha, nativeOut, nativeTarget);
+    const native = installerArtifact(sha, nativeOut, nativeTarget);
     result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${native.artifact}`, `--sha256=${native.hash}`, '--require-native', '--apply'], {
       HOME: home, XDG_CONFIG_HOME: configRoot,
     });
@@ -276,7 +303,7 @@ test('source install fail-closes when the same SHA is already staged as native',
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-release-home-'));
   const configRoot = path.join(home, '.config');
   try {
-    const native = buildNative(sha, nativeOut, nativeTarget);
+    const native = installerArtifact(sha, nativeOut, nativeTarget);
     let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${native.artifact}`, `--sha256=${native.hash}`, '--require-native', '--apply', '--activate'], {
       HOME: home, XDG_CONFIG_HOME: configRoot,
     });
@@ -317,7 +344,7 @@ test('source fallback removes native env and rollback to native restores current
   const installRoot = path.join(home, '.local/share/chefgroep-commander');
   const configRoot = path.join(home, '.config');
   try {
-    const native = buildNative(nativeSha, nativeOut, nativeTarget);
+    const native = installerArtifact(nativeSha, nativeOut, nativeTarget);
     let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${native.artifact}`, `--sha256=${native.hash}`, '--require-native', '--apply', '--activate'], {
       HOME: home, XDG_CONFIG_HOME: configRoot,
     });
@@ -475,7 +502,7 @@ test('concurrent same-SHA creation never nests a losing temp tree into the immut
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-race-bin-'));
   const configRoot = path.join(home, '.config');
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     fs.writeFileSync(path.join(bin, 'mv'), `#!/bin/sh
 last=''
 prev=''
@@ -507,7 +534,7 @@ test('failed same-SHA staging removes its losing temporary release tree', () => 
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-stage-fail-bin-'));
   const configRoot = path.join(home, '.config');
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     fs.writeFileSync(path.join(bin, 'mv'), `#!/bin/sh
 last=''
 prev=''
@@ -580,7 +607,7 @@ test('same-SHA native reuse rejects permission drift in an existing native relea
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-mode-reuse-home-'));
   const configRoot = path.join(home, '.config');
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
     assert.equal(result.status, 0, result.stderr);
 
@@ -603,7 +630,7 @@ test('same-SHA native reuse rejects permission swaps between existing release fi
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-mode-swap-home-'));
   const configRoot = path.join(home, '.config');
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
     assert.equal(result.status, 0, result.stderr);
 
@@ -666,7 +693,7 @@ test('same-SHA native reuse rejects an external hardlink alias even when bytes a
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-hardlink-reuse-home-'));
   const configRoot = path.join(home, '.config');
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], { HOME: home, XDG_CONFIG_HOME: configRoot });
     assert.equal(result.status, 0, result.stderr);
 
@@ -691,7 +718,7 @@ test('installer rejects an artifact that contains a symlink member', () => {
   const packed = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-pack-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-home-'));
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     let result = run('tar', ['-xzf', built.artifact, '-C', unpack]);
     assert.equal(result.status, 0, result.stderr);
     fs.symlinkSync('/tmp/commanderd-evil', path.join(unpack, 'bin', 'commanderd.link'));
@@ -719,7 +746,7 @@ test('post-cutover user-service restart preserves native COMMANDER_COMMANDERD_BI
   const configRoot = path.join(home, '.config');
   try {
     fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 0\n', { mode: 0o700 });
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     let result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply', '--activate'], {
       HOME: home, XDG_CONFIG_HOME: configRoot,
     });
@@ -750,7 +777,7 @@ test('apply refuses COMMANDER_INSTALL_ROOT that the unit will not exec', () => {
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-mismatch-art-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-mismatch-home-'));
   try {
-    const built = buildNative(sha, out, nativeTarget);
+    const built = installerArtifact(sha, out, nativeTarget);
     const result = run('bash', ['deploy/linux/install-artifact.sh', `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--require-native', '--apply'], {
       HOME: home,
       XDG_CONFIG_HOME: path.join(home, '.config'),
@@ -762,6 +789,28 @@ test('apply refuses COMMANDER_INSTALL_ROOT that the unit will not exec', () => {
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('installer fixture copies do not share mutable files', () => {
+  const nativeTarget = target();
+  if (!nativeTarget) return;
+  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+  const first = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-fixture-first-'));
+  const second = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-fixture-second-'));
+  try {
+    const a = installerArtifact(sha, first, nativeTarget);
+    fs.writeFileSync(a.artifact, 'mutated fixture');
+    fs.writeFileSync(a.binary, 'mutated binary');
+    fs.writeFileSync(`${a.artifact}.sha256`, 'mutated sidecar');
+    const b = installerArtifact(sha, second, nativeTarget);
+    const digest = crypto.createHash('sha256').update(fs.readFileSync(b.artifact)).digest('hex');
+    assert.equal(digest, b.hash);
+    assert.match(fs.readFileSync(b.binary, 'utf8'), /usage: commanderd/);
+    assert.match(fs.readFileSync(`${b.artifact}.sha256`, 'utf8'), new RegExp(`^${b.hash} `));
+    assert.ok(fs.statSync(b.binary).mode & 0o100);
+  } finally {
+    for (const dir of [first, second]) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

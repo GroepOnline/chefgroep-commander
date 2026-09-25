@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-const helper = path.resolve('deploy/linux/native-exec.sh');
+const driver = path.resolve('tests/deploy/fixtures/native-exec-driver.sh');
 const installer = path.resolve('deploy/linux/install-artifact.sh');
 
 function fakeHost(t, machine, tools = {}) {
@@ -17,7 +17,7 @@ function fakeHost(t, machine, tools = {}) {
 }
 
 function helperRun(bin, command, ...args) {
-  return spawnSync('/bin/bash', ['-c', 'source "$1"\nshift\n"$@"', 'commander-cross-test', helper, command, ...args], {
+  return spawnSync('/bin/bash', [driver, command, ...args], {
     encoding: 'utf8', timeout: 5000, env: { PATH: bin },
   });
 }
@@ -38,6 +38,9 @@ test('same-architecture targets execute directly without qemu', (t) => {
   assert.equal(literal.stdout.trim(), 'direct $(printf injected)');
   assert.equal(helperRun(bin, 'native_objdump', 'x86_64-unknown-linux-gnu').stdout.trim(), 'objdump');
   assert.equal(helperRun(bin, 'native_objdump', 'aarch64-unknown-linux-gnu').stdout.trim(), 'aarch64-linux-gnu-objdump');
+  const denied = helperRun(bin, 'eval', 'printf injected');
+  assert.equal(denied.status, 2);
+  assert.equal(denied.stdout, '');
 });
 
 test('foreign targets fail closed without qemu or cross sysroot', (t) => {

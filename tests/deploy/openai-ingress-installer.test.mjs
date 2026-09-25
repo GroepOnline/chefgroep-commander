@@ -148,6 +148,8 @@ test('installer preserves existing private secret files and rejects unsafe ones 
   const unsafePaths = paths(unsafe);
   fs.mkdirSync(path.dirname(unsafePaths.secrets[0]), { recursive: true });
   fs.writeFileSync(unsafePaths.secrets[0], 'operator-tunnel-id\n', { mode: 0o644 });
+  fs.chmodSync(unsafePaths.secrets[0], 0o644);
+  assert.equal(fs.statSync(unsafePaths.secrets[0]).mode & 0o777, 0o644);
 
   const unsafeResult = run(unsafe);
   assert.notEqual(unsafeResult.status, 0);
