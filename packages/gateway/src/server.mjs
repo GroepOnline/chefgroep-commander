@@ -1939,7 +1939,7 @@ export function createGateway(options) {
               const fleetServer = http.createServer();
               fleetServer.on('request', (req, res) => server.emit('request', req, res));
               fleetServer.once('error', rejectFleet);
-              fleetServer.listen(port, fleetHost, () => {
+              fleetServer.listen(addr.port, fleetHost, () => {
                 extraServers.push(fleetServer);
                 resolveFleet();
               });

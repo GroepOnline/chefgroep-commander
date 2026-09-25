@@ -5,7 +5,11 @@ function decodePart(part, name) {
     throw new Error(`invalid JWT ${name}`);
   }
   try {
-    return JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+    const value = JSON.parse(Buffer.from(part, 'base64url').toString('utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`invalid JWT ${name}`);
+    }
+    return value;
   } catch {
     throw new Error(`invalid JWT ${name}`);
   }

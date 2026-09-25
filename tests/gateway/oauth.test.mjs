@@ -36,6 +36,26 @@ test('Bearer challenge uses comma-separated HTTP authentication parameters', () 
   assert.equal(bearerChallenge(), 'Bearer error="invalid_token"');
 });
 
+test('malformed client JWTs are unauthorized rather than unavailable', async () => {
+  const pair = rsaJwkPair();
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
+    jwks: { keys: [pair.jwk] },
+  });
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  for (const token of [
+    'only.two',
+    'not-a-jwt',
+    `${encode(null)}.${encode({})}.AA`,
+    `${encode('header')}.${encode({})}.AA`,
+    `${encode({ alg: 'RS256' })}.${encode(null)}.AA`,
+  ]) {
+    await assert.rejects(auth.authenticate(`Bearer ${token}`), { status: 401 });
+  }
+});
+
 function oauthOptions(overrides = {}) {
   return {
     resource: RESOURCE,

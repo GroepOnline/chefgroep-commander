@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "a1b01fa5f95524310af785335feed2a965962764f1442fd3ee282e8edce4119f",
+  "input_sha256": "dc957bb19bfc2a93f73de4dbaba1d1e9e157e7399163bedcef861fd13831c7db",
   "source_files": 161,
   "test_files": 158,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -3248,11 +3248,11 @@
       "evidence": [
         {
           "path": "tests/gateway/fleet-bind-auth.test.mjs",
-          "line": 8
+          "line": 9
         },
         {
           "path": "tests/gateway/fleet-bind-auth.test.mjs",
-          "line": 9
+          "line": 10
         }
       ]
     },

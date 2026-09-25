@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +22,39 @@ function gatewayOptions(extra = {}) {
     ...extra,
   };
 }
+
+test('HTTP loopback issuer metadata does not enable insecure operator token exchange', async (t) => {
+  const issuer = 'http://127.0.0.1:9000';
+  const gateway = createGateway(gatewayOptions({
+    oauthAuthorizationServer: issuer,
+    treatBindAsRemote: true,
+  }));
+  t.after(() => gateway.close());
+  const address = await gateway.listen();
+  const metadata = await fetch(`http://127.0.0.1:${address.port}/.well-known/oauth-protected-resource`);
+  assert.deepEqual((await metadata.json()).authorization_servers, [issuer]);
+  const denied = await mcp(address.url, { body: initBody });
+  assert.equal(denied.status, 401);
+  const app = await fetch(`http://127.0.0.1:${address.port}/app`, { redirect: 'manual' });
+  assert.equal(app.status, 503);
+});
+
+test('dual bind reuses the reported ephemeral port for the fleet listener', async (t) => {
+  const listen = http.Server.prototype.listen;
+  const bound = [];
+  t.mock.method(http.Server.prototype, 'listen', function (port, host, ...args) {
+    bound.push({ port, host });
+    return listen.call(this, port, host === TAILNET ? '127.0.0.2' : host, ...args);
+  });
+  const gateway = createGateway(gatewayOptions({ fleetHost: TAILNET, bearerToken: TOKEN }));
+  t.after(() => gateway.close());
+  const address = await gateway.listen();
+  assert.ok(address.port > 0);
+  assert.deepEqual(bound, [
+    { port: 0, host: '127.0.0.1' },
+    { port: address.port, host: TAILNET },
+  ]);
+});
 
 async function mcp(url, { method = 'POST', token, sessionId, body } = {}) {
   const headers = { Accept: 'application/json, text/event-stream' };

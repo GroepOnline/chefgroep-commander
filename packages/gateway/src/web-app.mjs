@@ -129,7 +129,8 @@ export function createOperatorWeb({
     route,
     { type, body: readFileSync(new URL(file, OPERATOR_ROOT), 'utf8') },
   ]));
-  const resolvedTokenEndpoint = tokenEndpoint || (authorizationServer ? new URL('/oauth/token', authorizationServer).href : null);
+  const loginEnabled = Boolean(oauth && authorizationServer && resource);
+  const resolvedTokenEndpoint = tokenEndpoint || (loginEnabled ? new URL('/oauth/token', authorizationServer).href : null);
   if (resolvedTokenEndpoint) {
     const endpoint = new URL(resolvedTokenEndpoint);
     if (
@@ -164,7 +165,7 @@ export function createOperatorWeb({
 
   return {
     enabled,
-    loginEnabled: Boolean(oauth && authorizationServer && resource),
+    loginEnabled,
     async handle(req, res, url, ctx) {
       if (!enabled) return false;
       const origin = requestOrigin(req, ctx.host);

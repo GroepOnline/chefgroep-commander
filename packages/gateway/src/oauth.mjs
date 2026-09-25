@@ -110,7 +110,12 @@ async function loadJwks(options) {
 }
 
 function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
-  const parsed = parseJwt(token);
+  let parsed;
+  try {
+    parsed = parseJwt(token);
+  } catch {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
   if (parsed.header.alg !== 'RS256') throw new GatewayAuthenticationError('unauthorized');
   const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
   const jwk = parsed.header.kid
