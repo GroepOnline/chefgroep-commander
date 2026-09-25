@@ -36,13 +36,13 @@ function parseRpc(text, contentType) {
   return JSON.parse(text);
 }
 
-async function postMcp(body) {
+async function postMcp(body, contentType = 'application/json') {
   const response = await workerFetch(
     new Request('http://127.0.0.1:8788/mcp', {
       method: 'POST',
       headers: {
         host: HOST,
-        'content-type': 'application/json',
+        'content-type': contentType,
         accept: 'application/json, text/event-stream',
       },
       body: JSON.stringify(body),
@@ -221,19 +221,27 @@ test('MCP ingress accepts only bounded JSON POST requests', async () => {
   assert.equal(get.status, 405);
   assert.equal(get.headers.get('allow'), 'POST');
 
-  const text = await workerFetch(
-    new Request('http://127.0.0.1:8788/mcp', {
-      method: 'POST',
-      headers: {
-        'content-type': 'text/plain',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
-    }),
-    {},
-    {}
+  for (const contentType of ['text/plain', 'application/jsonp', 'application/json-invalid']) {
+    const response = await workerFetch(
+      new Request('http://127.0.0.1:8788/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': contentType,
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      }),
+      {},
+      {}
+    );
+    assert.equal(response.status, 415, contentType);
+  }
+
+  const parameterized = await postMcp(
+    { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+    'application/json; charset=utf-8'
   );
-  assert.equal(text.status, 415);
+  assert.equal(parameterized.response.status, 200);
 
   const oversized = await workerFetch(
     new Request('http://127.0.0.1:8788/mcp', {

@@ -136,7 +136,8 @@ export async function workerFetch(request, env, ctx) {
         headers: { allow: 'POST' },
       });
     }
-    if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
+    const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') {
       return new Response('Unsupported Media Type', { status: 415 });
     }
     const bounded = await boundedRequest(request);
