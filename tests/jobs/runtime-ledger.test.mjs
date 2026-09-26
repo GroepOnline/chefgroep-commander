@@ -33,6 +33,44 @@ test('job supervisor persists native-compatible session/job runtime state', asyn
   }
 });
 
+test('cancelling a completed job preserves its terminal ledger record without probing a reused pgid', async () => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-cancelled-'));
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-cancelled-cwd-'));
+  const device_id = newId('dev');
+  const supervisor = new JobSupervisor({ device_id, host: 'test', persistDir });
+  try {
+    const session = supervisor.openSession({ device_id, cwd });
+    const { job, result } = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      command: 'true',
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    assert.equal(result.status, 'exited');
+    assert.equal(job.exited, true);
+
+    // SIG 0 is non-mutating. Pointing the stale record at this test process
+    // makes a pre-fix implementation observably attempt a signal without
+    // risking a real process termination.
+    job.pgid = process.pid;
+    assert.equal(
+      supervisor.cancel({ device_id, session_id: session.session_id, job_id: job.job_id }, {
+        signal: 0,
+        killDelayMs: 0,
+      }),
+      false,
+    );
+
+    const raw = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
+    assert.equal(raw.jobs.find((entry) => entry.job_id === job.job_id)?.state, 'exited');
+  } finally {
+    supervisor.dispose();
+    await fs.rm(persistDir, { recursive: true, force: true });
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('runtime ledger refuses state from another device', async () => {
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-affinity-'));
   try {
