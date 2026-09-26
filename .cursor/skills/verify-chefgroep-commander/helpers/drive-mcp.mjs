@@ -22,7 +22,7 @@ Drive the ChefGroep Commander loopback gateway the way a client does.
 
 Options:
   --feature <name>     ${FEATURES.join('|')} (required)
-  --url <mcp-url>      default http://127.0.0.1:18791/mcp
+  --url <mcp-url>      required unless --isolated is used
   --isolated           ephemeral createGateway on 127.0.0.1:0
   --out <path>         write JSON evidence
   --allow-shared-mutation
@@ -36,7 +36,7 @@ Bearer token is read from COMMANDER_MCP_TOKEN only. It is never printed.
 function parseArgs(argv) {
   const out = {
     feature: null,
-    url: 'http://127.0.0.1:18791/mcp',
+    url: null,
     isolated: false,
     out: null,
     allowSharedMutation: false,
@@ -384,6 +384,9 @@ async function main() {
   }
   if (!args.feature || !FEATURES.includes(args.feature)) {
     throw new Error(`--feature must be one of ${FEATURES.join(', ')}`);
+  }
+  if (!args.isolated && !args.url) {
+    throw new Error('--url is required unless --isolated is used');
   }
   if (args.feature === 'machine-run' && !args.isolated && !args.allowSharedMutation) {
     throw new Error('machine.run on a shared URL requires --isolated or --allow-shared-mutation');

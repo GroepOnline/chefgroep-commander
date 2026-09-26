@@ -28,6 +28,16 @@ test process and uses signal `0`: the pre-fix path would report success, while t
 fixed path returns `false`. The test also proves the durable `exited` ledger entry is
 retained. Terminal receipts are history, not live process authority.
 
+## Verification-probe isolation
+
+`drive-mcp.mjs --isolated` creates a fresh `commander-verify-*` directory,
+passes only its `state/` subdirectory as `persistDir`, restricts workspaces to
+that directory, binds to `127.0.0.1:0`, and removes it after close. The helper
+never defaults to `127.0.0.1:18791` any more: a non-isolated probe now requires
+an explicit `--url`; `machine.run` on that URL also requires the explicit
+`--allow-shared-mutation` opt-in. `scripts/local-verify.mjs` only launches
+named Node test files; it does not instantiate a gateway or job ledger.
+
 ## Local evidence
 
 All passing checks ran with clean environment variables, a private `/tmp` and HOME,
@@ -35,15 +45,13 @@ read-only source binding, and Bubblewrap network isolation:
 
 - `tests/jobs/runtime-ledger.test.mjs`: 4 passing, including the new terminal-cancel regression.
 - Scheduler/workspace/snapshot/guarded-revert/lease/budget/release focused suites: 82 passing.
-- Earlier combined recovery selection: 147 passing. One unrelated classifier fixture failed because
-  `git clone --local` could not spawn `git-upload-pack` inside the PID/network-isolated Bubblewrap
-  namespace (`fatal: unable to fork`). It is a sandbox-runtime limitation, not a product assertion;
-  the surrounding unique-prune tests passed. It must be rerun on an approved isolated CI lane.
+- Fleet-inventory probe suite and unique-prune classifier suite: 44 passing, including
+  loopback fixture probes, FIFO/symlink guards and `origin/` remote classification.
+  The initial Bubblewrap command omitted the `/bin -> /usr/bin` symlink; adding that
+  minimal runtime link fixed child shell and Git helper execution without exposing host state.
 
 ## Evidence limits
 
 No current trusted Commander CI runner is available, so no exact-head CI result
-exists. Fleet-inventory tests that require a loopback HTTP fixture were not claimed
-as passed because the isolated network namespace cannot bring `lo` up without
-additional privileges. No immutable artifact, release publication, canary, rollback,
-host health, or live runtime result follows from these source checks.
+exists. No immutable artifact, release publication, canary, rollback, host health,
+or live runtime result follows from these source checks.
