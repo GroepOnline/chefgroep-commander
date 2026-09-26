@@ -49,6 +49,9 @@ read-only source binding, and Bubblewrap network isolation:
   loopback fixture probes, FIFO/symlink guards and `origin/` remote classification.
   The initial Bubblewrap command omitted the `/bin -> /usr/bin` symlink; adding that
   minimal runtime link fixed child shell and Git helper execution without exposing host state.
+- Consolidated focused recovery selection: 192 passing and one expected skip because
+  `target/release/commanderd` is not present or executable in this workspace. No
+  native build was attempted.
 
 ## Evidence limits
 
