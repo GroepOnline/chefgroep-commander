@@ -525,7 +525,10 @@ export class JobSupervisor {
 
   cancel(args, { signal = 'SIGTERM', killDelayMs = 200 } = {}) {
     const job = typeof args === 'string' ? this.jobs.get(args) : this.resolveHandle(args);
-    if (!job) return false;
+    // A terminal job remains queryable and durably recorded, but its former
+    // process-group id is no longer authority to signal anything.  In
+    // particular, an OS may reuse that id after the child exits.
+    if (!job || job.exited) return false;
     const ok = killProcessGroup(job.pgid, signal);
     if (killDelayMs > 0) {
       setTimeout(() => {
