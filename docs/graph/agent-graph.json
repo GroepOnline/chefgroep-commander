@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "73cbe7fdaad3ecdbfd4f4da0b4a3890247707f655b48843d026dcf42df6a59e8",
+  "input_sha256": "79ef9a1adac2e234dcc5a53b6c7b4dfad0e5b8e9214e5a1477e7af3074efd150",
   "source_files": 161,
   "test_files": 158,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -1940,7 +1940,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 19
+          "line": 16
         }
       ]
     },
@@ -1952,7 +1952,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 19
+          "line": 16
         }
       ]
     },
@@ -4540,7 +4540,7 @@
       "evidence": [
         {
           "path": "tests/skills/verify-drive-mcp.test.mjs",
-          "line": 7
+          "line": 8
         }
       ]
     },
@@ -4552,7 +4552,7 @@
       "evidence": [
         {
           "path": "tests/skills/verify-drive-mcp.test.mjs",
-          "line": 8
+          "line": 9
         }
       ]
     },
@@ -4732,7 +4732,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 211
+          "line": 198
         }
       ]
     },
@@ -4744,7 +4744,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 267
+          "line": 252
         }
       ]
     },
@@ -4756,7 +4756,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 152
+          "line": 143
         }
       ]
     },
@@ -4768,7 +4768,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 112
+          "line": 105
         }
       ]
     },
@@ -4780,7 +4780,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 75
+          "line": 70
         }
       ]
     },
@@ -4816,7 +4816,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 19
+          "line": 16
         }
       ]
     },
@@ -4828,7 +4828,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 183
+          "line": 172
         }
       ]
     },

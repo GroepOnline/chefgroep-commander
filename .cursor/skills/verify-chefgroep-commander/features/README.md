@@ -8,7 +8,7 @@ driving, then use the matching feature file.
 
 - Prefer an isolated gateway (`drive-mcp.mjs --isolated`) for any mutation.
 - Shared Cloud gateway is `http://127.0.0.1:18791` and must stay up.
-- Doctor: `drive-mcp.mjs --feature healthz` then `npm run doctor:cloud-agent`.
+- Doctor: `drive-mcp.mjs --isolated --feature healthz` then `npm run doctor:cloud-agent`.
 - Native binary: `target/release/commanderd` (Cloud install).
 - Never drive a non-loopback host.
 - Do not kill processes by name.
