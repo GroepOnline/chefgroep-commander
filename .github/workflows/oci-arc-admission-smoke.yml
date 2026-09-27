@@ -48,7 +48,7 @@ jobs:
           for target in 10.0.1.3:22 100.125.39.88:22 100.65.83.86:10100; do
             host="${target%:*}"
             port="${target##*:}"
-            if timeout 4 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$host" "$port" 2>/dev/null; then
+            if timeout 4 bash -c "echo >/dev/tcp/$host/$port" 2>/dev/null; then
               echo 'SECURITY_FAILURE: private/edge endpoint reachable'
               exit 1
             fi
