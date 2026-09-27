@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "83e99cb5002faf3283230d5bf047edef3db9e6d80b31c5428cde6b7fc07dc85d",
+  "input_sha256": "dd90b4ce4c061647e9db56afba67d8aced8eea4ab974ca2cee675e1fb16ef41d",
   "source_files": 163,
-  "test_files": 158,
+  "test_files": 160,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1091,6 +1091,22 @@
       "label": "ingress/isolation.test.mjs",
       "kind": "test",
       "source": "tests/ingress/isolation.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ingress/local-action-auth.test.mjs",
+      "label": "ingress/local-action-auth.test.mjs",
+      "kind": "test",
+      "source": "tests/ingress/local-action-auth.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ingress/local-action-disabled.test.mjs",
+      "label": "ingress/local-action-disabled.test.mjs",
+      "kind": "test",
+      "source": "tests/ingress/local-action-disabled.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3665,6 +3681,34 @@
         {
           "path": "tests/gateway/typed-exec.test.mjs",
           "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/local-action-auth.test.mjs",
+      "to": "module:packages/mcp-cloudflare",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/local-action-auth.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/local-action-disabled.test.mjs",
+      "to": "module:packages/mcp-cloudflare",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/local-action-disabled.test.mjs",
+          "line": 4
+        },
+        {
+          "path": "tests/ingress/local-action-disabled.test.mjs",
+          "line": 5
         }
       ]
     },

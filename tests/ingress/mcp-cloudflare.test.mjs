@@ -7,7 +7,7 @@ import {
   SERVER_NAME,
   surfaceHealth,
 } from '../../packages/mcp-cloudflare/src/contract.mjs';
-import { createLocalActionExecutor } from '../../packages/mcp-cloudflare/src/local-action.mjs';
+import { LOCAL_ACTION_DISABLED } from '../../packages/mcp-cloudflare/src/local-action.mjs';
 import {
   MCP_MAX_REQUEST_BYTES,
   TOOLS,
@@ -342,77 +342,51 @@ test('local_action refuses to run without ChefGroep Auth', async () => {
   assert.equal(direct.content[0].text.includes(sentinel), false);
 });
 
-test('local_action runs printf for ChefGroep Auth and rejects rm and shell metacharacters', async () => {
-  const sentinel = 'sentinel-should-not-leak-mcp';
-  const previous = process.env.COMMANDER_MCP_TOKEN;
-  process.env.COMMANDER_MCP_TOKEN = sentinel;
-  try {
-    const ran = await postMcp(
-      {
-        jsonrpc: '2.0',
-        id: 9,
-        method: 'tools/call',
-        params: { name: 'local_action', arguments: { command: 'printf mcp-did-this' } },
-      },
-      'application/json',
-      { authorization: bearer(), env: authEnv() }
-    );
-    assert.equal(ran.response.status, 200);
-    assert.equal(ran.message.result.isError, undefined);
-    const text = ran.message.result.content[0].text;
-    assert.match(text, /^command: printf mcp-did-this\nexit_code: 0\noutput:\nmcp-did-this$/);
-    assert.equal(text.includes(sentinel), false);
-
-    for (const command of ['rm -rf /', 'printf ok; rm -rf /', '']) {
-      const rejected = await postMcp(
-        {
-          jsonrpc: '2.0',
-          id: 10,
-          method: 'tools/call',
-          params: { name: 'local_action', arguments: { command } },
-        },
-        'application/json',
-        { authorization: bearer(), env: authEnv() }
-      );
-      assert.equal(rejected.response.status, 200);
-      assert.equal(rejected.message.result?.isError, true, rejected.text);
-      assert.equal(rejected.text.includes('exit_code: 0'), false);
-      assert.equal(rejected.text.includes(sentinel), false);
-    }
-  } finally {
-    if (previous === undefined) delete process.env.COMMANDER_MCP_TOKEN;
-    else process.env.COMMANDER_MCP_TOKEN = previous;
+test('local_action denies all actions even with a valid execute token without reflecting input', async () => {
+  for (const args of [
+    {}, { command: 'printf command-must-not-run' }, { command: 'cat /etc/passwd' },
+    { command: 'sleep 9999' }, { command: 'yes unbounded-output' },
+    { action: 'machine.run', program: '/usr/bin/python3', argv: ['-c', 'print(1)'] },
+    { action: 'health', url: 'http://127.0.0.1:18791/mcp' },
+    { command: 'SECRET_SENTINEL_'.repeat(2000) },
+    null, [],
+  ]) {
+    const denied = await postMcp({
+      jsonrpc: '2.0', id: 11, method: 'tools/call',
+      params: { name: 'local_action', arguments: args },
+    }, 'application/json', { authorization: bearer(), env: authEnv() });
+    assert.equal(denied.response.status, 200);
+    assert.equal(denied.message.result.isError, true);
+    assert.equal(denied.message.result.content[0].text, LOCAL_ACTION_DISABLED);
+    assert.ok(denied.text.length < 256);
+    assert.equal(denied.response.headers.get('cache-control'), 'no-store');
   }
 });
 
-test('loopback local_action executor requires the same ChefGroep Auth identity', async (t) => {
-  const server = createLocalActionExecutor(authEnv());
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
+for (const [name, scope, claims, status] of [
+  ['expired', 'commander:read commander:execute', { exp: 1 }, 401],
+  ['future', 'commander:read commander:execute', { nbf: 9999999999 }, 401],
+  ['wrong audience', 'commander:read commander:execute', { aud: 'https://other.test/mcp' }, 401],
+  ['multiple audiences', 'commander:read commander:execute', { aud: [RESOURCE, 'https://other.test'] }, 401],
+  ['wrong issuer', 'commander:read commander:execute', { iss: 'https://other.test' }, 401],
+  ['wrong plane', 'commander:read commander:execute', { plane: 'public' }, 401],
+  ['missing read', 'commander:execute', {}, 403],
+  ['wrong scope', 'commander:read commander:execute:extra', {}, 403],
+  ['no scopes', '', {}, 403],
+]) {
+  test(`local_action rejects ${name}`, async () => {
+    const denied = await postMcp({
+      jsonrpc: '2.0', id: 12, method: 'tools/call',
+      params: { name: 'local_action', arguments: { command: 'SECRET_SENTINEL' } },
+    }, 'application/json', { authorization: bearer(scope, claims), env: authEnv() });
+    assert.equal(denied.response.status, status);
+    assert.doesNotMatch(denied.text, /SECRET_SENTINEL|Bearer |exit_code/);
   });
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  const port = server.address().port;
+}
 
-  async function run(authorization) {
-    const response = await fetch(`http://127.0.0.1:${port}/run`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(authorization ? { authorization } : {}),
-      },
-      body: JSON.stringify({ command: 'printf executor-ok' }),
-    });
-    const text = await response.text();
-    return { status: response.status, text };
-  }
-
-  const denied = await run();
-  assert.equal(denied.status, 401);
-  assert.equal(denied.text.includes('executor-ok'), false);
-
-  const allowed = await run(bearer());
-  assert.equal(allowed.status, 200);
-  assert.match(allowed.text, /"exit_code":0/);
-  assert.match(allowed.text, /executor-ok/);
+test('local_action has no command or arbitrary action input in discovery', async () => {
+  const listed = await postMcp({ jsonrpc: '2.0', id: 13, method: 'tools/list', params: {} });
+  const schema = listed.message.result.tools.find((tool) => tool.name === 'local_action').inputSchema;
+  assert.deepEqual(schema.properties, {});
+  assert.equal(schema.additionalProperties, false);
 });

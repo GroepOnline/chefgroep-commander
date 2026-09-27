@@ -55,7 +55,7 @@ export function createChefGroepAuthenticator(source = {}) {
 }
 
 export function identityMayExecute(identity) {
-  return EXECUTE_SCOPES.every((scope) => identity?.scopes?.includes(scope));
+  return Array.isArray(identity?.scopes) && EXECUTE_SCOPES.every((scope) => identity.scopes.includes(scope));
 }
 
 export async function requireExecuteIdentity(authorizationHeader, source) {
