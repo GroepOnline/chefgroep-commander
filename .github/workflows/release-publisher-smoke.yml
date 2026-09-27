@@ -1,0 +1,25 @@
+name: Trusted publisher admission smoke
+
+on:
+  workflow_dispatch:
+
+# This workflow never checks out repository code or receives release credentials.
+permissions:
+  contents: read
+
+jobs:
+  admission:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'GroepOnline/chefgroep-commander'
+    runs-on:
+      group: commander-release-publisher
+      labels: [self-hosted, Linux, X64, release-publisher]
+    timeout-minutes: 3
+    steps:
+      - name: Confirm isolated runner identity without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_NAME" = 'chef-release-sec-01'
+          test "$RUNNER_OS" = 'Linux'
+          test "$RUNNER_ARCH" = 'X64'
+          printf 'Admission OK: %s (%s/%s)\n' "$RUNNER_NAME" "$RUNNER_OS" "$RUNNER_ARCH"
