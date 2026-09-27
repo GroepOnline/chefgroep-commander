@@ -16,7 +16,7 @@ release, or production mutation.
 | placement lease renewal | Current renewal revalidates capability state and original placement constraints without target substitution. | No code imported. |
 | snapshots | Current snapshots reject escape paths and workspace rollback preserves concurrent drift through guarded reverts. | No code imported. |
 | unique-prune safety | Current classifier proves two-dot uniqueness and rejects destructive pruning for rewrite/deletion-only cases. | No code imported. |
-| fleet inventory | Current code requires source SHA plus artifact digest and treats unavailable or malformed evidence as a promotion block. | Local loopback probe suite remains unproven in the network-disabled sandbox. |
+| fleet inventory | Current code requires source SHA plus artifact digest and treats unavailable or malformed evidence as a promotion block. | Isolated loopback probes passed; no live fleet or promotion inferred. |
 | release readiness | Current publish gate validates version/tag/manifest/digest/ancestor identity and selects rollback by SemVer, including monotonic release rejection. | No code imported. |
 
 ## PR96 regression

@@ -67,7 +67,7 @@ is configured, health verification fails unless `auth_required` is true.
 Run first whenever anything looks off:
 
 ```bash
-node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --feature healthz
+node .cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs --isolated --feature healthz
 npm run doctor:cloud-agent
 ```
 
