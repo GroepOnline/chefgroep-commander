@@ -15,7 +15,9 @@ concurrency:
 jobs:
   quality:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 10
     steps:
       # v5.1.0 writes http.extraheader directly. Checkout v6+ includeIf.gitdir
@@ -69,7 +71,9 @@ jobs:
 
   node-tests:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     # Repeated npm ci inside deploy/release tests, and a per-file stat walk
     # that stalled behind cmp(1), cancelled this job at 15m and again at 30m
     # on the shared 2-vCPU spot runner. Installs now reuse one locked
@@ -106,7 +110,9 @@ jobs:
     # Both runner slots share two vCPUs. Avoid competing full Node suites.
     needs: [node-tests]
     if: always() && !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     # Same suite as node-tests, on the minimum Node patch. The old 30/45 minute
     # caps papered over repeated production installs. 20 minutes matches
     # node-tests: enough for spot-runner contention, still a hang bound.
@@ -142,7 +148,9 @@ jobs:
 
   native:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -171,7 +179,9 @@ jobs:
 
   security:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -197,7 +207,9 @@ jobs:
 
   artifact-smoke:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, Linux, X64, artifact-pr]
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 20
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -253,7 +265,9 @@ jobs:
     name: merge-gate
     if: always()
     needs: [quality, node-tests, node-compat, native, security, artifact-smoke]
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('["self-hosted","Linux","X64","heavy"]') }}
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 5
     steps:
       - name: Require every mandatory job to succeed
