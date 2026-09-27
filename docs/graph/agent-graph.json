@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "73cbe7fdaad3ecdbfd4f4da0b4a3890247707f655b48843d026dcf42df6a59e8",
+  "input_sha256": "458beab569207d90f5042a094c4aeb365c6a8c34dc279d2dde886f6100d39c42",
   "source_files": 161,
-  "test_files": 158,
+  "test_files": 159,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -451,6 +451,14 @@
       "label": "audit/tamper.test.mjs",
       "kind": "test",
       "source": "tests/audit/tamper.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/browser/operator-web.test.mjs",
+      "label": "browser/operator-web.test.mjs",
+      "kind": "test",
+      "source": "tests/browser/operator-web.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2821,6 +2829,18 @@
         {
           "path": "tests/audit/tamper.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/browser/operator-web.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/browser/operator-web.test.mjs",
+          "line": 7
         }
       ]
     },
