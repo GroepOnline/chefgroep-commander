@@ -3,14 +3,14 @@
   "version": "0.2.4",
   "private": true,
   "type": "module",
-  "description": "Loopback Cloudflare Worker MCP surface for Commander contract facts. local_action requires ChefGroep Auth. Not commander-gateway and not a device daemon.",
+  "description": "Loopback Cloudflare Worker MCP surface for Commander contract facts. local_action is disabled behind ChefGroep Auth. Not commander-gateway and not a device daemon.",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=22.22.1"
   },
   "scripts": {
-    "start": "node scripts/dev.mjs",
-    "dev": "node scripts/dev.mjs",
+    "start": "wrangler dev --ip 127.0.0.1 --port 8788",
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8788",
     "deploy": "node -e \"console.error('refusing wrangler deploy: this Worker must stay off public workers.dev'); process.exit(1)\"",
     "test": "node --test --test-reporter spec ../../tests/ingress/mcp-cloudflare.test.mjs"
   },

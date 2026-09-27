@@ -6,23 +6,27 @@ operator facts that are already public in this repository:
 - `commander_health` — this Worker is up
 - `commander_identity` — name, version, and MCP protocol versions
 - `gateway_contract` — documented loopback gateway bind (`127.0.0.1:18791`)
-- `local_action` — one local command, its exit code, and its output
+- `local_action` — disabled compatibility endpoint; no execution
 
-Contract tools are authless. `local_action` runs only after ChefGroep Auth
-(Authentik OIDC) admits the caller with `commander:read` and `commander:execute`.
-There is no authless command path. It runs only in this local Worker process.
-It is not a public device daemon.
+Contract tools are authless. `local_action` preserves fail-closed ChefGroep Auth
+(Authentik OIDC), requiring both `commander:read` and `commander:execute`, then
+returns a fixed disabled error. Its input schema accepts no command or action.
+Crafted requests cannot bypass the disabled state. It never starts a process,
+reads command output, or forwards to a loopback executor.
 
-Configure the same resource-server variables as the gateway
-(`COMMANDER_OAUTH_RESOURCE`, `COMMANDER_OAUTH_AUTHORIZATION_SERVER`,
-`COMMANDER_OAUTH_PLANE`, and either `COMMANDER_OAUTH_JWKS_URL` or the
-introspection pair). The loopback executor reads
-`COMMANDER_OAUTH_SERVICE_TOKEN_FILE` in this process. Put Worker bindings in
-gitignored `.dev.vars`. Do not pass service tokens on the command line.
+Execution can return only through a separately reviewed typed action contract
+using central Commander policy, bounded supervision and audit. OAuth alone is
+not that boundary. The old free-command executor and port 8789 launcher are removed.
 
-It rejects non-loopback request URLs, does not replace `commander-gateway`, does
-not proxy shell, filesystem, or device execution, and does not read service
-secrets into command output. The Wrangler configuration disables `workers.dev`; do not
+The existing gateway resource-server variables configure authentication:
+`COMMANDER_OAUTH_RESOURCE`, `COMMANDER_OAUTH_AUTHORIZATION_SERVER`,
+`COMMANDER_OAUTH_PLANE`, and either `COMMANDER_OAUTH_JWKS_URL` or the introspection
+pair. Configuration never enables execution. Do not copy production secrets into
+local dev bindings; fixtures use generated keys and fake service tokens.
+
+The Worker rejects non-loopback request URLs, does not replace `commander-gateway`,
+and does not proxy shell, filesystem or device execution. The Wrangler
+configuration disables `workers.dev`; do not
 `wrangler deploy` it. `npm run deploy` exits 1. Local loopback proof is `npm start`
 (`http://127.0.0.1:8788/mcp`).
 

@@ -20,14 +20,10 @@ import {
   surfaceIdentity,
 } from './contract.mjs';
 import { ChefAuthError, requireExecuteIdentity } from './chef-auth.mjs';
-import { LocalActionRejection, executeLocalCommand, formatLocalAction } from './local-action.mjs';
+import { LOCAL_ACTION_DISABLED, LocalActionRejection, executeLocalCommand } from './local-action.mjs';
 
 const emptyInput = z.object({}).strict();
-const localActionInput = z
-  .object({
-    command: z.string().max(200),
-  })
-  .strict();
+const localActionInput = emptyInput;
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 
@@ -107,11 +103,11 @@ export const TOOLS = Object.freeze([
   Object.freeze({
     name: 'local_action',
     description:
-      'Run one command in this local Worker dev process and return its exit code and output. Requires ChefGroep Auth (Authentik OIDC) with commander:execute. Not a public device daemon and not a proxy in front of commander-gateway or commanderd. There is no authless command path.',
+      'Local execution is disabled until Commander policy and audit integration exists. ChefGroep Auth (Authentik OIDC) with commander:read and commander:execute still gates this compatibility endpoint. It does not run programs or proxy requests; there is no authless command path.',
     inputSchema: localActionInput,
     call: async () => ({
       isError: true,
-      content: [{ type: 'text', text: 'rejected: ChefGroep Auth required' }],
+      content: [{ type: 'text', text: LOCAL_ACTION_DISABLED }],
     }),
   }),
 ]);
@@ -146,18 +142,8 @@ function jsonRpc(status, payload) {
 async function localActionResponse(request, rpc, env) {
   const id = rpc.id ?? null;
   try {
-    const identity = await requireExecuteIdentity(request.headers.get('authorization'), env);
-    const result = await executeLocalCommand(rpc.params?.arguments?.command, {
-      identity,
-      authorization: request.headers.get('authorization'),
-    });
-    return jsonRpc(200, {
-      jsonrpc: '2.0',
-      id,
-      result: {
-        content: [{ type: 'text', text: formatLocalAction(result) }],
-      },
-    });
+    await requireExecuteIdentity(request.headers.get('authorization'), env);
+    await executeLocalCommand();
   } catch (error) {
     if (error instanceof LocalActionRejection) {
       return jsonRpc(200, {

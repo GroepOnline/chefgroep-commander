@@ -1,81 +1,26 @@
-# CHE-199 Local Preparation Baseline
+# CHE-199 historical local preparation baseline
 
-**Date:** 2026-09-17 15:22 UTC  
-**Location:** Local laptop (joep)  
-**Purpose:** Baseline documentation before vendor-off execution. As of 2026-09-24 the execution hosts are ARM64 `bc-scan-arm` (Commander 0.2.4 compatibility mode) and `bc-scan-2`. Jan is offline. `chef-platform-aws-01` is absent from live Tailscale. `chef-control-az-01` is permanently retired and is not a target or a fallback.
+Recorded: 2026-09-17 15:22 UTC, laptop `joep`. Reclassified during recovery on
+2026-09-26. This is a historical observation, not current infrastructure evidence
+or authority to stop services.
 
-## Local State Assessment
+The original preparation reported no local Commander/vendor processes or relevant
+listeners, and unavailable `chef-ssh`/Kater access in that session. It did not prove
+fleet availability, installed release identity, vendor-off acceptance or ChatGPT
+attachment. Those tool/access observations must not be reused as present blockers.
 
-**Process State:**
+The September 17 plan referred to Jan/AWS and an older release. A September 24 edit
+substituted `bc-scan-arm`/`bc-scan-2`; that substitution did not verify either host
+for execution. Issue [#136](https://github.com/GroepOnline/chefgroep-commander/issues/136)
+contains a dated inventory, including unrelated live runners and a privileged
+legacy runner on `bc-scan-2`. It is a source for follow-up, not canary admission.
+A failed ping alone does not establish that a host is offline.
 
-- No Commander processes running locally
-- No vendor Desktop Commander processes running locally
+Current host selection requires fresh Tailscale plus SSH identity, architecture,
+service and installed-artifact evidence, with unrelated workloads preserved.
+`chef-control-az-01` is permanently retired and must never be used as fallback.
+The 2026-09-26 recovery authorizes read-only verification and source fixes only;
+no deployment, vendor stop, runner start or registration change is authorized.
 
-**Network State:**
-
-- No relevant network listeners (18791, desktopcommander) locally
-
-**Fleet Access:**
-
-- chef-ssh: not available locally
-- Kater MCP: not available locally
-- Fleet SSH access: required for `bc-scan-arm` or `bc-scan-2`
-
-## Prerequisites for CHE-199 Execution
-
-**Required Fleet Access:**
-
-- SSH access to `bc-scan-arm` or `bc-scan-2`
-- Systemd access for vendor service control
-- Network monitoring on that host
-
-**Required ChatGPT Access:**
-
-- ChatGPT Developer Mode access
-- MCP connector configuration capability
-- Alpha endpoint access
-
-**Current Blockers:**
-
-1. No direct fleet SSH access from local environment
-2. Kater MCP not available for fleet access
-3. ChatGPT Developer Mode access not verified
-
-## Alternative Execution Paths
-
-**Option 1: Via Chef-SSH (when available)**
-
-```bash
-# When chef-ssh is available. Host is bc-scan-arm or bc-scan-2.
-chef-ssh bc-scan-arm --command "bash -c '...'"
-```
-
-**Option 2: Via Kater MCP (when available)**
-
-```bash
-# When Kater MCP is available. Target bc-scan-arm or bc-scan-2.
-mcp_call_tool kater fleet_ssh ...
-```
-
-Do not SSH to Jan or `chef-platform-aws-01`. `ssh jan@chef-platform-aws-01` is not a valid path.
-
-## Next Steps
-
-**Immediate:**
-
-1. Obtain fleet SSH access (chef-ssh or manual)
-2. Verify ChatGPT Developer Mode access
-3. Execute Phase 1-5 on `bc-scan-arm` or `bc-scan-2`
-
-**Alternative:**
-
-1. Request fleet access from Joep
-2. Schedule execution when access is available
-3. Document execution timing constraints
-
-## Status
-
-**Phase 1:** Partially complete (local baseline documented)  
-**Phase 2-5:** Blocked until there is fleet access to `bc-scan-arm` or `bc-scan-2`. Jan is not that path.
-
-**Recommendation:** Execute on fleet host when SSH access is available, or schedule for dedicated execution window with proper fleet credentials.
+See the [CHE-199 procedure](../plans/2026-09-17-che-199-vendor-off-execution.md)
+for the evidence needed for a future separately approved canary.

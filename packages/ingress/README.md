@@ -19,6 +19,6 @@ Status fields are provider-neutral: `adapter_id`, `type`, `state`, `healthy`,
 `version`.
 
 `packages/mcp-cloudflare` is not this registry. It is a local Worker
-that reports the loopback gateway contract and runs `local_action` only in that
-local Worker process after ChefGroep Auth (Authentik OIDC). It does not register a `cloudflare`
+that reports the loopback gateway contract. Its `local_action` compatibility
+endpoint is disabled even after ChefGroep Auth (Authentik OIDC); it runs no programs. It does not register a `cloudflare`
 ingress adapter and it does not accept device traffic.
