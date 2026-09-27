@@ -70,6 +70,7 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.doesNotMatch(html, new RegExp(SERVICE_TOKEN));
   assert.doesNotMatch(html, /<script[^>]*>[^<]+/i);
   assert.match(html, /<script type="module" src="\/ui\/connect\.js"><\/script>/i);
+  assert.equal(home.headers.get('referrer-policy'), 'same-origin');
   assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
   assert.doesNotMatch(home.headers.get('content-security-policy'), /unsafe-inline/);
   const connect = await fetch(origin + '/connect');
