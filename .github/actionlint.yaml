@@ -4,3 +4,4 @@ self-hosted-runner:
     - pr-isolated
     - artifact-builder
     - artifact-pr
+    - commander-ci-oci
