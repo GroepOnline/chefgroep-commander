@@ -14,6 +14,14 @@ const proof = fileURLToPath(new URL('../../scripts/prove-mcp-cloudflare.mjs', im
 async function fixture(t, contract = GATEWAY_CONTRACT, redirects = {}) {
   const requests = [];
   const server = http.createServer(async (request, response) => {
+    // Ambient host scanners probe random loopback ports (Go-http-client).
+    // Only the proof under test speaks here; ignore other clients so the
+    // recorded request sequence stays deterministic.
+    if (!/node/i.test(request.headers['user-agent'] || '')) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
     requests.push({ host: request.headers.host, path: request.url });
     if (redirects[request.url]) {
       response.writeHead(307, { location: redirects[request.url] });
