@@ -101,9 +101,12 @@ jobs:
           compression-level: 0
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Never route release credentials or publishing to artifact/PR build runners.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: [self-hosted, Linux, X64, artifact-builder]
+    runs-on:
+      group: commander-release-publisher
+      labels: [self-hosted, Linux, X64, release-publisher]
     timeout-minutes: 10
     permissions:
       contents: write
