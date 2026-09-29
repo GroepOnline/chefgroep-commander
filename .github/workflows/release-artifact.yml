@@ -63,10 +63,20 @@ jobs:
       - name: Reject product version drift before expensive build
         run: node scripts/check-version-sync.mjs
       # The OCI commander pool image ships zig/cargo-zigbuild but not every
-      # cross-compile std; ephemeral runners are disposable so add per-job.
-      - name: Ensure cross-compile rust target present
+      # cross-compile std/tool; ephemeral runners are disposable so add per-job.
+      - name: Ensure cross-compile toolchain present
         if: matrix.cross
-        run: rustup target add "${{ matrix.target }}"
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add "${{ matrix.target }}"
+          pkgs=(binutils-aarch64-linux-gnu)
+          if [[ "$(id -u)" == 0 ]]; then
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${pkgs[@]}"
+          else
+            sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${pkgs[@]}"
+          fi
+          command -v aarch64-linux-gnu-objdump >/dev/null
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
