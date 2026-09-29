@@ -20,7 +20,7 @@ native_target_arch() {
 }
 
 native_exec() {
-  local target="$1" arch host
+  local target="$1" arch host sysroot
   shift
   arch="$(native_target_arch "$target")" || { echo "unsupported native target: $target" >&2; return 127; }
   host="$(host_native_arch)" || { echo "unsupported native host: $(uname -s)/$(uname -m)" >&2; return 127; }
@@ -29,8 +29,11 @@ native_exec() {
     return
   fi
   command -v "qemu-$arch" >/dev/null 2>&1 || { echo "qemu-$arch is required to probe $target on $host" >&2; return 127; }
-  [[ -d "/usr/$arch-linux-gnu/lib" ]] || { echo "/usr/$arch-linux-gnu sysroot is required to probe $target on $host" >&2; return 127; }
-  "qemu-$arch" -L "/usr/$arch-linux-gnu" "$@"
+  # Rootless runners provision the foreign sysroot outside /usr; the default
+  # keeps the historical installed location. Missing either fails closed (127).
+  sysroot="${COMMANDER_NATIVE_CROSS_SYSROOT:-/usr/$arch-linux-gnu}"
+  [[ -d "$sysroot/lib" ]] || { echo "$sysroot sysroot is required to probe $target on $host" >&2; return 127; }
+  "qemu-$arch" -L "$sysroot" "$@"
 }
 
 native_objdump() {

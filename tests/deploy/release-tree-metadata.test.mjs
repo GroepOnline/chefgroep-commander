@@ -17,6 +17,11 @@ test('release metadata is one walk that binds path, type and permission identity
   const bin = path.join(dir, 'bin');
   const calls = path.join(dir, 'calls');
   fs.mkdirSync(tree); fs.mkdirSync(bin);
+  // k8s emptyDir volumes provisioned with fsGroup carry the setgid bit, which
+  // mkdir inherits (OCI lane: tree reads d2755 while node masks to d755).
+  // Pin a deterministic baseline; the swap-detection below still proves the
+  // metadata identity is path-bound and permission-sensitive.
+  fs.chmodSync(tree, 0o755);
   for (let i = 0; i < 1000; i++) fs.writeFileSync(path.join(tree, `file-${i}`), '', { mode: 0o600 });
   const unusual = 'space tab\tnewline\nfile';
   fs.writeFileSync(path.join(tree, unusual), '', { mode: 0o700 });
