@@ -240,34 +240,34 @@ test('CodeQL prepares pinned Node before TypeScript extraction', () => {
   assert.match(codeql.slice(setup, initialize), /node-version: '22\.23\.2'/);
 });
 
-test('CodeQL scans pull requests on pr-isolated self-hosted runners', () => {
+test('CodeQL scans pull requests on the isolated OCI runner lane', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
   assert.match(codeql, /^  pull_request:\s*$/m);
-  assert.match(analyze, /github\.event_name == 'pull_request'.*pr-isolated.*heavy/);
-  assert.doesNotMatch(analyze, /ubuntu-latest/);
+  assert.match(
+    analyze,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
+  assert.doesNotMatch(analyze, /ubuntu-latest|pr-isolated|heavy-ci|labels:.*heavy/);
   assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.match(codeql, /persist-credentials: false/);
   assert.match(analyze, /paths-ignore:/);
   assert.match(analyze, /- vendor/);
 });
 
-test('CodeQL separates PR and trusted runner selection with bounded resources', () => {
+test('CodeQL keeps isolated OCI selection and bounded resources', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
-  const selector = analyze.match(/^    runs-on: (.+)$/m)?.[1] || '';
-  const routes = [...selector.matchAll(/fromJSON\('([^']+)'\)/g)].map((match) => JSON.parse(match[1]));
-  assert.deepEqual(routes, [
-    ['self-hosted', 'Linux', 'X64', 'pr-isolated'],
-    { group: 'heavy-ci', labels: ['self-hosted', 'Linux', 'X64', 'heavy'] },
-  ]);
+  assert.match(
+    analyze,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   assert.match(analyze, /^      max-parallel: 1\s*$/m);
   // Both phases need explicit bounds: the host may advertise more RAM/CPUs
   // than the runner's cgroup permits.
   for (const phase of ['init', 'analyze']) {
     const step = analyze.match(new RegExp(`uses: github/codeql-action/${phase}@[^\\n]+\\n        with:([\\s\\S]*?)(?=^      -|$(?![\\s\\S]))`, 'm'))?.[1] || '';
     assert.match(step, /^          ram: 3072\s*$/m, phase);
-    // The shared Spot host has two total vCPUs across six services.
     assert.match(step, /^          threads: 1\s*$/m, phase);
   }
 });
