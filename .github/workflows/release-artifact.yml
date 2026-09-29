@@ -30,7 +30,9 @@ jobs:
           - arch: X64
             target: aarch64-unknown-linux-gnu
             cross: true
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON(format('["self-hosted","Linux","{0}","artifact-pr"]', matrix.arch)) || fromJSON(format('["self-hosted","Linux","{0}","artifact-builder"]', matrix.arch)) }}
+    # PR artifact builds ride the OCI commander pool (az artifact-pr runners retired);
+    # tag builds keep artifact-builder for the dedicated release publisher.
+    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["commander-ci-oci"]') || fromJSON(format('["self-hosted","Linux","{0}","artifact-builder"]', matrix.arch)) }}
     timeout-minutes: 30
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
