@@ -63,20 +63,24 @@ jobs:
       - name: Reject product version drift before expensive build
         run: node scripts/check-version-sync.mjs
       # The OCI commander pool image ships zig/cargo-zigbuild but not every
-      # cross-compile std/tool; ephemeral runners are disposable so add per-job.
+      # cross-compile tool; ephemeral runners are disposable so add per-job.
+      # The runner container is non-root with no-new-privileges (no apt/sudo);
+      # llvm-tools' llvm-objdump provides the same -T dynamic-symbol output
+      # (GLIBC_* versions) that build-native-release-artifact.sh verifies.
       - name: Ensure cross-compile toolchain present
         if: matrix.cross
         shell: bash
         run: |
           set -euo pipefail
           rustup target add "${{ matrix.target }}"
-          pkgs=(binutils-aarch64-linux-gnu)
-          if [[ "$(id -u)" == 0 ]]; then
-            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${pkgs[@]}"
-          else
-            sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${pkgs[@]}"
-          fi
-          command -v aarch64-linux-gnu-objdump >/dev/null
+          rust_home="$(dirname "$(dirname "$(command -v rustup)")")"
+          llvm_objdump="$(find "$rust_home/.rustup/toolchains" -type f -name llvm-objdump -print -quit)"
+          [[ -n "$llvm_objdump" ]] || { echo "llvm-objdump not found in rustup toolchains" >&2; exit 1; }
+          shim_dir="$RUNNER_TEMP/crossbin"; mkdir -p "$shim_dir"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$llvm_objdump" > "$shim_dir/aarch64-linux-gnu-objdump"
+          chmod +x "$shim_dir/aarch64-linux-gnu-objdump"
+          echo "$shim_dir" >> "$GITHUB_PATH"
+          "$shim_dir/aarch64-linux-gnu-objdump" --version | head -1
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
