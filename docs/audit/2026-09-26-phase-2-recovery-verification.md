@@ -1,7 +1,7 @@
 # Phase 2 recovery verification
 
-**Base:** `origin/main@9690c95c92d9440b966a0ff302b5ae995c923945`  
-**Worktree branch:** `fix/recovery-verification-isolation`  
+**Base:** `origin/main@9690c95c92d9440b966a0ff302b5ae995c923945`
+**Worktree branch:** `fix/recovery-verification-isolation`
 **Scope:** semantic recovery review and isolated regression checks; no runner, fleet,
 release, or production mutation.
 
