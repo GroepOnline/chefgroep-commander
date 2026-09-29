@@ -9,11 +9,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Head-scoped during OCI recovery: a 42h-wedged queued run from the
-  # admission-hold era pins the plain per-ref group forever (GitHub keeps
-  # pending runs waiting and cancel-in-progress only reaps running runs).
-  # Keying on head SHA still serializes re-runs of the same commit.
-  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.head.sha || github.sha }}
+  # Stable per PR/ref so a new revision cancels superseded OCI work. Keep a
+  # recovery namespace suffix to avoid reusing the historical wedged plain-ref
+  # group from the admission-hold era.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-oci-recovery-v2
   cancel-in-progress: true
 
 jobs:
