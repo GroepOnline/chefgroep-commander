@@ -40,7 +40,7 @@ export class SessionStore {
       return existing;
     }
 
-    const overlay = { ...(envOverlay || {}) };
+    const overlay = envOverlay ? { ...envOverlay } : {};
     const record = {
       device_id: this.device_id,
       session_id: sid,
@@ -78,7 +78,8 @@ export class SessionStore {
 
   childEnv(session_id, extraOverlay = {}) {
     const record = this.sessions.get(session_id);
-    const overlay = { ...(record?.env_overlay || {}), ...extraOverlay };
+    const baseOverlay = record?.env_overlay ? { ...record.env_overlay } : {};
+    const overlay = { ...baseOverlay, ...extraOverlay };
     return buildChildEnv(overlay);
   }
 
