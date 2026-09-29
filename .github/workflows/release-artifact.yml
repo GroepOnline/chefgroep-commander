@@ -62,6 +62,11 @@ jobs:
           node-version: '22'
       - name: Reject product version drift before expensive build
         run: node scripts/check-version-sync.mjs
+      # The OCI commander pool image ships zig/cargo-zigbuild but not every
+      # cross-compile std; ephemeral runners are disposable so add per-job.
+      - name: Ensure cross-compile rust target present
+        if: matrix.cross
+        run: rustup target add "${{ matrix.target }}"
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
