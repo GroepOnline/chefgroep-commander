@@ -73,9 +73,13 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add "${{ matrix.target }}"
-          rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
-          llvm_objdump="$(find "$rustup_home/toolchains" -type f -name llvm-objdump -print -quit)"
-          [[ -n "$llvm_objdump" ]] || { echo "llvm-objdump not found in rustup toolchains" >&2; exit 1; }
+          # The pool image ships no llvm-tools component; install it per job
+          # (rustup is user-writable) and resolve the archive through the
+          # active toolchain instead of a guessed RUSTUP_HOME.
+          rustup component add llvm-tools-preview
+          toolchain_root="$(rustc --print sysroot)"
+          llvm_objdump="$(find "$toolchain_root" -type f -name llvm-objdump -print -quit)"
+          [[ -n "$llvm_objdump" ]] || { echo "llvm-objdump not found under $toolchain_root" >&2; exit 1; }
           shim_dir="$RUNNER_TEMP/crossbin"; mkdir -p "$shim_dir"
           printf '#!/bin/sh\nexec "%s" "$@"\n' "$llvm_objdump" > "$shim_dir/aarch64-linux-gnu-objdump"
           chmod +x "$shim_dir/aarch64-linux-gnu-objdump"
