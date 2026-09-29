@@ -73,8 +73,8 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add "${{ matrix.target }}"
-          rust_home="$(dirname "$(dirname "$(command -v rustup)")")"
-          llvm_objdump="$(find "$rust_home/.rustup/toolchains" -type f -name llvm-objdump -print -quit)"
+          rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+          llvm_objdump="$(find "$rustup_home/toolchains" -type f -name llvm-objdump -print -quit)"
           [[ -n "$llvm_objdump" ]] || { echo "llvm-objdump not found in rustup toolchains" >&2; exit 1; }
           shim_dir="$RUNNER_TEMP/crossbin"; mkdir -p "$shim_dir"
           printf '#!/bin/sh\nexec "%s" "$@"\n' "$llvm_objdump" > "$shim_dir/aarch64-linux-gnu-objdump"
