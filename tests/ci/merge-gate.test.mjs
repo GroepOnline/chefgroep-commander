@@ -158,10 +158,18 @@ test('minimum Node compatibility gate matches package and release runtime author
 
 test('nonpublishing artifact smoke uses the isolated pinned Zig backend for every event', () => {
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
+  // OCI cutover (#143): the smoke runs on the isolated ephemeral lane, never
+  // on a shared host lane or a privileged publisher lane.
+  assert.match(
+    smoke,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   // The job's fork guard may reference the event; the build steps must not
   // select a privileged artifact-builder or switch backend at runtime.
-  const smokeExecution = smoke.split('\n').filter((line) => !/^    if: /.test(line)).join('\n');
+  const smokeExecution = smoke
+    .split('\n')
+    .filter((line) => !/^    if: /.test(line))
+    .join('\n');
   assert.doesNotMatch(smokeExecution, /artifact-builder|github\.event_name|GITHUB_EVENT_NAME/);
   assert.match(smoke, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
   assert.match(
@@ -189,21 +197,35 @@ test('isolated artifact smoke retains native installation and gateway assertions
 
 test('release artifacts retain isolated PR builds and trusted container publishing', () => {
   const build = jobBlock(artifactWorkflow, 'build');
-  assert.match(build, /github\.event_name == 'pull_request'.*artifact-pr.*artifact-builder/);
+  // OCI cutover (#143): PR artifact builds ride the commander-ci-oci pool;
+  // only tag builds keep the trusted artifact-builder lane.
+  assert.match(build, /github\.event_name == 'pull_request'.*commander-ci-oci.*artifact-builder/);
+  assert.doesNotMatch(build, /runs-on: .*artifact-pr/);
   assert.match(build, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
-  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ \(github\.event_name == 'pull_request' \|\| matrix\.cross\)/);
+  assert.match(
+    build,
+    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ \(github\.event_name == 'pull_request' \|\| matrix\.cross\)/
+  );
   const publish = jobBlock(artifactWorkflow, 'publish');
   assert.match(publish, /^    runs-on: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m);
   assert.match(publish, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
 });
 
 test('pull-request CI never routes native execution through a generic heavy lane', () => {
+  // OCI cutover (#143): PR native execution runs on the isolated ephemeral
+  // lane; the generic heavy lane stays out of the PR path.
   const native = jobBlock(workflow, 'native');
-  assert.match(native, /github\.event_name == 'pull_request'.*pr-isolated.*heavy/);
+  assert.match(
+    native,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   assert.doesNotMatch(native, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
+  assert.match(
+    smoke,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   assert.doesNotMatch(smoke, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 });
 
@@ -227,48 +249,65 @@ test('CodeQL prepares pinned Node before TypeScript extraction', () => {
   assert.match(codeql.slice(setup, initialize), /node-version: '22\.23\.2'/);
 });
 
-test('CodeQL scans pull requests on pr-isolated self-hosted runners', () => {
+test('CodeQL scans pull requests on the isolated OCI runner lane', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
   assert.match(codeql, /^  pull_request:\s*$/m);
-  assert.match(analyze, /github\.event_name == 'pull_request'.*pr-isolated.*heavy/);
-  assert.doesNotMatch(analyze, /ubuntu-latest/);
+  assert.match(
+    analyze,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
+  assert.doesNotMatch(analyze, /ubuntu-latest|pr-isolated|heavy-ci|labels:.*heavy/);
   assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.match(codeql, /persist-credentials: false/);
   assert.match(analyze, /paths-ignore:/);
   assert.match(analyze, /- vendor/);
 });
 
-test('CodeQL separates PR and trusted runner selection with bounded resources', () => {
+test('CodeQL keeps isolated OCI selection and bounded resources', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
-  const selector = analyze.match(/^    runs-on: (.+)$/m)?.[1] || '';
-  const routes = [...selector.matchAll(/fromJSON\('([^']+)'\)/g)].map((match) => JSON.parse(match[1]));
-  assert.deepEqual(routes, [
-    ['self-hosted', 'Linux', 'X64', 'pr-isolated'],
-    { group: 'heavy-ci', labels: ['self-hosted', 'Linux', 'X64', 'heavy'] },
-  ]);
+  assert.match(
+    analyze,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   assert.match(analyze, /^      max-parallel: 1\s*$/m);
   // Both phases need explicit bounds: the host may advertise more RAM/CPUs
   // than the runner's cgroup permits.
   for (const phase of ['init', 'analyze']) {
-    const step = analyze.match(new RegExp(`uses: github/codeql-action/${phase}@[^\\n]+\\n        with:([\\s\\S]*?)(?=^      -|$(?![\\s\\S]))`, 'm'))?.[1] || '';
+    const step =
+      analyze.match(
+        new RegExp(
+          `uses: github/codeql-action/${phase}@[^\\n]+\\n        with:([\\s\\S]*?)(?=^      -|$(?![\\s\\S]))`,
+          'm'
+        )
+      )?.[1] || '';
     assert.match(step, /^          ram: 3072\s*$/m, phase);
-    // The shared Spot host has two total vCPUs across six services.
     assert.match(step, /^          threads: 1\s*$/m, phase);
   }
 });
 
 test('shared privileged runners reject fork PR payloads before checkout', () => {
-  const guard = /if: (?:always\(\) && !cancelled\(\) && \()?github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/;
+  const guard =
+    /if: (?:always\(\) && !cancelled\(\) && \()?github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/;
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-  for (const name of ['quality', 'node-tests', 'node-compat', 'native', 'security', 'artifact-smoke']) {
+  for (const name of [
+    'quality',
+    'node-tests',
+    'node-compat',
+    'native',
+    'security',
+    'artifact-smoke',
+  ]) {
     assert.match(jobBlock(ci, name), guard, name);
   }
   const gate = jobBlock(ci, 'merge-gate');
   assert.match(gate, /if: always\(\)/);
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   assert.match(jobBlock(codeql, 'analyze'), guard);
-  const artifacts = fs.readFileSync(path.join(ROOT, '.github/workflows/release-artifact.yml'), 'utf8');
+  const artifacts = fs.readFileSync(
+    path.join(ROOT, '.github/workflows/release-artifact.yml'),
+    'utf8'
+  );
   assert.match(jobBlock(artifacts, 'build'), guard);
 });
