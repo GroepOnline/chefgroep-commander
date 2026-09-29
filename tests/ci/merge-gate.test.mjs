@@ -158,7 +158,12 @@ test('minimum Node compatibility gate matches package and release runtime author
 
 test('nonpublishing artifact smoke uses the isolated pinned Zig backend for every event', () => {
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
+  // OCI cutover (#143): the smoke runs on the isolated ephemeral lane, never
+  // on a shared host lane or a privileged publisher lane.
+  assert.match(
+    smoke,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   // The job's fork guard may reference the event; the build steps must not
   // select a privileged artifact-builder or switch backend at runtime.
   const smokeExecution = smoke.split('\n').filter((line) => !/^    if: /.test(line)).join('\n');
@@ -198,12 +203,20 @@ test('release artifacts retain isolated PR builds and trusted container publishi
 });
 
 test('pull-request CI never routes native execution through a generic heavy lane', () => {
+  // OCI cutover (#143): PR native execution runs on the isolated ephemeral
+  // lane; the generic heavy lane stays out of the PR path.
   const native = jobBlock(workflow, 'native');
-  assert.match(native, /github\.event_name == 'pull_request'.*pr-isolated.*heavy/);
+  assert.match(
+    native,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   assert.doesNotMatch(native, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
+  assert.match(
+    smoke,
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+  );
   assert.doesNotMatch(smoke, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 });
 
