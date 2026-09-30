@@ -70,6 +70,7 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.doesNotMatch(html, new RegExp(SERVICE_TOKEN));
   assert.doesNotMatch(html, /<script[^>]*>[^<]+/i);
   assert.match(html, /<script type="module" src="\/ui\/connect\.js"><\/script>/i);
+  assert.equal(home.headers.get('referrer-policy'), 'same-origin');
   assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
   assert.doesNotMatch(home.headers.get('content-security-policy'), /unsafe-inline/);
   const connect = await fetch(origin + '/connect');
@@ -323,6 +324,18 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
   assert.equal(denied.status, 403);
   const page = await (await fetch(origin + '/app', { headers: { Cookie: sessionCookie } })).text();
   const csrf = /name="csrf" value="([^"]+)"/.exec(page)[1];
+  const crossOrigin = await fetch(origin + '/app/logout', {
+    method: 'POST',
+    headers: {
+      Cookie: sessionCookie,
+      Origin: 'https://attacker.example',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: `csrf=${csrf}`,
+    redirect: 'manual',
+  });
+  assert.equal(crossOrigin.status, 403);
+  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 200);
   const loggedOut = await fetch(origin + '/app/logout', {
     method: 'POST',
     headers: {
