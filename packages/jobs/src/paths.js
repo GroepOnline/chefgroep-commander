@@ -55,11 +55,12 @@ export function assertIsolatedStatePath(dirPath) {
       );
     }
   }
+  return canonical;
 }
 
 export function ensureStateDir(dirPath) {
   if (!dirPath) return null;
-  assertIsolatedStatePath(dirPath);
-  fs.mkdirSync(dirPath, { recursive: true, mode: 0o700 });
-  return path.resolve(dirPath);
+  const safeDir = assertIsolatedStatePath(dirPath);
+  fs.mkdirSync(safeDir, { recursive: true, mode: 0o700 });
+  return safeDir;
 }
