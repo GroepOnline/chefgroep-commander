@@ -73,6 +73,18 @@ test('job state refuses live Desktop Commander home dirs', async () => {
       () => new SessionStore({ device_id: newId('dev'), persistDir: path.join(home, '.desktop-commander-device') }),
       JobsPathError,
     );
+
+    const alias = path.join(home, 'safe-looking-job-state');
+    const nestedTarget = path.join(home, '.claude-server-commander', 'nested');
+    await fs.symlink(path.join(home, '.claude-server-commander'), alias);
+    assert.throws(
+      () => new SessionStore({ device_id: newId('dev'), persistDir: path.join(alias, 'nested') }),
+      JobsPathError,
+    );
+    await assert.rejects(
+      () => fs.access(nestedTarget),
+      (error) => error?.code === 'ENOENT',
+    );
   } finally {
     process.env.HOME = prev;
     await fs.rm(home, { recursive: true, force: true });
