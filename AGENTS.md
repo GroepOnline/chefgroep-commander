@@ -34,7 +34,8 @@ only to a closed or superseded PR unless the task explicitly names that historic
 branch. After any rewritten push, fetch the PR again and record the new exact head.
 For rebase/force-push, carry the live proof into the command as
 CHEFGROEP_PR_LATCH='<pr>:<headRefName>:<headOid>'; the global Droid hook verifies
-the checked-out branch and origin/<branch> locally. Use
+the checked-out branch and origin/<branch> locally (workstation-local hook, not
+committed in this repo — unenforced where the hook is absent). Use
 CHEFGROEP_NONPR_REWRITE=1 only for an explicitly non-PR rewrite.
 
 Treat command timeout or cancellation as `UNKNOWN`, never as proof that a Git command
