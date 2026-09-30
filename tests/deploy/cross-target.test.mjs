@@ -123,11 +123,11 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   assert.doesNotMatch(workflow, /arch: ARM64/);
   assert.match(
     workflow,
-    /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request' && !matrix\.cross && 'rust:/
+    /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m
   );
   assert.match(
     workflow,
-    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ \(github\.event_name == 'pull_request' \|\| matrix\.cross\) && format\('\{0\}\.2\.36', matrix\.target\)/
+    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/
   );
   assert.match(
     workflow,
@@ -150,8 +150,8 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   );
 });
 
-test('artifact runner bootstrap provisions and verifies the aarch64 cross lane', () => {
-  const bootstrap = fs.readFileSync('deploy/ci-runners/bootstrap-az-spot-runner.sh', 'utf8');
+test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane', () => {
+  const bootstrap = fs.readFileSync('deploy/ci-runners/bootstrap-runner-toolchain.sh', 'utf8');
   for (const pkg of ['qemu-user', 'binutils-aarch64-linux-gnu', 'libc6-arm64-cross'])
     assert.match(bootstrap, new RegExp(`need\\+=\\(${pkg}\\)`));
   assert.match(

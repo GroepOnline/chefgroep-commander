@@ -1,8 +1,8 @@
 # Advanced CodeQL on ChefGroep self-hosted runners only.
 # Default GitHub setups (dynamic code-scanning + code-quality on GitHub-hosted)
 # must stay not-configured — they bill GitHub-hosted minutes and fail when the
-# org spending limit is hit. Main/weekly scans use the heavy-ci group.
-# PR scans retain the existing pr-isolated route while fleet placement converges.
+# org spending limit is hit. Main/weekly scans use the commander-ci-ephemeral
+# group (commander-ci-oci label); PR scans use the same OCI route.
 name: codeql
 
 on:

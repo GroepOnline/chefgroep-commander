@@ -1,34 +1,13 @@
 #!/usr/bin/env bash
-# Idempotent provisioning for the az-spot-commander runners on az-spot-runner-01.
-# Run ON the VM as runneradm (see register-az-spot-commander-runners.sh on the
-# laptop for the full flow). Pins must match the assertions in ci.yml:
-# rustc 1.98.0, zig 0.16.0, cargo-zigbuild 0.23.4.
-#
-#   bootstrap-az-spot-runner.sh tools              # install/repair toolchain
-#   bootstrap-az-spot-runner.sh verify             # fail-closed pin check
-#   RUNNER_TOKEN=... bootstrap-az-spot-runner.sh register <slot>
-#
-# Slots: az-spot-commander-ci (pr-isolated,heavy),
-#        az-spot-commander-ci-2 (pr-isolated),
-#        az-spot-commander-artifact (artifact-pr).
+# Shared Commander release/CI toolchain provisioning. No runner registration or cloud-host logic.
 set -euo pipefail
 
-REPO_URL="https://github.com/GroepOnline/chefgroep-commander"
 RUNNER_VERSION="2.337.0"
 RUNNER_SHA256="70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613"
 RUST_TOOLCHAIN="1.98.0"
 ZIGLANG_VERSION="0.16.0"
 CARGO_ZIGBUILD_VERSION="0.23.4"
 RUNNER_ROOT="$HOME/actions-runners"
-
-slot_labels() {
-  case "$1" in
-    az-spot-commander-ci)       echo "pr-isolated,heavy" ;;
-    az-spot-commander-ci-2)     echo "pr-isolated" ;;
-    az-spot-commander-artifact) echo "artifact-pr" ;;
-    *) echo "unknown slot: $1" >&2; return 2 ;;
-  esac
-}
 
 install_system_deps() {
   local need=()
@@ -94,52 +73,12 @@ verify() {
   [ "$("$HOME/.cargo/bin/cargo-zigbuild" -V | awk '{print $2}')" = "$CARGO_ZIGBUILD_VERSION" ] || { echo "FAIL cargo-zigbuild $CARGO_ZIGBUILD_VERSION"; fail=1; }
   "$HOME/.cargo/bin/rustup" target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -qx aarch64-unknown-linux-gnu || { echo "FAIL rust target aarch64-unknown-linux-gnu"; fail=1; }
   command -v qemu-aarch64 >/dev/null && command -v aarch64-linux-gnu-objdump >/dev/null && [ -d /usr/aarch64-linux-gnu/lib ] || { echo "FAIL aarch64 cross probe tools"; fail=1; }
-  [ "$("$RUNNER_ROOT/az-spot-commander-ci/config.sh" --version 2>/dev/null || echo none)" = "$RUNNER_VERSION" ] || echo "note: runner ci slot not provisioned yet"
   [ "$fail" = 0 ] && echo "verify OK: rustc=$RUST_TOOLCHAIN zig=$ZIGLANG_VERSION cargo-zigbuild=$CARGO_ZIGBUILD_VERSION"
   exit "$fail"
 }
 
-register_slot() {
-  umask 077
-  local slot="$1"
-  local dir="$RUNNER_ROOT/$slot"
-  [ -n "${RUNNER_TOKEN:-}" ] || { echo "RUNNER_TOKEN env required" >&2; exit 2; }
-  local labels; labels="$(slot_labels "$slot")"
-  [ ! -L "$dir" ] && [ ! -L "$dir/.runner" ] && [ ! -L "$dir/.service" ] || { echo "symlinked runner directory/registration refused" >&2; exit 1; }
-  mkdir -p "$dir"
-  chmod 700 "$dir"
-  for credential in "$dir/.credentials" "$dir/.credentials_rsaparams"; do
-    [ ! -L "$credential" ] || { echo "symlinked runner credential refused" >&2; exit 1; }
-    [ ! -f "$credential" ] || chmod 600 "$credential"
-  done
-  if [ ! -f "$dir/.runner" ]; then
-    local tarball="$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
-    if [ ! -f "$tarball" ] || ! printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check --status; then
-      echo "runner tarball missing or failed digest check; run: $0 tools" >&2
-      exit 1
-    fi
-    tar -xzf "$tarball" -C "$dir"
-    "$dir/config.sh" --unattended --url "$REPO_URL" --token "$RUNNER_TOKEN" \
-      --name "$slot" --labels "$labels" --replace
-  fi
-  # Registration and systemd installation are separate steps. Recover a prior
-  # interrupted install without minting another runner identity. svc.sh requires
-  # root for system units, but the installed service must run as this operator.
-  if [ ! -f "$dir/.service" ]; then
-    sudo -n "$dir/svc.sh" install "$(id -un)"
-  fi
-  # config.sh may regenerate these files even when the directory already existed.
-  for credential in "$dir/.credentials" "$dir/.credentials_rsaparams"; do
-    [ ! -L "$credential" ] || { echo "symlinked runner credential refused" >&2; exit 1; }
-    [ ! -f "$credential" ] || chmod 600 "$credential"
-  done
-  sudo -n "$dir/svc.sh" start
-  systemctl is-active "actions.runner.GroepOnline-chefgroep-commander.$slot.service"
-}
-
 case "${1:-}" in
-  tools)    install_tools ;;
-  verify)   verify ;;
-  register) register_slot "${2:?slot required}" ;;
-  *) echo "usage: $0 tools|verify|register <slot>" >&2; exit 2 ;;
+  tools)  install_tools ;;
+  verify) verify ;;
+  *) echo "usage: $0 tools|verify" >&2; exit 2 ;;
 esac
