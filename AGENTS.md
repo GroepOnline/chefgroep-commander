@@ -19,6 +19,36 @@ fleet/CI lane. Rust commands below describe cloud/fleet validation only.
 
 Work autonomously. Inspect before changing. Prefer small reviewable commits grouped by architectural concern. Keep evidence in the repository. Do not stop for minor implementation choices when the docs already define the direction.
 
+## Execution latches
+
+Before any write, rebase, push, runner change, or remote-host operation, establish the
+current execution identity from live state. Record `hostname`, `realpath "$PWD"`,
+`git rev-parse --show-toplevel`, current branch, `HEAD`, and `origin`. Paths from a
+handoff are evidence, not machine identity. Never infer that an SSH target is remote
+because it has a familiar name; refuse an SSH hop to the current hostname.
+
+For a PR mutation, resolve the PR again immediately before the mutation and latch its
+`state`, `headRefName`, and head OID. The checked-out branch and remote head must match
+that live PR. Do not rebase, force-push, or otherwise rewrite a branch that belongs
+only to a closed or superseded PR unless the task explicitly names that historical
+branch. After any rewritten push, fetch the PR again and record the new exact head.
+For rebase/force-push, carry the live proof into the command as
+CHEFGROEP_PR_LATCH='<pr>:<headRefName>:<headOid>'; the global Droid hook verifies
+the checked-out branch and origin/<branch> locally. Use
+CHEFGROEP_NONPR_REWRITE=1 only for an explicitly non-PR rewrite.
+
+Treat command timeout or cancellation as `UNKNOWN`, never as proof that a Git command
+failed or succeeded. `git commit` and `git push` may run repository hooks and full test
+suites; run them with a long/background execution path when needed, then inspect
+`HEAD`, index/worktree state, remote ref, and CI before retrying.
+
+Before starting a runner supervisor, container, daemon, or other long-lived process,
+check for an existing owner by stable process/container/service identity. Do not start
+a second supervisor for the same runner/container name. After interrupted process
+work, inspect live PIDs/containers first; clean up only processes proven to belong to
+this task. A session must not finish with an in-progress rebase/merge/cherry-pick or
+an unexplained duplicate supervisor.
+
 ## Hard boundaries
 
 - Do not modify or restart the currently installed Desktop Commander service on any fleet machine during bootstrap.
