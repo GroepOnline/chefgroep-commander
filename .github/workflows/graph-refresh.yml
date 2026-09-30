@@ -35,7 +35,11 @@ jobs:
       contents: write
       pull-requests: write
     # Trusted main/schedule only; never run a write token on untrusted PR code.
-    runs-on: [self-hosted, Linux, X64, heavy]
+    # OCI cutover (#143): the retired 'heavy' Azure Spot lane no longer exists;
+    # main-only work rides the same repo-scoped ephemeral pool as other trusted CI.
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -52,7 +56,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          command -v gh >/dev/null || { echo 'GitHub CLI required on the authorized heavy runner.' >&2; exit 1; }
+          # The ephemeral OCI image ships no GitHub CLI; install the pinned copy.
+          eval "$(bash scripts/ci/install-ci-tool.sh gh)"
+          gh --version
           node scripts/generate-agent-graph.mjs
           node scripts/generate-agent-graph.mjs --check
           git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md

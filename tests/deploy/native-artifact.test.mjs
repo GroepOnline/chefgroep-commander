@@ -592,14 +592,17 @@ test('artifact workflow is locked to exact-head native build and strict installe
     ?.split('- name:')[0];
   assert.match(buildStep, /COMMANDER_RUNTIME_DEPS_CACHE: '0'/);
   assert.match(builder, /COMMANDER_RUNTIME_DEPS_CACHE=0 \\\nCOMMANDER_NATIVE_BINARY=/);
-  assert.match(workflow, /rust:1\.98\.0-bookworm@sha256:[a-f0-9]{64}/);
+  // Every build event uses the pinned Zig backend on the ephemeral OCI pool;
+  // the container build image lane is retired with the publisher-host builds.
+  assert.match(workflow, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
+  assert.match(workflow, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/);
   assert.match(workflow, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
   assert.match(workflow, /commander-ci-oci/);
-  assert.match(workflow, /artifact-builder/);
+  assert.match(workflow, /group: commander-release-publisher/);
   assert.doesNotMatch(workflow, /heavy, artifact-builder/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /install-artifact\.sh/);
-  assert.match(workflow, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(workflow, /if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
   assert.match(workflow, /check-release-publish-gates\.mjs/);
   assert.match(workflow, /tags: \['v\*'\]/);
   assert.match(workflow, /Resolve commit identity/);

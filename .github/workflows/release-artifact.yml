@@ -30,9 +30,16 @@ jobs:
           - arch: X64
             target: aarch64-unknown-linux-gnu
             cross: true
-    # PR artifact builds require both the repo-scoped OCI runner group and its
-    # lane label; tag builds keep artifact-builder for the dedicated publisher.
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('{"group":"commander-ci-ephemeral","labels":"commander-ci-oci"}') || fromJSON(format('["self-hosted","Linux","{0}","artifact-builder"]', matrix.arch)) }}
+    # All artifact builds (PR, main, tag) ride the repo-scoped OCI commander
+    # pool with the pinned Zig backend; the trusted publisher host no longer
+    # builds (it has no rustup and its container bind-mount build fails), and
+    # untrusted code must never reach it anyway. Integrity does not depend on
+    # the builder: each artifact is built twice and digests compared, the
+    # installer dry-run verifies the manifest, and the tag-gated publish job
+    # re-verifies manifest/source/digest identity on the trusted runner.
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 30
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -123,8 +130,8 @@ jobs:
         shell: bash
         env:
           COMMANDER_RUNTIME_DEPS_CACHE: '0'
-          COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && !matrix.cross && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
-          COMMANDER_NATIVE_ZIG_TARGET: ${{ (github.event_name == 'pull_request' || matrix.cross) && format('{0}.2.36', matrix.target) || '' }}
+          COMMANDER_NATIVE_BUILD_IMAGE: ''
+          COMMANDER_NATIVE_ZIG_TARGET: ${{ format('{0}.2.36', matrix.target) }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
@@ -160,9 +167,14 @@ jobs:
           compression-level: 0
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Never route release credentials or publishing to the ephemeral build
+    # pool. Publishing is tag-gated, runs only on the dedicated trusted
+    # publisher runner group, and re-verifies artifact identity there.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: [self-hosted, Linux, X64, artifact-builder]
+    runs-on:
+      group: commander-release-publisher
+      labels: [self-hosted, Linux, X64, artifact-builder]
     timeout-minutes: 10
     permissions:
       contents: write
