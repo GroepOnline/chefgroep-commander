@@ -1,0 +1,40 @@
+name: Sentry Error Triage
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'  # Every 6 hours
+  workflow_dispatch:
+
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    if: vars.SENTRY_ENABLED == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Fetch Sentry errors
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ secrets.SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ secrets.SENTRY_PROJECT }}
+        run: |
+          echo "Fetching errors from Sentry..."
+          # This would call the triage script
+          # ./scripts/sentry-triage.sh
+      
+      - name: Create GitHub issues for critical errors
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Creating issues for critical errors..."
+          # This would call the issue creation script
+          # ./scripts/create-issues-from-errors.sh
+      
+      - name: Track triage events
+        env:
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          POSTHOG_HOST: ${{ secrets.POSTHOG_HOST }}
+        run: |
+          echo "Tracking triage events..."
+          # This would track the triage operation

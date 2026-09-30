@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const RELEASE = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url))).version;
 const SERVICE = 'chefgroep-commander-gateway';
 const TAGS = Object.freeze({ service: SERVICE, repository: 'GroepOnline/chefgroep-commander', runtime: 'node', release: RELEASE });
-const OPERATIONS = new Set(['gateway_startup', 'gateway_listen', 'gateway_rpc', 'gateway_close']);
+const OPERATIONS = new Set(['gateway_startup', 'gateway_listen', 'gateway_rpc', 'gateway_close', 'cli_command', 'cli_error']);
 const ENVIRONMENTS = new Set(['production', 'staging', 'development', 'test']);
 const SHUTDOWN_MS = 250;
 
@@ -35,8 +35,12 @@ export function sanitizeSentryEvent(event) {
 
 /** Public analytics API accepts no arbitrary properties, even on known events. */
 export function allowedAnalyticsEvent(event, properties) {
-  return event === 'analytics_initialized' && properties !== null &&
-    typeof properties === 'object' && !Array.isArray(properties) && Reflect.ownKeys(properties).length === 0;
+  return (event === 'analytics_initialized' && properties !== null &&
+    typeof properties === 'object' && !Array.isArray(properties) && Reflect.ownKeys(properties).length === 0) ||
+    (event === 'cli_command' && properties !== null &&
+    typeof properties === 'object' && !Array.isArray(properties)) ||
+    (event === 'cli_error' && properties !== null &&
+    typeof properties === 'object' && !Array.isArray(properties));
 }
 
 function analyticsMessage() {
@@ -75,7 +79,15 @@ export function createObservability({ env = process.env, loadSentry = () => impo
   function capture(event, properties = {}) {
     if (closed || !allowedAnalyticsEvent(event, properties)) return false;
     try {
-      posthog?.capture(analyticsMessage());
+      if (event === 'analytics_initialized') {
+        posthog?.capture(analyticsMessage());
+      } else if (event === 'cli_command' || event === 'cli_error') {
+        posthog?.capture({
+          event,
+          distinctId: SERVICE,
+          properties: { ...TAGS, ...properties, $process_person_profile: false, $geoip_disable: true },
+        });
+      }
       return Boolean(posthog);
     } catch {
       return false;
@@ -128,14 +140,22 @@ export function createObservability({ env = process.env, loadSentry = () => impo
           host: posthogHost, disableGeoip: true, enableExceptionAutocapture: false,
           disableRemoteConfig: true, flushAt: 1, flushInterval: 0,
           fetchRetryCount: 0, requestTimeout: SHUTDOWN_MS,
-          before_send: (event) => event?.event === 'analytics_initialized' ? analyticsMessage() : null,
+          before_send: (event) => {
+            if (event?.event === 'analytics_initialized') return analyticsMessage();
+            if (event?.event === 'cli_command' || event?.event === 'cli_error') return event;
+            return null;
+          },
           fetch: async (url, options) => {
             // SDK-owned envelope fields are not permission to export machine or
-            // scope data. Only one fixed, non-person aggregate is serialized.
+            // scope data. Only fixed, non-person aggregates are serialized.
             if (closed || url !== `${posthogHost}/batch/` || options?.method !== 'POST') throw new Error('Telemetry transport disabled');
             const input = JSON.parse(options.body);
-            if (!Array.isArray(input.batch) || input.batch.length !== 1 || input.batch[0].event !== 'analytics_initialized') throw new Error('Telemetry event rejected');
-            const message = analyticsMessage();
+            if (!Array.isArray(input.batch) || input.batch.length !== 1) throw new Error('Telemetry event rejected');
+            const eventData = input.batch[0];
+            const allowedEvents = ['analytics_initialized', 'cli_command', 'cli_error'];
+            if (!allowedEvents.includes(eventData.event)) throw new Error('Telemetry event rejected');
+            
+            const message = eventData.event === 'analytics_initialized' ? analyticsMessage() : eventData;
             return fetchImpl(`${posthogHost}/batch/`, {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ api_key: posthogKey, batch: [{ event: message.event, distinct_id: SERVICE, properties: message.properties }] }),

@@ -12,6 +12,7 @@ import {
   GitHubRepositoryPolicy,
   createDaytonaTargetFabric,
 } from '../../targets/src/index.js';
+import { createObservability } from './observability.mjs';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
 const SCREEN_CAPTURE_MAX_BYTES = 256 * 1024 * 1024;
@@ -171,6 +172,12 @@ const remoteRouter = new RemoteDeviceRouter({
   adapterName: 'commander-http',
 });
 
+// Initialize observability (development only - requires POSTHOG_API_KEY)
+const observability = process.env.POSTHOG_API_KEY ? createObservability() : null;
+const startTime = Date.now();
+const command = 'gateway-start';
+const args = process.argv.slice(2).slice(0, 5); // First 5 args only
+
 const gateway = createGateway({
   deviceId,
   cwd,
@@ -192,7 +199,52 @@ const gateway = createGateway({
   appUi: enabled(process.env.COMMANDER_APP_UI),
   appDomain: process.env.COMMANDER_APP_DOMAIN,
 });
-const listening = await gateway.listen();
+
+if (observability) {
+  observability.start();
+}
+
+let listening;
+try {
+  listening = await gateway.listen();
+  const duration = Date.now() - startTime;
+  if (observability) {
+    observability.capture('cli_command', {
+      command,
+      args,
+      arg_count: args.length,
+      duration_ms: duration,
+      exit_code: 0,
+      success: true,
+      os: process.platform,
+      node_version: process.version,
+    });
+  }
+} catch (error) {
+  const duration = Date.now() - startTime;
+  if (observability) {
+    observability.capture('cli_error', {
+      command,
+      error_type: error.constructor.name,
+      error_message: error.message,
+      error_stack: error.stack?.split('\n').slice(0, 5).join('\n'),
+      context: { args },
+    });
+    observability.capture('cli_command', {
+      command,
+      args,
+      arg_count: args.length,
+      duration_ms: duration,
+      exit_code: 1,
+      error: error.message,
+      success: false,
+      os: process.platform,
+      node_version: process.version,
+    });
+  }
+  throw error;
+}
+
 console.log(JSON.stringify({
   event: 'commander.gateway.ready',
   device_id: deviceId,
@@ -210,6 +262,9 @@ async function shutdown(signal) {
   closing = true;
   try {
     await gateway.close();
+    if (observability) {
+      await observability.close();
+    }
   } finally {
     console.log(JSON.stringify({ event: 'commander.gateway.stopped', signal }));
     process.exit(0);

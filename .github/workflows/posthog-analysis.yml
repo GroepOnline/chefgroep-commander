@@ -1,0 +1,37 @@
+name: PostHog Analysis
+
+on:
+  schedule:
+    - cron: '0 0 * * *'  # Daily
+  workflow_dispatch:
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    if: vars.POSTHOG_ENABLED == 'true'
+    steps:
+      - uses: actions/checkout@v4
+      
+      - name: Analyze user behavior
+        env:
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          POSTHOG_HOST: ${{ secrets.POSTHOG_HOST }}
+        run: |
+          echo "Analyzing user behavior via PostHog..."
+          # This would call the analysis script
+          # ./scripts/posthog-analysis.sh
+      
+      - name: Create UX improvement issues
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "Creating UX improvement issues..."
+          # This would call the UX issue creation script
+          # ./scripts/create-ux-issues.sh
+      
+      - name: Track analysis events
+        env:
+          POSTHOG_API_KEY: ${{ secrets.POSTHOG_API_KEY }}
+          POSTHOG_HOST: ${{ secrets.POSTHOG_HOST }}
+        run: |
+          echo "Tracking analysis events..."
