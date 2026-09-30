@@ -28,4 +28,4 @@ jobs:
           set -euo pipefail
           test "$RUNNER_OS" = 'Linux'
           test "$RUNNER_ARCH" = 'X64'
-          printf 'Admission OK: %s (group=%s)\n' "$RUNNER_NAME" "$RUNNER_GROUP"
+          printf 'Admission OK: %s (group=%s)\n' "$RUNNER_NAME" "${RUNNER_GROUP:-unknown}"
