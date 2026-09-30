@@ -370,6 +370,26 @@ test('maxResults caps matches', async () => {
   });
 });
 
+test('non-finite maxResults falls back to the bounded default', async () => {
+  await withCorpus(async (root) => {
+    await Promise.all(
+      Array.from({ length: 501 }, (_, i) => fs.writeFile(path.join(root, `needle-${i}.txt`), 'x')),
+    );
+
+    for (const maxResults of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const { results, totalMatches } = await walkSearch({
+        rootPath: root,
+        pattern: 'needle-',
+        searchType: 'files',
+        maxResults,
+        validatePath: makeValidate(root),
+      });
+      assert.equal(results.length, 500);
+      assert.equal(totalMatches, 500);
+    }
+  });
+});
+
 test('includeHidden true still skips dot and dot-dot entries', async () => {
   await withCorpus(async (root) => {
     await fs.mkdir(path.join(root, 'sub'));

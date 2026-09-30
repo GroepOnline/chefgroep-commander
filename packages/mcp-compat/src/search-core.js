@@ -117,7 +117,7 @@ async function readRegularFile(filePath, maxBytes) {
  * @returns {Promise<{ results: object[], totalMatches: number, filesVisited: number, dirsVisited: number }>}
  */
 export async function walkSearch(options) {
-  const maxResults = options.maxResults ?? DEFAULT_MAX;
+  const maxResults = Number.isFinite(options.maxResults)\n    ? Math.max(0, Math.trunc(options.maxResults))\n    : DEFAULT_MAX;
   const results = [];
   let totalMatches = 0;
   let filesVisited = 0;
