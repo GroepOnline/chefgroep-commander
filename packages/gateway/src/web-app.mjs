@@ -310,6 +310,7 @@ export function createOperatorWeb({
         sessions.delete(sid);
         res.writeHead(302, {
           Location: '/',
+          'Cache-Control': 'no-store',
           'Set-Cookie': cookieHeader(name, '', { secure, clear: true }),
         });
         res.end();
