@@ -1291,7 +1291,7 @@ export function createGateway(options) {
             if (action === 'acquire') {
               lease = leaseRegistry.acquire({
                 ...common,
-                ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }),
+                ...(args.ttl_ms != null && { ttl_ms: args.ttl_ms }),
               });
             } else if (action === 'renew') {
               lease = leaseRegistry.renew({

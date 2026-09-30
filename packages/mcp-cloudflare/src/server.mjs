@@ -19,8 +19,11 @@ import {
   surfaceHealth,
   surfaceIdentity,
 } from './contract.mjs';
+import { ChefAuthError, requireExecuteIdentity } from './chef-auth.mjs';
+import { LOCAL_ACTION_DISABLED, LocalActionRejection, executeLocalCommand } from './local-action.mjs';
 
 const emptyInput = z.object({}).strict();
+const localActionInput = emptyInput;
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 
@@ -97,6 +100,16 @@ export const TOOLS = Object.freeze([
       'Report the documented Commander loopback gateway contract (127.0.0.1:18791). Static facts only: no gateway connection, secrets, shell, or filesystem.',
     call: () => textResult(GATEWAY_CONTRACT),
   }),
+  Object.freeze({
+    name: 'local_action',
+    description:
+      'Local execution is disabled until Commander policy and audit integration exists. ChefGroep Auth (Authentik OIDC) with commander:read and commander:execute still gates this compatibility endpoint. It does not run programs or proxy requests; there is no authless command path.',
+    inputSchema: localActionInput,
+    call: async () => ({
+      isError: true,
+      content: [{ type: 'text', text: LOCAL_ACTION_DISABLED }],
+    }),
+  }),
 ]);
 
 export function createCommanderMcpServer() {
@@ -109,7 +122,7 @@ export function createCommanderMcpServer() {
       tool.name,
       {
         description: tool.description,
-        inputSchema: emptyInput,
+        inputSchema: tool.inputSchema ?? emptyInput,
       },
       async () => tool.call()
     );
@@ -118,6 +131,50 @@ export function createCommanderMcpServer() {
 }
 
 const mcpHandler = createMcpHandler(createCommanderMcpServer);
+
+function jsonRpc(status, payload) {
+  return Response.json(payload, {
+    status,
+    headers: { 'cache-control': 'no-store' },
+  });
+}
+
+async function localActionResponse(request, rpc, env) {
+  const id = rpc.id ?? null;
+  try {
+    await requireExecuteIdentity(request.headers.get('authorization'), env);
+    await executeLocalCommand();
+  } catch (error) {
+    if (error instanceof LocalActionRejection) {
+      return jsonRpc(200, {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: error.message }],
+        },
+      });
+    }
+    if (error instanceof ChefAuthError) {
+      return jsonRpc(error.status, {
+        jsonrpc: '2.0',
+        id,
+        error: {
+          code: error.status === 403 ? -32003 : -32001,
+          message: error.message,
+        },
+      });
+    }
+    return jsonRpc(200, {
+      jsonrpc: '2.0',
+      id,
+      result: {
+        isError: true,
+        content: [{ type: 'text', text: 'local_action failed' }],
+      },
+    });
+  }
+}
 
 export async function workerFetch(request, env, ctx) {
   const url = new URL(request.url);
@@ -142,7 +199,18 @@ export async function workerFetch(request, env, ctx) {
     }
     const bounded = await boundedRequest(request);
     if (!bounded) return new Response('Payload Too Large', { status: 413 });
-    return mcpHandler(bounded, env, ctx);
+    const raw = await bounded.text();
+    const replay = new Request(bounded, { method: 'POST', body: raw });
+    let rpc = null;
+    try {
+      rpc = JSON.parse(raw);
+    } catch {
+      rpc = null;
+    }
+    if (rpc && rpc.method === 'tools/call' && rpc.params?.name === 'local_action') {
+      return localActionResponse(request, rpc, env);
+    }
+    return mcpHandler(replay, env, ctx);
   }
   return new Response('Not Found', { status: 404 });
 }

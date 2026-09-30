@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
+import syncFs from 'node:fs';
 import fs from 'node:fs/promises';
 import test from 'node:test';
 import {
@@ -73,7 +74,61 @@ test('job state refuses live Desktop Commander home dirs', async () => {
       () => new SessionStore({ device_id: newId('dev'), persistDir: path.join(home, '.desktop-commander-device') }),
       JobsPathError,
     );
+
+    const alias = path.join(home, 'safe-looking-job-state');
+    const nestedTarget = path.join(home, '.claude-server-commander', 'nested');
+    await fs.symlink(path.join(home, '.claude-server-commander'), alias);
+    assert.throws(
+      () => new SessionStore({ device_id: newId('dev'), persistDir: path.join(alias, 'nested') }),
+      JobsPathError,
+    );
+    await assert.rejects(
+      () => fs.access(nestedTarget),
+      (error) => error?.code === 'ENOENT',
+    );
   } finally {
+    process.env.HOME = prev;
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
+test('job state writes through the canonical path after validation', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-race-home-'));
+  const prev = process.env.HOME;
+  process.env.HOME = home;
+  const safeTarget = path.join(home, 'safe-target');
+  const bannedTarget = path.join(home, '.claude-server-commander');
+  const alias = path.join(home, 'safe-looking-state');
+  const safeNested = path.join(safeTarget, 'nested');
+  const bannedNested = path.join(bannedTarget, 'nested');
+  await fs.mkdir(safeTarget);
+  await fs.mkdir(bannedTarget);
+  await fs.symlink(safeTarget, alias);
+
+  const originalMkdirSync = syncFs.mkdirSync;
+  let swapped = false;
+  syncFs.mkdirSync = function mkdirSyncWithAliasSwap(candidate, options) {
+    if (!swapped) {
+      swapped = true;
+      syncFs.unlinkSync(alias);
+      syncFs.symlinkSync(bannedTarget, alias);
+    }
+    return originalMkdirSync.call(this, candidate, options);
+  };
+
+  try {
+    const store = new SessionStore({
+      device_id: newId('dev'),
+      persistDir: path.join(alias, 'nested'),
+    });
+    assert.equal(store.persistDir, safeNested);
+    assert.equal((await fs.stat(safeNested)).isDirectory(), true);
+    await assert.rejects(
+      () => fs.access(bannedNested),
+      (error) => error?.code === 'ENOENT',
+    );
+  } finally {
+    syncFs.mkdirSync = originalMkdirSync;
     process.env.HOME = prev;
     await fs.rm(home, { recursive: true, force: true });
   }

@@ -3,7 +3,7 @@
   "version": "0.2.4",
   "private": true,
   "type": "module",
-  "description": "Authless Cloudflare Worker MCP surface for Commander contract facts. Not commander-gateway and not a device daemon.",
+  "description": "Loopback Cloudflare Worker MCP surface for Commander contract facts. local_action is disabled behind ChefGroep Auth. Not commander-gateway and not a device daemon.",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=22.22.1"
