@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Live proof for the authless Commander Cloudflare MCP Worker.
+ * Live proof for the loopback Commander Cloudflare MCP Worker.
+ * Contract tools stay authless. local_action is not called here.
  * Requires the Worker to already be listening. Does not start or deploy it.
  *
  *   node scripts/prove-mcp-cloudflare.mjs
@@ -107,7 +108,7 @@ if (initialized.protocolVersion !== '2025-03-26') {
 
 const listed = await rpc('tools/list', {}, 2);
 const names = (listed.tools || []).map((tool) => tool.name).sort();
-const expected = ['commander_health', 'commander_identity', 'gateway_contract'];
+const expected = ['commander_health', 'commander_identity', 'gateway_contract', 'local_action'];
 if (JSON.stringify(names) !== JSON.stringify(expected)) fail(`tools ${JSON.stringify(names)}`);
 
 const called = await rpc('tools/call', { name: 'gateway_contract', arguments: {} }, 3);

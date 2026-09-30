@@ -128,7 +128,7 @@ export function normalizePrepareRequest(request, { repositoryPolicy = null } = {
     name,
     ttl_minutes: ttlMinutes,
     disposable: request.disposable === true,
-    labels: { ...(request.labels ?? {}) },
+    labels: request.labels ? { ...request.labels } : {},
     workspace: normalizeWorkspace(request.workspace, { repositoryPolicy }),
     bootstrap: normalizeBootstrap(request.bootstrap),
     secret_refs: secretRefs.map((ref) => ref.trim()),

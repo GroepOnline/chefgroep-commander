@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
@@ -18,6 +19,7 @@ import {
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const ISOLATED_DEVICE = 'verify-isolated';
+const HELPER = path.join(ROOT, '.cursor/skills/verify-chefgroep-commander/helpers/drive-mcp.mjs');
 
 async function verifyDirs() {
   const names = await fs.readdir(os.tmpdir());
@@ -62,6 +64,15 @@ test('startIsolated removes the temp dir when listen fails', async () => {
   } finally {
     await fs.rm(fixtureRoot, { recursive: true, force: true });
   }
+});
+
+test('verification helper never chooses a shared gateway unless its URL is explicit', () => {
+  const result = spawnSync(process.execPath, [HELPER, '--feature', 'healthz'], {
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH, HOME: os.tmpdir(), TMPDIR: os.tmpdir() },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /--url is required unless --isolated is used/);
 });
 
 test('stopIsolated removes the cwd and propagates a close failure', async () => {

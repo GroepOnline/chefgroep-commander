@@ -92,7 +92,7 @@ Registered project server:
 
 - `chefgroep-commander` — the first-party gateway over Streamable HTTP at `http://127.0.0.1:18791/mcp`, with `Authorization: Bearer ${env:COMMANDER_MCP_TOKEN}`. This is the intended in-VM/IDE surface. Note: a `127.0.0.1` HTTP MCP URL is reached from Cursor's backend, not the VM loopback, so remote (non-IDE) consumers must front the gateway with an approved ingress adapter (ADR-0007: OpenAI Secure MCP Tunnel / Cloudflare / direct HTTP) rather than the loopback URL.
 
-`packages/mcp-cloudflare` is a separate authless Worker for local contract facts at `http://127.0.0.1:8788/mcp`. Do not register it in `.cursor/mcp.json` in place of `chefgroep-commander`, and do not `wrangler deploy` it from Cloud Agent setup.
+`packages/mcp-cloudflare` is a separate Worker for local contract facts at `http://127.0.0.1:8788/mcp`. Contract tools stay authless. `local_action` remains disabled even with ChefGroep Auth (Authentik OIDC) and execute scope; this package starts no executor. Do not register it in `.cursor/mcp.json` in place of `chefgroep-commander`, and do not `wrangler deploy` it from Cloud Agent setup.
 
 Vendor Desktop Commander donor/hosted MCP surfaces are intentionally **not** part of repo-managed project desired state. They may be used externally for bounded parity research where policy permits, but Commander operation, Cloud-Agent setup and release/cutover evidence must not depend on them. This preserves CHE-196 vendor-independence and avoids an unpinned `@latest` project dependency.
 
