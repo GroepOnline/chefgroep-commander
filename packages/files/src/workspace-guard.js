@@ -56,9 +56,16 @@ function assertSafeGitInspection(root) {
   // Read names only: effective configuration may contain credentials. Reject
   // filters rather than bypassing normalization and returning a false state.
   // Git administrative metadata must remain trusted/stable during inspection.
-  const configKeys = git(root, ['config', '--null', '--name-only', '--list']);
-  if (String(configKeys).split('\0').some((key) => /^filter\..*\.(clean|process)$/s.test(key))) {
-    throw new WorkspaceError('workspace inspection does not support executable git filters', 'WORKSPACE_UNSAFE_GIT_CONFIG');
+  // Only repository-configured filters (local and worktree scope) count. System
+  // and global filters such as git-lfs are host configuration, so they must not
+  // trip the guard. --show-scope tags each key so we can keep the repository ones.
+  const configEntries = String(git(root, ['config', '--null', '--show-scope', '--name-only', '--list'])).split('\0');
+  for (let i = 0; i + 1 < configEntries.length; i += 2) {
+    const scope = configEntries[i];
+    const key = configEntries[i + 1];
+    if ((scope === 'local' || scope === 'worktree') && /^filter\..*\.(clean|process)$/s.test(key)) {
+      throw new WorkspaceError('workspace inspection does not support executable git filters', 'WORKSPACE_UNSAFE_GIT_CONFIG');
+    }
   }
   // Status otherwise descends into submodules whose configuration is separate.
   // Reject them explicitly; ignoring them would lose dirty-state semantics.

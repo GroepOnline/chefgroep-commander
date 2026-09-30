@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { bearerFromTokenFile } from '../../packages/gateway/src/auth.mjs';
-import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { anonymousMcpAllowed, createGateway } from '../../packages/gateway/src/server.mjs';
 
 const TOKEN = 'commander-fleet-auth-token-0123456789';
 const ISSUER = 'https://auth.example.test';
@@ -22,16 +23,49 @@ function gatewayOptions(extra = {}) {
   };
 }
 
+test('HTTP loopback issuer metadata does not enable insecure operator token exchange', async (t) => {
+  const issuer = 'http://127.0.0.1:9000';
+  const gateway = createGateway(gatewayOptions({
+    oauthAuthorizationServer: issuer,
+    treatBindAsRemote: true,
+  }));
+  t.after(() => gateway.close());
+  const address = await gateway.listen();
+  const metadata = await fetch(`http://127.0.0.1:${address.port}/.well-known/oauth-protected-resource`);
+  assert.deepEqual((await metadata.json()).authorization_servers, [issuer]);
+  const denied = await mcp(address.url, { body: initBody });
+  assert.equal(denied.status, 401);
+  const app = await fetch(`http://127.0.0.1:${address.port}/app`, { redirect: 'manual' });
+  assert.equal(app.status, 503);
+});
+
+test('dual bind reuses the reported ephemeral port for the fleet listener', async (t) => {
+  const listen = http.Server.prototype.listen;
+  const bound = [];
+  t.mock.method(http.Server.prototype, 'listen', function (port, host, ...args) {
+    bound.push({ port, host });
+    return listen.call(this, port, host === TAILNET ? '127.0.0.2' : host, ...args);
+  });
+  const gateway = createGateway(gatewayOptions({ fleetHost: TAILNET, bearerToken: TOKEN }));
+  t.after(() => gateway.close());
+  const address = await gateway.listen();
+  assert.ok(address.port > 0);
+  assert.deepEqual(bound, [
+    { port: 0, host: '127.0.0.1' },
+    { port: address.port, host: TAILNET },
+  ]);
+});
+
 async function mcp(url, { method = 'POST', token, sessionId, body } = {}) {
   const headers = { Accept: 'application/json, text/event-stream' };
   if (method === 'POST') headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   if (sessionId) headers['Mcp-Session-Id'] = sessionId;
-  const response = await fetch(url, {
-    method,
+  const response = await fetch(url, method === 'POST' ? {
+    method: 'POST',
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  } : { method, headers });
   return response;
 }
 
@@ -77,6 +111,9 @@ function childEnv(overrides) {
     'COMMANDER_OAUTH_INTROSPECTION_URL',
     'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
     'COMMANDER_OAUTH_PLANE',
+    'COMMANDER_OAUTH_JWKS_URL',
+    'COMMANDER_OAUTH_TOKEN_URL',
+    'COMMANDER_CONNECT_UI',
     'COMMANDER_FLEET_HOST',
     'COMMANDER_HOST',
     'COMMANDER_PORT',
@@ -262,6 +299,10 @@ test('loopback without a token still accepts initialize', async () => {
 });
 
 test('configured Auth issuer lets a remote bind construct and still rejects unauthenticated MCP', async () => {
+  assert.equal(
+    anonymousMcpAllowed('127.0.0.1', '127.0.0.1', { oauthConfigured: true }),
+    false,
+  );
   const classified = createGateway(gatewayOptions({
     host: TAILNET,
     fleetHost: TAILNET,
@@ -279,15 +320,23 @@ test('configured Auth issuer lets a remote bind construct and still rejects unau
     assert.equal(listening.host, '127.0.0.1');
     const denied = await mcp(listening.url, { body: initBody });
     assert.equal(denied.status, 401);
-    assert.equal(denied.headers.get('www-authenticate'), 'Bearer');
+    assert.match(
+      denied.headers.get('www-authenticate'),
+      /Bearer resource_metadata="http:\/\/127\.0\.0\.1:\d+\/\.well-known\/oauth-protected-resource\/mcp", error="invalid_token"/,
+    );
     assert.equal(gw.sessionCount(), 0);
     const health = await fetch(listening.healthUrl);
     const body = await health.json();
     assert.equal(body.auth_required, true);
     assert.ok(!JSON.stringify(body).includes(ISSUER), 'healthz leaked the authorization server');
-    const metadata = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource`);
-    assert.equal(metadata.status, 200);
-    assert.deepEqual((await metadata.json()).authorization_servers, [ISSUER]);
+    assert.equal(Object.hasOwn(body, 'authorization_server'), false);
+    assert.equal(Object.hasOwn(body, 'oauth'), false);
+    const originMeta = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource`);
+    const mcpMeta = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource/mcp`);
+    assert.equal(originMeta.status, 200);
+    assert.equal(mcpMeta.status, 200);
+    assert.deepEqual((await originMeta.json()).authorization_servers, [ISSUER]);
+    assert.deepEqual((await mcpMeta.json()).authorization_servers, [ISSUER]);
   } finally {
     await gw.close();
   }

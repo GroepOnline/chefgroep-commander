@@ -41,7 +41,7 @@ ChatGPT / Cursor / Codex / Kater / CI
                commanderd
 ```
 
-1. **OpenAI Secure MCP Tunnel** is one optional OpenAI-specific private ingress adapter. It is outbound-only from the ChefGroep side. ChatGPT talks to OpenAI's hosted `/v1/mcp/{tunnel_id}`; `tunnel-client` polls OpenAI and forwards to `commander-gateway` on loopback. Pin is `third_party/openai-tunnel-client.lock.json` (exact tag `v0.0.13`, never `latest`).
+1. **OpenAI Secure MCP Tunnel** is one optional OpenAI-specific private ingress adapter. It is outbound-only from the ChefGroep side. ChatGPT talks to OpenAI's hosted `/v1/mcp/{tunnel_id}`; `tunnel-client` polls OpenAI and forwards to `commander-gateway` on loopback. Pin is `third_party/openai-tunnel-client.lock.json` (exact tag `v0.0.14`, never `latest`).
 2. **Cloudflare Access/Tunnel** remains an alternative/fallback public-edge adapter. It is not bundled inside the OpenAI adapter. Do not use `tunnel-client-runtime-cloudflared` as the Commander OpenAI pin.
 3. **Direct Streamable HTTP** to `commander-gateway` remains valid (private network, loopback tests, future authenticated edge).
 4. **stdio** remains a local laptop adapter (`packages/mcp-compat`) only.

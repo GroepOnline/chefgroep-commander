@@ -56,12 +56,25 @@ PY
   [[ "$($BIN_DIR/zizmor --version)" == 'zizmor 0.10.0' ]]
 }
 
-[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor [...]" >&2; exit 2; }
+install_gh() {
+  local version=2.100.0 archive tmp
+  archive="gh_${version}_linux_amd64.tar.gz"
+  tmp="$(mktemp -d)"
+  fetch "https://github.com/cli/cli/releases/download/v${version}/${archive}" \
+    "$tmp/$archive" e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be
+  tar -xzf "$tmp/$archive" -C "$tmp"
+  install -m 0755 "$tmp/gh_${version}_linux_amd64/bin/gh" "$BIN_DIR/gh"
+  rm -rf "$tmp"
+  [[ "$($BIN_DIR/gh --version | head -n1)" == "gh version ${version} "* ]]
+}
+
+[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|gh [...]" >&2; exit 2; }
 for tool in "$@"; do
   case "$tool" in
     actionlint) install_actionlint ;;
     gitleaks) install_gitleaks ;;
     zizmor) install_zizmor ;;
+    gh) install_gh ;;
     *) echo "unsupported CI tool: $tool" >&2; exit 2 ;;
   esac
 done

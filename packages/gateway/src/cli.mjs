@@ -12,7 +12,6 @@ import {
   GitHubRepositoryPolicy,
   createDaytonaTargetFabric,
 } from '../../targets/src/index.js';
-import { createObservability } from './observability.mjs';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
 const SCREEN_CAPTURE_MAX_BYTES = 256 * 1024 * 1024;
@@ -125,16 +124,32 @@ const oauthConfigNames = [
   'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
   'COMMANDER_OAUTH_PLANE',
 ];
+const oauthJwksUrl = process.env.COMMANDER_OAUTH_JWKS_URL;
+const jwksRequested = oauthJwksUrl !== undefined;
 const oauthAuthenticatorNames = oauthConfigNames.filter((key) => key !== 'COMMANDER_OAUTH_AUTHORIZATION_SERVER');
 const authenticatorRequested = oauthAuthenticatorNames.some((key) => process.env[key] !== undefined);
-if (authenticatorRequested && oauthConfigNames.some((key) => !process.env[key])) {
+const introspectionRequested = [
+  'COMMANDER_OAUTH_INTROSPECTION_URL', 'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
+].some((key) => process.env[key] !== undefined);
+if (introspectionRequested && jwksRequested) {
+  throw new Error('OAuth cannot combine introspection and JWKS; configure one validation path');
+}
+if (!jwksRequested && authenticatorRequested && oauthConfigNames.some((key) => !process.env[key])) {
   throw new Error('OAuth requires resource, authorization server, introspection URL, service token file and plane');
 }
-const oauth = authenticatorRequested ? {
+if (jwksRequested && (!oauthJwksUrl || !process.env.COMMANDER_OAUTH_RESOURCE || !process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER || !process.env.COMMANDER_OAUTH_PLANE)) {
+  throw new Error('OAuth JWKS requires an explicit URL, resource, authorization server and plane');
+}
+const oauth = introspectionRequested ? {
   resource: process.env.COMMANDER_OAUTH_RESOURCE,
   authorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER,
   introspectionUrl: process.env.COMMANDER_OAUTH_INTROSPECTION_URL,
   serviceToken: loadTokenFile('COMMANDER_OAUTH_SERVICE_TOKEN_FILE'),
+  plane: process.env.COMMANDER_OAUTH_PLANE,
+} : oauthJwksUrl ? {
+  resource: process.env.COMMANDER_OAUTH_RESOURCE,
+  authorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER,
+  jwksUrl: oauthJwksUrl,
   plane: process.env.COMMANDER_OAUTH_PLANE,
 } : null;
 const routeBearerToken = loadTokenFile('COMMANDER_ROUTE_BEARER_TOKEN_FILE');
@@ -172,12 +187,6 @@ const remoteRouter = new RemoteDeviceRouter({
   adapterName: 'commander-http',
 });
 
-// Initialize observability (development only - requires POSTHOG_API_KEY)
-const observability = process.env.POSTHOG_API_KEY ? createObservability() : null;
-const startTime = Date.now();
-const command = 'gateway-start';
-const args = process.argv.slice(2).slice(0, 5); // First 5 args only
-
 const gateway = createGateway({
   deviceId,
   cwd,
@@ -198,53 +207,10 @@ const gateway = createGateway({
   targetFabric,
   appUi: enabled(process.env.COMMANDER_APP_UI),
   appDomain: process.env.COMMANDER_APP_DOMAIN,
+  connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
+  webTokenEndpoint: process.env.COMMANDER_OAUTH_TOKEN_URL || null,
 });
-
-if (observability) {
-  observability.start();
-}
-
-let listening;
-try {
-  listening = await gateway.listen();
-  const duration = Date.now() - startTime;
-  if (observability) {
-    observability.capture('cli_command', {
-      command,
-      args,
-      arg_count: args.length,
-      duration_ms: duration,
-      exit_code: 0,
-      success: true,
-      os: process.platform,
-      node_version: process.version,
-    });
-  }
-} catch (error) {
-  const duration = Date.now() - startTime;
-  if (observability) {
-    observability.capture('cli_error', {
-      command,
-      error_type: error.constructor.name,
-      error_message: error.message,
-      error_stack: error.stack?.split('\n').slice(0, 5).join('\n'),
-      context: { args },
-    });
-    observability.capture('cli_command', {
-      command,
-      args,
-      arg_count: args.length,
-      duration_ms: duration,
-      exit_code: 1,
-      error: error.message,
-      success: false,
-      os: process.platform,
-      node_version: process.version,
-    });
-  }
-  throw error;
-}
-
+const listening = await gateway.listen();
 console.log(JSON.stringify({
   event: 'commander.gateway.ready',
   device_id: deviceId,
@@ -262,9 +228,6 @@ async function shutdown(signal) {
   closing = true;
   try {
     await gateway.close();
-    if (observability) {
-      await observability.close();
-    }
   } finally {
     console.log(JSON.stringify({ event: 'commander.gateway.stopped', signal }));
     process.exit(0);

@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { hashBuffer, hashContent } from './hash.js';
@@ -7,7 +6,6 @@ const UNSUPPORTED_PARENT_FSYNC = new Set(['EINVAL', 'ENOTSUP', 'EPERM', 'EBADF',
 
 export async function fsyncParentDir(dirPath) {
   try {
-    // codeql-ignore[js/insecure-temporary-file] - Opening existing directory for fsync, not creating a temp file
     const fh = await fs.open(dirPath, 'r');
     try {
       await fh.sync();
@@ -22,7 +20,7 @@ export async function fsyncParentDir(dirPath) {
 }
 
 /**
- * Same-directory temp file + fsync + atomic rename + parent fsync where supported.
+ * Private same-filesystem staging + fsync + atomic rename + parent fsync.
  *
  * `onBeforeRename(tmpPath, targetPath)` is a test seam for crash-during-write.
  * If it throws, the original target is left untouched.
@@ -31,25 +29,24 @@ export async function atomicWriteFile(targetPath, data, options = {}) {
   const buf = Buffer.isBuffer(data) ? data : Buffer.from(data ?? '', options.encoding ?? 'utf8');
   const dir = path.dirname(targetPath);
   await fs.mkdir(dir, { recursive: true });
-  const tmp = path.join(
-    dir,
-    `.${path.basename(targetPath)}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`,
-  );
-  // codeql-ignore[js/insecure-temporary-file] - Temp file is in same directory as target, not OS temp dir, and includes random bytes for uniqueness
-  const fh = await fs.open(tmp, 'w');
+  const staging = await fs.mkdtemp(path.join(dir, '.commander-write-'));
+  const tmp = path.join(staging, 'content');
   try {
-    await fh.writeFile(buf);
-    await fh.sync();
-  } catch (err) {
-    await fh.close().catch(() => {});
-    await fs.unlink(tmp).catch(() => {});
-    throw err;
+    const fh = await fs.open(tmp, 'wx');
+    try {
+      await fh.writeFile(buf);
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    if (typeof options.onBeforeRename === 'function') {
+      await options.onBeforeRename(tmp, targetPath);
+    }
+    await fs.rename(tmp, targetPath);
+  } finally {
+    await fs.rm(tmp, { force: true });
+    await fs.rmdir(staging);
   }
-  await fh.close();
-  if (typeof options.onBeforeRename === 'function') {
-    await options.onBeforeRename(tmp, targetPath);
-  }
-  await fs.rename(tmp, targetPath);
   const parentFsynced = await fsyncParentDir(dir);
   return {
     path: targetPath,

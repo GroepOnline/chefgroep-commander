@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
-ARTIFACT=""; EXPECTED_HASH=""; EXPECTED_SHA=""; APPLY=0; ACTIVATE=0; START_MODE="none"; REQUIRE_NATIVE=0
+ARTIFACT=""; EXPECTED_HASH=""; EXPECTED_SHA=""; APPLY=0; ACTIVATE=0; START_MODE="none"; REQUIRE_NATIVE=0; VERIFY_TARGET=""
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=deploy/linux/native-exec.sh
+source "$SCRIPT_DIR/native-exec.sh"
 UNIT_INSTALL_ROOT="$HOME/.local/share/chefgroep-commander"
 INSTALL_ROOT="${COMMANDER_INSTALL_ROOT:-$UNIT_INSTALL_ROOT}"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
 UNIT_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-usage(){ echo "usage: $0 --artifact=FILE --sha256=HEX [--expected-sha=SHA] [--require-native] [--apply] [--activate] [--start|--restart]" >&2; }
+usage(){ echo "usage: $0 --artifact=FILE --sha256=HEX [--expected-sha=SHA] [--require-native] [--verify-target=TRIPLE | --apply [--activate] [--start|--restart]]" >&2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --artifact=*) ARTIFACT="${1#*=}";;
     --sha256=*) EXPECTED_HASH="${1#*=}";;
     --expected-sha=*) EXPECTED_SHA="${1#*=}";;
     --require-native) REQUIRE_NATIVE=1;;
+    --verify-target=*) VERIFY_TARGET="${1#*=}";;
     --apply) APPLY=1;;
     --activate) ACTIVATE=1;;
     --start) START_MODE=start;;
@@ -23,6 +26,10 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ -f "$ARTIFACT" && "$EXPECTED_HASH" =~ ^[0-9a-fA-F]{64}$ ]] || { usage; exit 2; }
+if [[ -n "$VERIFY_TARGET" ]]; then
+  (( APPLY == 0 && ACTIVATE == 0 )) && [[ "$START_MODE" == none ]] || { echo "--verify-target is dry-run only" >&2; exit 2; }
+  native_target_arch "$VERIFY_TARGET" >/dev/null || { echo "unsupported --verify-target: $VERIFY_TARGET" >&2; exit 2; }
+fi
 ACTUAL_HASH="$(sha256sum "$ARTIFACT" | awk '{print $1}')"
 [[ "${ACTUAL_HASH,,}" == "${EXPECTED_HASH,,}" ]] || { echo "artifact sha256 mismatch" >&2; exit 1; }
 if tar -tzf "$ARTIFACT" | awk 'BEGIN{bad=0} /^\//{bad=1} /(^|\/)\.\.($|\/)/{bad=1} END{exit bad?0:1}'; then
@@ -83,12 +90,10 @@ if [[ "$SCHEMA" == 2 ]]; then
   [[ -f "$STAGE/$COMMANDERD_PATH" && ! -L "$STAGE/$COMMANDERD_PATH" && -x "$STAGE/$COMMANDERD_PATH" ]] || { echo "native commanderd binary missing or not a regular executable file" >&2; exit 1; }
   ACTUAL_COMMANDERD_HASH="$(sha256sum "$STAGE/$COMMANDERD_PATH" | awk '{print $1}')"
   [[ "$ACTUAL_COMMANDERD_HASH" == "$COMMANDERD_HASH" ]] || { echo "native commanderd sha256 mismatch" >&2; exit 1; }
-  case "$(uname -s):$(uname -m)" in
-    Linux:x86_64) HOST_TARGET=x86_64-unknown-linux-gnu;;
-    Linux:aarch64|Linux:arm64) HOST_TARGET=aarch64-unknown-linux-gnu;;
-    *) echo "unsupported native host: $(uname -s)/$(uname -m)" >&2; exit 1;;
-  esac
-  [[ "$NATIVE_TARGET" == "$HOST_TARGET" ]] || { echo "native target mismatch: artifact=$NATIVE_TARGET host=$HOST_TARGET" >&2; exit 1; }
+  HOST_ARCH="$(host_native_arch)" || { echo "unsupported native host: $(uname -s)/$(uname -m)" >&2; exit 1; }
+  HOST_TARGET="$HOST_ARCH-unknown-linux-gnu"
+  EXPECTED_TARGET="${VERIFY_TARGET:-$HOST_TARGET}"
+  [[ "$NATIVE_TARGET" == "$EXPECTED_TARGET" ]] || { echo "native target mismatch: artifact=$NATIVE_TARGET host=$EXPECTED_TARGET" >&2; exit 1; }
   if (( REQUIRE_NATIVE == 1 )); then
     [[ "$GLIBC_REQUIRED" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "native artifact lacks glibc compatibility evidence" >&2; exit 1; }
     case "$NATIVE_BUILD_BACKEND" in
@@ -108,14 +113,16 @@ if [[ "$SCHEMA" == 2 ]]; then
       *) echo "native artifact has unsupported build backend: $NATIVE_BUILD_BACKEND" >&2; exit 1;;
     esac
   fi
-  if [[ -n "$GLIBC_REQUIRED" ]]; then
+  # A foreign target's glibc floor is enforced at build time; the probe below
+  # loads it against the cross sysroot, not this host's libc.
+  if [[ -n "$GLIBC_REQUIRED" && "$EXPECTED_TARGET" == "$HOST_TARGET" ]]; then
     HOST_GLIBC="$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}' || true)"
     [[ "$HOST_GLIBC" =~ ^[0-9]+\.[0-9]+$ ]] || { echo "unable to determine host glibc version" >&2; exit 1; }
     HIGHEST_GLIBC="$(printf '%s\n%s\n' "$GLIBC_REQUIRED" "$HOST_GLIBC" | sort -Vu | tail -1)"
     [[ "$HIGHEST_GLIBC" == "$HOST_GLIBC" ]] || { echo "native glibc requirement exceeds host compatibility" >&2; exit 1; }
   fi
   set +e
-  COMMANDERD_SMOKE_OUTPUT="$("$STAGE/$COMMANDERD_PATH" 2>&1)"
+  COMMANDERD_SMOKE_OUTPUT="$(native_exec "$NATIVE_TARGET" "$STAGE/$COMMANDERD_PATH" 2>&1)"
   COMMANDERD_SMOKE_STATUS=$?
   set -e
   [[ $COMMANDERD_SMOKE_STATUS -eq 2 && "$COMMANDERD_SMOKE_OUTPUT" == *"usage: commanderd"* ]] || {
@@ -127,6 +134,19 @@ fi
 NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
 (( NODE_MAJOR >= 22 )) || { echo "node>=22 required (got $NODE_MAJOR)" >&2; exit 1; }
 printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux_glibc_required=%s\nnative_build_backend=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$GLIBC_REQUIRED" "${NATIVE_BUILD_BACKEND:-container}" "$APPLY" "$ACTIVATE" "$START_MODE"
+# shellcheck source=deploy/linux/service-scope.sh
+source "$SCRIPT_DIR/service-scope.sh"
+read_commander_service_scope "$INSTALL_ROOT"
+printf 'service_scope=%s\ncurrent_kind=%s\nactivate_allowed=%s\nuser_start_allowed=%s\n' \
+  "$SCOPE" "$CURRENT_KIND" "$ACTIVATE_ALLOWED" "$USER_START_ALLOWED"
+if [[ "$START_MODE" != none && "$USER_START_ALLOWED" != yes ]]; then
+  echo "refusing ${START_MODE}: chefgroep-commander.service scope=${SCOPE}; systemctl --user would not control the running unit" >&2
+  exit 1
+fi
+if (( ACTIVATE == 1 )) && [[ "$ACTIVATE_ALLOWED" != yes ]]; then
+  echo "refusing activate: current_kind=${CURRENT_KIND} scope=${SCOPE}; directory current is the live tree, not a release symlink" >&2
+  exit 1
+fi
 (( APPLY == 1 )) || { echo "dry-run verified; pass --apply to stage"; exit 0; }
 assert_unit_install_root
 
@@ -136,15 +156,14 @@ normalize_release_modes() {
   [[ "$PROFILE" != native ]] || chmod 0755 "$root/bin/commanderd"
 }
 release_tree_metadata() {
-  local root="$1" path
+  local root="$1"
   (
-    cd "$root"
-    printf '.\0'
-    stat -c '%f\0' .
-    while IFS= read -r -d '' path; do
-      printf '%s\0' "$path"
-      stat -c '%f\0' -- "$path"
-    done < <(find . -mindepth 1 -printf '%P\0' | sort -z)
+    cd "$root" || exit 1
+    # One sorted walk with no per-file process: a per-file stat loop over a
+    # production node_modules outran the node-tests timeout. Each NUL record
+    # binds path, file type and permission bits, so names with newlines or
+    # swapped modes cannot compare equal.
+    find . -printf '%P\t%y%m\0' | LC_ALL=C sort -z
   )
 }
 
@@ -152,7 +171,7 @@ normalize_release_modes "$STAGE"
 mkdir -p "$INSTALL_ROOT/releases" "$CONFIG_ROOT" "$UNIT_ROOT"
 RELEASE="$INSTALL_ROOT/releases/$SHA"
 verify_release_reuse() {
-  local release="$1" staged_hash
+  local release="$1" staged_hash metadata_dir
   [[ -d "$release" ]] || { echo "concurrent release creation left no reusable tree for $SHA" >&2; return 1; }
   if [[ "$PROFILE" == native && ! -x "$release/bin/commanderd" ]]; then
     echo "release $SHA exists without native binary; remove $release before native install" >&2
@@ -181,10 +200,17 @@ verify_release_reuse() {
     echo "release tree contains hardlinked file for $SHA; remove $release before reuse" >&2
     return 1
   fi
-  if ! cmp -s <(release_tree_metadata "$STAGE") <(release_tree_metadata "$release"); then
+  metadata_dir="$(mktemp -d)" || return 1
+  # Materialize both successful reads: process substitutions can hide stat/find
+  # failures and make two incomplete streams appear equal.
+  if ! { release_tree_metadata "$STAGE" > "$metadata_dir/staged" &&
+         release_tree_metadata "$release" > "$metadata_dir/release" &&
+         cmp -s "$metadata_dir/staged" "$metadata_dir/release"; }; then
+    rm -rf "$metadata_dir"
     echo "release tree permissions differ for $SHA; remove $release before reuse" >&2
     return 1
   fi
+  rm -rf "$metadata_dir"
   if ! diff -qr -- "$STAGE" "$release" >/dev/null; then
     echo "staged release tree differs for $SHA; remove $release or use the identical immutable artifact" >&2
     return 1
@@ -277,7 +303,11 @@ NODE
     exit 1
   }
 fi
-install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
+if [[ "$SCOPE" == system || "$SCOPE" == conflict ]]; then
+  echo "user_unit=skipped"
+else
+  install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
+fi
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then
   cat > "$CONFIG_ROOT/env" <<ENV
 COMMANDER_HOST=127.0.0.1

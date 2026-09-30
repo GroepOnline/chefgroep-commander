@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createOperatorWeb, operatorSnapshot } from './web-app.mjs';
 
 export const WORKSPACE_UI_URI = 'ui://commander/workspace-v1.html';
 export const WORKSPACE_INSPECT_TOOL = 'machine.workspace.inspect';
@@ -132,6 +133,8 @@ export function validateInspectArguments(args) {
     args.root.trim()
   );
 }
+
+export { createOperatorWeb, operatorSnapshot };
 
 export function workspaceView(workspace, deviceId) {
   if (

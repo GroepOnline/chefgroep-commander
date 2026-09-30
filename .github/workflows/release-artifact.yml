@@ -16,7 +16,30 @@ concurrency:
 
 jobs:
   build:
-    runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","artifact-pr"]') || fromJSON('["self-hosted","Linux","X64","artifact-builder"]') }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every target must be listed in publish.env.RELEASE_TARGETS. aarch64 is
+        # cross-built with the pinned Zig backend on X64 and probed under qemu
+        # (ADR-0019); `arch` is the runner label, not the artifact architecture.
+        include:
+          - arch: X64
+            target: x86_64-unknown-linux-gnu
+            cross: false
+          - arch: X64
+            target: aarch64-unknown-linux-gnu
+            cross: true
+    # All artifact builds (PR, main, tag) ride the repo-scoped OCI commander
+    # pool with the pinned Zig backend; the trusted publisher host no longer
+    # builds (it has no rustup and its container bind-mount build fails), and
+    # untrusted code must never reach it anyway. Integrity does not depend on
+    # the builder: each artifact is built twice and digests compared, the
+    # installer dry-run verifies the manifest, and the tag-gated publish job
+    # re-verifies manifest/source/digest identity on the trusted runner.
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 30
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -44,18 +67,78 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Reject product version drift before expensive build
+        run: node scripts/check-version-sync.mjs
+      # The OCI commander pool image ships zig/cargo-zigbuild but not every
+      # cross-compile tool; ephemeral runners are disposable so add per-job.
+      # The runner container is non-root with no-new-privileges (no apt/sudo);
+      # llvm-tools' llvm-objdump provides the same -T dynamic-symbol output
+      # (GLIBC_* versions) that build-native-release-artifact.sh verifies.
+      - name: Ensure cross-compile toolchain present
+        if: matrix.cross
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add "${{ matrix.target }}"
+          # The pool image ships no llvm-tools component; install it per job
+          # (rustup is user-writable) and resolve the archive through the
+          # active toolchain instead of a guessed RUSTUP_HOME.
+          rustup component add llvm-tools-preview
+          toolchain_root="$(rustc --print sysroot)"
+          llvm_objdump="$(find "$toolchain_root" -type f -name llvm-objdump -print -quit)"
+          [[ -n "$llvm_objdump" ]] || { echo "llvm-objdump not found under $toolchain_root" >&2; exit 1; }
+          shim_dir="$RUNNER_TEMP/crossbin"; mkdir -p "$shim_dir"
+          printf '#!/bin/sh\nexec "%s" "$@"\n' "$llvm_objdump" > "$shim_dir/aarch64-linux-gnu-objdump"
+          chmod +x "$shim_dir/aarch64-linux-gnu-objdump"
+          echo "$shim_dir" >> "$GITHUB_PATH"
+          "$shim_dir/aarch64-linux-gnu-objdump" --version | head -1
+      # ADR-0019 keeps the foreign-arch runtime probe fail-closed. The OCI pool
+      # image ships neither qemu-user nor an arm64 sysroot and the ephemeral
+      # runner is non-root with no-new-privileges (no apt), so provision both
+      # rootless from sha256-pinned Debian bookworm packages into RUNNER_TEMP.
+      # The sysroot is glibc 2.36, matching COMMANDER_NATIVE_GLIBC_MAX.
+      - name: Ensure foreign-arch probe toolchain present
+        if: matrix.cross
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/cross-probe"
+          mkdir -p "$prefix/bin" "$prefix/sysroot"
+          fetch_deb() {
+            local url="$1" expected_sha="$2" file
+            file="$prefix/$(basename "$url")"
+            curl -fsSL --retry 3 -o "$file" "$url"
+            echo "$expected_sha  $file" | sha256sum -c -
+            dpkg -x "$file" "$prefix/sysroot"
+            rm -f "$file"
+          }
+          base="https://deb.debian.org/debian"
+          fetch_deb "$base/pool/main/q/qemu/qemu-user-static_7.2+dfsg-7+deb12u18+b3_amd64.deb" \
+            c3e3ba2bd87f8c5b9a5da5ef21b5a3b82d7c63b89dd448d9ddaa4eabc5b6e402
+          fetch_deb "$base/pool/main/c/cross-toolchain-base/libc6-arm64-cross_2.36-8cross1_all.deb" \
+            91936cbbee75771c360ed16513f6e734a25ca5517fe7c3e13dfd7835d7553186
+          fetch_deb "$base/pool/main/g/gcc-12-cross/libgcc-s1-arm64-cross_12.2.0-14cross1_all.deb" \
+            af1e686fc6a416228222e7bfb68317dd2fa2685236301ae29141fc6108a66cac
+          ln -s "$prefix/sysroot/usr/bin/qemu-aarch64-static" "$prefix/bin/qemu-aarch64"
+          "$prefix/bin/qemu-aarch64" --version | head -1
+          [[ -f "$prefix/sysroot/usr/aarch64-linux-gnu/lib/ld-linux-aarch64.so.1" ]] || {
+            echo "arm64 loader missing from extracted sysroot" >&2; exit 1;
+          }
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          echo "COMMANDER_NATIVE_CROSS_SYSROOT=$prefix/sysroot/usr/aarch64-linux-gnu" >> "$GITHUB_ENV"
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
-          COMMANDER_NATIVE_BUILD_IMAGE: ${{ github.event_name != 'pull_request' && 'rust:1.98.0-bookworm@sha256:82150a52ec202c1b14d7817e14516c392bb7f5cfebd88f1ed531cb37ebd39922' || '' }}
-          COMMANDER_NATIVE_ZIG_TARGET: ${{ github.event_name == 'pull_request' && 'x86_64-unknown-linux-gnu.2.36' || '' }}
+          COMMANDER_RUNTIME_DEPS_CACHE: '0'
+          COMMANDER_NATIVE_BUILD_IMAGE: ''
+          COMMANDER_NATIVE_ZIG_TARGET: ${{ format('{0}.2.36', matrix.target) }}
         run: |
           set -euo pipefail
           export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            [[ "$(rustc -V | awk '{print $2}')" == 1.98.0 ]]
-            [[ "$(zig version)" == 0.16.0 ]]
-            [[ "$(cargo-zigbuild -V | awk '{print $2}')" == 0.23.4 ]]
+          if [[ -n "$COMMANDER_NATIVE_ZIG_TARGET" ]]; then
+            [[ "$(rustc -V | awk '{print $2}')" = "1.98.0" ]]
+            [[ "$(zig version)" = "0.16.0" ]]
+            [[ "$(cargo-zigbuild -V | awk '{print $2}')" = "0.23.4" ]]
           fi
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-a
           scripts/build-native-release-artifact.sh "$SOURCE_SHA" dist-b
@@ -66,28 +149,37 @@ jobs:
           echo "ARTIFACT=$artifact" >> "$GITHUB_ENV"
       - name: Verify artifact installer dry-run
         shell: bash
+        env:
+          NATIVE_TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
           hash="$(awk '{print $1}' "${ARTIFACT}.sha256")"
           HOME="$RUNNER_TEMP/commander-artifact-home" \
             COMMANDER_INSTALL_ROOT="$RUNNER_TEMP/commander-artifact-install" \
             XDG_CONFIG_HOME="$RUNNER_TEMP/commander-artifact-config" \
-            deploy/linux/install-artifact.sh --artifact="$ARTIFACT" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native
+            deploy/linux/install-artifact.sh --artifact="$ARTIFACT" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native --verify-target="$NATIVE_TARGET"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}
+          name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
-          retention-days: 90
+          retention-days: 7
           compression-level: 0
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Never route release credentials or publishing to the ephemeral build
+    # pool. Publishing is tag-gated, runs only on the dedicated trusted
+    # publisher runner group, and re-verifies artifact identity there.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: build
-    runs-on: [self-hosted, Linux, X64, artifact-builder]
+    runs-on:
+      group: commander-release-publisher
+      labels: [self-hosted, Linux, X64, artifact-builder]
     timeout-minutes: 10
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -98,11 +190,19 @@ jobs:
           node-version: '22'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: chefgroep-commander-${{ github.sha }}
+          pattern: chefgroep-commander-${{ github.sha }}-*
+          merge-multiple: true
           path: dist
+      - name: Verify release versions and exact tag commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/check-version-sync.mjs
+          test "$(git rev-parse "${GITHUB_REF_NAME}^{commit}")" = "$(git rev-parse "${GITHUB_SHA}^{commit}")"
       - name: Gate and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TARGETS: x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
         shell: bash
         run: |
           set -euo pipefail
@@ -111,22 +211,35 @@ jobs:
           fi
           TAG="${GITHUB_REF_NAME}"
           SOURCE_SHA="$(git rev-parse "${GITHUB_SHA}^{commit}")"
-          artifact="$(find dist -name '*.tar.gz' -print -quit)"
-          sidecar="$(find dist -name '*.sha256' -print -quit)"
-          mkdir -p "$RUNNER_TEMP/manifest"
-          tar -xzf "$artifact" -C "$RUNNER_TEMP/manifest" ./release-manifest.json ./SHA256SUMS
-          node scripts/check-release-publish-gates.mjs \
-            --tag="$TAG" \
-            --commit="$SOURCE_SHA" \
-            --main-ref=origin/main \
-            --manifest="$RUNNER_TEMP/manifest/release-manifest.json" \
-            --artifact="$artifact" \
-            --sha256-file="$sidecar"
-          RELEASES="$(gh release list --limit 50 --json tagName,isDraft,createdAt)"
+          RELEASES="$(gh release list --limit 1000 --json tagName,isDraft,createdAt)"
+          node scripts/check-release-publish-gates.mjs --verify-monotonic --tag="$TAG" --releases-json="$RELEASES"
           ROLLBACK="$(node scripts/check-release-publish-gates.mjs --print-rollback --tag="$TAG" --releases-json="$RELEASES")"
-          MANIFEST="$RUNNER_TEMP/manifest/release-manifest.json"
           notes="$(mktemp)"
-          node scripts/write-release-notes.mjs "$MANIFEST" "$notes" "$TAG" "$ROLLBACK"
-          gh release create "$TAG" "$artifact" "$sidecar" "$RUNNER_TEMP/manifest/SHA256SUMS" \
-            --title "ChefGroep Commander ${TAG}" \
-            --notes-file "$notes"
+          assets=()
+          read -ra targets <<< "$RELEASE_TARGETS"
+          # Every configured target is required, verified against one tag.
+          # Never publish a partial set or select an arbitrary first tarball.
+          for target in "${targets[@]}"; do
+            mapfile -t candidates < <(find dist -maxdepth 1 -type f -name "chefgroep-commander-*-${target}.tar.gz")
+            [[ ${#candidates[@]} -eq 1 ]] || { echo "expected exactly one artifact for $target" >&2; exit 1; }
+            artifact="${candidates[0]}"
+            manifest_dir="$RUNNER_TEMP/manifest-$target"
+            mkdir -p "$manifest_dir"
+            tar -xzf "$artifact" -C "$manifest_dir" ./release-manifest.json ./SHA256SUMS
+            node scripts/check-release-publish-gates.mjs \
+              --tag="$TAG" --commit="$SOURCE_SHA" --main-ref=origin/main \
+              --manifest="$manifest_dir/release-manifest.json" --native-target="$target" \
+              --artifact="$artifact" --sha256-file="$artifact.sha256"
+            sums="dist/$(basename "$artifact").SHA256SUMS"
+            cp "$manifest_dir/SHA256SUMS" "$sums"
+            node scripts/write-release-notes.mjs "$manifest_dir/release-manifest.json" "$manifest_dir/notes.md" "$TAG" "$ROLLBACK"
+            cat "$manifest_dir/notes.md" >> "$notes"
+            assets+=("$artifact" "$artifact.sha256" "$sums")
+          done
+          [[ $(find dist -maxdepth 1 -name '*.tar.gz' | wc -l) -eq ${#targets[@]} ]] || { echo 'unexpected release artifact' >&2; exit 1; }
+          gh release create "$TAG" "${assets[@]}" \
+            --title "ChefGroep Commander ${TAG}" --notes-file "$notes"
+      - name: Attest build provenance of the published tarballs
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/chefgroep-commander-*.tar.gz

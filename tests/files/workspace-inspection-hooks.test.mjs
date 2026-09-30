@@ -43,6 +43,26 @@ for (const filter of ['clean', 'process']) {
   });
 }
 
+test('workspace inspection ignores global clean filters without executing them', async (t) => {
+  const root = await repository(t);
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-filter-home-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const marker = path.join(root, '.git', 'global-filter-executed');
+  await fs.writeFile(path.join(home, '.gitconfig'),
+    `[filter "probe"]\n  clean = printf executed > ${marker}; cat\n`);
+  const originalHome = process.env.HOME;
+  try {
+    process.env.HOME = home;
+    await fs.writeFile(path.join(root, 'file.txt'), 'changed\n');
+    assert.equal(inspectWorkspace(root).dirty, true);
+    assert.equal(await fs.stat(marker).then(() => true, () => false), false,
+      'inspection executed a global clean filter');
+  } finally {
+    if (originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = originalHome;
+  }
+});
+
 test('workspace inspection rejects gitlinks before descending into submodule configuration', async (t) => {
   const root = await repository(t);
   const head = git(root, 'rev-parse', 'HEAD');
@@ -72,13 +92,15 @@ test('workspace git subprocesses exclude service secrets and ambient Git routing
   const originalPath = process.env.PATH;
   // A test-owned executable checks the actual subprocess environment before
   // forwarding to Git. It reports only exit status, never credential values.
-  await fs.writeFile(path.join(bin, 'git'), `#!${process.execPath}
-const { spawnSync } = require('node:child_process');
-if ('COMMANDER_MCP_TOKEN' in process.env || Object.keys(process.env).some(key => key.startsWith('GIT_'))) process.exit(97);
-const result = spawnSync('git', process.argv.slice(2), {
-  env: { ...process.env, PATH: ${JSON.stringify(originalPath)} }, stdio: 'inherit'
-});
-process.exit(result.status ?? 98);
+  const quotedPath = originalPath.replaceAll("'", "'\\''");
+  // Shell, not Node: os.tmpdir() lives inside this ESM package, so a require()
+  // wrapper is parsed as a module and never reaches the real git binary.
+  await fs.writeFile(path.join(bin, 'git'), `#!/bin/sh
+set -eu
+if [ -n "\${COMMANDER_MCP_TOKEN+x}" ]; then exit 97; fi
+printenv | awk -F= 'index($1, "GIT_") == 1 { exit 97 }'
+export PATH='${quotedPath}'
+exec git "$@"
 `, { mode: 0o700 });
   const moduleUrl = new URL('../../packages/files/src/workspace-guard.js', import.meta.url).href;
   const child = spawnSync(process.execPath, ['--input-type=module', '-e', `

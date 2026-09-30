@@ -103,6 +103,23 @@ External clients (including ChatGPT) speak Streamable HTTP MCP to the gateway (A
 
 Loopback gateway binds stay unauthenticated unless a bearer or OAuth authenticator is configured. That opt-in is for local and test use. Any non-loopback listener, including a tailnet fleet host, is transport only: the process refuses to listen unless a non-empty bearer token or `COMMANDER_OAUTH_AUTHORIZATION_SERVER` is configured, and every `/mcp` method on that process must authenticate. An empty or whitespace-only token is not configured. `/healthz` may stay unauthenticated and must not return credentials or the issuer. Public wildcards stay refused. Gateway-to-device routing uses the private network (Tailscale); a tailnet source address is not a caller identity. `commanderd` has no OpenAI dependency and no public inbound port from any ingress adapter. Device identity should evolve toward per-device keypairs/mTLS-equivalent authenticated channels rather than shared bearer secrets; the target model (keypair pairing with operator-verified fingerprint, four separate device states, signed per-action leases) is `docs/adr/ADR-0017-device-enrollment-and-signed-execution-leases.md`. Do not reintroduce Desktop Commander hosted remote or Supabase.
 
+Optional MCP OAuth (ADR-0015, ADR-0020) is a resource-server adapter. The
+gateway advertises RFC 9728 protected-resource metadata at
+`/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`,
+points `authorization_servers` at the configured ChefGroep Auth origin, and on
+unauthenticated `/mcp` returns `WWW-Authenticate` with `resource_metadata`.
+Tokens are validated by JSON introspection (`{token, resource}`) or by an
+explicit JWKS URL, never by discovering keys. Audience is this Commander
+resource URL. `commander:read` and `commander:execute` gate tools; they do not
+replace filesystem, process or screenshot policy. `blockedCommands` is not a
+security boundary. Static bearer remains for machine clients and is a separate
+identity from OAuth users.
+
+The operator HTML on `/`, `/connect` and `/app` is same-origin, CSP without
+`unsafe-inline`, and cookie-authenticated separately from MCP bearer tokens.
+Access tokens and service credentials must not appear in HTML, `/healthz`, or
+audit FTS. Device daemons stay private.
+
 Enabling the OpenAI adapter is an explicit, optional egress exception. Core daemon/gateway unexpected-egress tests stay fail-closed; they must not require OpenAI reachability.
 
 ## Required security tests

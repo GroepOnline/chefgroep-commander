@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+
+const driver = path.resolve('tests/deploy/fixtures/native-exec-driver.sh');
+const installer = path.resolve('deploy/linux/install-artifact.sh');
+
+function fakeHost(t, machine, tools = {}) {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-cross-bin-'));
+  t.after(() => fs.rmSync(bin, { recursive: true, force: true }));
+  fs.writeFileSync(
+    path.join(bin, 'uname'),
+    `#!/bin/sh\ncase "$1" in -s) echo Linux;; -m) echo ${machine};; esac\n`,
+    { mode: 0o755 }
+  );
+  for (const [name, body] of Object.entries(tools))
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  return bin;
+}
+
+function helperRun(bin, command, ...args) {
+  return spawnSync('/bin/bash', [driver, command, ...args], {
+    encoding: 'utf8',
+    timeout: 5000,
+    env: { PATH: bin },
+  });
+}
+
+test('same-architecture targets execute directly without qemu', (t) => {
+  const bin = fakeHost(t, 'x86_64', { probe: 'echo "direct $*"; exit 2' });
+  const result = helperRun(bin, 'native_exec', 'x86_64-unknown-linux-gnu', 'probe', '--flag');
+  assert.equal(result.status, 2);
+  assert.equal(result.stdout.trim(), 'direct --flag');
+  const literal = helperRun(
+    bin,
+    'native_exec',
+    'x86_64-unknown-linux-gnu',
+    'probe',
+    '$(printf injected)'
+  );
+  assert.equal(literal.status, 2);
+  assert.equal(literal.stdout.trim(), 'direct $(printf injected)');
+  assert.equal(
+    helperRun(bin, 'native_objdump', 'x86_64-unknown-linux-gnu').stdout.trim(),
+    'objdump'
+  );
+  assert.equal(
+    helperRun(bin, 'native_objdump', 'aarch64-unknown-linux-gnu').stdout.trim(),
+    'aarch64-linux-gnu-objdump'
+  );
+  const denied = helperRun(bin, 'eval', 'printf injected');
+  assert.equal(denied.status, 2);
+  assert.equal(denied.stdout, '');
+});
+
+test('foreign targets fail closed without qemu or cross sysroot', (t) => {
+  const bare = fakeHost(t, 'x86_64', { probe: 'echo ran; exit 2' });
+  let result = helperRun(bare, 'native_exec', 'aarch64-unknown-linux-gnu', 'probe');
+  assert.equal(result.status, 127);
+  assert.match(result.stderr, /qemu-aarch64 is required/);
+  assert.doesNotMatch(result.stdout, /ran/);
+
+  const withQemu = fakeHost(t, 'aarch64', { 'qemu-x86_64': 'echo qemu; exit 2' });
+  result = helperRun(withQemu, 'native_exec', 'x86_64-unknown-linux-gnu', '/bin/true');
+  assert.equal(result.status, 127);
+  assert.match(result.stderr, /\/usr\/x86_64-linux-gnu sysroot is required/);
+
+  result = helperRun(bare, 'native_exec', 'riscv64gc-unknown-linux-gnu', 'probe');
+  assert.equal(result.status, 127);
+  assert.match(result.stderr, /unsupported native target/);
+});
+
+test('foreign targets honor the rootless cross sysroot override', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-cross-sys-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'lib'));
+  const bin = fakeHost(t, 'x86_64', { 'qemu-aarch64': 'echo "qemu $*"; exit 2' });
+  const run = (env) =>
+    spawnSync('/bin/bash', [driver, 'native_exec', 'aarch64-unknown-linux-gnu', 'probe'], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { PATH: bin, ...env },
+    });
+  const missing = run({});
+  assert.equal(missing.status, 127);
+  assert.match(missing.stderr, /sysroot is required/);
+  assert.doesNotMatch(missing.stdout, /qemu/);
+  const overridden = run({ COMMANDER_NATIVE_CROSS_SYSROOT: root });
+  assert.equal(overridden.status, 2);
+  const escapedRoot = root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(overridden.stdout, new RegExp(`qemu -L ${escapedRoot} probe`));
+});
+
+test('installer --verify-target is dry-run only and limited to supported triples', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-verify-target-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const artifact = path.join(dir, 'a.tar.gz');
+  fs.writeFileSync(artifact, 'x');
+  const hash = 'a'.repeat(64);
+  const run = (...flags) =>
+    spawnSync('bash', [installer, `--artifact=${artifact}`, `--sha256=${hash}`, ...flags], {
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+  for (const flags of [['--apply'], ['--activate'], ['--start'], ['--restart']]) {
+    const result = run('--verify-target=aarch64-unknown-linux-gnu', ...flags);
+    assert.equal(result.status, 2, flags.join(' '));
+    assert.match(result.stderr, /dry-run only/);
+  }
+  const unsupported = run('--verify-target=riscv64gc-unknown-linux-gnu');
+  assert.equal(unsupported.status, 2);
+  assert.match(unsupported.stderr, /unsupported --verify-target/);
+  assert.match(run('--verify-target=aarch64-unknown-linux-gnu').stderr, /artifact sha256 mismatch/);
+});
+
+test('release workflow cross-builds aarch64 with pinned zig and publishes every target', () => {
+  const workflow = fs.readFileSync('.github/workflows/release-artifact.yml', 'utf8');
+  assert.match(workflow, /- arch: X64\n\s+target: x86_64-unknown-linux-gnu\n\s+cross: false/);
+  assert.match(workflow, /- arch: X64\n\s+target: aarch64-unknown-linux-gnu\n\s+cross: true/);
+  assert.doesNotMatch(workflow, /arch: ARM64/);
+  assert.match(
+    workflow,
+    /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m
+  );
+  assert.match(
+    workflow,
+    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/
+  );
+  assert.match(
+    workflow,
+    /if \[\[ -n "\$COMMANDER_NATIVE_ZIG_TARGET" \]\]; then\n\s+\[\[ "\$\(rustc -V/
+  );
+  assert.match(workflow, /--require-native --verify-target="\$NATIVE_TARGET"/);
+  assert.match(workflow, /RELEASE_TARGETS: x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu/);
+  assert.match(workflow, /-eq \$\{#targets\[@\]\}/);
+  const publish = workflow.slice(workflow.indexOf('\n  publish:'));
+  assert.match(publish, /id-token: write\n\s+attestations: write/);
+  assert.match(
+    publish,
+    /gh release create[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d/,
+    'only published tarballs are attested, with a pinned action'
+  );
+  assert.doesNotMatch(
+    workflow.slice(0, workflow.indexOf('\n  publish:')),
+    /id-token: write/,
+    'build jobs never mint OIDC tokens'
+  );
+});
+
+test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane', () => {
+  const bootstrap = fs.readFileSync('deploy/ci-runners/bootstrap-runner-toolchain.sh', 'utf8');
+  for (const pkg of ['qemu-user', 'binutils-aarch64-linux-gnu', 'libc6-arm64-cross'])
+    assert.match(bootstrap, new RegExp(`need\\+=\\(${pkg}\\)`));
+  assert.match(
+    bootstrap,
+    /rustup" target add --toolchain "\$RUST_TOOLCHAIN" aarch64-unknown-linux-gnu/
+  );
+  assert.match(bootstrap, /FAIL rust target aarch64-unknown-linux-gnu/);
+  assert.match(bootstrap, /FAIL aarch64 cross probe tools/);
+  assert.doesNotMatch(
+    bootstrap,
+    /^\s*"\$HOME\/\.local\/bin\/uv" tool install/m,
+    'uv found on PATH must be the uv that is invoked'
+  );
+  assert.match(
+    bootstrap,
+    /ln -sfn "\$HOME\/\.local\/bin\/python-zig" "\$HOME\/\.local\/bin\/zig"/,
+    'the ziglang wheel only ships python-zig; verify checks zig'
+  );
+  const publisher = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
+  assert.match(publisher, /LABELS="artifact-builder"/);
+  assert.doesNotMatch(
+    publisher,
+    /usermod -aG (sudo|lxd|adm)/,
+    'the trusted publisher user never gets sudo-class groups'
+  );
+  assert.match(
+    fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8'),
+    /--protected-parameters "RUNNER_TOKEN=/,
+    'the registration token only travels as a protected parameter'
+  );
+});

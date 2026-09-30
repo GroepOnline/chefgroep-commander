@@ -463,6 +463,43 @@ test('search skips non-regular and oversized files before reading them', async (
   });
 });
 
+test('content search fails closed when a regular file grows after its size check', async (t) => {
+  await withCorpus(async (root) => {
+    const file = path.join(root, 'growing.txt');
+    await fs.writeFile(file, 'abcd');
+    const grown = Buffer.from('abcdX');
+    const originalOpen = fs.open.bind(fs);
+
+    t.mock.method(fs, 'open', async (candidate, ...args) => {
+      if (candidate !== file) return originalOpen(candidate, ...args);
+      return {
+        async stat() {
+          return { isFile: () => true, size: 4 };
+        },
+        async read(buffer, offset, length, position) {
+          const chunk = grown.subarray(position, position + length);
+          chunk.copy(buffer, offset);
+          return { bytesRead: chunk.length, buffer };
+        },
+        async close() {},
+      };
+    });
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'X',
+      searchType: 'content',
+      literalSearch: true,
+      maxResults: 10,
+      maxFileBytes: 16,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 0);
+    assert.deepEqual(results, []);
+  });
+});
+
 test('caller file-size overrides are always clamped to 16 MiB', async () => {
   await withCorpus(async (root) => {
     const file = path.join(root, 'over-limit.txt');

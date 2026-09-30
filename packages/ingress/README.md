@@ -17,3 +17,8 @@ Direct Streamable HTTP and local stdio already live in `packages/gateway` and
 Status fields are provider-neutral: `adapter_id`, `type`, `state`, `healthy`,
 `ready`, `connections`, `reconnect_count`, `last_error_class`, `started_at`,
 `version`.
+
+`packages/mcp-cloudflare` is not this registry. It is a local Worker
+that reports the loopback gateway contract. Its `local_action` compatibility
+endpoint is disabled even after ChefGroep Auth (Authentik OIDC); it runs no programs. It does not register a `cloudflare`
+ingress adapter and it does not accept device traffic.

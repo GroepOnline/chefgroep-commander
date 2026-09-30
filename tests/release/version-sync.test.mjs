@@ -22,6 +22,15 @@ function writeFixture(
     path.join(dir, 'package.json'),
     `${JSON.stringify({ name: 'fixture', version: packageVersion }, null, 2)}\n`,
   );
+  fs.writeFileSync(
+    path.join(dir, 'package-lock.json'),
+    `${JSON.stringify({
+      name: 'fixture',
+      version: packageVersion,
+      lockfileVersion: 3,
+      packages: { '': { name: 'fixture', version: packageVersion } },
+    }, null, 2)}\n`,
+  );
   const cargoLines = ['[workspace]', 'members = []', '', '[workspace.package]'];
   if (!omitCargoVersion && cargoVersion !== undefined) {
     cargoLines.push(`version = "${cargoVersion}"`);
@@ -62,6 +71,19 @@ test('package-lock version drift exits non-zero', () => {
     const r = runCheck(dir);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /version sync mismatch: package-lock\.json=0\.0\.9 root package\.json=0\.1\.0/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('missing package-lock exits non-zero', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-version-sync-'));
+  try {
+    writeFixture(dir, { packageVersion: '0.1.0', cargoVersion: '0.1.0' });
+    fs.unlinkSync(path.join(dir, 'package-lock.json'));
+    const r = runCheck(dir);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /missing root package-lock\.json/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -127,5 +149,10 @@ test('workspace package missing version exits non-zero', () => {
 
 test('check-version-sync script exits 0 on repo root', () => {
   const r = spawnSync(process.execPath, [SCRIPT, ROOT], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr || r.stdout);
+});
+
+test('the checked-in Commander release manifests agree before publication', () => {
+  const r = runCheck(ROOT);
   assert.equal(r.status, 0, r.stderr || r.stdout);
 });

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const self = fileURLToPath(import.meta.url);
 const args = process.argv.slice(2);
-const version = process.env.FAKE_TUNNEL_VERSION || "0.0.13";
+const version = process.env.FAKE_TUNNEL_VERSION || "0.0.14";
 const stateDir =
   process.env.FAKE_TUNNEL_STATE_DIR ||
   path.join(process.env.TMPDIR || "/tmp", "fake-tunnel-state");
