@@ -1,0 +1,31 @@
+name: Trusted publisher admission smoke
+
+on:
+  workflow_dispatch:
+
+# This workflow never checks out repository code or receives release credentials.
+permissions:
+  contents: read
+
+concurrency:
+  group: commander-publisher-smoke
+  cancel-in-progress: true
+
+jobs:
+  admission:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'GroepOnline/chefgroep-commander'
+    # Proven admission contract: the dedicated publisher runner group with the
+    # artifact-builder label (observed live 2026-09-29). A queued job here means
+    # the trusted publisher lane is unavailable for release publishing.
+    runs-on:
+      group: commander-release-publisher
+      labels: [self-hosted, Linux, X64, artifact-builder]
+    timeout-minutes: 3
+    steps:
+      - name: Confirm isolated runner identity without publishing
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS" = 'Linux'
+          test "$RUNNER_ARCH" = 'X64'
+          printf 'Admission OK: %s (group=%s)\n' "$RUNNER_NAME" "${RUNNER_GROUP:-unknown}"
