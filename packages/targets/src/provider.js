@@ -54,7 +54,6 @@ function normalizeWorkspace(value, { repositoryPolicy = null } = {}) {
   }
   let repoUrl = null;
   let repositoryIdentity = null;
-  // codeql-ignore[js/user-controlled-bypass] - The repo_url is validated by repository policy, which is the security boundary
   if (value.repo_url != null) {
     const rawRepoUrl = requiredText(value.repo_url, 'workspace.repo_url');
     try {

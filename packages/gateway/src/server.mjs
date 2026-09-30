@@ -1909,6 +1909,20 @@ export function createGateway(options) {
   });
 
   const extraServers = [];
+  let runtimeClosing;
+  function closeRuntime() {
+    if (runtimeClosing) return runtimeClosing;
+    runtimeClosing = (async () => {
+      for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
+      screenshotExpiryTimers.clear();
+      await Promise.all([server, ...extraServers].map((item) => new Promise((resolve, reject) => {
+        item.close((err) => (err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()));
+      })));
+      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
+      taskSupervisor.dispose?.();
+    })();
+    return runtimeClosing;
+  }
   return {
     server,
     deviceId,
@@ -1925,9 +1939,14 @@ export function createGateway(options) {
       });
       observability.start({ startupFailed: runtimeStartupError });
       const listening = await new Promise((resolve, reject) => {
-        const onError = (err) => {
+        const onError = async (err) => {
           observability.captureError('gateway_listen');
-          void observability.close();
+          try {
+            await closeRuntime();
+          } catch {
+            // Preserve the original bind failure.
+          }
+          await observability.close();
           reject(err);
         };
         server.once('error', onError);
@@ -1937,12 +1956,10 @@ export function createGateway(options) {
           const openFleet = fleetHost && fleetHost !== host
             ? new Promise((resolveFleet, rejectFleet) => {
               const fleetServer = http.createServer();
+              extraServers.push(fleetServer);
               fleetServer.on('request', (req, res) => server.emit('request', req, res));
               fleetServer.once('error', rejectFleet);
-              fleetServer.listen(addr.port, fleetHost, () => {
-                extraServers.push(fleetServer);
-                resolveFleet();
-              });
+              fleetServer.listen(addr.port, fleetHost, resolveFleet);
             })
             : Promise.resolve();
           openFleet.then(() => resolve({
@@ -1950,7 +1967,7 @@ export function createGateway(options) {
             port: addr.port,
             url: `http://${addr.address}:${addr.port}/mcp`,
             healthUrl: `http://${addr.address}:${addr.port}/healthz`,
-          }), reject);
+          }), (err) => void onError(err));
         });
       });
       try {
@@ -1963,13 +1980,7 @@ export function createGateway(options) {
     },
     async close() {
       try {
-      for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
-      screenshotExpiryTimers.clear();
-      await Promise.all([server, ...extraServers].map((item) => new Promise((resolve, reject) => {
-        item.close((err) => (err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()));
-      })));
-      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
-      taskSupervisor.dispose?.();
+        await closeRuntime();
       } catch (err) {
         observability.captureError('gateway_close');
         throw err;

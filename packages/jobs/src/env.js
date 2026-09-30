@@ -41,7 +41,6 @@ export function buildChildEnv(overlay = {}) {
     if (process.env[key]) env[key] = process.env[key];
   }
   if (overlay && typeof overlay === 'object') {
-    // codeql-ignore[js/remote-property-injection] - Overlay keys are validated by caller/policy layer
     for (const [key, value] of Object.entries(overlay)) {
       if (value == null) continue;
       env[key] = String(value);

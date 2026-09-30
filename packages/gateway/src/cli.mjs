@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createGateway, isRemoteGatewayBind, resolveGatewayBind } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
 import { GatewayAuthError, bearerFromTokenFile, normalizeBearerToken } from './auth.mjs';
+import { createObservability } from './observability.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy, parseDeviceInventory } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
@@ -187,7 +188,20 @@ const remoteRouter = new RemoteDeviceRouter({
   adapterName: 'commander-http',
 });
 
-const gateway = createGateway({
+const cliObservability = process.env.POSTHOG_API_KEY ? createObservability({
+  env: {
+    POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
+    ...(process.env.POSTHOG_HOST ? { POSTHOG_HOST: process.env.POSTHOG_HOST } : {}),
+  },
+}) : null;
+const cliStartedAt = Date.now();
+const cliArgCount = Math.min(process.argv.slice(2).length, 5);
+await cliObservability?.start({ emitInitialized: false });
+
+let gateway;
+let listening;
+try {
+  gateway = createGateway({
   deviceId,
   cwd,
   host,
@@ -210,7 +224,33 @@ const gateway = createGateway({
   connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
   webTokenEndpoint: process.env.COMMANDER_OAUTH_TOKEN_URL || null,
 });
-const listening = await gateway.listen();
+  listening = await gateway.listen();
+  cliObservability?.capture('cli_command', {
+    command: 'gateway-start',
+    arg_count: cliArgCount,
+    duration_ms: Date.now() - cliStartedAt,
+    exit_code: 0,
+    success: true,
+    os: process.platform,
+    node_version: process.version,
+  });
+} catch (error) {
+  cliObservability?.capture('cli_error', {
+    command: 'gateway-start',
+    error_type: error?.constructor?.name || 'Error',
+  });
+  cliObservability?.capture('cli_command', {
+    command: 'gateway-start',
+    arg_count: cliArgCount,
+    duration_ms: Date.now() - cliStartedAt,
+    exit_code: 1,
+    success: false,
+    os: process.platform,
+    node_version: process.version,
+  });
+  await cliObservability?.close();
+  throw error;
+}
 console.log(JSON.stringify({
   event: 'commander.gateway.ready',
   device_id: deviceId,
@@ -229,6 +269,7 @@ async function shutdown(signal) {
   try {
     await gateway.close();
   } finally {
+    await cliObservability?.close();
     console.log(JSON.stringify({ event: 'commander.gateway.stopped', signal }));
     process.exit(0);
   }

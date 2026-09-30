@@ -63,6 +63,21 @@ test('only known events with zero caller properties are accepted', async () => {
   assert.equal(h.captured.posthog.length, 1);
   assert.equal(h.observability.captureError(sensitive), false);
   assert.equal(h.observability.captureError(new Error(sensitive)), false);
+  assert.equal(h.observability.capture('cli_command', {
+    command: 'gateway-start', arg_count: 1, duration_ms: 12.4, exit_code: 0,
+    success: true, os: process.platform, node_version: process.version,
+  }), true);
+  assert.equal(h.observability.capture('cli_error', {
+    command: 'gateway-start', error_type: 'Error',
+  }), true);
+  for (const [event, properties] of [
+    ['cli_command', { command: 'gateway-start', args: [sensitive] }],
+    ['cli_error', { command: 'gateway-start', error_type: 'Error', error_message: sensitive }],
+    ['cli_error', { command: 'gateway-start', error_type: sensitive }],
+  ]) {
+    assert.equal(h.observability.capture(event, properties), false);
+  }
+  assert.ok(!JSON.stringify(h.captured).includes(sensitive));
   h.observability.captureError('gateway_rpc');
   assert.equal(h.captured.sentry.length, 1);
   assert.ok(!JSON.stringify(h.captured).includes(sensitive));
@@ -115,6 +130,16 @@ test('PostHog final wire boundary removes SDK enrichment and denies other endpoi
   assert.equal(options.fetchRetryCount, 0);
   assert.equal(options.before_send({ event: sensitive }), null);
   assert.ok(!JSON.stringify(options.before_send({ event: 'analytics_initialized', properties: { data: sensitive } })).includes(sensitive));
+  const safeCli = options.before_send({
+    event: 'cli_command', distinctId: sensitive,
+    properties: {
+      command: 'gateway-start', arg_count: 2, duration_ms: 20, exit_code: 0,
+      success: true, os: process.platform, node_version: process.version,
+      $lib: sensitive, args: [sensitive],
+    },
+  });
+  assert.ok(safeCli);
+  assert.ok(!JSON.stringify(safeCli).includes(sensitive));
   const body = JSON.stringify({ batch: [{ event: 'analytics_initialized', distinct_id: sensitive, uuid: sensitive, properties: { data: sensitive } }], extra: sensitive });
   await options.fetch(`${options.host}/batch/`, { method: 'POST', body, headers: { Authorization: sensitive } });
   assert.equal(h.captured.wire.length, 1);
@@ -126,6 +151,17 @@ test('PostHog final wire boundary removes SDK enrichment and denies other endpoi
     await assert.rejects(options.fetch(url, { method: 'POST', body }));
   }
   await assert.rejects(options.fetch(`${options.host}/batch/`, { method: 'POST', body: JSON.stringify({ batch: [{ event: sensitive }] }) }));
+  await h.observability.close();
+});
+
+test('CLI-only observability can suppress the generic initialization event', async () => {
+  const h = harness();
+  await h.observability.start({ emitInitialized: false });
+  assert.equal(h.captured.posthog.length, 0);
+  assert.equal(h.observability.capture('cli_error', {
+    command: 'gateway-start', error_type: 'Error',
+  }), true);
+  assert.equal(h.captured.posthog.length, 1);
   await h.observability.close();
 });
 

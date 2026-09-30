@@ -221,6 +221,25 @@ test('gateway CLI exits non-zero and binds nothing when the fleet host has no au
   }
 });
 
+test('fleet bind failure closes the already-open loopback listener', async () => {
+  const port = await reservePort();
+  const blocker = net.createServer();
+  await new Promise((resolve, reject) => {
+    blocker.once('error', reject);
+    blocker.listen(port, '127.0.0.2', resolve);
+  });
+  const gw = createGateway(gatewayOptions({
+    port, fleetHost: '127.0.0.2', bearerToken: TOKEN, treatBindAsRemote: true,
+  }));
+  try {
+    await assert.rejects(gw.listen(), (error) => error.code === 'EADDRINUSE');
+    assert.equal(await portClosed(port), true);
+  } finally {
+    await gw.close().catch(() => {});
+    await new Promise((resolve) => blocker.close(resolve));
+  }
+});
+
 test('unauthenticated POST GET and DELETE on a non-loopback bind are 401 with no session', async () => {
   const gw = createGateway(gatewayOptions({
     treatBindAsRemote: true,
