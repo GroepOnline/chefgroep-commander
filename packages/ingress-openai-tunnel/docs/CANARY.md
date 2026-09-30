@@ -12,7 +12,7 @@ Commander.
 
 ## ChatGPT path (second)
 
-1. On an approved fleet host, run `bash deploy/linux/install-openai-ingress.sh --apply`. It verifies the exact v0.0.13 pin, installs the optional unit and config, but does not start any service.
+1. On an approved fleet host, run `bash deploy/linux/install-openai-ingress.sh --apply`. It verifies the exact v0.0.14 pin, installs the optional unit and config, but does not start any service.
 2. Create the tunnel separately with OpenAI Platform **Tunnels: Read + Manage**. Store its id, a **Tunnels: Read + Use** runtime key, and the gateway bearer in the pre-created `0600` secret files. Never commit them.
 3. Explicitly enable and start only `chefgroep-commander-ingress-openai.service`. Its config points at `http://127.0.0.1:18791/mcp`; health remains loopback-only.
 4. In ChatGPT Web Developer Mode, open Plugins, create an app, choose **Tunnel**, and select or paste that `tunnel_id`. Ensure the tunnel is associated with the target ChatGPT workspace and the app creator has **Tunnels: Read + Use**.

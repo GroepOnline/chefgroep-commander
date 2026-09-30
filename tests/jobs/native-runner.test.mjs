@@ -78,10 +78,11 @@ test('native runner refuses an unpersisted runtime boundary', () => {
 
 test('native runner hard timeout kills the persisted target process group before commanderd', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-overrun-'));
+  await fs.writeFile(path.join(cwd, 'package.json'), '{"type":"module"}');
   const logFile = path.join(cwd, 'signals.log');
   const targetFile = path.join(cwd, 'target.pid');
   await fs.writeFile(logFile, '');
-  const binary = path.join(cwd, 'fake-hang');
+  const binary = path.join(cwd, 'fake-hang.cjs');
   await fs.writeFile(binary, `#!/usr/bin/env node
 const fs = require('node:fs');
 const { spawn } = require('node:child_process');

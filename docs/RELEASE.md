@@ -17,6 +17,12 @@ Bump that one number, then let the check fail until every first-party package ma
 3. The tag push starts a new workflow run. One **Resolve commit identity** step rejects `vfoo` then peels the PR-head-or-event SHA to `SOURCE_SHA` before `setup-node`. Both jobs call that peeled commit `SOURCE_SHA`. Artifact upload/download names keep the raw event SHA so the pair matches. The job then builds that tree twice. `publish` downloads that same run's tarball. It does not cargo-rebuild.
 4. A successful merge-push to `main` also builds a preview artifact. That is not the GitHub Release. Canary-to-stable promotion reuses the published tarball bytes. Do not rebuild between those stages.
 
+Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
+determinism leg performs its own locked `npm ci`; two copies of one mutable
+`node_modules` cache are not independent evidence. The reusable dependency
+tree is a trusted build-user optimization for non-authoritative work, not an
+integrity-checked source for release provenance.
+
 Gates that fail closed:
 
 - tag is `v<semver>`, not `vfoo`;
@@ -27,10 +33,13 @@ Gates that fail closed:
 
 ## What the Release contains
 
-- native tarball (`schema_version` 2);
+For each target in `RELEASE_TARGETS` (`x86_64-unknown-linux-gnu`, `aarch64-unknown-linux-gnu`; ADR-0019), all published together or not at all:
+
+- native tarball (`schema_version` 2) whose manifest `native_target` matches;
 - `.sha256` sidecar;
-- inner `SHA256SUMS`;
-- provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`.
+- inner `SHA256SUMS`, published as `<tarball>.SHA256SUMS`;
+- provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`;
+- a GitHub build-provenance attestation per published tarball, made after the Release exists. Check one with `gh attestation verify <tarball> -R GroepOnline/chefgroep-commander`.
 
 Source-profile tarballs (`schema_version` 1) stay a development/compatibility bundle. They also carry `version`. They are not the production cutover artifact.
 
@@ -38,7 +47,7 @@ Host rollback (`deploy/linux/rollback.sh --to=previous|vendor|<git-sha>`) is a d
 
 ## After publish
 
-CHE-199 owns the vendor-off canary. Install the published tarball with `install-artifact.sh --require-native`. Do not retire vendor Desktop Commander until that canary and the rollback drill are green.
+CHE-199 owns the vendor-off canary. Install the published tarball for the host architecture with `install-artifact.sh --require-native`; on ARM64 hosts this is the first native proof of the cross-built artifact. Do not retire vendor Desktop Commander until that canary and the rollback drill are green.
 
 ## Complete Release Hierarchy
 

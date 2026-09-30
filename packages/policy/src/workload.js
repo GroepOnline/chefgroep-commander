@@ -1,3 +1,4 @@
+import { redact } from '../../audit/src/redact.js';
 import {
   parseCapability,
   rejectTrustedOnlyForClass,
@@ -11,6 +12,7 @@ const WORKLOAD_SOURCES = new Set(['explicit', 'omitted', 'fail_safe']);
 const INTERACTIVE_ALIASES = new Set(['interactive', 'foreground']);
 const BACKGROUND_ALIASES = new Set(['background', 'autonomous']);
 const FEATURE_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const JWT_LIKE_RE = /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/;
 
 /**
  * Per-kind policy class and quota envelope.
@@ -60,6 +62,7 @@ export function sanitizeWorkloadId(value) {
   if (value == null || value === '') return null;
   const text = String(value).trim();
   if (!FEATURE_RE.test(text)) return null;
+  if (redact(text) !== text || JWT_LIKE_RE.test(text)) return null;
   return text;
 }
 

@@ -110,6 +110,20 @@ test('node compatibility gate proves the SQLite FTS5 capability Commander requir
   assert.match(compat, /FTS5_OK/);
 });
 
+test('full Node suites serialize without skipping compatibility after a failed primary suite', () => {
+  const compat = jobBlock(workflow, 'node-compat');
+  assert.match(compat, /^    needs: \[node-tests\]\s*$/m);
+  assert.match(
+    compat,
+    /^    if: always\(\) && !cancelled\(\) && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)\s*$/m
+  );
+  assert.doesNotMatch(compat, /continue-on-error|needs\.node-tests\.result == 'success'/);
+  assert.match(compat, /npm test/);
+  const gate = jobBlock(workflow, 'merge-gate');
+  assert.match(gate, /NODE_COMPAT_RESULT: \$\{\{ needs\.node-compat\.result \}\}/);
+  assert.match(gate, /if \[ "\$result" != "success" \]/);
+});
+
 test('minimum Node compatibility gate matches package and release runtime authority', () => {
   const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(rootPackage.engines.node, '>=22.22.1');
@@ -145,7 +159,10 @@ test('minimum Node compatibility gate matches package and release runtime author
 test('nonpublishing artifact smoke uses the isolated pinned Zig backend for every event', () => {
   const smoke = jobBlock(workflow, 'artifact-smoke');
   assert.match(smoke, /^    runs-on: \[self-hosted, Linux, X64, artifact-pr\]\s*$/m);
-  assert.doesNotMatch(smoke, /artifact-builder|github\.event_name|GITHUB_EVENT_NAME/);
+  // The job's fork guard may reference the event; the build steps must not
+  // select a privileged artifact-builder or switch backend at runtime.
+  const smokeExecution = smoke.split('\n').filter((line) => !/^    if: /.test(line)).join('\n');
+  assert.doesNotMatch(smokeExecution, /artifact-builder|github\.event_name|GITHUB_EVENT_NAME/);
   assert.match(smoke, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
   assert.match(
     smoke,
@@ -174,7 +191,7 @@ test('release artifacts retain isolated PR builds and trusted container publishi
   const build = jobBlock(artifactWorkflow, 'build');
   assert.match(build, /github\.event_name == 'pull_request'.*artifact-pr.*artifact-builder/);
   assert.match(build, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
-  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ github\.event_name == 'pull_request'/);
+  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ \(github\.event_name == 'pull_request' \|\| matrix\.cross\)/);
   const publish = jobBlock(artifactWorkflow, 'publish');
   assert.match(publish, /^    runs-on: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m);
   assert.match(publish, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
@@ -237,6 +254,21 @@ test('CodeQL separates PR and trusted runner selection with bounded resources', 
   for (const phase of ['init', 'analyze']) {
     const step = analyze.match(new RegExp(`uses: github/codeql-action/${phase}@[^\\n]+\\n        with:([\\s\\S]*?)(?=^      -|$(?![\\s\\S]))`, 'm'))?.[1] || '';
     assert.match(step, /^          ram: 3072\s*$/m, phase);
-    assert.match(step, /^          threads: 2\s*$/m, phase);
+    // The shared Spot host has two total vCPUs across six services.
+    assert.match(step, /^          threads: 1\s*$/m, phase);
   }
+});
+
+test('shared privileged runners reject fork PR payloads before checkout', () => {
+  const guard = /if: (?:always\(\) && !cancelled\(\) && \()?github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/;
+  const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  for (const name of ['quality', 'node-tests', 'node-compat', 'native', 'security', 'artifact-smoke']) {
+    assert.match(jobBlock(ci, name), guard, name);
+  }
+  const gate = jobBlock(ci, 'merge-gate');
+  assert.match(gate, /if: always\(\)/);
+  const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
+  assert.match(jobBlock(codeql, 'analyze'), guard);
+  const artifacts = fs.readFileSync(path.join(ROOT, '.github/workflows/release-artifact.yml'), 'utf8');
+  assert.match(jobBlock(artifacts, 'build'), guard);
 });

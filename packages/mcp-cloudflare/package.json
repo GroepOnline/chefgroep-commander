@@ -1,0 +1,26 @@
+{
+  "name": "@chefgroep/commander-mcp-cloudflare",
+  "version": "0.2.4",
+  "private": true,
+  "type": "module",
+  "description": "Authless Cloudflare Worker MCP surface for Commander contract facts. Not commander-gateway and not a device daemon.",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.22.1"
+  },
+  "scripts": {
+    "start": "wrangler dev --ip 127.0.0.1 --port 8788",
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8788",
+    "deploy": "node -e \"console.error('refusing wrangler deploy: this Worker must stay off public workers.dev'); process.exit(1)\"",
+    "test": "node --test --test-reporter spec ../../tests/ingress/mcp-cloudflare.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@modelcontextprotocol/server": "2.0.0",
+    "agents": "0.24.0",
+    "zod": "4.4.3"
+  },
+  "devDependencies": {
+    "wrangler": "4.105.0"
+  }
+}

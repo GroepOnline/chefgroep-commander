@@ -64,7 +64,7 @@ test('status snapshot is provider-neutral', () => {
     reconnect_count: 2,
     last_error_class: null,
     started_at: '2026-08-27T00:00:00.000Z',
-    version: '0.0.13',
+    version: '0.0.14',
   });
   assert.equal(status.adapter_id, 'chatgpt-secure-mcp');
   assert.equal(status.type, 'openai-secure-mcp-tunnel');

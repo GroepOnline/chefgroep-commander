@@ -146,11 +146,32 @@ ensure_secret_placeholder() {
 if [[ $REUSE_PUBLISHED -eq 0 ]]; then
   PLAN="$(node "$ROOT/packages/ingress-openai-tunnel/src/install-pinned.mjs" --apply)"
   ARCHIVE="$(node -e 'const p=JSON.parse(process.argv[1]); if (!p.applied || typeof p.archive !== "string") process.exit(1); process.stdout.write(p.archive)' "$PLAN")"
+  ARTIFACT_NAME="$(node -e 'const p=JSON.parse(process.argv[1]); const n=p.artifact?.name; if (typeof n !== "string" || !n.endsWith(".zip")) process.exit(1); process.stdout.write(n)' "$PLAN")"
   [[ -f "$ARCHIVE" ]] || { echo "pinned runtime archive was not created" >&2; exit 1; }
 
+  RUNTIME_BASE="${ARTIFACT_NAME%.zip}"
+  EXPECTED_MEMBERS=(
+    "tunnel-client-runtime"
+    "LICENSE"
+    "NOTICE"
+    "${RUNTIME_BASE}-licenses.txt"
+    "${RUNTIME_BASE}.spdx.json"
+  )
   mapfile -t MEMBERS < <(unzip -Z1 "$ARCHIVE")
-  [[ ${#MEMBERS[@]} -eq 1 && "${MEMBERS[0]}" != */* && "${MEMBERS[0]}" != .* ]] || {
-    echo "pinned runtime archive must contain one top-level executable" >&2
+  [[ ${#MEMBERS[@]} -eq ${#EXPECTED_MEMBERS[@]} ]] || {
+    echo "pinned runtime archive has unexpected member count" >&2
+    exit 1
+  }
+  for member in "${MEMBERS[@]}"; do
+    [[ -n "$member" && "$member" != .* && "$member" != */* ]] || {
+      echo "pinned runtime archive contains an unsafe member" >&2
+      exit 1
+    }
+  done
+  mapfile -t MEMBERS_SORTED < <(printf '%s\n' "${MEMBERS[@]}" | LC_ALL=C sort)
+  mapfile -t EXPECTED_SORTED < <(printf '%s\n' "${EXPECTED_MEMBERS[@]}" | LC_ALL=C sort)
+  [[ "${MEMBERS_SORTED[*]}" == "${EXPECTED_SORTED[*]}" ]] || {
+    echo "pinned runtime archive members do not match the release contract" >&2
     exit 1
   }
 
@@ -159,8 +180,13 @@ if [[ $REUSE_PUBLISHED -eq 0 ]]; then
   CONFIG_CREATED=0
   trap 'rm -rf "$STAGE"; rm -f "$STAGED_BIN"; if [[ "$CONFIG_CREATED" == 1 ]]; then rm -f "$CONFIG"; fi' EXIT
   unzip -qq "$ARCHIVE" -d "$STAGE"
-  BIN="$STAGE/${MEMBERS[0]}"
-  [[ -f "$BIN" && ! -L "$BIN" ]] || { echo "pinned runtime archive did not contain a regular file" >&2; exit 1; }
+  for member in "${EXPECTED_MEMBERS[@]}"; do
+    [[ -f "$STAGE/$member" && ! -L "$STAGE/$member" ]] || {
+      echo "pinned runtime archive did not extract the expected regular files" >&2
+      exit 1
+    }
+  done
+  BIN="$STAGE/tunnel-client-runtime"
   BIN_SHA="$(sha256sum "$BIN" | awk '{print $1}')"
   install -m 0700 "$BIN" "$STAGED_BIN"
 

@@ -10,7 +10,7 @@ if (!file) {
 }
 const home = process.env.HOME || '';
 const fallbackJobsDir = fallbackJobsDirArg || path.join(home, '.local/state/chefgroep-commander/jobs');
-const validDeviceId = /^dev_[A-Za-z0-9_-]+$/;
+const durableDeviceId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const original = fs.readFileSync(file, 'utf8');
 let lines = original.split(/\r?\n/);
 if (lines.at(-1) === '') lines = lines.slice(0, -1);
@@ -49,13 +49,13 @@ for (const name of ledgerNames) {
     throw new Error(`cannot reconcile device identity from corrupt ledger: ${name}`);
   }
   if (!value?.device_id) continue;
-  if (!validDeviceId.test(value.device_id)) throw new Error(`invalid persisted device_id in ${name}`);
+  if (!durableDeviceId.test(value.device_id)) throw new Error(`invalid persisted device_id in ${name}`);
   ledgerIds.add(value.device_id);
 }
 if (ledgerIds.size > 1) throw new Error('persisted ledgers contain multiple device ids; refusing automatic identity selection');
 
 const existing = valueFor('COMMANDER_DEVICE_ID');
-if (existing && !validDeviceId.test(existing)) throw new Error('configured COMMANDER_DEVICE_ID is invalid');
+if (existing && !durableDeviceId.test(existing)) throw new Error('configured COMMANDER_DEVICE_ID is invalid');
 const ledgerId = ledgerIds.size === 1 ? [...ledgerIds][0] : '';
 if (existing && ledgerId && existing !== ledgerId) {
   throw new Error('configured COMMANDER_DEVICE_ID conflicts with persisted ledger identity');

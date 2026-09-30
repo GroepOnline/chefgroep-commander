@@ -1,0 +1,2634 @@
+{
+  "summary": {
+    "schema": "commander-provenance-forensics/v1",
+    "repo_sha": "221e360ae77a62e6a8cb512041564a171dea8745",
+    "donor_tag": "v0.2.47",
+    "donor_sha": "9bd8422dd676d5ab93d977bcdcafb3ec58788bd3",
+    "method": "exact bytes, same-relative-path SequenceMatcher exact runs >=3 lines and >=75 chars, all-donor exact 7-line shingles >=5 substantive lines/140 chars; no fuzzy or semantic copy percentage",
+    "scope": "packages/*/src and crates/*/src code only, excluding vendor/tests/docs/deploy/scripts/generated",
+    "donor_files": 116,
+    "runtime_files": 152,
+    "same_path_files": 34,
+    "exact_runtime_files": 13,
+    "runtime_nonblank_loc": 26103,
+    "runtime_substantive_loc": 22338,
+    "matched_substantive_loc": 4863,
+    "same_path_block_loc": 4856,
+    "matched_runtime_files": 32,
+    "matched_loc_pct_of_substantive": 21.77,
+    "per_package": {
+      "crates/commanderd": {
+        "files": 7,
+        "substantive_loc": 3632,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "crates/protocol": {
+        "files": 1,
+        "substantive_loc": 82,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/audit": {
+        "files": 3,
+        "substantive_loc": 399,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/evidence": {
+        "files": 1,
+        "substantive_loc": 181,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/execution": {
+        "files": 5,
+        "substantive_loc": 818,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/execution-workspace": {
+        "files": 1,
+        "substantive_loc": 158,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/files": {
+        "files": 12,
+        "substantive_loc": 1028,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/gateway": {
+        "files": 12,
+        "substantive_loc": 2525,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/ingress": {
+        "files": 3,
+        "substantive_loc": 111,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/ingress-openai-tunnel": {
+        "files": 11,
+        "substantive_loc": 835,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/jobs": {
+        "files": 21,
+        "substantive_loc": 1933,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/mcp-compat": {
+        "files": 38,
+        "substantive_loc": 6565,
+        "matched_loc": 4863,
+        "same_path_files": 34,
+        "exact_files": 13,
+        "matched_pct": 74.07
+      },
+      "packages/policy": {
+        "files": 11,
+        "substantive_loc": 1019,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/protocol": {
+        "files": 8,
+        "substantive_loc": 766,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/screen": {
+        "files": 2,
+        "substantive_loc": 346,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/targets": {
+        "files": 11,
+        "substantive_loc": 1479,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      },
+      "packages/tasks": {
+        "files": 5,
+        "substantive_loc": 461,
+        "matched_loc": 0,
+        "same_path_files": 0,
+        "exact_files": 0,
+        "matched_pct": 0.0
+      }
+    }
+  },
+  "files": [
+    {
+      "path": "crates/commanderd/src/lib.rs",
+      "loc_nonblank": 51,
+      "loc_substantive": 45,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "crates/commanderd/src/main.rs",
+      "loc_nonblank": 143,
+      "loc_substantive": 124,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "crates/commanderd/src/process.rs",
+      "loc_nonblank": 900,
+      "loc_substantive": 769,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "crates/commanderd/src/runtime.rs",
+      "loc_nonblank": 452,
+      "loc_substantive": 384,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "crates/commanderd/src/search.rs",
+      "loc_nonblank": 552,
+      "loc_substantive": 460,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "crates/commanderd/src/snapshot.rs",
+      "loc_nonblank": 1938,
+      "loc_substantive": 1660,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "crates/commanderd/src/supervise.rs",
+      "loc_nonblank": 207,
+      "loc_substantive": 190,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "crates/protocol/src/lib.rs",
+      "loc_nonblank": 92,
+      "loc_substantive": 82,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/audit/src/index.js",
+      "loc_nonblank": 11,
+      "loc_substantive": 11,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/audit/src/redact.js",
+      "loc_nonblank": 47,
+      "loc_substantive": 41,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/audit/src/store.js",
+      "loc_nonblank": 417,
+      "loc_substantive": 347,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/evidence/src/index.js",
+      "loc_nonblank": 228,
+      "loc_substantive": 181,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/execution/src/coordinator.js",
+      "loc_nonblank": 323,
+      "loc_substantive": 269,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/execution/src/index.js",
+      "loc_nonblank": 15,
+      "loc_substantive": 15,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/execution/src/ledger.js",
+      "loc_nonblank": 68,
+      "loc_substantive": 55,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/execution/src/model.js",
+      "loc_nonblank": 215,
+      "loc_substantive": 168,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/execution/src/runtime.js",
+      "loc_nonblank": 373,
+      "loc_substantive": 311,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/execution-workspace/src/index.js",
+      "loc_nonblank": 199,
+      "loc_substantive": 158,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/atomic-write.js",
+      "loc_nonblank": 69,
+      "loc_substantive": 57,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/diff.js",
+      "loc_nonblank": 18,
+      "loc_substantive": 16,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/edit.js",
+      "loc_nonblank": 14,
+      "loc_substantive": 10,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/engine.js",
+      "loc_nonblank": 287,
+      "loc_substantive": 251,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/errors.js",
+      "loc_nonblank": 38,
+      "loc_substantive": 26,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/guarded-revert.js",
+      "loc_nonblank": 127,
+      "loc_substantive": 108,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/hash.js",
+      "loc_nonblank": 7,
+      "loc_substantive": 5,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/index.js",
+      "loc_nonblank": 24,
+      "loc_substantive": 24,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/paths.js",
+      "loc_nonblank": 78,
+      "loc_substantive": 60,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/snapshot.js",
+      "loc_nonblank": 91,
+      "loc_substantive": 77,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/workspace-guard.js",
+      "loc_nonblank": 155,
+      "loc_substantive": 131,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/files/src/workspace-transaction.js",
+      "loc_nonblank": 321,
+      "loc_substantive": 263,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/address.mjs",
+      "loc_nonblank": 38,
+      "loc_substantive": 33,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/app-surface.mjs",
+      "loc_nonblank": 148,
+      "loc_substantive": 132,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/auth.mjs",
+      "loc_nonblank": 26,
+      "loc_substantive": 22,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/cli.mjs",
+      "loc_nonblank": 193,
+      "loc_substantive": 172,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/exec.mjs",
+      "loc_nonblank": 65,
+      "loc_substantive": 61,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/forward-auth-adapter.mjs",
+      "loc_nonblank": 69,
+      "loc_substantive": 58,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/oauth.mjs",
+      "loc_nonblank": 180,
+      "loc_substantive": 159,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/observability.mjs",
+      "loc_nonblank": 163,
+      "loc_substantive": 145,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/release-identity.mjs",
+      "loc_nonblank": 59,
+      "loc_substantive": 52,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/remote-router.mjs",
+      "loc_nonblank": 202,
+      "loc_substantive": 159,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/server.mjs",
+      "loc_nonblank": 1660,
+      "loc_substantive": 1459,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/gateway/src/service-control.mjs",
+      "loc_nonblank": 92,
+      "loc_substantive": 73,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress/src/errors.mjs",
+      "loc_nonblank": 10,
+      "loc_substantive": 7,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress/src/registry.mjs",
+      "loc_nonblank": 96,
+      "loc_substantive": 77,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress/src/status.mjs",
+      "loc_nonblank": 29,
+      "loc_substantive": 27,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/binary.mjs",
+      "loc_nonblank": 92,
+      "loc_substantive": 76,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/cli.mjs",
+      "loc_nonblank": 104,
+      "loc_substantive": 90,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/config.mjs",
+      "loc_nonblank": 108,
+      "loc_substantive": 85,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/index.mjs",
+      "loc_nonblank": 19,
+      "loc_substantive": 19,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/install-pinned.mjs",
+      "loc_nonblank": 57,
+      "loc_substantive": 49,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/lock.mjs",
+      "loc_nonblank": 175,
+      "loc_substantive": 129,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/principal.mjs",
+      "loc_nonblank": 11,
+      "loc_substantive": 9,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/process-plan.mjs",
+      "loc_nonblank": 56,
+      "loc_substantive": 47,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/redact.mjs",
+      "loc_nonblank": 28,
+      "loc_substantive": 24,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/runtime.mjs",
+      "loc_nonblank": 296,
+      "loc_substantive": 260,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/ingress-openai-tunnel/src/secrets.mjs",
+      "loc_nonblank": 62,
+      "loc_substantive": 47,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/address.js",
+      "loc_nonblank": 26,
+      "loc_substantive": 19,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/commanderd-client.js",
+      "loc_nonblank": 146,
+      "loc_substantive": 126,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/env.js",
+      "loc_nonblank": 50,
+      "loc_substantive": 43,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/idempotency-store.js",
+      "loc_nonblank": 129,
+      "loc_substantive": 108,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/identity.js",
+      "loc_nonblank": 25,
+      "loc_substantive": 18,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/index.js",
+      "loc_nonblank": 29,
+      "loc_substantive": 29,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/lease-registry.js",
+      "loc_nonblank": 151,
+      "loc_substantive": 126,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/native-runner.js",
+      "loc_nonblank": 211,
+      "loc_substantive": 196,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/native-search.js",
+      "loc_nonblank": 74,
+      "loc_substantive": 67,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/node-search-fallback.js",
+      "loc_nonblank": 136,
+      "loc_substantive": 115,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/paths.js",
+      "loc_nonblank": 32,
+      "loc_substantive": 25,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/ring.js",
+      "loc_nonblank": 60,
+      "loc_substantive": 49,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/run-audit.js",
+      "loc_nonblank": 44,
+      "loc_substantive": 40,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/runtime-health.js",
+      "loc_nonblank": 109,
+      "loc_substantive": 95,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/runtime-ledger-schema.js",
+      "loc_nonblank": 70,
+      "loc_substantive": 55,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/runtime-ledger.js",
+      "loc_nonblank": 109,
+      "loc_substantive": 94,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/search-limits.js",
+      "loc_nonblank": 12,
+      "loc_substantive": 10,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/search-pattern.js",
+      "loc_nonblank": 51,
+      "loc_substantive": 44,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/session.js",
+      "loc_nonblank": 114,
+      "loc_substantive": 96,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/supervisor.js",
+      "loc_nonblank": 575,
+      "loc_substantive": 518,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/jobs/src/wait.js",
+      "loc_nonblank": 71,
+      "loc_substantive": 60,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/mcp-compat/src/bootstrap.ts",
+      "loc_nonblank": 21,
+      "loc_substantive": 20,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/bootstrap.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 20,
+      "all_matched_loc": 20,
+      "cross_file_loc": 20,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/bootstrap.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 22
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/command-manager.ts",
+      "loc_nonblank": 222,
+      "loc_substantive": 184,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/command-manager.ts",
+      "similarity_lines": 0.9771,
+      "exact_blocks_loc": 179,
+      "all_matched_loc": 179,
+      "cross_file_loc": 156,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/command-manager.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 7,
+          "donor_start": 6,
+          "length": 160
+        },
+        {
+          "ours_start": 167,
+          "donor_start": 169,
+          "length": 55
+        },
+        {
+          "ours_start": 222,
+          "donor_start": 225,
+          "length": 30
+        },
+        {
+          "ours_start": 252,
+          "donor_start": 258,
+          "length": 8
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/config-field-definitions.ts",
+      "loc_nonblank": 44,
+      "loc_substantive": 42,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/config-field-definitions.ts",
+      "similarity_lines": 0.9592,
+      "exact_blocks_loc": 40,
+      "all_matched_loc": 40,
+      "cross_file_loc": 38,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/config-field-definitions.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 29,
+          "donor_start": 29,
+          "length": 21
+        },
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 17
+        },
+        {
+          "ours_start": 19,
+          "donor_start": 19,
+          "length": 9
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/config-manager.ts",
+      "loc_nonblank": 289,
+      "loc_substantive": 256,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/config-manager.ts",
+      "similarity_lines": 0.9624,
+      "exact_blocks_loc": 248,
+      "all_matched_loc": 248,
+      "cross_file_loc": 221,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/config-manager.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 182
+        },
+        {
+          "ours_start": 188,
+          "donor_start": 188,
+          "length": 71
+        },
+        {
+          "ours_start": 262,
+          "donor_start": 277,
+          "length": 64
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/config.ts",
+      "loc_nonblank": 10,
+      "loc_substantive": 10,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/config.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 10,
+      "all_matched_loc": 10,
+      "cross_file_loc": 10,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/config.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 13
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/custom-stdio.ts",
+      "loc_nonblank": 367,
+      "loc_substantive": 303,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/custom-stdio.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 303,
+      "all_matched_loc": 303,
+      "cross_file_loc": 280,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/custom-stdio.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 410
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/error-handlers.ts",
+      "loc_nonblank": 12,
+      "loc_substantive": 10,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/error-handlers.ts",
+      "similarity_lines": 0.8276,
+      "exact_blocks_loc": 9,
+      "all_matched_loc": 9,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": [
+        {
+          "ours_start": 2,
+          "donor_start": 4,
+          "length": 6
+        },
+        {
+          "ours_start": 8,
+          "donor_start": 13,
+          "length": 5
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/handlers/edit-search-handlers.ts",
+      "loc_nonblank": 9,
+      "loc_substantive": 9,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/handlers/edit-search-handlers.ts",
+      "similarity_lines": 0.88,
+      "exact_blocks_loc": 6,
+      "all_matched_loc": 6,
+      "cross_file_loc": 5,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/handlers/edit-search-handlers.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 9
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/handlers/filesystem-handlers.ts",
+      "loc_nonblank": 122,
+      "loc_substantive": 103,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/handlers/filesystem-handlers.ts",
+      "similarity_lines": 0.0635,
+      "exact_blocks_loc": 3,
+      "all_matched_loc": 3,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": [
+        {
+          "ours_start": 13,
+          "donor_start": 16,
+          "length": 3
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/handlers/index.ts",
+      "loc_nonblank": 5,
+      "loc_substantive": 5,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/handlers/index.ts",
+      "similarity_lines": 0.8333,
+      "exact_blocks_loc": 5,
+      "all_matched_loc": 5,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 2,
+          "length": 5
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/handlers/process-handlers.ts",
+      "loc_nonblank": 25,
+      "loc_substantive": 22,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/handlers/process-handlers.ts",
+      "similarity_lines": 0.8519,
+      "exact_blocks_loc": 17,
+      "all_matched_loc": 17,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": [
+        {
+          "ours_start": 12,
+          "donor_start": 11,
+          "length": 12
+        },
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 10
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/handlers/search-handlers.ts",
+      "loc_nonblank": 226,
+      "loc_substantive": 181,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/handlers/search-handlers.ts",
+      "similarity_lines": 0.9515,
+      "exact_blocks_loc": 173,
+      "all_matched_loc": 173,
+      "cross_file_loc": 159,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/handlers/search-handlers.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 156,
+          "donor_start": 153,
+          "length": 104
+        },
+        {
+          "ours_start": 79,
+          "donor_start": 75,
+          "length": 44
+        },
+        {
+          "ours_start": 124,
+          "donor_start": 120,
+          "length": 30
+        },
+        {
+          "ours_start": 8,
+          "donor_start": 10,
+          "length": 26
+        },
+        {
+          "ours_start": 37,
+          "donor_start": 36,
+          "length": 26
+        },
+        {
+          "ours_start": 67,
+          "donor_start": 62,
+          "length": 8
+        },
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 7
+        },
+        {
+          "ours_start": 76,
+          "donor_start": 70,
+          "length": 3
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/handlers/terminal-handlers.ts",
+      "loc_nonblank": 60,
+      "loc_substantive": 53,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/handlers/terminal-handlers.ts",
+      "similarity_lines": 0.8197,
+      "exact_blocks_loc": 37,
+      "all_matched_loc": 37,
+      "cross_file_loc": 19,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/handlers/terminal-handlers.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 17
+        },
+        {
+          "ours_start": 41,
+          "donor_start": 33,
+          "length": 13
+        },
+        {
+          "ours_start": 20,
+          "donor_start": 18,
+          "length": 6
+        },
+        {
+          "ours_start": 28,
+          "donor_start": 25,
+          "length": 6
+        },
+        {
+          "ours_start": 59,
+          "donor_start": 48,
+          "length": 6
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/index.ts",
+      "loc_nonblank": 61,
+      "loc_substantive": 53,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/index.ts",
+      "similarity_lines": 0.496,
+      "exact_blocks_loc": 19,
+      "all_matched_loc": 19,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": [
+        {
+          "ours_start": 9,
+          "donor_start": 20,
+          "length": 6
+        },
+        {
+          "ours_start": 57,
+          "donor_start": 136,
+          "length": 6
+        },
+        {
+          "ours_start": 17,
+          "donor_start": 59,
+          "length": 5
+        },
+        {
+          "ours_start": 51,
+          "donor_start": 124,
+          "length": 5
+        },
+        {
+          "ours_start": 2,
+          "donor_start": 5,
+          "length": 3
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/loopback-client.mjs",
+      "loc_nonblank": 143,
+      "loc_substantive": 124,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/mcp-compat/src/protocol-adapter.js",
+      "loc_nonblank": 385,
+      "loc_substantive": 340,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/mcp-compat/src/search-core.js",
+      "loc_nonblank": 279,
+      "loc_substantive": 245,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/mcp-compat/src/search-manager.ts",
+      "loc_nonblank": 313,
+      "loc_substantive": 286,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/search-manager.ts",
+      "similarity_lines": 0.0798,
+      "exact_blocks_loc": 20,
+      "all_matched_loc": 27,
+      "cross_file_loc": 17,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/search-manager.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 27,
+          "donor_start": 31,
+          "length": 12
+        },
+        {
+          "ours_start": 21,
+          "donor_start": 9,
+          "length": 6
+        },
+        {
+          "ours_start": 194,
+          "donor_start": 94,
+          "length": 5
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/server.ts",
+      "loc_nonblank": 1037,
+      "loc_substantive": 977,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/server.ts",
+      "similarity_lines": 0.8221,
+      "exact_blocks_loc": 947,
+      "all_matched_loc": 947,
+      "cross_file_loc": 863,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/server.ts",
+        "vendor/upstream-desktop-commander/src/handlers/filesystem-handlers.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 737,
+          "donor_start": 869,
+          "length": 256
+        },
+        {
+          "ours_start": 596,
+          "donor_start": 726,
+          "length": 140
+        },
+        {
+          "ours_start": 478,
+          "donor_start": 609,
+          "length": 115
+        },
+        {
+          "ours_start": 93,
+          "donor_start": 130,
+          "length": 91
+        },
+        {
+          "ours_start": 285,
+          "donor_start": 348,
+          "length": 69
+        },
+        {
+          "ours_start": 355,
+          "donor_start": 420,
+          "length": 65
+        },
+        {
+          "ours_start": 422,
+          "donor_start": 551,
+          "length": 55
+        },
+        {
+          "ours_start": 1075,
+          "donor_start": 1441,
+          "length": 50
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/terminal-manager.ts",
+      "loc_nonblank": 741,
+      "loc_substantive": 648,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/terminal-manager.ts",
+      "similarity_lines": 0.9291,
+      "exact_blocks_loc": 552,
+      "all_matched_loc": 552,
+      "cross_file_loc": 509,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/terminal-manager.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 487,
+          "donor_start": 441,
+          "length": 268
+        },
+        {
+          "ours_start": 363,
+          "donor_start": 318,
+          "length": 123
+        },
+        {
+          "ours_start": 39,
+          "donor_start": 28,
+          "length": 120
+        },
+        {
+          "ours_start": 254,
+          "donor_start": 232,
+          "length": 37
+        },
+        {
+          "ours_start": 322,
+          "donor_start": 282,
+          "length": 35
+        },
+        {
+          "ours_start": 204,
+          "donor_start": 178,
+          "length": 30
+        },
+        {
+          "ours_start": 162,
+          "donor_start": 149,
+          "length": 28
+        },
+        {
+          "ours_start": 13,
+          "donor_start": 8,
+          "length": 20
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/tools/config.ts",
+      "loc_nonblank": 158,
+      "loc_substantive": 129,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/tools/config.ts",
+      "similarity_lines": 0.7517,
+      "exact_blocks_loc": 129,
+      "all_matched_loc": 129,
+      "cross_file_loc": 126,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/tools/config.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 112,
+          "length": 168
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/tools/edit.ts",
+      "loc_nonblank": 33,
+      "loc_substantive": 30,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/tools/edit.ts",
+      "similarity_lines": 0.0147,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/mcp-compat/src/tools/filesystem.ts",
+      "loc_nonblank": 311,
+      "loc_substantive": 257,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/tools/filesystem.ts",
+      "similarity_lines": 0.0178,
+      "exact_blocks_loc": 3,
+      "all_matched_loc": 3,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": [
+        {
+          "ours_start": 250,
+          "donor_start": 671,
+          "length": 3
+        },
+        {
+          "ours_start": 289,
+          "donor_start": 786,
+          "length": 3
+        },
+        {
+          "ours_start": 295,
+          "donor_start": 792,
+          "length": 3
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/tools/improved-process-tools.ts",
+      "loc_nonblank": 648,
+      "loc_substantive": 551,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/tools/improved-process-tools.ts",
+      "similarity_lines": 0.9263,
+      "exact_blocks_loc": 484,
+      "all_matched_loc": 484,
+      "cross_file_loc": 394,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/tools/improved-process-tools.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 460,
+          "donor_start": 439,
+          "length": 209
+        },
+        {
+          "ours_start": 271,
+          "donor_start": 244,
+          "length": 145
+        },
+        {
+          "ours_start": 51,
+          "donor_start": 38,
+          "length": 61
+        },
+        {
+          "ours_start": 124,
+          "donor_start": 118,
+          "length": 57
+        },
+        {
+          "ours_start": 688,
+          "donor_start": 663,
+          "length": 36
+        },
+        {
+          "ours_start": 228,
+          "donor_start": 208,
+          "length": 35
+        },
+        {
+          "ours_start": 183,
+          "donor_start": 176,
+          "length": 27
+        },
+        {
+          "ours_start": 425,
+          "donor_start": 394,
+          "length": 21
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/tools/mime-types.ts",
+      "loc_nonblank": 28,
+      "loc_substantive": 22,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/tools/mime-types.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 22,
+      "all_matched_loc": 22,
+      "cross_file_loc": 22,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/tools/mime-types.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 34
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/tools/process.ts",
+      "loc_nonblank": 70,
+      "loc_substantive": 57,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/tools/process.ts",
+      "similarity_lines": 0.3165,
+      "exact_blocks_loc": 3,
+      "all_matched_loc": 3,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 3,
+          "length": 3
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/tools/schemas.ts",
+      "loc_nonblank": 250,
+      "loc_substantive": 246,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/tools/schemas.ts",
+      "similarity_lines": 0.9857,
+      "exact_blocks_loc": 240,
+      "all_matched_loc": 240,
+      "cross_file_loc": 239,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/tools/schemas.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 199
+        },
+        {
+          "ours_start": 218,
+          "donor_start": 214,
+          "length": 64
+        },
+        {
+          "ours_start": 203,
+          "donor_start": 201,
+          "length": 12
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/types/caffeinate.d.ts",
+      "loc_nonblank": 8,
+      "loc_substantive": 6,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/types/caffeinate.d.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 6,
+      "all_matched_loc": 6,
+      "cross_file_loc": 5,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/types/caffeinate.d.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 10
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/types.ts",
+      "loc_nonblank": 86,
+      "loc_substantive": 75,
+      "exact_donor_file": false,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/types.ts",
+      "similarity_lines": 0.9949,
+      "exact_blocks_loc": 73,
+      "all_matched_loc": 73,
+      "cross_file_loc": 55,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/types.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 3,
+          "donor_start": 4,
+          "length": 96
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/file-types.ts",
+      "loc_nonblank": 15,
+      "loc_substantive": 12,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/lineEndingHandler.ts",
+      "loc_nonblank": 80,
+      "loc_substantive": 67,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/utils/lineEndingHandler.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 67,
+      "all_matched_loc": 67,
+      "cross_file_loc": 63,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/utils/lineEndingHandler.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 91
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/logger.ts",
+      "loc_nonblank": 76,
+      "loc_substantive": 64,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/utils/logger.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 64,
+      "all_matched_loc": 64,
+      "cross_file_loc": 63,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/utils/logger.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 82
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/process-detection.ts",
+      "loc_nonblank": 160,
+      "loc_substantive": 137,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/utils/process-detection.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 137,
+      "all_matched_loc": 137,
+      "cross_file_loc": 121,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/utils/process-detection.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 180
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/system-info.ts",
+      "loc_nonblank": 722,
+      "loc_substantive": 613,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/utils/system-info.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 613,
+      "all_matched_loc": 613,
+      "cross_file_loc": 556,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/utils/system-info.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 829
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/toolHistory.ts",
+      "loc_nonblank": 325,
+      "loc_substantive": 284,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/utils/toolHistory.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 284,
+      "all_matched_loc": 284,
+      "cross_file_loc": 271,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/utils/toolHistory.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 368
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/unsupportedParams.ts",
+      "loc_nonblank": 64,
+      "loc_substantive": 58,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/utils/unsupportedParams.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 58,
+      "all_matched_loc": 58,
+      "cross_file_loc": 58,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/utils/unsupportedParams.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 68
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/utils/withTimeout.ts",
+      "loc_nonblank": 92,
+      "loc_substantive": 85,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/utils/withTimeout.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 85,
+      "all_matched_loc": 85,
+      "cross_file_loc": 75,
+      "top_cross_donors": [
+        "vendor/upstream-desktop-commander/src/utils/withTimeout.ts"
+      ],
+      "blocks": [
+        {
+          "ours_start": 1,
+          "donor_start": 1,
+          "length": 99
+        }
+      ]
+    },
+    {
+      "path": "packages/mcp-compat/src/version.ts",
+      "loc_nonblank": 1,
+      "loc_substantive": 1,
+      "exact_donor_file": true,
+      "same_path_donor": "vendor/upstream-desktop-commander/src/version.ts",
+      "similarity_lines": 1.0,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/capabilities.js",
+      "loc_nonblank": 80,
+      "loc_substantive": 63,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/device-registry.js",
+      "loc_nonblank": 179,
+      "loc_substantive": 138,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/errors.js",
+      "loc_nonblank": 11,
+      "loc_substantive": 9,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/index.js",
+      "loc_nonblank": 35,
+      "loc_substantive": 35,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/ledger.js",
+      "loc_nonblank": 65,
+      "loc_substantive": 54,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/linux.js",
+      "loc_nonblank": 55,
+      "loc_substantive": 45,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/policy.js",
+      "loc_nonblank": 462,
+      "loc_substantive": 380,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/rate-limit.js",
+      "loc_nonblank": 19,
+      "loc_substantive": 15,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/secrets.js",
+      "loc_nonblank": 104,
+      "loc_substantive": 86,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/ux-blocked.js",
+      "loc_nonblank": 14,
+      "loc_substantive": 13,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/policy/src/workload.js",
+      "loc_nonblank": 207,
+      "loc_substantive": 181,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/address.js",
+      "loc_nonblank": 72,
+      "loc_substantive": 55,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/canonical.js",
+      "loc_nonblank": 39,
+      "loc_substantive": 31,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/envelope.js",
+      "loc_nonblank": 425,
+      "loc_substantive": 349,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/execution-identity.js",
+      "loc_nonblank": 214,
+      "loc_substantive": 180,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/ids.js",
+      "loc_nonblank": 16,
+      "loc_substantive": 13,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/index.js",
+      "loc_nonblank": 48,
+      "loc_substantive": 48,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/job-lifecycle.js",
+      "loc_nonblank": 57,
+      "loc_substantive": 53,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/protocol/src/request-identity.js",
+      "loc_nonblank": 46,
+      "loc_substantive": 37,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/screen/src/index.js",
+      "loc_nonblank": 330,
+      "loc_substantive": 273,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/screen/src/xdg-portal.mjs",
+      "loc_nonblank": 84,
+      "loc_substantive": 73,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/artifacts.js",
+      "loc_nonblank": 68,
+      "loc_substantive": 52,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/daytona.js",
+      "loc_nonblank": 495,
+      "loc_substantive": 407,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/fabric.js",
+      "loc_nonblank": 54,
+      "loc_substantive": 47,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/grants.js",
+      "loc_nonblank": 210,
+      "loc_substantive": 174,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/index.js",
+      "loc_nonblank": 32,
+      "loc_substantive": 32,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/placement-lease.js",
+      "loc_nonblank": 152,
+      "loc_substantive": 125,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/placement.js",
+      "loc_nonblank": 405,
+      "loc_substantive": 334,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/profiles.js",
+      "loc_nonblank": 34,
+      "loc_substantive": 31,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/provider.js",
+      "loc_nonblank": 141,
+      "loc_substantive": 111,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/repository-policy.js",
+      "loc_nonblank": 71,
+      "loc_substantive": 53,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/targets/src/runtime.js",
+      "loc_nonblank": 136,
+      "loc_substantive": 113,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/tasks/src/adapters.js",
+      "loc_nonblank": 54,
+      "loc_substantive": 43,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/tasks/src/index.js",
+      "loc_nonblank": 18,
+      "loc_substantive": 18,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/tasks/src/native-runner.js",
+      "loc_nonblank": 260,
+      "loc_substantive": 233,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/tasks/src/runner.js",
+      "loc_nonblank": 131,
+      "loc_substantive": 117,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    },
+    {
+      "path": "packages/tasks/src/task.js",
+      "loc_nonblank": 60,
+      "loc_substantive": 50,
+      "exact_donor_file": false,
+      "same_path_donor": null,
+      "similarity_lines": null,
+      "exact_blocks_loc": 0,
+      "all_matched_loc": 0,
+      "cross_file_loc": 0,
+      "top_cross_donors": [],
+      "blocks": []
+    }
+  ]
+}

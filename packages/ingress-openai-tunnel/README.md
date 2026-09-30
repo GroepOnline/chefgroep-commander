@@ -28,7 +28,7 @@ only this adapter.
 
 ## Pin
 
-Exact `openai/tunnel-client` **v0.0.13** (`4b5267f823be0b046bb883aacb51603cfde3a0ea`) in
+Exact `openai/tunnel-client` **v0.0.14** (`0f870e50a973fa820d4c409000059e181e8d242b`) in
 `third_party/openai-tunnel-client.lock.json`. Never download `latest`.
 Verify sha256 before extract. Fleet arches: Linux amd64/arm64 (fail closed on Darwin/Windows
 and on checksum/version mismatch).
@@ -106,3 +106,4 @@ For a direct (non-tunnel) ChatGPT connector, deploy a separate authenticated
 public HTTPS edge ending in `/mcp`; `127.0.0.1:18791/mcp` is not a ChatGPT URL.
 
 Canary and rollback: [`docs/CANARY.md`](docs/CANARY.md).
+Developer-mode attachment and evaluation: [docs/DEVELOPER-MODE.md](docs/DEVELOPER-MODE.md).

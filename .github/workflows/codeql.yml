@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   analyze:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     name: Analyze (${{ matrix.language }})
     runs-on: ${{ github.event_name == 'pull_request' && fromJSON('["self-hosted","Linux","X64","pr-isolated"]') || fromJSON('{"group":"heavy-ci","labels":["self-hosted","Linux","X64","heavy"]}') }}
     timeout-minutes: 45
@@ -59,7 +60,9 @@ jobs:
           queries: security-extended
           # Host RAM/CPU discovery can exceed the runner cgroup budget.
           ram: 3072
-          threads: 2
+          # Two shared CI runners and other repositories compete for just 2 vCPUs.
+          # One analysis thread avoids starving the mandatory Node suites.
+          threads: 1
           config: |
             paths-ignore:
               - vendor
@@ -69,4 +72,6 @@ jobs:
         with:
           category: '/language:${{ matrix.language }}'
           ram: 3072
-          threads: 2
+          # Two shared CI runners and other repositories compete for just 2 vCPUs.
+          # One analysis thread avoids starving the mandatory Node suites.
+          threads: 1
