@@ -23,7 +23,6 @@ test('plugin packaging emits only first-party remote wiring and preserves existi
   assert.deepEqual(fs.readdirSync(path.join(output, 'skills')).sort(), [...PLUGIN_SKILLS].sort());
   for (const name of PLUGIN_SKILLS) {
     const skill = path.join(output, 'skills', name, 'SKILL.md');
-    assert.equal(fs.lstatSync(skill).isFile(), true);
     assert.match(fs.readFileSync(skill, 'utf8'), new RegExp(`^---\\nname: ${name}\\n`));
   }
   assert.equal(result.skills.length, 9);

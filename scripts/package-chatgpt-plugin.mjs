@@ -44,8 +44,14 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
   }
   const skills = PLUGIN_SKILLS.map((name) => {
     const source = new URL(`../packages/plugin/skills/${name}/SKILL.md`, import.meta.url);
-    if (!fs.lstatSync(source).isFile()) throw new Error(`Skill must be a regular file: ${name}`);
-    const text = fs.readFileSync(source, 'utf8');
+    const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    let text;
+    try {
+      if (!fs.fstatSync(fd).isFile()) throw new Error(`Skill must be a regular file: ${name}`);
+      text = fs.readFileSync(fd, 'utf8');
+    } finally {
+      fs.closeSync(fd);
+    }
     if (!text.startsWith(`---\nname: ${name}\n`) || !/^description: .+/m.test(text)) {
       throw new Error(`Skill metadata missing: ${name}`);
     }

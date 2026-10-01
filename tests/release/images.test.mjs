@@ -110,5 +110,5 @@ test('container only consumes the immutable runtime and defaults to an unprivile
   assert.match(dockerfile, /^FROM node:[^\n]+@sha256:[0-9a-f]{64}$/m);
   assert.match(dockerfile, /^ADD --chown=node:node runtime\.tar\.gz \.\/$/m);
   assert.match(dockerfile, /^USER node$/m);
-  assert.doesNotMatch(dockerfile, /^RUN |COMMANDER_HOST=0\.0\.0\.0|latest/m);
+  assert.doesNotMatch(dockerfile, /^(?:RUN |.*COMMANDER_HOST=0\.0\.0\.0|.*latest)/m);
 });
