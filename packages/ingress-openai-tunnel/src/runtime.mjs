@@ -15,9 +15,9 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function probe(url) {
+async function probe(url, fetchImpl = fetch) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(1500) });
     return res.ok;
   } catch {
     return false;
@@ -206,12 +206,12 @@ export class OpenAiTunnelRuntime {
   }
 
   async health() {
-    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/healthz`) : false;
+    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/healthz`, this.fetchImpl) : false;
     return { ...this.snapshot(), healthy: ok, state: ok ? this._state : this._state === 'stopped' ? 'stopped' : 'degraded' };
   }
 
   async ready() {
-    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/readyz`) : false;
+    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/readyz`, this.fetchImpl) : false;
     return { ...this.snapshot(), ready: ok };
   }
 
@@ -275,8 +275,8 @@ export class OpenAiTunnelRuntime {
       if (this._epoch !== epoch || this._stopping) {
         throw Object.assign(new Error('adapter start aborted'), { code: 'ABORTED' });
       }
-      const healthy = await probe(`http://${this._adapter.health_listen_addr}/healthz`);
-      const ready = await probe(`http://${this._adapter.health_listen_addr}/readyz`);
+      const healthy = await probe(`http://${this._adapter.health_listen_addr}/healthz`, this.fetchImpl);
+      const ready = await probe(`http://${this._adapter.health_listen_addr}/readyz`, this.fetchImpl);
       if (healthy && ready) return;
       last = healthy ? 'ready' : 'health';
       await sleep(50);
