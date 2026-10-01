@@ -195,20 +195,31 @@ test('isolated artifact smoke retains native installation and gateway assertions
   assert.match(smoke, /node scripts\/ci\/native-gateway-smoke\.mjs "\$COMMANDERD"/);
 });
 
-test('release artifacts retain isolated PR builds and trusted container publishing', () => {
+test('release artifacts build isolated everywhere and publish only from the trusted group', () => {
   const build = jobBlock(artifactWorkflow, 'build');
-  // OCI cutover (#143): PR artifact builds ride the commander-ci-oci pool;
-  // only tag builds keep the trusted artifact-builder lane.
-  assert.match(build, /github\.event_name == 'pull_request'.*commander-ci-oci.*artifact-builder/);
-  assert.doesNotMatch(build, /runs-on: .*artifact-pr/);
-  assert.match(build, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
+  // Every build event (PR, main push, tag) rides the OCI ephemeral pool with
+  // the pinned Zig backend; the trusted publisher host no longer builds.
   assert.match(
     build,
-    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ \(github\.event_name == 'pull_request' \|\| matrix\.cross\)/
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
   );
+  assert.doesNotMatch(build, /runs-on: .*artifact-(pr|builder)/);
+  assert.match(build, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
+  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/);
   const publish = jobBlock(artifactWorkflow, 'publish');
-  assert.match(publish, /^    runs-on: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m);
-  assert.match(publish, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(publish, /if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(
+    publish,
+    /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m
+  );
+  assert.doesNotMatch(publish, /commander-ci-ephemeral/);
+});
+
+test('trusted publisher smoke never checks out code or carries release credentials', () => {
+  const smoke = fs.readFileSync(path.join(ROOT, '.github/workflows/release-publisher-smoke.yml'), 'utf8');
+  assert.match(smoke, /permissions:\n  contents: read/);
+  assert.match(smoke, /group: commander-release-publisher/);
+  assert.doesNotMatch(smoke, /actions\/checkout|contents: write|GH_TOKEN|secrets\./);
 });
 
 test('pull-request CI never routes native execution through a generic heavy lane', () => {
