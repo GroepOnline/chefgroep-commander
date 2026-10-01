@@ -245,7 +245,7 @@ jobs:
           done
           [[ $(find dist -maxdepth 1 -name '*.tar.gz' | wc -l) -eq ${#targets[@]} ]] || { echo 'unexpected release artifact' >&2; exit 1; }
           plugin_root="$RUNNER_TEMP/commander-plugin-$SOURCE_SHA"
-          node scripts/package-chatgpt-plugin.mjs --mcp-url "$COMMANDER_RELEASE_MCP_URL" --out "$plugin_root"
+          COMMANDER_RELEASE_SOURCE_SHA="$SOURCE_SHA" node scripts/package-chatgpt-plugin.mjs --mcp-url "$COMMANDER_RELEASE_MCP_URL" --out "$plugin_root"
           plugin="dist/chefgroep-commander-plugin-${TAG}.tar.gz"
           epoch="$(git show -s --format=%ct "$SOURCE_SHA")"
           tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$plugin_root" -cf - . | gzip -n > "$plugin"
