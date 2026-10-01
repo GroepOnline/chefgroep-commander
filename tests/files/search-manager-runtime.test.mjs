@@ -143,12 +143,26 @@ test('SearchManager continuation starts after the start-search preview', async (
       maxResults: 20,
     });
 
-    assert.equal(started.results.length, 12);
+    assert.equal(started.results.length, 10);
     assert.equal(started.nextOffset, 10);
+    assert.deepEqual(
+      started.results.map((result) => path.basename(result.file)),
+      Array.from({ length: 10 }, (_, i) => `result-${String(i).padStart(2, '0')}.txt`),
+    );
+
     const continuation = manager.readSearchResults(started.sessionId);
     assert.equal(continuation.offset, 10);
     assert.equal(continuation.results.length, 2);
-    assert.ok(continuation.results.every((result) => !result.file.endsWith('result-00.txt')));
+    assert.deepEqual(
+      continuation.results.map((result) => path.basename(result.file)),
+      ['result-10.txt', 'result-11.txt'],
+    );
+    assert.equal(
+      continuation.results.some((result) =>
+        started.results.some((preview) => preview.file === result.file),
+      ),
+      false,
+    );
 
     // An explicit offset remains an absolute, backwards-compatible page read.
     const firstPage = manager.readSearchResults(started.sessionId, 0, 1);
