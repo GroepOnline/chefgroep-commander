@@ -27,12 +27,12 @@ privileged and must not run Commander CI, artifact, canary, or release work.
 At 2026-09-26T21:50Z, the repository API reported these Commander repository
 runners, all `offline` and not busy:
 
-| Runner | Extra labels | Admission decision |
-| --- | --- | --- |
-| `az-spot-commander-ci` | `pr-isolated`, `heavy` | Hold |
-| `az-spot-commander-ci-2` | `pr-isolated` | Hold |
-| `az-spot-commander-artifact` | `artifact-pr` | Hold |
-| `platform-commander-publisher` | `artifact-builder` | Hold |
+| Runner                         | Extra labels           | Admission decision |
+| ------------------------------ | ---------------------- | ------------------ |
+| `az-spot-commander-ci`         | `pr-isolated`, `heavy` | Hold               |
+| `az-spot-commander-ci-2`       | `pr-isolated`          | Hold               |
+| `az-spot-commander-artifact`   | `artifact-pr`          | Hold               |
+| `platform-commander-publisher` | `artifact-builder`     | Hold               |
 
 The two ChefFactory repository listeners were also offline:
 `az-authvault-cf-heavy` and `az-spot-cf-01`. The five unrelated `bc-scan-arm`
@@ -66,7 +66,7 @@ The current release workflow compounds the distinction that must be preserved:
 - `release-artifact.yml` may build a PR artifact only on `artifact-pr`, but
   sends non-PR builds to `artifact-builder`.
 - A tag activates `publish`, whose runner has `contents: write`, `id-token:
-  write`, and `attestations: write`.
+write`, and `attestations: write`.
 - `graph-refresh.yml` has write permissions but is main/schedule/dispatch only.
 
 The present repository Actions policy allows all actions and workflows and does
@@ -82,14 +82,14 @@ generic GitHub runner. It records preserved data state and a maintenance-ring
 requirement. Tailscale named the host `bc-scan-2.tail86a8f2.ts.net`, online at
 the time of inspection. SSH read-only identity evidence matched:
 
-| Property | Observed value |
-| --- | --- |
-| Hostname | `bc-scan-2` |
-| Tailscale identity | `bc-scan-2.tail86a8f2.ts.net` |
-| Machine-id SHA-256 | `2172423cca0b25a3431c7a99765fed9eaaf0bda409a965d23b0e279993c8860c` |
-| Active listener | `actions.runner.OnlineChefGroep-api-chefgroep.nl.bc-scan-2-runner.service` |
-| Registered repository metadata | `OnlineChefGroep/api-chefgroep.nl` |
-| Listener user | `ubuntu` |
+| Property                       | Observed value                                                             |
+| ------------------------------ | -------------------------------------------------------------------------- |
+| Hostname                       | `bc-scan-2`                                                                |
+| Tailscale identity             | `bc-scan-2.tail86a8f2.ts.net`                                              |
+| Machine-id SHA-256             | `2172423cca0b25a3431c7a99765fed9eaaf0bda409a965d23b0e279993c8860c`         |
+| Active listener                | `actions.runner.OnlineChefGroep-api-chefgroep.nl.bc-scan-2-runner.service` |
+| Registered repository metadata | `OnlineChefGroep/api-chefgroep.nl`                                         |
+| Listener user                  | `ubuntu`                                                                   |
 
 The listener is enabled and running. Its service has
 `NoNewPrivileges=no`, `PrivateTmp=no`, `PrivateDevices=no`,
@@ -132,12 +132,12 @@ evidence.
 The following is the minimum target shape. It is a design and acceptance
 contract, not an infrastructure change.
 
-| Lane | GitHub group and selector | Host boundary | Token and output boundary | Events |
-| --- | --- | --- | --- | --- |
-| PR verification | New selected/private group `commander-pr-ephemeral`; unique `commander-pr-ephemeral` label | One job per disposable VM or ARC pod on a dedicated non-control-plane worker; runner guest has no sudo, docker, lxd, adm, hostPath, Tailscale socket, `/etc/chef`, `/srv/chef`, or persistent HOME/workspace | JIT runner config remains in controller; PR receives only the default read-only token; cache restore only; workspace, HOME, `/tmp`, processes and credentials are destroyed after the job | `pull_request` only |
-| PR artifact | Separate selected/private group and unique `commander-pr-artifact-ephemeral` label | Same disposable standard, but a distinct worker pool/identity from PR verification and any trusted builder | May upload an explicitly untrusted, short-retention test artifact; cannot publish, attest, access packages-write, id-token-write, Docker, or release credentials | `pull_request` only |
-| Release artifact build | Selected/private trusted group `commander-release-build`; no PR labels | Dedicated user and host/pool, isolated from PR workers; any privileged build backend is confined to this lane | Accepts only main ancestry or a validated release tag; outputs checksummed artifacts and provenance for the exact source SHA; does not publish | `push` to main and validated tags only |
-| Publisher | Selected/private `commander-release-publisher` group, Commander-only membership, restricted to the exact main-ref/tag workflow paths | Dedicated account and host, no PR jobs and no Docker/LXD/sudo capability; publication should consume verified artifacts rather than build arbitrary checkout bytes | `contents: write`, `attestations: write`, and `id-token: write` exist only here; add a protected release environment restricted to release tags and required reviewer policy | Validated `v*` tag only |
+| Lane                   | GitHub group and selector                                                                                                            | Host boundary                                                                                                                                                                                                | Token and output boundary                                                                                                                                                                 | Events                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| PR verification        | New selected/private group `commander-pr-ephemeral`; unique `commander-pr-ephemeral` label                                           | One job per disposable VM or ARC pod on a dedicated non-control-plane worker; runner guest has no sudo, docker, lxd, adm, hostPath, Tailscale socket, `/etc/chef`, `/srv/chef`, or persistent HOME/workspace | JIT runner config remains in controller; PR receives only the default read-only token; cache restore only; workspace, HOME, `/tmp`, processes and credentials are destroyed after the job | `pull_request` only                    |
+| PR artifact            | Separate selected/private group and unique `commander-pr-artifact-ephemeral` label                                                   | Same disposable standard, but a distinct worker pool/identity from PR verification and any trusted builder                                                                                                   | May upload an explicitly untrusted, short-retention test artifact; cannot publish, attest, access packages-write, id-token-write, Docker, or release credentials                          | `pull_request` only                    |
+| Release artifact build | Selected/private trusted group `commander-release-build`; no PR labels                                                               | Dedicated user and host/pool, isolated from PR workers; any privileged build backend is confined to this lane                                                                                                | Accepts only main ancestry or a validated release tag; outputs checksummed artifacts and provenance for the exact source SHA; does not publish                                            | `push` to main and validated tags only |
+| Publisher              | Selected/private `commander-release-publisher` group, Commander-only membership, restricted to the exact main-ref/tag workflow paths | Dedicated account and host, no PR jobs and no Docker/LXD/sudo capability; publication should consume verified artifacts rather than build arbitrary checkout bytes                                           | `contents: write`, `attestations: write`, and `id-token: write` exist only here; add a protected release environment restricted to release tags and required reviewer policy              | Validated `v*` tag only                |
 
 The PR and artifact labels must be unique. Neither may share `pr-isolated`,
 `heavy`, `artifact-builder`, `company-deploy`, a default runner group, a VM,

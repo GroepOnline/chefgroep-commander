@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "396e2aa81b13c68fb0f11cc293422cfabb3b968bdc370946ecc3a5878256c2c5",
+  "input_sha256": "5e81971ddb43bb76ad5e54854263cb717c0ad717bc67acd1cd0ad33d65600ab7",
   "source_files": 163,
   "test_files": 161,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -3784,11 +3784,11 @@
         },
         {
           "path": "tests/ingress/mcp-cloudflare.test.mjs",
-          "line": 10
+          "line": 11
         },
         {
           "path": "tests/ingress/mcp-cloudflare.test.mjs",
-          "line": 11
+          "line": 12
         }
       ]
     },

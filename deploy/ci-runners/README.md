@@ -25,12 +25,12 @@ The workflow files own selectors and permissions; ChefFactory owns the existing
 OCI/ARC infrastructure. A queued job is not a reason to recreate retired hosts,
 add another coordinator, or borrow a different product's runner group.
 
-| Jobs / workflow | Runner group / label | Trust and output boundary |
-| --- | --- | --- |
-| `ci.yml`, `codeql.yml`, OCI admission smoke | `commander-ci-ephemeral` / `commander-ci-oci` | Disposable verification; PR heads must belong to this repository. No release publication authority. |
-| `release-artifact.yml` build, both targets | `commander-ci-ephemeral` / `commander-ci-oci` | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance. |
-| `release.yml` readiness | `commander-ci-ephemeral` / `commander-ci-oci` | Readiness checks, not a deployment or publication. |
-| `graph-refresh.yml` | `commander-ci-ephemeral` / `commander-ci-oci` | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority. |
+| Jobs / workflow                                 | Runner group / label                                                        | Trust and output boundary                                                                                                                   |
+| ----------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`, `codeql.yml`, OCI admission smoke     | `commander-ci-ephemeral` / `commander-ci-oci`                               | Disposable verification; PR heads must belong to this repository. No release publication authority.                                         |
+| `release-artifact.yml` build, both targets      | `commander-ci-ephemeral` / `commander-ci-oci`                               | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance.      |
+| `release.yml` readiness                         | `commander-ci-ephemeral` / `commander-ci-oci`                               | Readiness checks, not a deployment or publication.                                                                                          |
+| `graph-refresh.yml`                             | `commander-ci-ephemeral` / `commander-ci-oci`                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                               |
 | `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, X64, artifact-builder` | Separate trusted lane. Publish is tag-push-only and rechecks artifact/source/version identity; the manual main-only smoke does not publish. |
 
 No Commander workflow currently selects GitHub-hosted, Blacksmith, or the
