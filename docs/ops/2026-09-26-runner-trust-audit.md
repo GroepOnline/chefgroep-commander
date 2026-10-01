@@ -1,32 +1,15 @@
 # Commander runner trust audit and recovery design — 2026-09-26
 
-> **Status 2026-09-30: superseded as current-state documentation; retained as historical evidence.**
-> Everything below describes the pre-OCI-cutover world and is true only of its date.
-> Current reality after #143 (merged 2026-09-29):
->
-> - PR-gating CI (quality, node suites, native, security, artifact-smoke,
->   merge-gate), CodeQL PR scans, and artifact PR builds run on the isolated
->   OCI ARC ephemeral pool — runner group `commander-ci-ephemeral`, lane label
->   `commander-ci-oci`, admission smoke
->   `.github/workflows/oci-arc-admission-smoke.yml`. Proven live by green
->   exact-head runs: #150 CI `36659205008` SUCCESS, #151 CI `36655062011`
->   SUCCESS (both 2026-09-30), #152 merged 2026-09-30T03:11Z.
-> - Still migrating (tracked in open #153 `ci/oci-release-trust-consolidation`):
->   graph refresh (still `heavy`) and release readiness (still `pr-isolated`);
->   the actionlint label allowlist and CodeQL header comments still name the
->   retired labels as cleanup follow-ups.
-> - Release publishing is tag-gated and runs only on the dedicated trusted
->   publisher runner group `commander-release-publisher` (label
->   `artifact-builder`); secretless admission smoke lands with #153 as
->   `.github/workflows/release-publisher-smoke.yml`. Ephemeral CI never
->   receives release credentials. The `chef-release-sec-01` publisher host
->   is the recovery-docs placement (ChefFactory #753), not yet live-proven
->   from this repo.
-> - The repo-level `platform-commander-publisher` runner listed below was offline
->   at the 2026-09-30 check and is no longer the publishing path.
->
-> The historical "all runners offline / nothing admissible" statements below must
-> not be read as the present state.
+> **Historical evidence, not current runner architecture.** All uses of
+> “current” and “present” below refer to the dated audit checkpoint, not to
+> today's registrations or workflow selectors. Preserve the negative trust
+> findings; do not recreate the proposed pools or legacy runners to clear CI.
+> The implemented routing contract is [Commander CI runners](../../deploy/ci-runners/README.md)
+> and the owning `.github/workflows/*.yml` files. In particular, the current
+> contract uses the existing OCI verification/build pool and a separate trusted
+> publisher; the four-lane proposal below is not an instruction to provision
+> four new pools. Fresh exact-head CI, group-policy readback, release identity
+> and runtime acceptance remain independent evidence gates.
 
 **Scope:** read-only recovery evidence for [#136](https://github.com/GroepOnline/chefgroep-commander/issues/136), recorded from
 `origin/main@9690c95c92d9440b966a0ff302b5ae995c923945`. This document neither

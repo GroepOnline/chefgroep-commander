@@ -18,6 +18,49 @@ smoke for that pool. It verifies an ephemeral Linux/X64 worker without Docker,
 Chef host state, Kubernetes service-account credentials, or private control
 plane reachability.
 
+## Canonical workflow routing
+
+This table describes source configuration, not live capacity or admission proof.
+The workflow files own selectors and permissions; ChefFactory owns the existing
+OCI/ARC infrastructure. A queued job is not a reason to recreate retired hosts,
+add another coordinator, or borrow a different product's runner group.
+
+| Jobs / workflow | Runner group / label | Trust and output boundary |
+| --- | --- | --- |
+| `ci.yml`, `codeql.yml`, OCI admission smoke | `commander-ci-ephemeral` / `commander-ci-oci` | Disposable verification; PR heads must belong to this repository. No release publication authority. |
+| `release-artifact.yml` build, both targets | `commander-ci-ephemeral` / `commander-ci-oci` | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance. |
+| `release.yml` readiness | `commander-ci-ephemeral` / `commander-ci-oci` | Readiness checks, not a deployment or publication. |
+| `graph-refresh.yml` | `commander-ci-ephemeral` / `commander-ci-oci` | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority. |
+| `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, X64, artifact-builder` | Separate trusted lane. Publish is tag-push-only and rechecks artifact/source/version identity; the manual main-only smoke does not publish. |
+
+No Commander workflow currently selects GitHub-hosted, Blacksmith, or the
+retired Azure Spot CI labels. `self-hosted` remains intentional in the trusted
+publisher selector; it is not permission to reuse a legacy PR host. Auth and
+ChefFactory have their own workflow/group contracts and may not silently fall
+back to the Commander pool. Group membership, selected repositories and allowed
+workflow refs require fresh authorized GitHub readback, not inference from labels.
+
+## Consolidation and acceptance order
+
+1. Converge active PRs on current `main`; after every head change, require new
+   exact-head CI, CodeQL and substantive source/security review before merging.
+2. Consolidate canonical source and only then retire overlapping source branches.
+   Do not revive superseded implementations merely to reduce the open-PR count.
+3. Prove Auth integration CI separately from Auth production/release identity.
+4. Close the owning Factory runner/trust gates before retiring historical infra,
+   workflows or registrations. Never weaken fail-closed release gates for queues.
+5. Bind release identity/provenance to the immutable artifact, verify the installed
+   Commander runtime, then run an authenticated external `/mcp` canary.
+6. Prove the first-party app attached and used in an ordinary ChatGPT conversation
+   before closing [#55](https://github.com/GroepOnline/chefgroep-commander/issues/55).
+
+Source-green → exact-head CI-green → merge → release identity/provenance →
+installed runtime → authenticated external canary → real ChatGPT App use are
+distinct gates. See [release](../../docs/RELEASE.md),
+[canary](../../docs/CANARY.md) and [ChatGPT App](../../docs/CHATGPT-APP.md).
+The [2026-09-26 audit](../../docs/ops/2026-09-26-runner-trust-audit.md) is retained
+as historical negative-admission evidence, not as today's deployment plan.
+
 ## Shared toolchain
 
 `bootstrap-runner-toolchain.sh` contains only the pinned build toolchain used
