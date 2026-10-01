@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "533a5d025061ff011a77a2f33c054a7e737b079f319711f1b2a89c259523ba71",
+  "input_sha256": "845aca33606454bfa331bc7d5b7f53e485e5890a4ed2d8eacd79214cfa4329c7",
   "source_files": 163,
-  "test_files": 159,
+  "test_files": 160,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -907,6 +907,14 @@
       "label": "gateway/idempotency.test.mjs",
       "kind": "test",
       "source": "tests/gateway/idempotency.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/jwt.test.mjs",
+      "label": "gateway/jwt.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/jwt.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3297,6 +3305,18 @@
         {
           "path": "tests/gateway/idempotency.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/jwt.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/jwt.test.mjs",
+          "line": 4
         }
       ]
     },
