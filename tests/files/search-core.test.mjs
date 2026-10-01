@@ -229,7 +229,10 @@ test('canonical path components prune aliases into skipped directories', async (
     });
 
     assert.equal(totalMatches, 1);
-    assert.deepEqual(results.map((result) => result.file), [await fs.realpath(path.join(root, 'inside.txt'))]);
+    assert.deepEqual(
+      results.map((result) => result.file),
+      [await fs.realpath(path.join(root, 'inside.txt'))]
+    );
   });
 });
 
@@ -285,17 +288,14 @@ test('literalSearch reports multiple matches on separate lines', async () => {
     assert.equal(totalMatches, 2);
     assert.deepEqual(
       results.map((r) => r.line),
-      [1, 3],
+      [1, 3]
     );
   });
 });
 
 test('literalSearch reports one result per matching line', async () => {
   await withCorpus(async (root) => {
-    await fs.writeFile(
-      path.join(root, 'same-line.txt'),
-      'CHE_NEEDLE CHE_NEEDLE\nCHE_NEEDLE\n',
-    );
+    await fs.writeFile(path.join(root, 'same-line.txt'), 'CHE_NEEDLE CHE_NEEDLE\nCHE_NEEDLE\n');
     const { results, totalMatches } = await walkSearch({
       rootPath: root,
       pattern: 'CHE_NEEDLE',
@@ -308,7 +308,7 @@ test('literalSearch reports one result per matching line', async () => {
     assert.equal(totalMatches, 2);
     assert.deepEqual(
       results.map((result) => result.line),
-      [1, 2],
+      [1, 2]
     );
   });
 });
@@ -370,22 +370,19 @@ test('maxResults caps matches', async () => {
   });
 });
 
-test('non-finite maxResults falls back to the bounded default', async () => {
+test('non-finite maxResults is rejected consistently with the shared search contract', async () => {
   await withCorpus(async (root) => {
-    await Promise.all(
-      Array.from({ length: 501 }, (_, i) => fs.writeFile(path.join(root, `needle-${i}.txt`), 'x')),
-    );
-
-    for (const maxResults of [Number.NaN, Number.POSITIVE_INFINITY]) {
-      const { results, totalMatches } = await walkSearch({
-        rootPath: root,
-        pattern: 'needle-',
-        searchType: 'files',
-        maxResults,
-        validatePath: makeValidate(root),
-      });
-      assert.equal(results.length, 500);
-      assert.equal(totalMatches, 500);
+    for (const maxResults of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      await assert.rejects(
+        walkSearch({
+          rootPath: root,
+          pattern: 'needle-',
+          searchType: 'files',
+          maxResults,
+          validatePath: makeValidate(root),
+        }),
+        /invalid input: maxResults must be finite/
+      );
     }
   });
 });
@@ -459,8 +456,8 @@ test('validatePath is enforced before descending into subdirectories', async () 
     assert.ok(validatedPaths.includes(path.join(root, 'blocked')));
     assert.ok(
       validatedPaths.every(
-        (candidate) => !candidate.startsWith(path.join(root, 'blocked') + path.sep),
-      ),
+        (candidate) => !candidate.startsWith(path.join(root, 'blocked') + path.sep)
+      )
     );
   });
 });

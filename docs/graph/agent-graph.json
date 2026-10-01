@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "ff30c13dae05938f647f7b96d9a9bea7a9121ba90206fa4770f7ceb22da1e919",
+  "input_sha256": "b08a2fd5766d7163819ffb77282ef3c5a91f53a8f73017d5b79ba45d69d90851",
   "source_files": 163,
   "test_files": 159,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2533,6 +2533,10 @@
         {
           "path": "packages/mcp-compat/src/protocol-adapter.js",
           "line": 14
+        },
+        {
+          "path": "packages/mcp-compat/src/search-core.js",
+          "line": 10
         },
         {
           "path": "packages/mcp-compat/src/search-manager.ts",
