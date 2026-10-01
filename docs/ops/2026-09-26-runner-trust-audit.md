@@ -1,5 +1,16 @@
 # Commander runner trust audit and recovery design — 2026-09-26
 
+> **Historical evidence, not current runner architecture.** All uses of
+> “current” and “present” below refer to the dated audit checkpoint, not to
+> today's registrations or workflow selectors. Preserve the negative trust
+> findings; do not recreate the proposed pools or legacy runners to clear CI.
+> The implemented routing contract is [Commander CI runners](../../deploy/ci-runners/README.md)
+> and the owning `.github/workflows/*.yml` files. In particular, the current
+> contract uses the existing OCI verification/build pool and a separate trusted
+> publisher; the four-lane proposal below is not an instruction to provision
+> four new pools. Fresh exact-head CI, group-policy readback, release identity
+> and runtime acceptance remain independent evidence gates.
+
 **Scope:** read-only recovery evidence for [#136](https://github.com/GroepOnline/chefgroep-commander/issues/136), recorded from
 `origin/main@9690c95c92d9440b966a0ff302b5ae995c923945`. This document neither
 starts a runner nor changes a registration, service, workflow, secret, runner
