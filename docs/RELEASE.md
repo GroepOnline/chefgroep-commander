@@ -41,6 +41,37 @@ For each target in `RELEASE_TARGETS` (`x86_64-unknown-linux-gnu`, `aarch64-unkno
 - provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`;
 - a GitHub build-provenance attestation per published tarball, made after the Release exists. Check one with `gh attestation verify <tarball> -R GroepOnline/chefgroep-commander`.
 
+The same trusted tag publisher additionally ships:
+
+- a checksummed plugin tarball with all nine first-party skills, portable/OpenAI
+  manifests and the deployment-configured MCP URL;
+- a GHCR multi-platform image (`linux/amd64`, `linux/arm64`) derived from the
+  exact verified native tarballs, not from a separate source rebuild;
+- `release-image.json` binding the registry digest to the source SHA, plus image
+  provenance. Pull by digest for activation, not by a moving `latest` pointer.
+
+Before cutting a complete release, configure repository variable
+`COMMANDER_RELEASE_MCP_URL` to the approved authenticated HTTPS `/mcp` endpoint.
+Missing configuration stops publication; no example domain is shipped. Optional
+`COMMANDER_OPENAI_APP_ID` must name a real registered OpenAI MCP connection.
+The existing tag-only publisher needs GHCR package-write authority and the Docker
+CLI/daemon; PR verification/build jobs receive neither registry credentials nor
+package-write permissions. No new runner pool is introduced.
+
+The container base is a pinned official Node 22.22.1 Bookworm multi-platform index;
+the Dockerfile has no RUN, dependency install or native compilation. The image runs
+as unprivileged `node`, defaults to the existing loopback bind and uses the existing
+gateway. Configure device identity, authenticated remote bind, workspace mounts and
+state roots explicitly at deployment; host-specific paths and secrets are not baked in.
+The full Bookworm base includes Git for workspace inspection without an extra
+dependency-install layer. The publisher probes the AMD64 native binary and executes
+the existing gateway/native MCP smoke inside the image. ARM64 native tarball
+probes and real ARM64 container runtime acceptance remain separate evidence.
+
+Publication refuses to replace existing semver image tags, including architecture
+tags from a partial cut. A partial registry publication requires an explicit reviewed
+recovery decision; do not delete, retag or rebuild an existing publication silently.
+
 Source-profile tarballs (`schema_version` 1) stay a development/compatibility bundle. They also carry `version`. They are not the production cutover artifact.
 
 Host rollback (`deploy/linux/rollback.sh --to=previous|vendor|<git-sha>`) is a different layer from the GitHub `Rollback target:` tag. The Release pointer names the previous published artifact. The host script moves `current` on a device.
@@ -53,14 +84,13 @@ CHE-199 owns the vendor-off canary. Install the published tarball for the host a
 
 The table below documents the full release sequence from repository genesis (`v0.0.1`) through the latest publication line:
 
-| Release | Tag | Commit / Base | Rollback Target | Key Architectural Milestones |
-|---|---|---|---|---|
-| **v0.0.1** | `v0.0.1` | `b4cf9be` | *none* | **Genesis Anchor:** Core architecture specification, Desktop Commander donor M0 baseline pin (`upstream.lock.json`, CHE-161, #1). |
-| **v0.1.0** | `v0.1.0` | `f2f5da0` | `none` (vendor fallback) | **First Cuttable Release:** Native `commanderd` schema-v2 tarball (CHE-215), cutover health diagnostics (CHE-214), foundation `machine.run`/`machine.task`, Tailscale routing. |
-| **v0.2.0** | `v0.2.0` | `997a4c5` | `v0.1.0` | **Target Fabric:** Standalone target fabric (ADR-0009), Daytona provider integration (ADR-0012), core/provider/extension boundary (ADR-0010), request-scoped budgets (#58). |
-| **v0.2.1** | `v0.2.1` | `4322434` | `v0.2.0` | **Process Lifecycle:** Native noninteractive task stdin closure on spawn and child cancellation failure recovery. |
-| **v0.2.2** | `v0.2.2` | `47c6e00` | `v0.2.1` | **Artifact Reproducibility:** Locked production JS dependencies bundled in release artifacts; real installed-agent canary proof. |
-| **v0.2.3** | `v0.2.3` | `2a1f058` | `v0.2.2` | **Hardened Security & Storage:** Screenshot hop authentication (CHE-222, #90), native content-addressed snapshots (CHE-165, #94), verified installer digest records (CHE-200, #100), unique-diff census (#95). |
-| **v0.2.4** | `v0.2.4` | `ac2d624` | `v0.2.3` | **Privacy-Safe Telemetry:** Sentry and PostHog adapters with fail-closed privacy bounds (CHE-248, #105, ADR-0018), retirement workloads (#103), Herdr ancestor proofs (#102). |
-| **v0.2.5** | *unreleased* | `main` | `v0.2.4` | **M5 Substrate Convergence:** Workload identity & quota envelopes (CHE-191, #93), placement resolver with exclusive leases (CHE-192, #92), ChefShare evidence refs and Brain-safe statements (CHE-193, #91), authenticated alpha ops evidence (#104), code quality (#106). |
-
+| Release    | Tag          | Commit / Base | Rollback Target          | Key Architectural Milestones                                                                                                                                                                                                                                               |
+| ---------- | ------------ | ------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **v0.0.1** | `v0.0.1`     | `b4cf9be`     | _none_                   | **Genesis Anchor:** Core architecture specification, Desktop Commander donor M0 baseline pin (`upstream.lock.json`, CHE-161, #1).                                                                                                                                          |
+| **v0.1.0** | `v0.1.0`     | `f2f5da0`     | `none` (vendor fallback) | **First Cuttable Release:** Native `commanderd` schema-v2 tarball (CHE-215), cutover health diagnostics (CHE-214), foundation `machine.run`/`machine.task`, Tailscale routing.                                                                                             |
+| **v0.2.0** | `v0.2.0`     | `997a4c5`     | `v0.1.0`                 | **Target Fabric:** Standalone target fabric (ADR-0009), Daytona provider integration (ADR-0012), core/provider/extension boundary (ADR-0010), request-scoped budgets (#58).                                                                                                |
+| **v0.2.1** | `v0.2.1`     | `4322434`     | `v0.2.0`                 | **Process Lifecycle:** Native noninteractive task stdin closure on spawn and child cancellation failure recovery.                                                                                                                                                          |
+| **v0.2.2** | `v0.2.2`     | `47c6e00`     | `v0.2.1`                 | **Artifact Reproducibility:** Locked production JS dependencies bundled in release artifacts; real installed-agent canary proof.                                                                                                                                           |
+| **v0.2.3** | `v0.2.3`     | `2a1f058`     | `v0.2.2`                 | **Hardened Security & Storage:** Screenshot hop authentication (CHE-222, #90), native content-addressed snapshots (CHE-165, #94), verified installer digest records (CHE-200, #100), unique-diff census (#95).                                                             |
+| **v0.2.4** | `v0.2.4`     | `ac2d624`     | `v0.2.3`                 | **Privacy-Safe Telemetry:** Sentry and PostHog adapters with fail-closed privacy bounds (CHE-248, #105, ADR-0018), retirement workloads (#103), Herdr ancestor proofs (#102).                                                                                              |
+| **v0.2.5** | _unreleased_ | `main`        | `v0.2.4`                 | **M5 Substrate Convergence:** Workload identity & quota envelopes (CHE-191, #93), placement resolver with exclusive leases (CHE-192, #92), ChefShare evidence refs and Brain-safe statements (CHE-193, #91), authenticated alpha ops evidence (#104), code quality (#106). |

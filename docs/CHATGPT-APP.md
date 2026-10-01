@@ -69,6 +69,31 @@ The output directory must not already exist. The package includes portable
 hooks or vendor endpoints. Its version follows the source package; generating
 it is not release publication, installation, authentication or submission.
 
+The package also carries nine curated first-party skills under `skills/`:
+workspace ownership, bounded files, typed execution, jobs/services, agent tasks,
+optional targets, consent-bound screenshots, release acceptance and WebMCP.
+They use advertised Commander schemas, explicit device selection and the existing
+capability/lease/fingerprint boundaries; no vendor skill or workstation path is copied.
+The portable manifest has current `extensions.com.openai` presentation, plus a
+Codex compatibility manifest with relative MCP/skill paths. Optionally supply
+`COMMANDER_OPENAI_APP_ID` for a real registered `plugin_asdk_app...` connection;
+the generator never invents or registers one.
+
+## Browser WebMCP (separate from remote MCP)
+
+On the authenticated operator page, a supporting browser's
+`document.modelContext` discovers `commander_operator_snapshot`. It invokes the
+same refresh controller and cookie-authenticated same-origin snapshot API as the
+visible UI. No command, arbitrary URL, credential or mutation argument is accepted.
+Stale, unauthorized and disposed state never returns the previous snapshot.
+No cross-origin exposure or alternative authentication implementation is added.
+Registration is feature-detected and optional; unsupported browsers keep the normal UI.
+
+This is browser-scoped WebMCP, not Streamable HTTP `/mcp`, an Apps SDK resource or
+proof of ChatGPT attachment. Tests of a mock API prove only registration/lifecycle
+contracts; native browser API acceptance remains a separate live check. Reference:
+https://developer.chrome.com/docs/ai/webmcp/imperative-api (retrieved 2026-10-01).
+
 ## Private ChatGPT connection and acceptance
 
 Use the current Developer Mode connection flow documented by OpenAI. A private

@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# Only called from the existing trusted tag publisher, after artifact gates.
+TAG="${1:?tag required}"
+SHA="${2:?source SHA required}"
+DIST="${3:?verified artifact directory required}"
+IMAGE="${4:?registry image name required}"
+[[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]] || exit 2
+[[ "$IMAGE" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+$ ]] || exit 2
+ROOT="$(git rev-parse --show-toplevel)"
+DIST="$(realpath "$DIST")"
+CONTEXT="$(mktemp -d)"
+trap 'rm -rf "$CONTEXT"' EXIT
+cp "$ROOT/deploy/container/Dockerfile" "$CONTEXT/Dockerfile"
+cp "$ROOT/scripts/ci/native-gateway-smoke.mjs" "$CONTEXT/native-gateway-smoke.mjs"
+refs=()
+artifacts=()
+for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+  mapfile -t candidates < <(find "$DIST" -maxdepth 1 -type f -name "chefgroep-commander-*-${target}.tar.gz")
+  [[ ${#candidates[@]} -eq 1 ]] || { echo "expected one verified runtime for $target" >&2; exit 1; }
+  artifact="${candidates[0]}"
+  (cd "$DIST" && sha256sum -c "$(basename "$artifact").sha256")
+  artifacts+=("$artifact")
+done
+for suffix in '' -amd64 -arm64; do
+  # Do not silently replace an image from a prior cut or a partial publication.
+  # Only the explicit registry 'manifest unknown' response proves absence.
+  if docker manifest inspect "$IMAGE:$TAG$suffix" > "$CONTEXT/existing.json" 2> "$CONTEXT/registry-error"; then
+    echo "refusing to overwrite existing image $IMAGE:$TAG$suffix" >&2
+    exit 1
+  fi
+  grep -Eq 'manifest unknown|no such manifest' "$CONTEXT/registry-error" || {
+    echo 'registry absence could not be verified; refusing publication' >&2; exit 1;
+  }
+done
+arches=(amd64 arm64)
+for index in 0 1; do
+  arch="${arches[$index]}"
+  cp "${artifacts[$index]}" "$CONTEXT/runtime.tar.gz"
+  ref="$IMAGE:$TAG-$arch"
+  # No RUN, npm install, compilation, host paths or credentials in the context.
+  docker build --platform="linux/$arch" --label "org.opencontainers.image.version=${TAG#v}" \
+    --label "org.opencontainers.image.revision=$SHA" \
+    --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY:?}" \
+    --tag "$ref" "$CONTEXT"
+  if [[ "$arch" = amd64 ]]; then
+    docker run --rm --network none --read-only --entrypoint node "$ref" -e '
+      const fs = require("node:fs"), crypto = require("node:crypto"), cp = require("node:child_process");
+      const manifest = JSON.parse(fs.readFileSync("release-manifest.json"));
+      if (manifest.git_sha !== process.argv[1] || manifest.version !== process.argv[2] || manifest.native_target !== "x86_64-unknown-linux-gnu") throw Error("image identity mismatch");
+      if (JSON.parse(fs.readFileSync("package.json")).version !== manifest.version) throw Error("image version mismatch");
+      const binary = fs.readFileSync(manifest.commanderd_path);
+      if (crypto.createHash("sha256").update(binary).digest("hex") !== manifest.commanderd_sha256) throw Error("image native digest mismatch");
+      const probe = cp.spawnSync("./bin/commanderd", ["--help"], { encoding: "utf8" });
+      if (probe.status !== 0) throw Error("image native binary unusable");
+    ' "$SHA" "${TAG#v}"
+    docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,size=64m \
+      --entrypoint node "$ref" scripts/ci/native-gateway-smoke.mjs ./bin/commanderd
+  fi
+  docker push "$ref"
+  digest_ref="$(docker image inspect "$ref" --format '{{index .RepoDigests 0}}')"
+  [[ "$digest_ref" =~ @sha256:[0-9a-f]{64}$ ]] || { echo 'architecture image digest missing' >&2; exit 1; }
+  refs+=("$digest_ref")
+done
+docker manifest create "$IMAGE:$TAG" "${refs[@]}"
+digest="$(docker manifest push "$IMAGE:$TAG" | tail -n 1)"
+[[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'image manifest digest missing' >&2; exit 1; }
+node - "$DIST/release-image.json" "$IMAGE" "$TAG" "$SHA" "$digest" <<'NODE'
+const fs = require('node:fs');
+const [file, image, tag, source_sha, digest] = process.argv.slice(2);
+fs.writeFileSync(file, JSON.stringify({ schema_version: 1, image, tag, source_sha, digest,
+  platforms: ['linux/amd64', 'linux/arm64'], amd64_runtime_probe: true,
+  arm64_image_runtime_probe: false, native_artifacts_reused: true }, null, 2) + '\n');
+NODE
+if [[ -n "${GITHUB_ENV:-}" ]]; then
+  echo "RELEASE_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+  echo "RELEASE_IMAGE_DIGEST=$digest" >> "$GITHUB_ENV"
+fi
