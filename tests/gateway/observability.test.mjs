@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createObservability, sanitizeSentryEvent } from '../../packages/gateway/src/observability.mjs';
 
@@ -105,7 +106,7 @@ test('Sentry reconstructs events and final envelopes, dropping all sensitive enr
   const safe = options.beforeSend(tainted);
   assert.ok(!JSON.stringify(safe).includes(sensitive));
   assert.equal(safe.environment, 'production');
-  assert.equal(safe.release, '0.2.4');
+  assert.equal(safe.release, JSON.parse(readFileSync(new URL('../../package.json', import.meta.url))).version);
   assert.equal(options.beforeSendTransaction(tainted), null);
   assert.equal(options.beforeBreadcrumb(tainted), null);
   assert.equal(sanitizeSentryEvent({ ...tainted, tags: { operation: sensitive } }), null);
