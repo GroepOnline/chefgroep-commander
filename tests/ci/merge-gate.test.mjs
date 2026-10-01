@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -39,7 +40,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
-  assert.match(gate, /^    if: always\(\)\s*$/m);
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
   assert.match(
     gate,
     /^    needs: \[quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
@@ -53,6 +54,28 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'ARTIFACT_RESULT',
   ]) {
     assert.match(gate, new RegExp(`${name}:`));
+  }
+});
+
+test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
+  const gate = jobBlock(workflow, 'merge-gate');
+  // This condition remains true after failure/skipping, unlike success();
+  // cancellation alone must not enqueue an always() job holding the PR slot.
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
+  assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
+  const script = gate.match(/^        run: \|\n([\s\S]*)$/m)?.[1]
+    .split('\n').map((line) => line.replace(/^          /, '')).join('\n');
+  assert.ok(script, 'merge-gate result validation must exist');
+  const names = ['QUALITY_RESULT', 'NODE_RESULT', 'NODE_COMPAT_RESULT', 'NATIVE_RESULT', 'SECURITY_RESULT', 'ARTIFACT_RESULT'];
+  const successful = Object.fromEntries(names.map((name) => [name, 'success']));
+  const run = (env) => spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  assert.equal(run(successful).status, 0);
+  for (const name of names) {
+    for (const result of ['failure', 'skipped', 'cancelled', '']) {
+      const execution = run({ ...successful, [name]: result });
+      assert.equal(execution.status, 1, `${name}=${result} must block merging`);
+      assert.match(execution.stdout, /merge-gate blocked/);
+    }
   }
 });
 
