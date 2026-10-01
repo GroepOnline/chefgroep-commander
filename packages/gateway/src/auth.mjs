@@ -33,7 +33,7 @@ export function bearerFromTokenFile(contents) {
 
 export function bearerAuthorized(header, configuredToken) {
   if (!configuredToken) return true;
-  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
+  if (typeof header !== 'string' || !/^Bearer /i.test(header)) return false;
   const supplied = header.slice('Bearer '.length).trim();
   if (!supplied) return false;
   const expected = crypto.createHash('sha256').update(String(configuredToken), 'utf8').digest();
