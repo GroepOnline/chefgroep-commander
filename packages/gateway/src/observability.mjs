@@ -8,6 +8,9 @@ const TAGS = Object.freeze({ service: SERVICE, repository: 'GroepOnline/chefgroe
 const OPERATIONS = new Set(['gateway_startup', 'gateway_listen', 'gateway_rpc', 'gateway_close']);
 const ENVIRONMENTS = new Set(['production', 'staging', 'development', 'test']);
 const SHUTDOWN_MS = 250;
+const CLI_COMMAND_KEYS = new Set(['command', 'arg_count', 'duration_ms', 'exit_code', 'success', 'os', 'node_version']);
+const CLI_ERROR_KEYS = new Set(['command', 'error_type']);
+const PLATFORMS = new Set(['aix', 'android', 'darwin', 'freebsd', 'linux', 'openbsd', 'sunos', 'win32']);
 
 function endpoint(value, dsn = false) {
   try {
@@ -33,18 +36,62 @@ export function sanitizeSentryEvent(event) {
   };
 }
 
-/** Public analytics API accepts no arbitrary properties, even on known events. */
-export function allowedAnalyticsEvent(event, properties) {
-  return event === 'analytics_initialized' && properties !== null &&
-    typeof properties === 'object' && !Array.isArray(properties) && Reflect.ownKeys(properties).length === 0;
+function plainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function analyticsMessage() {
+function safeCliProperties(event, properties, { allowExtra = false } = {}) {
+  if (!plainObject(properties)) return null;
+  const keys = event === 'cli_command' ? CLI_COMMAND_KEYS : event === 'cli_error' ? CLI_ERROR_KEYS : null;
+  if (!keys) return null;
+  if (!allowExtra && Reflect.ownKeys(properties).some((key) => typeof key !== 'string' || !keys.has(key))) return null;
+  const candidate = allowExtra
+    ? Object.fromEntries([...keys].filter((key) => Object.hasOwn(properties, key)).map((key) => [key, properties[key]]))
+    : properties;
+  if (candidate.command !== 'gateway-start') return null;
+  if (event === 'cli_error') {
+    return typeof candidate.error_type === 'string' && /^[A-Za-z][A-Za-z0-9_$]{0,63}$/.test(candidate.error_type)
+      ? { command: candidate.command, error_type: candidate.error_type }
+      : null;
+  }
+  if (!Number.isInteger(candidate.arg_count) || candidate.arg_count < 0 || candidate.arg_count > 5) return null;
+  if (!Number.isFinite(candidate.duration_ms) || candidate.duration_ms < 0) return null;
+  if (!Number.isInteger(candidate.exit_code) || ![0, 1].includes(candidate.exit_code)) return null;
+  if (typeof candidate.success !== 'boolean' || candidate.success !== (candidate.exit_code === 0)) return null;
+  if (typeof candidate.os !== 'string' || !PLATFORMS.has(candidate.os)) return null;
+  if (typeof candidate.node_version !== 'string' || !/^v\d+\.\d+\.\d+(?:[-+].*)?$/.test(candidate.node_version)) return null;
   return {
-    event: 'analytics_initialized',
-    distinctId: SERVICE,
-    properties: { ...TAGS, $process_person_profile: false, $geoip_disable: true },
+    command: candidate.command,
+    arg_count: candidate.arg_count,
+    duration_ms: Math.round(candidate.duration_ms),
+    exit_code: candidate.exit_code,
+    success: candidate.success,
+    os: candidate.os,
+    node_version: candidate.node_version,
   };
+}
+
+/** Public analytics API accepts no arbitrary properties, even on known events. */
+export function allowedAnalyticsEvent(event, properties) {
+  if (event === 'analytics_initialized') {
+    return plainObject(properties) && Reflect.ownKeys(properties).length === 0;
+  }
+  return safeCliProperties(event, properties) !== null;
+}
+
+function analyticsMessage(event = 'analytics_initialized', properties = {}) {
+  return {
+    event,
+    distinctId: SERVICE,
+    properties: { ...TAGS, ...properties, $process_person_profile: false, $geoip_disable: true },
+  };
+}
+
+function safeWireAnalytics(eventData) {
+  if (!plainObject(eventData)) return null;
+  if (eventData.event === 'analytics_initialized') return analyticsMessage();
+  const properties = safeCliProperties(eventData.event, eventData.properties, { allowExtra: true });
+  return properties ? analyticsMessage(eventData.event, properties) : null;
 }
 
 /** SDKs are lazy and isolated. Import/setup/transport errors never affect serving. */
@@ -60,6 +107,7 @@ export function createObservability({ env = process.env, loadSentry = () => impo
   let started = false;
   let closed = false;
   let closing;
+  let starting;
   const abort = new AbortController();
 
   function captureError(operation) {
@@ -75,18 +123,20 @@ export function createObservability({ env = process.env, loadSentry = () => impo
   function capture(event, properties = {}) {
     if (closed || !allowedAnalyticsEvent(event, properties)) return false;
     try {
-      posthog?.capture(analyticsMessage());
+      const safe = event === 'analytics_initialized' ? {} : safeCliProperties(event, properties);
+      posthog?.capture(analyticsMessage(event, safe));
       return Boolean(posthog);
     } catch {
       return false;
     }
   }
 
-  function start({ startupFailed = false } = {}) {
-    if (started || closed) return;
+  function start({ startupFailed = false, emitInitialized = true } = {}) {
+    if (started || closed) return starting || Promise.resolve();
     started = true;
+    const setup = [];
     if (dsn) {
-      void Promise.resolve().then(loadSentry).then((sdk) => {
+      setup.push(Promise.resolve().then(loadSentry).then((sdk) => {
         if (closed) return;
         sentry = new sdk.NodeClient({
           dsn, environment, release,
@@ -119,23 +169,24 @@ export function createObservability({ env = process.env, loadSentry = () => impo
         });
         sentry.init();
         if (startupFailed) captureError('gateway_startup');
-      }).catch(() => { sentry = undefined; });
+      }).catch(() => { sentry = undefined; }));
     }
     if (posthogKey && posthogHost) {
-      void Promise.resolve().then(loadPostHog).then(({ PostHog }) => {
+      setup.push(Promise.resolve().then(loadPostHog).then(({ PostHog }) => {
         if (closed) return;
         posthog = new PostHog(posthogKey, {
           host: posthogHost, disableGeoip: true, enableExceptionAutocapture: false,
           disableRemoteConfig: true, flushAt: 1, flushInterval: 0,
           fetchRetryCount: 0, requestTimeout: SHUTDOWN_MS,
-          before_send: (event) => event?.event === 'analytics_initialized' ? analyticsMessage() : null,
+          before_send: (event) => safeWireAnalytics(event),
           fetch: async (url, options) => {
             // SDK-owned envelope fields are not permission to export machine or
             // scope data. Only one fixed, non-person aggregate is serialized.
             if (closed || url !== `${posthogHost}/batch/` || options?.method !== 'POST') throw new Error('Telemetry transport disabled');
             const input = JSON.parse(options.body);
-            if (!Array.isArray(input.batch) || input.batch.length !== 1 || input.batch[0].event !== 'analytics_initialized') throw new Error('Telemetry event rejected');
-            const message = analyticsMessage();
+            if (!Array.isArray(input.batch) || input.batch.length !== 1) throw new Error('Telemetry event rejected');
+            const message = safeWireAnalytics(input.batch[0]);
+            if (!message) throw new Error('Telemetry event rejected');
             return fetchImpl(`${posthogHost}/batch/`, {
               method: 'POST', headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ api_key: posthogKey, batch: [{ event: message.event, distinct_id: SERVICE, properties: message.properties }] }),
@@ -144,9 +195,11 @@ export function createObservability({ env = process.env, loadSentry = () => impo
           },
         });
         posthog.on?.('error', () => { /* Expected best-effort transport failure. */ });
-        capture('analytics_initialized');
-      }).catch(() => { posthog = undefined; });
+        if (emitInitialized) capture('analytics_initialized');
+      }).catch(() => { posthog = undefined; }));
     }
+    starting = Promise.allSettled(setup);
+    return starting;
   }
 
   function close() {
