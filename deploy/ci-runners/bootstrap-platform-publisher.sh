@@ -44,10 +44,10 @@ if id -nG "$PUBLISHER_USER" | tr ' ' '\n' | grep -qxE 'sudo|admin|wheel|lxd|adm'
 fi
 chmod 700 "$HOME_DIR"
 
-sed -n '/^__BOOTSTRAP__$/,$p' "$SELF" | tail -n +2 > "$HOME_DIR/bootstrap-az-spot-runner.sh"
-chown "$PUBLISHER_USER:" "$HOME_DIR/bootstrap-az-spot-runner.sh"
-chmod 700 "$HOME_DIR/bootstrap-az-spot-runner.sh"
-runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-az-spot-runner.sh tools"
+sed -n '/^__BOOTSTRAP__$/,$p' "$SELF" | tail -n +2 > "$HOME_DIR/bootstrap-runner-toolchain.sh"
+chown "$PUBLISHER_USER:" "$HOME_DIR/bootstrap-runner-toolchain.sh"
+chmod 700 "$HOME_DIR/bootstrap-runner-toolchain.sh"
+runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh tools"
 
 dir="$HOME_DIR/actions-runners/$SLOT"
 if [ ! -f "$dir/.runner" ]; then
@@ -67,7 +67,7 @@ chmod 600 "$dir/.credentials" "$dir/.credentials_rsaparams" 2>/dev/null || true
 [ -f "$dir/.service" ] || (cd "$dir" && ./svc.sh install "$PUBLISHER_USER")
 (cd "$dir" && ./svc.sh start)
 systemctl is-active "actions.runner.GroepOnline-chefgroep-commander.$SLOT.service"
-runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-az-spot-runner.sh verify" || true
+runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh verify" || true
 exit 0
 # shellcheck disable=SC2317
 __BOOTSTRAP__

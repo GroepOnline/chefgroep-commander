@@ -14,7 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-cat "$HERE/bootstrap-platform-publisher.sh" "$HERE/bootstrap-az-spot-runner.sh" > "$work/script.sh"
+cat "$HERE/bootstrap-platform-publisher.sh" "$HERE/bootstrap-runner-toolchain.sh" > "$work/script.sh"
 
 token="$(chef-gh api -X POST "repos/$REPO/actions/runners/registration-token" --jq .token)"
 [ -n "$token" ] || { echo "could not mint a registration token" >&2; exit 1; }
