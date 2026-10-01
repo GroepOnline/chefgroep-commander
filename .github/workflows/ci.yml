@@ -266,7 +266,9 @@ jobs:
 
   merge-gate:
     name: merge-gate
-    if: always()
+    # Failed dependencies must still produce a red gate, but a superseded run
+    # must release its concurrency slot without waiting for another OCI runner.
+    if: always() && !cancelled()
     needs: [quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on:
       group: commander-ci-ephemeral

@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const script = path.join(root, 'scripts/publish-release-images.sh');
+const sha = 'a'.repeat(40);
+function fixture(t, mode = 'absent') {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-image-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const dist = path.join(dir, 'dist');
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(dist);
+  fs.mkdirSync(bin);
+  for (const target of ['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu']) {
+    const name = `chefgroep-commander-fixture-${target}.tar.gz`;
+    const data = Buffer.from(target);
+    fs.writeFileSync(path.join(dist, name), data);
+    fs.writeFileSync(
+      path.join(dist, `${name}.sha256`),
+      `${crypto.createHash('sha256').update(data).digest('hex')}  ${name}\n`
+    );
+  }
+  const log = path.join(dir, 'docker.log');
+  fs.writeFileSync(
+    path.join(bin, 'docker'),
+    `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.IMAGE_TEST_LOG, JSON.stringify(args) + '\\n');
+if (args[0] === 'manifest' && args[1] === 'inspect') {
+  if (process.env.IMAGE_TEST_MODE === 'exists') { console.log('{}'); process.exit(0); }
+  console.error(process.env.IMAGE_TEST_MODE === 'denied' ? 'unauthorized' : 'manifest unknown'); process.exit(1);
+}
+if (args[0] === 'image' && args[1] === 'inspect') console.log('ghcr.io/fixture/commander@sha256:' + 'b'.repeat(64));
+if (args[0] === 'manifest' && args[1] === 'push') console.log('sha256:' + 'c'.repeat(64));
+`,
+    { mode: 0o755 }
+  );
+  return {
+    dist,
+    log,
+    run: () =>
+      spawnSync('bash', [script, 'v0.2.5', sha, dist, 'ghcr.io/fixture/commander'], {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_REPOSITORY: 'fixture/commander',
+          GITHUB_ENV: path.join(dir, 'github-env'),
+          IMAGE_TEST_MODE: mode,
+          IMAGE_TEST_LOG: log,
+        },
+      }),
+  };
+}
+
+test('image publication contract uses both verified tarballs and immutable platform digests', (t) => {
+  const f = fixture(t);
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.equal(calls.filter((args) => args[0] === 'build').length, 2);
+  assert.equal(calls.filter((args) => args[0] === 'run').length, 2);
+  const manifest = calls.find((args) => args[0] === 'manifest' && args[1] === 'create');
+  assert.ok(manifest.slice(3).every((ref) => /@sha256:[0-9a-f]{64}$/.test(ref)));
+  const receipt = JSON.parse(fs.readFileSync(path.join(f.dist, 'release-image.json')));
+  assert.equal(receipt.source_sha, sha);
+  assert.equal(receipt.native_artifacts_reused, true);
+  assert.equal(receipt.arm64_image_runtime_probe, false);
+});
+
+for (const mode of ['exists', 'denied']) {
+  test(`image publisher refuses ${mode} registry state before any build or push`, (t) => {
+    const f = fixture(t, mode);
+    const result = f.run();
+    assert.notEqual(result.status, 0);
+    const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(calls.every((args) => args[0] === 'manifest' && args[1] === 'inspect'));
+  });
+}
+
+test('image publisher rejects artifact checksum drift', (t) => {
+  const f = fixture(t);
+  fs.appendFileSync(
+    path.join(f.dist, 'chefgroep-commander-fixture-x86_64-unknown-linux-gnu.tar.gz'),
+    'drift'
+  );
+  assert.notEqual(f.run().status, 0);
+  assert.equal(fs.existsSync(f.log), false);
+});
+
+test('image publisher refuses a partial native target set before registry access', (t) => {
+  const f = fixture(t);
+  fs.unlinkSync(path.join(f.dist, 'chefgroep-commander-fixture-aarch64-unknown-linux-gnu.tar.gz'));
+  const result = f.run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /expected one verified runtime/);
+  assert.equal(fs.existsSync(f.log), false);
+});
+
+test('container only consumes the immutable runtime and defaults to an unprivileged loopback gateway', () => {
+  const dockerfile = fs.readFileSync(path.join(root, 'deploy/container/Dockerfile'), 'utf8');
+  assert.match(dockerfile, /^FROM node:[^\n]+@sha256:[0-9a-f]{64}$/m);
+  assert.match(dockerfile, /^ADD --chown=node:node runtime\.tar\.gz \.\/$/m);
+  assert.match(dockerfile, /^USER node$/m);
+  assert.doesNotMatch(dockerfile, /^(?:RUN |.*COMMANDER_HOST=0\.0\.0\.0|.*latest)/m);
+});

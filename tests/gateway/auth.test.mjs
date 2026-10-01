@@ -28,6 +28,9 @@ test('bearer tokens are strict and compared exactly', () => {
   assert.throws(() => normalizeBearerToken('short'), GatewayAuthError);
   assert.throws(() => normalizeBearerToken('contains whitespace token 123456'), GatewayAuthError);
   assert.equal(bearerAuthorized(`Bearer ${TOKEN}`, TOKEN), true);
+  assert.equal(bearerAuthorized(`bearer ${TOKEN}`, TOKEN), true);
+  assert.equal(bearerAuthorized(`bEaReR ${TOKEN}`, TOKEN), true);
+  assert.equal(bearerAuthorized(`Bearers ${TOKEN}`, TOKEN), false);
   assert.equal(bearerAuthorized(`Bearer ${TOKEN}x`, TOKEN), false);
   assert.equal(bearerAuthorized(undefined, TOKEN), false);
   assert.equal(bearerAuthorized(undefined, null), true);

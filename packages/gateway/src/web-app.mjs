@@ -74,7 +74,8 @@ function securityHeaders({ origin, contentType, cache = 'no-store', authOrigin }
     'Cache-Control': cache,
     'Content-Security-Policy': csp(authOrigin),
     'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'no-referrer',
+    // Preserve same-origin form Origin headers without leaking external referrers.
+    'Referrer-Policy': 'same-origin',
     'X-Frame-Options': 'DENY',
     ...(origin ? { 'X-Commander-Origin': origin } : {}),
   };
@@ -226,7 +227,8 @@ export function createOperatorWeb({
         res.writeHead(302, {
           Location: authorize.href,
           'Cache-Control': 'no-store',
-          'Referrer-Policy': 'no-referrer',
+          // Preserve same-origin form Origin headers without leaking external referrers.
+          'Referrer-Policy': 'same-origin',
         });
         res.end();
         return true;
@@ -308,6 +310,7 @@ export function createOperatorWeb({
         sessions.delete(sid);
         res.writeHead(302, {
           Location: '/',
+          'Cache-Control': 'no-store',
           'Set-Cookie': cookieHeader(name, '', { secure, clear: true }),
         });
         res.end();

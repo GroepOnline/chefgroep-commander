@@ -1,6 +1,48 @@
 import { createSnapshotController, SECTIONS } from './snapshot.mjs';
 import { DataPanel, mountCopyActions, mountTheme } from './components.mjs';
 
+export function mountWebMcp(document, { refresh, readSnapshot }) {
+  const context = document.modelContext;
+  if (typeof context?.registerTool !== 'function') return () => {};
+  const lifecycle = new AbortController();
+  const tool = {
+    name: 'commander_operator_snapshot',
+    description:
+      'Refresh and read the authenticated same-origin Commander operator snapshot. No commands or mutations.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, consequentialHint: false, untrustedContentHint: true },
+    async execute(args = {}, { signal } = {}) {
+      if (
+        !args ||
+        typeof args !== 'object' ||
+        Array.isArray(args) ||
+        Reflect.ownKeys(args).length
+      ) {
+        throw new Error('This read-only tool accepts no arguments');
+      }
+      if (lifecycle.signal.aborted) throw new Error('Operator view closed');
+      if (signal?.aborted) throw new Error('Operator tool cancelled');
+      await refresh();
+      if (lifecycle.signal.aborted) throw new Error('Operator view closed');
+      if (signal?.aborted) throw new Error('Operator tool cancelled');
+      const snapshot = readSnapshot();
+      if (!snapshot)
+        throw new Error(
+          'No fresh authenticated operator snapshot; use the visible login or retry controls'
+        );
+      return JSON.stringify(snapshot);
+    },
+  };
+  try {
+    Promise.resolve(context.registerTool(tool, { signal: lifecycle.signal })).catch(() =>
+      lifecycle.abort()
+    );
+  } catch {
+    lifecycle.abort();
+  }
+  return () => lifecycle.abort();
+}
+
 export function clearAuthenticatedState(identity, observed) {
   if (identity) {
     identity.replaceChildren();
@@ -13,13 +55,17 @@ export function clearAuthenticatedState(identity, observed) {
   }
 }
 
-export function mountOperator(document, { fetch: fetchImpl = document.defaultView.fetch.bind(document.defaultView) } = {}) {
+export function mountOperator(
+  document,
+  { fetch: fetchImpl = document.defaultView.fetch.bind(document.defaultView) } = {}
+) {
   const cleanup = [mountCopyActions(document), mountTheme(document)];
   const status = document.querySelector('[data-snapshot-status]');
   const observed = document.querySelector('[data-observed]');
   const refresh = document.querySelector('[data-refresh]');
   const identity = document.querySelector('[data-authenticated-identity]');
   let controller = null;
+  let snapshotState = null;
   if (status && refresh) {
     const panels = SECTIONS.map((name) => {
       const host = document.querySelector(`[data-panel="${name}"]`);
@@ -29,23 +75,30 @@ export function mountOperator(document, { fetch: fetchImpl = document.defaultVie
     controller = createSnapshotController({
       fetch: fetchImpl,
       render(state) {
+        snapshotState = state;
         refresh.setAttribute('aria-busy', String(state.kind === 'loading'));
         if (login) login.hidden = state.kind !== 'unauthorized';
         status.dataset.state = state.kind;
         if (state.kind === 'ready') {
           const snapshot = state.snapshot;
           const partial = Object.values(snapshot.availability).includes('unavailable');
-          status.textContent = partial ? 'Waarneming geladen; niet alle bronnen beschikbaar.' : 'Waarneming geladen.';
+          status.textContent = partial
+            ? 'Waarneming geladen; niet alle bronnen beschikbaar.'
+            : 'Waarneming geladen.';
           if (observed) {
             const date = new Date(snapshot.observed_at);
             observed.dateTime = snapshot.observed_at;
             observed.textContent = new Intl.DateTimeFormat('nl-NL', {
-              dateStyle: 'medium', timeStyle: 'medium', timeZone: 'Europe/Amsterdam',
+              dateStyle: 'medium',
+              timeStyle: 'medium',
+              timeZone: 'Europe/Amsterdam',
             }).format(date);
           }
           panels.forEach((panel) => panel.show(snapshot));
         } else if (state.kind === 'loading') {
-          status.textContent = state.previous ? 'Vernieuwen; vorige waarneming blijft zichtbaar.' : 'Waarneming laden.';
+          status.textContent = state.previous
+            ? 'Vernieuwen; vorige waarneming blijft zichtbaar.'
+            : 'Waarneming laden.';
           panels.forEach((panel) => panel.loading(state.previous));
         } else if (state.kind === 'unauthorized') {
           status.textContent = 'Sessie verlopen. Log opnieuw in.';
@@ -61,6 +114,12 @@ export function mountOperator(document, { fetch: fetchImpl = document.defaultVie
     });
     refresh.addEventListener('click', controller.refresh);
     cleanup.push(() => refresh.removeEventListener('click', controller.refresh));
+    cleanup.push(
+      mountWebMcp(document, {
+        refresh: controller.refresh,
+        readSnapshot: () => (snapshotState?.kind === 'ready' ? snapshotState.snapshot : null),
+      })
+    );
     void controller.refresh();
   }
   let disposed = false;
@@ -68,6 +127,7 @@ export function mountOperator(document, { fetch: fetchImpl = document.defaultVie
     dispose() {
       if (disposed) return;
       disposed = true;
+      snapshotState = null;
       controller?.dispose();
       cleanup.forEach((remove) => remove());
     },

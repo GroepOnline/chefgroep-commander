@@ -2,6 +2,11 @@
 
 ## 0.2.5
 
+- Consolidated source queue with ancestry preservation, cancellation-safe fail-closed merge gate, strict JWT segments, case-insensitive bearer schemes, isolated audit-path checks and fleet-listen cleanup.
+- Operator logout/browser regressions, bounded privacy-safe CLI analytics and shared search-result limits.
+- Portable OpenAI/Codex plugin packaging now includes nine first-party governed workflows; endpoint and registered app mapping remain deployment configuration, never credentials.
+- Feature-detected, read-only browser WebMCP snapshot tool reuses the authenticated operator UI and rejects stale or unauthorized observations.
+- Trusted tag publisher source now bundles a checksummed plugin and attested multi-platform GHCR image from the verified native artifacts. Publication, installed-runtime and real ChatGPT/WebMCP acceptance are separate pending gates until evidenced.
 - Policy: distinct interactive and background workload execution envelopes, separate rate-limit quota buckets, and typed non-upgrading workload identity (CHE-191, #93).
 - Targets: Placement resolver with exclusive leases, ordered floor evaluation, lifecycle constraints, and concurrency enforcement without tool-surface explosion (CHE-192, #92).
 - Evidence: ChefShare content-addressed evidence refs and Brain-safe statement sanitization rejecting audit/credential secrets and terminal blobs (CHE-193, #91).

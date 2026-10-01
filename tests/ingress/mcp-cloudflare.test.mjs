@@ -5,6 +5,7 @@ import { rsaJwkPair, signRs256 } from '../../packages/gateway/src/jwt.mjs';
 import {
   GATEWAY_CONTRACT,
   SERVER_NAME,
+  SERVER_VERSION,
   surfaceHealth,
 } from '../../packages/mcp-cloudflare/src/contract.mjs';
 import { LOCAL_ACTION_DISABLED } from '../../packages/mcp-cloudflare/src/local-action.mjs';
@@ -24,6 +25,16 @@ const WRANGLER_CONFIG = new URL('../../packages/mcp-cloudflare/wrangler.jsonc', 
 const ROOT_PACKAGE = new URL('../../package.json', import.meta.url);
 const ROOT_LOCK = new URL('../../package-lock.json', import.meta.url);
 const CLOUDFLARE_LOCK = new URL('../../packages/mcp-cloudflare/package-lock.json', import.meta.url);
+
+test('Cloudflare MCP advertises the first-party manifest version', async () => {
+  const rootPackage = JSON.parse(await readFile(ROOT_PACKAGE, 'utf8'));
+  const surfacePackage = JSON.parse(
+    await readFile(new URL('../../packages/mcp-cloudflare/package.json', import.meta.url), 'utf8')
+  );
+  assert.equal(SERVER_VERSION, rootPackage.version);
+  assert.equal(SERVER_VERSION, surfacePackage.version);
+  assert.equal(surfaceHealth().version, SERVER_VERSION);
+});
 
 function parseRpc(text, contentType) {
   if ((contentType || '').includes('text/event-stream')) {
@@ -167,7 +178,7 @@ test('POST /mcp initializes, lists tools, and returns the gateway contract', asy
   assert.equal(initialized.response.status, 200);
   assert.equal(initialized.message.result.protocolVersion, '2025-03-26');
   assert.equal(initialized.message.result.serverInfo.name, SERVER_NAME);
-  assert.equal(initialized.message.result.serverInfo.version, '0.2.4');
+  assert.equal(initialized.message.result.serverInfo.version, SERVER_VERSION);
 
   const listed = await postMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
   assert.equal(listed.response.status, 200);
@@ -344,17 +355,27 @@ test('local_action refuses to run without ChefGroep Auth', async () => {
 
 test('local_action denies all actions even with a valid execute token without reflecting input', async () => {
   for (const args of [
-    {}, { command: 'printf command-must-not-run' }, { command: 'cat /etc/passwd' },
-    { command: 'sleep 9999' }, { command: 'yes unbounded-output' },
+    {},
+    { command: 'printf command-must-not-run' },
+    { command: 'cat /etc/passwd' },
+    { command: 'sleep 9999' },
+    { command: 'yes unbounded-output' },
     { action: 'machine.run', program: '/usr/bin/python3', argv: ['-c', 'print(1)'] },
     { action: 'health', url: 'http://127.0.0.1:18791/mcp' },
     { command: 'SECRET_SENTINEL_'.repeat(2000) },
-    null, [],
+    null,
+    [],
   ]) {
-    const denied = await postMcp({
-      jsonrpc: '2.0', id: 11, method: 'tools/call',
-      params: { name: 'local_action', arguments: args },
-    }, 'application/json', { authorization: bearer(), env: authEnv() });
+    const denied = await postMcp(
+      {
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: { name: 'local_action', arguments: args },
+      },
+      'application/json',
+      { authorization: bearer(), env: authEnv() }
+    );
     assert.equal(denied.response.status, 200);
     assert.equal(denied.message.result.isError, true);
     assert.equal(denied.message.result.content[0].text, LOCAL_ACTION_DISABLED);
@@ -367,7 +388,12 @@ for (const [name, scope, claims, status] of [
   ['expired', 'commander:read commander:execute', { exp: 1 }, 401],
   ['future', 'commander:read commander:execute', { nbf: 9999999999 }, 401],
   ['wrong audience', 'commander:read commander:execute', { aud: 'https://other.test/mcp' }, 401],
-  ['multiple audiences', 'commander:read commander:execute', { aud: [RESOURCE, 'https://other.test'] }, 401],
+  [
+    'multiple audiences',
+    'commander:read commander:execute',
+    { aud: [RESOURCE, 'https://other.test'] },
+    401,
+  ],
   ['wrong issuer', 'commander:read commander:execute', { iss: 'https://other.test' }, 401],
   ['wrong plane', 'commander:read commander:execute', { plane: 'public' }, 401],
   ['missing read', 'commander:execute', {}, 403],
@@ -375,10 +401,16 @@ for (const [name, scope, claims, status] of [
   ['no scopes', '', {}, 403],
 ]) {
   test(`local_action rejects ${name}`, async () => {
-    const denied = await postMcp({
-      jsonrpc: '2.0', id: 12, method: 'tools/call',
-      params: { name: 'local_action', arguments: { command: 'SECRET_SENTINEL' } },
-    }, 'application/json', { authorization: bearer(scope, claims), env: authEnv() });
+    const denied = await postMcp(
+      {
+        jsonrpc: '2.0',
+        id: 12,
+        method: 'tools/call',
+        params: { name: 'local_action', arguments: { command: 'SECRET_SENTINEL' } },
+      },
+      'application/json',
+      { authorization: bearer(scope, claims), env: authEnv() }
+    );
     assert.equal(denied.response.status, status);
     assert.doesNotMatch(denied.text, /SECRET_SENTINEL|Bearer |exit_code/);
   });
@@ -386,7 +418,9 @@ for (const [name, scope, claims, status] of [
 
 test('local_action has no command or arbitrary action input in discovery', async () => {
   const listed = await postMcp({ jsonrpc: '2.0', id: 13, method: 'tools/list', params: {} });
-  const schema = listed.message.result.tools.find((tool) => tool.name === 'local_action').inputSchema;
+  const schema = listed.message.result.tools.find(
+    (tool) => tool.name === 'local_action'
+  ).inputSchema;
   assert.deepEqual(schema.properties, {});
   assert.equal(schema.additionalProperties, false);
 });

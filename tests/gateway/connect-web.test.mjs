@@ -70,6 +70,7 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.doesNotMatch(html, new RegExp(SERVICE_TOKEN));
   assert.doesNotMatch(html, /<script[^>]*>[^<]+/i);
   assert.match(html, /<script type="module" src="\/ui\/connect\.js"><\/script>/i);
+  assert.equal(home.headers.get('referrer-policy'), 'same-origin');
   assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
   assert.doesNotMatch(home.headers.get('content-security-policy'), /unsafe-inline/);
   const connect = await fetch(origin + '/connect');
@@ -323,6 +324,18 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
   assert.equal(denied.status, 403);
   const page = await (await fetch(origin + '/app', { headers: { Cookie: sessionCookie } })).text();
   const csrf = /name="csrf" value="([^"]+)"/.exec(page)[1];
+  const crossOrigin = await fetch(origin + '/app/logout', {
+    method: 'POST',
+    headers: {
+      Cookie: sessionCookie,
+      Origin: 'https://attacker.example',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: `csrf=${csrf}`,
+    redirect: 'manual',
+  });
+  assert.equal(crossOrigin.status, 403);
+  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 200);
   const loggedOut = await fetch(origin + '/app/logout', {
     method: 'POST',
     headers: {
@@ -335,6 +348,52 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
   });
   assert.equal(loggedOut.status, 302);
   assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 401);
+});
+
+test('logout origin edge cases are pinned (null and sibling origins rejected, missing origin allowed)', async (t) => {
+  const supervisor = {
+    listJobs() {
+      return [];
+    },
+    auditStore: {
+      listRecent() {
+        return [];
+      },
+    },
+  };
+  const { origin } = await listen(t, { taskSupervisor: supervisor });
+  const login = await fetch(origin + '/app/login', { redirect: 'manual' });
+  const authorize = new URL(login.headers.get('location'));
+  const callback = await fetch(
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
+    { redirect: 'manual' },
+  );
+  const sessionCookie = cookie(callback);
+  const page = await (await fetch(origin + '/app', { headers: { Cookie: sessionCookie } })).text();
+  const csrf = /name="csrf" value="([^"]+)"/.exec(page)[1];
+  const post = (headers, body) => fetch(origin + '/app/logout', {
+    method: 'POST',
+    headers: {
+      Cookie: sessionCookie,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      ...headers,
+    },
+    body: body ?? `csrf=${csrf}`,
+    redirect: 'manual',
+  });
+  const live = () => fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } });
+  const nullOrigin = await post({ Origin: 'null' });
+  assert.equal(nullOrigin.status, 403);
+  assert.equal((await live()).status, 200);
+  const sibling = origin.includes('127.0.0.1')
+    ? origin.replace('127.0.0.1', 'localhost')
+    : origin.replace('localhost', '127.0.0.1');
+  const siblingOrigin = await post({ Origin: sibling });
+  assert.equal(siblingOrigin.status, 403);
+  assert.equal((await live()).status, 200);
+  const missingOrigin = await post({});
+  assert.equal(missingOrigin.status, 302);
+  assert.equal((await live()).status, 401);
 });
 
 test('connect UI can be disabled and unauthenticated snapshots stay closed', async (t) => {

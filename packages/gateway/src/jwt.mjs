@@ -1,7 +1,11 @@
 import crypto from 'node:crypto';
 
+function isStrictBase64Url(part) {
+  return typeof part === 'string' && part.length > 0 && /^[A-Za-z0-9_-]+$/.test(part);
+}
+
 function decodePart(part, name) {
-  if (typeof part !== 'string' || !part || part.length > 8192) {
+  if (!isStrictBase64Url(part) || part.length > 8192) {
     throw new Error(`invalid JWT ${name}`);
   }
   try {
@@ -18,7 +22,7 @@ function decodePart(part, name) {
 export function parseJwt(token) {
   if (typeof token !== 'string' || token.length > 8192) throw new Error('invalid JWT');
   const parts = token.split('.');
-  if (parts.length !== 3) throw new Error('invalid JWT');
+  if (parts.length !== 3 || !isStrictBase64Url(parts[2])) throw new Error('invalid JWT');
   return {
     header: decodePart(parts[0], 'header'),
     payload: decodePart(parts[1], 'payload'),

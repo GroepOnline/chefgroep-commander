@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   GATEWAY_CONTRACT,
   SERVER_NAME,
+  SERVER_VERSION,
   surfaceHealth,
 } from '../../packages/mcp-cloudflare/src/contract.mjs';
 
@@ -44,7 +45,7 @@ async function fixture(t, contract = GATEWAY_CONTRACT, redirects = {}) {
     const results = {
       initialize: {
         protocolVersion: '2025-03-26',
-        serverInfo: { name: SERVER_NAME, version: '0.2.4' },
+        serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
       },
       'tools/list': {
         tools: ['commander_health', 'commander_identity', 'gateway_contract', 'local_action'].map(
