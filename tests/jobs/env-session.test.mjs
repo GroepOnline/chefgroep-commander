@@ -18,6 +18,22 @@ test('child env is allowlisted; overlay is explicit', () => {
   }
 });
 
+test('session store rejects non-object env overlays', () => {
+  const device_id = newId('dev');
+  const store = new SessionStore({ device_id, host: 'test' });
+
+  assert.throws(
+    () => store.open({ device_id, cwd: os.tmpdir(), envOverlay: 'TOKEN=oops' }),
+    /envOverlay must be an object/,
+  );
+
+  const session = store.open({ device_id, cwd: os.tmpdir(), envOverlay: { MARKER: 'ok' } });
+  assert.throws(
+    () => store.childEnv(session.session_id, ['bad']),
+    /extraOverlay must be an object/,
+  );
+});
+
 test('spawned job does not inherit unrelated secrets', async () => {
   process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-env-'));
