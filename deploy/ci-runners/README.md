@@ -70,11 +70,30 @@ and no Azure Spot slot names.
 ## Trusted publisher
 
 The trusted `artifact-builder` publisher is a separate release authority and
-is not part of the retired Spot CI lane. Keep pull-request jobs off it.
+is not part of the retired Spot CI lane. Keep pull-request jobs off it. The
+current release host is Azure `chef-release-sec-01` in
+`rg-chefgroep-release-sec` (subscription
+`0592e371-dd2b-4b0c-a0b6-4eaa6004267c`). The provisioning wrapper pins those
+defaults but keeps `SUBSCRIPTION`, `RG` and `VM` explicit overrides for a
+reviewed host migration.
+
 Provisioning remains in:
 
 - `bootstrap-platform-publisher.sh`
 - `provision-platform-publisher.sh`
 
 The publisher consumes `bootstrap-runner-toolchain.sh` for the pinned Rust/Zig
-cross-build toolchain.
+cross-build toolchain. It is registered at organization scope
+(`https://github.com/GroepOnline`) into the selected-repository
+`commander-release-publisher` runner group; repo-scoped registration cannot
+satisfy the workflow's `runs-on.group` selector. The wrapper verifies that the
+group admits `GroepOnline/chefgroep-commander` before it mints a short-lived
+organization registration token. Existing on-host registration metadata must
+match both organization URL and group or provisioning fails closed.
+
+Provisioning uses Azure managed run-command; it does not open an SSH path to the
+release host. The operator credential therefore needs the GitHub organization
+self-hosted-runner permission required to read the group and mint an
+organization runner registration token, in addition to Azure rights for the
+release VM. The wrapper uses the standard `gh` CLI by default (`GH_BIN` is
+overrideable); it does not depend on a workstation-only account wrapper.

@@ -172,14 +172,37 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
   );
   const publisher = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
   assert.match(publisher, /LABELS="artifact-builder"/);
+  assert.match(publisher, /ORG_URL="https:\/\/github\.com\/GroepOnline"/);
+  assert.ok(publisher.includes('RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"'));
+  assert.match(publisher, /--url "\$2" --runnergroup "\$4" --token "\$5"/);
+  assert.doesNotMatch(publisher, /REPO_URL=/);
+  assert.match(publisher, /service_name="\$\(cat "\$dir\/\.service"\)"/);
   assert.doesNotMatch(
     publisher,
     /usermod -aG (sudo|lxd|adm)/,
     'the trusted publisher user never gets sudo-class groups'
   );
+  const provision = fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8');
   assert.match(
-    fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8'),
+    provision,
     /--protected-parameters "RUNNER_TOKEN=/,
     'the registration token only travels as a protected parameter'
+  );
+  assert.ok(
+    provision.includes('SUBSCRIPTION="${SUBSCRIPTION:-0592e371-dd2b-4b0c-a0b6-4eaa6004267c}"')
+  );
+  assert.ok(provision.includes('RG="${RG:-rg-chefgroep-release-sec}"'));
+  assert.ok(provision.includes('VM="${VM:-chef-release-sec-01}"'));
+  assert.ok(provision.includes('GH_BIN="${GH_BIN:-gh}"'));
+  assert.ok(
+    provision.includes('"$GH_BIN" api -X POST "orgs/$ORG/actions/runners/registration-token"')
+  );
+  assert.doesNotMatch(provision, /chef-gh|repos\/\$REPO\/actions\/runners\/registration-token/);
+  assert.match(provision, /actions\/runner-groups\/\$group_id\/repositories/);
+  assert.match(provision, /--parameters "RUNNER_GROUP=\$RUNNER_GROUP"/);
+  assert.equal(
+    provision.split('--subscription "$SUBSCRIPTION"').length - 1,
+    2,
+    'both managed run-command calls are pinned to the selected Azure subscription'
   );
 });

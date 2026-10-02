@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Root-side provisioning of the trusted Commander release publisher on the
-# platform VM (no PR runners on that host). Delivered by
+# dedicated release VM (no PR runners on that host). Delivered by
 # provision-platform-publisher.sh through an Azure managed run-command, with
 # the toolchain bootstrap appended after the __BOOTSTRAP__ marker and the
-# registration token as the protected parameter RUNNER_TOKEN.
+# organization registration token as the protected parameter RUNNER_TOKEN.
 #
-# The publisher user has no sudo. It is in the docker group because the
-# non-PR x86_64 release leg builds inside the pinned Rust image; that is
-# root-equivalent, which is acceptable only because this host never runs
+# The publisher user has no sudo. It is in the docker group because release
+# publication pushes the verified multi-platform image to GHCR; Docker access
+# is root-equivalent and is acceptable only because this host never runs
 # pull-request code.
 set -euo pipefail
 
 PUBLISHER_USER="${PUBLISHER_USER:-ghr-publisher}"
 SLOT="${SLOT:-platform-commander-publisher}"
 LABELS="artifact-builder"
-REPO_URL="https://github.com/GroepOnline/chefgroep-commander"
+ORG_URL="https://github.com/GroepOnline"
+RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"
 HOME_DIR="/home/$PUBLISHER_USER"
 SELF="${BASH_SOURCE[0]}"
 RUNNER_TOKEN="${RUNNER_TOKEN:-${1:-}}"
@@ -50,7 +51,14 @@ chmod 700 "$HOME_DIR/bootstrap-runner-toolchain.sh"
 runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh tools"
 
 dir="$HOME_DIR/actions-runners/$SLOT"
-if [ ! -f "$dir/.runner" ]; then
+if [ -f "$dir/.runner" ]; then
+  current_url="$(jq -r '.gitHubUrl // empty' "$dir/.runner")"
+  current_group="$(jq -r '.poolName // empty' "$dir/.runner")"
+  [ "$current_url" = "$ORG_URL" ] && [ "$current_group" = "$RUNNER_GROUP" ] || {
+    echo "existing runner scope mismatch: url=$current_url group=$current_group" >&2
+    exit 3
+  }
+else
   [ -n "${RUNNER_TOKEN:-}" ] || { echo "RUNNER_TOKEN protected parameter required" >&2; exit 2; }
   # shellcheck disable=SC2016
   runuser -u "$PUBLISHER_USER" -- bash -c '
@@ -60,13 +68,15 @@ if [ ! -f "$dir/.runner" ]; then
     tarball="$(ls "$root"/actions-runner-linux-x64-*.tar.gz | head -n1)"
     mkdir -p "$1"
     tar -xzf "$tarball" -C "$1"
-    "$1/config.sh" --unattended --url "$2" --token "$4" --name "$3" --labels "$5" --replace
-  ' _ "$dir" "$REPO_URL" "$SLOT" "$RUNNER_TOKEN" "$LABELS"
+    "$1/config.sh" --unattended --url "$2" --runnergroup "$4" --token "$5" --name "$3" --labels "$6" --replace
+  ' _ "$dir" "$ORG_URL" "$SLOT" "$RUNNER_GROUP" "$RUNNER_TOKEN" "$LABELS"
 fi
 chmod 600 "$dir/.credentials" "$dir/.credentials_rsaparams" 2>/dev/null || true
 [ -f "$dir/.service" ] || (cd "$dir" && ./svc.sh install "$PUBLISHER_USER")
 (cd "$dir" && ./svc.sh start)
-systemctl is-active "actions.runner.GroepOnline-chefgroep-commander.$SLOT.service"
+service_name="$(cat "$dir/.service")"
+[ -n "$service_name" ] || { echo "runner service marker is empty" >&2; exit 4; }
+systemctl is-active "$service_name"
 runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh verify" || true
 exit 0
 # shellcheck disable=SC2317
