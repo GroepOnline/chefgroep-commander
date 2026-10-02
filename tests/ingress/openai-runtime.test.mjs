@@ -154,3 +154,38 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+
+test('runtime probes honor injected fetch for startup, health, and ready', async () => {
+  const harness = await makeAdapterHarness();
+  const seen = [];
+  const runtime = new OpenAiTunnelRuntime({
+    fetchImpl: async (url, options) => {
+      seen.push(String(url));
+      return fetch(url, options);
+    },
+  });
+  await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
+  runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+  await runtime.start();
+  try {
+    assert.ok(seen.some((url) => url.endsWith('/healthz')));
+    assert.ok(seen.some((url) => url.endsWith('/readyz')));
+    const before = seen.length;
+    assert.equal((await runtime.health()).healthy, true);
+    assert.equal((await runtime.ready()).ready, true);
+    assert.ok(seen.length >= before + 2);
+  } finally {
+    await runtime.stop();
+    await fs.rm(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('runtime probes remain fail-closed when injected fetch returns non-ok', async () => {
+  const runtime = new OpenAiTunnelRuntime({
+    fetchImpl: async () => new Response('down', { status: 503 }),
+  });
+  runtime._adapter = { health_listen_addr: '127.0.0.1:1' };
+  assert.equal((await runtime.health()).healthy, false);
+  assert.equal((await runtime.ready()).ready, false);
+});
