@@ -186,7 +186,7 @@ jobs:
     # pool. Publishing is an explicit main-workflow dispatch for an existing
     # semver tag, so the trusted runner group can remain pinned to this workflow
     # on refs/heads/main instead of requiring per-tag runner-group mutations.
-    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
     needs: build
     runs-on:
       group: commander-release-publisher
