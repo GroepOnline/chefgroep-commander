@@ -230,7 +230,11 @@ test('release artifacts build isolated everywhere and publish only from the trus
   assert.match(build, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
   assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/);
   const publish = jobBlock(artifactWorkflow, 'publish');
-  assert.match(publish, /if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(publish, /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/);
+  assert.match(publish, /ref: \$\{\{ inputs\.release_tag \}\}/);
+  assert.match(publish, /RELEASE_TAG: \$\{\{ inputs\.release_tag \}\}/);
+  assert.match(publish, /release_tag is not v<semver>/);
+  assert.doesNotMatch(publish, /github\.event_name == 'push'/);
   assert.match(
     publish,
     /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m
