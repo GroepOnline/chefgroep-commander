@@ -82,8 +82,12 @@ Provisioning remains in:
 - `bootstrap-platform-publisher.sh`
 - `provision-platform-publisher.sh`
 
-The publisher consumes `bootstrap-runner-toolchain.sh` for the pinned Rust/Zig
-cross-build toolchain. It is registered at organization scope
+The publisher consumes `bootstrap-runner-toolchain.sh` only for the
+sha256-pinned Actions runner archive. Native artifacts are built and
+cross-checked on the isolated ephemeral builder pool; the trusted publisher
+does not install the Rust/Zig build toolchain. The publish workflow installs
+its pinned `gh` CLI as a job dependency before using `gh release`, so host
+package drift cannot change release semantics. It is registered at organization scope
 (`https://github.com/GroepOnline`) into the selected-repository
 `commander-release-publisher` runner group; repo-scoped registration cannot
 satisfy the workflow's `runs-on.group` selector. The wrapper verifies that the

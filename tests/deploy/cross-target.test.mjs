@@ -140,6 +140,11 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   assert.match(publish, /id-token: write\n\s+attestations: write/);
   assert.match(
     publish,
+    /Install pinned GitHub CLI\n\s+run: scripts\/ci\/install-ci-tool\.sh gh/,
+    'the trusted publisher installs the repository-pinned gh CLI before release commands'
+  );
+  assert.match(
+    publish,
     /gh release create[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d/,
     'only published tarballs are attested, with a pinned action'
   );
@@ -160,6 +165,12 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
   );
   assert.match(bootstrap, /FAIL rust target aarch64-unknown-linux-gnu/);
   assert.match(bootstrap, /FAIL aarch64 cross probe tools/);
+  assert.match(bootstrap, /runner\) install_runner_archive/);
+  assert.match(
+    bootstrap,
+    /actions-runner-linux-x64-\$RUNNER_VERSION\.tar\.gz/,
+    'runner-only provisioning reuses the sha256-pinned archive helper'
+  );
   assert.doesNotMatch(
     bootstrap,
     /^\s*"\$HOME\/\.local\/bin\/uv" tool install/m,
@@ -177,6 +188,13 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
   assert.match(publisher, /--url "\$2" --runnergroup "\$4" --token "\$5"/);
   assert.doesNotMatch(publisher, /REPO_URL=/);
   assert.match(publisher, /service_name="\$\(cat "\$dir\/\.service"\)"/);
+  assert.match(publisher, /bootstrap-runner-toolchain\.sh runner/);
+  assert.doesNotMatch(publisher, /bootstrap-runner-toolchain\.sh tools/);
+  assert.match(
+    publisher,
+    /command -v docker >\/dev\/null \|\| need\+=\(docker\.io\)/,
+    'an existing Docker installation must not be replaced by docker.io'
+  );
   assert.doesNotMatch(
     publisher,
     /usermod -aG (sudo|lxd|adm)/,

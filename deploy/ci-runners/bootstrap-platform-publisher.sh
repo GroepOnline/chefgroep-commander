@@ -23,9 +23,17 @@ RUNNER_TOKEN="${RUNNER_TOKEN:-${1:-}}"
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -y
-apt-get install -y ca-certificates curl git jq shellcheck docker.io build-essential pkg-config \
-  unzip python3-venv qemu-user binutils-aarch64-linux-gnu libc6-arm64-cross
+need=()
+[ -r /etc/ssl/certs/ca-certificates.crt ] || need+=(ca-certificates)
+command -v curl >/dev/null || need+=(curl)
+command -v git >/dev/null || need+=(git)
+command -v jq >/dev/null || need+=(jq)
+command -v gpg >/dev/null || need+=(gnupg)
+command -v docker >/dev/null || need+=(docker.io)
+if [ "${#need[@]}" -gt 0 ]; then
+  apt-get update -y
+  apt-get install -y "${need[@]}"
+fi
 if [ "$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
@@ -48,7 +56,7 @@ chmod 700 "$HOME_DIR"
 sed -n '/^__BOOTSTRAP__$/,$p' "$SELF" | tail -n +2 > "$HOME_DIR/bootstrap-runner-toolchain.sh"
 chown "$PUBLISHER_USER:" "$HOME_DIR/bootstrap-runner-toolchain.sh"
 chmod 700 "$HOME_DIR/bootstrap-runner-toolchain.sh"
-runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh tools"
+runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh runner"
 
 dir="$HOME_DIR/actions-runners/$SLOT"
 if [ -f "$dir/.runner" ]; then
@@ -77,7 +85,6 @@ chmod 600 "$dir/.credentials" "$dir/.credentials_rsaparams" 2>/dev/null || true
 service_name="$(cat "$dir/.service")"
 [ -n "$service_name" ] || { echo "runner service marker is empty" >&2; exit 4; }
 systemctl is-active "$service_name"
-runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh verify" || true
 exit 0
 # shellcheck disable=SC2317
 __BOOTSTRAP__

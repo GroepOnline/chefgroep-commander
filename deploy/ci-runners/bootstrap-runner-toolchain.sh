@@ -32,6 +32,18 @@ install_system_deps() {
   fi
 }
 
+install_runner_archive() {
+  mkdir -p "$RUNNER_ROOT"
+  local tarball="$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
+  if [ ! -f "$tarball" ] ||
+     ! printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check --status; then
+    curl -fsSL \
+      "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" \
+      -o "$tarball"
+    printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check
+  fi
+}
+
 install_tools() {
   install_system_deps
   # rustup with the pinned toolchain (ci.yml asserts $HOME/.cargo/bin).
@@ -56,13 +68,7 @@ install_tools() {
     "$HOME/.cargo/bin/cargo" "+$RUST_TOOLCHAIN" install --locked "cargo-zigbuild@$CARGO_ZIGBUILD_VERSION"
   fi
 
-  # Runner tarball (sha256-verified, reused across slots).
-  mkdir -p "$RUNNER_ROOT"
-  local tarball="$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
-  if [ ! -f "$tarball" ] || ! printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check --status; then
-    curl -fsSL "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" -o "$tarball"
-    printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check
-  fi
+  install_runner_archive
   verify
 }
 
@@ -79,6 +85,7 @@ verify() {
 
 case "${1:-}" in
   tools)  install_tools ;;
+  runner) install_runner_archive ;;
   verify) verify ;;
-  *) echo "usage: $0 tools|verify" >&2; exit 2 ;;
+  *) echo "usage: $0 tools|runner|verify" >&2; exit 2 ;;
 esac
