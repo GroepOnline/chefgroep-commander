@@ -12,8 +12,8 @@
 set -euo pipefail
 
 PUBLISHER_USER="${PUBLISHER_USER:-ghr-publisher}"
-SLOT="${SLOT:-platform-commander-publisher}"
-LABELS="artifact-builder"
+SLOT="${SLOT:-chef-release-sec-01}"
+LABELS="${LABELS:-artifact-builder,release-publisher}"
 ORG_URL="https://github.com/GroepOnline"
 RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"
 HOME_DIR="/home/$PUBLISHER_USER"
@@ -58,12 +58,26 @@ chown "$PUBLISHER_USER:" "$HOME_DIR/bootstrap-runner-toolchain.sh"
 chmod 700 "$HOME_DIR/bootstrap-runner-toolchain.sh"
 runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh runner"
 
-dir="$HOME_DIR/actions-runners/$SLOT"
+runner_root="$HOME_DIR/actions-runners"
+dir="$runner_root/$SLOT"
+matching_dirs=()
+while IFS= read -r -d '' marker; do
+  [ "$(jq -r '.agentName // empty' "$marker")" = "$SLOT" ] || continue
+  matching_dirs+=("$(dirname "$marker")")
+done < <(find "$runner_root" -mindepth 2 -maxdepth 2 -type f -name .runner -print0 2>/dev/null || true)
+[ "${#matching_dirs[@]}" -le 1 ] || {
+  echo "multiple local runner registrations claim identity $SLOT" >&2
+  exit 3
+}
+if [ "${#matching_dirs[@]}" -eq 1 ]; then
+  dir="${matching_dirs[0]}"
+fi
 if [ -f "$dir/.runner" ]; then
+  current_name="$(jq -r '.agentName // empty' "$dir/.runner")"
   current_url="$(jq -r '.gitHubUrl // empty' "$dir/.runner")"
   current_group="$(jq -r '.poolName // empty' "$dir/.runner")"
-  [ "$current_url" = "$ORG_URL" ] && [ "$current_group" = "$RUNNER_GROUP" ] || {
-    echo "existing runner scope mismatch: url=$current_url group=$current_group" >&2
+  [ "$current_name" = "$SLOT" ] && [ "$current_url" = "$ORG_URL" ] && [ "$current_group" = "$RUNNER_GROUP" ] || {
+    echo "existing runner identity mismatch: name=$current_name url=$current_url group=$current_group" >&2
     exit 3
   }
 else

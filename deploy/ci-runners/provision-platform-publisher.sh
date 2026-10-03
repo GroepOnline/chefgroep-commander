@@ -14,6 +14,9 @@ VM="${VM:-chef-release-sec-01}"
 ORG="GroepOnline"
 REPO="GroepOnline/chefgroep-commander"
 RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"
+SLOT="${SLOT:-chef-release-sec-01}"
+LABELS="${LABELS:-artifact-builder,release-publisher}"
+REQUIRED_LABELS=(artifact-builder release-publisher)
 GH_BIN="${GH_BIN:-gh}"
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
@@ -37,11 +40,46 @@ group_id="${group_ids[0]}"
   --jq '.repositories[].full_name' |
   grep -Fxq "$REPO" || { echo "runner group does not admit $REPO" >&2; exit 1; }
 
+publisher_health() {
+  local runners_json="$1"
+  local runner_count runner_json label
+  runner_count="$(jq -r '.runners | length' <<<"$runners_json")"
+  [ "$runner_count" -eq 1 ] || {
+    echo "runner group must contain exactly one runner, found $runner_count" >&2
+    return 1
+  }
+  runner_json="$(jq -c --arg name "$SLOT" '.runners[] | select(.name==$name)' <<<"$runners_json")"
+  [ -n "$runner_json" ] || { echo "expected runner $SLOT not found" >&2; return 1; }
+  [ "$(jq -r '.status' <<<"$runner_json")" = "online" ] || {
+    echo "runner is not online: $SLOT" >&2
+    return 1
+  }
+  for label in "${REQUIRED_LABELS[@]}"; do
+    jq -e --arg label "$label" 'any(.labels[]?; .name == $label)' <<<"$runner_json" >/dev/null || {
+      echo "runner is missing required label: $label" >&2
+      return 1
+    }
+  done
+  jq -r '[.name,.status,([.labels[].name]|join(","))] | @tsv' <<<"$runner_json"
+}
+
+initial_runners_json="$("$GH_BIN" api "orgs/$ORG/actions/runner-groups/$group_id/runners?per_page=100")"
+initial_runner_count="$(jq -r '.runners | length' <<<"$initial_runners_json")"
+if [ "$initial_runner_count" -gt 0 ]; then
+  if publisher_health "$initial_runners_json"; then
+    echo "publisher already healthy; provisioning skipped"
+    exit 0
+  fi
+  echo "existing runner group state is unhealthy; refusing automatic reprovision" >&2
+  exit 1
+fi
+
 token="$("$GH_BIN" api -X POST "orgs/$ORG/actions/runners/registration-token" --jq .token)"
 [ -n "$token" ] || { echo "could not mint an organization runner registration token" >&2; exit 1; }
 
 az vm run-command create --subscription "$SUBSCRIPTION" -g "$RG" --vm-name "$VM" --name provision-publisher \
-  --script @"$work/script.sh" --parameters "RUNNER_GROUP=$RUNNER_GROUP" \
+  --script @"$work/script.sh" \
+  --parameters "RUNNER_GROUP=$RUNNER_GROUP" "SLOT=$SLOT" "LABELS=$LABELS" \
   --protected-parameters "RUNNER_TOKEN=$token" \
   --timeout-in-seconds 5400 --async-execution false -o none
 unset token
@@ -49,5 +87,4 @@ unset token
 az vm run-command show --subscription "$SUBSCRIPTION" -g "$RG" --vm-name "$VM" --name provision-publisher --instance-view \
   --query '{state:instanceView.executionState,exit:instanceView.exitCode,tail:instanceView.output}' -o json |
   python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["state"], d["exit"]); print("\n".join((d["tail"] or "").splitlines()[-25:]))'
-"$GH_BIN" api "orgs/$ORG/actions/runner-groups/$group_id/runners" --paginate \
-  --jq '.runners[] | select(.name=="platform-commander-publisher") | [.name,.status,([.labels[].name]|join(","))] | @tsv'
+publisher_health "$("$GH_BIN" api "orgs/$ORG/actions/runner-groups/$group_id/runners?per_page=100")"

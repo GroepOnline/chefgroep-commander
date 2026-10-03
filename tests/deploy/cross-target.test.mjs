@@ -182,7 +182,7 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
     'the ziglang wheel only ships python-zig; verify checks zig'
   );
   const publisher = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
-  assert.match(publisher, /LABELS="artifact-builder"/);
+  assert.ok(publisher.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
   assert.match(publisher, /ORG_URL="https:\/\/github\.com\/GroepOnline"/);
   assert.ok(publisher.includes('RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"'));
   assert.match(publisher, /--url "\$2" --runnergroup "\$4" --token "\$5"/);
@@ -223,4 +223,24 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
     2,
     'both managed run-command calls are pinned to the selected Azure subscription'
   );
+});
+
+test('publisher provisioning converges on the single live publisher identity and fails closed', () => {
+  const bootstrap = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
+  const provision = fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8');
+
+  assert.ok(bootstrap.includes('SLOT="${SLOT:-chef-release-sec-01}"'));
+  assert.ok(bootstrap.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
+  assert.match(bootstrap, /\.agentName \/\/ empty/);
+  assert.match(bootstrap, /existing runner identity mismatch/);
+
+  assert.ok(provision.includes('SLOT="${SLOT:-chef-release-sec-01}"'));
+  assert.ok(provision.includes('REQUIRED_LABELS=(artifact-builder release-publisher)'));
+  assert.match(provision, /--parameters "RUNNER_GROUP=\$RUNNER_GROUP" "SLOT=\$SLOT" "LABELS=\$LABELS"/);
+  assert.match(provision, /publisher already healthy; provisioning skipped/);
+  assert.match(provision, /existing runner group state is unhealthy; refusing automatic reprovision/);
+  assert.match(provision, /runner group must contain exactly one runner/);
+  assert.match(provision, /runner is not online/);
+  assert.match(provision, /runner is missing required label/);
+  assert.doesNotMatch(provision, /select\(\.name=="platform-commander-publisher"\)/);
 });

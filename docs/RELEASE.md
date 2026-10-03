@@ -13,9 +13,9 @@ Bump that one number, then let the check fail until every first-party package ma
 ## Cut sequence
 
 1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
-2. Create an annotated tag on that same commit: `git tag -a v0.1.0 <sha> -m 'ChefGroep Commander 0.1.0'` and push the tag. The tag name must be `v` plus the manifest version.
-3. The tag push starts a new workflow run. One **Resolve commit identity** step rejects `vfoo` then peels the PR-head-or-event SHA to `SOURCE_SHA` before `setup-node`. Both jobs call that peeled commit `SOURCE_SHA`. Artifact upload/download names keep the raw event SHA so the pair matches. The job then builds that tree twice. `publish` downloads that same run's tarball. It does not cargo-rebuild.
-4. A successful merge-push to `main` also builds a preview artifact. That is not the GitHub Release. Canary-to-stable promotion reuses the published tarball bytes. Do not rebuild between those stages.
+2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. The tag push performs the isolated OCI build/verification only; it does not enter the trusted publisher lane.
+3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. The workflow resolves and checks out that immutable tag commit before build, builds it twice on the OCI pool, then the trusted `publish` job downloads that same dispatch run's artifacts. The publisher itself does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
+4. A blank manual dispatch and a successful push to `main` remain build-only preview/smoke runs. They cannot publish. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
 
 Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
 determinism leg performs its own locked `npm ci`; two copies of one mutable
@@ -41,7 +41,7 @@ For each target in `RELEASE_TARGETS` (`x86_64-unknown-linux-gnu`, `aarch64-unkno
 - provenance body: source SHA, git tree, native target, rustc, donor pin from `upstream.lock.json`, and `Rollback target: <previous v* tag or none>`;
 - a GitHub build-provenance attestation per published tarball, made after the Release exists. Check one with `gh attestation verify <tarball> -R GroepOnline/chefgroep-commander`.
 
-The same trusted tag publisher additionally ships:
+The same trusted main-dispatch publisher additionally ships:
 
 - a checksummed plugin tarball with all nine first-party skills, portable/OpenAI
   manifests and the deployment-configured MCP URL;
@@ -54,9 +54,11 @@ Before cutting a complete release, configure repository variable
 `COMMANDER_RELEASE_MCP_URL` to the approved authenticated HTTPS `/mcp` endpoint.
 Missing configuration stops publication; no example domain is shipped. Optional
 `COMMANDER_OPENAI_APP_ID` must name a real registered OpenAI MCP connection.
-The existing tag-only publisher needs GHCR package-write authority and the Docker
+The trusted publisher needs GHCR package-write authority and the Docker
 CLI/daemon; PR verification/build jobs receive neither registry credentials nor
-package-write permissions. No new runner pool is introduced.
+package-write permissions. Its runner group remains pinned to the `main` workflow
+ref; release tags are explicit dispatch inputs, not runner-group policy entries.
+No new runner pool is introduced.
 
 The container base is a pinned official Node 22.22.1 Bookworm multi-platform index;
 the Dockerfile has no RUN, dependency install or native compilation. The image runs
