@@ -189,6 +189,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Install pinned GitHub CLI
+        run: scripts/ci/install-ci-tool.sh gh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: chefgroep-commander-${{ github.sha }}-*
