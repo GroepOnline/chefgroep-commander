@@ -31,7 +31,7 @@ add another coordinator, or borrow a different product's runner group.
 | `release-artifact.yml` build, both targets      | `commander-ci-ephemeral` / `commander-ci-oci`                               | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance.      |
 | `release.yml` readiness                         | `commander-ci-ephemeral` / `commander-ci-oci`                               | Readiness checks, not a deployment or publication.                                                                                          |
 | `graph-refresh.yml`                             | `commander-ci-ephemeral` / `commander-ci-oci`                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                               |
-| `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, X64, artifact-builder` | Separate trusted lane. Publish is tag-push-only and rechecks artifact/source/version identity; the manual main-only smoke does not publish. |
+| `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, X64, artifact-builder` | Separate trusted lane. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
 
 No Commander workflow currently selects GitHub-hosted, Blacksmith, or the
 retired Azure Spot CI labels. `self-hosted` remains intentional in the trusted
@@ -70,11 +70,38 @@ and no Azure Spot slot names.
 ## Trusted publisher
 
 The trusted `artifact-builder` publisher is a separate release authority and
-is not part of the retired Spot CI lane. Keep pull-request jobs off it.
+is not part of the retired Spot CI lane. Keep pull-request jobs off it. The
+current release host is Azure `chef-release-sec-01` in
+`rg-chefgroep-release-sec` (subscription
+`0592e371-dd2b-4b0c-a0b6-4eaa6004267c`). The provisioning wrapper pins those
+defaults but keeps `SUBSCRIPTION`, `RG` and `VM` explicit overrides for a
+reviewed host migration.
+
 Provisioning remains in:
 
 - `bootstrap-platform-publisher.sh`
 - `provision-platform-publisher.sh`
 
-The publisher consumes `bootstrap-runner-toolchain.sh` for the pinned Rust/Zig
-cross-build toolchain.
+The publisher consumes `bootstrap-runner-toolchain.sh` only for the
+sha256-pinned Actions runner archive. Native artifacts are built and
+cross-checked on the isolated ephemeral builder pool; the trusted publisher
+does not install the Rust/Zig build toolchain. The publish workflow installs
+its pinned `gh` CLI as a job dependency before using `gh release`, so host
+package drift cannot change release semantics. It is registered at organization scope
+(`https://github.com/GroepOnline`) into the selected-repository
+`commander-release-publisher` runner group; repo-scoped registration cannot
+satisfy the workflow's `runs-on.group` selector. The canonical persistent
+runner identity is `chef-release-sec-01`. The wrapper verifies that the group
+admits `GroepOnline/chefgroep-commander` and exits without host mutation when
+that one runner is already online with both `artifact-builder` and
+`release-publisher`. Existing but unhealthy or ambiguous group state fails
+closed instead of auto-provisioning a second publisher. If provisioning is
+actually needed, existing on-host registration metadata must match runner name,
+organization URL and group.
+
+Provisioning uses Azure managed run-command; it does not open an SSH path to the
+release host. The operator credential therefore needs the GitHub organization
+self-hosted-runner permission required to read the group and mint an
+organization runner registration token, in addition to Azure rights for the
+release VM. The wrapper uses the standard `gh` CLI by default (`GH_BIN` is
+overrideable); it does not depend on a workstation-only account wrapper.

@@ -140,6 +140,11 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   assert.match(publish, /id-token: write\n\s+attestations: write/);
   assert.match(
     publish,
+    /Install pinned GitHub CLI\n\s+run: scripts\/ci\/install-ci-tool\.sh gh/,
+    'the trusted publisher installs the repository-pinned gh CLI before release commands'
+  );
+  assert.match(
+    publish,
     /gh release create[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d/,
     'only published tarballs are attested, with a pinned action'
   );
@@ -160,6 +165,12 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
   );
   assert.match(bootstrap, /FAIL rust target aarch64-unknown-linux-gnu/);
   assert.match(bootstrap, /FAIL aarch64 cross probe tools/);
+  assert.match(bootstrap, /runner\) install_runner_archive/);
+  assert.match(
+    bootstrap,
+    /actions-runner-linux-x64-\$RUNNER_VERSION\.tar\.gz/,
+    'runner-only provisioning reuses the sha256-pinned archive helper'
+  );
   assert.doesNotMatch(
     bootstrap,
     /^\s*"\$HOME\/\.local\/bin\/uv" tool install/m,
@@ -171,15 +182,65 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
     'the ziglang wheel only ships python-zig; verify checks zig'
   );
   const publisher = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
-  assert.match(publisher, /LABELS="artifact-builder"/);
+  assert.ok(publisher.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
+  assert.match(publisher, /ORG_URL="https:\/\/github\.com\/GroepOnline"/);
+  assert.ok(publisher.includes('RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"'));
+  assert.match(publisher, /--url "\$2" --runnergroup "\$4" --token "\$5"/);
+  assert.doesNotMatch(publisher, /REPO_URL=/);
+  assert.match(publisher, /service_name="\$\(cat "\$dir\/\.service"\)"/);
+  assert.match(publisher, /bootstrap-runner-toolchain\.sh runner/);
+  assert.doesNotMatch(publisher, /bootstrap-runner-toolchain\.sh tools/);
+  assert.match(
+    publisher,
+    /command -v docker >\/dev\/null \|\| need\+=\(docker\.io\)/,
+    'an existing Docker installation must not be replaced by docker.io'
+  );
   assert.doesNotMatch(
     publisher,
     /usermod -aG (sudo|lxd|adm)/,
     'the trusted publisher user never gets sudo-class groups'
   );
+  const provision = fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8');
   assert.match(
-    fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8'),
+    provision,
     /--protected-parameters "RUNNER_TOKEN=/,
     'the registration token only travels as a protected parameter'
   );
+  assert.ok(
+    provision.includes('SUBSCRIPTION="${SUBSCRIPTION:-0592e371-dd2b-4b0c-a0b6-4eaa6004267c}"')
+  );
+  assert.ok(provision.includes('RG="${RG:-rg-chefgroep-release-sec}"'));
+  assert.ok(provision.includes('VM="${VM:-chef-release-sec-01}"'));
+  assert.ok(provision.includes('GH_BIN="${GH_BIN:-gh}"'));
+  assert.ok(
+    provision.includes('"$GH_BIN" api -X POST "orgs/$ORG/actions/runners/registration-token"')
+  );
+  assert.doesNotMatch(provision, /chef-gh|repos\/\$REPO\/actions\/runners\/registration-token/);
+  assert.match(provision, /actions\/runner-groups\/\$group_id\/repositories/);
+  assert.match(provision, /--parameters "RUNNER_GROUP=\$RUNNER_GROUP"/);
+  assert.equal(
+    provision.split('--subscription "$SUBSCRIPTION"').length - 1,
+    2,
+    'both managed run-command calls are pinned to the selected Azure subscription'
+  );
+});
+
+test('publisher provisioning converges on the single live publisher identity and fails closed', () => {
+  const bootstrap = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
+  const provision = fs.readFileSync('deploy/ci-runners/provision-platform-publisher.sh', 'utf8');
+
+  assert.ok(bootstrap.includes('SLOT="${SLOT:-chef-release-sec-01}"'));
+  assert.ok(bootstrap.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
+  assert.match(bootstrap, /\.agentName \/\/ empty/);
+  assert.match(bootstrap, /existing runner identity mismatch/);
+
+  assert.ok(provision.includes('SLOT="${SLOT:-chef-release-sec-01}"'));
+  assert.ok(provision.includes('REQUIRED_LABELS=(artifact-builder release-publisher)'));
+  assert.match(provision, /--parameters "RUNNER_GROUP=\$RUNNER_GROUP" "SLOT=\$SLOT" "LABELS=\$LABELS"/);
+  assert.match(provision, /publisher already healthy; provisioning skipped/);
+  assert.match(provision, /existing runner group state is unhealthy; refusing automatic reprovision/);
+  assert.match(provision, /runner group must contain exactly one runner/);
+  assert.match(provision, /runner is not online/);
+  assert.match(provision, /runner is missing required label/);
+  assert.doesNotMatch(provision, /select\(\.name=="platform-commander-publisher"\)/);
 });
