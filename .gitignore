@@ -26,3 +26,9 @@ vendor/upstream-desktop-commander/dist/
 
 # Continual-learning local index (agents-memory-updater)
 .cursor/hooks/state/
+
+# Local git worktrees (git worktree add), never product source.
+worktrees/
+
+# Operator audit log (scratch evidence, not repo content)
+.audit/
