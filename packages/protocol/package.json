@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-protocol",
-  "version": "0.2.5",
+  "version": "0.3.0",
   "private": true,
   "description": "Versioned ChefGroep Commander protocol types, addresses, and result envelopes.",
   "type": "module",

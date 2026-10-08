@@ -120,6 +120,10 @@ export function normalizePrepareRequest(request, { repositoryPolicy = null } = {
   if (!Array.isArray(secretRefs) || secretRefs.some((ref) => typeof ref !== 'string' || !ref.trim())) {
     throw new TypeError('secret_refs must contain non-empty reference strings');
   }
+  const labels = request.labels ?? {};
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) {
+    throw new TypeError('labels must be an object');
+  }
   return Object.freeze({
     request_id: requestId,
     lifecycle: 'ephemeral',
@@ -128,7 +132,7 @@ export function normalizePrepareRequest(request, { repositoryPolicy = null } = {
     name,
     ttl_minutes: ttlMinutes,
     disposable: request.disposable === true,
-    labels: request.labels ? { ...request.labels } : {},
+    labels: { ...labels },
     workspace: normalizeWorkspace(request.workspace, { repositoryPolicy }),
     bootstrap: normalizeBootstrap(request.bootstrap),
     secret_refs: secretRefs.map((ref) => ref.trim()),

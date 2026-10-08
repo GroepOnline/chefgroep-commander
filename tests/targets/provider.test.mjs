@@ -74,6 +74,17 @@ const request = {
   secret_refs: [],
 };
 
+test('target.prepare rejects non-object labels before provider dispatch', async () => {
+  for (const labels of ['ab', ['x']]) {
+    const client = new FakeDaytona();
+    await assert.rejects(
+      fabric(client).prepare({ ...request, request_id: `labels-${typeof labels}`, labels }),
+      /labels must be an object/,
+    );
+    assert.equal(client.created.length, 0);
+  }
+});
+
 test('target.prepare creates Daytona CI profile without caller-side Daytona credentials', async () => {
   const client = new FakeDaytona();
   const target = await fabric(client).prepare(request);

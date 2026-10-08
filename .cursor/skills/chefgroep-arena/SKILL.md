@@ -123,10 +123,12 @@ State mode. For coverage, write one brief per case (ticket, invariant, owned
 paths, forbidden paths, tests). Derive one shared rubric (3–6 gradeable
 criteria). Candidates see only their own brief.
 
-Assign isolated git worktrees (`best-of-n-runner`, or
-`../.worktrees/chefgroep-commander/` on Joep's laptop). Scratch notes under
-`/tmp/arena-<slug>/` — never treat scratch as a Git checkout to commit from.
-Before every `git` mutation, `git worktree list` and run `git -C <tree>`.
+Assign isolated git worktrees (`best-of-n-runner`, or the canonical
+project-local `<project>/worktrees/<feature>` layout). Never place a worktree
+under OS `/tmp` or `/var/tmp`. Resolve transient arena scratch with
+`ARENA_SCRATCH="$(~/.agents/skills/ce-runtime/scripts/ce-runtime-env --scratch)/arena-<slug>"`
+and keep notes there. Before every `git` mutation, `git worktree list` and run
+`git -C <tree>`.
 
 Select baker routes from the invoking runtime's currently exposed catalog and
 active model policy. Do not copy model IDs from another client or synthesize

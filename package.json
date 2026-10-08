@@ -1,7 +1,7 @@
 {
   "name": "chefgroep-commander",
   "private": true,
-  "version": "0.2.5",
+  "version": "0.3.0",
   "description": "ChefGroep first-party execution substrate. Desktop Commander is a pinned donor, not the architecture.",
   "type": "module",
   "engines": {
@@ -51,6 +51,7 @@
   },
   "overrides": {
     "@opentelemetry/core": "2.10.0",
-    "braces": "$braces"
+    "braces": "$braces",
+    "@grpc/grpc-js": "1.14.5"
   }
 }
