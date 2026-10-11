@@ -24,6 +24,7 @@ readonly QEMU_BINARY_SHA256=9ec48b0f4e6faa448204baca4a0761f3527bb8d48a422f23f582
 readonly LABELS=artifact-builder,release-publisher,commander-publisher-rootless
 readonly RUNNER_DIR="$HOME_DIR/runtime/actions-runner"
 readonly RUNNER_UNIT=actions.runner.GroepOnline.bc-edge-1-commander-publisher.service
+readonly RUNNER_ENV=/etc/chefgroep-commander-publisher/runner.env
 
 die() { printf 'bootstrap-bc-publisher: %s\n' "$*" >&2; exit 1; }
 need_root() { [ "$(id -u)" = 0 ] || die 'must run as root'; }
@@ -119,6 +120,10 @@ verify_rootlesskit_profile() {
 }
 
 ensure_account() {
+  local home_parent_mode
+  [ ! -L /home ] && [ "$(stat -c %u /home)" = 0 ] || die 'home ancestor must be root-owned and real'
+  home_parent_mode="$(stat -c %a /home)"
+  (( (8#$home_parent_mode & 0022) == 0 )) || die 'home ancestor must not be writable by other users'
   [ ! -L "$HOME_DIR" ] || die 'publisher home must not be a symlink'
   if ! id "$USER_NAME" >/dev/null 2>&1; then
     useradd --create-home --user-group --home-dir "$HOME_DIR" --shell /bin/bash "$USER_NAME"
@@ -138,8 +143,11 @@ ensure_account() {
   for group in sudo docker lxd adm admin wheel; do
     [[ " $groups " != *" $group "* ]] || die "publisher account has forbidden group $group"
   done
-  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR" "$HOME_DIR/bin" "$HOME_DIR/runtime"
+  # The root-controlled /home ancestor prevents replacement of this top-level
+  # inode. Every descendant mutation runs as the publisher, never root.
+  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR"
   chmod 0700 "$HOME_DIR"
+  runuser -u "$USER_NAME" -- install -d -m 0700 "$HOME_DIR/bin" "$HOME_DIR/runtime"
 }
 
 ensure_subids() {
@@ -215,16 +223,17 @@ configure_rootless_docker() {
   # Docker's default group is namespace-mapped. Normalize the host socket
   # after every daemon start, outside that namespace, to the private account.
   dropin="$HOME_DIR/.config/systemd/user/docker.service.d"
-  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 \
+  runuser -u "$USER_NAME" -- install -d -m 0700 \
     "$HOME_DIR/.config" "$HOME_DIR/.config/systemd" \
     "$HOME_DIR/.config/systemd/user" "$dropin"
-  cat > "$dropin/commander-socket.conf" <<EOF
+  # Removing/replacing a publisher-owned file under that UID cannot follow a
+  # malicious home-tree symlink with root's filesystem authority.
+  # shellcheck disable=SC2016
+  runuser -u "$USER_NAME" -- bash -c 'set -euo pipefail; umask 077; rm -f "$1"; cat > "$1"; chmod 0600 "$1"' _ "$dropin/commander-socket.conf" <<EOF
 [Service]
 ExecStartPost=/usr/bin/chgrp $USER_NAME $runtime_dir/docker.sock
 ExecStartPost=/usr/bin/chmod 0600 $runtime_dir/docker.sock
 EOF
-  chown root:"$USER_NAME" "$dropin/commander-socket.conf"
-  chmod 0440 "$dropin/commander-socket.conf"
   local user_env=(env XDG_RUNTIME_DIR="$runtime_dir" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus")
   if runuser -u "$USER_NAME" -- "${user_env[@]}" systemctl --user is-active --quiet docker.service; then
     [ -z "$(runuser -u "$USER_NAME" -- env DOCKER_HOST="unix://$runtime_dir/docker.sock" docker ps -q)" ] || die 'refusing to reconcile Docker while publisher containers are running'
@@ -235,11 +244,17 @@ EOF
     DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime_dir/bus" \
     /usr/bin/dockerd-rootless-setuptool.sh install
   # Keep a stable runner endpoint while the socket itself remains owner-only.
-  cat > "$HOME_DIR/runtime/runner.env" <<EOF
+  [ ! -L "$(dirname "$RUNNER_ENV")" ] || die 'runner system configuration must not be a symlink'
+  install -d -o root -g root -m 0755 "$(dirname "$RUNNER_ENV")"
+  local env_tmp
+  env_tmp="$(mktemp "$(dirname "$RUNNER_ENV")/.runner-env.XXXXXX")"
+  cat > "$env_tmp" <<EOF
 DOCKER_HOST=unix://$runtime_dir/docker.sock
 EOF
-  chown root:"$USER_NAME" "$HOME_DIR/runtime/runner.env"
-  chmod 0440 "$HOME_DIR/runtime/runner.env"
+  chown root:"$USER_NAME" "$env_tmp"
+  chmod 0440 "$env_tmp"
+  mv -f "$env_tmp" "$RUNNER_ENV"
+  runuser -u "$USER_NAME" -- rm -f "$HOME_DIR/runtime/runner.env"
   verify_rootless_docker
 }
 
@@ -256,10 +271,10 @@ verify_rootless_docker() {
   socket_mode="$(stat -c %a "$socket")"; socket_group="$(stat -c %G "$socket")"
   [[ "$socket_mode" = 600 || "$socket_mode" = 660 ]] || die 'rootless socket is accessible beyond its private group'
   [ "$socket_group" = "$USER_NAME" ] || die 'rootless socket group is not the publisher private group'
-  [ "$(stat -c %U "$HOME_DIR/runtime/runner.env")" = root ] || die 'runner endpoint file is not root-owned'
-  [ "$(stat -c %G "$HOME_DIR/runtime/runner.env")" = "$USER_NAME" ] || die 'runner endpoint file has wrong group'
-  [ "$(stat -c %a "$HOME_DIR/runtime/runner.env")" = 440 ] || die 'runner endpoint file permissions are not 0440'
-  grep -Fxq "DOCKER_HOST=unix://$socket" "$HOME_DIR/runtime/runner.env" || die 'runner endpoint does not name the rootless socket'
+  [ "$(stat -c %U "$RUNNER_ENV")" = root ] || die 'runner endpoint file is not root-owned'
+  [ "$(stat -c %G "$RUNNER_ENV")" = "$USER_NAME" ] || die 'runner endpoint file has wrong group'
+  [ "$(stat -c %a "$RUNNER_ENV")" = 440 ] || die 'runner endpoint file permissions are not 0440'
+  grep -Fxq "DOCKER_HOST=unix://$socket" "$RUNNER_ENV" || die 'runner endpoint does not name the rootless socket'
   timeout 20s runuser -u "$USER_NAME" -- env HOME="$HOME_DIR" XDG_RUNTIME_DIR="$runtime_dir" \
     DOCKER_HOST="unix://$socket" docker info --format '{{json .SecurityOptions}}' | grep -q rootless || die 'Docker daemon is not rootless'
   runuser -u "$USER_NAME" -- env HOME="$HOME_DIR" XDG_RUNTIME_DIR="$runtime_dir" \
@@ -276,7 +291,7 @@ prepare() {
   configure_rootless_docker
   configure_qemu
   printf 'prepare verified: host=%s arch=%s uid=%s rootless-docker=%s\n' \
-    "$(hostname -s)" "$(uname -m)" "$(id -u "$USER_NAME")" "$HOME_DIR/runtime/runner.env"
+    "$(hostname -s)" "$(uname -m)" "$(id -u "$USER_NAME")" "$RUNNER_ENV"
 }
 
 configure_qemu() {
@@ -378,6 +393,7 @@ verify() {
   [ "$(systemctl show "$RUNNER_UNIT" -p NoNewPrivileges --value)" = yes ] || die 'runner NoNewPrivileges hardening is missing'
   [ "$(systemctl show "$RUNNER_UNIT" -p ProtectSystem --value)" = strict ] || die 'runner ProtectSystem hardening is missing'
   [ "$(systemctl show "$RUNNER_UNIT" -p ProtectHome --value)" = tmpfs ] || die 'runner ProtectHome hardening is missing'
+  [[ "$(systemctl show "$RUNNER_UNIT" -p EnvironmentFiles --value)" == "$RUNNER_ENV "* ]] || die 'runner must consume only its root-managed endpoint file'
   local binds
   binds="$(systemctl show "$RUNNER_UNIT" -p BindPaths --value)"
   [[ "$binds" == *"$HOME_DIR"* && "$binds" == *"/run/user/$uid"* ]] || die 'runner private home/runtime binds are missing'
@@ -439,13 +455,12 @@ register_runner() {
     unset token
     runner_identity || die 'runner registration identity verification failed'
   fi
-  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$RUNNER_DIR"
+  runuser -u "$USER_NAME" -- install -d -m 0700 "$RUNNER_DIR"
   for credential in .credentials .credentials_rsaparams; do
     [ -f "$RUNNER_DIR/$credential" ] && [ ! -L "$RUNNER_DIR/$credential" ] || die "runner credential file missing or invalid: $credential"
-    chown "$USER_NAME:$USER_NAME" "$RUNNER_DIR/$credential"
-    chmod 0600 "$RUNNER_DIR/$credential"
+    [ "$(stat -c %U "$RUNNER_DIR/$credential")" = "$USER_NAME" ] || die 'runner credential owner differs from publisher'
+    runuser -u "$USER_NAME" -- chmod 0600 "$RUNNER_DIR/$credential"
   done
-  chown -R "$USER_NAME:$USER_NAME" "$RUNNER_DIR"
   local uid
   uid="$(id -u "$USER_NAME")"
   cat > "/etc/systemd/system/$RUNNER_UNIT" <<EOF
@@ -460,7 +475,7 @@ Type=simple
 User=$USER_NAME
 Group=$USER_NAME
 WorkingDirectory=$RUNNER_DIR
-EnvironmentFile=$HOME_DIR/runtime/runner.env
+EnvironmentFile=$RUNNER_ENV
 ExecStart=$RUNNER_DIR/run.sh
 Restart=always
 RestartSec=5
@@ -508,10 +523,9 @@ prepare_runner_files() {
   if [ -e "$RUNNER_DIR" ]; then
     [ -z "$(find "$RUNNER_DIR" -mindepth 1 -print -quit)" ] || die 'runner directory is nonempty but unprepared'
   fi
-  install -d -o root -g root -m 0700 "$RUNNER_DIR"
-  tar -xzf "$archive" -C "$RUNNER_DIR"
-  chown -R "$USER_NAME:$USER_NAME" "$RUNNER_DIR"
-  chmod 0700 "$RUNNER_DIR"
+  runuser -u "$USER_NAME" -- install -d -m 0700 "$RUNNER_DIR"
+  cat "$archive" | runuser -u "$USER_NAME" -- tar -xzf - -C "$RUNNER_DIR"
+  runuser -u "$USER_NAME" -- chmod 0700 "$RUNNER_DIR"
   [ -x "$RUNNER_DIR/config.sh" ] || die 'Actions runner archive extraction failed'
 }
 
@@ -520,7 +534,7 @@ case "${1:-}" in
     prepare
     prepare_runner_files
     printf 'prepare verified: host=%s arch=%s uid=%s rootless-docker=%s runner-cache=%s\n' \
-      "$(hostname -s)" "$(uname -m)" "$(id -u "$USER_NAME")" "$HOME_DIR/runtime/runner.env" "$DOWNLOAD_CACHE"
+      "$(hostname -s)" "$(uname -m)" "$(id -u "$USER_NAME")" "$RUNNER_ENV" "$DOWNLOAD_CACHE"
     ;;
   register)
     register_runner

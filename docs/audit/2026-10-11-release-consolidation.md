@@ -118,3 +118,13 @@ and seccomp. The pins and rationale are recorded in ADR-0022 and the bootstrap.
 These are publisher/base-image admission results, not the new Commander
 artifact's container or product deployment proof. The main workflow smoke
 and final tagged publication still need their own run receipts.
+
+Reconciliation security review found root writes through publisher-owned home
+descendants could follow a symlink on later preparation. All such writes,
+extraction and permission changes now execute as the publisher UID. The
+root-managed endpoint file moved to `/etc/chefgroep-commander-publisher/runner.env`.
+A live adversarial fixture pointed the publisher's `bin` directory at a
+root-owned canary: preparation failed on the UID's permission boundary, while
+canary content, ownership and modes remained unchanged. The fixture was removed,
+the private directory restored, and normal preparation passed. Root never
+recursively changes ownership in the publisher-home tree.

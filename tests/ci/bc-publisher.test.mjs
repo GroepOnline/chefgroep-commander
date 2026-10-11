@@ -79,3 +79,13 @@ test('bootstrap syntax is valid and phases refuse an unprivileged caller', (t) =
     assert.doesNotMatch(result.stderr, /token/i);
   }
 });
+
+test('reconciliation never grants root writes through publisher-owned home descendants', () => {
+  assert.match(source, /RUNNER_ENV=\/etc\/chefgroep-commander-publisher\/runner\.env/);
+  assert.match(source, /EnvironmentFile=\$RUNNER_ENV/);
+  assert.match(source, /runuser -u "\$USER_NAME" -- install -d -m 0700 "\$HOME_DIR\/bin" "\$HOME_DIR\/runtime"/);
+  assert.match(source, /runuser -u "\$USER_NAME" -- bash -c '.*cat > "\$1"/);
+  assert.match(source, /cat "\$archive" \| runuser -u "\$USER_NAME" -- tar -xzf - -C "\$RUNNER_DIR"/);
+  assert.match(source, /runuser -u "\$USER_NAME" -- chmod 0600 "\$RUNNER_DIR\/\$credential"/);
+  assert.doesNotMatch(source, /chown -R|cat > "\$HOME_DIR\/|cat > "\$dropin\/|tar -xzf "\$archive" -C "\$RUNNER_DIR"/);
+});

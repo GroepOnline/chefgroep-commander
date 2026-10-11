@@ -23,6 +23,10 @@ an acceptable migration on this host.
 - Run Docker rootless for that account, on its owner-only Unix socket. No
   system Docker daemon or public Docker API is introduced. Preserve existing
   services and their configuration; do not restart vendor Desktop Commander.
+- Keep root-owned service configuration under `/etc/chefgroep-commander-publisher`.
+  Perform every write, extraction and permission change in the publisher-home
+  descendants as the publisher UID. Root must never follow user-managed home
+  paths for redirection or recursive ownership changes during reconciliation.
 - Constrain the publisher account's runner and Docker processes with a shared
   CPU/memory/task budget. Keep PR verification and all native builds on the
   existing disposable OCI pool; this host receives only trusted main workflows.
