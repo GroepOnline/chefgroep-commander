@@ -202,7 +202,9 @@ jobs:
           test "$(gitleaks version)" = "8.24.2"
           test "$(zizmor --version)" = "zizmor 0.10.0"
       - name: Dependency vulnerability gate
-        run: npm audit --audit-level=high
+        run: |
+          npm audit --audit-level=high
+          npm audit --prefix packages/mcp-cloudflare --audit-level=high
       - name: Working-tree secret scan
         run: gitleaks dir . --no-banner --redact --exit-code 1
       - name: GitHub Actions security audit

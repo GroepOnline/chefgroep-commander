@@ -544,3 +544,25 @@ test('caller file-size overrides are always clamped to 16 MiB', async () => {
     assert.deepEqual(results, []);
   });
 });
+
+test('content search accepts the exact byte limit and rejects one byte over it', async () => {
+  await withCorpus(async (root) => {
+    const payload = `${'x'.repeat(8192)}\nCHE_NEEDLE\n`;
+    const limit = Buffer.byteLength(payload);
+    await fs.writeFile(path.join(root, 'exact.txt'), payload);
+    await fs.writeFile(path.join(root, 'over.txt'), payload + 'x');
+
+    const { results, totalMatches } = await walkSearch({
+      rootPath: root,
+      pattern: 'CHE_NEEDLE',
+      searchType: 'content',
+      literalSearch: true,
+      maxFileBytes: limit,
+      maxResults: 10,
+      validatePath: makeValidate(root),
+    });
+
+    assert.equal(totalMatches, 1);
+    assert.equal(results[0].file, await fs.realpath(path.join(root, 'exact.txt')));
+  });
+});
