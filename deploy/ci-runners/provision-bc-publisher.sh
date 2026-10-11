@@ -53,8 +53,14 @@ actual="$(ssh "${ssh_options[@]}" "$target" "sudo -n sha256sum $remote_script" |
 if [[ "$mode" = register ]]; then
   # The short-lived token is an encrypted stdin payload and one config-process
   # input. It never appears in argv, the runner service or operator output.
-  "$gh_bin" api -X POST "orgs/$org/actions/runners/registration-token" --jq .token |
-    ssh "${ssh_options[@]}" "$target" "sudo -n bash $remote_script register"
+  if jq -e --arg slot "$slot" 'any(.runners[]; .name == $slot)' <<< "$runners_json" >/dev/null; then
+    # Existing server identity must match the on-host marker. Do not mint or
+    # send an unused token, and never replace a mismatched registration.
+    ssh "${ssh_options[@]}" "$target" "sudo -n bash $remote_script register" </dev/null
+  else
+    "$gh_bin" api -X POST "orgs/$org/actions/runners/registration-token" --jq .token |
+      ssh "${ssh_options[@]}" "$target" "sudo -n bash $remote_script register"
+  fi
 else
   ssh "${ssh_options[@]}" "$target" "sudo -n bash $remote_script $mode"
 fi

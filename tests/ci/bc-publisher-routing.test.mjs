@@ -36,7 +36,7 @@ function fixture(t, { group, repositories, runners } = {}) {
   fs.writeFileSync(gh, `#!/bin/sh
 set -eu
 case "$*" in
-  *registration-token*) printf '%s\\n' 'example-stub-token' ;;
+  *registration-token*) touch "$FIXTURE_DIR/token-minted"; printf '%s\\n' 'example-stub-token' ;;
   *runner-groups/16/repositories*) cat "$FIXTURE_DIR/repos.json" ;;
   *runner-groups/16/runners*)
     count=0; [ ! -f "$FIXTURE_DIR/runner-calls" ] || count=$(cat "$FIXTURE_DIR/runner-calls")
@@ -119,4 +119,14 @@ test('registration token is streamed to SSH stdin and absent from argv and outpu
   assert.doesNotMatch(argv, /example-stub-token/);
   assert.doesNotMatch(result.stdout + result.stderr, /example-stub-token/);
   assert.match(argv, /bc-edge-1\.tail86a8f2\.ts\.net/);
+});
+
+test('existing publisher reconciliation never mints an unused registration token', (t) => {
+  const f = fixture(t, { runners: { total_count: 1, runners: [
+    { name: 'bc-edge-1-commander-publisher', status: 'online', busy: false },
+  ] } });
+  const result = run('register', f.env);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(fs.existsSync(path.join(f.dir, 'token-minted')), false);
+  assert.equal(fs.readFileSync(f.env.SSH_STDIN_CAPTURE, 'utf8'), '');
 });
