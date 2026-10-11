@@ -204,20 +204,14 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-          ref: ${{ inputs.release_tag }}
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
-        with:
-          node-version: '22'
-      - name: Install pinned GitHub CLI
-        run: scripts/ci/install-ci-tool.sh gh
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          pattern: chefgroep-commander-${{ github.sha }}-*
-          merge-multiple: true
-          path: dist
-      - name: Verify release versions and exact tag commit
+          # The trusted publisher starts from the exact protected-main dispatch
+          # commit. Do not execute repository code from the requested tag until
+          # the inline ancestry latch below has accepted it.
+          ref: ${{ github.sha }}
+      - name: Bind release tag to the exact main dispatch commit
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
+          DISPATCH_SHA: ${{ github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -225,11 +219,30 @@ jobs:
             echo "release_tag is not v<semver>: $RELEASE_TAG" >&2
             exit 1
           }
-          node scripts/check-version-sync.mjs
-          SOURCE_SHA="$(git rev-parse "${RELEASE_TAG}^{commit}")"
-          test "$(git rev-parse "HEAD^{commit}")" = "$SOURCE_SHA"
-          echo "TAG=$RELEASE_TAG" >> "$GITHUB_ENV"
-          echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
+          test "$(git rev-parse 'HEAD^{commit}')" = "$DISPATCH_SHA"
+          SOURCE_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+          git merge-base --is-ancestor "$SOURCE_SHA" "$DISPATCH_SHA" || {
+            echo "release tag is not on the exact main dispatch history: $RELEASE_TAG" >&2
+            exit 1
+          }
+          {
+            echo "TAG=$RELEASE_TAG"
+            echo "SOURCE_SHA=$SOURCE_SHA"
+            echo "MAIN_SHA=$DISPATCH_SHA"
+          } >> "$GITHUB_ENV"
+          git checkout --detach "$SOURCE_SHA"
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify release versions after the main-history latch
+        run: node scripts/check-version-sync.mjs
+      - name: Install pinned GitHub CLI
+        run: scripts/ci/install-ci-tool.sh gh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: chefgroep-commander-${{ github.sha }}-*
+          merge-multiple: true
+          path: dist
       - name: Gate and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -239,12 +252,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if ! git rev-parse --verify origin/main >/dev/null 2>&1; then
-            git -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" fetch origin refs/heads/main:refs/remotes/origin/main
-          fi
-          # TAG and SOURCE_SHA are established by the exact-tag verification step.
+          # These identities were established before any tag-owned script ran.
           : "${TAG:?release tag verification did not export TAG}"
           : "${SOURCE_SHA:?release tag verification did not export SOURCE_SHA}"
+          : "${MAIN_SHA:?main dispatch verification did not export MAIN_SHA}"
           # Endpoint configuration is deployment-owned, never guessed or baked
           # into source. A full release must include the configured skill plugin.
           : "${COMMANDER_RELEASE_MCP_URL:?configure the approved authenticated HTTPS MCP endpoint}"
@@ -265,7 +276,7 @@ jobs:
             mkdir -p "$manifest_dir"
             tar -xzf "$artifact" -C "$manifest_dir" ./release-manifest.json ./SHA256SUMS
             node scripts/check-release-publish-gates.mjs \
-              --tag="$TAG" --commit="$SOURCE_SHA" --main-ref=origin/main \
+              --tag="$TAG" --commit="$SOURCE_SHA" --main-ref="$MAIN_SHA" \
               --manifest="$manifest_dir/release-manifest.json" --native-target="$target" \
               --artifact="$artifact" --sha256-file="$artifact.sha256"
             sums="dist/$(basename "$artifact").SHA256SUMS"

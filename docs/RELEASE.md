@@ -14,7 +14,7 @@ Bump that one number, then let the check fail until every first-party package ma
 
 1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
 2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. The tag push performs the isolated OCI build/verification only; it does not enter the trusted publisher lane.
-3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. The workflow resolves and checks out that immutable tag commit before build, builds it twice on the OCI pool, then the trusted `publish` job downloads that same dispatch run's artifacts. The publisher itself does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
+3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. The workflow builds the immutable tag twice on the OCI pool. The trusted publisher first checks out the exact protected-main dispatch SHA and proves the requested tag is its ancestor using inline workflow code; only then may it check out or execute tag-owned repository scripts. It downloads that same dispatch run's artifacts and does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
 4. A blank manual dispatch and a successful push to `main` remain build-only preview/smoke runs. They cannot publish. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
 
 Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
@@ -26,7 +26,8 @@ integrity-checked source for release provenance.
 Gates that fail closed:
 
 - tag is `v<semver>`, not `vfoo`;
-- tagged commit is an ancestor of `origin/main`;
+- tagged commit is an ancestor of the exact protected-main dispatch SHA before
+  any tag-owned repository script executes;
 - manifest `version` equals the tag;
 - manifest `git_sha` equals the tagged commit;
 - sidecar SHA-256 matches the tarball bytes.

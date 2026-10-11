@@ -232,7 +232,7 @@ test('release artifacts build isolated everywhere and publish only from the trus
   assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/);
   const publish = jobBlock(artifactWorkflow, 'publish');
   assert.match(publish, /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/);
-  assert.match(publish, /ref: \$\{\{ inputs\.release_tag \}\}/);
+  assert.match(publish, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(publish, /RELEASE_TAG: \$\{\{ inputs\.release_tag \}\}/);
   assert.match(publish, /release_tag is not v<semver>/);
   assert.doesNotMatch(publish, /github\.event_name == 'push'/);
@@ -241,6 +241,26 @@ test('release artifacts build isolated everywhere and publish only from the trus
     /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless\]\s*$/m
   );
   assert.doesNotMatch(publish, /commander-ci-ephemeral/);
+});
+
+test('trusted publisher accepts tag code only after binding it to the exact main dispatch history', () => {
+  const publish = jobBlock(artifactWorkflow, 'publish');
+  const mainCheckout = publish.indexOf('ref: ${{ github.sha }}');
+  const ancestryLatch = publish.indexOf(
+    'git merge-base --is-ancestor "$SOURCE_SHA" "$DISPATCH_SHA"'
+  );
+  const tagCheckout = publish.indexOf('git checkout --detach "$SOURCE_SHA"');
+  const firstTagScript = Math.min(
+    ...['node scripts/check-version-sync.mjs', 'scripts/ci/install-ci-tool.sh gh'].map((needle) =>
+      publish.indexOf(needle)
+    )
+  );
+  assert.ok(mainCheckout >= 0);
+  assert.ok(mainCheckout < ancestryLatch && ancestryLatch < tagCheckout);
+  assert.ok(tagCheckout < firstTagScript);
+  assert.match(publish, /test "\$\(git rev-parse 'HEAD\^\{commit\}'\)" = "\$DISPATCH_SHA"/);
+  assert.match(publish, /--main-ref="\$MAIN_SHA"/);
+  assert.doesNotMatch(publish, /http\.extraheader|ref: \$\{\{ inputs\.release_tag \}\}/);
 });
 
 test('trusted publisher smoke never checks out code or carries release credentials', () => {
