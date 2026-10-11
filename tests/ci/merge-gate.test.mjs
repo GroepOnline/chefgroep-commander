@@ -95,6 +95,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /gitleaks dir \./);
   assert.match(workflow, /zizmor --no-online-audits/);
   assert.match(workflow, /npm audit --audit-level=high/);
+  assert.match(workflow, /npm audit --prefix packages\/mcp-cloudflare --audit-level=high/);
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /node-compat:/);
