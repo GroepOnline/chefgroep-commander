@@ -95,4 +95,12 @@ The table below documents the full release sequence from repository genesis (`v0
 | **v0.2.2** | `v0.2.2`     | `47c6e00`     | `v0.2.1`                 | **Artifact Reproducibility:** Locked production JS dependencies bundled in release artifacts; real installed-agent canary proof.                                                                                                                                           |
 | **v0.2.3** | `v0.2.3`     | `2a1f058`     | `v0.2.2`                 | **Hardened Security & Storage:** Screenshot hop authentication (CHE-222, #90), native content-addressed snapshots (CHE-165, #94), verified installer digest records (CHE-200, #100), unique-diff census (#95).                                                             |
 | **v0.2.4** | `v0.2.4`     | `ac2d624`     | `v0.2.3`                 | **Privacy-Safe Telemetry:** Sentry and PostHog adapters with fail-closed privacy bounds (CHE-248, #105, ADR-0018), retirement workloads (#103), Herdr ancestor proofs (#102).                                                                                              |
-| **v0.2.5** | _unreleased_ | `main`        | `v0.2.4`                 | **M5 Substrate Convergence:** Workload identity & quota envelopes (CHE-191, #93), placement resolver with exclusive leases (CHE-192, #92), ChefShare evidence refs and Brain-safe statements (CHE-193, #91), authenticated alpha ops evidence (#104), code quality (#106). |
+| **v0.3.0** | _candidate_  | `main`        | `v0.2.4`                 | **M5 Substrate Convergence:** Workload identity & quota envelopes (CHE-191, #93), placement resolver with exclusive leases (CHE-192, #92), ChefShare evidence refs and Brain-safe statements (CHE-193, #91), authenticated alpha ops evidence (#104), code quality (#106). |
+
+## v0.3.0 consolidation
+
+The source candidate includes the recovered gateway MCP negotiation, patched
+root and Cloudflare dependency trees, both-install audit coverage, and preserved
+remote-only work. See [the October 11 consolidation record](audit/2026-10-11-release-consolidation.md).
+The dedicated publisher is held by a disabled Azure subscription; source/CI
+acceptance does not imply a published v0.3.0 artifact or deployment.

@@ -68,6 +68,14 @@ import {
 } from '../../protocol/src/index.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
+// Protocol versions the initialize handshake may echo back, newest first.
+// '2025-11-25' is the version observed on the real ChatGPT client
+// (chefgroep-auth docs/evidence/chatgpt-protocol-proof-2026-09-11.md);
+// '2025-06-18' is the previous fixed constant and stays the fallback for
+// missing or unknown requests. Negotiation covers the initialize result only;
+// the outgoing Mcp-Protocol-Version header on remote hops still sends
+// PROTOCOL_VERSION.
+const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18']);
 const MAX_BODY = 1_000_000;
 export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
 export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
@@ -923,7 +931,9 @@ export function createGateway(options) {
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return jsonRpcResult(id, {
-        protocolVersion: PROTOCOL_VERSION,
+        protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(params?.protocolVersion)
+          ? params.protocolVersion
+          : PROTOCOL_VERSION,
         capabilities: { tools: { listChanged: false }, ...(appSurface ? { resources: { listChanged: false } } : {}) },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:

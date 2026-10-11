@@ -470,6 +470,43 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
   }
 });
 
+test('initialize negotiates the MCP protocol version instead of always answering the fixed constant', async () => {
+  const gw = createGateway({ deviceId: 'dev-negotiation', cwd: os.tmpdir(), host: '127.0.0.1' });
+  try {
+    const initialize = async (protocolVersion, withParams = true) => {
+      const response = await dispatch(gw, {
+        method: 'POST',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          ...(withParams
+            ? {
+                params: {
+                  ...(protocolVersion === undefined ? {} : { protocolVersion }),
+                  capabilities: {},
+                  clientInfo: { name: 'test', version: '0' },
+                },
+              }
+            : {}),
+        }),
+      });
+      assert.equal(response.status, 200);
+      return JSON.parse(response.body).result;
+    };
+    // The version observed on the real ChatGPT client is echoed back.
+    assert.equal((await initialize('2025-11-25')).protocolVersion, '2025-11-25');
+    // The previously hard-coded constant is still echoed when requested.
+    assert.equal((await initialize('2025-06-18')).protocolVersion, '2025-06-18');
+    // Missing or unknown versions keep the previous fixed fallback.
+    assert.equal((await initialize(undefined)).protocolVersion, '2025-06-18');
+    assert.equal((await initialize('2099-01-01')).protocolVersion, '2025-06-18');
+    assert.equal((await initialize(undefined, false)).protocolVersion, '2025-06-18');
+  } finally {
+    await gw.close();
+  }
+});
+
 
 test('machine.run can use the native commanderd seam without changing MCP shape', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-gw-'));
