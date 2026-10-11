@@ -49,6 +49,8 @@ chmod 755 "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh"`);
   write('install', 'mode="$2"; source="$3"; target="$4"; cp "$source" "$target"; chmod "$mode" "$target"');
   const env = {
     ...process.env,
+    // The stdout assertion needs the shell path, not GitHub Actions' file command.
+    GITHUB_PATH: '',
     PATH: `${stubs}:${process.env.PATH}`,
     COMMANDER_CI_BIN_DIR: path.join(dir, 'installed'),
     CURL_LOG: path.join(dir, 'curl.log'),
@@ -73,6 +75,22 @@ test('gh tool installer selects and verifies matching x64 and ARM64 release arch
     assert.equal(fs.statSync(path.join(dir, 'installed/gh')).mode & 0o777, 0o755);
     assert.match(result.stdout, /export PATH=/);
   }
+});
+
+test('gh installer appends its directory to GITHUB_PATH when running in Actions', (t) => {
+  const { dir, env } = fixture(t);
+  const githubPath = path.join(dir, 'github-path');
+  fs.writeFileSync(githubPath, 'previous step\n');
+  env.GITHUB_PATH = githubPath;
+  env.TEST_UNAME = 'x86_64';
+  env.TEST_GH_ARCH = 'amd64';
+  env.EXPECTED_CHECKSUM = checksums.x86_64;
+
+  const result = spawnSync('bash', [installer, 'gh'], { encoding: 'utf8', env, timeout: 5000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.equal(fs.readFileSync(githubPath, 'utf8'), `previous step\n${env.COMMANDER_CI_BIN_DIR}\n`);
+  assert.equal(fs.statSync(path.join(dir, 'installed/gh')).mode & 0o777, 0o755);
 });
 
 test('gh installer rejects an unsupported architecture before any download', (t) => {
