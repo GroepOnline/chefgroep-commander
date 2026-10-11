@@ -190,8 +190,10 @@ jobs:
     needs: build
     runs-on:
       group: commander-release-publisher
-      labels: [self-hosted, Linux, X64, artifact-builder]
-    timeout-minutes: 10
+      labels: [self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless]
+    # Rootless edge is CPU-capped and validates AMD64 through QEMU as well as
+    # native ARM64 before pushing; allow bounded cold image downloads/probes.
+    timeout-minutes: 20
     permissions:
       contents: write
       packages: write
@@ -288,7 +290,7 @@ jobs:
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           bash scripts/publish-release-images.sh "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
           assets+=(dist/release-image.json)
-          printf '\nPlugin skills: 9 first-party workflows. Image identity: see release-image.json. ARM64 container runtime and real ChatGPT acceptance remain separate gates.\n' >> "$notes"
+          printf '\nPlugin skills: 9 first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' >> "$notes"
           gh release create "$TAG" "${assets[@]}" \
             --title "ChefGroep Commander ${TAG}" --notes-file "$notes"
       - name: Attest build provenance of the published tarballs

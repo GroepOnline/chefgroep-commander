@@ -1,6 +1,6 @@
 # Generated agent, tool and CI graph
 
-> Generated from source; do not edit manually. SHA-256 input fingerprint: `88510e76d58115aa13497b85b415f16cb32a00012d671bf56765dd652178bfa5`. Source files: 163. Direct-import test files: 163.
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `ce9882e3d6e4e46020ac9707eb23e1914bd47d10ffba1bb5245f019b285ab0ab`. Source files: 163. Direct-import test files: 166.
 
 ## Client and agent entrypoints
 
@@ -57,7 +57,7 @@ All seven harness entries originate from the README. Cursor also has a tracked M
 - rust: 2
 - skill: 3
 - surface: 3
-- test: 163
+- test: 166
 - tool: 7
 - workflow: 2
 

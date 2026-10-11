@@ -19,7 +19,7 @@ install_actionlint() {
   tar -xzf "$tmp/$archive" -C "$tmp" actionlint
   install -m 0755 "$tmp/actionlint" "$BIN_DIR/actionlint"
   rm -rf "$tmp"
-  [[ "$($BIN_DIR/actionlint -version | head -n1)" == 1.7.11 ]]
+  [[ "$("$BIN_DIR/actionlint" -version | head -n1)" == 1.7.11 ]]
 }
 
 install_gitleaks() {
@@ -31,7 +31,7 @@ install_gitleaks() {
   tar -xzf "$tmp/$archive" -C "$tmp" gitleaks
   install -m 0755 "$tmp/gitleaks" "$BIN_DIR/gitleaks"
   rm -rf "$tmp"
-  [[ "$($BIN_DIR/gitleaks version)" == 8.24.2 ]]
+  [[ "$("$BIN_DIR/gitleaks" version)" == 8.24.2 ]]
 }
 
 install_zizmor() {
@@ -53,19 +53,24 @@ with open(output, 'wb') as handle:
 os.chmod(output, 0o755)
 PY
   rm -rf "$tmp"
-  [[ "$($BIN_DIR/zizmor --version)" == 'zizmor 0.10.0' ]]
+  [[ "$("$BIN_DIR/zizmor" --version)" == 'zizmor 0.10.0' ]]
 }
 
 install_gh() {
-  local version=2.100.0 archive tmp
-  archive="gh_${version}_linux_amd64.tar.gz"
+  local version=2.100.0 archive tmp arch checksum
+  case "$(uname -m)" in
+    x86_64) arch=amd64; checksum=e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be ;;
+    aarch64) arch=arm64; checksum=ea4e7a581a32ccad6cc7923cb1576ac5859ba4b9a16ab22eb8f8a96e78e2e961 ;;
+    *) echo 'unsupported gh tool architecture' >&2; return 1 ;;
+  esac
+  archive="gh_${version}_linux_${arch}.tar.gz"
   tmp="$(mktemp -d)"
   fetch "https://github.com/cli/cli/releases/download/v${version}/${archive}" \
-    "$tmp/$archive" e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be
+    "$tmp/$archive" "$checksum"
   tar -xzf "$tmp/$archive" -C "$tmp"
-  install -m 0755 "$tmp/gh_${version}_linux_amd64/bin/gh" "$BIN_DIR/gh"
+  install -m 0755 "$tmp/gh_${version}_linux_${arch}/bin/gh" "$BIN_DIR/gh"
   rm -rf "$tmp"
-  [[ "$($BIN_DIR/gh --version | head -n1)" == "gh version ${version} "* ]]
+  [[ "$("$BIN_DIR/gh" --version | head -n1)" == "gh version ${version} "* ]]
 }
 
 [[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|gh [...]" >&2; exit 2; }
@@ -82,5 +87,6 @@ done
 if [[ -n "${GITHUB_PATH:-}" ]]; then
   printf '%s\n' "$BIN_DIR" >> "$GITHUB_PATH"
 else
+  # shellcheck disable=SC2016
   printf 'export PATH=%q:$PATH\n' "$BIN_DIR"
 fi

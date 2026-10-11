@@ -66,9 +66,12 @@ as unprivileged `node`, defaults to the existing loopback bind and uses the exis
 gateway. Configure device identity, authenticated remote bind, workspace mounts and
 state roots explicitly at deployment; host-specific paths and secrets are not baked in.
 The full Bookworm base includes Git for workspace inspection without an extra
-dependency-install layer. The publisher probes the AMD64 native binary and executes
-the existing gateway/native MCP smoke inside the image. ARM64 native tarball
-probes and real ARM64 container runtime acceptance remain separate evidence.
+dependency-install layer. The BC edge rootless publisher probes the binary identity
+and gateway/native MCP behavior in both images before the first registry push.
+ARM64 runs natively; AMD64 runs through distro QEMU. The image receipt records
+host architecture and which probe was emulated. Native AMD64 execution remains
+the OCI build lane's evidence. See [ADR-0022](adr/ADR-0022-bc-edge-rootless-publisher.md)
+and [publisher provisioning](../deploy/ci-runners/README.md#trusted-publisher).
 
 Publication refuses to replace existing semver image tags, including architecture
 tags from a partial cut. A partial registry publication requires an explicit reviewed
@@ -102,5 +105,7 @@ The table below documents the full release sequence from repository genesis (`v0
 The source candidate includes the recovered gateway MCP negotiation, patched
 root and Cloudflare dependency trees, both-install audit coverage, and preserved
 remote-only work. See [the October 11 consolidation record](audit/2026-10-11-release-consolidation.md).
-The dedicated publisher is held by a disabled Azure subscription; source/CI
-acceptance does not imply a published v0.3.0 artifact or deployment.
+The Azure publisher's disabled subscription prompted an authorized migration
+to the BC edge rootless account. Source/CI acceptance and host preparation
+do not imply a published v0.3.0 artifact or product deployment. Publication
+requires the restricted main-workflow admission and verified tagged dispatch.

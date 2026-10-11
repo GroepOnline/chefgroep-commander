@@ -64,25 +64,57 @@ Cloudflare initialization, authentication and disabled arbitrary execution.
 Canonical Node/minimum-runtime, native, security and artifact gates run on the
 isolated OCI CI lane; local focused results do not substitute for those gates.
 
-There are no new runtime network destinations, public listeners, credential
+There are no new product runtime network destinations, public listeners, credential
 paths or telemetry configuration. Dependency installation/auditing contacts
 the configured npm registry; release and CI access their existing providers.
 No Rust/Zig build, Docker runtime or persistent service was started on Joep's
 laptop. The laptop full-suite pre-commit hook is omitted in favor of the
 required exact-head CI, preserving the project's validation routing.
 
-## Publication blocker
+## Publisher migration
 
-The live organization group `commander-release-publisher` admits only Commander
+The initial organization group `commander-release-publisher` admitted only Commander
 and restricts the publisher to the main release workflow (plus historical tag
 entries). Its single canonical runner `chef-release-sec-01` is offline.
 Azure confirms that the existing dedicated release VM is deallocated. Starting
 it failed with `ReadOnlyDisabledSubscription`: its owning subscription is
 disabled and rejects writes.
 
-The existing authenticated release endpoint variable is present. The publisher
-subscription must be restored, or an explicitly approved publisher migration
-must preserve the dedicated host/account, restricted group, artifact verification
-and registry authority. No replacement runner is provisioned, no gate is
-weakened and no publication/deployment success is implied. A future `v0.3.0`
-cut must use the final reviewed main commit and explicit tagged dispatch.
+Joep explicitly authorized using an existing BC edge/ARM server. Read-only
+host inventory selected ARM64 `bc-edge-1`: no existing GitHub runners, low
+load, 8 GiB RAM and 24 GiB free disk. `bc-scan-arm` already hosts five runners;
+the x64 scan host has only 1 GiB RAM. The migration uses a dedicated private
+account and rootless Docker under a 60% CPU / 3 GiB / 1536-task account budget.
+The shared kernel and host-administrator trust are explicit in
+[ADR-0022](../adr/ADR-0022-bc-edge-rootless-publisher.md).
+
+The group is restricted to Commander and the release/admission workflows on
+main. Builds remain on OCI. Both container architectures must pass their
+binary and MCP probes before any registry push; ARM64 is native on edge,
+AMD64 is QEMU-emulated and recorded as such. Existing edge services and the
+deallocated Azure VM are preserved. Host installation, admission, publication
+and deployment each require their own live evidence. A `v0.3.0` cut must use
+the final reviewed main commit and explicit tagged dispatch.
+
+Live BC preparation verified publisher UID 1003, its sole private group and
+0700 home/runtime, the rootless owner socket, masked system Docker units,
+the bounded slice, and the runner's systemd restrictions. A transient check
+with the same service restrictions verified Docker access and private cache
+writes. ProtectHome requires explicit binds for both the private home and
+the account's `/run/user/1003`; no other user's runtime is exposed.
+
+The runner registered as `bc-edge-1-commander-publisher` (organization ID 9924)
+and came online with ARM64 and the specific rootless label. Group 16 now admits
+only the two main release/admission refs, only Commander, and no public repos.
+Cloudflared and vendor Desktop Commander retained original PIDs 893 and 897
+and their active-enter timestamps through installation.
+
+The pinned Node 22.22.1 image ran natively as ARM64. Noble QEMU 8.2 crashed
+on AMD64 Node (`MAPERR 0x20`); disabling JIT or seccomp did not resolve it.
+The fixed Debian Backports QEMU 10.0.2 package and extracted static emulator
+match their signed-index-derived checksums; only that binary was extracted,
+with an exact binfmt-file override. AMD64 Node then passed with default JIT
+and seccomp. The pins and rationale are recorded in ADR-0022 and the bootstrap.
+These are publisher/base-image admission results, not the new Commander
+artifact's container or product deployment proof. The main workflow smoke
+and final tagged publication still need their own run receipts.

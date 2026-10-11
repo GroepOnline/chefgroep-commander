@@ -238,7 +238,7 @@ test('release artifacts build isolated everywhere and publish only from the trus
   assert.doesNotMatch(publish, /github\.event_name == 'push'/);
   assert.match(
     publish,
-    /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, X64, artifact-builder\]\s*$/m
+    /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless\]\s*$/m
   );
   assert.doesNotMatch(publish, /commander-ci-ephemeral/);
 });
