@@ -118,7 +118,7 @@ test('registration token is streamed to SSH stdin and absent from argv and outpu
   const argv = fs.readFileSync(f.env.SSH_ARGV_LOG, 'utf8');
   assert.doesNotMatch(argv, /example-stub-token/);
   assert.doesNotMatch(result.stdout + result.stderr, /example-stub-token/);
-  assert.match(argv, /bc-edge-1\.tail86a8f2\.ts\.net/);
+  assert.ok(argv.includes('bc-edge-1.tail86a8f2.ts.net'));
 });
 
 test('existing publisher reconciliation never mints an unused registration token', (t) => {
