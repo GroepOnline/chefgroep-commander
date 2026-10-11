@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "4c136de03179ae7d9c8848989fd71d0f6a8fbb0202415058d4318232e41cee56",
+  "input_sha256": "563a8e19b0e641acd2b02747d3e9e2fea64b7d601235b2cbe7d3eb1dae9144c4",
   "source_files": 163,
   "test_files": 163,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2300,7 +2300,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 469
+          "line": 481
         }
       ]
     },
@@ -2312,7 +2312,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 485
+          "line": 497
         }
       ]
     },
@@ -2324,7 +2324,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 421
+          "line": 433
         }
       ]
     },
@@ -2336,7 +2336,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 571
+          "line": 583
         }
       ]
     },
@@ -2348,7 +2348,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 551
+          "line": 563
         }
       ]
     },
@@ -2360,7 +2360,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 585
+          "line": 597
         }
       ]
     },
@@ -2372,11 +2372,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 503
+          "line": 515
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 959
+          "line": 971
         }
       ]
     },
@@ -3580,7 +3580,7 @@
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 704
+          "line": 753
         }
       ]
     },

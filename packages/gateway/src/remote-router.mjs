@@ -111,6 +111,7 @@ export class RemoteDeviceRouter {
     this.adapterName = String(adapterName || 'commander-http');
     this.routes = new Map();
     this.sessions = new Map();
+    this.sessionVersions = new Map();
     for (const [deviceId, route] of Object.entries(routes)) {
       this.routes.set(deviceId, normalizeBaseUrl(route));
     }
@@ -152,11 +153,12 @@ export class RemoteDeviceRouter {
     let sessionId = this.sessions.get(deviceId) || null;
     if (!sessionId) sessionId = await this.#initialize(deviceId, baseUrl);
 
-    let response = await this.#post(baseUrl, request, sessionId, callTimeoutMs);
+    let response = await this.#post(baseUrl, request, sessionId, callTimeoutMs, this.sessionVersions.get(deviceId));
     if (response.status === 404) {
       this.sessions.delete(deviceId);
+      this.sessionVersions.delete(deviceId);
       sessionId = await this.#initialize(deviceId, baseUrl);
-      response = await this.#post(baseUrl, request, sessionId, callTimeoutMs);
+      response = await this.#post(baseUrl, request, sessionId, callTimeoutMs, this.sessionVersions.get(deviceId));
     }
     if (!response.ok) {
       throw new RemoteRouteError(
@@ -192,18 +194,27 @@ export class RemoteDeviceRouter {
         'REMOTE_PROTOCOL_ERROR'
       );
     }
-    await response.json();
+    const initialized = await response.json();
+    if (initialized.error) {
+      throw new RemoteRouteError('remote device rejected MCP initialize', 'REMOTE_PROTOCOL_ERROR');
+    }
+    const negotiatedVersion = initialized.result?.protocolVersion || this.protocolVersion;
+    if (typeof negotiatedVersion !== 'string' || !/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(negotiatedVersion)) {
+      throw new RemoteRouteError('remote device returned invalid MCP protocol version', 'REMOTE_PROTOCOL_ERROR');
+    }
+    // Each downstream MCP session negotiates independently from ChatGPT.
+    this.sessionVersions.set(deviceId, negotiatedVersion);
     this.sessions.set(deviceId, sessionId);
     return sessionId;
   }
 
-  #post(baseUrl, body, sessionId, timeoutMs = this.timeoutMs) {
+  #post(baseUrl, body, sessionId, timeoutMs = this.timeoutMs, protocolVersion = this.protocolVersion) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const headers = {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
-      'mcp-protocol-version': this.protocolVersion,
+      'mcp-protocol-version': protocolVersion,
     };
     if (sessionId) headers['mcp-session-id'] = sessionId;
     if (this.bearerToken) headers.authorization = `Bearer ${this.bearerToken}`;

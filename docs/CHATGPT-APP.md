@@ -79,6 +79,19 @@ Codex compatibility manifest with relative MCP/skill paths. Optionally supply
 `COMMANDER_OPENAI_APP_ID` for a real registered `plugin_asdk_app...` connection;
 the generator never invents or registers one.
 
+### MCP protocol version negotiation
+
+The Streamable HTTP `initialize` handshake answers the client's requested
+`protocolVersion` when the gateway supports it. Supported versions, newest
+first: `2025-11-25` (observed on the real ChatGPT client, recorded in the
+chefgroep-auth evidence note `docs/evidence/chatgpt-protocol-proof-2026-09-11.md`)
+and `2025-06-18` (the previous fixed constant). A missing or unknown version
+still receives `2025-06-18`, exactly as before. Negotiation binds the session and subsequent HTTP response headers; remote
+hops independently negotiate their own MCP protocol version. This is not live ChatGPT verification — connection,
+consent and execution evidence remain tracked under issue #55. See
+[ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) for the OAuth
+resource-server side of the same contract.
+
 ## Browser WebMCP (separate from remote MCP)
 
 On the authenticated operator page, a supporting browser's
