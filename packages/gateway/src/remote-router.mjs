@@ -1,4 +1,7 @@
-const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
+import {
+  DEFAULT_MCP_PROTOCOL_VERSION,
+  isSupportedMcpProtocolVersion,
+} from './mcp-version.mjs';
 
 export class RemoteRouteError extends Error {
   constructor(message, code = 'REMOTE_ROUTE_ERROR', { eligibilityReason = null } = {}) {
@@ -96,13 +99,16 @@ export class RemoteDeviceRouter {
   constructor({
     routes = {},
     fetchImpl = globalThis.fetch,
-    protocolVersion = DEFAULT_PROTOCOL_VERSION,
+    protocolVersion = DEFAULT_MCP_PROTOCOL_VERSION,
     timeoutMs = 15_000,
     bearerToken = null,
     deviceRegistry = null,
     adapterName = 'commander-http',
   } = {}) {
     if (typeof fetchImpl !== 'function') throw new TypeError('RemoteDeviceRouter requires fetch');
+    if (!isSupportedMcpProtocolVersion(protocolVersion)) {
+      throw new TypeError('RemoteDeviceRouter requires a supported MCP protocol version');
+    }
     this.fetchImpl = fetchImpl;
     this.protocolVersion = protocolVersion;
     this.timeoutMs = timeoutMs;
@@ -199,8 +205,11 @@ export class RemoteDeviceRouter {
       throw new RemoteRouteError('remote device rejected MCP initialize', 'REMOTE_PROTOCOL_ERROR');
     }
     const negotiatedVersion = initialized.result?.protocolVersion || this.protocolVersion;
-    if (typeof negotiatedVersion !== 'string' || !/^20[0-9]{2}-[0-9]{2}-[0-9]{2}$/.test(negotiatedVersion)) {
-      throw new RemoteRouteError('remote device returned invalid MCP protocol version', 'REMOTE_PROTOCOL_ERROR');
+    if (!isSupportedMcpProtocolVersion(negotiatedVersion)) {
+      throw new RemoteRouteError(
+        'remote device returned unsupported MCP protocol version',
+        'REMOTE_PROTOCOL_ERROR'
+      );
     }
     // Each downstream MCP session negotiates independently from ChatGPT.
     this.sessionVersions.set(deviceId, negotiatedVersion);

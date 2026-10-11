@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "14e0538025030ec016ff7843a3e9caee5f5668b70aaad1b258dcfcdefba44c65",
+  "input_sha256": "989a40c1fa507aed0adc65d074ac0a6b93f82a2c375ccf178a79ca48cc392327",
   "source_files": 163,
   "test_files": 166,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2168,7 +2168,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 49
+          "line": 53
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2184,19 +2184,19 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 36
+          "line": 40
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 37
+          "line": 41
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 38
+          "line": 42
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 39
+          "line": 43
         }
       ]
     },
@@ -2212,27 +2212,27 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 33
+          "line": 37
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 34
+          "line": 38
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 35
+          "line": 39
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 44
+          "line": 48
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 46
+          "line": 50
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 47
+          "line": 51
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -2264,7 +2264,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 48
+          "line": 52
         }
       ]
     },
@@ -2312,7 +2312,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 32
+          "line": 36
         }
       ]
     },
@@ -2324,7 +2324,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 481
+          "line": 478
         }
       ]
     },
@@ -2336,7 +2336,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 497
+          "line": 494
         }
       ]
     },
@@ -2348,7 +2348,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 433
+          "line": 430
         }
       ]
     },
@@ -2360,7 +2360,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 583
+          "line": 580
         }
       ]
     },
@@ -2372,7 +2372,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 563
+          "line": 560
         }
       ]
     },
@@ -2384,7 +2384,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 597
+          "line": 594
         }
       ]
     },
@@ -2396,11 +2396,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 515
+          "line": 512
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 971
+          "line": 968
         }
       ]
     },
@@ -3572,39 +3572,39 @@
       "evidence": [
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 59
+          "line": 72
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 91
+          "line": 104
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 127
+          "line": 140
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 165
+          "line": 178
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 219
+          "line": 232
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 280
+          "line": 293
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 359
+          "line": 372
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 411
+          "line": 424
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 753
+          "line": 798
         }
       ]
     },
