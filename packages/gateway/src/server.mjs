@@ -72,10 +72,14 @@ const PROTOCOL_VERSION = '2025-06-18';
 // '2025-11-25' is the version observed on the real ChatGPT client
 // (chefgroep-auth docs/evidence/chatgpt-protocol-proof-2026-09-11.md);
 // '2025-06-18' is the previous fixed constant and stays the fallback for
-// missing or unknown requests. Negotiation covers the initialize result only;
-// the outgoing Mcp-Protocol-Version header on remote hops still sends
-// PROTOCOL_VERSION.
+// missing or unknown requests. Remote hops negotiate their own transport
+// version independently from the upstream ChatGPT session.
 const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18']);
+function negotiateProtocolVersion(requestedVersion) {
+  return SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion)
+    ? requestedVersion
+    : PROTOCOL_VERSION;
+}
 const MAX_BODY = 1_000_000;
 export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
 export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
@@ -931,9 +935,7 @@ export function createGateway(options) {
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return jsonRpcResult(id, {
-        protocolVersion: SUPPORTED_PROTOCOL_VERSIONS.includes(params?.protocolVersion)
-          ? params.protocolVersion
-          : PROTOCOL_VERSION,
+        protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
         capabilities: { tools: { listChanged: false }, ...(appSurface ? { resources: { listChanged: false } } : {}) },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
@@ -1815,6 +1817,15 @@ export function createGateway(options) {
         authFailure(new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token'));
         return null;
       }
+      // The negotiated version belongs to the authenticated MCP session, not
+      // to a server-wide default or to an independently negotiated remote hop.
+      const requestVersion = req.headers['mcp-protocol-version'];
+      if (requestVersion !== undefined && requestVersion !== session.protocolVersion) {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'MCP-Protocol-Version does not match the initialized session' }));
+        return null;
+      }
+      headers['MCP-Protocol-Version'] = session.protocolVersion;
       return sessionId;
     }
 
@@ -1882,7 +1893,9 @@ export function createGateway(options) {
         return;
       }
       sessionId = crypto.randomUUID();
-      mcpSessions.set(sessionId, { created: Date.now(), identity });
+      const protocolVersion = negotiateProtocolVersion(msg.params?.protocolVersion);
+      mcpSessions.set(sessionId, { created: Date.now(), identity, protocolVersion });
+      headers['MCP-Protocol-Version'] = protocolVersion;
     } else {
       sessionId = resolveOwnedSession();
       if (!sessionId) return;

@@ -643,6 +643,55 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
   assert.equal(calls[1].url, 'https://remote.tailnet.example/mcp');
 });
 
+test('remote hop independently follows negotiated protocol version on subsequent calls', async () => {
+  const calls = [];
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async (_url, options) => {
+      const request = JSON.parse(options.body);
+      calls.push({ request, headers: options.headers });
+      if (request.method === 'initialize') {
+        return jsonResponse({
+          jsonrpc: '2.0', id: request.id,
+          result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'remote', version: '1' } },
+        }, { sessionId: 'remote-negotiated-session' });
+      }
+      return jsonResponse({ jsonrpc: '2.0', id: request.id, result: { routed: true } });
+    },
+  });
+  for (const id of [21, 22]) {
+    const result = await router.forward('dev_remote', {
+      jsonrpc: '2.0', id, method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
+    });
+    assert.equal(result.result.routed, true);
+  }
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].headers['mcp-protocol-version'], '2025-06-18');
+  for (const call of calls.slice(1)) {
+    assert.equal(call.headers['mcp-protocol-version'], '2025-11-25');
+    assert.equal(call.headers['mcp-session-id'], 'remote-negotiated-session');
+  }
+});
+
+test('remote router rejects an initialize JSON-RPC error before forwarding execution', async () => {
+  let requests = 0;
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', error: {
+        code: -32600, message: 'unsupported version',
+      } }, { sessionId: 'bad-session' });
+    },
+  });
+  await assert.rejects(() => router.forward('dev_remote', {
+    jsonrpc: '2.0', id: 10, method: 'tools/call',
+    params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
+  }), (error) => error instanceof RemoteRouteError && error.code === 'REMOTE_PROTOCOL_ERROR');
+  assert.equal(requests, 1);
+});
+
 test('gateway forwards explicit non-local device calls through injected router', async () => {
   const forwarded = [];
   const remoteRouter = {

@@ -79,12 +79,13 @@ rl.on('line', (line) => {
   return binary;
 }
 
-async function mcp(url, { method, body, sessionId, origin } = {}) {
+async function mcp(url, { method, body, sessionId, origin, protocolVersion } = {}) {
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
   };
   if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+  if (protocolVersion) headers['MCP-Protocol-Version'] = protocolVersion;
   if (origin) headers.Origin = origin;
   const res = await fetch(url, {
     method: method || 'POST',
@@ -507,6 +508,75 @@ test('initialize negotiates the MCP protocol version instead of always answering
   }
 });
 
+
+test('ChatGPT and older MCP clients negotiate and retain independent session versions for initialize/list/run', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-mcp-versions-'));
+  const gw = createGateway({ deviceId: 'dev-versioned', cwd, host: '127.0.0.1' });
+  const { url } = await gw.listen();
+  try {
+    for (const protocolVersion of ['2025-11-25', '2025-06-18']) {
+      const init = await mcp(url, {
+        origin: 'https://chatgpt.com',
+        body: {
+          jsonrpc: '2.0', id: 1, method: 'initialize',
+          params: { protocolVersion, capabilities: {}, clientInfo: { name: 'chatgpt', version: '0' } },
+        },
+      });
+      assert.equal(init.res.status, 200);
+      assert.equal(init.json.result.protocolVersion, protocolVersion);
+      assert.equal(init.res.headers.get('mcp-protocol-version'), protocolVersion);
+      assert.ok(init.sessionId);
+
+      const initialized = await mcp(url, {
+        sessionId: init.sessionId, protocolVersion,
+        body: { jsonrpc: '2.0', method: 'notifications/initialized' },
+      });
+      assert.equal(initialized.res.status, 202);
+      assert.equal(initialized.res.headers.get('mcp-protocol-version'), protocolVersion);
+
+      const listed = await mcp(url, {
+        sessionId: init.sessionId, protocolVersion,
+        body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      });
+      assert.equal(listed.res.status, 200);
+      assert.equal(listed.res.headers.get('mcp-protocol-version'), protocolVersion);
+      assert.ok(listed.json.result.tools.some((tool) => tool.name === 'machine.run'));
+
+      const run = await mcp(url, {
+        sessionId: init.sessionId, protocolVersion,
+        body: {
+          jsonrpc: '2.0', id: 3, method: 'tools/call',
+          params: { name: 'machine.run', arguments: {
+            device_id: 'dev-versioned', session_id: 'versioned-chat', command: 'printf compatible',
+          } },
+        },
+      });
+      assert.equal(run.res.status, 200);
+      assert.equal(run.res.headers.get('mcp-protocol-version'), protocolVersion);
+      assert.equal(run.json.result.structuredContent.stdout, 'compatible');
+      assert.equal(run.json.error, undefined);
+
+      for (const mismatch of ['2099-01-01', protocolVersion === '2025-11-25' ? '2025-06-18' : '2025-11-25']) {
+        const rejected = await mcp(url, {
+          sessionId: init.sessionId, protocolVersion: mismatch,
+          body: { jsonrpc: '2.0', id: 4, method: 'tools/list' },
+        });
+        assert.equal(rejected.res.status, 400);
+        assert.match(rejected.json.error, /MCP-Protocol-Version/);
+      }
+      // Legacy clients that omitted the header can still use their session.
+      const missingHeader = await mcp(url, {
+        sessionId: init.sessionId,
+        body: { jsonrpc: '2.0', id: 5, method: 'tools/list' },
+      });
+      assert.equal(missingHeader.res.status, 200);
+      assert.equal(missingHeader.res.headers.get('mcp-protocol-version'), protocolVersion);
+    }
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
 
 test('machine.run can use the native commanderd seam without changing MCP shape', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-gw-'));

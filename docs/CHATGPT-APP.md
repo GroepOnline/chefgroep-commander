@@ -86,8 +86,8 @@ The Streamable HTTP `initialize` handshake answers the client's requested
 first: `2025-11-25` (observed on the real ChatGPT client, recorded in the
 chefgroep-auth evidence note `docs/evidence/chatgpt-protocol-proof-2026-09-11.md`)
 and `2025-06-18` (the previous fixed constant). A missing or unknown version
-still receives `2025-06-18`, exactly as before. Negotiation covers the
-initialize result only; it is not live ChatGPT verification — connection,
+still receives `2025-06-18`, exactly as before. Negotiation binds the session and subsequent HTTP response headers; remote
+hops independently negotiate their own MCP protocol version. This is not live ChatGPT verification — connection,
 consent and execution evidence remain tracked under issue #55. See
 [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) for the OAuth
 resource-server side of the same contract.
