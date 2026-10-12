@@ -57,8 +57,8 @@ Missing configuration stops publication; no example domain is shipped. Optional
 `COMMANDER_OPENAI_APP_ID` must name a real registered OpenAI MCP connection.
 Registry login uses a private temporary Docker configuration. It remains available
 through image attestation, whose pinned OCI library reads `HOME/.docker/config.json`
-and ignores `DOCKER_CONFIG`. Only that action receives the temporary HOME; an
-`always()` step removes it after attestation and verification, including failure
+and ignores `DOCKER_CONFIG`. Only image attestation and verification receive the
+temporary HOME; an `always()` step removes it afterward, including failure
 paths. The publisher verifies all tarball and image attestations against the exact
 protected-main dispatch commit and saves those results plus the registry index as
 a separate Actions artifact. Release manifests continue to bind the immutable tag
