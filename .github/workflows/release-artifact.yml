@@ -357,8 +357,10 @@ jobs:
           set -euo pipefail
           registry_home="${RELEASE_REGISTRY_HOME:-}"
           [[ -n "$registry_home" ]] || exit 0
-          [[ "$registry_home" == "$RUNNER_TEMP"/commander-registry-home.* && -d "$registry_home" && ! -L "$registry_home" ]] || {
+          [[ "$(dirname -- "$registry_home")" == "$RUNNER_TEMP" && "$(basename -- "$registry_home")" == commander-registry-home.* && ! -L "$registry_home" ]] || {
             echo 'refusing to remove an unexpected registry home' >&2
             exit 1
           }
+          [[ -e "$registry_home" ]] || exit 0
+          [[ -d "$registry_home" ]] || { echo 'registry home is not a directory' >&2; exit 1; }
           rm -rf -- "$registry_home"

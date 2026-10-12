@@ -97,6 +97,11 @@ test('registry cleanup runs after attestations even on failure and rejects unrel
   );
   const empty = shell('Remove registry authentication', { RUNNER_TEMP: root });
   assert.equal(empty.status, 0, empty.stderr);
+  const removed = shell('Remove registry authentication', {
+    RUNNER_TEMP: root,
+    RELEASE_REGISTRY_HOME: path.join(root, 'commander-registry-home.removed'),
+  });
+  assert.equal(removed.status, 0, removed.stderr);
   const unrelated = path.join(root, 'unrelated');
   fs.mkdirSync(unrelated);
   const rejected = shell('Remove registry authentication', {
@@ -105,6 +110,18 @@ test('registry cleanup runs after attestations even on failure and rejects unrel
   });
   assert.notEqual(rejected.status, 0);
   assert.equal(fs.existsSync(unrelated), true);
+  for (const invalid of [
+    `${root}/commander-registry-home.any/../unrelated`,
+    path.join(root, 'commander-registry-home.link'),
+  ]) {
+    if (invalid.endsWith('.link')) fs.symlinkSync(unrelated, invalid);
+    const result = shell('Remove registry authentication', {
+      RUNNER_TEMP: root,
+      RELEASE_REGISTRY_HOME: invalid,
+    });
+    assert.notEqual(result.status, 0, invalid);
+    assert.equal(fs.existsSync(unrelated), true);
+  }
 });
 
 test('publication verification binds all artifacts to the dispatch certificate and checks the registry digest', (t) => {
