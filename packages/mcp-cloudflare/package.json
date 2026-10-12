@@ -15,12 +15,18 @@
     "test": "node --test --test-reporter spec ../../tests/ingress/mcp-cloudflare.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.30.0",
-    "@modelcontextprotocol/server": "2.0.0",
+    "@modelcontextprotocol/sdk": "1.31.0",
+    "@modelcontextprotocol/server": "2.2.0",
     "agents": "0.24.0",
     "zod": "4.4.3"
   },
   "devDependencies": {
-    "wrangler": "4.105.0"
+    "wrangler": "4.149.0"
+  },
+  "overrides": {
+    "@modelcontextprotocol/client": "2.2.0",
+    "@modelcontextprotocol/core": "2.2.0",
+    "@modelcontextprotocol/sdk": "1.31.0",
+    "@modelcontextprotocol/server": "2.2.0"
   }
 }

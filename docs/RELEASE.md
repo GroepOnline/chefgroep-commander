@@ -14,7 +14,7 @@ Bump that one number, then let the check fail until every first-party package ma
 
 1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
 2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. The tag push performs the isolated OCI build/verification only; it does not enter the trusted publisher lane.
-3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. The workflow resolves and checks out that immutable tag commit before build, builds it twice on the OCI pool, then the trusted `publish` job downloads that same dispatch run's artifacts. The publisher itself does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
+3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. The workflow builds the immutable tag twice on the OCI pool. The trusted publisher first checks out the exact protected-main dispatch SHA and proves the requested tag is its ancestor using inline workflow code; only then may it check out or execute tag-owned repository scripts. It downloads that same dispatch run's artifacts and does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
 4. A blank manual dispatch and a successful push to `main` remain build-only preview/smoke runs. They cannot publish. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
 
 Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
@@ -26,7 +26,8 @@ integrity-checked source for release provenance.
 Gates that fail closed:
 
 - tag is `v<semver>`, not `vfoo`;
-- tagged commit is an ancestor of `origin/main`;
+- tagged commit is an ancestor of the exact protected-main dispatch SHA before
+  any tag-owned repository script executes;
 - manifest `version` equals the tag;
 - manifest `git_sha` equals the tagged commit;
 - sidecar SHA-256 matches the tarball bytes.
@@ -66,9 +67,12 @@ as unprivileged `node`, defaults to the existing loopback bind and uses the exis
 gateway. Configure device identity, authenticated remote bind, workspace mounts and
 state roots explicitly at deployment; host-specific paths and secrets are not baked in.
 The full Bookworm base includes Git for workspace inspection without an extra
-dependency-install layer. The publisher probes the AMD64 native binary and executes
-the existing gateway/native MCP smoke inside the image. ARM64 native tarball
-probes and real ARM64 container runtime acceptance remain separate evidence.
+dependency-install layer. The BC edge rootless publisher probes the binary identity
+and gateway/native MCP behavior in both images before the first registry push.
+ARM64 runs natively; AMD64 runs through distro QEMU. The image receipt records
+host architecture and which probe was emulated. Native AMD64 execution remains
+the OCI build lane's evidence. See [ADR-0022](adr/ADR-0022-bc-edge-rootless-publisher.md)
+and [publisher provisioning](../deploy/ci-runners/README.md#trusted-publisher).
 
 Publication refuses to replace existing semver image tags, including architecture
 tags from a partial cut. A partial registry publication requires an explicit reviewed
@@ -95,4 +99,14 @@ The table below documents the full release sequence from repository genesis (`v0
 | **v0.2.2** | `v0.2.2`     | `47c6e00`     | `v0.2.1`                 | **Artifact Reproducibility:** Locked production JS dependencies bundled in release artifacts; real installed-agent canary proof.                                                                                                                                           |
 | **v0.2.3** | `v0.2.3`     | `2a1f058`     | `v0.2.2`                 | **Hardened Security & Storage:** Screenshot hop authentication (CHE-222, #90), native content-addressed snapshots (CHE-165, #94), verified installer digest records (CHE-200, #100), unique-diff census (#95).                                                             |
 | **v0.2.4** | `v0.2.4`     | `ac2d624`     | `v0.2.3`                 | **Privacy-Safe Telemetry:** Sentry and PostHog adapters with fail-closed privacy bounds (CHE-248, #105, ADR-0018), retirement workloads (#103), Herdr ancestor proofs (#102).                                                                                              |
-| **v0.2.5** | _unreleased_ | `main`        | `v0.2.4`                 | **M5 Substrate Convergence:** Workload identity & quota envelopes (CHE-191, #93), placement resolver with exclusive leases (CHE-192, #92), ChefShare evidence refs and Brain-safe statements (CHE-193, #91), authenticated alpha ops evidence (#104), code quality (#106). |
+| **v0.3.0** | _candidate_  | `main`        | `v0.2.4`                 | **M5 Substrate Convergence:** Workload identity & quota envelopes (CHE-191, #93), placement resolver with exclusive leases (CHE-192, #92), ChefShare evidence refs and Brain-safe statements (CHE-193, #91), authenticated alpha ops evidence (#104), code quality (#106). |
+
+## v0.3.0 consolidation
+
+The source candidate includes the recovered gateway MCP negotiation, patched
+root and Cloudflare dependency trees, both-install audit coverage, and preserved
+remote-only work. See [the October 11 consolidation record](audit/2026-10-11-release-consolidation.md).
+The Azure publisher's disabled subscription prompted an authorized migration
+to the BC edge rootless account. Source/CI acceptance and host preparation
+do not imply a published v0.3.0 artifact or product deployment. Publication
+requires the restricted main-workflow admission and verified tagged dispatch.

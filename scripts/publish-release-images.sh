@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Only called from the existing trusted tag publisher, after artifact gates.
+# Called by the trusted main-dispatch publisher after exact-tag artifact gates.
 TAG="${1:?tag required}"
 SHA="${2:?source SHA required}"
 DIST="${3:?verified artifact directory required}"
@@ -8,6 +8,11 @@ IMAGE="${4:?registry image name required}"
 [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]] || exit 2
 [[ "$IMAGE" =~ ^ghcr\.io/[a-z0-9._-]+/[a-z0-9._-]+$ ]] || exit 2
 ROOT="$(git rev-parse --show-toplevel)"
+case "$(uname -m)" in
+  x86_64) publisher_arch=amd64 ;;
+  aarch64) publisher_arch=arm64 ;;
+  *) echo 'unsupported publisher architecture' >&2; exit 1 ;;
+esac
 DIST="$(realpath "$DIST")"
 CONTEXT="$(mktemp -d)"
 trap 'rm -rf "$CONTEXT"' EXIT
@@ -34,6 +39,7 @@ for suffix in '' -amd64 -arm64; do
   }
 done
 arches=(amd64 arm64)
+targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu)
 for index in 0 1; do
   arch="${arches[$index]}"
   cp "${artifacts[$index]}" "$CONTEXT/runtime.tar.gz"
@@ -43,20 +49,23 @@ for index in 0 1; do
     --label "org.opencontainers.image.revision=$SHA" \
     --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY:?}" \
     --tag "$ref" "$CONTEXT"
-  if [[ "$arch" = amd64 ]]; then
-    docker run --rm --network none --read-only --entrypoint node "$ref" -e '
+  docker run --rm --platform="linux/$arch" --network none --read-only --entrypoint node "$ref" -e '
       const fs = require("node:fs"), crypto = require("node:crypto"), cp = require("node:child_process");
       const manifest = JSON.parse(fs.readFileSync("release-manifest.json"));
-      if (manifest.git_sha !== process.argv[1] || manifest.version !== process.argv[2] || manifest.native_target !== "x86_64-unknown-linux-gnu") throw Error("image identity mismatch");
+      if (manifest.git_sha !== process.argv[1] || manifest.version !== process.argv[2] || manifest.native_target !== process.argv[3]) throw Error("image identity mismatch");
       if (JSON.parse(fs.readFileSync("package.json")).version !== manifest.version) throw Error("image version mismatch");
       const binary = fs.readFileSync(manifest.commanderd_path);
       if (crypto.createHash("sha256").update(binary).digest("hex") !== manifest.commanderd_sha256) throw Error("image native digest mismatch");
       const probe = cp.spawnSync("./bin/commanderd", ["--help"], { encoding: "utf8" });
       if (probe.status !== 0) throw Error("image native binary unusable");
-    ' "$SHA" "${TAG#v}"
-    docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,size=64m \
+    ' "$SHA" "${TAG#v}" "${targets[$index]}"
+  docker run --rm --platform="linux/$arch" --network none --read-only --tmpfs /tmp:rw,nosuid,size=64m \
       --entrypoint node "$ref" scripts/ci/native-gateway-smoke.mjs ./bin/commanderd
-  fi
+done
+# Both images must pass before the first registry write. A later push failure
+# remains an explicit partial-publication recovery, never permission to retag.
+for arch in "${arches[@]}"; do
+  ref="$IMAGE:$TAG-$arch"
   docker push "$ref"
   digest_ref="$(docker image inspect "$ref" --format '{{index .RepoDigests 0}}')"
   [[ "$digest_ref" =~ @sha256:[0-9a-f]{64}$ ]] || { echo 'architecture image digest missing' >&2; exit 1; }
@@ -65,12 +74,15 @@ done
 docker manifest create "$IMAGE:$TAG" "${refs[@]}"
 digest="$(docker manifest push "$IMAGE:$TAG" | tail -n 1)"
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo 'image manifest digest missing' >&2; exit 1; }
-node - "$DIST/release-image.json" "$IMAGE" "$TAG" "$SHA" "$digest" <<'NODE'
+node - "$DIST/release-image.json" "$IMAGE" "$TAG" "$SHA" "$digest" "$publisher_arch" <<'NODE'
 const fs = require('node:fs');
-const [file, image, tag, source_sha, digest] = process.argv.slice(2);
+const [file, image, tag, source_sha, digest, publisher_arch] = process.argv.slice(2);
 fs.writeFileSync(file, JSON.stringify({ schema_version: 1, image, tag, source_sha, digest,
   platforms: ['linux/amd64', 'linux/arm64'], amd64_runtime_probe: true,
-  arm64_image_runtime_probe: false, native_artifacts_reused: true }, null, 2) + '\n');
+  arm64_image_runtime_probe: true, publisher_arch,
+  amd64_runtime_probe_emulated: publisher_arch !== 'amd64',
+  arm64_runtime_probe_emulated: publisher_arch !== 'arm64',
+  native_artifacts_reused: true }, null, 2) + '\n');
 NODE
 if [[ -n "${GITHUB_ENV:-}" ]]; then
   echo "RELEASE_IMAGE=$IMAGE" >> "$GITHUB_ENV"

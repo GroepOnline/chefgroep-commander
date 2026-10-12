@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const script = path.join(root, 'scripts/publish-release-images.sh');
 const sha = 'a'.repeat(40);
-function fixture(t, mode = 'absent') {
+function fixture(t, mode = 'absent', hostArch = 'x86_64') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-image-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dist = path.join(dir, 'dist');
@@ -27,6 +27,7 @@ function fixture(t, mode = 'absent') {
     );
   }
   const log = path.join(dir, 'docker.log');
+  fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\nprintf "%s\\n" "$IMAGE_TEST_HOST_ARCH"\n', { mode: 0o755 });
   fs.writeFileSync(
     path.join(bin, 'docker'),
     `#!/usr/bin/env node
@@ -39,6 +40,7 @@ if (args[0] === 'manifest' && args[1] === 'inspect') {
 }
 if (args[0] === 'image' && args[1] === 'inspect') console.log('ghcr.io/fixture/commander@sha256:' + 'b'.repeat(64));
 if (args[0] === 'manifest' && args[1] === 'push') console.log('sha256:' + 'c'.repeat(64));
+if (process.env.IMAGE_TEST_MODE === 'arm64-fails' && args[0] === 'run' && args.includes('--platform=linux/arm64')) process.exit(1);
 `,
     { mode: 0o755 }
   );
@@ -56,6 +58,7 @@ if (args[0] === 'manifest' && args[1] === 'push') console.log('sha256:' + 'c'.re
           GITHUB_ENV: path.join(dir, 'github-env'),
           IMAGE_TEST_MODE: mode,
           IMAGE_TEST_LOG: log,
+          IMAGE_TEST_HOST_ARCH: hostArch,
         },
       }),
   };
@@ -67,13 +70,46 @@ test('image publication contract uses both verified tarballs and immutable platf
   assert.equal(result.status, 0, result.stderr);
   const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
   assert.equal(calls.filter((args) => args[0] === 'build').length, 2);
-  assert.equal(calls.filter((args) => args[0] === 'run').length, 2);
+  assert.equal(calls.filter((args) => args[0] === 'run').length, 4);
+  const firstPush = calls.findIndex((args) => args[0] === 'push');
+  assert.equal(calls.slice(0, firstPush).filter((args) => args[0] === 'run').length, 4);
+  for (const [arch, target] of [['amd64', 'x86_64-unknown-linux-gnu'], ['arm64', 'aarch64-unknown-linux-gnu']]) {
+    const probes = calls.filter((args) => args[0] === 'run' && args.includes(`--platform=linux/${arch}`));
+    assert.equal(probes.length, 2);
+    assert.ok(probes.some((args) => args.at(-1) === target));
+  }
   const manifest = calls.find((args) => args[0] === 'manifest' && args[1] === 'create');
   assert.ok(manifest.slice(3).every((ref) => /@sha256:[0-9a-f]{64}$/.test(ref)));
   const receipt = JSON.parse(fs.readFileSync(path.join(f.dist, 'release-image.json')));
   assert.equal(receipt.source_sha, sha);
   assert.equal(receipt.native_artifacts_reused, true);
-  assert.equal(receipt.arm64_image_runtime_probe, false);
+  assert.equal(receipt.arm64_image_runtime_probe, true);
+  assert.equal(receipt.publisher_arch, 'amd64');
+  assert.equal(receipt.amd64_runtime_probe_emulated, false);
+  assert.equal(receipt.arm64_runtime_probe_emulated, true);
+});
+
+test('ARM publisher records native ARM and emulated AMD probes separately', (t) => {
+  const f = fixture(t, 'absent', 'aarch64');
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  const receipt = JSON.parse(fs.readFileSync(path.join(f.dist, 'release-image.json')));
+  assert.equal(receipt.publisher_arch, 'arm64');
+  assert.equal(receipt.amd64_runtime_probe_emulated, true);
+  assert.equal(receipt.arm64_runtime_probe_emulated, false);
+});
+
+test('a failed second architecture probe prevents every registry write', (t) => {
+  const f = fixture(t, 'arm64-fails');
+  assert.notEqual(f.run().status, 0);
+  const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(calls.every((args) => args[0] !== 'push' && !(args[0] === 'manifest' && ['create', 'push'].includes(args[1]))));
+});
+
+test('unsupported publisher architecture fails before registry access', (t) => {
+  const f = fixture(t, 'absent', 'riscv64');
+  assert.notEqual(f.run().status, 0);
+  assert.equal(fs.existsSync(f.log), false);
 });
 
 for (const mode of ['exists', 'denied']) {

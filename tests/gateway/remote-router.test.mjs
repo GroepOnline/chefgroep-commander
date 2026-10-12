@@ -34,6 +34,19 @@ test('device routes require explicit secure endpoints', () => {
   );
 });
 
+test('remote router rejects unsupported configured MCP protocol versions', () => {
+  assert.throws(
+    () =>
+      new RemoteDeviceRouter({
+        fetchImpl: async () => {
+          throw new Error('must not fetch');
+        },
+        protocolVersion: '2099-01-01',
+      }),
+    /supported MCP protocol version/
+  );
+});
+
 function trackSetTimeoutDelays() {
   const delays = [];
   const original = globalThis.setTimeout;
@@ -689,6 +702,38 @@ test('remote router rejects an initialize JSON-RPC error before forwarding execu
     jsonrpc: '2.0', id: 10, method: 'tools/call',
     params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
   }), (error) => error instanceof RemoteRouteError && error.code === 'REMOTE_PROTOCOL_ERROR');
+  assert.equal(requests, 1);
+});
+
+test('remote router rejects an unsupported negotiated version before forwarding execution', async () => {
+  let requests = 0;
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse(
+        {
+          jsonrpc: '2.0',
+          id: 'route-init-dev_remote',
+          result: { protocolVersion: '2099-01-01', capabilities: {} },
+        },
+        { sessionId: 'unsupported-session' }
+      );
+    },
+  });
+  await assert.rejects(
+    () =>
+      router.forward('dev_remote', {
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: {
+          name: 'machine.run',
+          arguments: { device_id: 'dev_remote', command: 'true' },
+        },
+      }),
+    (error) => error instanceof RemoteRouteError && error.code === 'REMOTE_PROTOCOL_ERROR'
+  );
   assert.equal(requests, 1);
 });
 

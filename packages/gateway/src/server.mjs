@@ -7,6 +7,10 @@ import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import {
+  DEFAULT_MCP_PROTOCOL_VERSION,
+  negotiateMcpProtocolVersion,
+} from './mcp-version.mjs';
+import {
   createOAuthAuthenticator,
   GatewayAuthenticationError,
   OAUTH_SCOPES,
@@ -67,19 +71,12 @@ import {
   sha256hex,
 } from '../../protocol/src/index.js';
 
-const PROTOCOL_VERSION = '2025-06-18';
 // Protocol versions the initialize handshake may echo back, newest first.
 // '2025-11-25' is the version observed on the real ChatGPT client
 // (chefgroep-auth docs/evidence/chatgpt-protocol-proof-2026-09-11.md);
 // '2025-06-18' is the previous fixed constant and stays the fallback for
 // missing or unknown requests. Remote hops negotiate their own transport
 // version independently from the upstream ChatGPT session.
-const SUPPORTED_PROTOCOL_VERSIONS = Object.freeze(['2025-11-25', '2025-06-18']);
-function negotiateProtocolVersion(requestedVersion) {
-  return SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion)
-    ? requestedVersion
-    : PROTOCOL_VERSION;
-}
 const MAX_BODY = 1_000_000;
 export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
 export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
@@ -935,7 +932,7 @@ export function createGateway(options) {
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return jsonRpcResult(id, {
-        protocolVersion: negotiateProtocolVersion(params?.protocolVersion),
+        protocolVersion: negotiateMcpProtocolVersion(params?.protocolVersion),
         capabilities: { tools: { listChanged: false }, ...(appSurface ? { resources: { listChanged: false } } : {}) },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
@@ -1664,7 +1661,7 @@ export function createGateway(options) {
     const origin = req.headers.origin || '';
     const headers = {
       ...corsHeaders(origin),
-      'MCP-Protocol-Version': PROTOCOL_VERSION,
+      'MCP-Protocol-Version': DEFAULT_MCP_PROTOCOL_VERSION,
     };
     const url = new URL(req.url || '/', `http://${host}`);
 
@@ -1689,7 +1686,7 @@ export function createGateway(options) {
           status: runtime.status,
           service: 'chefgroep-commander-gateway',
           device_id: deviceId,
-          protocol_version: PROTOCOL_VERSION,
+          protocol_version: DEFAULT_MCP_PROTOCOL_VERSION,
           remote_routes: remoteRouter?.size || 0,
           auth_required: authConfigured,
           release: releaseIdentity,
@@ -1893,7 +1890,7 @@ export function createGateway(options) {
         return;
       }
       sessionId = crypto.randomUUID();
-      const protocolVersion = negotiateProtocolVersion(msg.params?.protocolVersion);
+      const protocolVersion = negotiateMcpProtocolVersion(msg.params?.protocolVersion);
       mcpSessions.set(sessionId, { created: Date.now(), identity, protocolVersion });
       headers['MCP-Protocol-Version'] = protocolVersion;
     } else {

@@ -14,12 +14,12 @@ concurrency:
 jobs:
   admission:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'GroepOnline/chefgroep-commander'
-    # Proven admission contract: the dedicated publisher runner group with the
-    # artifact-builder label (observed live 2026-09-29). A queued job here means
+    # BC edge admission uses a private rootless account and the restricted
+    # publisher group (ADR-0022). A queued job here means
     # the trusted publisher lane is unavailable for release publishing.
     runs-on:
       group: commander-release-publisher
-      labels: [self-hosted, Linux, X64, artifact-builder]
+      labels: [self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless]
     timeout-minutes: 3
     steps:
       - name: Confirm isolated runner identity without publishing
@@ -27,5 +27,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUNNER_OS" = 'Linux'
-          test "$RUNNER_ARCH" = 'X64'
+          test "$RUNNER_ARCH" = 'ARM64'
+          test "$RUNNER_NAME" = 'bc-edge-1-commander-publisher'
+          test "$(hostname)" = 'bc-edge-1'
+          test "$(id -un)" = 'ghr-commander-publisher'
+          test "$(id -nG)" = 'ghr-commander-publisher'
+          test "$DOCKER_HOST" = "unix:///run/user/$(id -u)/docker.sock"
+          docker info --format '{{json .SecurityOptions}}' | grep -q rootless
+          test "$(stat -c %a "$HOME")" = 700
+          grep -q '^flags: .*F' /proc/sys/fs/binfmt_misc/qemu-x86_64
           printf 'Admission OK: %s (group=%s)\n' "$RUNNER_NAME" "${RUNNER_GROUP:-unknown}"

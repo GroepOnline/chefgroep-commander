@@ -24,6 +24,7 @@ const HOST = '127.0.0.1:8788';
 const WRANGLER_CONFIG = new URL('../../packages/mcp-cloudflare/wrangler.jsonc', import.meta.url);
 const ROOT_PACKAGE = new URL('../../package.json', import.meta.url);
 const ROOT_LOCK = new URL('../../package-lock.json', import.meta.url);
+const CLOUDFLARE_PACKAGE = new URL('../../packages/mcp-cloudflare/package.json', import.meta.url);
 const CLOUDFLARE_LOCK = new URL('../../packages/mcp-cloudflare/package-lock.json', import.meta.url);
 
 test('Cloudflare MCP advertises the first-party manifest version', async () => {
@@ -120,6 +121,7 @@ test('Wrangler disables public workers.dev and preview URLs', async () => {
 test('Cloudflare SDK dependencies stay isolated from core production installs', async () => {
   const rootPackage = JSON.parse(await readFile(ROOT_PACKAGE, 'utf8'));
   const rootLock = JSON.parse(await readFile(ROOT_LOCK, 'utf8'));
+  const cloudflarePackage = JSON.parse(await readFile(CLOUDFLARE_PACKAGE, 'utf8'));
   const cloudflareLock = JSON.parse(await readFile(CLOUDFLARE_LOCK, 'utf8'));
 
   assert.equal(rootPackage.workspaces, undefined);
@@ -128,13 +130,8 @@ test('Cloudflare SDK dependencies stay isolated from core production installs', 
   assert.equal(rootLock.packages['packages/mcp-cloudflare'], undefined);
   assert.equal(rootLock.packages['node_modules/agents'], undefined);
   assert.equal(rootLock.packages['node_modules/@modelcontextprotocol/server'], undefined);
-  assert.deepEqual(cloudflareLock.packages[''].dependencies, {
-    '@modelcontextprotocol/sdk': '1.30.0',
-    '@modelcontextprotocol/server': '2.0.0',
-    agents: '0.24.0',
-    zod: '4.4.3',
-  });
-  assert.equal(cloudflareLock.packages[''].devDependencies.wrangler, '4.105.0');
+  assert.deepEqual(cloudflareLock.packages[''].dependencies, cloudflarePackage.dependencies);
+  assert.deepEqual(cloudflareLock.packages[''].devDependencies, cloudflarePackage.devDependencies);
 });
 
 test('tool registration lists Commander facts and authenticated local_action', () => {
