@@ -95,9 +95,58 @@ test('reject stale version tag pointing at an earlier commit', (t) => {
   const next = git(dir, 'rev-parse', 'HEAD');
   const r = preflight(dir, next);
   assert.equal(r.status, 1);
-  assert.match(r.stderr, /bump version before cutting/);
+  assert.match(r.stderr, /version bump before cutting/);
   assert.equal(git(dir, 'rev-parse', 'v0.2.5^{commit}'), sha);
 });
+test('later main can repair orchestration while preserving the immutable tag', (t) => {
+  const { dir, sha } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'already cut');
+  fs.appendFileSync(path.join(dir, '.github/workflows/release-artifact.yml'), '# login repair\n');
+  fs.mkdirSync(path.join(dir, 'docs'));
+  fs.writeFileSync(path.join(dir, 'docs/release.md'), 'Publication clarification\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'repair publication');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /reuse immutable v0.2.5/);
+  assert.equal(git(dir, 'rev-parse', 'v0.2.5^{commit}'), sha);
+  assert.equal(git(dir, 'status', '--porcelain'), '');
+});
+
+test('allowlisted changes cannot hide runtime changes or renamed source', (t) => {
+  for (const rename of [false, true]) {
+    const { dir, sha } = fixture(t);
+    fs.mkdirSync(path.join(dir, 'packages/runtime'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'packages/runtime/server.mjs'), 'export const value = 1;\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-qm', 'runtime');
+    git(dir, 'tag', '-a', 'v0.2.5', '-m', 'already cut');
+    fs.mkdirSync(path.join(dir, 'docs'));
+    if (rename) git(dir, 'mv', 'packages/runtime/server.mjs', 'docs/server.mjs');
+    else {
+      fs.writeFileSync(path.join(dir, 'packages/runtime/server.mjs'), 'export const value = 2;\n');
+      fs.writeFileSync(path.join(dir, 'docs/release.md'), 'Clarification\n');
+    }
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-qm', 'changed runtime');
+    const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /version bump before cutting/);
+  }
+});
+
+test('an unrelated tag cannot be reused even when the tree matches', (t) => {
+  const { dir, sha } = fixture(t);
+  git(dir, 'checkout', '-q', '--orphan', 'unrelated');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'unrelated identical tree');
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'unrelated');
+  git(dir, 'checkout', '-q', 'main');
+  const r = preflight(dir, sha);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not an ancestor/);
+});
+
 test('reject non-main events and mismatched checked-out commits', (t) => {
   const { dir, sha } = fixture(t);
   const branch = preflight(dir, sha, 'refs/heads/feature');
