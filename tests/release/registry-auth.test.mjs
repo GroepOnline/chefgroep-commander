@@ -14,7 +14,7 @@ function step(name) {
   return workflow.slice(start, next < 0 ? undefined : next);
 }
 
-function shell(name, env) {
+function shell(name, env, cwd) {
   const block = step(name).split('        run: |\n')[1];
   assert.ok(block, `missing shell for ${name}`);
   const script = block
@@ -23,6 +23,7 @@ function shell(name, env) {
     .join('\n');
   return spawnSync('/bin/bash', ['-c', script], {
     env: { PATH: '/usr/bin:/bin', ...env },
+    cwd,
     encoding: 'utf8',
     timeout: 5000,
   });
@@ -104,4 +105,61 @@ test('registry cleanup runs after attestations even on failure and rejects unrel
   });
   assert.notEqual(rejected.status, 0);
   assert.equal(fs.existsSync(unrelated), true);
+});
+
+test('publication verification binds all artifacts to the dispatch certificate and checks the registry digest', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-provenance-policy-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'dist'));
+  fs.mkdirSync(path.join(root, 'bin'));
+  for (const name of ['x64', 'arm64', 'plugin']) {
+    fs.writeFileSync(path.join(root, `dist/chefgroep-commander-${name}.tar.gz`), 'fixture');
+  }
+  fs.writeFileSync(
+    path.join(root, 'bin/gh'),
+    '#!/bin/bash\nprintf "%s\\n" "$@" >> "$TRACE"\nprintf \'{"verified":true}\\n\'\n',
+    { mode: 0o755 }
+  );
+  fs.writeFileSync(
+    path.join(root, 'bin/docker'),
+    '#!/bin/bash\nprintf "%s\\n" "$@" >> "$TRACE"\nprintf \'{"manifests":[]}\\n\'\n',
+    { mode: 0o755 }
+  );
+  const trace = path.join(root, 'commands');
+  const main = 'a'.repeat(40);
+  const source = 'b'.repeat(40);
+  const image = 'ghcr.io/groeponline/chefgroep-commander';
+  const digest = `sha256:${'c'.repeat(64)}`;
+  const result = shell(
+    'Verify published artifact and image provenance',
+    {
+      PATH: `${path.join(root, 'bin')}:/usr/bin:/bin`,
+      TRACE: trace,
+      GITHUB_REPOSITORY: 'GroepOnline/chefgroep-commander',
+      MAIN_SHA: main,
+      SOURCE_SHA: source,
+      RELEASE_IMAGE: image,
+      RELEASE_IMAGE_DIGEST: digest,
+    },
+    root
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const commands = fs.readFileSync(trace, 'utf8');
+  assert.equal(commands.split('attestation\nverify\n').length - 1, 4);
+  assert.equal(commands.split(`--source-digest\n${main}\n`).length - 1, 4);
+  assert.equal(commands.split(`--signer-digest\n${main}\n`).length - 1, 4);
+  assert.equal(commands.split('--source-ref\nrefs/heads/main\n').length - 1, 4);
+  assert.ok(commands.includes(`oci://${image}@${digest}\n`));
+  assert.ok(commands.includes(`manifest\ninspect\n${image}@${digest}\n`));
+  assert.doesNotMatch(commands, new RegExp(source));
+  assert.equal(fs.readdirSync(path.join(root, 'dist/provenance-verification')).length, 5);
+  assert.ok(
+    workflow.indexOf('name: Remove registry authentication') >
+      workflow.indexOf('name: Save publication verification')
+  );
+  assert.match(
+    step('Verify published artifact and image provenance'),
+    /HOME: \$\{\{ env\.RELEASE_REGISTRY_HOME \}\}/
+  );
+  assert.match(step('Save publication verification'), /if-no-files-found: error/);
 });

@@ -58,8 +58,12 @@ Missing configuration stops publication; no example domain is shipped. Optional
 Registry login uses a private temporary Docker configuration. It remains available
 through image attestation, whose pinned OCI library reads `HOME/.docker/config.json`
 and ignores `DOCKER_CONFIG`. Only that action receives the temporary HOME; an
-`always()` step removes it after attestation, including failure paths. Builds and
-PR jobs receive no registry credentials.
+`always()` step removes it after attestation and verification, including failure
+paths. The publisher verifies all tarball and image attestations against the exact
+protected-main dispatch commit and saves those results plus the registry index as
+a separate Actions artifact. Release manifests continue to bind the immutable tag
+commit, which may be an ancestor of that dispatch commit. Builds and PR jobs
+receive no registry credentials.
 
 The trusted publisher needs GHCR package-write authority and the Docker
 CLI/daemon; PR verification/build jobs receive neither registry credentials nor

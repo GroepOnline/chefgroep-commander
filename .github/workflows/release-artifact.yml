@@ -324,6 +324,32 @@ jobs:
           subject-name: ${{ env.RELEASE_IMAGE }}
           subject-digest: ${{ env.RELEASE_IMAGE_DIGEST }}
           push-to-registry: true
+      - name: Verify published artifact and image provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOME: ${{ env.RELEASE_REGISTRY_HOME }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/provenance-verification
+          policy=(--repo "$GITHUB_REPOSITORY"
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-artifact.yml"
+            --signer-digest "$MAIN_SHA" --source-digest "$MAIN_SHA"
+            --source-ref refs/heads/main --format json)
+          # Certificates bind the protected-main workflow commit; the already
+          # checked manifests bind the unchanged release-tag source commit.
+          for artifact in dist/chefgroep-commander-*.tar.gz; do
+            gh attestation verify "$artifact" "${policy[@]}" > "dist/provenance-verification/$(basename "$artifact").json"
+          done
+          gh attestation verify "oci://$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" "${policy[@]}" > dist/provenance-verification/image.json
+          docker manifest inspect "$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" > dist/provenance-verification/image-index.json
+      - name: Save publication verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: commander-publication-verification-${{ github.run_id }}
+          path: dist/provenance-verification/*.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Remove registry authentication
         if: always()
         shell: bash
