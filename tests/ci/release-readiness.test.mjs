@@ -212,7 +212,10 @@ test('release readiness refuses a commit without its npm lockfile', (t) => {
 });
 
 test('publisher checks requested version on protected main before tagged checkout', () => {
-  const publisher = fs.readFileSync(path.join(root, '.github/workflows/release-artifact.yml'), 'utf8');
+  const publisher = fs.readFileSync(
+    path.join(root, '.github/workflows/release-artifact.yml'),
+    'utf8'
+  );
   const publish = publisher.split('\n  publish:\n')[1];
   assert.ok(publish);
   const guard = publish.indexOf('bash scripts/check-release-readiness.sh');
@@ -225,13 +228,17 @@ test('publisher checks requested version on protected main before tagged checkou
 test('publication dispatch tag mismatch is refused even when requested tag is absent', (t) => {
   const { dir, sha } = fixture(t);
   const mismatch = spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
-    cwd: dir, encoding: 'utf8', timeout: 5000,
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: 5000,
     env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: 'refs/heads/main', RELEASE_TAG: 'v0.3.0' },
   });
   assert.equal(mismatch.status, 1);
   assert.match(mismatch.stderr, /disagrees with main version/);
   const accepted = spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
-    cwd: dir, encoding: 'utf8', timeout: 5000,
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: 5000,
     env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: 'refs/heads/main', RELEASE_TAG: 'v0.2.5' },
   });
   assert.equal(accepted.status, 0, accepted.stderr);
@@ -243,6 +250,39 @@ test('unrelated workflow cannot be altered while reusing immutable tag', (t) => 
   fs.writeFileSync(path.join(dir, '.github/workflows/ci.yml'), 'name: unrelated CI behavior\n');
   git(dir, 'add', '.');
   git(dir, 'commit', '-qm', 'change unrelated CI');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /version bump before cutting/);
+});
+
+test('publication evidence and strategy updates preserve the immutable source tag', (t) => {
+  const { dir, sha } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable source');
+  fs.mkdirSync(path.join(dir, '.github/scripts'));
+  fs.writeFileSync(
+    path.join(dir, '.github/scripts/probe-release-publication.mjs'),
+    '// read-only probe\n'
+  );
+  fs.writeFileSync(
+    path.join(dir, '.github/workflows/release-publication-probe.yml'),
+    'name: read-only evidence\n'
+  );
+  fs.writeFileSync(path.join(dir, 'STRATEGY.md'), 'Release acceptance plan\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'add publication evidence and strategy');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(dir, 'rev-parse', 'v0.2.5^{commit}'), sha);
+  assert.equal(git(dir, 'status', '--porcelain'), '');
+});
+
+test('publication probe exception does not allow unrelated GitHub scripts', (t) => {
+  const { dir } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable source');
+  fs.mkdirSync(path.join(dir, '.github/scripts'));
+  fs.writeFileSync(path.join(dir, '.github/scripts/other.mjs'), '// unrelated automation\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'change unrelated automation');
   const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /version bump before cutting/);

@@ -58,7 +58,9 @@ if git show-ref --verify --quiet "refs/tags/$TAG"; then
     git diff --no-renames --name-only -z "$TAG_SHA" "$GITHUB_SHA" > "$changes"
     while IFS= read -r -d '' changed; do
       case "$changed" in
-        .github/workflows/release.yml|.github/workflows/release-artifact.yml|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/publish-release-images.sh) ;;
+        .github/workflows/release.yml|.github/workflows/release-artifact.yml|\
+        .github/workflows/release-publication-probe.yml|.github/scripts/probe-release-publication.mjs|\
+        STRATEGY.md|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/publish-release-images.sh) ;;
         *)
           echo "${TAG} belongs to ${TAG_SHA}; changed product source requires a version bump before cutting" >&2
           exit 1

@@ -1,6 +1,6 @@
 ---
 name: ChefGroep Commander
-last_updated: 2026-10-13
+last_updated: 2026-10-14
 ---
 
 # ChefGroep Commander Strategy
@@ -13,7 +13,7 @@ Agents need one private way to run commands, files, and desktops on ChefGroep ma
 
 Ship a first-party substrate (`commander-gateway` + `commanderd`) with MCP as a facade. Keep the vendor install as rollback until CHE-199 proves a vendor-off canary. M4 cutover before M5 fabric.
 
-**Status 2026-10-13:** source is v0.3.0 on `main`; the first-party foundation is substantially converged. Publication of the v0.3.0 immutable artifact is still being repaired (#186, tracked in #190). Without an exact release identity there is no canary, so release publication is the current critical path.
+**Status 2026-10-14:** source is v0.3.0 on `main`; the first-party foundation is substantially converged. Publication repairs #185 and #186 are merged. Exact-main CI, immutable artifact publication and provenance verification remain separate release gates tracked in #190. Publication and its evidence probe are the current critical path before the release-bound canary.
 
 ## Who it's for
 
@@ -23,9 +23,9 @@ Ship a first-party substrate (`commander-gateway` + `commanderd`) with MCP as a 
 
 - **Vendor-off canary** - CHE-199 green with vendor stopped on one canary, against an exact immutable release; measured in Linear + canary evidence, not a merged PR
 - **Release publication health** - nightly non-publishing publication probe green on `main` for 7 consecutive days (#190)
-- **Exact-head latch** - required `merge-gate` SUCCESS and independent APPROVE on the same PR-head OID
+- **Exact-head latch** - required `merge-gate` SUCCESS and substantive code/security review of the same PR-head OID; a separate GitHub APPROVE is required only when actual repository protection enforces it
 - **Unexpected egress** - zero extra destinations in `tests/egress`; Commander telemetry stays off
-- **M4-critical open PRs** - count of open PRs on the release / canary path; target empty (currently #186)
+- **M4-critical open PRs** - count of open PRs on the release / canary path; target empty after source convergence, with runtime acceptance tracked separately
 - **PR-CI isolation** - untrusted PR code runs only on disposable runners without sudo, docker socket or publisher secrets (#192)
 
 ## Tracks
@@ -44,7 +44,7 @@ _Why it serves the approach:_ Agents get one interface while execution state sta
 
 ### Remote front door
 
-One first-party remote MCP entry (Cloudflare Worker + OAuth + private route to the gateway) for Claude, ChatGPT and other clients; ChatGPT App surface per #55 builds on it, not on a second backend (#191).
+One first-party remote MCP entry for Claude, ChatGPT and other clients, with gateway-owned OAuth and an optional Cloudflare ingress adapter under ADR-0007. ChatGPT App surface per #55 uses that same gateway contract (#191); human connector acceptance remains to be proved.
 
 _Why it serves the approach:_ Vendor remote stays unnecessary only when clients have a first-party way in.
 
