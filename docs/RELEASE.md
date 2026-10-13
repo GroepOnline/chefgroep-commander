@@ -10,7 +10,7 @@ This document is the cut procedure. Install and activation live in `docs/MIGRATI
 
 Bump that one number, then let the check fail until every first-party package matches.
 
-The read-only readiness check accepts an existing same-version tag on an ancestor only when later main changes are confined to `.github/`, `docs/`, `tests/`, `wiki/`, or the readiness script itself. Publication repairs can therefore reuse immutable source. Product source changes, deletions, renames out of source, unknown paths, and unrelated tags still require a version bump. This does not move the tag or authorize a new cut.
+The read-only readiness check accepts an existing same-version tag on an ancestor only when later main changes are confined to `.github/`, `docs/`, `tests/`, `wiki/`, the readiness script itself, or `scripts/publish-release-images.sh`. Publication repairs can therefore reuse immutable source. Product source changes, deletions, renames out of source, unknown paths, and unrelated tags still require a version bump. This does not move the tag or authorize a new cut.
 
 ## Cut sequence
 
@@ -72,6 +72,12 @@ CLI/daemon; PR verification/build jobs receive neither registry credentials nor
 package-write permissions. Its runner group remains pinned to the `main` workflow
 ref; release tags are explicit dispatch inputs, not runner-group policy entries.
 No new runner pool is introduced.
+
+The image publication shell script comes from the exact reviewed main dispatch
+commit, allowing publication repairs without moving the source tag. Its verified
+runtime tarballs, Dockerfile and gateway smoke still come from the immutable tag.
+The binary identity probe uses the native CLI's usage contract (exit 2 plus its
+usage diagnostic); the subsequent MCP smoke must independently pass.
 
 The container base is a pinned official Node 22.22.1 Bookworm multi-platform index;
 the Dockerfile has no RUN, dependency install or native compilation. The image runs

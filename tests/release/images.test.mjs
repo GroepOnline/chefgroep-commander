@@ -27,7 +27,9 @@ function fixture(t, mode = 'absent', hostArch = 'x86_64') {
     );
   }
   const log = path.join(dir, 'docker.log');
-  fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\nprintf "%s\\n" "$IMAGE_TEST_HOST_ARCH"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'uname'), '#!/bin/sh\nprintf "%s\\n" "$IMAGE_TEST_HOST_ARCH"\n', {
+    mode: 0o755,
+  });
   fs.writeFileSync(
     path.join(bin, 'docker'),
     `#!/usr/bin/env node
@@ -73,8 +75,13 @@ test('image publication contract uses both verified tarballs and immutable platf
   assert.equal(calls.filter((args) => args[0] === 'run').length, 4);
   const firstPush = calls.findIndex((args) => args[0] === 'push');
   assert.equal(calls.slice(0, firstPush).filter((args) => args[0] === 'run').length, 4);
-  for (const [arch, target] of [['amd64', 'x86_64-unknown-linux-gnu'], ['arm64', 'aarch64-unknown-linux-gnu']]) {
-    const probes = calls.filter((args) => args[0] === 'run' && args.includes(`--platform=linux/${arch}`));
+  for (const [arch, target] of [
+    ['amd64', 'x86_64-unknown-linux-gnu'],
+    ['arm64', 'aarch64-unknown-linux-gnu'],
+  ]) {
+    const probes = calls.filter(
+      (args) => args[0] === 'run' && args.includes(`--platform=linux/${arch}`)
+    );
     assert.equal(probes.length, 2);
     assert.ok(probes.some((args) => args.at(-1) === target));
   }
@@ -99,11 +106,52 @@ test('ARM publisher records native ARM and emulated AMD probes separately', (t) 
   assert.equal(receipt.arm64_runtime_probe_emulated, false);
 });
 
+test('the actual image identity probe accepts native CLI usage and rejects broken execution', (t) => {
+  const f = fixture(t);
+  assert.equal(f.run().status, 0);
+  const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
+  const args = calls.find((call) => call[0] === 'run' && call.includes('-e'));
+  const image = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-native-probe-'));
+  t.after(() => fs.rmSync(image, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(image, 'bin'));
+  fs.writeFileSync(path.join(image, 'package.json'), '{"version":"0.2.5"}');
+  for (const [body, accepted] of [
+    ['echo "commanderd: usage: commanderd" >&2; exit 2', true],
+    ['echo "commanderd: usage: commanderd" >&2; exit 0', false],
+    ['echo "loader unavailable" >&2; exit 2', false],
+    ['kill -TERM $$', false],
+  ]) {
+    const binary = `#!/bin/sh\n${body}\n`;
+    fs.writeFileSync(path.join(image, 'bin/commanderd'), binary, { mode: 0o755 });
+    fs.writeFileSync(
+      path.join(image, 'release-manifest.json'),
+      JSON.stringify({
+        git_sha: sha,
+        version: '0.2.5',
+        native_target: 'x86_64-unknown-linux-gnu',
+        commanderd_path: 'bin/commanderd',
+        commanderd_sha256: crypto.createHash('sha256').update(binary).digest('hex'),
+      })
+    );
+    const result = spawnSync(process.execPath, args.slice(args.indexOf('-e')), {
+      cwd: image,
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+    assert.equal(result.status === 0, accepted, `${body}\n${result.stderr}`);
+  }
+});
+
 test('a failed second architecture probe prevents every registry write', (t) => {
   const f = fixture(t, 'arm64-fails');
   assert.notEqual(f.run().status, 0);
   const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
-  assert.ok(calls.every((args) => args[0] !== 'push' && !(args[0] === 'manifest' && ['create', 'push'].includes(args[1]))));
+  assert.ok(
+    calls.every(
+      (args) =>
+        args[0] !== 'push' && !(args[0] === 'manifest' && ['create', 'push'].includes(args[1]))
+    )
+  );
 });
 
 test('unsupported publisher architecture fails before registry access', (t) => {

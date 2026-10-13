@@ -11,12 +11,18 @@ const workflow = fs.readFileSync(path.join(root, '.github/workflows/release.yml'
 const script = path.join(root, 'scripts/check-release-readiness.sh');
 
 test('release readiness cannot tag, publish or obtain write permissions', () => {
-  assert.doesNotMatch(workflow, /contents:\s*write|\bgit\s+push\b|\bgh\s+release\s+(?:create|edit|upload)\b/);
+  assert.doesNotMatch(
+    workflow,
+    /contents:\s*write|\bgit\s+push\b|\bgh\s+release\s+(?:create|edit|upload)\b/
+  );
   assert.match(workflow, /contents:\s*read/);
   assert.match(workflow, /persist-credentials:\s*false/);
   assert.match(workflow, /bash scripts\/check-release-readiness\.sh/);
   assert.match(workflow, /refs\/heads\/main/);
-  const publisher = fs.readFileSync(path.join(root, '.github/workflows/release-artifact.yml'), 'utf8');
+  const publisher = fs.readFileSync(
+    path.join(root, '.github/workflows/release-artifact.yml'),
+    'utf8'
+  );
   assert.match(publisher, /Gate and publish GitHub Release/);
 });
 
@@ -46,15 +52,20 @@ function fixture(t) {
   fs.mkdirSync(path.join(dir, 'scripts'));
   fs.mkdirSync(path.join(dir, '.github/workflows'), { recursive: true });
   fs.copyFileSync(script, path.join(dir, 'scripts/check-release-readiness.sh'));
-  fs.copyFileSync(path.join(root, 'scripts/check-version-sync.mjs'),
-    path.join(dir, 'scripts/check-version-sync.mjs'));
+  fs.copyFileSync(
+    path.join(root, 'scripts/check-version-sync.mjs'),
+    path.join(dir, 'scripts/check-version-sync.mjs')
+  );
   fs.writeFileSync(path.join(dir, 'package.json'), '{"version":"0.2.5"}\n');
   fs.writeFileSync(
     path.join(dir, 'package-lock.json'),
-    '{"version":"0.2.5","lockfileVersion":3,"packages":{"":{"version":"0.2.5"}}}\n',
+    '{"version":"0.2.5","lockfileVersion":3,"packages":{"":{"version":"0.2.5"}}}\n'
   );
   fs.writeFileSync(path.join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.2.5"\n');
-  fs.writeFileSync(path.join(dir, '.github/workflows/release-artifact.yml'), 'name: trusted publisher\n');
+  fs.writeFileSync(
+    path.join(dir, '.github/workflows/release-artifact.yml'),
+    'name: trusted publisher\n'
+  );
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.email', 'ci-fixture@example.invalid');
   git(dir, 'config', 'user.name', 'CI Fixture');
@@ -65,7 +76,9 @@ function fixture(t) {
 
 function preflight(dir, sha, ref = 'refs/heads/main') {
   return spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
-    cwd: dir, encoding: 'utf8', timeout: 5000,
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: 5000,
     env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: ref },
   });
 }
@@ -102,6 +115,7 @@ test('later main can repair orchestration while preserving the immutable tag', (
   const { dir, sha } = fixture(t);
   git(dir, 'tag', '-a', 'v0.2.5', '-m', 'already cut');
   fs.appendFileSync(path.join(dir, '.github/workflows/release-artifact.yml'), '# login repair\n');
+  fs.writeFileSync(path.join(dir, 'scripts/publish-release-images.sh'), '# repaired publisher\n');
   fs.mkdirSync(path.join(dir, 'docs'));
   fs.writeFileSync(path.join(dir, 'docs/release.md'), 'Publication clarification\n');
   git(dir, 'add', '.');
