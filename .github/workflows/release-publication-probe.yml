@@ -1,6 +1,11 @@
 name: Commander publication probe (read-only)
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/release-publication-probe.yml
+      - .github/scripts/probe-release-publication.mjs
+      - tests/release/publication-probe.test.mjs
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
@@ -11,12 +16,28 @@ permissions:
   attestations: read
 
 concurrency:
-  group: commander-publication-probe
-  cancel-in-progress: false
+  group: commander-publication-probe-${{ github.event.pull_request.number || 'main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  unit:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Verify collector syntax and negative evidence handling
+        run: |
+          node --check .github/scripts/probe-release-publication.mjs
+          node --test tests/release/publication-probe.test.mjs
+
   publication:
-    if: github.repository == 'GroepOnline/chefgroep-commander' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.repository == 'GroepOnline/chefgroep-commander' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
