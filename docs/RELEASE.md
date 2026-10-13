@@ -10,7 +10,7 @@ This document is the cut procedure. Install and activation live in `docs/MIGRATI
 
 Bump that one number, then let the check fail until every first-party package matches.
 
-The read-only readiness check accepts an existing same-version tag on an ancestor only when later main changes are confined to `.github/`, `docs/`, `tests/`, `wiki/`, the readiness script itself, or `scripts/publish-release-images.sh`. Publication repairs can therefore reuse immutable source. Product source changes, deletions, renames out of source, unknown paths, and unrelated tags still require a version bump. This does not move the tag or authorize a new cut.
+The read-only readiness check accepts an existing same-version tag on an ancestor only when later main changes are confined to `.github/`, `docs/`, `tests/`, `wiki/`, the readiness script itself, or `scripts/publish-release-images.sh`. Publication repairs can therefore reuse immutable source. Changes or deletions of product source, renames out of source, unknown paths, and unrelated tags still require a version bump. The main-owned publication script must remain present. This does not move the tag or authorize a new cut.
 
 ## Cut sequence
 

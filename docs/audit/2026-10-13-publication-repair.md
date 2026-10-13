@@ -28,6 +28,12 @@ artifacts, Dockerfile and gateway probe remain bound to the existing immutable
 tag. Readiness permits this specific publication script to change without
 claiming that product source changed.
 
+Discussion reconciliation identified a missing publication-script preflight:
+deleting the main-owned wrapper could pass the path allowlist even though the
+publisher would later fail closed. Readiness now requires that script to exist,
+with a regression test. Metadata/documentation deletion is distinct from product
+source deletion in the release instructions.
+
 There are no new network destinations, credentials, public listeners or host
 services. Local verification exercises the actual embedded identity probe and
 the main-script selection/failure boundary. All 91 focused release, readiness,

@@ -66,6 +66,7 @@ function fixture(t) {
     path.join(dir, '.github/workflows/release-artifact.yml'),
     'name: trusted publisher\n'
   );
+  fs.writeFileSync(path.join(dir, 'scripts/publish-release-images.sh'), '# image publisher\n');
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.email', 'ci-fixture@example.invalid');
   git(dir, 'config', 'user.name', 'CI Fixture');
@@ -159,6 +160,17 @@ test('an unrelated tag cannot be reused even when the tree matches', (t) => {
   const r = preflight(dir, sha);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /not an ancestor/);
+});
+
+test('deleting the main-owned publication script cannot pass readiness', (t) => {
+  const { dir } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable source');
+  fs.unlinkSync(path.join(dir, 'scripts/publish-release-images.sh'));
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'remove publisher');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /image publication script missing/);
 });
 
 test('reject non-main events and mismatched checked-out commits', (t) => {

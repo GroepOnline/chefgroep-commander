@@ -33,6 +33,10 @@ VERSION="$(node -p 'require("./package.json").version')"
   echo 'trusted artifact publisher missing' >&2
   exit 1
 }
+[[ -f scripts/publish-release-images.sh ]] || {
+  echo 'image publication script missing' >&2
+  exit 1
+}
 TAG="v${VERSION}"
 if git show-ref --verify --quiet "refs/tags/$TAG"; then
   TAG_SHA="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
