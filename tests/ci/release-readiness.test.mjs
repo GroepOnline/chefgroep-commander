@@ -190,6 +190,7 @@ test('publisher enforces the main-to-tag gate before executing the tagged source
   const publisher = fs.readFileSync(path.join(root, '.github/workflows/release-artifact.yml'), 'utf8');
   const publish = publisher.split('\n  publish:\n')[1];
   assert.ok(publish, 'missing trusted publisher job');
+  assert.ok(publish.includes('RELEASE_TAG: ${{ inputs.release_tag }}'));
   const gate = publish.indexOf('bash scripts/check-release-readiness.sh');
   const pin = publish.indexOf('install -m 0500 scripts/publish-release-images.sh');
   const checkout = publish.indexOf('git checkout --detach "$SOURCE_SHA"');
@@ -229,4 +230,19 @@ test('an unrelated workflow cannot change under an immutable release tag', (t) =
   const refused = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /version bump before cutting/);
+});
+
+test('publication rejects dispatch tag different from current main version, even when tag does not exist', (t) => {
+  const { dir, sha } = fixture(t);
+  const mismatch = spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
+    cwd: dir, encoding: 'utf8', timeout: 5000,
+    env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: 'refs/heads/main', RELEASE_TAG: 'v0.3.0' },
+  });
+  assert.equal(mismatch.status, 1);
+  assert.match(mismatch.stderr, /disagrees with main version/);
+  const valid = spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
+    cwd: dir, encoding: 'utf8', timeout: 5000,
+    env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: 'refs/heads/main', RELEASE_TAG: 'v0.2.5' },
+  });
+  assert.equal(valid.status, 0, valid.stderr);
 });

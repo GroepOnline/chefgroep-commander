@@ -234,6 +234,8 @@ jobs:
         with:
           node-version: '22'
       - name: Enforce main-to-tag publication boundary and pin trusted publisher helper
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail

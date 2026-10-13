@@ -34,6 +34,10 @@ VERSION="$(node -p 'require("./package.json").version')"
   exit 1
 }
 TAG="v${VERSION}"
+if [[ -n "${RELEASE_TAG:-}" && "${RELEASE_TAG}" != "$TAG" ]]; then
+  echo "release preflight dispatch tag ${RELEASE_TAG} disagrees with main version $TAG; use a matching release version" >&2
+  exit 1
+fi
 if git show-ref --verify --quiet "refs/tags/$TAG"; then
   TAG_SHA="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
   if [[ "$TAG_SHA" == "$GITHUB_SHA" ]]; then
