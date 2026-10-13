@@ -219,3 +219,14 @@ test('same-version main can repair the trusted publisher helper, not arbitrary e
   assert.equal(refused.status, 1);
   assert.match(refused.stderr, /version bump before cutting/);
 });
+
+test('an unrelated workflow cannot change under an immutable release tag', (t) => {
+  const { dir } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable release source');
+  fs.writeFileSync(path.join(dir, '.github/workflows/ci.yml'), 'name: arbitrary executable CI\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'add executable unrelated workflow');
+  const refused = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /version bump before cutting/);
+});
