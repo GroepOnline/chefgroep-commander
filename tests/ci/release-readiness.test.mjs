@@ -184,3 +184,38 @@ test('release readiness refuses a commit without its npm lockfile', (t) => {
   assert.equal(r.status, 1);
   assert.match(r.stderr, /missing root package-lock\.json/);
 });
+
+
+test('publisher enforces the main-to-tag gate before executing the tagged source', () => {
+  const publisher = fs.readFileSync(path.join(root, '.github/workflows/release-artifact.yml'), 'utf8');
+  const publish = publisher.split('\n  publish:\n')[1];
+  assert.ok(publish, 'missing trusted publisher job');
+  const gate = publish.indexOf('bash scripts/check-release-readiness.sh');
+  const pin = publish.indexOf('install -m 0500 scripts/publish-release-images.sh');
+  const checkout = publish.indexOf('git checkout --detach "$SOURCE_SHA"');
+  const execute = publish.indexOf('bash "$COMMANDER_PUBLISH_HELPER"');
+  assert.ok(gate >= 0 && gate < pin && pin < checkout && checkout < execute,
+    'publisher must check main before pinning helper, then checkout immutable tag');
+  assert.doesNotMatch(publish, /bash scripts\/publish-release-images\.sh/);
+  const helper = fs.readFileSync(path.join(root, 'scripts/publish-release-images.sh'), 'utf8');
+  assert.match(helper, /spawnSync\("\.\/bin\/commanderd", \[\]/);
+  assert.doesNotMatch(helper, /spawnSync\("\.\/bin\/commanderd", \["--help"\]/);
+});
+
+test('same-version main can repair the trusted publisher helper, not arbitrary executable paths', (t) => {
+  const { dir } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable release source');
+  fs.writeFileSync(path.join(dir, 'scripts/publish-release-images.sh'), '# publication-only fix\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'repair publisher helper');
+  const accepted = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(accepted.status, 0, accepted.stderr);
+
+  fs.mkdirSync(path.join(dir, '.github/scripts'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.github/scripts/payload.js'), 'export const runtime = true;\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'inject executable under github configuration');
+  const refused = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /version bump before cutting/);
+});

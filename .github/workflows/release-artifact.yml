@@ -230,10 +230,19 @@ jobs:
             echo "SOURCE_SHA=$SOURCE_SHA"
             echo "MAIN_SHA=$DISPATCH_SHA"
           } >> "$GITHUB_ENV"
-          git checkout --detach "$SOURCE_SHA"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Enforce main-to-tag publication boundary and pin trusted publisher helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Main is the exact protected dispatch commit, checked above.
+          bash scripts/check-release-readiness.sh
+          trusted_helper="$RUNNER_TEMP/commander-publish-release-images.sh"
+          install -m 0500 scripts/publish-release-images.sh "$trusted_helper"
+          echo "COMMANDER_PUBLISH_HELPER=$trusted_helper" >> "$GITHUB_ENV"
+          git checkout --detach "$SOURCE_SHA"
       - name: Verify release versions after the main-history latch
         run: node scripts/check-version-sync.mjs
       - name: Install pinned GitHub CLI
@@ -307,7 +316,7 @@ jobs:
           # Keep this private client config through image attestation. The pinned
           # OCI reader uses HOME/.docker/config.json rather than DOCKER_CONFIG.
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          bash scripts/publish-release-images.sh "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
+          bash "$COMMANDER_PUBLISH_HELPER" "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
           assets+=(dist/release-image.json)
           printf '\nPlugin skills: 9 first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' >> "$notes"
           gh release create "$TAG" "${assets[@]}" \
