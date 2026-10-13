@@ -33,6 +33,10 @@ VERSION="$(node -p 'require("./package.json").version')"
   echo 'trusted artifact publisher missing' >&2
   exit 1
 }
+[[ -f scripts/publish-release-images.sh ]] || {
+  echo 'image publication script missing' >&2
+  exit 1
+}
 TAG="v${VERSION}"
 if git show-ref --verify --quiet "refs/tags/$TAG"; then
   TAG_SHA="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
@@ -50,7 +54,7 @@ if git show-ref --verify --quiet "refs/tags/$TAG"; then
     git diff --no-renames --name-only -z "$TAG_SHA" "$GITHUB_SHA" > "$changes"
     while IFS= read -r -d '' changed; do
       case "$changed" in
-        .github/*|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh) ;;
+        .github/*|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/publish-release-images.sh) ;;
         *)
           echo "${TAG} belongs to ${TAG_SHA}; changed product source requires a version bump before cutting" >&2
           exit 1

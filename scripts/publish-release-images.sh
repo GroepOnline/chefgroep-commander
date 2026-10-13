@@ -56,8 +56,9 @@ for index in 0 1; do
       if (JSON.parse(fs.readFileSync("package.json")).version !== manifest.version) throw Error("image version mismatch");
       const binary = fs.readFileSync(manifest.commanderd_path);
       if (crypto.createHash("sha256").update(binary).digest("hex") !== manifest.commanderd_sha256) throw Error("image native digest mismatch");
-      const probe = cp.spawnSync("./bin/commanderd", ["--help"], { encoding: "utf8" });
-      if (probe.status !== 0) throw Error("image native binary unusable");
+      // The native CLI reports usage with exit 2, as the artifact build probe does.
+      const probe = cp.spawnSync("./bin/commanderd", [], { encoding: "utf8", timeout: 15000 });
+      if (probe.error || probe.status !== 2 || !probe.stderr.includes("usage: commanderd")) throw Error("image native binary unusable");
     ' "$SHA" "${TAG#v}" "${targets[$index]}"
   docker run --rm --platform="linux/$arch" --network none --read-only --tmpfs /tmp:rw,nosuid,size=64m \
       --entrypoint node "$ref" scripts/ci/native-gateway-smoke.mjs ./bin/commanderd

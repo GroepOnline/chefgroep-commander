@@ -307,7 +307,11 @@ jobs:
           # Keep this private client config through image attestation. The pinned
           # OCI reader uses HOME/.docker/config.json rather than DOCKER_CONFIG.
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          bash scripts/publish-release-images.sh "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
+          # Publication repairs belong to the reviewed main dispatch. The
+          # verified runtime, Dockerfile and gateway probe remain tag-owned.
+          # pipefail also rejects a missing publication script before release creation.
+          git show "$MAIN_SHA:scripts/publish-release-images.sh" |
+            bash -s -- "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
           assets+=(dist/release-image.json)
           printf '\nPlugin skills: 9 first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' >> "$notes"
           gh release create "$TAG" "${assets[@]}" \
