@@ -1,0 +1,43 @@
+name: Commander publication probe (read-only)
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+  attestations: read
+
+concurrency:
+  group: commander-publication-probe
+  cancel-in-progress: false
+
+jobs:
+  publication:
+    if: github.repository == 'GroepOnline/chefgroep-commander' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22'
+      - name: Inspect publication and immutable provenance without publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v0.3.0
+          PROBE_OUT: ${{ runner.temp }}/commander-publication.json
+        run: node .github/scripts/probe-release-publication.mjs
+      - name: Save fail-closed machine-readable receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: commander-publication-probe-${{ github.run_id }}
+          path: ${{ runner.temp }}/commander-publication.json
+          if-no-files-found: warn
+          retention-days: 14
