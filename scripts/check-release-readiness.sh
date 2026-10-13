@@ -60,7 +60,7 @@ if git show-ref --verify --quiet "refs/tags/$TAG"; then
       case "$changed" in
         .github/workflows/release.yml|.github/workflows/release-artifact.yml|\
         .github/workflows/release-publication-probe.yml|.github/scripts/probe-release-publication.mjs|\
-        STRATEGY.md|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/publish-release-images.sh) ;;
+        STRATEGY.md|deploy/ci-runners/README.md|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/publish-release-images.sh) ;;
         *)
           echo "${TAG} belongs to ${TAG_SHA}; changed product source requires a version bump before cutting" >&2
           exit 1

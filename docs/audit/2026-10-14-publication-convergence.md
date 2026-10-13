@@ -11,8 +11,9 @@ without rewriting their branch refs. The publication helper and both native/MCP
 image probes from #186 remain unchanged.
 
 The combined review found that #189's narrower readiness paths rejected #194's
-read-only probe and #193's root strategy document. Only those three concrete
-metadata/evidence paths are added to the exception. Regressions prove that the
+read-only probe and #193's root strategy document. Those three concrete
+metadata/evidence paths and the runner README documenting that probe are added
+to the exception. Regressions prove that the
 immutable tag stays unchanged and unrelated GitHub scripts, unrelated workflows,
 runtime changes and source renames still require a version bump.
 

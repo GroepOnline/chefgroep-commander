@@ -268,6 +268,8 @@ test('publication evidence and strategy updates preserve the immutable source ta
     'name: read-only evidence\n'
   );
   fs.writeFileSync(path.join(dir, 'STRATEGY.md'), 'Release acceptance plan\n');
+  fs.mkdirSync(path.join(dir, 'deploy/ci-runners'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'deploy/ci-runners/README.md'), 'Read-only evidence lane\n');
   git(dir, 'add', '.');
   git(dir, 'commit', '-qm', 'add publication evidence and strategy');
   const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
