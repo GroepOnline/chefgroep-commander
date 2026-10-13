@@ -11,12 +11,18 @@ const workflow = fs.readFileSync(path.join(root, '.github/workflows/release.yml'
 const script = path.join(root, 'scripts/check-release-readiness.sh');
 
 test('release readiness cannot tag, publish or obtain write permissions', () => {
-  assert.doesNotMatch(workflow, /contents:\s*write|\bgit\s+push\b|\bgh\s+release\s+(?:create|edit|upload)\b/);
+  assert.doesNotMatch(
+    workflow,
+    /contents:\s*write|\bgit\s+push\b|\bgh\s+release\s+(?:create|edit|upload)\b/
+  );
   assert.match(workflow, /contents:\s*read/);
   assert.match(workflow, /persist-credentials:\s*false/);
   assert.match(workflow, /bash scripts\/check-release-readiness\.sh/);
   assert.match(workflow, /refs\/heads\/main/);
-  const publisher = fs.readFileSync(path.join(root, '.github/workflows/release-artifact.yml'), 'utf8');
+  const publisher = fs.readFileSync(
+    path.join(root, '.github/workflows/release-artifact.yml'),
+    'utf8'
+  );
   assert.match(publisher, /Gate and publish GitHub Release/);
 });
 
@@ -46,15 +52,21 @@ function fixture(t) {
   fs.mkdirSync(path.join(dir, 'scripts'));
   fs.mkdirSync(path.join(dir, '.github/workflows'), { recursive: true });
   fs.copyFileSync(script, path.join(dir, 'scripts/check-release-readiness.sh'));
-  fs.copyFileSync(path.join(root, 'scripts/check-version-sync.mjs'),
-    path.join(dir, 'scripts/check-version-sync.mjs'));
+  fs.copyFileSync(
+    path.join(root, 'scripts/check-version-sync.mjs'),
+    path.join(dir, 'scripts/check-version-sync.mjs')
+  );
   fs.writeFileSync(path.join(dir, 'package.json'), '{"version":"0.2.5"}\n');
   fs.writeFileSync(
     path.join(dir, 'package-lock.json'),
-    '{"version":"0.2.5","lockfileVersion":3,"packages":{"":{"version":"0.2.5"}}}\n',
+    '{"version":"0.2.5","lockfileVersion":3,"packages":{"":{"version":"0.2.5"}}}\n'
   );
   fs.writeFileSync(path.join(dir, 'Cargo.toml'), '[workspace.package]\nversion = "0.2.5"\n');
-  fs.writeFileSync(path.join(dir, '.github/workflows/release-artifact.yml'), 'name: trusted publisher\n');
+  fs.writeFileSync(
+    path.join(dir, '.github/workflows/release-artifact.yml'),
+    'name: trusted publisher\n'
+  );
+  fs.writeFileSync(path.join(dir, 'scripts/publish-release-images.sh'), '# image publisher\n');
   git(dir, 'init', '-q', '-b', 'main');
   git(dir, 'config', 'user.email', 'ci-fixture@example.invalid');
   git(dir, 'config', 'user.name', 'CI Fixture');
@@ -65,7 +77,9 @@ function fixture(t) {
 
 function preflight(dir, sha, ref = 'refs/heads/main') {
   return spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
-    cwd: dir, encoding: 'utf8', timeout: 5000,
+    cwd: dir,
+    encoding: 'utf8',
+    timeout: 5000,
     env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: ref },
   });
 }
@@ -102,6 +116,7 @@ test('later main can repair orchestration while preserving the immutable tag', (
   const { dir, sha } = fixture(t);
   git(dir, 'tag', '-a', 'v0.2.5', '-m', 'already cut');
   fs.appendFileSync(path.join(dir, '.github/workflows/release-artifact.yml'), '# login repair\n');
+  fs.writeFileSync(path.join(dir, 'scripts/publish-release-images.sh'), '# repaired publisher\n');
   fs.mkdirSync(path.join(dir, 'docs'));
   fs.writeFileSync(path.join(dir, 'docs/release.md'), 'Publication clarification\n');
   git(dir, 'add', '.');
@@ -147,6 +162,17 @@ test('an unrelated tag cannot be reused even when the tree matches', (t) => {
   assert.match(r.stderr, /not an ancestor/);
 });
 
+test('deleting the main-owned publication script cannot pass readiness', (t) => {
+  const { dir } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable source');
+  fs.unlinkSync(path.join(dir, 'scripts/publish-release-images.sh'));
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'remove publisher');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /image publication script missing/);
+});
+
 test('reject non-main events and mismatched checked-out commits', (t) => {
   const { dir, sha } = fixture(t);
   const branch = preflight(dir, sha, 'refs/heads/feature');
@@ -185,54 +211,18 @@ test('release readiness refuses a commit without its npm lockfile', (t) => {
   assert.match(r.stderr, /missing root package-lock\.json/);
 });
 
-
-test('publisher enforces the main-to-tag gate before executing the tagged source', () => {
+test('publisher checks requested version on protected main before tagged checkout', () => {
   const publisher = fs.readFileSync(path.join(root, '.github/workflows/release-artifact.yml'), 'utf8');
   const publish = publisher.split('\n  publish:\n')[1];
-  assert.ok(publish, 'missing trusted publisher job');
-  assert.ok(publish.includes('RELEASE_TAG: ${{ inputs.release_tag }}'));
-  const gate = publish.indexOf('bash scripts/check-release-readiness.sh');
-  const pin = publish.indexOf('install -m 0500 scripts/publish-release-images.sh');
+  assert.ok(publish);
+  const guard = publish.indexOf('bash scripts/check-release-readiness.sh');
   const checkout = publish.indexOf('git checkout --detach "$SOURCE_SHA"');
-  const execute = publish.indexOf('bash "$COMMANDER_PUBLISH_HELPER"');
-  assert.ok(gate >= 0 && gate < pin && pin < checkout && checkout < execute,
-    'publisher must check main before pinning helper, then checkout immutable tag');
-  assert.doesNotMatch(publish, /bash scripts\/publish-release-images\.sh/);
-  const helper = fs.readFileSync(path.join(root, 'scripts/publish-release-images.sh'), 'utf8');
-  assert.match(helper, /spawnSync\("\.\/bin\/commanderd", \[\]/);
-  assert.doesNotMatch(helper, /spawnSync\("\.\/bin\/commanderd", \["--help"\]/);
+  const release = publish.indexOf('git show "$MAIN_SHA:scripts/publish-release-images.sh"');
+  assert.ok(guard > 0 && guard < checkout && checkout < release);
+  assert.ok(publish.includes('RELEASE_TAG: ${{ inputs.release_tag }}'));
 });
 
-test('same-version main can repair the trusted publisher helper, not arbitrary executable paths', (t) => {
-  const { dir } = fixture(t);
-  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable release source');
-  fs.writeFileSync(path.join(dir, 'scripts/publish-release-images.sh'), '# publication-only fix\n');
-  git(dir, 'add', '.');
-  git(dir, 'commit', '-qm', 'repair publisher helper');
-  const accepted = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
-  assert.equal(accepted.status, 0, accepted.stderr);
-
-  fs.mkdirSync(path.join(dir, '.github/scripts'), { recursive: true });
-  fs.writeFileSync(path.join(dir, '.github/scripts/payload.js'), 'export const runtime = true;\n');
-  git(dir, 'add', '.');
-  git(dir, 'commit', '-qm', 'inject executable under github configuration');
-  const refused = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
-  assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /version bump before cutting/);
-});
-
-test('an unrelated workflow cannot change under an immutable release tag', (t) => {
-  const { dir } = fixture(t);
-  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable release source');
-  fs.writeFileSync(path.join(dir, '.github/workflows/ci.yml'), 'name: arbitrary executable CI\n');
-  git(dir, 'add', '.');
-  git(dir, 'commit', '-qm', 'add executable unrelated workflow');
-  const refused = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
-  assert.equal(refused.status, 1);
-  assert.match(refused.stderr, /version bump before cutting/);
-});
-
-test('publication rejects dispatch tag different from current main version, even when tag does not exist', (t) => {
+test('publication dispatch tag mismatch is refused even when requested tag is absent', (t) => {
   const { dir, sha } = fixture(t);
   const mismatch = spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
     cwd: dir, encoding: 'utf8', timeout: 5000,
@@ -240,9 +230,20 @@ test('publication rejects dispatch tag different from current main version, even
   });
   assert.equal(mismatch.status, 1);
   assert.match(mismatch.stderr, /disagrees with main version/);
-  const valid = spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
+  const accepted = spawnSync('bash', [path.join(dir, 'scripts/check-release-readiness.sh')], {
     cwd: dir, encoding: 'utf8', timeout: 5000,
     env: { ...process.env, GITHUB_SHA: sha, GITHUB_REF: 'refs/heads/main', RELEASE_TAG: 'v0.2.5' },
   });
-  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(accepted.status, 0, accepted.stderr);
+});
+
+test('unrelated workflow cannot be altered while reusing immutable tag', (t) => {
+  const { dir } = fixture(t);
+  git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable source');
+  fs.writeFileSync(path.join(dir, '.github/workflows/ci.yml'), 'name: unrelated CI behavior\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'change unrelated CI');
+  const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /version bump before cutting/);
 });

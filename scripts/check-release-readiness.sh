@@ -33,6 +33,10 @@ VERSION="$(node -p 'require("./package.json").version')"
   echo 'trusted artifact publisher missing' >&2
   exit 1
 }
+[[ -f scripts/publish-release-images.sh ]] || {
+  echo 'image publication script missing' >&2
+  exit 1
+}
 TAG="v${VERSION}"
 if [[ -n "${RELEASE_TAG:-}" && "${RELEASE_TAG}" != "$TAG" ]]; then
   echo "release preflight dispatch tag ${RELEASE_TAG} disagrees with main version $TAG; use a matching release version" >&2

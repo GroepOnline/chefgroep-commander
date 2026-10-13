@@ -180,3 +180,62 @@ test('publication verification binds all artifacts to the dispatch certificate a
   );
   assert.match(step('Save publication verification'), /if-no-files-found: error/);
 });
+
+test('image publication executes the exact main repair while preserving tagged source and fails closed if absent', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-main-publisher-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'scripts'));
+  const script = path.join(root, 'scripts/publish-release-images.sh');
+  const git = (...args) => {
+    const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Release Fixture');
+  git('config', 'user.email', 'release@example.invalid');
+  fs.writeFileSync(script, 'echo "stale tagged publisher"; exit 1\n');
+  git('add', '.');
+  git('commit', '-qm', 'immutable source');
+  const source = git('rev-parse', 'HEAD');
+  fs.writeFileSync(script, 'printf "reviewed repair:%s:%s\\n" "$1" "$2"\n');
+  git('add', '.');
+  git('commit', '-qm', 'publication repair');
+  const main = git('rev-parse', 'HEAD');
+  fs.unlinkSync(script);
+  git('add', '.');
+  git('commit', '-qm', 'missing publisher');
+  const missing = git('rev-parse', 'HEAD');
+  git('checkout', '-q', '--detach', source);
+  const command = step('Gate and publish GitHub Release').match(
+    /git show "\$MAIN_SHA:scripts\/publish-release-images\.sh" \|\n\s+bash -s --[^\n]+/
+  )?.[0];
+  assert.ok(command, 'publication must select the exact main script');
+  for (const [dispatch, accepted] of [
+    [main, true],
+    [missing, false],
+  ]) {
+    const marker = path.join(root, `published-${dispatch}`);
+    const result = spawnSync(
+      '/bin/bash',
+      ['-c', `set -euo pipefail\n${command}\ntouch "$MARKER"`],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        timeout: 5000,
+        env: {
+          ...process.env,
+          MAIN_SHA: dispatch,
+          SOURCE_SHA: source,
+          TAG: 'v0.3.0',
+          GITHUB_REPOSITORY: 'fixture/commander',
+          MARKER: marker,
+        },
+      }
+    );
+    assert.equal(result.status === 0, accepted, result.stderr);
+    assert.equal(fs.existsSync(marker), accepted);
+    if (accepted) assert.equal(result.stdout, `reviewed repair:v0.3.0:${source}\n`);
+    assert.equal(git('rev-parse', 'HEAD'), source);
+  }
+});
