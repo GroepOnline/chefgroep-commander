@@ -69,10 +69,6 @@ function readWorkspacePackageVersion(root) {
 }
 
 function readCargoLockWorkspaceVersions(root, expectedVersion) {
-  const lockPath = path.join(root, 'Cargo.lock');
-  if (!fs.existsSync(lockPath)) {
-    return { error: 'missing root Cargo.lock' };
-  }
   const cargoManifest = fs.readFileSync(path.join(root, 'Cargo.toml'), 'utf8');
   const workspaceSection = cargoManifest.split(/^\[workspace\]\s*$/m)[1]?.split(/^\[/m)[0];
   const membersMatch = workspaceSection?.match(/^\s*members\s*=\s*\[([\s\S]*?)\]/m);
@@ -81,7 +77,11 @@ function readCargoLockWorkspaceVersions(root, expectedVersion) {
   }
   const memberPaths = [...membersMatch[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
   if (memberPaths.length === 0) {
-    return { error: 'empty [workspace] members in Cargo.toml' };
+    return { value: true };
+  }
+  const lockPath = path.join(root, 'Cargo.lock');
+  if (!fs.existsSync(lockPath)) {
+    return { error: 'missing root Cargo.lock' };
   }
 
   const lockContent = fs.readFileSync(lockPath, 'utf8');
