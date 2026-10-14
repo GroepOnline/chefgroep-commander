@@ -6,7 +6,7 @@ This document is the cut procedure. Install and activation live in `docs/MIGRATI
 
 ## Version SSOT
 
-`package.json` `version` is the product version. The Cargo workspace inherits the same value. `scripts/check-version-sync.mjs` fails CI when root npm, first-party `packages/*/package.json`, or `[workspace.package]` drift.
+`package.json` `version` is the product version. The Cargo workspace inherits the same value. `scripts/check-version-sync.mjs` fails CI when root npm, first-party `packages/*/package.json`, `[workspace.package]`, or workspace package versions in `Cargo.lock` drift. Native CI additionally runs Cargo with `--locked` to detect full dependency-resolution drift.
 
 Bump that one number, then let the check fail until every first-party package matches.
 
@@ -127,5 +127,7 @@ root and Cloudflare dependency trees, both-install audit coverage, and preserved
 remote-only work. See [the October 11 consolidation record](audit/2026-10-11-release-consolidation.md).
 The Azure publisher's disabled subscription prompted an authorized migration
 to the BC edge rootless account. Source/CI acceptance and host preparation
-do not imply a published v0.3.0 artifact or product deployment. Publication
+do not imply a published v0.3.0 artifact or product deployment. The immutable
+v0.3.0 tag predates the combined MCP hardening and is not moved; the complete
+release candidate is therefore v0.3.1. Publication
 requires the restricted main-workflow admission and verified tagged dispatch.

@@ -46,7 +46,8 @@ function readPackageLockVersion(root) {
   const rootPackage = lock.packages?.[''];
   const nested = typeof rootPackage?.version === 'string' ? rootPackage.version : '';
   if (!top || !nested) return { error: 'missing root package-lock.json version' };
-  if (top !== nested) return { error: `package-lock version mismatch: top=${top} packages[""]=${nested}` };
+  if (top !== nested)
+    return { error: `package-lock version mismatch: top=${top} packages[""]=${nested}` };
   return { value: top };
 }
 
@@ -65,6 +66,74 @@ function readWorkspacePackageVersion(root) {
     return { error: 'missing [workspace.package] version in Cargo.toml' };
   }
   return { value: versionMatch[1] };
+}
+
+function readCargoLockWorkspaceVersions(root, expectedVersion) {
+  const cargoManifest = fs.readFileSync(path.join(root, 'Cargo.toml'), 'utf8');
+  const workspaceSection = cargoManifest.split(/^\[workspace\]\s*$/m)[1]?.split(/^\[/m)[0];
+  const membersMatch = workspaceSection?.match(/^\s*members\s*=\s*\[([\s\S]*?)\]/m);
+  if (!membersMatch) {
+    if (!fs.existsSync(path.join(root, 'crates'))) {
+      return { value: true };
+    }
+    return { error: 'missing [workspace] members in Cargo.toml' };
+  }
+  const memberPaths = [...membersMatch[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
+  if (memberPaths.length === 0) {
+    return { value: true };
+  }
+  const lockPath = path.join(root, 'Cargo.lock');
+  if (!fs.existsSync(lockPath)) {
+    return { error: 'missing root Cargo.lock' };
+  }
+
+  const lockContent = fs.readFileSync(lockPath, 'utf8');
+  const lockPackages = lockContent
+    .split(/^\[\[package\]\]\s*$/m)
+    .slice(1)
+    .map((block) => ({
+      name: block.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1],
+      version: block.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1],
+    }));
+
+  for (const memberPath of memberPaths) {
+    const manifestPath = path.join(root, memberPath, 'Cargo.toml');
+    if (!fs.existsSync(manifestPath)) {
+      return { error: 'missing Cargo workspace member manifest: ' + memberPath };
+    }
+    const memberText = fs.readFileSync(manifestPath, 'utf8');
+    const packageSection = memberText.split(/^\[package\]\s*$/m)[1]?.split(/^\[/m)[0];
+    const name = packageSection?.match(/^\s*name\s*=\s*"([^"]+)"/m)?.[1];
+    if (!name) {
+      return { error: 'missing Cargo package name: ' + memberPath };
+    }
+    const inheritedVersion = /^\s*version\.workspace\s*=\s*true\s*$/m.test(packageSection);
+    const manifestVersion = inheritedVersion
+      ? expectedVersion
+      : packageSection.match(/^\s*version\s*=\s*"([^"]+)"/m)?.[1];
+    if (manifestVersion !== expectedVersion) {
+      return {
+        error: 'version sync mismatch: ' + memberPath + '/Cargo.toml=' +
+          (manifestVersion ?? 'missing') + ' Cargo.toml workspace.package=' + expectedVersion,
+      };
+    }
+
+    const matches = lockPackages.filter((pkg) => pkg.name === name);
+    if (matches.length !== 1) {
+      return {
+        error: 'Cargo.lock must contain exactly one ' + name +
+          ' package (found ' + matches.length + ')',
+      };
+    }
+    if (matches[0].version !== manifestVersion) {
+      return {
+        error: 'version sync mismatch: Cargo.lock ' + name + '=' +
+          (matches[0].version ?? 'missing') +
+          ' Cargo.toml workspace.package=' + expectedVersion,
+      };
+    }
+  }
+  return { value: true };
 }
 
 function readWorkspaceMemberVersions(root) {
@@ -92,6 +161,19 @@ function readWorkspaceMemberVersions(root) {
   return { value: members };
 }
 
+function readCloudflareContractVersion(root) {
+  const contractPath = path.join(root, 'packages/mcp-cloudflare/src/contract.mjs');
+  if (!fs.existsSync(contractPath)) {
+    return { value: null };
+  }
+  const contract = fs.readFileSync(contractPath, 'utf8');
+  const versionMatch = contract.match(/export const SERVER_VERSION = '([^']+)';/);
+  if (!versionMatch) {
+    return { error: 'missing SERVER_VERSION in packages/mcp-cloudflare/src/contract.mjs' };
+  }
+  return { value: versionMatch[1] };
+}
+
 const ROOT = resolveRoot(process.argv[2]);
 const pkg = readPackageVersion(ROOT);
 if (pkg.error) {
@@ -105,10 +187,11 @@ if (lock.error) {
   process.exit(1);
 }
 if (lock.value !== pkg.value) {
-  console.error(`version sync mismatch: package-lock.json=${lock.value} root package.json=${pkg.value}`);
+  console.error(
+    `version sync mismatch: package-lock.json=${lock.value} root package.json=${pkg.value}`
+  );
   process.exit(1);
 }
-
 
 const cargo = readWorkspacePackageVersion(ROOT);
 if (cargo.error) {
@@ -118,8 +201,14 @@ if (cargo.error) {
 
 if (pkg.value !== cargo.value) {
   console.error(
-    `version sync mismatch: package.json=${pkg.value} Cargo.toml workspace.package=${cargo.value}`,
+    `version sync mismatch: package.json=${pkg.value} Cargo.toml workspace.package=${cargo.value}`
   );
+  process.exit(1);
+}
+
+const cargoLock = readCargoLockWorkspaceVersions(ROOT, cargo.value);
+if (cargoLock.error) {
+  console.error(cargoLock.error);
   process.exit(1);
 }
 
@@ -133,5 +222,17 @@ if (drifted.length > 0) {
   for (const m of drifted) {
     console.error(`version sync mismatch: ${m.name}=${m.version} root package.json=${pkg.value}`);
   }
+  process.exit(1);
+}
+
+const cloudflareContract = readCloudflareContractVersion(ROOT);
+if (cloudflareContract.error) {
+  console.error(cloudflareContract.error);
+  process.exit(1);
+}
+if (cloudflareContract.value !== null && cloudflareContract.value !== pkg.value) {
+  console.error(
+    `version sync mismatch: packages/mcp-cloudflare/src/contract.mjs=${cloudflareContract.value} root package.json=${pkg.value}`
+  );
   process.exit(1);
 }
