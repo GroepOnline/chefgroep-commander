@@ -172,12 +172,19 @@ test('anonymous MCP refuses browser CSRF and DNS-rebinding Host before allocatin
     ]) {
       const rejected = await dispatch(gw, { method: 'POST', headers, body });
       assert.equal(rejected.status, 403, JSON.stringify(headers));
-      assert.equal(rejected.headers['cache-control'], 'no-store');
+      assert.equal(JSON.parse(rejected.body).error, 'forbidden MCP origin or host');
       assert.equal(gw.sessionCount(), 0);
       const preflight = await dispatch(gw, { method: 'OPTIONS', headers });
       assert.equal(preflight.status, 403, JSON.stringify(headers));
       assert.equal(gw.sessionCount(), 0);
     }
+    const { url } = await gw.listen();
+    const realDenied = await fetch(url, { method: 'POST', headers: {
+      origin: 'https://evil.example', 'content-type': 'text/plain',
+    }, body });
+    assert.equal(realDenied.status, 403);
+    assert.equal(realDenied.headers.get('cache-control'), 'no-store');
+    assert.equal(gw.sessionCount(), 0);
   } finally {
     await gw.close();
   }
