@@ -8,7 +8,8 @@
     "node": ">=22.22.1"
   },
   "scripts": {
-    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/evidence/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/execution/*.test.mjs tests/targets/*.test.mjs tests/deploy/*.test.mjs tests/ingress/*.test.mjs tests/ci/*.test.mjs tests/release/*.test.mjs tests/skills/*.test.mjs && npm run check:convergence",
+    "test": "node --test --test-reporter spec tests/golden/*.test.mjs tests/egress/*.test.mjs tests/provenance/*.test.mjs tests/protocol/*.test.mjs tests/evidence/*.test.mjs tests/audit/*.test.mjs tests/jobs/*.test.mjs tests/files/*.test.mjs tests/gateway/*.test.mjs tests/policy/*.test.mjs tests/tasks/*.test.mjs tests/execution/*.test.mjs tests/targets/*.test.mjs tests/deploy/*.test.mjs tests/ingress/*.test.mjs tests/ci/*.test.mjs tests/release/*.test.mjs tests/screen/*.test.mjs tests/skills/*.test.mjs && npm run check:convergence",
+    "test:screen": "node --test --test-reporter spec tests/screen/*.test.mjs",
     "test:skills": "node --test --test-reporter spec tests/skills/*.test.mjs",
     "test:golden": "node --test --test-reporter spec tests/golden/*.test.mjs",
     "test:files": "node --test --test-reporter spec tests/files/*.test.mjs",
