@@ -127,5 +127,7 @@ root and Cloudflare dependency trees, both-install audit coverage, and preserved
 remote-only work. See [the October 11 consolidation record](audit/2026-10-11-release-consolidation.md).
 The Azure publisher's disabled subscription prompted an authorized migration
 to the BC edge rootless account. Source/CI acceptance and host preparation
-do not imply a published v0.3.0 artifact or product deployment. Publication
+do not imply a published v0.3.0 artifact or product deployment. The immutable
+v0.3.0 tag predates the combined MCP hardening and is not moved; the complete
+release candidate is therefore v0.3.1. Publication
 requires the restricted main-workflow admission and verified tagged dispatch.

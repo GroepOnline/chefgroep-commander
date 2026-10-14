@@ -46,7 +46,8 @@ function readPackageLockVersion(root) {
   const rootPackage = lock.packages?.[''];
   const nested = typeof rootPackage?.version === 'string' ? rootPackage.version : '';
   if (!top || !nested) return { error: 'missing root package-lock.json version' };
-  if (top !== nested) return { error: `package-lock version mismatch: top=${top} packages[""]=${nested}` };
+  if (top !== nested)
+    return { error: `package-lock version mismatch: top=${top} packages[""]=${nested}` };
   return { value: top };
 }
 
@@ -92,6 +93,19 @@ function readWorkspaceMemberVersions(root) {
   return { value: members };
 }
 
+function readCloudflareContractVersion(root) {
+  const contractPath = path.join(root, 'packages/mcp-cloudflare/src/contract.mjs');
+  if (!fs.existsSync(contractPath)) {
+    return { value: null };
+  }
+  const contract = fs.readFileSync(contractPath, 'utf8');
+  const versionMatch = contract.match(/export const SERVER_VERSION = '([^']+)';/);
+  if (!versionMatch) {
+    return { error: 'missing SERVER_VERSION in packages/mcp-cloudflare/src/contract.mjs' };
+  }
+  return { value: versionMatch[1] };
+}
+
 const ROOT = resolveRoot(process.argv[2]);
 const pkg = readPackageVersion(ROOT);
 if (pkg.error) {
@@ -105,10 +119,11 @@ if (lock.error) {
   process.exit(1);
 }
 if (lock.value !== pkg.value) {
-  console.error(`version sync mismatch: package-lock.json=${lock.value} root package.json=${pkg.value}`);
+  console.error(
+    `version sync mismatch: package-lock.json=${lock.value} root package.json=${pkg.value}`
+  );
   process.exit(1);
 }
-
 
 const cargo = readWorkspacePackageVersion(ROOT);
 if (cargo.error) {
@@ -118,7 +133,7 @@ if (cargo.error) {
 
 if (pkg.value !== cargo.value) {
   console.error(
-    `version sync mismatch: package.json=${pkg.value} Cargo.toml workspace.package=${cargo.value}`,
+    `version sync mismatch: package.json=${pkg.value} Cargo.toml workspace.package=${cargo.value}`
   );
   process.exit(1);
 }
@@ -133,5 +148,17 @@ if (drifted.length > 0) {
   for (const m of drifted) {
     console.error(`version sync mismatch: ${m.name}=${m.version} root package.json=${pkg.value}`);
   }
+  process.exit(1);
+}
+
+const cloudflareContract = readCloudflareContractVersion(ROOT);
+if (cloudflareContract.error) {
+  console.error(cloudflareContract.error);
+  process.exit(1);
+}
+if (cloudflareContract.value !== null && cloudflareContract.value !== pkg.value) {
+  console.error(
+    `version sync mismatch: packages/mcp-cloudflare/src/contract.mjs=${cloudflareContract.value} root package.json=${pkg.value}`
+  );
   process.exit(1);
 }
