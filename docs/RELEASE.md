@@ -10,7 +10,7 @@ This document is the cut procedure. Install and activation live in `docs/MIGRATI
 
 Bump that one number, then let the check fail until every first-party package matches.
 
-The read-only readiness check accepts an existing same-version tag on an ancestor only when later main changes are confined to `.github/`, `docs/`, `tests/`, `wiki/`, the readiness script itself, or `scripts/publish-release-images.sh`. Publication repairs can therefore reuse immutable source. Changes or deletions of product source, renames out of source, unknown paths, and unrelated tags still require a version bump. The main-owned publication script must remain present. This does not move the tag or authorize a new cut.
+The read-only readiness check accepts an existing same-version tag on an ancestor only when later main changes are confined to the named release workflows (`release.yml`, `release-artifact.yml`, `release-publication-probe.yml`), `.github/scripts/probe-release-publication.mjs`, `STRATEGY.md`, `deploy/ci-runners/README.md`, `docs/`, `tests/`, `wiki/`, the readiness script itself, or `scripts/publish-release-images.sh`. The probe and documentation exceptions cover publication evidence and planning; they do not change the tagged runtime. Publication repairs can therefore reuse immutable source. Changes or deletions of product source, renames out of source, unknown paths, and unrelated tags still require a version bump. The requested publication tag must match protected main version; the publisher verifies main-to-tag path restrictions before checking out the immutable source. The main-owned publication script must remain present. This does not move the tag or authorize a new cut.
 
 ## Cut sequence
 
@@ -58,8 +58,9 @@ Before cutting a complete release, configure repository variable
 Missing configuration stops publication; no example domain is shipped. Optional
 `COMMANDER_OPENAI_APP_ID` must name a real registered OpenAI MCP connection.
 Registry login uses a private temporary Docker configuration. It remains available
-through image attestation, whose pinned OCI library reads `HOME/.docker/config.json`
-and ignores `DOCKER_CONFIG`. Only image attestation and verification receive the
+through image attestation and verification. Those steps receive both the private
+`DOCKER_CONFIG` and a temporary `HOME` with the matching `.docker/config.json`.
+Only image attestation and verification receive the
 temporary HOME; an `always()` step removes it afterward, including failure
 paths. The publisher verifies all tarball and image attestations against the exact
 protected-main dispatch commit and saves those results plus the registry index as
