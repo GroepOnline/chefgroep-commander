@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "25ba02f4fbe6bd147af6e71abeb6a9c64bf35cf949d0d50c8b9150c5fe55c8ba",
+  "input_sha256": "4ad7e0e9953c021bcb59a1d24c6e2fe5346791468f99da8408ec4652a394c42a",
   "source_files": 164,
-  "test_files": 167,
+  "test_files": 168,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -499,6 +499,14 @@
       "label": "ci/cloud-agent-environment.test.mjs",
       "kind": "test",
       "source": "tests/ci/cloud-agent-environment.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/lint-coverage.test.mjs",
+      "label": "ci/lint-coverage.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/lint-coverage.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
