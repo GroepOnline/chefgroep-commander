@@ -1,0 +1,35 @@
+name: Temporary MCP PR graph evidence
+on:
+  pull_request:
+    types: [synchronize]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    if: github.event.pull_request.number == 198 && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Regenerate and emit machine-readable graph evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/generate-agent-graph.mjs
+          node scripts/generate-agent-graph.mjs --check
+          for file in docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Code-Graph.md wiki/Agent-Graph.md; do
+            printf 'SOURCEGRAPH_BEGIN %s\n' "$file"
+            base64 -w256 "$file"
+            printf 'SOURCEGRAPH_END %s\n' "$file"
+          done
