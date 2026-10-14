@@ -1,4 +1,4 @@
-name: MCP Autoresearch Baseline (temporary)
+name: MCP Autoresearch Candidate (temporary)
 on:
   pull_request:
     types: [synchronize]
@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  baseline:
+  candidate:
     if: github.event.pull_request.number == 198 && github.event.pull_request.head.repo.full_name == github.repository
     runs-on:
       group: commander-ci-ephemeral
@@ -15,14 +15,14 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: 1adbbecae51f5a479222d239c3945b31918984c4
+          ref: 0bcc7a0cde4233635c0010b240cb21c8c068ff0f
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Measure baseline on main with 2 warmups and 7 samples
+      - name: Measure candidate at pinned PR head with 2 warmups and 7 samples
         shell: bash
         run: |
           set -euo pipefail
@@ -57,6 +57,20 @@ jobs:
               if(run>=2){ samples.push(rejected); controls.push(accepted); }
             }
           } finally { await gw.close(); }
-          console.log('BASELINE_RESULT_JSON='+JSON.stringify({ref:'1adbbecae51f5a479222d239c3945b31918984c4',samples,controls,attack_count:attack.length,control_count:control.length,warmups:2,protocol:'POST /mcp; application text/plain'}));
+          console.log('CANDIDATE_RESULT_JSON='+JSON.stringify({ref:'0bcc7a0cde4233635c0010b240cb21c8c068ff0f',samples,controls,attack_count:attack.length,control_count:control.length,warmups:2,protocol:'POST /mcp; application text/plain'}));
           if(samples.length!==7||controls.some(x=>x!==3))process.exitCode=1;
           JS
+
+      - name: Focused MCP transport regression
+        run: node --test --test-reporter spec tests/gateway/streamable-http.test.mjs
+      - name: Generate and emit exact-source graph outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/generate-agent-graph.mjs
+          node scripts/generate-agent-graph.mjs --check
+          for file in docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Code-Graph.md wiki/Agent-Graph.md; do
+            printf 'SOURCEGRAPH_BEGIN %s\n' "$file"
+            base64 -w256 "$file"
+            printf 'SOURCEGRAPH_END %s\n' "$file"
+          done
