@@ -395,6 +395,43 @@ const FORWARD_SANITIZERS = Object.freeze({
   'machine.screenshot': sanitizeForwardedScreenshot,
 });
 
+function parseMcpHost(hostHeader) {
+  if (typeof hostHeader !== 'string' || !hostHeader) return null;
+  try {
+    const url = new URL(`http://${hostHeader}/`);
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash ||
+        url.host.toLowerCase() !== hostHeader.toLowerCase()) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Browser Origin is an extra CSRF/DNS-rebinding boundary, not a substitute for MCP
+ * authentication. Non-browser clients can omit Origin. An anonymous loopback
+ * gateway must also reject non-loopback Host authorities even without Origin.
+ */
+export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback = false } = {}) {
+  const requestHost = parseMcpHost(hostHeader);
+  if (anonymousLoopback &&
+      (!requestHost || !isLoopback(requestHost.hostname.replace(/^\[|\]$/g, '')))) return false;
+  if (origin === undefined) return true;
+  if (typeof origin !== 'string') return false;
+  if (CHATGPT_ORIGINS.includes(origin)) return true;
+  if (!requestHost) return false;
+  try {
+    const browser = new URL(origin);
+    if (browser.origin !== origin ||
+        browser.host.toLowerCase() !== requestHost.host.toLowerCase()) return false;
+    const local = isLoopback(browser.hostname.replace(/^\[|\]$/g, ''));
+    return (browser.protocol === 'http:' && local) ||
+      (!anonymousLoopback && browser.protocol === 'https:');
+  } catch {
+    return false;
+  }
+}
+
 function corsHeaders(origin) {
   const allow = CHATGPT_ORIGINS.includes(origin) ? origin : CHATGPT_ORIGINS[0];
   return {
@@ -1664,6 +1701,18 @@ export function createGateway(options) {
       'MCP-Protocol-Version': DEFAULT_MCP_PROTOCOL_VERSION,
     };
     const url = new URL(req.url || '/', `http://${host}`);
+
+    if (url.pathname === '/mcp' &&
+        !mcpBrowserOriginAllowed(req.headers.origin, req.headers.host, {
+          anonymousLoopback: !authConfigured,
+        })) {
+      res.writeHead(403, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify({ error: 'forbidden MCP origin or host' }));
+      return;
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, headers);
