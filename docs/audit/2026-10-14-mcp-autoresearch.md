@@ -16,3 +16,16 @@ Scope: Commander Streamable HTTP `/mcp` security hardening in PR #198. This is s
 
 ## Graph reproducibility
 Candidate job regenerated and checked the five source-derived graph products, input SHA-256 `3655f525fc35c3ad3d1b91877ec2b875c0e9ab487e4bb68d8cd1b04d1fc06bd4`. The temporary benchmark workflow is intentionally not part of the final change.
+
+## Cycle 2 — 69-case falsification matrix (2026-10-14)
+
+Pre-registered as H2 in the append-only autoresearch ledger **before measurement**. Target: existing hardened MCP Origin/Host gate on PR #198, not a new product-code variant.
+
+- Fixed corpus: **69 distinct Origin/Host combinations**, sent over a real local HTTP socket as POST, OPTIONS and GET; **207/207 returned 403**, and **no anonymous session was allocated** before legitimate controls.
+- Anonymous valid controls: **8/8 HTTP 200** (native/no Origin, exact ChatGPT and legacy Origins, loopback host/origin combinations).
+- Static bearer controls: **6/6 HTTP 200**, four invalid cases correctly denied, and allowed ChatGPT preflight **204**.
+- Local in-process OAuth introspection fixture: **2/2 authorized requests HTTP 200**, hostile Origin POST and preflight both **403 with zero introspection calls**, absent token **401**, insufficient scope **403**, resource metadata **200**. No production identity provider was contacted.
+- Focused matrix suite: **2 pass, 0 fail**. Generator: `GRAPH_GENERATED` and `GRAPH_CURRENT` both input SHA-256 `edf292ad4b681f86bb473e7b61177a84c192fefed5eca2be972596fb5acf7443`.
+- Evidence: [exact-source read-only evaluation](https://github.com/GroepOnline/chefgroep-commander/actions/runs/38532516064/job/115747492636); [fixture commit](https://github.com/GroepOnline/chefgroep-commander/commit/14e4ae8d885e0e9d883a31c8fe4024ff1bd9fc1e).
+
+**Interpretation:** all pre-registered functional security gates pass on the fixed adversarial corpus, including three HTTP methods and real auth control paths. This is deterministic correctness evidence, not a randomized efficacy estimate and not a live production/edge canary. The earlier zero-baseline statistical limitation remains; this cycle did not introduce a new candidate behavior to estimate a comparative effect. Revisit after latest-head required CI and an authorized runtime canary.
