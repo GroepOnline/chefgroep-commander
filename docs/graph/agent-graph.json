@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "25ba02f4fbe6bd147af6e71abeb6a9c64bf35cf949d0d50c8b9150c5fe55c8ba",
+  "input_sha256": "fba27b50b65a8b9b0c28c15eafd486664a952e176bb57ddd569377cb8a286149",
   "source_files": 164,
   "test_files": 167,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2332,7 +2332,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 478
+          "line": 515
         }
       ]
     },
@@ -2344,7 +2344,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 494
+          "line": 531
         }
       ]
     },
@@ -2356,7 +2356,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 430
+          "line": 467
         }
       ]
     },
@@ -2368,7 +2368,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 580
+          "line": 617
         }
       ]
     },
@@ -2380,7 +2380,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 560
+          "line": 597
         }
       ]
     },
@@ -2392,7 +2392,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 594
+          "line": 631
         }
       ]
     },
@@ -2404,11 +2404,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 512
+          "line": 549
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 968
+          "line": 1005
         }
       ]
     },
