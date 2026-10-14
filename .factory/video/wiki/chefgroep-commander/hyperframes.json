@@ -1,0 +1,7 @@
+{
+  "$schema": "https://hyperframes.heygen.com/schema/hyperframes.json",
+  "composition": "index.html",
+  "width": 1280,
+  "height": 720,
+  "fps": 24
+}

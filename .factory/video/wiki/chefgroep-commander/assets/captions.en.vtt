@@ -1,0 +1,733 @@
+WEBVTT
+
+1
+00:00:00.700 --> 00:00:02.535
+An agent can ask a machine to
+
+2
+00:00:02.535 --> 00:00:03.452
+run a command.
+
+3
+00:00:03.692 --> 00:00:05.917
+The harder question is which machine,
+
+4
+00:00:05.917 --> 00:00:08.358
+under whose authority, and what evidence
+
+5
+00:00:08.358 --> 00:00:09.004
+comes back.
+
+6
+00:00:09.244 --> 00:00:11.913
+ChefGroep Commander makes those questions
+
+7
+00:00:11.913 --> 00:00:13.788
+part of the execution contract.
+
+8
+00:00:14.028 --> 00:00:15.903
+It connects different clients to
+
+9
+00:00:15.903 --> 00:00:17.978
+explicitly addressed devices, while
+
+10
+00:00:17.978 --> 00:00:19.853
+keeping process work close to the
+
+11
+00:00:19.853 --> 00:00:20.321
+machine.
+
+12
+00:00:20.561 --> 00:00:23.012
+This walkthrough follows that boundary
+
+13
+00:00:23.012 --> 00:00:25.319
+from the incoming request to recovery.
+
+14
+00:00:25.559 --> 00:00:27.632
+We are looking at source, not claiming
+
+15
+00:00:27.632 --> 00:00:29.036
+a live fleet deployment.
+
+16
+00:00:30.826 --> 00:00:32.853
+First, separate the doorway from the
+
+17
+00:00:32.853 --> 00:00:33.258
+engine.
+
+18
+00:00:33.498 --> 00:00:36.089
+Clients use an HTTP interface or a
+
+19
+00:00:36.089 --> 00:00:38.234
+local standard input facade.
+
+20
+00:00:38.474 --> 00:00:40.897
+The gateway authenticates a request and
+
+21
+00:00:40.897 --> 00:00:41.866
+checks its route.
+
+22
+00:00:42.106 --> 00:00:44.438
+Remote work goes to another private
+
+23
+00:00:44.438 --> 00:00:46.693
+gateway, then to the device runtime.
+
+24
+00:00:46.933 --> 00:00:49.183
+The design aims for a stateless control
+
+25
+00:00:49.183 --> 00:00:49.514
+plane.
+
+26
+00:00:49.754 --> 00:00:52.284
+Today, the gateway still composes local
+
+27
+00:00:52.284 --> 00:00:54.661
+adapters and transport session maps.
+
+28
+00:00:54.901 --> 00:00:57.533
+Delegating shell behavior does not mean
+
+29
+00:00:57.533 --> 00:00:59.932
+that the gateway process contains no
+
+30
+00:00:59.932 --> 00:01:00.319
+state.
+
+31
+00:01:02.109 --> 00:01:04.733
+The repository reflects those boundaries.
+
+32
+00:01:04.973 --> 00:01:07.744
+Protocol code defines shared identities
+
+33
+00:01:07.744 --> 00:01:08.536
+and results.
+
+34
+00:01:08.776 --> 00:01:11.315
+Gateway code owns the client contract.
+
+35
+00:01:11.555 --> 00:01:14.258
+Jobs and tasks adapt execution, while the
+
+36
+00:01:14.258 --> 00:01:16.962
+Rust daemon handles native supervision
+
+37
+00:01:16.962 --> 00:01:17.677
+and search.
+
+38
+00:01:17.917 --> 00:01:20.506
+File operations, policy, and audit have
+
+39
+00:01:20.506 --> 00:01:21.800
+their own packages.
+
+40
+00:01:22.040 --> 00:01:24.481
+For a contributor, the useful habit is
+
+41
+00:01:24.481 --> 00:01:26.998
+to locate the boundary before changing
+
+42
+00:01:26.998 --> 00:01:27.608
+behavior.
+
+43
+00:01:27.848 --> 00:01:30.416
+A transport change should not quietly
+
+44
+00:01:30.416 --> 00:01:32.751
+redefine process ownership or file
+
+45
+00:01:32.751 --> 00:01:33.373
+recovery.
+
+46
+00:01:35.163 --> 00:01:36.806
+Next, follow a request.
+
+47
+00:01:37.046 --> 00:01:39.593
+A client initializes the protocol and
+
+48
+00:01:39.593 --> 00:01:42.294
+retains the returned session identifier.
+
+49
+00:01:42.534 --> 00:01:44.515
+It calls a tool with an explicit
+
+50
+00:01:44.515 --> 00:01:45.542
+device identity.
+
+51
+00:01:45.782 --> 00:01:48.579
+The gateway authorizes the request before
+
+52
+00:01:48.579 --> 00:01:50.987
+selecting a local or remote adapter.
+
+53
+00:01:51.227 --> 00:01:53.527
+Results carry structured fields and
+
+54
+00:01:53.527 --> 00:01:55.901
+bounded output, rather than requiring
+
+55
+00:01:55.901 --> 00:01:57.905
+clients to scrape terminal text.
+
+56
+00:01:58.145 --> 00:02:00.513
+Preserve the device, session, and job
+
+57
+00:02:00.513 --> 00:02:02.091
+address across retries.
+
+58
+00:02:02.331 --> 00:02:05.259
+A process identifier alone cannot safely
+
+59
+00:02:05.259 --> 00:02:07.537
+identify work on another machine.
+
+60
+00:02:09.327 --> 00:02:11.932
+The native client starts a persistent
+
+61
+00:02:11.932 --> 00:02:14.775
+supervisor and exchanges correlated JSON
+
+62
+00:02:14.775 --> 00:02:15.407
+messages.
+
+63
+00:02:15.647 --> 00:02:18.144
+A job can be inspected, receive input,
+
+64
+00:02:18.144 --> 00:02:20.400
+or be canceled through its stable
+
+65
+00:02:20.400 --> 00:02:21.044
+identity.
+
+66
+00:02:21.284 --> 00:02:23.255
+That is different from launching an
+
+67
+00:02:23.255 --> 00:02:25.423
+unrelated shell for every interaction.
+
+68
+00:02:25.663 --> 00:02:28.172
+Cleanup and restart reconciliation are
+
+69
+00:02:28.172 --> 00:02:30.164
+important parts of the contract.
+
+70
+00:02:30.404 --> 00:02:32.967
+Restart recovery should not be confused
+
+71
+00:02:32.967 --> 00:02:35.605
+with moving a running process to another
+
+72
+00:02:35.605 --> 00:02:36.057
+device.
+
+73
+00:02:36.297 --> 00:02:38.996
+For process changes, test cancellation
+
+74
+00:02:38.996 --> 00:02:41.531
+and affinity, not just the successful
+
+75
+00:02:41.531 --> 00:02:42.185
+exit path.
+
+76
+00:02:43.975 --> 00:02:46.316
+File changes need a different kind of
+
+77
+00:02:46.316 --> 00:02:47.047
+continuity.
+
+78
+00:02:47.287 --> 00:02:50.030
+A workspace operation can check a finite
+
+79
+00:02:50.030 --> 00:02:52.240
+owner lease, a fingerprint, and the
+
+80
+00:02:52.240 --> 00:02:53.687
+expected content hash.
+
+81
+00:02:53.927 --> 00:02:56.416
+Before applying a change, the file engine
+
+82
+00:02:56.416 --> 00:02:58.194
+preserves recovery material.
+
+83
+00:02:58.434 --> 00:03:00.944
+Guarded restoration checks that it is not
+
+84
+00:03:00.944 --> 00:03:02.594
+overwriting a newer state.
+
+85
+00:03:02.834 --> 00:03:05.375
+The current gateway uses the Node file
+
+86
+00:03:05.375 --> 00:03:07.916
+engine; the native snapshot library is
+
+87
+00:03:07.916 --> 00:03:08.551
+separate.
+
+88
+00:03:08.791 --> 00:03:11.339
+Atomic replacement of one file does not
+
+89
+00:03:11.339 --> 00:03:13.655
+make a whole batch globally atomic.
+
+90
+00:03:15.445 --> 00:03:17.758
+A successful command is not always a
+
+91
+00:03:17.758 --> 00:03:18.987
+successful outcome.
+
+92
+00:03:19.227 --> 00:03:21.583
+The execution coordinator makes that
+
+93
+00:03:21.583 --> 00:03:22.981
+distinction explicit.
+
+94
+00:03:23.221 --> 00:03:25.712
+An operation may be applied before its
+
+95
+00:03:25.712 --> 00:03:27.659
+verifier confirms the result.
+
+96
+00:03:27.899 --> 00:03:29.902
+A failed verification can trigger
+
+97
+00:03:29.902 --> 00:03:31.972
+recovery and a separate check of the
+
+98
+00:03:31.972 --> 00:03:32.507
+rollback.
+
+99
+00:03:32.747 --> 00:03:35.008
+Effect-specific handlers define what
+
+100
+00:03:35.008 --> 00:03:35.968
+those steps mean.
+
+101
+00:03:36.208 --> 00:03:38.192
+This is a library contract for
+
+102
+00:03:38.192 --> 00:03:40.709
+integrations that use the coordinator.
+
+103
+00:03:40.949 --> 00:03:43.443
+It is not an automatic guarantee wrapped
+
+104
+00:03:43.443 --> 00:03:45.131
+around every shell command.
+
+105
+00:03:46.921 --> 00:03:48.828
+The security model starts with
+
+106
+00:03:48.828 --> 00:03:51.469
+authenticated authority, permitted paths,
+
+107
+00:03:51.469 --> 00:03:52.937
+and bounded operations.
+
+108
+00:03:53.177 --> 00:03:55.351
+Child environments are built from an
+
+109
+00:03:55.351 --> 00:03:57.806
+allowlist instead of copying all service
+
+110
+00:03:57.806 --> 00:03:58.297
+secrets.
+
+111
+00:03:58.537 --> 00:04:00.823
+These controls matter, but they are not
+
+112
+00:04:00.823 --> 00:04:03.251
+a substitute for deployment isolation.
+
+113
+00:04:03.491 --> 00:04:05.852
+The JavaScript Linux helper detects
+
+114
+00:04:05.852 --> 00:04:08.442
+features and explicitly reports that it
+
+115
+00:04:08.442 --> 00:04:10.574
+has not applied a kernel sandbox.
+
+116
+00:04:10.814 --> 00:04:13.075
+Command matching is not containment.
+
+117
+00:04:13.315 --> 00:04:15.655
+Device keypair enrollment is also
+
+118
+00:04:15.655 --> 00:04:17.995
+proposed work, not proof of shipped
+
+119
+00:04:17.995 --> 00:04:19.609
+mutual authentication.
+
+120
+00:04:21.399 --> 00:04:23.689
+Audit records connect execution to
+
+121
+00:04:23.689 --> 00:04:24.300
+evidence.
+
+122
+00:04:24.540 --> 00:04:27.263
+The local schema stores the previous hash
+
+123
+00:04:27.263 --> 00:04:29.597
+and the new event hash, alongside the
+
+124
+00:04:29.597 --> 00:04:31.153
+device and job identity.
+
+125
+00:04:31.393 --> 00:04:33.756
+Triggers reject ordinary updates and
+
+126
+00:04:33.756 --> 00:04:34.273
+deletes.
+
+127
+00:04:34.513 --> 00:04:37.255
+A separate search index contains redacted
+
+128
+00:04:37.255 --> 00:04:38.737
+summaries and metadata.
+
+129
+00:04:38.977 --> 00:04:41.341
+This makes investigations possible
+
+130
+00:04:41.341 --> 00:04:44.087
+without treating raw terminal output as a
+
+131
+00:04:44.087 --> 00:04:45.612
+searchable memory dump.
+
+132
+00:04:45.852 --> 00:04:47.911
+Hash chains provide tamper evidence
+
+133
+00:04:47.911 --> 00:04:49.372
+within their threat model.
+
+134
+00:04:49.612 --> 00:04:51.684
+They do not defeat every privileged
+
+135
+00:04:51.684 --> 00:04:53.687
+attacker or whole-store rollback.
+
+136
+00:04:55.477 --> 00:04:58.101
+Optional target provisioning extends the
+
+137
+00:04:58.101 --> 00:05:00.726
+system without changing existing-device
+
+138
+00:05:00.726 --> 00:05:01.237
+routing.
+
+139
+00:05:01.477 --> 00:05:03.785
+A prepare request is normalized, then
+
+140
+00:05:03.785 --> 00:05:06.383
+dispatched through the target fabric to a
+
+141
+00:05:06.383 --> 00:05:07.898
+provider such as Daytona.
+
+142
+00:05:08.138 --> 00:05:09.866
+That creates separate compute.
+
+143
+00:05:10.106 --> 00:05:12.108
+It does not place a sandbox around
+
+144
+00:05:12.108 --> 00:05:13.626
+an existing fleet machine.
+
+145
+00:05:13.866 --> 00:05:16.103
+Destruction requires an explicitly
+
+146
+00:05:16.103 --> 00:05:17.258
+disposable target.
+
+147
+00:05:17.498 --> 00:05:20.212
+Gateway exposure is opt-in, and placement
+
+148
+00:05:20.212 --> 00:05:22.383
+remains a separate library seam.
+
+149
+00:05:22.623 --> 00:05:24.768
+An explicit device request must not
+
+150
+00:05:24.768 --> 00:05:27.414
+silently become a request for a different
+
+151
+00:05:27.414 --> 00:05:27.914
+machine.
+
+152
+00:05:29.704 --> 00:05:32.113
+For contributors, the source snapshot
+
+153
+00:05:32.113 --> 00:05:34.748
+contains just over thirty-five thousand
+
+154
+00:05:34.748 --> 00:05:37.383
+physical lines across two hundred and one
+
+155
+00:05:37.383 --> 00:05:38.813
+implementation files.
+
+156
+00:05:39.053 --> 00:05:41.535
+JavaScript is the largest share, with
+
+157
+00:05:41.535 --> 00:05:44.097
+TypeScript compatibility code and a
+
+158
+00:05:44.097 --> 00:05:45.539
+smaller Rust runtime.
+
+159
+00:05:45.779 --> 00:05:48.187
+The gateway composition and native
+
+160
+00:05:48.187 --> 00:05:50.595
+snapshot library are useful review
+
+161
+00:05:50.595 --> 00:05:53.003
+hotspots, not automatic evidence of
+
+162
+00:05:53.003 --> 00:05:53.565
+defects.
+
+163
+00:05:53.805 --> 00:05:56.039
+These counts exclude donor code and
+
+164
+00:05:56.039 --> 00:05:57.304
+external test files.
+
+165
+00:05:57.544 --> 00:06:00.022
+Start with focused Node checks, and route
+
+166
+00:06:00.022 --> 00:06:02.573
+native builds to the approved runner lane
+
+167
+00:06:02.573 --> 00:06:04.541
+rather than the operator laptop.
+
+168
+00:06:06.331 --> 00:06:08.967
+You can remember Commander as explicit
+
+169
+00:06:08.967 --> 00:06:11.123
+authority, durable identity, and
+
+170
+00:06:11.123 --> 00:06:12.561
+verifiable recovery.
+
+171
+00:06:12.801 --> 00:06:14.955
+But keep four kinds of evidence separate.
+
+172
+00:06:15.195 --> 00:06:17.563
+Source checks establish what was tested.
+
+173
+00:06:17.803 --> 00:06:20.266
+Immutable artifacts establish which bytes
+
+174
+00:06:20.266 --> 00:06:21.131
+were published.
+
+175
+00:06:21.371 --> 00:06:23.879
+Runtime evidence establishes what a
+
+176
+00:06:23.879 --> 00:06:25.446
+device actually loaded.
+
+177
+00:06:25.686 --> 00:06:28.345
+Retirement evidence establishes whether
+
+178
+00:06:28.345 --> 00:06:30.635
+the old service can safely be removed.
+
+179
+00:06:30.875 --> 00:06:33.293
+None of those facts automatically proves
+
+180
+00:06:33.293 --> 00:06:33.777
+the next.
+
+181
+00:06:34.017 --> 00:06:36.563
+That separation is the key to extending
+
+182
+00:06:36.563 --> 00:06:39.496
+Commander without confusing architectural
+
+183
+00:06:39.496 --> 00:06:41.889
+intent with operational acceptance.
