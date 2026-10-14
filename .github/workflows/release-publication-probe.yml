@@ -22,7 +22,9 @@ concurrency:
 jobs:
   unit:
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -31,6 +33,14 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Prove read-only publication CLI prerequisites on OCI ARC
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS" = Linux
+          test "$RUNNER_ARCH" = X64
+          test ! -e /var/run/docker.sock
+          for tool in gh docker git tar curl; do command -v "$tool" >/dev/null; done
       - name: Verify collector syntax and negative evidence handling
         run: |
           node --check .github/scripts/probe-release-publication.mjs
@@ -38,7 +48,9 @@ jobs:
 
   publication:
     if: github.event_name != 'pull_request' && github.repository == 'GroepOnline/chefgroep-commander' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -48,6 +60,12 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Refuse privileged runner and missing publication CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e /var/run/docker.sock
+          for tool in gh docker git tar curl; do command -v "$tool" >/dev/null; done
       - name: Inspect publication and immutable provenance without publishing
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,6 +1,8 @@
 # Read-only Commander publication probe (#187)
 
-The workflow `.github/workflows/release-publication-probe.yml` runs nightly at 03:17 UTC and by manual dispatch **from main**. It is deliberately not the trusted publisher. Its permissions are read-only, it uses GitHub-hosted infrastructure, and it never creates releases, pushes images, changes tags, installs software on ChefGroep hosts or interacts with the vendor connector.
+The workflow `.github/workflows/release-publication-probe.yml` runs nightly at 03:17 UTC and by manual dispatch **from main**. It is deliberately not the trusted publisher. Its permissions are read-only, both jobs use the isolated `commander-ci-ephemeral` / `commander-ci-oci` ARC lane (not the trusted publisher), and it never creates releases, pushes images, changes tags, installs software on ChefGroep hosts or interacts with the vendor connector.
+
+PR CI first verifies that the isolated runner provides `gh`, the Docker CLI (manifest-only, no daemon socket), `git`, `tar` and `curl`; the scheduled job repeats the privilege/tool check and fails closed if its runner image drifts. Do not merge until the exact-head OCI job proves these prerequisites.
 
 The probe executes the existing `scripts/check-release-readiness.sh`, proves the v0.3.0 tag is an ancestor of the exact main SHA, checks the GitHub release and three GHCR manifests, then (once published) downloads the release artifacts, validates checksums using the same `scripts/check-release-publish-gates.mjs` gate as the publisher and verifies artifact/image attestations.
 
