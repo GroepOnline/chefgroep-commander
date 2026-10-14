@@ -73,6 +73,9 @@ function readCargoLockWorkspaceVersions(root, expectedVersion) {
   const workspaceSection = cargoManifest.split(/^\[workspace\]\s*$/m)[1]?.split(/^\[/m)[0];
   const membersMatch = workspaceSection?.match(/^\s*members\s*=\s*\[([\s\S]*?)\]/m);
   if (!membersMatch) {
+    if (!fs.existsSync(path.join(root, 'crates'))) {
+      return { value: true };
+    }
     return { error: 'missing [workspace] members in Cargo.toml' };
   }
   const memberPaths = [...membersMatch[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);

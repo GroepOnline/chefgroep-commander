@@ -109,3 +109,24 @@ test('Cargo release rejects duplicate workspace member lock entries', () => {
     assert.match(result.stderr, /Cargo\.lock must contain exactly one commanderd package \(found 2\)/);
   });
 });
+
+test('Cargo-less release readiness fixture keeps its separate release gates', () => {
+  withFixture((root) => {
+    fs.rmSync(path.join(root, 'crates'), { recursive: true, force: true });
+    fs.unlinkSync(path.join(root, 'Cargo.lock'));
+    fs.writeFileSync(path.join(root, 'Cargo.toml'),
+      '[workspace.package]\nversion = "' + VERSION + '"\n');
+    const result = check(root);
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+  });
+});
+
+test('Rust crate directory without workspace members still fails closed', () => {
+  withFixture((root) => {
+    fs.writeFileSync(path.join(root, 'Cargo.toml'),
+      '[workspace.package]\nversion = "' + VERSION + '"\n');
+    const result = check(root);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /missing \[workspace\] members in Cargo\.toml/);
+  });
+});
