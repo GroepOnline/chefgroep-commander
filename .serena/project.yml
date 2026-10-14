@@ -1,0 +1,15 @@
+project_name: "GroepOnline/chefgroep-commander"
+language_servers:
+  - typescript
+  - bash
+  - rust
+  - markdown
+  - yaml
+  - json
+encoding: "utf-8"
+ignore_all_files_in_gitignore: true
+ls_workspace_folders:
+  - "."
+ls_additional_workspace_folders: []
+ignored_paths: []
+read_only: false

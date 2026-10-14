@@ -2,13 +2,16 @@
 
 ## Canonical entry point
 
-The project directory is the product Git root, with a real `.git/` directory:
+The Git root is the directory returned by `git rev-parse --show-toplevel`, not the
+outer folder containing a checkout. The 2026-10-14 worktree review records this
+current placement on Joep's workstation:
 
 ```text
 Code/GroepOnline/
-  chefgroep-commander/                 product checkout; open this directory
-  .worktrees/chefgroep-commander/      temporary, registered linked worktrees
-  .archive/                          local preservation and recovery material
+  chefgroep-commander/
+    repo/                            product Git root; open this directory
+    worktrees/chefgroep-commander/  registered linked worktrees beside repo/
+  .archive/                         historical preservation and recovery material
 ```
 
 On Joep's machine the prefix is `/home/joep`. Cloud/fleet checkouts may use a
@@ -16,9 +19,10 @@ different prefix; scripts must derive the root instead of hardcoding that path.
 A linked worktree normally has a `.git` file pointing to shared metadata. That
 is valid Git behavior; it is not a reason to create a second wrapper repository.
 
-Do not put a second product clone under `repo/`, nest linked worktrees inside the
-product checkout, or use a recursive `repo -> .` compatibility symlink. Start
-from this directory, inspect `git status` and the current branch, and explicitly
+`repo/` above is the **existing product checkout**, not a place to create another
+nested clone. Do not nest linked worktrees inside that Git root, create a wrapper
+Git repository, or use a recursive `repo -> .` compatibility symlink. Start
+from the resolved Git root, inspect `git status` and the current branch, and explicitly
 name `origin/main` when comparing or fast-forwarding. A task branch is not main,
 and a source checkout is not the installed version.
 
@@ -74,9 +78,11 @@ any runtime operation; never infer them from the editor's current directory.
 ## Isolation and stack procedure
 
 Joep isolates with registered linked worktrees under
-`../.worktrees/chefgroep-commander/`. Do not nest `.worktrees/` inside the
-product checkout. Generic skill defaults that gitignore `.worktrees/` inside the
-clone do not override this layout.
+`../worktrees/chefgroep-commander/` relative to the `repo/` Git root.
+Do not nest linked worktrees inside the product checkout. The historical
+`../.worktrees/chefgroep-commander/` path belongs to the older layout described
+below and is not the current worktree path. Generic skill defaults do not
+override the recorded placement.
 
 Cloud isolation is sequential checkout of one pull-request head on the agent VM,
 not Joep’s sibling prefix. Do not add worktrees under `/workspace`. Restore
@@ -116,8 +122,10 @@ Open PR heads remain GitHub-owned and require their normal exact-head gates.
 
 The installed portable CE skill link now targets this checkout's `.cursor/skills`
 satellite. The Codex adapter remains a second-hop link through `~/.agents/skills`.
-Historical `LEARNED.md` and review notes may mention `repo/`; those dated records
-do not override this current placement contract.
+This 2026-09-06 consolidation record is preserved as **dated history**. Its
+checkout and worktree paths were superseded by the 2026-10-14 layout described
+at the top of this document. Do not reverse that newer placement just because
+older `LEARNED.md` notes or this historical migration mention different paths.
 
 ## Recovery
 

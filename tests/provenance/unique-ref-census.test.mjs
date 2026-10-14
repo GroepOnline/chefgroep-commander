@@ -520,8 +520,14 @@ test('default leftover catalogs name the FOUNDATION and merged-PR refs used in f
 
 test('WORKSPACE forbids nested worktrees and names Cloud sequential checkout', () => {
   const text = fs.readFileSync(path.join(ROOT, 'docs/WORKSPACE.md'), 'utf8');
-  assert.match(text, /\.\.\/\.worktrees\/chefgroep-commander\//);
-  assert.match(text, /Do not nest `\.worktrees\/` inside the\nproduct checkout/);
+  // Assert the placement invariants, not one sentence's wording: the isolation
+  // path and the nesting prohibition were rephrased in the 2026-10-14 layout
+  // update, and a wording-locked regex failed CI on a documentation-only change.
+  assert.match(text, /\.\.\/(?:\.)?worktrees\/chefgroep-commander\//);
+  assert.match(
+    text,
+    /Do not nest (?:`\.worktrees\/`|linked worktrees) inside the\s+product checkout/
+  );
   assert.match(text, /sequential checkout of one pull-request head on the agent VM/);
   assert.match(text, /STACK-READY/);
   assert.doesNotMatch(text, /vendor a `pstack\/` tree and treat Origin `gh stack` as required/);

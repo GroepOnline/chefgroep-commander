@@ -6,18 +6,79 @@ Build ChefGroep Commander into a first-party distributed execution substrate. De
 
 ## Operating mode
 
-The project directory itself is the product Git root. On Joep's workspace use
-`/home/joep/Code/GroepOnline/chefgroep-commander`, never a nested `repo/`.
-Linked worktrees live outside it under `../.worktrees/chefgroep-commander/`.
-Installed releases, configuration and runtime state stay in their XDG locations,
-not in this source checkout. See `docs/WORKSPACE.md` for the layout and recovery.
-Do not create another wrapper Git repository or a recursive `repo -> .` symlink.
+On Joep's workspace the checkout is `/home/joep/Code/GroepOnline/chefgroep-commander/repo`;
+derive the product Git root with `git rev-parse --show-toplevel` instead of assuming a
+prefix, because cloud/fleet checkouts differ. Registered linked worktrees live beside it
+under `../worktrees/chefgroep-commander/`; never nest worktrees inside the product
+checkout. Installed releases, configuration and runtime state stay in their XDG
+locations, not in this source checkout. See `docs/WORKSPACE.md` for ownership and
+recovery. Do not create another wrapper Git repository or a recursive `repo -> .` symlink.
 
 Laptop `joep` is an operator/editor client: no Rust/Zig builds, Docker runtime,
 or new persistent services. Run native builds and container tasks on the approved
 fleet/CI lane. Rust commands below describe cloud/fleet validation only.
 
 Work autonomously. Inspect before changing. Prefer small reviewable commits grouped by architectural concern. Keep evidence in the repository. Do not stop for minor implementation choices when the docs already define the direction.
+
+## Commands
+
+Runtime: Node >=22.22.1 with `node:sqlite` FTS5, Rust 1.98.0 (`rust-toolchain.toml`).
+Native Rust/container tasks run on the fleet/CI lane, not the laptop.
+
+- Install: `npm ci --ignore-scripts --no-audit --no-fund`. The Cloudflare Worker is a
+  separate tree: `npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund`.
+- Lint: `npm run lint` runs `node --check` over an explicit first-party file list.
+  Add new entrypoints to that list in `package.json`, or they are not linted.
+- Full Node gates: `COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test`.
+- One suite: `npm run test:gateway` (also `test:jobs`, `test:files`, `test:egress`,
+  `test:protocol`, `test:audit`, `test:policy`, `test:tasks`, `test:execution`,
+  `test:targets`, `test:deploy`, `test:ingress`, `test:release`, `test:evidence`,
+  `test:provenance`, `test:golden`, `test:skills`, `test:app`).
+- One file: `node --test --test-reporter spec tests/gateway/<file>.test.mjs`, or the
+  path-validating wrapper `node scripts/local-verify.mjs tests/<suite>/<file>.test.mjs`.
+- Rust gates: `cargo test --workspace --locked`, `cargo fmt --all -- --check`,
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`.
+- Convergence plus standalone boundary: `npm run check:convergence`.
+- After source, agent-config or workflow edits: `node scripts/generate-agent-graph.mjs`,
+  then `node scripts/generate-agent-graph.mjs --check`.
+- Version SSOT guard: `node scripts/check-version-sync.mjs`.
+- Cloud Agent: `bash scripts/cloud-agent-install.sh`, then `npm run doctor:cloud-agent`.
+- Local gateway: `node packages/gateway/src/cli.mjs` with `COMMANDER_HOST=127.0.0.1`,
+  `COMMANDER_PORT`, `COMMANDER_DEVICE_ID`, `COMMANDER_JOBS_DIR`,
+  `COMMANDER_COMMANDERD_BIN`, `COMMANDER_CWD`. Health is `/healthz`, MCP is `POST /mcp`.
+  The bind stays loopback-only; `127.0.0.1:18791` is the shared Cloud terminal.
+
+## Architecture
+
+MCP is a facade; the execution substrate is the product. Core packages must boot, test
+and execute without ChefFactory, Brain, ChefShare, Kater or Herdr present.
+
+    client/harness -> mcp-compat (stdio) | gateway (HTTP) -> target contract
+                                                        -> commanderd (+ bounded task)
+                                                        -> Daytona (optional provider)
+
+- `packages/gateway` — stateless control plane: authorization, principal-to-capability
+  resolution, device/route resolution, request policy, MCP/HTTP adapters. It owns no
+  shell or process state. With OAuth configured it is also the MCP resource server.
+- `packages/mcp-compat` — transitional stdio adapter derived from Desktop Commander
+  0.2.47 (MIT). It speaks the internal protocol; it is not the target runtime.
+- `crates/commanderd` + `crates/protocol` — per-device daemon: PTY/jobs, filesystem,
+  search, snapshots, local enforcement, audit. Native search is Rust, not ripgrep.
+- `packages/protocol`, `packages/jobs`, `packages/files`, `packages/policy`,
+  `packages/tasks` — addressing, durable session/job supervision, transactional
+  files and snapshots, capabilities/budgets, bounded task domain.
+- `packages/execution`, `packages/execution-workspace`, `packages/audit`,
+  `packages/evidence`, `packages/screen` — applied-vs-verified coordinator,
+  hash-chained audit, evidence, trusted capture.
+- `packages/targets`, `packages/ingress*`, `packages/operator-web`,
+  `packages/mcp-cloudflare`, `packages/plugin` — provider fabric, optional ingress
+  adapters, operator surface, Workers contract surface, shipped first-party skills.
+
+Durable identity is `device_id/session_id/job_id`; PID is local only. Never add implicit
+default-host routing, and never reroute an explicit `device_id` request to another host
+or provider. `main` is the source authority, but published releases, live fleet
+evidence and vendor retirement are separate, SHA-scoped states. Detail lives in
+`docs/ARCHITECTURE.md`, `docs/OPERATING-MODEL.md` and `docs/WORKSPACE.md`.
 
 ## Execution latches
 
