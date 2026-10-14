@@ -6,7 +6,7 @@ This document is the cut procedure. Install and activation live in `docs/MIGRATI
 
 ## Version SSOT
 
-`package.json` `version` is the product version. The Cargo workspace inherits the same value. `scripts/check-version-sync.mjs` fails CI when root npm, first-party `packages/*/package.json`, or `[workspace.package]` drift.
+`package.json` `version` is the product version. The Cargo workspace inherits the same value. `scripts/check-version-sync.mjs` fails CI when root npm, first-party `packages/*/package.json`, `[workspace.package]`, or workspace package versions in `Cargo.lock` drift. Native CI additionally runs Cargo with `--locked` to detect full dependency-resolution drift.
 
 Bump that one number, then let the check fail until every first-party package matches.
 
