@@ -46,7 +46,7 @@ For each target in `RELEASE_TARGETS` (`x86_64-unknown-linux-gnu`, `aarch64-unkno
 
 The same trusted main-dispatch publisher additionally ships:
 
-- a checksummed plugin tarball with all nine first-party skills, portable/OpenAI
+- a checksummed plugin tarball with all ten first-party skills, portable/OpenAI
   manifests and the deployment-configured MCP URL;
 - a GHCR multi-platform image (`linux/amd64`, `linux/arm64`) derived from the
   exact verified native tarballs, not from a separate source rebuild;

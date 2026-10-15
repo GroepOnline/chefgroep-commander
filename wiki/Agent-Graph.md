@@ -1,6 +1,6 @@
 # Generated agent, tool and CI graph
 
-> Generated from source; do not edit manually. SHA-256 input fingerprint: `7135d959cc919f7af6b79d3b52c7a6717b6e3c4f0640fd8b2bf354edffce4901`. Source files: 164. Direct-import test files: 171.
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `99fe487be5eab1175aa6369b3f6eb0e53c34557a7287cccdc9873a6bc4107a08`. Source files: 164. Direct-import test files: 171.
 
 ## Client and agent entrypoints
 
@@ -16,12 +16,23 @@ flowchart LR
   config_agents["Repository agent instructions"]
   config_overlay["Compound Engineering overlay"]
   module_packages_gateway["packages/gateway"]
+  plugin_skill_commander_connect["commander-connect"]
+  plugin_skill_commander_desktop["commander-desktop"]
+  plugin_skill_commander_execution["commander-execution"]
+  plugin_skill_commander_files["commander-files"]
+  plugin_skill_commander_jobs["commander-jobs"]
+  plugin_skill_commander_release["commander-release"]
+  plugin_skill_commander_targets["commander-targets"]
+  plugin_skill_commander_tasks["commander-tasks"]
+  plugin_skill_commander_webmcp["commander-webmcp"]
+  plugin_skill_commander_workspace["commander-workspace"]
   skill_chefgroep_arena["chefgroep-arena"]
   skill_chefgroep_commander_compound_engineering["chefgroep-commander-compound-engineering"]
   skill_verify_chefgroep_commander["verify-chefgroep-commander"]
   surface_cursor_config["Cursor MCP registration"]
   surface_cursor_env["Cursor cloud environment"]
   surface_mcp["MCP HTTP / stdio surface"]
+  surface_portable_plugin["Portable Commander plugin"]
   agent_ChatGPT --> surface_mcp
   agent_ChefApp --> surface_mcp
   agent_Claude --> surface_mcp
@@ -43,6 +54,17 @@ flowchart LR
   surface_cursor_config --> surface_mcp
   surface_cursor_env --> module_packages_gateway
   surface_mcp --> module_packages_gateway
+  surface_portable_plugin --> plugin_skill_commander_connect
+  surface_portable_plugin --> plugin_skill_commander_desktop
+  surface_portable_plugin --> plugin_skill_commander_execution
+  surface_portable_plugin --> plugin_skill_commander_files
+  surface_portable_plugin --> plugin_skill_commander_jobs
+  surface_portable_plugin --> plugin_skill_commander_release
+  surface_portable_plugin --> plugin_skill_commander_targets
+  surface_portable_plugin --> plugin_skill_commander_tasks
+  surface_portable_plugin --> plugin_skill_commander_webmcp
+  surface_portable_plugin --> plugin_skill_commander_workspace
+  surface_portable_plugin --> surface_mcp
 ```
 
 All seven harness entries originate from the README. Cursor also has a tracked MCP registration and cloud environment. Other client edges mean **documented clients, not verified connected sessions**. Skills are tracked definitions, not evidence they ran. The overlay explicitly has `work_engine_mode: off`.
@@ -55,13 +77,13 @@ All seven harness entries originate from the README. Cursor also has a tracked M
 - job: 13
 - module: 17
 - rust: 2
-- skill: 3
-- surface: 3
+- skill: 13
+- surface: 4
 - test: 171
 - tool: 7
 - workflow: 2
 
-Graph edges: 247. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
+Graph edges: 258. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
 
 ## Interactive exploration
 

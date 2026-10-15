@@ -25,7 +25,7 @@ test('plugin packaging emits only first-party remote wiring and preserves existi
     const skill = path.join(output, 'skills', name, 'SKILL.md');
     assert.match(fs.readFileSync(skill, 'utf8'), new RegExp(`^---\\nname: ${name}\\n`));
   }
-  assert.equal(result.skills.length, 9);
+  assert.equal(result.skills.length, PLUGIN_SKILLS.length);
   assert.deepEqual(mcp.mcpServers, {
     commander: { type: 'streamable-http', url: 'https://commander.example/mcp' },
   });
@@ -75,5 +75,63 @@ test('plugin packaging rejects secret-bearing or non-HTTPS destinations before w
   ]) {
     assert.throws(() => packagePlugin({ mcpUrl, output }), /MCP URL/);
     assert.equal(fs.existsSync(output), false);
+  }
+});
+
+test('generated package ships the commander-connect skill and a faithful README', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-connect-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'plugin');
+  const mcpUrl = 'https://commander.example/mcp';
+  const appId = 'plugin_asdk_app_fixture123';
+  const result = packagePlugin({ mcpUrl, output, appId, sourceSha: 'b'.repeat(40) });
+
+  for (const legacy of [
+    'commander-workspace',
+    'commander-files',
+    'commander-execution',
+    'commander-jobs',
+    'commander-tasks',
+    'commander-targets',
+    'commander-desktop',
+    'commander-release',
+    'commander-webmcp',
+  ]) {
+    assert.ok(PLUGIN_SKILLS.includes(legacy), `legacy skill preserved: ${legacy}`);
+  }
+  assert.ok(PLUGIN_SKILLS.includes('commander-connect'), 'connection skill added to catalog');
+  assert.equal(result.skills.length, PLUGIN_SKILLS.length);
+  const connect = fs.readFileSync(
+    path.join(output, 'skills', 'commander-connect', 'SKILL.md'),
+    'utf8'
+  );
+  assert.match(connect, /^---\nname: commander-connect\n/);
+  assert.match(connect, /^description: .+/m);
+  assert.ok(connect.split('\n').length < 80, 'connection skill stays under 80 lines');
+
+  const readme = fs.readFileSync(path.join(output, 'README.md'), 'utf8');
+  // Exact line equality, not a substring check: the endpoint must be the whole
+  // MCP URL on its own line, never embedded inside a different URL.
+  const endpointLine = readme.split('\n').find((line) => line.startsWith('- MCP URL:'));
+  assert.ok(endpointLine, 'README states the validated endpoint');
+  assert.equal(endpointLine, `- MCP URL: ${mcpUrl} (as written in \`mcp.json\`)`);
+  assert.ok(readme.includes(result.version), 'README states the package version');
+  assert.ok(readme.includes(appId), 'README mentions only the registered app mapping');
+  assert.ok(readme.includes(`${PLUGIN_SKILLS.length} curated first-party skills`));
+  assert.match(readme, /generated/i);
+  assert.match(readme, /not submitted/i);
+  assert.match(readme, /not deployed/);
+  assert.match(readme, /not an HTTP server to host/);
+  assert.match(readme, /static bearer must be delivered by the trusted ingress/);
+  assert.doesNotMatch(readme, /Host this package behind/);
+  assert.doesNotMatch(readme, /bearer\s*[:=]\s*\S+/i);
+  assert.doesNotMatch(readme, /authorization\s*:\s*\S+/i);
+  assert.doesNotMatch(readme, /token\s*[:=]\s*\S+/i);
+  const referenced = [...readme.matchAll(/`([A-Za-z0-9./_-]+)`/g)]
+    .map((match) => match[1])
+    .filter((ref) => ref.endsWith('.json') || ref.endsWith('.md') || ref.endsWith('/'));
+  assert.ok(referenced.length >= 4, 'README references its packaged files');
+  for (const ref of referenced) {
+    assert.ok(fs.existsSync(path.join(output, ref)), `README references existing file: ${ref}`);
   }
 });
