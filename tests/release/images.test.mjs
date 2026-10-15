@@ -37,6 +37,11 @@ const fs = require('node:fs');
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.IMAGE_TEST_LOG, JSON.stringify(args) + '\\n');
 if (args[0] === 'manifest' && args[1] === 'inspect') {
+  if (args[2]?.includes('@sha256:')) {
+    if (process.env.IMAGE_TEST_MODE === 'manifest-index') console.log(JSON.stringify({ schemaVersion: 2, manifests: [{ digest: 'sha256:' + 'b'.repeat(64) }] }));
+    else console.log(JSON.stringify({ schemaVersion: 2, config: { digest: 'sha256:' + 'b'.repeat(64) }, layers: [] }));
+    process.exit(0);
+  }
   if (process.env.IMAGE_TEST_MODE === 'exists') { console.log('{}'); process.exit(0); }
   console.error(process.env.IMAGE_TEST_MODE === 'denied' ? 'unauthorized' : 'manifest unknown'); process.exit(1);
 }
@@ -71,7 +76,18 @@ test('image publication contract uses both verified tarballs and immutable platf
   const result = f.run();
   assert.equal(result.status, 0, result.stderr);
   const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
-  assert.equal(calls.filter((args) => args[0] === 'build').length, 2);
+  const builds = calls.filter((args) => args[0] === 'buildx' && args[1] === 'build');
+  assert.equal(builds.length, 2);
+  for (const arch of ['amd64', 'arm64']) {
+    const build = builds.find((args) => args.includes('--platform=linux/' + arch));
+    assert.ok(build, 'missing build for ' + arch);
+    assert.ok(build.includes('--provenance=false'), 'prevent BuildKit attestation indexes');
+    assert.ok(build.includes('--load'), 'load single-platform Docker images before local runtime probe');
+  }
+  const pushedManifests = calls.filter(
+    (args) => args[0] === 'manifest' && args[1] === 'inspect' && args[2].includes('@sha256:')
+  );
+  assert.equal(pushedManifests.length, 2);
   assert.equal(calls.filter((args) => args[0] === 'run').length, 4);
   const firstPush = calls.findIndex((args) => args[0] === 'push');
   assert.equal(calls.slice(0, firstPush).filter((args) => args[0] === 'run').length, 4);
@@ -94,6 +110,16 @@ test('image publication contract uses both verified tarballs and immutable platf
   assert.equal(receipt.publisher_arch, 'amd64');
   assert.equal(receipt.amd64_runtime_probe_emulated, false);
   assert.equal(receipt.arm64_runtime_probe_emulated, true);
+});
+
+test('nested attestation index is refused before a combined registry manifest is published', (t) => {
+  const f = fixture(t, 'manifest-index');
+  const result = f.run();
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /single-platform image manifest, not a manifest list/);
+  const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(calls.some((args) => args[0] === 'manifest' && args[1] === 'inspect' && args[2].includes('@sha256:')));
+  assert.ok(calls.every((args) => !(args[0] === 'manifest' && ['create', 'push'].includes(args[1]))));
 });
 
 test('ARM publisher records native ARM and emulated AMD probes separately', (t) => {
