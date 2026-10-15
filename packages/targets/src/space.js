@@ -228,7 +228,7 @@ export class SpaceSandboxProvider extends SandboxProvider {
   resume(target) { return this.mutate(target, 'wake'); }
   pause(target) { return this.mutate(target, 'pause'); }
   stop(target) { return this.mutate(target, 'suspend'); }
-  destroy(target) {
+  async destroy(target) {
     if (target?.disposable !== true) throw new TargetPolicyError('SPACE destroy requires a disposable target');
     return this.mutate(target, 'delete');
   }
