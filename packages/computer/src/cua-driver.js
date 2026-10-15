@@ -59,7 +59,7 @@ export class CuaComputerExtension {
     return result;
   }
 
-  observeWindow({ target_id, pid, window_id, query = '', max_elements = 50 }) {
+  async observeWindow({ target_id, pid, window_id, query = '', max_elements = 50 }) {
     if (typeof query !== 'string' || query.length > 200 ||
       !Number.isInteger(max_elements) || max_elements < 1 || max_elements > 100) {
       throw new CuaComputerPolicyError('Cua window observation must be bounded');
@@ -71,7 +71,7 @@ export class CuaComputerExtension {
     });
   }
 
-  observeDesktop({ target_id, display_id = 'primary' }) {
+  async observeDesktop({ target_id, display_id = 'primary' }) {
     if (display_id !== 'primary') throw new CuaComputerPolicyError('Cua desktop display is not approved');
     return this.call({
       target_id, name: 'get_desktop_state',
@@ -80,7 +80,7 @@ export class CuaComputerExtension {
     });
   }
 
-  click({ target_id, pid, window_id, element_token }) {
+  async click({ target_id, pid, window_id, element_token }) {
     if (typeof element_token !== 'string' || !ELEMENT_TOKEN.test(element_token)) {
       throw new CuaComputerPolicyError('Cua click needs an observed element_token');
     }
@@ -91,7 +91,7 @@ export class CuaComputerExtension {
     });
   }
 
-  typeText({ target_id, pid, window_id, element_token, text }) {
+  async typeText({ target_id, pid, window_id, element_token, text }) {
     if (typeof element_token !== 'string' || !ELEMENT_TOKEN.test(element_token) ||
       typeof text !== 'string' || !text.length || text.length > 1000) {
       throw new CuaComputerPolicyError('Cua typing needs a bounded text and observed element_token');
@@ -103,7 +103,7 @@ export class CuaComputerExtension {
     });
   }
 
-  verifyWindow({ target_id, pid, window_id, expect }) {
+  async verifyWindow({ target_id, pid, window_id, expect }) {
     if (typeof expect !== 'string' || !expect || expect.length > 500) {
       throw new CuaComputerPolicyError('Cua verification needs a bounded expectation');
     }

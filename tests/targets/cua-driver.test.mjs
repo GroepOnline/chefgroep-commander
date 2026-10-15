@@ -47,7 +47,7 @@ test('CUA observes only bounded windows and sends structured MCP calls', async (
     arguments: { pid: 101, window_id: 12, query: 'Save', max_elements: 20 },
   });
   assert.equal(grants[0].capability, 'desktop.observe');
-  assert.throws(() => driver.observeWindow({
+  await assert.rejects(driver.observeWindow({
     target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12, max_elements: 10000,
   }), CuaComputerPolicyError);
 });
