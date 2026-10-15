@@ -70,21 +70,23 @@ function validatedConfiguration(env) {
 }
 
 export class SpaceHttpClient {
+  #token;
+  #fetchImpl;
   constructor({ apiUrl, token, fetchImpl = globalThis.fetch }) {
     if (typeof fetchImpl !== 'function') throw new TypeError('SPACE fetch transport required');
     this.apiUrl = apiUrl;
-    this.token = token;
-    this.fetchImpl = fetchImpl;
+    this.#token = token;
+    this.#fetchImpl = fetchImpl;
   }
 
   async request(method, path, { body, key } = {}) {
     if (!/^\/v1\/[A-Za-z0-9_/:?-]+$/.test(path)) throw new TypeError('invalid SPACE API path');
-    const headers = { Authorization: 'Bearer ' + this.token, Accept: 'application/json' };
+    const headers = { Authorization: 'Bearer ' + this.#token, Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (key) headers['Idempotency-Key'] = key;
     let response;
     try {
-      response = await this.fetchImpl(this.apiUrl + path, {
+      response = await this.#fetchImpl(this.apiUrl + path, {
         method, headers,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: 'error',

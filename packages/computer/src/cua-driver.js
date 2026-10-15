@@ -43,13 +43,13 @@ export class CuaComputerExtension {
     this.authorize = authorize;
   }
 
-  async call({ target_id, name, args, capability }) {
+  async #call({ target_id, name, args, capability }) {
     if (target_id !== this.targetId) throw new CuaComputerPolicyError('Cua target mismatch');
     if (await this.authorize({ target_id, capability, tool: name }) !== true) {
       throw new CuaComputerPolicyError('Cua action denied by Commander policy');
     }
     const result = await this.mcpClient.callTool({ name, arguments: args });
-    if (!result || result.isError === true) {
+    if (!result || result.isError === true || result.structuredContent?.ok === false) {
       throw new CuaComputerDriverError('Cua Driver rejected the operation');
     }
     const size = Buffer.byteLength(JSON.stringify(result), 'utf8');
@@ -64,7 +64,7 @@ export class CuaComputerExtension {
       !Number.isInteger(max_elements) || max_elements < 1 || max_elements > 100) {
       throw new CuaComputerPolicyError('Cua window observation must be bounded');
     }
-    return this.call({
+    return this.#call({
       target_id, name: 'get_window_state',
       args: { ...windowArgs({ pid, window_id }), query, max_elements },
       capability: 'desktop.observe',
@@ -73,7 +73,7 @@ export class CuaComputerExtension {
 
   async observeDesktop({ target_id, display_id = 'primary' }) {
     if (display_id !== 'primary') throw new CuaComputerPolicyError('Cua desktop display is not approved');
-    return this.call({
+    return this.#call({
       target_id, name: 'get_desktop_state',
       args: { display_id },
       capability: 'desktop.observe',
@@ -84,7 +84,7 @@ export class CuaComputerExtension {
     if (typeof element_token !== 'string' || !ELEMENT_TOKEN.test(element_token)) {
       throw new CuaComputerPolicyError('Cua click needs an observed element_token');
     }
-    return this.call({
+    return this.#call({
       target_id, name: 'click',
       args: { target: { kind: 'window', ...windowArgs({ pid, window_id }) }, element_token, delivery_mode: 'background' },
       capability: 'desktop.input',
@@ -96,7 +96,7 @@ export class CuaComputerExtension {
       typeof text !== 'string' || !text.length || text.length > 1000) {
       throw new CuaComputerPolicyError('Cua typing needs a bounded text and observed element_token');
     }
-    return this.call({
+    return this.#call({
       target_id, name: 'type_text',
       args: { target: { kind: 'window', ...windowArgs({ pid, window_id }) }, element_token, text, delivery_mode: 'background' },
       capability: 'desktop.input',
@@ -107,7 +107,7 @@ export class CuaComputerExtension {
     if (typeof expect !== 'string' || !expect || expect.length > 500) {
       throw new CuaComputerPolicyError('Cua verification needs a bounded expectation');
     }
-    return this.call({
+    return this.#call({
       target_id, name: 'verify_state',
       args: { ...windowArgs({ pid, window_id }), expect },
       capability: 'desktop.observe',

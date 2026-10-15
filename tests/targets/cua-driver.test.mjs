@@ -22,6 +22,7 @@ function bridge({ allowed = true, toolError = false } = {}) {
 
 test('CUA extension denies unapproved tools without reaching MCP', async () => {
   const { driver, calls } = bridge({ allowed: false });
+  assert.equal(typeof driver.call, 'undefined', 'raw MCP dispatch must not be public');
   await assert.rejects(driver.observeWindow({
     target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12,
   }), CuaComputerPolicyError);
