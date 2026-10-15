@@ -4,6 +4,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PLUGIN_SKILLS } from '../../scripts/package-chatgpt-plugin.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p) => readFileSync(path.join(root, p), 'utf8');
@@ -12,7 +13,10 @@ const ids = new Set(graph.nodes.map((n) => n.id));
 const edges = (kind) => graph.edges.filter((e) => e.kind === kind);
 
 test('generated graph is reproducible and does not drift from the exact source tree', () => {
-  const result = execFileSync(process.execPath, ['scripts/generate-agent-graph.mjs', '--check'], { cwd: root, encoding: 'utf8' });
+  const result = execFileSync(process.execPath, ['scripts/generate-agent-graph.mjs', '--check'], {
+    cwd: root,
+    encoding: 'utf8',
+  });
   assert.match(result, /GRAPH_CURRENT/);
 });
 
@@ -47,11 +51,38 @@ test('documented clients never masquerade as live connections and Cursor has con
     assert.ok(entry, name);
     assert.equal(entry.status, 'documented-only');
   }
-  assert.ok(graph.edges.some((e) => e.from === 'agent:Cursor' && e.to === 'surface:cursor-config' && e.kind === 'configured'));
+  assert.ok(
+    graph.edges.some(
+      (e) =>
+        e.from === 'agent:Cursor' && e.to === 'surface:cursor-config' && e.kind === 'configured'
+    )
+  );
   assert.ok(graph.edges.some((e) => e.from === 'surface:cursor-config' && e.to === 'surface:mcp'));
   assert.equal(graph.nodes.filter((n) => n.kind === 'rust').length, 2);
   assert.ok(edges('direct-test-import').length > 10);
   assert.ok(edges('declares-tool').some((e) => e.to === 'tool:machine.run'));
+});
+
+test('portable plugin skills have declared packaging edges without claiming client installation', () => {
+  const plugin = graph.nodes.find((node) => node.id === 'surface:portable-plugin');
+  assert.ok(plugin);
+  assert.equal(plugin.status, 'source-verified');
+  assert.equal(plugin.source, 'scripts/package-chatgpt-plugin.mjs');
+  for (const name of PLUGIN_SKILLS) {
+    const id = `plugin-skill:${name}`;
+    const skill = graph.nodes.find((node) => node.id === id);
+    assert.ok(skill, name);
+    assert.equal(skill.source, `packages/plugin/skills/${name}/SKILL.md`);
+    assert.ok(
+      graph.edges.some(
+        (edge) => edge.from === plugin.id && edge.to === id && edge.kind === 'packages-skill'
+      )
+    );
+    assert.ok(
+      !graph.edges.some((edge) => edge.to === id && edge.from.startsWith('agent:')),
+      'packaged does not mean installed'
+    );
+  }
 });
 
 test('CI has a source check and a review-only refresh workflow, never writes protected main directly', () => {
@@ -65,17 +96,28 @@ test('CI has a source check and a review-only refresh workflow, never writes pro
   assert.doesNotMatch(refresh, /git push origin main/);
   assert.doesNotMatch(refresh, /^  pull_request:/m);
   assert.ok(graph.edges.some((e) => e.kind === 'verifies-graph' && e.from === 'job:ci:quality'));
-  assert.ok(graph.edges.some((e) => e.kind === 'regenerates-graph' && e.from === 'job:graph-refresh:refresh'));
+  assert.ok(
+    graph.edges.some(
+      (e) => e.kind === 'regenerates-graph' && e.from === 'job:graph-refresh:refresh'
+    )
+  );
 });
 
 test('interactive file embeds exactly the same JSON and ships without remote scripts', () => {
   const html = read('docs/graph/agent-graph.html');
-  const match = html.match(/const data=\/\*BEGIN_GENERATED_GRAPH\*\/([\s\S]*?)\/\*END_GENERATED_GRAPH\*\/;/);
+  const match = html.match(
+    /const data=\/\*BEGIN_GENERATED_GRAPH\*\/([\s\S]*?)\/\*END_GENERATED_GRAPH\*\/;/
+  );
   assert.ok(match, 'self-contained build-time data');
   assert.deepEqual(JSON.parse(match[1]), graph);
   assert.doesNotMatch(match[1], /<\/script/i, 'embedded JSON cannot terminate the script');
-  assert.doesNotMatch(html, /JSON\.parse\(document\.getElementById/, 'do not reinterpret DOM text as executable data');
+  assert.doesNotMatch(
+    html,
+    /JSON\.parse\(document\.getElementById/,
+    'do not reinterpret DOM text as executable data'
+  );
   assert.doesNotMatch(html, /<script[^>]+src=/i);
-  for (const id of ['mode', 'search', 'edgeFilters', 'depth', 'detail', 'zoomIn', 'zoomOut']) assert.ok(html.includes(`id="${id}"`), id);
+  for (const id of ['mode', 'search', 'edgeFilters', 'depth', 'detail', 'zoomIn', 'zoomOut'])
+    assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /documented-only/);
 });

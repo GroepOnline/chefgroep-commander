@@ -13,6 +13,7 @@ export const PLUGIN_SKILLS = Object.freeze([
   'commander-desktop',
   'commander-release',
   'commander-webmcp',
+  'commander-connect',
 ]);
 
 export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
@@ -121,6 +122,53 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     skills: './skills/',
     mcpServers: './mcp.json',
     ...openai,
+  });
+  // README is generated from a fixed safe template and only ever states the validated
+  // endpoint, package version and optional registered app mapping; never credentials.
+  const readme = [
+    '# ChefGroep Commander plugin package (generated)',
+    '',
+    `Generated packaging artifact for ${identity.name} version ${version}.`,
+    'It is not submitted to OpenAI, not deployed, and not an installed or accepted integration.',
+    'It contains no credentials, tokens or cookies.',
+    '',
+    '## Packaged files',
+    '',
+    '- `plugin.json` — portable plugin manifest',
+    '- `mcp.json` — Streamable HTTP MCP wiring',
+    '- `.codex-plugin/plugin.json` — Codex compatibility manifest',
+    ...(appId ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${appId})`] : []),
+    ...(sourceSha ? ['- `release-manifest.json` — source SHA provenance (not a release)'] : []),
+    `- \`skills/\` — ${PLUGIN_SKILLS.length} curated first-party skills`,
+    '',
+    '## Endpoint',
+    '',
+    `- MCP URL: ${url.href} (as written in \`mcp.json\`)`,
+    `- Package version: ${version} (follows the source package; generating is not a release)`,
+    '',
+    '## Install and connect (private Developer Mode)',
+    '',
+    '1. Verify the approved HTTPS ingress routes the MCP URL above to the Commander gateway.',
+    '   This package is client wiring and skills, not an HTTP server to host.',
+    '2. In ChatGPT Developer Mode, add an MCP connection using the same URL and complete OAuth',
+    '   where configured. A static bearer must be delivered by the trusted ingress, never pasted',
+    '   into this package; do not select noauth to bypass a protected deployment.',
+    '3. Select the Commander plugin in a conversation and discover its advertised tools and',
+    '   schemas before any call.',
+    '',
+    '## Connect acceptance (record outcomes honestly)',
+    '',
+    '1. Inspect an explicitly named device and workspace; compare with a direct Commander result.',
+    '2. Request a path outside capability scope; confirm denial and that no file changed.',
+    '3. Where policy allows, make one bounded change; confirm approval and lease/fingerprint enforcement.',
+    '4. Record connection, source SHA, time and outcomes; never record credentials or raw secrets.',
+    '',
+    'Public submission, cloud deployment and live ChatGPT acceptance are separate gates that',
+    'this generated package does not satisfy.',
+  ];
+  fs.writeFileSync(path.join(root, 'README.md'), `${readme.join('\n')}\n`, {
+    flag: 'wx',
+    mode: 0o600,
   });
   return {
     directory: root,

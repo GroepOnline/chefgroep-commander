@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import * as probe from '../../.github/scripts/probe-release-publication.mjs';
 import {
   classifyManifest,
   validateIndex,
@@ -21,6 +22,53 @@ const assets = targets
     { name: 'chefgroep-commander-plugin-' + tag + '.tar.gz.sha256' },
     { name: 'release-image.json' },
   ]);
+
+test('publication tag defaults to the current source version, with an optional semver override', () => {
+  assert.equal(probe.selectReleaseTag('0.3.3'), 'v0.3.3');
+  assert.equal(probe.selectReleaseTag('12.34.56', ''), 'v12.34.56');
+  assert.equal(probe.selectReleaseTag('0.3.3', 'v0.3.2'), 'v0.3.2');
+});
+
+test('publication tag selection rejects malformed source versions and arbitrary override refs', () => {
+  for (const version of [
+    undefined,
+    null,
+    3,
+    '',
+    'v0.3.3',
+    '01.3.3',
+    '0.3',
+    '0.3.3-rc.1',
+    '0.3.3+build',
+    '0.3.3\n',
+  ]) {
+    assert.throws(() => probe.selectReleaseTag(version), /invalid source version/);
+    assert.throws(() => probe.selectReleaseTag(version, 'v0.3.2'), /invalid source version/);
+  }
+  for (const override of [
+    null,
+    3,
+    'main',
+    'refs/tags/v0.3.3',
+    'v01.3.3',
+    'v0.3.3-rc.1',
+    'v0.3.3+build',
+    'v0.3.3\n',
+    ' v0.3.3',
+    'v0.3.3;echo unsafe',
+  ]) {
+    assert.throws(() => probe.selectReleaseTag('0.3.3', override), /invalid release tag/);
+  }
+});
+
+test('publication workflow leaves the default tag selection to the collector', () => {
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/release-publication-probe.yml', import.meta.url),
+    'utf8'
+  );
+  assert.doesNotMatch(workflow, /^\s+RELEASE_TAG:/m);
+  assert.match(workflow, /run: node \.github\/scripts\/probe-release-publication\.mjs/);
+});
 
 test('registry absence is never inferred from 404, auth or network errors', () => {
   assert.equal(classifyManifest({ status: 1, stderr: 'manifest unknown' }).status, 'missing');
@@ -77,8 +125,12 @@ test('no empty, missing, untrusted or mismatched evidence is green', () => {
 });
 
 test('nightly publication and PR unit jobs use isolated OCI ARC instead of paid hosted runners', () => {
-  const workflow = readFileSync(new URL('../../.github/workflows/release-publication-probe.yml', import.meta.url), 'utf8');
-  const selector = '    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci';
+  const workflow = readFileSync(
+    new URL('../../.github/workflows/release-publication-probe.yml', import.meta.url),
+    'utf8'
+  );
+  const selector =
+    '    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci';
   assert.equal(workflow.split(selector).length - 1, 2);
   assert.doesNotMatch(workflow, /runs-on: ubuntu-(?:latest|24\.04)/);
   assert.match(workflow, /Prove read-only publication CLI prerequisites on OCI ARC/);

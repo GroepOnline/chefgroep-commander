@@ -73,7 +73,6 @@ jobs:
       - name: Inspect publication and immutable provenance without publishing
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: v0.3.1
           PROBE_OUT: ${{ runner.temp }}/commander-publication.json
         run: node .github/scripts/probe-release-publication.mjs
       - name: Save fail-closed machine-readable receipt

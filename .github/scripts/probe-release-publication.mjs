@@ -20,6 +20,18 @@ const SHAPE = /^[0-9a-f]{40}$/;
 const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 
+export function selectReleaseTag(version, override = '') {
+  const semver = /^(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)$/;
+  // Compare the entire match: `$` alone also accepts a trailing newline.
+  if (typeof version !== 'string' || semver.exec(version)?.[0] !== version)
+    throw Error('invalid source version');
+  if (typeof override !== 'string') throw Error('invalid release tag');
+  if (override === '') return 'v' + version;
+  if (!override.startsWith('v') || semver.exec(override.slice(1))?.[0] !== override.slice(1))
+    throw Error('invalid release tag');
+  return override;
+}
+
 function run(cmd, args, options = {}) {
   const result = spawnSync(cmd, args, {
     cwd: ROOT,
@@ -112,7 +124,10 @@ function checked(cmd, args, options) {
 async function collect() {
   const repo = process.env.GITHUB_REPOSITORY;
   const sha = process.env.GITHUB_SHA;
-  const tag = process.env.RELEASE_TAG || 'v0.3.0';
+  const tag = selectReleaseTag(
+    JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version,
+    process.env.RELEASE_TAG
+  );
   if (
     repo !== 'GroepOnline/chefgroep-commander' ||
     process.env.GITHUB_REF !== 'refs/heads/main' ||

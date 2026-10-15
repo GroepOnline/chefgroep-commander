@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7135d959cc919f7af6b79d3b52c7a6717b6e3c4f0640fd8b2bf354edffce4901",
+  "input_sha256": "74510234cc6846489a71946f737b62386e1bb6d32e9bf3eed02182ed6b8a4bc2",
   "source_files": 164,
   "test_files": 171,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -343,6 +343,86 @@
       "status": "source-verified"
     },
     {
+      "id": "plugin-skill:commander-connect",
+      "label": "commander-connect",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-connect/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-desktop",
+      "label": "commander-desktop",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-desktop/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-execution",
+      "label": "commander-execution",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-execution/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-files",
+      "label": "commander-files",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-files/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-jobs",
+      "label": "commander-jobs",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-jobs/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-release",
+      "label": "commander-release",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-release/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-targets",
+      "label": "commander-targets",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-targets/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-tasks",
+      "label": "commander-tasks",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-tasks/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-webmcp",
+      "label": "commander-webmcp",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-webmcp/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "plugin-skill:commander-workspace",
+      "label": "commander-workspace",
+      "kind": "skill",
+      "source": "packages/plugin/skills/commander-workspace/SKILL.md",
+      "detail": "Curated portable plugin skill; packaging is not client installation or activation.",
+      "status": "source-verified"
+    },
+    {
       "id": "skill:chefgroep-arena",
       "label": "chefgroep-arena",
       "kind": "skill",
@@ -388,6 +468,14 @@
       "kind": "surface",
       "source": "packages/gateway/src/server.mjs",
       "detail": "Transport surface; exact client wiring must be verified separately.",
+      "status": "source-verified"
+    },
+    {
+      "id": "surface:portable-plugin",
+      "label": "Portable Commander plugin",
+      "kind": "surface",
+      "source": "scripts/package-chatgpt-plugin.mjs",
+      "detail": "Declared package contents; generation does not establish installation, submission or an authenticated client connection.",
       "status": "source-verified"
     },
     {
@@ -2208,7 +2296,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 53
+          "line": 50
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2224,19 +2312,19 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
+          "line": 37
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 38
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 39
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
           "line": 40
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 41
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 42
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 43
         }
       ]
     },
@@ -2252,27 +2340,27 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 37
+          "line": 34
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 38
+          "line": 35
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 39
+          "line": 36
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 45
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 47
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 48
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 50
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 51
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -2304,7 +2392,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 52
+          "line": 49
         }
       ]
     },
@@ -2352,7 +2440,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 36
+          "line": 33
         }
       ]
     },
@@ -2364,7 +2452,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 515
+          "line": 527
         }
       ]
     },
@@ -2376,7 +2464,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 531
+          "line": 543
         }
       ]
     },
@@ -2388,7 +2476,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 467
+          "line": 479
         }
       ]
     },
@@ -2400,7 +2488,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 617
+          "line": 629
         }
       ]
     },
@@ -2412,7 +2500,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 597
+          "line": 609
         }
       ]
     },
@@ -2424,7 +2512,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 631
+          "line": 643
         }
       ]
     },
@@ -2436,11 +2524,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 549
+          "line": 561
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1005
+          "line": 1075
         }
       ]
     },
@@ -2785,6 +2873,138 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 1
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-connect",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 16
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-desktop",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-execution",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-files",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-jobs",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 10
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-release",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-targets",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-tasks",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 11
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-webmcp",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 15
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "plugin-skill:commander-workspace",
+      "kind": "packages-skill",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "from": "surface:portable-plugin",
+      "to": "surface:mcp",
+      "kind": "configured-endpoint",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "scripts/package-chatgpt-plugin.mjs",
+          "line": 116
         }
       ]
     },
