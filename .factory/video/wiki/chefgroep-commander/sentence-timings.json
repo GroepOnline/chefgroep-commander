@@ -1,0 +1,476 @@
+[
+  {
+    "scene": "s01",
+    "text": "An agent can ask a machine to run a command.",
+    "start": 0.7,
+    "end": 3.452
+  },
+  {
+    "scene": "s01",
+    "text": "The harder question is which machine, under whose authority, and what evidence comes back.",
+    "start": 3.692,
+    "end": 9.004000000000001
+  },
+  {
+    "scene": "s01",
+    "text": "ChefGroep Commander makes those questions part of the execution contract.",
+    "start": 9.244000000000002,
+    "end": 13.788
+  },
+  {
+    "scene": "s01",
+    "text": "It connects different clients to explicitly addressed devices, while keeping process work close to the machine.",
+    "start": 14.028,
+    "end": 20.321333333333335
+  },
+  {
+    "scene": "s01",
+    "text": "This walkthrough follows that boundary from the incoming request to recovery.",
+    "start": 20.561333333333334,
+    "end": 25.318666666666665
+  },
+  {
+    "scene": "s01",
+    "text": "We are looking at source, not claiming a live fleet deployment.",
+    "start": 25.558666666666664,
+    "end": 29.035999999999998
+  },
+  {
+    "scene": "s02",
+    "text": "First, separate the doorway from the engine.",
+    "start": 30.825999999999997,
+    "end": 33.257999999999996
+  },
+  {
+    "scene": "s02",
+    "text": "Clients use an HTTP interface or a local standard input facade.",
+    "start": 33.498,
+    "end": 38.233999999999995
+  },
+  {
+    "scene": "s02",
+    "text": "The gateway authenticates a request and checks its route.",
+    "start": 38.474,
+    "end": 41.866
+  },
+  {
+    "scene": "s02",
+    "text": "Remote work goes to another private gateway, then to the device runtime.",
+    "start": 42.106,
+    "end": 46.69266666666667
+  },
+  {
+    "scene": "s02",
+    "text": "The design aims for a stateless control plane.",
+    "start": 46.93266666666667,
+    "end": 49.514
+  },
+  {
+    "scene": "s02",
+    "text": "Today, the gateway still composes local adapters and transport session maps.",
+    "start": 49.754000000000005,
+    "end": 54.66066666666667
+  },
+  {
+    "scene": "s02",
+    "text": "Delegating shell behavior does not mean that the gateway process contains no state.",
+    "start": 54.90066666666667,
+    "end": 60.31933333333334
+  },
+  {
+    "scene": "s03",
+    "text": "The repository reflects those boundaries.",
+    "start": 62.109333333333346,
+    "end": 64.73333333333335
+  },
+  {
+    "scene": "s03",
+    "text": "Protocol code defines shared identities and results.",
+    "start": 64.97333333333334,
+    "end": 68.53600000000002
+  },
+  {
+    "scene": "s03",
+    "text": "Gateway code owns the client contract.",
+    "start": 68.77600000000001,
+    "end": 71.31466666666668
+  },
+  {
+    "scene": "s03",
+    "text": "Jobs and tasks adapt execution, while the Rust daemon handles native supervision and search.",
+    "start": 71.55466666666668,
+    "end": 77.67733333333334
+  },
+  {
+    "scene": "s03",
+    "text": "File operations, policy, and audit have their own packages.",
+    "start": 77.91733333333333,
+    "end": 81.8
+  },
+  {
+    "scene": "s03",
+    "text": "For a contributor, the useful habit is to locate the boundary before changing behavior.",
+    "start": 82.03999999999999,
+    "end": 87.60799999999999
+  },
+  {
+    "scene": "s03",
+    "text": "A transport change should not quietly redefine process ownership or file recovery.",
+    "start": 87.84799999999998,
+    "end": 93.37333333333332
+  },
+  {
+    "scene": "s04",
+    "text": "Next, follow a request.",
+    "start": 95.16333333333331,
+    "end": 96.80599999999998
+  },
+  {
+    "scene": "s04",
+    "text": "A client initializes the protocol and retains the returned session identifier.",
+    "start": 97.04599999999998,
+    "end": 102.29399999999998
+  },
+  {
+    "scene": "s04",
+    "text": "It calls a tool with an explicit device identity.",
+    "start": 102.53399999999998,
+    "end": 105.54199999999997
+  },
+  {
+    "scene": "s04",
+    "text": "The gateway authorizes the request before selecting a local or remote adapter.",
+    "start": 105.78199999999997,
+    "end": 110.9873333333333
+  },
+  {
+    "scene": "s04",
+    "text": "Results carry structured fields and bounded output, rather than requiring clients to scrape terminal text.",
+    "start": 111.22733333333329,
+    "end": 117.90466666666663
+  },
+  {
+    "scene": "s04",
+    "text": "Preserve the device, session, and job address across retries.",
+    "start": 118.14466666666662,
+    "end": 122.0913333333333
+  },
+  {
+    "scene": "s04",
+    "text": "A process identifier alone cannot safely identify work on another machine.",
+    "start": 122.33133333333329,
+    "end": 127.53666666666662
+  },
+  {
+    "scene": "s05",
+    "text": "The native client starts a persistent supervisor and exchanges correlated JSON messages.",
+    "start": 129.3266666666666,
+    "end": 135.4066666666666
+  },
+  {
+    "scene": "s05",
+    "text": "A job can be inspected, receive input, or be canceled through its stable identity.",
+    "start": 135.64666666666662,
+    "end": 141.04399999999995
+  },
+  {
+    "scene": "s05",
+    "text": "That is different from launching an unrelated shell for every interaction.",
+    "start": 141.28399999999996,
+    "end": 145.42266666666663
+  },
+  {
+    "scene": "s05",
+    "text": "Cleanup and restart reconciliation are important parts of the contract.",
+    "start": 145.66266666666664,
+    "end": 150.16399999999996
+  },
+  {
+    "scene": "s05",
+    "text": "Restart recovery should not be confused with moving a running process to another device.",
+    "start": 150.40399999999997,
+    "end": 156.0573333333333
+  },
+  {
+    "scene": "s05",
+    "text": "For process changes, test cancellation and affinity, not just the successful exit path.",
+    "start": 156.2973333333333,
+    "end": 162.18533333333332
+  },
+  {
+    "scene": "s06",
+    "text": "File changes need a different kind of continuity.",
+    "start": 163.9753333333333,
+    "end": 167.0473333333333
+  },
+  {
+    "scene": "s06",
+    "text": "A workspace operation can check a finite owner lease, a fingerprint, and the expected content hash.",
+    "start": 167.28733333333332,
+    "end": 173.68733333333333
+  },
+  {
+    "scene": "s06",
+    "text": "Before applying a change, the file engine preserves recovery material.",
+    "start": 173.92733333333334,
+    "end": 178.19400000000002
+  },
+  {
+    "scene": "s06",
+    "text": "Guarded restoration checks that it is not overwriting a newer state.",
+    "start": 178.43400000000003,
+    "end": 182.59400000000002
+  },
+  {
+    "scene": "s06",
+    "text": "The current gateway uses the Node file engine; the native snapshot library is separate.",
+    "start": 182.83400000000003,
+    "end": 188.55133333333336
+  },
+  {
+    "scene": "s06",
+    "text": "Atomic replacement of one file does not make a whole batch globally atomic.",
+    "start": 188.79133333333337,
+    "end": 193.65533333333337
+  },
+  {
+    "scene": "s07",
+    "text": "A successful command is not always a successful outcome.",
+    "start": 195.44533333333337,
+    "end": 198.9866666666667
+  },
+  {
+    "scene": "s07",
+    "text": "The execution coordinator makes that distinction explicit.",
+    "start": 199.22666666666672,
+    "end": 202.9813333333334
+  },
+  {
+    "scene": "s07",
+    "text": "An operation may be applied before its verifier confirms the result.",
+    "start": 203.2213333333334,
+    "end": 207.65866666666673
+  },
+  {
+    "scene": "s07",
+    "text": "A failed verification can trigger recovery and a separate check of the rollback.",
+    "start": 207.89866666666674,
+    "end": 212.50666666666675
+  },
+  {
+    "scene": "s07",
+    "text": "Effect-specific handlers define what those steps mean.",
+    "start": 212.74666666666675,
+    "end": 215.96800000000007
+  },
+  {
+    "scene": "s07",
+    "text": "This is a library contract for integrations that use the coordinator.",
+    "start": 216.20800000000008,
+    "end": 220.7093333333334
+  },
+  {
+    "scene": "s07",
+    "text": "It is not an automatic guarantee wrapped around every shell command.",
+    "start": 220.9493333333334,
+    "end": 225.13066666666674
+  },
+  {
+    "scene": "s08",
+    "text": "The security model starts with authenticated authority, permitted paths, and bounded operations.",
+    "start": 226.92066666666673,
+    "end": 232.93666666666672
+  },
+  {
+    "scene": "s08",
+    "text": "Child environments are built from an allowlist instead of copying all service secrets.",
+    "start": 233.17666666666673,
+    "end": 238.29666666666674
+  },
+  {
+    "scene": "s08",
+    "text": "These controls matter, but they are not a substitute for deployment isolation.",
+    "start": 238.53666666666675,
+    "end": 243.2513333333334
+  },
+  {
+    "scene": "s08",
+    "text": "The JavaScript Linux helper detects features and explicitly reports that it has not applied a kernel sandbox.",
+    "start": 243.49133333333342,
+    "end": 250.57400000000007
+  },
+  {
+    "scene": "s08",
+    "text": "Command matching is not containment.",
+    "start": 250.81400000000008,
+    "end": 253.07533333333342
+  },
+  {
+    "scene": "s08",
+    "text": "Device keypair enrollment is also proposed work, not proof of shipped mutual authentication.",
+    "start": 253.31533333333343,
+    "end": 259.60866666666675
+  },
+  {
+    "scene": "s09",
+    "text": "Audit records connect execution to evidence.",
+    "start": 261.39866666666677,
+    "end": 264.3000000000001
+  },
+  {
+    "scene": "s09",
+    "text": "The local schema stores the previous hash and the new event hash, alongside the device and job identity.",
+    "start": 264.54000000000013,
+    "end": 271.1533333333335
+  },
+  {
+    "scene": "s09",
+    "text": "Triggers reject ordinary updates and deletes.",
+    "start": 271.3933333333335,
+    "end": 274.2733333333335
+  },
+  {
+    "scene": "s09",
+    "text": "A separate search index contains redacted summaries and metadata.",
+    "start": 274.5133333333335,
+    "end": 278.7373333333335
+  },
+  {
+    "scene": "s09",
+    "text": "This makes investigations possible without treating raw terminal output as a searchable memory dump.",
+    "start": 278.9773333333335,
+    "end": 285.61200000000014
+  },
+  {
+    "scene": "s09",
+    "text": "Hash chains provide tamper evidence within their threat model.",
+    "start": 285.85200000000015,
+    "end": 289.3720000000001
+  },
+  {
+    "scene": "s09",
+    "text": "They do not defeat every privileged attacker or whole-store rollback.",
+    "start": 289.61200000000014,
+    "end": 293.6866666666668
+  },
+  {
+    "scene": "s10",
+    "text": "Optional target provisioning extends the system without changing existing-device routing.",
+    "start": 295.4766666666668,
+    "end": 301.2366666666668
+  },
+  {
+    "scene": "s10",
+    "text": "A prepare request is normalized, then dispatched through the target fabric to a provider such as Daytona.",
+    "start": 301.4766666666668,
+    "end": 307.89800000000014
+  },
+  {
+    "scene": "s10",
+    "text": "That creates separate compute.",
+    "start": 308.13800000000015,
+    "end": 309.86600000000016
+  },
+  {
+    "scene": "s10",
+    "text": "It does not place a sandbox around an existing fleet machine.",
+    "start": 310.10600000000017,
+    "end": 313.62600000000015
+  },
+  {
+    "scene": "s10",
+    "text": "Destruction requires an explicitly disposable target.",
+    "start": 313.86600000000016,
+    "end": 317.25800000000015
+  },
+  {
+    "scene": "s10",
+    "text": "Gateway exposure is opt-in, and placement remains a separate library seam.",
+    "start": 317.49800000000016,
+    "end": 322.3833333333335
+  },
+  {
+    "scene": "s10",
+    "text": "An explicit device request must not silently become a request for a different machine.",
+    "start": 322.6233333333335,
+    "end": 327.91400000000016
+  },
+  {
+    "scene": "s11",
+    "text": "For contributors, the source snapshot contains just over thirty-five thousand physical lines across two hundred and one implementation files.",
+    "start": 329.7040000000002,
+    "end": 338.8133333333335
+  },
+  {
+    "scene": "s11",
+    "text": "JavaScript is the largest share, with TypeScript compatibility code and a smaller Rust runtime.",
+    "start": 339.0533333333335,
+    "end": 345.53866666666687
+  },
+  {
+    "scene": "s11",
+    "text": "The gateway composition and native snapshot library are useful review hotspots, not automatic evidence of defects.",
+    "start": 345.7786666666669,
+    "end": 353.56533333333357
+  },
+  {
+    "scene": "s11",
+    "text": "These counts exclude donor code and external test files.",
+    "start": 353.8053333333336,
+    "end": 357.30400000000026
+  },
+  {
+    "scene": "s11",
+    "text": "Start with focused Node checks, and route native builds to the approved runner lane rather than the operator laptop.",
+    "start": 357.54400000000027,
+    "end": 364.5413333333336
+  },
+  {
+    "scene": "s12",
+    "text": "You can remember Commander as explicit authority, durable identity, and verifiable recovery.",
+    "start": 366.33133333333365,
+    "end": 372.560666666667
+  },
+  {
+    "scene": "s12",
+    "text": "But keep four kinds of evidence separate.",
+    "start": 372.800666666667,
+    "end": 374.95533333333367
+  },
+  {
+    "scene": "s12",
+    "text": "Source checks establish what was tested.",
+    "start": 375.1953333333337,
+    "end": 377.5633333333337
+  },
+  {
+    "scene": "s12",
+    "text": "Immutable artifacts establish which bytes were published.",
+    "start": 377.8033333333337,
+    "end": 381.13133333333366
+  },
+  {
+    "scene": "s12",
+    "text": "Runtime evidence establishes what a device actually loaded.",
+    "start": 381.37133333333367,
+    "end": 385.4460000000003
+  },
+  {
+    "scene": "s12",
+    "text": "Retirement evidence establishes whether the old service can safely be removed.",
+    "start": 385.6860000000003,
+    "end": 390.6353333333337
+  },
+  {
+    "scene": "s12",
+    "text": "None of those facts automatically proves the next.",
+    "start": 390.8753333333337,
+    "end": 393.77666666666704
+  },
+  {
+    "scene": "s12",
+    "text": "That separation is the key to extending Commander without confusing architectural intent with operational acceptance.",
+    "start": 394.01666666666705,
+    "end": 401.88866666666706
+  }
+]

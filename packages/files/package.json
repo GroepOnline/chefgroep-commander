@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-files",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "private": true,
   "description": "Transactional file engine: atomic write, expected_hash, snapshots, dry-run.",
   "type": "module",

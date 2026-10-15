@@ -25,16 +25,18 @@ The workflow files own selectors and permissions; ChefFactory owns the existing
 OCI/ARC infrastructure. A queued job is not a reason to recreate retired hosts,
 add another coordinator, or borrow a different product's runner group.
 
-| Jobs / workflow                                 | Runner group / label                                                        | Trust and output boundary                                                                                                                   |
-| ----------------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`, `codeql.yml`, OCI admission smoke     | `commander-ci-ephemeral` / `commander-ci-oci`                               | Disposable verification; PR heads must belong to this repository. No release publication authority.                                         |
-| `release-artifact.yml` build, both targets      | `commander-ci-ephemeral` / `commander-ci-oci`                               | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance.      |
-| `release.yml` readiness                         | `commander-ci-ephemeral` / `commander-ci-oci`                               | Readiness checks, not a deployment or publication.                                                                                          |
-| `graph-refresh.yml`                             | `commander-ci-ephemeral` / `commander-ci-oci`                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                               |
+| Jobs / workflow                                 | Runner group / label                                                                                        | Trust and output boundary                                                                                                                                             |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`, `codeql.yml`, OCI admission smoke     | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Disposable verification; PR heads must belong to this repository. No release publication authority.                                                                   |
+| `release-artifact.yml` build, both targets      | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance.                                |
+| `release.yml` readiness                         | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Readiness checks, not a deployment or publication.                                                                                                                    |
+| `graph-refresh.yml`                             | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                                                         |
+| `release-publication-probe.yml`                 | GitHub-hosted `ubuntu-latest`                                                                               | Read-only publication evidence and focused collector tests; no build, fleet or publisher authority.                                                                   |
 | `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless` | Trusted rootless account on BC edge. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
 
-No Commander workflow currently selects GitHub-hosted, Blacksmith, or the
-retired Azure Spot CI labels. `self-hosted` remains intentional in the trusted
+Canonical source/native/build gates do not select GitHub-hosted, Blacksmith, or
+the retired Azure Spot CI labels. The publication evidence probe is a separate
+read-only GitHub-hosted workflow. `self-hosted` remains intentional in the trusted
 publisher selector; it is not permission to reuse a legacy PR host. Auth and
 ChefFactory have their own workflow/group contracts and may not silently fall
 back to the Commander pool. Group membership, selected repositories and allowed

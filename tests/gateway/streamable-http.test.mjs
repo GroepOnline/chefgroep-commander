@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import { anonymousMcpAllowed, createGateway, isTailnetAddress, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
+import { anonymousMcpAllowed, createGateway, isTailnetAddress, mcpBrowserOriginAllowed, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
@@ -148,6 +148,47 @@ function dispatch(gateway, { method = 'GET', path: urlPath = '/mcp', remoteAddre
     }
   });
 }
+
+test('anonymous MCP refuses browser CSRF and DNS-rebinding Host before allocating sessions', async () => {
+  assert.equal(mcpBrowserOriginAllowed(undefined, '127.0.0.1:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('https://chatgpt.com', '127.0.0.1:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('http://localhost:18791', 'localhost:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('http://[::1]:18791', '[::1]:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('https://commander.chefgroep.online', 'commander.chefgroep.online', { anonymousLoopback: false }), true);
+  assert.equal(mcpBrowserOriginAllowed('http://commander.chefgroep.online', 'commander.chefgroep.online', { anonymousLoopback: false }), false);
+  assert.equal(mcpBrowserOriginAllowed(undefined, 'attacker.example', { anonymousLoopback: true }), false);
+  assert.equal(mcpBrowserOriginAllowed('null', '127.0.0.1', { anonymousLoopback: true }), false);
+  assert.equal(mcpBrowserOriginAllowed('https://chatgpt.com.evil.example', '127.0.0.1', { anonymousLoopback: true }), false);
+
+  const gw = createGateway({ deviceId: 'dev-origin-guard', cwd: os.tmpdir(), host: '127.0.0.1' });
+  try {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    for (const headers of [
+      { host: '127.0.0.1', origin: 'https://evil.example' },
+      { host: '127.0.0.1', origin: 'null' },
+      { host: 'evil.example', origin: 'http://evil.example' },
+      { host: 'evil.example' },
+      { host: '127.0.0.1', origin: 'http://127.0.0.1.evil.example' },
+    ]) {
+      const rejected = await dispatch(gw, { method: 'POST', headers, body });
+      assert.equal(rejected.status, 403, JSON.stringify(headers));
+      assert.equal(JSON.parse(rejected.body).error, 'forbidden MCP origin or host');
+      assert.equal(gw.sessionCount(), 0);
+      const preflight = await dispatch(gw, { method: 'OPTIONS', headers });
+      assert.equal(preflight.status, 403, JSON.stringify(headers));
+      assert.equal(gw.sessionCount(), 0);
+    }
+    const { url } = await gw.listen();
+    const realDenied = await fetch(url, { method: 'POST', headers: {
+      origin: 'https://evil.example', 'content-type': 'text/plain',
+    }, body });
+    assert.equal(realDenied.status, 403);
+    assert.equal(realDenied.headers.get('cache-control'), 'no-store');
+    assert.equal(gw.sessionCount(), 0);
+  } finally {
+    await gw.close();
+  }
+});
 
 test('fleet bind classification accepts only CGNAT and Tailscale IPv6', () => {
   assert.equal(isTailnetAddress('100.64.0.0'), true);
