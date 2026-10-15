@@ -86,7 +86,7 @@ export class CuaComputerExtension {
     }
     return this.call({
       target_id, name: 'click',
-      args: { ...windowArgs({ pid, window_id }), element_token },
+      args: { target: { kind: 'window', ...windowArgs({ pid, window_id }) }, element_token, delivery_mode: 'background' },
       capability: 'desktop.input',
     });
   }
@@ -98,7 +98,7 @@ export class CuaComputerExtension {
     }
     return this.call({
       target_id, name: 'type_text',
-      args: { ...windowArgs({ pid, window_id }), element_token, text },
+      args: { target: { kind: 'window', ...windowArgs({ pid, window_id }) }, element_token, text, delivery_mode: 'background' },
       capability: 'desktop.input',
     });
   }

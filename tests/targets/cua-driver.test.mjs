@@ -59,6 +59,10 @@ test('CUA requires capture-bound element token and separately grants input', asy
   await driver.click({ ...args, element_token: 's00002a:11' });
   await driver.typeText({ ...args, element_token: 's00002a:12', text: 'hello' });
   assert.deepEqual(calls.map((item) => item.name), ['click', 'type_text']);
+  assert.deepEqual(calls[0].arguments.target, { kind: 'window', pid: 101, window_id: 12 });
+  assert.equal(calls[0].arguments.delivery_mode, 'background');
+  assert.equal('pid' in calls[0].arguments, false);
+  assert.deepEqual(calls[1].arguments.target, { kind: 'window', pid: 101, window_id: 12 });
   assert.equal(grants[0].capability, 'desktop.input');
   assert.equal(grants[1].capability, 'desktop.input');
   await assert.rejects(driver.typeText({ ...args, element_token: 's00002a:12', text: 'x'.repeat(1001) }),
