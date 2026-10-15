@@ -12,6 +12,8 @@ import {
   CommandWorkloadGrantBroker,
   GitHubRepositoryPolicy,
   createDaytonaTargetFabric,
+  createSpaceSandboxProvider,
+  TargetFabric,
 } from '../../targets/src/index.js';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
@@ -178,9 +180,18 @@ const grantBroker = grantHelper ? new CommandWorkloadGrantBroker({
   env: grantHelperEnv(),
   ttlSeconds: Number(process.env.COMMANDER_GITHUB_GRANT_TTL_SECONDS || 600),
 }) : null;
-const targetFabric = daytonaTargetsEnabled
+const spaceTargetsEnabled = process.env.COMMANDER_SPACE_TARGETS === '1';
+const enabledTargetProviders = [];
+let targetFabric = daytonaTargetsEnabled
   ? await createDaytonaTargetFabric({ grantBroker, repositoryPolicy })
   : null;
+if (daytonaTargetsEnabled) enabledTargetProviders.push('daytona');
+if (spaceTargetsEnabled) {
+  const spaceProvider = createSpaceSandboxProvider();
+  if (targetFabric) targetFabric.register(spaceProvider);
+  else targetFabric = new TargetFabric({ providers: [spaceProvider], repositoryPolicy });
+  enabledTargetProviders.push('space');
+}
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,
@@ -258,7 +269,7 @@ console.log(JSON.stringify({
   auth_required: Boolean(incomingBearerToken || oauth),
   screen_capture_enabled: screenCaptureEnabled,
   screen_retention_ms: screenRetention,
-  target_providers: targetFabric ? ['daytona'] : [],
+  target_providers: enabledTargetProviders,
   ...listening,
 }));
 

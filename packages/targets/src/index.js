@@ -30,3 +30,5 @@ export {
   TargetLeaseError,
   TargetLeaseTable,
 } from './placement-lease.js';
+
+export { SpaceSandboxProvider, SpaceHttpClient, SpaceConfigError, SpaceApiError, createSpaceSandboxProvider } from './space.js';

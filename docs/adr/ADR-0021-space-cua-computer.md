@@ -1,0 +1,38 @@
+# ADR-0021: Opt-in SPACE sandboxes with independent Cua computer-use extension
+
+Status: Experimental, source-only implementation; production admission blocked on live acceptance.
+Date: 2026-10-16
+Upstream: https://github.com/perplexityai/SPACE and https://github.com/trycua/cua
+
+## Decision
+
+Commander owns identity, authority, target routing, accounting and evidence. SPACE is an optional provider behind TargetFabric. Cua Driver is a separate, optional computer-use transport adapter; Cua Spaces can eventually provide an authenticated cua-spacesd endpoint using the same tool boundary. Neither project replaces Commander's gateway nor grants a prompt authority.
+
+SPACE uses Apache-2.0; Cua Driver is MIT. The Cua Spaces application is FSL-1.1-MIT source-available: do not vendor/repackage it into Commander without a separate license review. Cua Perception bundles AGPL-3.0 model components and is expressly excluded. The deprecated cua-computer and cuabot packages are not dependencies.
+
+## Implemented source seam
+
+- `COMMANDER_SPACE_TARGETS=1` is necessary, otherwise SPACE is absent from target.prepare discovery.
+- `SPACE_API_URL`, `SPACE_API_TOKEN`, `SPACE_TEMPLATE` are service-owned. A remote API hostname needs explicit `COMMANDER_SPACE_APPROVED_API_HOSTS`, uses HTTPS, rejects redirects, and never accepts a credential in the request.
+- `SPACE_TEMPLATE` must be explicit and non-latest. The HTTP adapter uses the documented `/v1` API and idempotency keys for mutations.
+- The lifecycle-only provider admits disposable `agent-minimal`, `agent-code`, `ci`, `infra`, and `full`. It rejects browser, bootstrap, git materialization, and secret references until end-to-end proof.
+- SPACE creates/pauses/suspends/wakes/deletes, waits for asynchronous operations and verifies running state before returning. Snapshot and fork are intentionally not claimed.
+- SPACE does not currently enforce Commander TTL, bootstrap commanderd, provide an authenticated data-plane executor, or prove CUA desktop readiness. It marks `ttl_enforced:false` and `execution_ready:false`. Do NOT make it production default or claim readiness based on a successful prepare alone.
+- `CuaComputerExtension` requires an operator-owned MCP client and an explicit authorizer. It is bound to one target identity and admits only bounded observation, element-token click/type, and verification. No daemon auto-start, script execution, profile grants or implicit foreground input.
+
+## Cua Spaces
+
+`cua-spacesd` offers authenticated gRPC and Streamable HTTP MCP on port 3211; HTTP `/health` alone does not prove desktop/action readiness. Keep tokens in a service-side broker and use explicit authorization for screenshot and input. Its multiplayer and Teleport functionality may transfer signed-in sessions, so it must be separately opt-in and must not silently replicate an existing user's browser profile.
+
+## Acceptance gates
+
+1. Pin SPACE server image and guest template to immutable digests; verify host KVM and x86_64 or documented compatible runtime.
+2. On a disposable environment, prove create, readiness, idempotent retry, command-attach output/exit, pause/suspend/wake, delete and crash recovery. The command stream has a session-scoped data-plane token, distinct from the management bearer.
+3. Implement resource budgets, expiry reconciler, idempotent lifecycle recovery and exact-result provenance before treating it as a standard box.
+4. Add a reviewed, pinned Cua Driver MCP client transport on a sandbox or enrolled desktop; verify target-bound screenshots, action results, explicit user grants, Wayland failures and cleanup.
+5. Validate Cua Spaces FSL licensing, host/session permissions, capability probes, actual remote encrypted transport, and human takeover before enabling it.
+6. Preserve current Commander fleet routing and Daytona fallback; no automatic reroute of explicit device_id or production workload.
+
+## Local checks
+
+`npm run test:targets` includes the SPACE lifecycle and CUA policy tests. These are mocked API/MCP contract checks, not live host or desktop acceptance.
