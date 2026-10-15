@@ -110,7 +110,11 @@ test('generated package ships the commander-connect skill and a faithful README'
   assert.ok(connect.split('\n').length < 80, 'connection skill stays under 80 lines');
 
   const readme = fs.readFileSync(path.join(output, 'README.md'), 'utf8');
-  assert.ok(readme.includes(mcpUrl), 'README states the validated endpoint');
+  // Exact line equality, not a substring check: the endpoint must be the whole
+  // MCP URL on its own line, never embedded inside a different URL.
+  const endpointLine = readme.split('\n').find((line) => line.startsWith('- MCP URL:'));
+  assert.ok(endpointLine, 'README states the validated endpoint');
+  assert.equal(endpointLine, `- MCP URL: ${mcpUrl} (as written in \`mcp.json\`)`);
   assert.ok(readme.includes(result.version), 'README states the package version');
   assert.ok(readme.includes(appId), 'README mentions only the registered app mapping');
   assert.ok(readme.includes(`${PLUGIN_SKILLS.length} curated first-party skills`));
