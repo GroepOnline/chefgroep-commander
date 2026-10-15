@@ -33,22 +33,24 @@ function windowArgs({ pid, window_id }) {
 // An operator-owned, already authorized MCP client must be injected.
 // No daemon spawning, existing-profile grant, generic run_script or unrestricted mode.
 export class CuaComputerExtension {
+  #mcpClient;
+  #authorize;
   constructor({ targetId, mcpClient, authorize } = {}) {
     this.targetId = nonempty(targetId, 'targetId');
     if (!mcpClient || typeof mcpClient.callTool !== 'function') {
       throw new TypeError('Cua extension needs an operator-owned MCP client');
     }
     if (typeof authorize !== 'function') throw new TypeError('Cua extension needs a policy authorizer');
-    this.mcpClient = mcpClient;
-    this.authorize = authorize;
+    this.#mcpClient = mcpClient;
+    this.#authorize = authorize;
   }
 
   async #call({ target_id, name, args, capability }) {
     if (target_id !== this.targetId) throw new CuaComputerPolicyError('Cua target mismatch');
-    if (await this.authorize({ target_id, capability, tool: name }) !== true) {
+    if (await this.#authorize({ target_id, capability, tool: name }) !== true) {
       throw new CuaComputerPolicyError('Cua action denied by Commander policy');
     }
-    const result = await this.mcpClient.callTool({ name, arguments: args });
+    const result = await this.#mcpClient.callTool({ name, arguments: args });
     if (!result || result.isError === true || result.structuredContent?.ok === false) {
       throw new CuaComputerDriverError('Cua Driver rejected the operation');
     }
