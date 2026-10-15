@@ -45,7 +45,10 @@ for index in 0 1; do
   cp "${artifacts[$index]}" "$CONTEXT/runtime.tar.gz"
   ref="$IMAGE:$TAG-$arch"
   # No RUN, npm install, compilation, host paths or credentials in the context.
-  docker build --platform="linux/$arch" --label "org.opencontainers.image.version=${TAG#v}" \
+  # --load and disabled provenance force a single-platform manifest per arch.
+  # Buildx otherwise emits a manifest index with an attestation child; Docker
+  # manifest create cannot merge those indexes ("is a manifest list").
+  docker buildx build --load --provenance=false --platform="linux/$arch" --label "org.opencontainers.image.version=${TAG#v}" \
     --label "org.opencontainers.image.revision=$SHA" \
     --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY:?}" \
     --tag "$ref" "$CONTEXT"
@@ -70,6 +73,17 @@ for arch in "${arches[@]}"; do
   docker push "$ref"
   digest_ref="$(docker image inspect "$ref" --format '{{index .RepoDigests 0}}')"
   [[ "$digest_ref" =~ @sha256:[0-9a-f]{64}$ ]] || { echo 'architecture image digest missing' >&2; exit 1; }
+  # Verify the pushed digest is a platform manifest, not an OCI index. A
+  # platform-specific tag containing an attestation index must fail closed.
+  docker manifest inspect "$digest_ref" > "$CONTEXT/arch-manifest.json"
+  node - "$CONTEXT/arch-manifest.json" <<'NODE'
+const fs = require('node:fs');
+const manifest = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+if (Array.isArray(manifest.manifests) || !manifest.config || !Array.isArray(manifest.layers)) {
+  console.error('architecture digest must be a single-platform image manifest, not a manifest list');
+  process.exit(1);
+}
+NODE
   refs+=("$digest_ref")
 done
 docker manifest create "$IMAGE:$TAG" "${refs[@]}"
