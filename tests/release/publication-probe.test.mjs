@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   classifyManifest,
   validateIndex,
@@ -73,4 +74,13 @@ test('no empty, missing, untrusted or mismatched evidence is green', () => {
   assert.equal(resultStatus(['present', 'missing']), 'missing');
   assert.equal(resultStatus(['missing', 'untrusted']), 'untrusted');
   assert.equal(resultStatus(['untrusted', 'mismatch']), 'mismatch');
+});
+
+test('nightly publication and PR unit jobs use isolated OCI ARC instead of paid hosted runners', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/release-publication-probe.yml', import.meta.url), 'utf8');
+  const selector = '    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci';
+  assert.equal(workflow.split(selector).length - 1, 2);
+  assert.doesNotMatch(workflow, /runs-on: ubuntu-(?:latest|24\.04)/);
+  assert.match(workflow, /Prove read-only publication CLI prerequisites on OCI ARC/);
+  assert.match(workflow, /Refuse privileged runner and missing publication CLI/);
 });
