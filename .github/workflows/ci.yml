@@ -46,6 +46,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: JavaScript syntax lint
         run: npm run lint
+      - name: Source discovery and contract typecheck
+        run: npm run typecheck
       - name: Agent graph source freshness and generated files
         run: |
           node --check scripts/generate-agent-graph.mjs

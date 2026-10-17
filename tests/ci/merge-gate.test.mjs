@@ -81,6 +81,7 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
 
 test('CI runs canonical quality, full test and Rust verification commands', () => {
   assert.match(workflow, /run: npm run lint/);
+  assert.match(workflow, /run: npm run typecheck/);
   assert.match(workflow, /run: npm test/);
   assert.match(workflow, /git diff --check \"\$BASE_SHA\" \"\$HEAD_SHA\"/);
   assert.match(workflow, /scripts\/ci\/install-ci-tool\.sh actionlint/);
