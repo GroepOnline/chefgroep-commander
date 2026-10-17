@@ -28,6 +28,7 @@ digraph ChefCommander {
   "module:crates/commanderd" [label="crates/commanderd",group="rust"];
   "module:crates/protocol" [label="crates/protocol",group="rust"];
   "module:packages/audit" [label="packages/audit",group="module"];
+  "module:packages/computer" [label="packages/computer",group="module"];
   "module:packages/evidence" [label="packages/evidence",group="module"];
   "module:packages/execution" [label="packages/execution",group="module"];
   "module:packages/execution-workspace" [label="packages/execution-workspace",group="module"];
@@ -107,7 +108,6 @@ digraph ChefCommander {
   "module:packages/gateway" -> "module:packages/policy" [label="imports"];
   "module:packages/gateway" -> "module:packages/protocol" [label="imports"];
   "module:packages/gateway" -> "module:packages/screen" [label="imports"];
-  "module:packages/gateway" -> "module:packages/targets" [label="imports"];
   "module:packages/gateway" -> "module:packages/tasks" [label="imports"];
   "module:packages/gateway" -> "tool:machine.job" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.lease" [label="declares-tool"];

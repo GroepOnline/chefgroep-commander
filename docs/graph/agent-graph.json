@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "24027ed723fd6db32cdaff1db0489ff200e15e39f6e869333509dade76048530",
-  "source_files": 164,
-  "test_files": 171,
+  "input_sha256": "ca3d294d1c1f9d9a1424e94d293944be75f80b1da60b5ebb3222af208f219135",
+  "source_files": 168,
+  "test_files": 176,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -211,6 +211,14 @@
       "label": "packages/audit",
       "kind": "module",
       "source": "packages/audit/README.md",
+      "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
+      "status": "source-verified"
+    },
+    {
+      "id": "module:packages/computer",
+      "label": "packages/computer",
+      "kind": "module",
+      "source": "packages/computer/package.json",
       "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
       "status": "source-verified"
     },
@@ -1775,6 +1783,22 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/targets/cua-driver.test.mjs",
+      "label": "targets/cua-driver.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/cua-driver.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/daytona-cua-artifact.test.mjs",
+      "label": "targets/daytona-cua-artifact.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/daytona-cua-artifact.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/targets/git-materialization.test.mjs",
       "label": "targets/git-materialization.test.mjs",
       "kind": "test",
@@ -1803,6 +1827,30 @@
       "label": "targets/runtime.test.mjs",
       "kind": "test",
       "source": "tests/targets/runtime.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space-execution.test.mjs",
+      "label": "targets/space-execution.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space-execution.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space-http-integration.test.mjs",
+      "label": "targets/space-http-integration.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space-http-integration.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space.test.mjs",
+      "label": "targets/space.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2417,18 +2465,6 @@
         {
           "path": "packages/gateway/src/cli.mjs",
           "line": 10
-        }
-      ]
-    },
-    {
-      "from": "module:packages/gateway",
-      "to": "module:packages/targets",
-      "kind": "imports",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": "packages/gateway/src/cli.mjs",
-          "line": 11
         }
       ]
     },
@@ -5045,6 +5081,18 @@
         {
           "path": "tests/targets/runtime.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/targets/space-http-integration.test.mjs",
+      "to": "module:packages/targets",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/space-http-integration.test.mjs",
+          "line": 4
         }
       ]
     },

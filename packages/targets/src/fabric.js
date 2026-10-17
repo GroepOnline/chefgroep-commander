@@ -29,6 +29,13 @@ export class TargetFabric {
     const provider = this.provider(request.provider);
     const prepared = await provider.prepare(request);
     if (!prepared?.provider_ref?.id) throw new TypeError('provider result must include provider_ref.id');
+    const capabilities = Object.freeze([...(prepared.capabilities ?? [])]);
+    const lifecycleCapabilities = Object.freeze([
+      ...(prepared.lifecycle_capabilities ?? capabilities.filter((cap) => cap.startsWith('lifecycle.'))),
+    ]);
+    const executionCapabilities = Object.freeze([
+      ...(prepared.execution_capabilities ?? capabilities.filter((cap) => !cap.startsWith('lifecycle.'))),
+    ]);
     return Object.freeze({
       target_id: `ephemeral:${request.provider}:${prepared.provider_ref.id}`,
       lifecycle: 'ephemeral',
@@ -37,7 +44,9 @@ export class TargetFabric {
       name: prepared.name ?? request.name,
       state: prepared.state ?? 'unknown',
       disposable: request.disposable,
-      capabilities: Object.freeze([...(prepared.capabilities ?? [])]),
+      capabilities,
+      lifecycle_capabilities: lifecycleCapabilities,
+      execution_capabilities: executionCapabilities,
       resources: prepared.resources ?? null,
       desired_resources: prepared.desired_resources ?? null,
       workspace: prepared.workspace ?? request.workspace,
@@ -48,14 +57,22 @@ export class TargetFabric {
     });
   }
 
-  async status(target) { return this.provider(target.provider).status(target); }
-  async start(target) { return this.provider(target.provider).start(target); }
-  async stop(target) { return this.provider(target.provider).stop(target); }
-  async pause(target) { return this.provider(target.provider).pause(target); }
-  async resume(target) { return this.provider(target.provider).resume(target); }
+  async executeCommand(target, request) {
+    const provider = this.provider(target?.provider);
+    if (typeof provider.executeCommand !== 'function') {
+      throw new TargetPolicyError('target provider has no admitted command executor');
+    }
+    return provider.executeCommand(target, request);
+  }
 
-  async destroy(target) {
+  async status(target, options) { return this.provider(target.provider).status(target, options); }
+  async start(target, options) { return this.provider(target.provider).start(target, options); }
+  async stop(target, options) { return this.provider(target.provider).stop(target, options); }
+  async pause(target, options) { return this.provider(target.provider).pause(target, options); }
+  async resume(target, options) { return this.provider(target.provider).resume(target, options); }
+
+  async destroy(target, options) {
     if (target.disposable !== true) throw new TargetPolicyError('destroy requires a disposable target');
-    return this.provider(target.provider).destroy(target);
+    return this.provider(target.provider).destroy(target, options);
   }
 }

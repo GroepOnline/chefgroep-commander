@@ -124,8 +124,15 @@ export function normalizePrepareRequest(request, { repositoryPolicy = null } = {
   if (!labels || typeof labels !== 'object' || Array.isArray(labels)) {
     throw new TypeError('labels must be an object');
   }
+  const ownerPrincipal =
+    request.owner_principal == null
+      ? request.principal_id == null
+        ? null
+        : requiredText(request.principal_id, 'principal_id')
+      : requiredText(request.owner_principal, 'owner_principal');
   return Object.freeze({
     request_id: requestId,
+    ...(ownerPrincipal ? { owner_principal: ownerPrincipal } : {}),
     lifecycle: 'ephemeral',
     provider,
     profile,
