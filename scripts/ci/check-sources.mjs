@@ -63,7 +63,8 @@ export function buildCanonicalLintScript(root = DEFAULT_ROOT) {
     /^scripts\/.*\.mjs$/,
     /^\.cursor\/skills\/.*\/helpers\/.*\.mjs$/,
   ]);
-  return files.map((file) => `node --check ${file}`).join(' && ');
+  const shellQuote = (str) => "'" + str.replace(/'/g, "'\\''") + "'";
+  return files.map((file) => `node --check ${shellQuote(file)}`).join(' && ');
 }
 
 function maskTemplateLiteralsAndComments(source) {
