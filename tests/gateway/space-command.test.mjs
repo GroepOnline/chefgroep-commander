@@ -55,6 +55,13 @@ test('target.execute is absent without opt-in and refuses a gateway without auth
       arguments: { provider: 'space', request_id: 'untrusted', profile: 'ci', name: 'owned', disposable: true },
     }, false);
     assert.equal(spacePrepare.json.error.code, -32007);
+    // The fabric trims provider names; padding must not skip SPACE caller binding.
+    const paddedPrepare = await rpc(url, init.sessionId, 5, 'tools/call', {
+      name: 'target.prepare',
+      arguments: { provider: ' space ', request_id: 'untrusted-padded', profile: 'ci', name: 'owned',
+        disposable: true, owner_principal: 'oauth:victim' },
+    }, false);
+    assert.equal(paddedPrepare.json.error.code, -32007);
   } finally { await gateway.close(); }
 });
 
@@ -76,6 +83,12 @@ test('SPACE target is caller-owned, command invocation is authenticated and not 
         owner_principal: 'oauth:another-user' },
     });
     assert.equal(wrongOwner.json.error.code, -32003);
+    const paddedOwner = await rpc(url, init.sessionId, 31, 'tools/call', {
+      name: 'target.prepare',
+      arguments: { provider: '\tspace ', name: 'owned', profile: 'ci', request_id: 'prepare-1',
+        owner_principal: 'oauth:another-user' },
+    });
+    assert.equal(paddedOwner.json.error.code, -32003);
     assert.equal(fabric.prepares.length, 0);
     const prepared = await rpc(url, init.sessionId, 4, 'tools/call', {
       name: 'target.prepare',
@@ -116,4 +129,31 @@ test('SPACE command tool requires OAuth read and execute scopes', () => {
   assert.deepEqual(requiredOAuthScopes({
     method: 'tools/call', params: { name: 'target.execute', arguments: {} },
   }, [{ name: 'target.execute' }]), ['commander:read', 'commander:execute']);
+});
+
+test('nonzero SPACE command exit surfaces its exit code without a success result', async () => {
+  const fabric = fakeFabric();
+  fabric.executeCommand = async () => {
+    throw Object.assign(new Error('SPACE command exited nonzero'),
+      { name: 'SpaceCommandError', code: 'SPACE_COMMAND_EXIT', exitCode: 3 });
+  };
+  const gateway = createGateway({
+    deviceId: 'space-test', cwd: os.tmpdir(), targetFabric: fabric,
+    bearerToken: TOKEN, targetExecutionEnabled: true,
+  });
+  const { url } = await gateway.listen();
+  try {
+    const init = await rpc(url, null, 1, 'initialize');
+    const prepared = await rpc(url, init.sessionId, 2, 'tools/call', {
+      name: 'target.prepare',
+      arguments: { provider: 'space', name: 'owned', profile: 'ci', request_id: 'prepare-exit', disposable: true },
+    });
+    const target = prepared.json.result.structuredContent;
+    const failed = await rpc(url, init.sessionId, 3, 'tools/call', {
+      name: 'target.execute', arguments: { target, command: ['false'], request_id: 'run-exit' },
+    });
+    assert.equal(failed.json.result, undefined);
+    assert.equal(failed.json.error.code, -32002);
+    assert.deepEqual(failed.json.error.data, { code: 'SPACE_COMMAND_EXIT', exit_code: 3 });
+  } finally { await gateway.close(); }
 });

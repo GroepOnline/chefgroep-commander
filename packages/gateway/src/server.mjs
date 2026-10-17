@@ -1133,19 +1133,22 @@ export function createGateway(options) {
       const args = params?.arguments || {};
       if (name === 'target.prepare') {
         if (!targetFabric) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
-        if (args.provider === 'space' &&
+        // Match the fabric's own provider normalization (trimmed text), so a padded
+        // provider such as " space" cannot skip caller binding yet still reach SPACE.
+        const spaceTarget = typeof args.provider === 'string' && args.provider.trim() === 'space';
+        if (spaceTarget &&
           (!authenticatedCaller || typeof identity.principal?.id !== 'string')) {
           return jsonRpcError(id, -32007, 'SPACE targets require an authenticated caller',
             { code: 'SPACE_AUTH_REQUIRED' });
         }
-        if (args.provider === 'space' &&
+        if (spaceTarget &&
           [args.owner_principal, args.principal_id].some((principal) =>
             principal != null && principal !== identity.principal.id)) {
           return jsonRpcError(id, -32003, 'SPACE ownership is bound to the authenticated caller',
             { code: 'POLICY_DENIED' });
         }
         try {
-          const input = args.provider === 'space'
+          const input = spaceTarget
             ? { ...args, owner_principal: identity.principal.id, principal_id: identity.principal.id }
             : args;
           const target = await targetFabric.prepare(input);
@@ -1199,7 +1202,8 @@ export function createGateway(options) {
             err?.name === 'TargetPolicyError'
               ? 'SPACE command rejected by target policy'
               : 'SPACE command failed; inspect session before retrying',
-            { code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED' });
+            { code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED',
+              ...(Number.isInteger(err?.exitCode) ? { exit_code: err.exitCode } : {}) });
         }
       }
       if (
