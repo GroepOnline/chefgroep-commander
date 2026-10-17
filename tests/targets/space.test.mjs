@@ -136,11 +136,13 @@ test('SPACE idempotent create evidence preserves the sandbox persisted expiry', 
 
   const createCalls = client.calls.filter(([method]) => method === 'create');
   assert.equal(createCalls[0][2], createCalls[1][2]);
-  assert.notEqual(
-    createCalls[0][1].metadata.commander_expires_at,
-    createCalls[1][1].metadata.commander_expires_at
-  );
+  assert.deepEqual(createCalls[0][1], createCalls[1][1],
+    'SPACE retries must reuse the original method/path/body/idempotency key');
   assert.equal(replay.evidence.expires_at, first.evidence.expires_at);
+  await assert.rejects(provider.prepare({ ...request, ttl_minutes: 60 }),
+    /create replay changed the original request/);
+  assert.equal(client.calls.filter(([method]) => method === 'create').length, 2,
+    'changed TTL was rejected before contacting SPACE');
 });
 
 test('SPACE rejects implicitly mutable and bare template references', () => {

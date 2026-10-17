@@ -339,6 +339,7 @@ export class SpaceHttpClient {
 
 export class SpaceSandboxProvider extends SandboxProvider {
   #verifyOwnership;
+  #createIntents = new Map();
 
   constructor({
     client,
@@ -491,7 +492,7 @@ export class SpaceSandboxProvider extends SandboxProvider {
       throw new TargetPolicyError('SPACE bootstrap, repository materialization and secrets are not yet verified');
     }
     const owner = resolveOwnerPrincipal(request);
-    const createdAt = new Date(this.now());
+    let createdAt = new Date(this.now());
     if (!Number.isFinite(createdAt.getTime())) throw new TargetPolicyError('SPACE clock is invalid');
     const expiresAt = new Date(createdAt.getTime() + request.ttl_minutes * 60_000).toISOString();
     const profile = sandboxProfile(request.profile);
@@ -504,7 +505,7 @@ export class SpaceSandboxProvider extends SandboxProvider {
     ) {
       throw new TargetPolicyError('SPACE labels must be bounded text metadata');
     }
-    const body = {
+    let body = {
       template: this.template,
       runtime: 'fc',
       name: request.name,
@@ -532,6 +533,32 @@ export class SpaceSandboxProvider extends SandboxProvider {
       template: this.template,
       profile: request.profile,
     });
+    // SPACE deduplicates creates only when method, path, body and key match.
+    // Preserve the first expiry and body for in-process retries; never mutate
+    // TTL under a reused idempotency key after a timeout.
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({
+        owner, request_id: request.request_id, name: request.name,
+        profile: request.profile, ttl_minutes: request.ttl_minutes,
+        labels, template: this.template,
+      })).digest('hex');
+    const previous = this.#createIntents.get(key);
+    if (previous) {
+      if (previous.fingerprint !== fingerprint) {
+        throw new TargetPolicyError('SPACE create replay changed the original request');
+      }
+      createdAt = new Date(previous.createdAt);
+      body = structuredClone(previous.body);
+    } else {
+      if (this.#createIntents.size >= 1024) {
+        this.#createIntents.delete(this.#createIntents.keys().next().value);
+      }
+      this.#createIntents.set(key, {
+        fingerprint,
+        createdAt: createdAt.toISOString(),
+        body: structuredClone(body),
+      });
+    }
     const result = await this.client.create(body, key);
     if (!SANDBOX_ID.test(String(result?.sandbox_id || ''))) {
       throw new SpaceAmbiguousResultError('SPACE create response lacks a sandbox id', {
