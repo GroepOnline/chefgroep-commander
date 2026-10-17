@@ -2,29 +2,28 @@
 
 ## Canonical entry point
 
-The Git root is the directory returned by `git rev-parse --show-toplevel`, not the
-outer folder containing a checkout. The 2026-10-14 worktree review records this
-current placement on Joep's workstation:
+The only authoritative checkout root for an operation is the path returned by
+`git rev-parse --show-toplevel` on the **current device**. Never infer the path
+from another host or a dated migration note. Confirm `hostname`, `pwd -P`,
+`git rev-parse --show-toplevel`, branch, HEAD and origin before mutations.
 
-```text
-Code/GroepOnline/
-  chefgroep-commander/
-    repo/                            product Git root; open this directory
-    worktrees/chefgroep-commander/  registered linked worktrees beside repo/
-  .archive/                         historical preservation and recovery material
-```
+**Observed 2026-10-18 on weg54:** the main checkout root is
+`/home/joep/Code/GroepOnline/chefgroep-commander` (not a nested `repo/`
+directory), and linked worktrees include siblings under
+`/home/joep/Code/GroepOnline/.worktrees/chefgroep-commander/`.
+This is **weg54 evidence only**, not an assertion about the Joep laptop.
 
-On Joep's machine the prefix is `/home/joep`. Cloud/fleet checkouts may use a
-different prefix; scripts must derive the root instead of hardcoding that path.
-A linked worktree normally has a `.git` file pointing to shared metadata. That
-is valid Git behavior; it is not a reason to create a second wrapper repository.
+**Dated 2026-10-14 workstation illustration:** a separate workstation review
+showed `chefgroep-commander/repo/` as a Git root with registered sibling
+worktrees. This illustrates that host-specific layouts may differ; it is no
+longer an instruction to move or recreate the repository. Preserve existing
+worktrees, never nest a new Git repository inside a current Git root, and
+never create compatibility symlinks to conceal the actual root.
 
-`repo/` above is the **existing product checkout**, not a place to create another
-nested clone. Do not nest linked worktrees inside that Git root, create a wrapper
-Git repository, or use a recursive `repo -> .` compatibility symlink. Start
-from the resolved Git root, inspect `git status` and the current branch, and explicitly
-name `origin/main` when comparing or fast-forwarding. A task branch is not main,
-and a source checkout is not the installed version.
+A linked worktree may have a `.git` file pointing at shared Git metadata.
+Start from its resolved root, inspect `git status` and current branch, compare
+against explicit `origin/main` and keep installed runtime ownership separate
+from source checkout and task branches.
 
 ## Runtime is separate from source
 
@@ -123,9 +122,10 @@ Open PR heads remain GitHub-owned and require their normal exact-head gates.
 The installed portable CE skill link now targets this checkout's `.cursor/skills`
 satellite. The Codex adapter remains a second-hop link through `~/.agents/skills`.
 This 2026-09-06 consolidation record is preserved as **dated history**. Its
-checkout and worktree paths were superseded by the 2026-10-14 layout described
-at the top of this document. Do not reverse that newer placement just because
-older `LEARNED.md` notes or this historical migration mention different paths.
+checkout and worktree paths are dated history; the top section now records the
+different verified weg54 layout of 2026-10-18. Do not relocate a checkout based
+on either historical snapshot. Resolve the live Git root and registered worktrees
+on each host before changes.
 
 ## Recovery
 

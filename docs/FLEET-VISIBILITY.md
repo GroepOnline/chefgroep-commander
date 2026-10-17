@@ -10,6 +10,10 @@ Authority: `docs/fleet-assignment.schema.json` (assignment ledger),
 `docs/adr/ADR-0017-device-enrollment-and-signed-execution-leases.md` (identity
 states), `docs/SECURITY.md` (audit fields and redaction), CHE-200 acceptance.
 
+## Human product surface
+
+The [Commander Control Center specification](PRODUCT-EXPERIENCE.md) consumes this contract for Overview, Machines, Sessions/Jobs, Audit and Releases. A UI status must preserve the separate enrollment, identity, connectivity, adapter health, installed/running digest and evidence dimensions below. The [Product Delivery gates](PRODUCT-DELIVERY.md) require real browser E2E before calling a view usable; a source-only or stale snapshot cannot turn this data green.
+
 ## Rules
 
 - Enrollment, authentication, connectivity and health are four columns, never one
