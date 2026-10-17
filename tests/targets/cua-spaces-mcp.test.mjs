@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import {
   CuaComputerExtension,
@@ -34,6 +37,7 @@ function server({ toolNames = ['get_window_state', 'get_desktop_state', 'click',
       }
       if (init.method === 'DELETE') return respond(null, null, 204);
       const message = JSON.parse(init.body);
+      if (message.method === 'notifications/initialized') return respond(null, null, 202);
       if (message.method === 'initialize') {
         return respond({
           jsonrpc: '2.0', id: message.id,
@@ -99,12 +103,16 @@ test('CUA Spaces authenticated MCP initializes, lists capabilities, sends bounde
   const result = await c.callTool({ name: 'get_desktop_state', arguments: { display_id: 'primary' } });
   assert.equal(result.structuredContent.ok, true);
   await assert.rejects(c.callTool({ name: 'run_script', arguments: { script: 'unsafe' } }), CuaSpacesMcpError);
-  assert.deepEqual(api.log.map((item) => item.method), ['POST', 'POST', 'POST']);
+  assert.deepEqual(api.log.map((item) => item.method), ['POST', 'POST', 'POST', 'POST']);
+  assert.deepEqual(api.log.map((item) => JSON.parse(item.body).method),
+    ['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+  assert.equal(JSON.parse(api.log[1].body).id, undefined, 'initialized is a notification');
   assert.ok(api.log.every((item) => item.headers.Authorization === 'Bearer ' + TOKEN));
   assert.ok(api.log.every((item) => item.redirect === 'error'));
   assert.equal(api.log[0].headers['Mcp-Session-Id'], undefined);
   assert.equal(api.log[1].headers['Mcp-Session-Id'], 'mcp-space-1');
   assert.equal(api.log[2].headers['Mcp-Session-Id'], 'mcp-space-1');
+  assert.equal(api.log[3].headers['Mcp-Session-Id'], 'mcp-space-1');
   assert.ok(!JSON.stringify(ready).includes(TOKEN));
   assert.ok(!JSON.stringify(result).includes(TOKEN));
   assert.deepEqual(await c.close(), { closed: true });
@@ -217,4 +225,43 @@ test('CUA Spaces production constructor needs a private service file and explici
   const result = createCuaSpacesMcpClient({ env, lstat, readFile, fetchImpl: api.fetch.bind(api) });
   assert.ok(result instanceof CuaSpacesMcpClient);
   assert.equal(result.token, undefined, 'service bearer must remain private');
+});
+
+test('CUA Spaces connect fails closed when the initialized notification is rejected', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => JSON.parse(init.body).method === 'notifications/initialized'
+    ? respond({ error: 'denied' }, null, 400) : null);
+  await assert.rejects(client(api).connect(), CuaSpacesMcpError);
+  assert.ok(!api.log.some((item) => JSON.parse(item.body).method === 'tools/list'));
+});
+
+test('CUA Spaces default bearer reader refuses symlinks and shared files on disk', (t) => {
+  if (process.platform === 'win32') return t.skip('POSIX permissions only');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cua-spaces-bearer-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const real = path.join(dir, 'token');
+  fs.writeFileSync(real, TOKEN + '\n', { mode: 0o600 });
+  const env = {
+    COMMANDER_CUA_SPACES_MCP: '1', COMMANDER_CUA_SPACES_MCP_URL: URL,
+    COMMANDER_CUA_SPACES_APPROVED_HOSTS: 'cua-internal.example',
+    COMMANDER_CUA_SPACES_BEARER_FILE: real,
+  };
+  const api = server();
+  assert.ok(createCuaSpacesMcpClient({ env, fetchImpl: api.fetch.bind(api) }) instanceof CuaSpacesMcpClient);
+  const link = path.join(dir, 'link');
+  fs.symlinkSync(real, link);
+  assert.throws(() => createCuaSpacesMcpClient({
+    env: { ...env, COMMANDER_CUA_SPACES_BEARER_FILE: link }, fetchImpl: api.fetch.bind(api),
+  }), CuaSpacesMcpError);
+  // A symlink swapped in after the lstat check is still refused at open time.
+  assert.throws(() => createCuaSpacesMcpClient({
+    env: { ...env, COMMANDER_CUA_SPACES_BEARER_FILE: link }, fetchImpl: api.fetch.bind(api),
+    lstat: (file) => fs.statSync(file),
+  }), CuaSpacesMcpError);
+  fs.chmodSync(real, 0o644);
+  assert.throws(() => createCuaSpacesMcpClient({ env, fetchImpl: api.fetch.bind(api) }), CuaSpacesMcpError);
+  assert.throws(() => createCuaSpacesMcpClient({
+    env: { ...env, COMMANDER_CUA_SPACES_BEARER_FILE: path.join(dir, 'missing') },
+  }), CuaSpacesMcpError);
+  assert.equal(api.log.length, 0);
 });

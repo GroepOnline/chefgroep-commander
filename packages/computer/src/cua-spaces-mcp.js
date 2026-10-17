@@ -162,6 +162,33 @@ export class CuaSpacesMcpClient {
     return { result: decoded.result, minted };
   }
 
+  // JSON-RPC notifications carry no id; Streamable HTTP acknowledges them with 202 and no body.
+  async #notify(message) {
+    const headers = {
+      Authorization: 'Bearer ' + this.#token,
+      Accept: 'application/json, text/event-stream',
+      'Content-Type': 'application/json',
+      'Mcp-Session-Id': this.#sessionId,
+    };
+    let response;
+    try {
+      response = await this.#fetch(this.#endpoint, {
+        method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(this.#timeoutMs),
+        body: boundedText(JSON.stringify(message)),
+      });
+    } catch {
+      throw new CuaSpacesMcpError('Cua Spaces MCP notification transport failed', {
+        code: 'CUA_SPACES_TRANSPORT_UNVERIFIED',
+      });
+    }
+    if (![200, 202, 204].includes(response?.status)) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP rejected the initialized notification', {
+        code: response?.status === 401 ? 'CUA_SPACES_UNAUTHORIZED' : 'CUA_SPACES_HTTP_ERROR',
+      });
+    }
+    try { await response.body?.cancel?.(); } catch { /* no body to discard */ }
+  }
+
   async connect() {
     if (this.#busy) throw new CuaSpacesMcpError('Cua Spaces MCP client is busy');
     if (this.#connected) throw new CuaSpacesMcpError('Cua Spaces MCP session is already initialized');
@@ -181,6 +208,8 @@ export class CuaSpacesMcpClient {
         throw new CuaSpacesMcpError('Cua Spaces MCP identity or protocol not verified');
       }
       this.#sessionId = init.minted;
+      // MCP lifecycle: the client MUST confirm initialization before normal requests.
+      await this.#notify({ jsonrpc: '2.0', method: 'notifications/initialized' });
       const catalog = await this.#request('POST', {
         jsonrpc: '2.0', id: this.#nextId++, method: 'tools/list', params: {},
       });
@@ -247,9 +276,30 @@ export class CuaSpacesMcpClient {
   }
 }
 
+// Read through one descriptor opened with O_NOFOLLOW and re-check it with fstat, so a
+// symlink or permission change after the lstat check cannot redirect the bearer read.
+function readPrivateFile(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  } catch {
+    throw new CuaSpacesMcpError('Cua Spaces MCP bearer file must be private and not a symlink');
+  }
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || (process.platform !== 'win32' && (stat.mode & 0o077)) ||
+      stat.size > 4096 || stat.size < 20) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP bearer file must be private and not a symlink');
+    }
+    return fs.readFileSync(fd, 'utf8');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 export function createCuaSpacesMcpClient({
   env = process.env,
-  readFile = fs.readFileSync,
+  readFile = readPrivateFile,
   lstat = fs.lstatSync,
   fetchImpl = globalThis.fetch,
 } = {}) {
@@ -260,7 +310,9 @@ export function createCuaSpacesMcpClient({
   if (typeof file !== 'string' || !path.isAbsolute(file)) {
     throw new CuaSpacesMcpError('Cua Spaces MCP requires an absolute service bearer file');
   }
-  const stat = lstat(file);
+  let stat;
+  try { stat = lstat(file); }
+  catch { throw new CuaSpacesMcpError('Cua Spaces MCP bearer file is unavailable'); }
   if (!stat.isFile() || stat.isSymbolicLink() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
     throw new CuaSpacesMcpError('Cua Spaces MCP bearer file must be private and not a symlink');
   }
