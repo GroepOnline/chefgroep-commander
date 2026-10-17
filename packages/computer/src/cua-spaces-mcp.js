@@ -192,6 +192,7 @@ export class CuaSpacesMcpClient {
   async connect() {
     if (this.#busy) throw new CuaSpacesMcpError('Cua Spaces MCP client is busy');
     if (this.#connected) throw new CuaSpacesMcpError('Cua Spaces MCP session is already initialized');
+    if (this.#sessionId) throw new CuaSpacesMcpError('Cua Spaces MCP requires closing an unverified session before reconnecting');
     this.#busy = true;
     try {
       const init = await this.#request('POST', {
@@ -223,8 +224,8 @@ export class CuaSpacesMcpClient {
         driver: 'cua-driver', tools: [...TOOLS],
       });
     } catch (error) {
+      // Fail closed for further commands but preserve the known session for DELETE cleanup.
       this.#connected = false;
-      this.#sessionId = null;
       throw error;
     } finally {
       this.#busy = false;
@@ -247,8 +248,8 @@ export class CuaSpacesMcpClient {
       }, { signal });
       return result.result;
     } catch (error) {
+      // Fail closed for further commands but preserve the known session for DELETE cleanup.
       this.#connected = false;
-      this.#sessionId = null;
       throw error;
     } finally {
       this.#busy = false;
