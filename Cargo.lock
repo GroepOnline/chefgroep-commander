@@ -28,11 +28,11 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 
 [[package]]
 name = "chefgroep-commander-protocol"
-version = "0.3.3"
+version = "0.3.4"
 
 [[package]]
 name = "commanderd"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "chefgroep-commander-protocol",
  "getrandom",
