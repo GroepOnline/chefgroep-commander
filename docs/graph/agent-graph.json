@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "99fe487be5eab1175aa6369b3f6eb0e53c34557a7287cccdc9873a6bc4107a08",
-  "source_files": 164,
-  "test_files": 171,
+  "input_sha256": "8076a996e3a6f7297f9c6b3b351080301a897df712bd297da883fab81c5734b5",
+  "source_files": 167,
+  "test_files": 173,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -211,6 +211,14 @@
       "label": "packages/audit",
       "kind": "module",
       "source": "packages/audit/README.md",
+      "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
+      "status": "source-verified"
+    },
+    {
+      "id": "module:packages/computer",
+      "label": "packages/computer",
+      "kind": "module",
+      "source": "packages/computer/package.json",
       "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
       "status": "source-verified"
     },
@@ -1775,6 +1783,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/targets/cua-driver.test.mjs",
+      "label": "targets/cua-driver.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/cua-driver.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/targets/git-materialization.test.mjs",
       "label": "targets/git-materialization.test.mjs",
       "kind": "test",
@@ -1803,6 +1819,14 @@
       "label": "targets/runtime.test.mjs",
       "kind": "test",
       "source": "tests/targets/runtime.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space.test.mjs",
+      "label": "targets/space.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2417,18 +2441,6 @@
         {
           "path": "packages/gateway/src/cli.mjs",
           "line": 10
-        }
-      ]
-    },
-    {
-      "from": "module:packages/gateway",
-      "to": "module:packages/targets",
-      "kind": "imports",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": "packages/gateway/src/cli.mjs",
-          "line": 11
         }
       ]
     },

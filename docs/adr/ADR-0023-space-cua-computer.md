@@ -1,4 +1,4 @@
-# ADR-0021: Opt-in SPACE sandboxes with independent Cua computer-use extension
+# ADR-0023: Opt-in SPACE sandboxes with independent Cua computer-use extension
 
 Status: Experimental, source-only implementation; production admission blocked on live acceptance.
 Date: 2026-10-16
@@ -14,11 +14,11 @@ SPACE uses Apache-2.0; Cua Driver is MIT. The Cua Spaces application is FSL-1.1-
 
 - `COMMANDER_SPACE_TARGETS=1` is necessary, otherwise SPACE is absent from target.prepare discovery.
 - `SPACE_API_URL`, `SPACE_API_TOKEN`, `SPACE_TEMPLATE` are service-owned. A remote API hostname needs explicit `COMMANDER_SPACE_APPROVED_API_HOSTS`, uses HTTPS, rejects redirects, and never accepts a credential in the request.
-- `SPACE_TEMPLATE` must be explicit and non-latest. The HTTP adapter uses the documented `/v1` API and idempotency keys for mutations.
+- `SPACE_TEMPLATE` must be an explicitly pinned version or `@sha256:` digest; bare template names and mutable tags (`latest`, `main`, `stable`, etc.) are rejected. The HTTP adapter uses the documented `/v1` API and deterministic idempotency keys per `(owner, operation, target, request_id)` for all mutations.
 - The lifecycle-only provider admits disposable `agent-minimal`, `agent-code`, `ci`, `infra`, and `full`. It rejects browser, bootstrap, git materialization, and secret references until end-to-end proof.
-- SPACE creates/pauses/suspends/wakes/deletes, waits for asynchronous operations and verifies running state before returning. Snapshot and fork are intentionally not claimed.
-- SPACE does not currently enforce Commander TTL, bootstrap commanderd, provide an authenticated data-plane executor, or prove CUA desktop readiness. It marks `ttl_enforced:false` and `execution_ready:false`. Do NOT make it production default or claim readiness based on a successful prepare alone.
-- `CuaComputerExtension` requires an operator-owned MCP client and an explicit authorizer. It is bound to one target identity and admits only bounded observation, element-token click/type, and verification. No daemon auto-start, script execution, profile grants or implicit foreground input.
+- SPACE creates/pauses/suspends/wakes/deletes, waits for asynchronous operations, and verifies the post-mutation resource state before claiming `verified:true`. It defines explicit error classes (`SpaceAmbiguousResultError`, `SpaceOperationTimeoutError`, `SpaceRecoveryRequiredError`) for ambiguous outcomes, timeouts, and postcondition failures. Snapshot and fork are intentionally not claimed.
+- SPACE separates `lifecycle_capabilities` (`lifecycle.pause`, `lifecycle.resume`) from `execution_capabilities` (`[]`) and marks `lifecycle_ready:true`, `ttl_enforced:false`, and `execution_ready:false`. Do NOT make it production default or claim readiness based on a successful prepare alone.
+- `CuaComputerExtension` requires an operator-owned MCP client and an explicit authorizer receiving target, window, snapshot, and action context. It enforces window-bound, non-expired snapshot tokens before input actions, prevents duplicate action replay without re-observation, validates driver results, and bounds call timeout, response size, and concurrency. No daemon auto-start, script execution, profile grants or implicit foreground input.
 
 ## Cua Spaces
 

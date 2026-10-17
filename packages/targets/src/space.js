@@ -1,23 +1,172 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { SandboxProvider, TargetPolicyError } from './provider.js';
 import { sandboxProfile } from './profiles.js';
 
 const SANDBOX_ID = /^sbx_[A-Za-z0-9_-]+$/;
 const OPERATION_ID = /^op_[A-Za-z0-9_-]+$/;
 const SUPPORTED_PROFILES = new Set(['agent-minimal', 'agent-code', 'ci', 'infra', 'full']);
+const MUTABLE_TEMPLATE_TAGS = new Set([
+  'latest',
+  'main',
+  'master',
+  'head',
+  'edge',
+  'nightly',
+  'dev',
+  'develop',
+  'canary',
+  'stable',
+  'current',
+  'next',
+  'rolling',
+  'trunk',
+  'default',
+  'prod',
+  'production',
+  'staging',
+  'release',
+]);
+
+export const SPACE_LIFECYCLE_CAPABILITIES = Object.freeze([
+  'lifecycle.pause',
+  'lifecycle.resume',
+]);
+export const SPACE_EXECUTION_CAPABILITIES = Object.freeze([]);
+
+const EXPECTED_ACTION_STATES = Object.freeze({
+  create: Object.freeze(['running']),
+  wake: Object.freeze(['running']),
+  pause: Object.freeze(['paused']),
+  suspend: Object.freeze(['suspended', 'stopped']),
+  delete: Object.freeze(['deleted', 'terminated', 'destroyed']),
+});
 
 export class SpaceConfigError extends Error {
   constructor(message) {
     super(message);
     this.name = 'SpaceConfigError';
+    this.code = 'SPACE_CONFIG_INVALID';
   }
 }
 
 export class SpaceApiError extends Error {
-  constructor(message) {
+  constructor(message, { code = 'SPACE_API_ERROR', statusCode = null, operationId = null, sandboxId = null } = {}) {
     super(message);
     this.name = 'SpaceApiError';
+    this.code = code;
+    this.statusCode = statusCode;
+    this.operationId = operationId;
+    this.sandboxId = sandboxId;
+    this.verified = false;
   }
+}
+
+export class SpaceAmbiguousResultError extends SpaceApiError {
+  constructor(message, details = {}) {
+    super(message, { ...details, code: details.code || 'SPACE_AMBIGUOUS_RESULT' });
+    this.name = 'SpaceAmbiguousResultError';
+    this.ambiguous = true;
+    this.recoveryRequired = true;
+    this.verified = false;
+  }
+}
+
+export class SpaceOperationTimeoutError extends SpaceApiError {
+  constructor(message, details = {}) {
+    super(message, { ...details, code: details.code || 'SPACE_OPERATION_TIMEOUT' });
+    this.name = 'SpaceOperationTimeoutError';
+    this.timeout = true;
+    this.ambiguous = true;
+    this.recoveryRequired = true;
+    this.verified = false;
+  }
+}
+
+export class SpaceRecoveryRequiredError extends SpaceApiError {
+  constructor(message, details = {}) {
+    super(message, { ...details, code: details.code || 'SPACE_RECOVERY_REQUIRED' });
+    this.name = 'SpaceRecoveryRequiredError';
+    this.recoveryRequired = true;
+    this.action = details.action ?? null;
+    this.observedState = details.observedState ?? null;
+    this.expectedStates = details.expectedStates ? Object.freeze([...details.expectedStates]) : null;
+    this.verified = false;
+  }
+}
+
+export function validateSpaceTemplate(rawTemplate) {
+  const template = typeof rawTemplate === 'string' ? rawTemplate.trim() : '';
+  if (
+    !template ||
+    template.length > 180 ||
+    !/^[A-Za-z0-9._:@+/-]{1,180}$/.test(template) ||
+    template.includes('..')
+  ) {
+    throw new SpaceConfigError('SPACE_TEMPLATE must be an explicit, pinned template reference');
+  }
+  const atIndex = template.indexOf('@');
+  const refPart = atIndex === -1 ? template : template.slice(0, atIndex);
+  const digestPart = atIndex === -1 ? null : template.slice(atIndex + 1);
+  if (digestPart !== null && !/^sha256:[a-f0-9]{64}$/i.test(digestPart)) {
+    throw new SpaceConfigError('SPACE_TEMPLATE digest must be an immutable @sha256:<64-hex> reference');
+  }
+  if (!refPart || refPart.startsWith(':') || refPart.endsWith(':')) {
+    throw new SpaceConfigError('SPACE_TEMPLATE must include a valid template name and pinned tag or digest');
+  }
+  const colonIndex = refPart.lastIndexOf(':');
+  const namePart = colonIndex === -1 ? refPart : refPart.slice(0, colonIndex);
+  const tagPart = colonIndex === -1 ? null : refPart.slice(colonIndex + 1);
+  if (!namePart || MUTABLE_TEMPLATE_TAGS.has(namePart.toLowerCase())) {
+    throw new SpaceConfigError('SPACE_TEMPLATE name must not be a mutable alias');
+  }
+  if (tagPart === null && digestPart === null) {
+    throw new SpaceConfigError('SPACE_TEMPLATE must not use an unpinned bare template name');
+  }
+  if (tagPart !== null) {
+    if (!tagPart || MUTABLE_TEMPLATE_TAGS.has(tagPart.toLowerCase())) {
+      throw new SpaceConfigError('SPACE_TEMPLATE must be an explicit, non-latest pinned template reference');
+    }
+    if (digestPart === null && !/[0-9]/.test(tagPart)) {
+      throw new SpaceConfigError('SPACE_TEMPLATE tag without @sha256 digest must pin an explicit version');
+    }
+  }
+  return template;
+}
+
+export function spaceIdempotencyKey({
+  owner = 'default',
+  operation,
+  requestId,
+  targetId = '',
+  template = '',
+  profile = '',
+} = {}) {
+  const normalizedOwner = typeof owner === 'string' ? owner.trim() : '';
+  const normalizedOp = typeof operation === 'string' ? operation.trim().toLowerCase() : '';
+  const normalizedRequest = typeof requestId === 'string' ? requestId.trim() : '';
+  const normalizedTarget = typeof targetId === 'string' ? targetId.trim() : '';
+  if (!normalizedOwner) {
+    throw new TargetPolicyError('SPACE idempotency key requires a non-empty owner principal');
+  }
+  if (!normalizedOp || !EXPECTED_ACTION_STATES[normalizedOp]) {
+    throw new TargetPolicyError('SPACE idempotency key requires a valid lifecycle operation');
+  }
+  if (!normalizedRequest) {
+    throw new TargetPolicyError('SPACE idempotency key requires a deterministic request_id');
+  }
+  if (normalizedOp !== 'create' && !SANDBOX_ID.test(normalizedTarget)) {
+    throw new TargetPolicyError('SPACE lifecycle idempotency key requires a valid sandbox target id');
+  }
+  const canonical = [
+    'chefgroep-space-v1',
+    normalizedOwner,
+    normalizedOp,
+    normalizedTarget,
+    normalizedRequest,
+    String(template || '').trim(),
+    String(profile || '').trim(),
+  ].join('\0');
+  return createHash('sha256').update(canonical, 'utf8').digest('hex');
 }
 
 function sandboxId(target) {
@@ -28,8 +177,28 @@ function sandboxId(target) {
   return id;
 }
 
-function idempotencyKey(requestId) {
-  return createHash('sha256').update('chefgroep-space:' + requestId).digest('hex');
+function resolveOwnerPrincipal(source, fallback = 'default') {
+  const raw =
+    source?.owner_principal ??
+    source?.principal_id ??
+    source?.owner ??
+    source?.labels?.owner ??
+    source?.evidence?.owner_principal ??
+    fallback;
+  const owner = typeof raw === 'string' ? raw.trim() : '';
+  if (!owner || owner.length > 128 || /\s/.test(owner)) {
+    throw new TargetPolicyError('SPACE owner_principal must be a bounded non-empty identifier');
+  }
+  return owner;
+}
+
+function resolveMutationRequestId(target, options) {
+  const raw = options?.request_id ?? target?.request_id ?? target?.evidence?.request_id ?? '';
+  const requestId = typeof raw === 'string' ? raw.trim() : '';
+  if (!requestId) {
+    throw new TargetPolicyError('SPACE lifecycle mutation requires a deterministic request_id');
+  }
+  return requestId;
 }
 
 function validatedConfiguration(env) {
@@ -40,18 +209,20 @@ function validatedConfiguration(env) {
   if (token.length < 20 || /\s/.test(token)) {
     throw new SpaceConfigError('SPACE_API_TOKEN is missing or invalid');
   }
-  const template = String(env.SPACE_TEMPLATE || '').trim();
-  if (!/^[A-Za-z0-9._:@+-]{1,180}$/.test(template) || /:latest$/i.test(template)) {
-    throw new SpaceConfigError('SPACE_TEMPLATE must be an explicit, non-latest template reference');
-  }
+  const template = validateSpaceTemplate(env.SPACE_TEMPLATE);
   let url;
   try {
     url = new URL(String(env.SPACE_API_URL || ''));
   } catch {
     throw new SpaceConfigError('SPACE_API_URL must be configured');
   }
-  if (url.username || url.password || url.search || url.hash ||
-    !['/', '/api', '/api/'].includes(url.pathname)) {
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !['/', '/api', '/api/'].includes(url.pathname)
+  ) {
     throw new SpaceConfigError('SPACE_API_URL must be an API origin without credentials or query');
   }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
@@ -59,7 +230,9 @@ function validatedConfiguration(env) {
     throw new SpaceConfigError('SPACE_API_URL must use HTTPS outside loopback');
   }
   const approved = String(env.COMMANDER_SPACE_APPROVED_API_HOSTS || '')
-    .split(',').map((host) => host.trim().toLowerCase()).filter(Boolean);
+    .split(',')
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean);
   if (approved.some((host) => /[/?#@*]/.test(host) || host.includes('://'))) {
     throw new SpaceConfigError('COMMANDER_SPACE_APPROVED_API_HOSTS must contain exact hostnames');
   }
@@ -81,77 +254,199 @@ export class SpaceHttpClient {
 
   async request(method, path, { body, key } = {}) {
     if (!/^\/v1\/[A-Za-z0-9_/:?-]+$/.test(path)) throw new TypeError('invalid SPACE API path');
+    const isMutation = method !== 'GET';
+    if (isMutation && (!key || typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key))) {
+      throw new TargetPolicyError('SPACE mutations require a deterministic 64-char hex Idempotency-Key');
+    }
     const headers = { Authorization: 'Bearer ' + this.#token, Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (key) headers['Idempotency-Key'] = key;
     let response;
     try {
       response = await this.#fetchImpl(this.apiUrl + path, {
-        method, headers,
+        method,
+        headers,
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
         redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
-    } catch {
+    } catch (error) {
+      if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+        throw new SpaceOperationTimeoutError('SPACE API request timed out; inspect state before retrying');
+      }
+      if (isMutation) {
+        throw new SpaceAmbiguousResultError('SPACE API mutation transport failed; reconcile state before retrying');
+      }
       throw new SpaceApiError('SPACE API transport failed; inspect state before retrying');
     }
-    if (!response.ok) throw new SpaceApiError('SPACE API returned HTTP ' + response.status);
+    if (!response.ok) {
+      if (isMutation && response.status >= 500) {
+        throw new SpaceAmbiguousResultError('SPACE API returned HTTP ' + response.status + ' on mutation; reconcile before retrying', {
+          statusCode: response.status,
+        });
+      }
+      throw new SpaceApiError('SPACE API returned HTTP ' + response.status, {
+        statusCode: response.status,
+      });
+    }
     let payload;
     try {
       payload = await response.json();
     } catch {
+      if (isMutation) {
+        throw new SpaceAmbiguousResultError('SPACE API returned invalid JSON on mutation');
+      }
       throw new SpaceApiError('SPACE API returned invalid JSON');
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      if (isMutation) {
+        throw new SpaceAmbiguousResultError('SPACE API returned an ambiguous response shape on mutation');
+      }
       throw new SpaceApiError('SPACE API returned an invalid response');
     }
     return payload;
   }
 
-  create(body, key) { return this.request('POST', '/v1/sandboxes', { body, key }); }
-  get(id) { return this.request('GET', '/v1/sandboxes/' + id); }
-  operation(id) { return this.request('GET', '/v1/operations/' + id); }
+  create(body, key) {
+    return this.request('POST', '/v1/sandboxes', { body, key });
+  }
+  get(id) {
+    return this.request('GET', '/v1/sandboxes/' + id);
+  }
+  operation(id) {
+    return this.request('GET', '/v1/operations/' + id);
+  }
   lifecycle(id, action, key) {
     return this.request('POST', '/v1/sandboxes/' + id + ':' + action, { key });
   }
-  delete(id, key) { return this.request('DELETE', '/v1/sandboxes/' + id, { key }); }
+  delete(id, key) {
+    return this.request('DELETE', '/v1/sandboxes/' + id, { key });
+  }
 }
 
 export class SpaceSandboxProvider extends SandboxProvider {
-  constructor({ client, template, sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    pollMs = 500, maxPolls = 120 } = {}) {
+  constructor({
+    client,
+    template,
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    pollMs = 500,
+    maxPolls = 120,
+  } = {}) {
     super('space');
-    if (!client || ['create', 'get', 'operation', 'lifecycle', 'delete'].some((m) => typeof client[m] !== 'function')) {
+    if (
+      !client ||
+      ['create', 'get', 'operation', 'lifecycle', 'delete'].some((m) => typeof client[m] !== 'function')
+    ) {
       throw new TypeError('SPACE client must implement lifecycle HTTP methods');
     }
-    if (typeof template !== 'string' || !template || /:latest$/i.test(template)) {
-      throw new TypeError('SPACE needs a pinned template');
-    }
-    if (typeof sleep !== 'function' || !Number.isInteger(pollMs) || pollMs < 0 ||
-      !Number.isInteger(maxPolls) || maxPolls < 1 || maxPolls > 240) {
+    this.template = validateSpaceTemplate(template);
+    if (
+      typeof sleep !== 'function' ||
+      !Number.isInteger(pollMs) ||
+      pollMs < 0 ||
+      !Number.isInteger(maxPolls) ||
+      maxPolls < 1 ||
+      maxPolls > 240
+    ) {
       throw new TypeError('invalid SPACE operation polling configuration');
     }
     this.client = client;
-    this.template = template;
     this.sleep = sleep;
     this.pollMs = pollMs;
     this.maxPolls = maxPolls;
   }
 
-  async waitOperation(id) {
+  async waitOperation(id, { action = 'operation', sandboxId: sbxId = null } = {}) {
     if (typeof id !== 'string' || !OPERATION_ID.test(id)) {
-      throw new SpaceApiError('SPACE response lacks an operation id');
+      throw new SpaceAmbiguousResultError('SPACE response lacks an operation id', {
+        operationId: id ?? null,
+        sandboxId: sbxId,
+      });
     }
     for (let i = 0; i < this.maxPolls; i += 1) {
       const result = await this.client.operation(id);
-      const state = String(result.status || result.state || '').toLowerCase();
+      const state = String(result?.status || result?.state || '').toLowerCase();
       if (state === 'succeeded') return result;
       if (['failed', 'cancelled', 'canceled'].includes(state)) {
-        throw new SpaceApiError('SPACE operation did not succeed');
+        throw new SpaceRecoveryRequiredError('SPACE operation did not succeed', {
+          operationId: id,
+          sandboxId: sbxId,
+          action,
+          observedState: state,
+        });
       }
       if (i + 1 < this.maxPolls) await this.sleep(this.pollMs);
     }
-    throw new SpaceApiError('SPACE operation timed out; inspect before retrying');
+    throw new SpaceOperationTimeoutError('SPACE operation timed out; inspect before retrying', {
+      operationId: id,
+      sandboxId: sbxId,
+    });
+  }
+
+  async #verifyResourceState(id, action, operationId, desiredResources = null) {
+    const expectedStates = EXPECTED_ACTION_STATES[action];
+    if (!expectedStates) {
+      throw new TargetPolicyError(`unsupported SPACE lifecycle action: ${String(action)}`);
+    }
+    let snapshot = null;
+    let observedState = 'unknown';
+    try {
+      snapshot = await this.client.get(id);
+      if (snapshot?.sandbox_id !== undefined && snapshot.sandbox_id !== id) {
+        throw new SpaceAmbiguousResultError('SPACE sandbox identity mismatch during verification', {
+          operationId,
+          sandboxId: id,
+        });
+      }
+      observedState = String(snapshot?.status || snapshot?.state || 'unknown').toLowerCase();
+    } catch (error) {
+      if (action === 'delete' && error instanceof SpaceApiError && error.statusCode === 404) {
+        observedState = 'deleted';
+      } else {
+        throw error;
+      }
+    }
+    if (!expectedStates.includes(observedState)) {
+      throw new SpaceRecoveryRequiredError(
+        `SPACE ${action} postcondition failed: expected ${expectedStates.join('|')} but observed ${observedState}`,
+        {
+          operationId,
+          sandboxId: id,
+          action,
+          observedState,
+          expectedStates,
+        }
+      );
+    }
+    let observedResources = null;
+    if (snapshot?.resources && typeof snapshot.resources === 'object') {
+      observedResources = {
+        cpu: snapshot.resources.vcpu ?? snapshot.resources.cpu ?? null,
+        memory:
+          snapshot.resources.memory_mib != null
+            ? snapshot.resources.memory_mib / 1024
+            : (snapshot.resources.memory ?? null),
+        disk:
+          snapshot.resources.disk_mib != null
+            ? snapshot.resources.disk_mib / 1024
+            : (snapshot.resources.disk ?? null),
+      };
+      if (desiredResources) {
+        const mismatch = Object.entries(desiredResources).some(
+          ([k, expected]) => observedResources[k] != null && observedResources[k] !== expected
+        );
+        if (mismatch) {
+          throw new SpaceRecoveryRequiredError('SPACE sandbox resources do not match requested profile', {
+            operationId,
+            sandboxId: id,
+            action,
+            observedState,
+            expectedStates,
+          });
+        }
+      }
+    }
+    return { state: observedState, resources: observedResources, verified: true };
   }
 
   async prepare(request) {
@@ -164,17 +459,27 @@ export class SpaceSandboxProvider extends SandboxProvider {
     if (request.workspace || request.bootstrap || request.secret_refs?.length) {
       throw new TargetPolicyError('SPACE bootstrap, repository materialization and secrets are not yet verified');
     }
+    const owner = resolveOwnerPrincipal(request);
     const profile = sandboxProfile(request.profile);
     const labels = request.labels || {};
-    if (Object.entries(labels).some(([key, value]) =>
-      !/^[a-zA-Z0-9_.-]{1,64}$/.test(key) || typeof value !== 'string' || value.length > 200)) {
+    if (
+      Object.entries(labels).some(
+        ([key, value]) =>
+          !/^[a-zA-Z0-9_.-]{1,64}$/.test(key) || typeof value !== 'string' || value.length > 200
+      )
+    ) {
       throw new TargetPolicyError('SPACE labels must be bounded text metadata');
     }
     const body = {
       template: this.template,
       runtime: 'fc',
       name: request.name,
-      metadata: { ...labels, commander_request_id: request.request_id, commander_profile: request.profile },
+      metadata: {
+        ...labels,
+        commander_request_id: request.request_id,
+        commander_profile: request.profile,
+        commander_owner: owner,
+      },
     };
     if (profile.resources) {
       body.resources = {
@@ -183,57 +488,116 @@ export class SpaceSandboxProvider extends SandboxProvider {
         disk_mib: profile.resources.disk * 1024,
       };
     }
-    const result = await this.client.create(body, idempotencyKey(request.request_id));
-    if (!SANDBOX_ID.test(String(result.sandbox_id || ''))) {
-      throw new SpaceApiError('SPACE create response lacks a sandbox id');
+    const key = spaceIdempotencyKey({
+      owner,
+      operation: 'create',
+      requestId: request.request_id,
+      targetId: request.name,
+      template: this.template,
+      profile: request.profile,
+    });
+    const result = await this.client.create(body, key);
+    if (!SANDBOX_ID.test(String(result?.sandbox_id || ''))) {
+      throw new SpaceAmbiguousResultError('SPACE create response lacks a sandbox id', {
+        operationId: result?.operation_id ?? null,
+      });
     }
-    await this.waitOperation(result.operation_id);
-    const sandbox = await this.client.get(result.sandbox_id);
-    const state = String(sandbox.status || sandbox.state || 'unknown').toLowerCase();
-    if (state !== 'running') throw new SpaceApiError('SPACE sandbox not running after create operation');
+    await this.waitOperation(result.operation_id, {
+      action: 'create',
+      sandboxId: result.sandbox_id,
+    });
+    const desiredResources = profile.resources ? { ...profile.resources } : null;
+    const verified = await this.#verifyResourceState(
+      result.sandbox_id,
+      'create',
+      result.operation_id,
+      desiredResources
+    );
     return {
       name: request.name,
-      state,
-      capabilities: ['lifecycle.pause', 'lifecycle.resume'],
+      state: verified.state,
+      capabilities: [...SPACE_LIFECYCLE_CAPABILITIES],
+      lifecycle_capabilities: [...SPACE_LIFECYCLE_CAPABILITIES],
+      execution_capabilities: [...SPACE_EXECUTION_CAPABILITIES],
       provider_ref: { id: result.sandbox_id },
-      resources: null,
-      desired_resources: profile.resources ? { ...profile.resources } : null,
+      resources: verified.resources,
+      desired_resources: desiredResources,
       evidence: {
         provider: 'space',
         request_id: request.request_id,
+        owner_principal: owner,
         operation_id: result.operation_id,
+        idempotency_key: key,
         template: this.template,
         runtime: 'fc',
-        ttl_enforced: false,
+        verified: verified.verified,
+        lifecycle_ready: true,
         execution_ready: false,
+        lifecycle_capabilities: [...SPACE_LIFECYCLE_CAPABILITIES],
+        execution_capabilities: [...SPACE_EXECUTION_CAPABILITIES],
+        ttl_enforced: false,
       },
     };
   }
 
   async status(target) {
-    const result = await this.client.get(sandboxId(target));
-    return { state: String(result.status || result.state || 'unknown').toLowerCase() };
-  }
-
-  async mutate(target, action) {
     const id = sandboxId(target);
-    const result = action === 'delete'
-      ? await this.client.delete(id, randomUUID())
-      : await this.client.lifecycle(id, action, randomUUID());
-    await this.waitOperation(result.operation_id);
-    return { operation_id: result.operation_id, action, verified: true };
+    const result = await this.client.get(id);
+    if (result?.sandbox_id !== undefined && result.sandbox_id !== id) {
+      throw new SpaceAmbiguousResultError('SPACE status response sandbox_id mismatch', { sandboxId: id });
+    }
+    return { state: String(result?.status || result?.state || 'unknown').toLowerCase() };
   }
 
-  start(target) { return this.mutate(target, 'wake'); }
-  resume(target) { return this.mutate(target, 'wake'); }
-  pause(target) { return this.mutate(target, 'pause'); }
-  stop(target) { return this.mutate(target, 'suspend'); }
-  async destroy(target) {
-    if (target?.disposable !== true) throw new TargetPolicyError('SPACE destroy requires a disposable target');
-    return this.mutate(target, 'delete');
+  async mutate(target, action, options = {}) {
+    const id = sandboxId(target);
+    const owner = resolveOwnerPrincipal(options?.owner_principal ? options : target);
+    const requestId = resolveMutationRequestId(target, options);
+    const key = spaceIdempotencyKey({
+      owner,
+      operation: action,
+      requestId,
+      targetId: id,
+    });
+    const result =
+      action === 'delete'
+        ? await this.client.delete(id, key)
+        : await this.client.lifecycle(id, action, key);
+    await this.waitOperation(result?.operation_id, { action, sandboxId: id });
+    const postcondition = await this.#verifyResourceState(id, action, result.operation_id);
+    return Object.freeze({
+      operation_id: result.operation_id,
+      action,
+      state: postcondition.state,
+      verified: postcondition.verified,
+      idempotency_key: key,
+    });
   }
-  snapshot() { throw new TargetPolicyError('SPACE snapshots are not yet part of the reviewed provider contract'); }
-  fork() { throw new TargetPolicyError('SPACE fork is not yet part of the reviewed provider contract'); }
+
+  start(target, options) {
+    return this.mutate(target, 'wake', options);
+  }
+  resume(target, options) {
+    return this.mutate(target, 'wake', options);
+  }
+  pause(target, options) {
+    return this.mutate(target, 'pause', options);
+  }
+  stop(target, options) {
+    return this.mutate(target, 'suspend', options);
+  }
+  async destroy(target, options) {
+    if (target?.disposable !== true) {
+      throw new TargetPolicyError('SPACE destroy requires a disposable target');
+    }
+    return this.mutate(target, 'delete', options);
+  }
+  snapshot() {
+    throw new TargetPolicyError('SPACE snapshots are not yet part of the reviewed provider contract');
+  }
+  fork() {
+    throw new TargetPolicyError('SPACE fork is not yet part of the reviewed provider contract');
+  }
 }
 
 export function createSpaceSandboxProvider({ env = process.env, fetchImpl = globalThis.fetch } = {}) {

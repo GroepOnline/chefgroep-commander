@@ -1,1 +1,7 @@
-export { CuaComputerExtension, CuaComputerPolicyError, CuaComputerDriverError } from './cua-driver.js';
+export {
+  CuaComputerAmbiguousError,
+  CuaComputerDriverError,
+  CuaComputerExtension,
+  CuaComputerPolicyError,
+  CuaComputerTimeoutError,
+} from './cua-driver.js';
