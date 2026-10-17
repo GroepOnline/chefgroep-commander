@@ -15,8 +15,6 @@ const NEEDLE_EVERY = 8;
 const MAX_RESULTS = 2000;
 
 const tmpRoot = process.env.TMPDIR || path.join(process.env.HOME, 'tmp');
-const corpusRoot = path.join(tmpRoot, 'chefgroep-commander-autoresearch-search-corpus');
-const metaPath = path.join(corpusRoot, 'meta.json');
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -35,19 +33,8 @@ function fillerLine(i) {
   return `const x${i} = ${i}; // filler line for search corpus density`;
 }
 
-async function ensureCorpus() {
-  await fs.mkdir(tmpRoot, { recursive: true });
-  try {
-    const meta = JSON.parse(await fs.readFile(metaPath, 'utf8'));
-    if (meta.version === CORPUS_VERSION && meta.expected_hits > 0) {
-      await fs.access(path.join(corpusRoot, 'tree', 'd00', 'f00.txt'));
-      return meta;
-    }
-  } catch {
-    // rebuild
-  }
-
-  await fs.rm(corpusRoot, { recursive: true, force: true });
+async function ensureCorpus(corpusRoot) {
+  const metaPath = path.join(corpusRoot, 'meta.json');
   const tree = path.join(corpusRoot, 'tree');
   await fs.mkdir(tree, { recursive: true });
 
@@ -63,7 +50,10 @@ async function ensureCorpus() {
         lines[10] = `export const mark = '${NEEDLE}';`;
         expectedHits += 1;
       }
-      await fs.writeFile(path.join(dir, `f${String(f).padStart(2, '0')}.txt`), `${lines.join('\n')}\n`);
+      await fs.writeFile(
+        path.join(dir, `f${String(f).padStart(2, '0')}.txt`),
+        `${lines.join('\n')}\n`
+      );
       fileIndex += 1;
     }
   }
@@ -99,47 +89,50 @@ function makeValidate(root) {
   };
 }
 
-const meta = await ensureCorpus();
-const tree = path.join(corpusRoot, 'tree');
-const validatePath = makeValidate(tree);
+await fs.mkdir(tmpRoot, { recursive: true });
+const corpusRoot = await fs.mkdtemp(path.join(tmpRoot, 'chefgroep-commander-autoresearch-'));
+try {
+  const meta = await ensureCorpus(corpusRoot);
+  const tree = path.join(corpusRoot, 'tree');
+  const validatePath = makeValidate(tree);
 
-async function once() {
-  return walkSearch({
-    rootPath: tree,
-    pattern: NEEDLE,
-    searchType: 'content',
-    ignoreCase: false,
-    literalSearch: true,
-    maxResults: MAX_RESULTS,
-    validatePath,
-  });
+  async function once() {
+    const result = await walkSearch({
+      rootPath: tree,
+      pattern: NEEDLE,
+      searchType: 'content',
+      ignoreCase: false,
+      literalSearch: true,
+      maxResults: MAX_RESULTS,
+      validatePath,
+    });
+    if (result.totalMatches !== meta.expected_hits) {
+      throw new Error(`hit-count drift: got ${result.totalMatches} expected ${meta.expected_hits}`);
+    }
+    return result;
+  }
+
+  let last;
+  for (let i = 0; i < WARMUP_RUNS; i += 1) {
+    last = await once();
+  }
+
+  const samples = [];
+  for (let i = 0; i < INNER_RUNS; i += 1) {
+    const t0 = process.hrtime.bigint();
+    last = await once();
+    samples.push(Number(process.hrtime.bigint() - t0) / 1e6);
+  }
+
+  const searchMs = median(samples);
+  console.log(`METRIC search_ms=${searchMs.toFixed(3)}`);
+  console.log(`METRIC hits=${last.totalMatches}`);
+  console.log(`METRIC files_visited=${last.filesVisited}`);
+  console.log(`METRIC dirs_visited=${last.dirsVisited}`);
+  console.log(`METRIC min_ms=${Math.min(...samples).toFixed(3)}`);
+  console.log(`METRIC p95_ms=${percentile(samples, 95).toFixed(3)}`);
+  console.log(`METRIC inner_runs=${INNER_RUNS}`);
+  console.log(`METRIC corpus_files=${meta.files}`);
+} finally {
+  await fs.rm(corpusRoot, { recursive: true, force: true });
 }
-
-let last;
-for (let i = 0; i < WARMUP_RUNS; i += 1) {
-  last = await once();
-}
-
-const samples = [];
-for (let i = 0; i < INNER_RUNS; i += 1) {
-  const t0 = process.hrtime.bigint();
-  last = await once();
-  samples.push(Number(process.hrtime.bigint() - t0) / 1e6);
-}
-
-if (last.totalMatches !== meta.expected_hits) {
-  console.error(
-    `hit-count drift: got ${last.totalMatches} expected ${meta.expected_hits}`,
-  );
-  process.exit(2);
-}
-
-const searchMs = median(samples);
-console.log(`METRIC search_ms=${searchMs.toFixed(3)}`);
-console.log(`METRIC hits=${last.totalMatches}`);
-console.log(`METRIC files_visited=${last.filesVisited}`);
-console.log(`METRIC dirs_visited=${last.dirsVisited}`);
-console.log(`METRIC min_ms=${Math.min(...samples).toFixed(3)}`);
-console.log(`METRIC p95_ms=${percentile(samples, 95).toFixed(3)}`);
-console.log(`METRIC inner_runs=${INNER_RUNS}`);
-console.log(`METRIC corpus_files=${meta.files}`);

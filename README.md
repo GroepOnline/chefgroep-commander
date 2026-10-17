@@ -31,6 +31,7 @@ The checkout root is the project root: work directly in
 `/home/joep/Code/GroepOnline/chefgroep-commander`, not `repo/`.
 Source, linked worktrees and installed runtime have distinct ownership; see
 [Workspace layout](docs/WORKSPACE.md). Native builds run on fleet/CI, not Joep's laptop.
+Devin Desktop Next and Devin Local client setup: [Devin MCP setup](docs/DEVIN.md).
 
 The first-party foundation is now substantially converged on `main`: target fabric/grants, native process/task/search ownership, runtime health, typed control contracts, immutable native artifacts, transactional workspaces, portable release-health hardening, durable control-plane provenance/device routing, request-scoped policy budgets, first-party HTTP/stdio canary coverage and release-SHA-bound runtime evidence have landed.
 

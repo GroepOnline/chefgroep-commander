@@ -4,14 +4,15 @@
 
 Cut wall-clock of ChefGroep Commander's in-process Node content search (CHE-165 remainder) on a synthetic but realistic tree: hundreds of text files, allowlist + `realpath` per entry, no `@vscode/ripgrep`, no `rg` spawn, no `cargo`/`rustc` on laptop `joep`.
 
-Production path: `packages/mcp-compat/src/search-manager.ts` sessions + `packages/mcp-compat/src/search-core.js` walk kernel. `commanderd` search is a stub; this JS fallback must stay.
+Production search is owned by native `commanderd` (`crates/commanderd/src/main.rs`, called through `packages/jobs/src/native-search.js`). This harness measures only the transitional JavaScript fallback in `packages/mcp-compat/src/search-manager.ts` and `search-core.js`; its timing does not characterize the native path.
 
 The bench measures the kernel with a production-shaped validator (`packages/files` allowlist + `fs.realpath`). Corpus v2: 40×40 files, 80 lines, literal `CHE_NEEDLE`, `maxResults` 2000 so the tree is fully scanned. It does **not** import `filesystem.ts` (that module loads `isbinaryfile` and writes `~/.claude-server-commander`). Do not point the bench at the live Desktop Commander service.
 
 ## Metrics
 
-- **Primary**: `search_ms` (milliseconds, **lower is better**) — median of 5 full content searches over the cached corpus.
-- **Secondary**: `hits` (must stay equal to corpus `expected_hits`), `files_visited`, `dirs_visited`, `p95_ms`, `min_ms`.
+- **Primary**: `search_ms` (milliseconds, **lower is better**) — median of 9 full content searches after one warmup in a fresh per-invocation corpus.
+- **Workload contract**: `hits=200`, `corpus_files=1600`, and `inner_runs=9` must remain exact; the evaluator rejects drift. `files_visited` and `dirs_visited` must be positive.
+- **Secondary**: `files_visited`, `dirs_visited`, `p95_ms`, `min_ms`.
 
 ## How to Run
 
@@ -19,7 +20,15 @@ The bench measures the kernel with a production-shaped validator (`packages/file
 
 `./.auto/checks.sh` after a passing measure before keep. Failed checks → discard.
 
-Cursor has no Pi `init_experiment` / `run_experiment` / `log_experiment` tools. Emulate:
+`node .auto/evaluate-json.mjs` runs checks then measurement and emits one JSON
+object only on success. Child failures, missing, duplicate, non-finite, and empty
+measurements produce an error JSON object and nonzero exit status. Every bench
+invocation builds and removes its own corpus under `$TMPDIR`; concurrent runs
+do not share corpus or check-output paths.
+
+This remains a local legacy harness; it does not configure or migrate any agent
+engine. Cursor has no Pi `init_experiment` / `run_experiment` / `log_experiment`
+tools. Emulate:
 
 1. `./.auto/measure.sh` (and `./.auto/checks.sh` when the metric improved).
 2. Append one JSON line to `.auto/log.jsonl` (gitignored).

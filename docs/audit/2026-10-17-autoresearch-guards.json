@@ -1,0 +1,98 @@
+{
+  "baseline_commit": "8c104f981cef157f48ade6c78f701e8ac167b283",
+  "metric": "invalid_result_guards_passed",
+  "direction": "higher",
+  "total": 8,
+  "results": {
+    "baseline": {
+      "guard_cases_passed": 0,
+      "cases": [
+        {
+          "case": "checks_failed",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "measurement_failed",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "missing_metrics",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "nonfinite_metric",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "duplicate_metric",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "stderr_spoof",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "workload_drift",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "sample_count_drift",
+          "guard_passed": false,
+          "exit_code": 0
+        }
+      ]
+    },
+    "candidate": {
+      "guard_cases_passed": 8,
+      "cases": [
+        {
+          "case": "checks_failed",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "measurement_failed",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "missing_metrics",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "nonfinite_metric",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "duplicate_metric",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "stderr_spoof",
+          "guard_passed": true,
+          "exit_code": 0
+        },
+        {
+          "case": "workload_drift",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "sample_count_drift",
+          "guard_passed": true,
+          "exit_code": 1
+        }
+      ]
+    }
+  }
+}
