@@ -3,6 +3,8 @@
 Status: implementation specification, not live proof. Domain purchase and DNS intentionally deferred.
 Date: 2026-10-18. Owner: GroepOnline/chefgroep-commander.
 
+This is an optional narrow application of the [complete Commander product vision](PRODUCT-VISION.md) and [real UX contract](PRODUCT-EXPERIENCE.md). Its sandbox implementation follows [product delivery gates](PRODUCT-DELIVERY.md); source-level sandbox mocks or a static product page do not satisfy the grant or broad M5 readiness.
+
 ## Goal and actual product
 
 Ship a **real usable Commander product surface**, not a grant-only landing page, redirect or fictional command transcript. A prospective user must be able to initiate a bounded command in an **isolated ephemeral target**, inspect typed stdout/stderr and exit status, explore workspace files, view an execution history and see the relevant policy/audit receipt. Deploy initially to an existing authenticated staging hostname; only attach a new .tech domain after end-to-end acceptance.
