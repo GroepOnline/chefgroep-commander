@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "91a13aea2973d9f959bd47ab4ff6bdcf40eb9c80f57c58ed8e65f9842eb088c5",
+  "input_sha256": "44b0dfa94e5a3168092670929ae9e39a3182a01f5344a929ceed33687b50fe7a",
   "source_files": 168,
-  "test_files": 176,
+  "test_files": 177,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -627,6 +627,14 @@
       "label": "ci/otel-core-advisory.test.mjs",
       "kind": "test",
       "source": "tests/ci/otel-core-advisory.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/pr-runner-isolation.test.mjs",
+      "label": "ci/pr-runner-isolation.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/pr-runner-isolation.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2652,7 +2660,7 @@
         },
         {
           "path": "packages/jobs/src/supervisor.js",
-          "line": 11
+          "line": 10
         }
       ]
     },
@@ -2664,7 +2672,7 @@
       "evidence": [
         {
           "path": "packages/jobs/src/supervisor.js",
-          "line": 9
+          "line": 8
         }
       ]
     },

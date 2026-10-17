@@ -74,9 +74,6 @@ export function loadIngressConfig(raw, { validators = {} } = {}) {
     const validator = validators[type];
     const specifics = enabled && typeof validator === 'function' ? validator(rec) : rec;
     const adapter = {
-      id: rec.id,
-      type,
-      enabled,
       ...specifics,
       id: rec.id,
       type,

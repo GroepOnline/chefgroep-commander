@@ -1,8 +1,8 @@
 self-hosted-runner:
   labels:
-    - heavy
-    - pr-isolated
-    - artifact-builder
-    - artifact-pr
     - commander-ci-oci
     - commander-publisher-rootless
+    - artifact-builder
+    - Linux
+    - ARM64
+    - self-hosted
