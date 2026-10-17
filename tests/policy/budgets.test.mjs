@@ -23,6 +23,7 @@ async function withJob(fn, policy) {
 
 test('exec rate limit fail-closes the second spawn in the window', async () => {
   const policy = Policy.sandboxed({
+    capabilities: ['process.shell'],
     principal: { id: 'mcp', kind: 'chatgpt' },
     rateLimits: { execPerMinute: 1, writePerMinute: 100 },
   });
@@ -49,6 +50,7 @@ test('exec rate limit fail-closes the second spawn in the window', async () => {
 
 test('step budget fail-closes a request that exceeds its spawn count', async () => {
   const policy = Policy.sandboxed({
+    capabilities: ['process.shell'],
     principal: { id: 'mcp', kind: 'chatgpt' },
     budgets: { stepCount: 1, wallTimeMs: 30_000 },
   });
@@ -86,6 +88,7 @@ test('step budget fail-closes a request that exceeds its spawn count', async () 
 
 test('spawnSync honors an explicit request policy lease', async () => {
   const policy = Policy.sandboxed({
+    capabilities: ['process.shell'],
     principal: { id: 'mcp', kind: 'chatgpt' },
     budgets: { stepCount: 1, wallTimeMs: 30_000 },
   });
@@ -115,6 +118,7 @@ test('spawnSync honors an explicit request policy lease', async () => {
 test('wall-time budget is enforced in waitFor (extend evaluateWait, do not fork)', async () => {
   const started = Date.now();
   const policy = Policy.sandboxed({
+    capabilities: ['process.shell'],
     principal: { id: 'mcp', kind: 'chatgpt' },
     budgets: { wallTimeMs: 200, stepCount: 10 },
   });
@@ -151,6 +155,7 @@ test('Policy.lease resets wall-time and step budgets and shares the rate limiter
 test('gateway uptime does not starve the wall-time budget of a new job', async () => {
   let fakeNow = 1_000;
   const policy = Policy.sandboxed({
+    capabilities: ['process.shell'],
     principal: { id: 'mcp', kind: 'chatgpt' },
     budgets: { wallTimeMs: 1_000 },
     now: () => fakeNow,
@@ -200,6 +205,7 @@ test('delayed wait does not double-count elapsed job budget', async (t) => {
 
 test('step budget resets per job instead of gateway lifetime', async () => {
   const policy = Policy.sandboxed({
+    capabilities: ['process.shell'],
     principal: { id: 'mcp', kind: 'chatgpt' },
     budgets: { stepCount: 1 },
   });

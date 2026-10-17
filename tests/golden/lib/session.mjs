@@ -1,4 +1,5 @@
 import { newId } from '../../../packages/protocol/src/index.js';
+import { Policy } from '../../../packages/policy/src/index.js';
 import {
   JobSupervisor,
   buildChildEnv,
@@ -30,6 +31,7 @@ export class IsolatedSession {
     this.supervisor = new JobSupervisor({
       device_id: this.device_id,
       host,
+      policy: Policy.sandboxed({ capabilities: ['process.shell'] }),
     });
     const session = this.supervisor.openSession({
       device_id: this.device_id,
