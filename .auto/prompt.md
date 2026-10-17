@@ -11,7 +11,7 @@ The bench measures the kernel with a production-shaped validator (`packages/file
 ## Metrics
 
 - **Primary**: `search_ms` (milliseconds, **lower is better**) — median of 9 full content searches after one warmup in a fresh per-invocation corpus.
-- **Workload contract**: `hits=200`, `corpus_files=1600`, and `inner_runs=9` must remain exact; the evaluator rejects drift. `files_visited` and `dirs_visited` must be positive.
+- **Workload contract**: `hits=200`, `files_visited=1600`, `dirs_visited=41`, `corpus_files=1600`, `corpus_lines=128000`, `corpus_bytes=7259400`, and `inner_runs=9` must remain exact; the evaluator rejects drift.
 - **Secondary**: `files_visited`, `dirs_visited`, `p95_ms`, `min_ms`.
 
 ## How to Run

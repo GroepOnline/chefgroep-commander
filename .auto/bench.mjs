@@ -40,6 +40,8 @@ async function ensureCorpus(corpusRoot) {
 
   let expectedHits = 0;
   let fileIndex = 0;
+  let corpusLines = 0;
+  let corpusBytes = 0;
   for (let d = 0; d < DIRS; d += 1) {
     const dir = path.join(tree, `d${String(d).padStart(2, '0')}`);
     await fs.mkdir(dir);
@@ -50,10 +52,10 @@ async function ensureCorpus(corpusRoot) {
         lines[10] = `export const mark = '${NEEDLE}';`;
         expectedHits += 1;
       }
-      await fs.writeFile(
-        path.join(dir, `f${String(f).padStart(2, '0')}.txt`),
-        `${lines.join('\n')}\n`
-      );
+      const content = `${lines.join('\n')}\n`;
+      corpusLines += lines.length;
+      corpusBytes += Buffer.byteLength(content);
+      await fs.writeFile(path.join(dir, `f${String(f).padStart(2, '0')}.txt`), content);
       fileIndex += 1;
     }
   }
@@ -70,7 +72,9 @@ async function ensureCorpus(corpusRoot) {
   const meta = {
     version: CORPUS_VERSION,
     expected_hits: expectedHits,
-    files: DIRS * FILES_PER_DIR,
+    files: fileIndex,
+    lines: corpusLines,
+    bytes: corpusBytes,
     dirs: DIRS,
     needle: NEEDLE,
   };
@@ -133,6 +137,8 @@ try {
   console.log(`METRIC p95_ms=${percentile(samples, 95).toFixed(3)}`);
   console.log(`METRIC inner_runs=${INNER_RUNS}`);
   console.log(`METRIC corpus_files=${meta.files}`);
+  console.log(`METRIC corpus_lines=${meta.lines}`);
+  console.log(`METRIC corpus_bytes=${meta.bytes}`);
 } finally {
   await fs.rm(corpusRoot, { recursive: true, force: true });
 }

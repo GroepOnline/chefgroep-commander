@@ -12,16 +12,17 @@ optimization. The baseline evaluator returned exit status zero for failing check
 failed measurement, missing/non-finite/duplicate metrics, stderr metric spoofing,
 and corpus/sample-count drift. The candidate rejects invalid results and reads
 metrics only from stdout. It fixes the workload at 1,600 corpus files, 200 hits and
-nine measured searches. Search and traversal counts must be positive.
+nine measured searches. Traversal counts must be exactly 1,600 files and 41 directories. Actual generated
+content must retain 128,000 lines and 7,259,400 bytes; search time must be positive.
 
-The deterministic challenge score improved **0/8 → 8/8**; cases and baseline OID
+The deterministic challenge score improved **0/12 → 12/12**; cases and baseline OID
 are in [the experiment result](2026-10-17-autoresearch-guards.json). This measures
 harness correctness, not a product performance gain. Regression tests also cover
 child signals/spawn failures and concurrent corpus isolation/cleanup.
 
-A real guarded run on Node `26.12.0` returned `checks_passed=1`, `search_ms=151.345`,
+A real guarded run on Node `26.12.0` returned `checks_passed=1`, `search_ms=164.182`,
 `hits=200`, `files_visited=1600`, `dirs_visited=41`, `inner_runs=9`, and
-`corpus_files=1600`. Timings are a local snapshot, not a Node 22 CI result or a
+`corpus_files=1600`, `corpus_lines=128000`, and `corpus_bytes=7259400`. Timings are a local snapshot, not a Node 22 CI result or a
 before/after speed claim. Temporary corpora and check outputs now have unique
 names and are removed on completion/failure.
 
@@ -69,8 +70,8 @@ running. Installed Desktop Commander and gateway services were not restarted.
 
 ## Validation and limits
 
-The focused autoresearch regressions passed 20/20. Cursor environment and lint
-coverage tests passed 13/13. JavaScript syntax lint and source contract typecheck
+The final affected suite passed 47/47: 27 autoresearch regressions, 13 Cursor
+environment/lint coverage tests, and seven source graph tests. JavaScript syntax lint and source contract typecheck
 passed on the laptop. Full canonical Node/Rust/security/artifact gates and merge
 readiness remain tied to the PR head in CI. Review, source merge, artifact
 publication and live deployment are distinct claims.

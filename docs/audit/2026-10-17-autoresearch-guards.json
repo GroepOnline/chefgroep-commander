@@ -2,7 +2,7 @@
   "baseline_commit": "8c104f981cef157f48ade6c78f701e8ac167b283",
   "metric": "invalid_result_guards_passed",
   "direction": "higher",
-  "total": 8,
+  "total": 12,
   "results": {
     "baseline": {
       "guard_cases_passed": 0,
@@ -38,7 +38,7 @@
           "exit_code": 0
         },
         {
-          "case": "workload_drift",
+          "case": "corpus_size_drift",
           "guard_passed": false,
           "exit_code": 0
         },
@@ -46,11 +46,31 @@
           "case": "sample_count_drift",
           "guard_passed": false,
           "exit_code": 0
+        },
+        {
+          "case": "early_file_cutoff",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "early_directory_cutoff",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "shorter_corpus",
+          "guard_passed": false,
+          "exit_code": 0
+        },
+        {
+          "case": "smaller_corpus",
+          "guard_passed": false,
+          "exit_code": 0
         }
       ]
     },
     "candidate": {
-      "guard_cases_passed": 8,
+      "guard_cases_passed": 12,
       "cases": [
         {
           "case": "checks_failed",
@@ -83,12 +103,32 @@
           "exit_code": 0
         },
         {
-          "case": "workload_drift",
+          "case": "corpus_size_drift",
           "guard_passed": true,
           "exit_code": 1
         },
         {
           "case": "sample_count_drift",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "early_file_cutoff",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "early_directory_cutoff",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "shorter_corpus",
+          "guard_passed": true,
+          "exit_code": 1
+        },
+        {
+          "case": "smaller_corpus",
           "guard_passed": true,
           "exit_code": 1
         }

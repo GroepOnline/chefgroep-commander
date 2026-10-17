@@ -70,13 +70,23 @@ if (checksError) {
       'p95_ms',
       'inner_runs',
       'corpus_files',
+      'corpus_lines',
+      'corpus_bytes',
     ];
     const missing = required.filter((name) => !Object.hasOwn(metrics, name));
     const invalid = required.filter(
       (name) =>
         typeof metrics[name] !== 'number' || !Number.isFinite(metrics[name]) || metrics[name] < 0
     );
-    const expected = { hits: 200, inner_runs: 9, corpus_files: 1600 };
+    const expected = {
+      hits: 200,
+      files_visited: 1600,
+      dirs_visited: 41,
+      inner_runs: 9,
+      corpus_files: 1600,
+      corpus_lines: 128000,
+      corpus_bytes: 7259400,
+    };
     const drift = Object.entries(expected)
       .filter(([name, value]) => Object.hasOwn(metrics, name) && metrics[name] !== value)
       .map(([name, value]) => `${name} expected ${value} got ${metrics[name]}`);
