@@ -10,6 +10,8 @@ on:
       - '.cursor/skills/**'
       - '.cursor/mcp.json'
       - '.cursor/environment.json'
+      - '.devin/mcp_config.example.json'
+      - 'docs/DEVIN.md'
       - '.compound-engineering/config.yaml'
       - '.github/workflows/ci.yml'
       - '.github/workflows/graph-refresh.yml'

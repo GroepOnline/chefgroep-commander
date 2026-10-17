@@ -41,3 +41,6 @@ worktrees/
 .factory/video/**/.home/
 .factory/video/**/.tmp/
 .factory/video/**/.cache/
+
+# Husky-generated hook shims (source hooks remain tracked).
+.husky/_/
