@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { createJob, createRunResult, newId } from '../../protocol/src/index.js';
 import { AffinityError, assertDeviceAffinity, pickAddress } from './address.js';
-import { buildChildEnv } from './env.js';
 import { getLocalIdentity, IdentityError } from './identity.js';
 import { OutputRing } from './ring.js';
 import { SessionStore } from './session.js';

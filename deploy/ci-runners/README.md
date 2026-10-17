@@ -31,16 +31,23 @@ add another coordinator, or borrow a different product's runner group.
 | `release-artifact.yml` build, both targets      | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance.                                |
 | `release.yml` readiness                         | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Readiness checks, not a deployment or publication.                                                                                                                    |
 | `graph-refresh.yml`                             | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                                                         |
-| `release-publication-probe.yml`                 | GitHub-hosted `ubuntu-latest`                                                                               | Read-only publication evidence and focused collector tests; no build, fleet or publisher authority.                                                                   |
+| `release-publication-probe.yml`                 | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Read-only publication evidence and focused collector tests on disposable OCI worker; no build, fleet or publisher authority.                                           |
 | `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless` | Trusted rootless account on BC edge. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
 
 Canonical source/native/build gates do not select GitHub-hosted, Blacksmith, or
-the retired Azure Spot CI labels. The publication evidence probe is a separate
-read-only GitHub-hosted workflow. `self-hosted` remains intentional in the trusted
-publisher selector; it is not permission to reuse a legacy PR host. Auth and
-ChefFactory have their own workflow/group contracts and may not silently fall
-back to the Commander pool. Group membership, selected repositories and allowed
-workflow refs require fresh authorized GitHub readback, not inference from labels.
+the retired Azure Spot CI labels. The publication evidence probe runs isolated on the OCI pool.
+`self-hosted` remains intentional in the trusted publisher selector; it is not permission
+to reuse a legacy PR host. Auth and ChefFactory have their own workflow/group contracts and
+may not silently fall back to the Commander pool. Group membership, selected repositories
+and allowed workflow refs require fresh authorized GitHub readback, not inference from labels.
+
+## Legacy runner boundaries and decommissioned hosts
+
+In accordance with issues [#108](https://github.com/GroepOnline/chefgroep-commander/issues/108) and [#192](https://github.com/GroepOnline/chefgroep-commander/issues/192):
+- **`weg54` (operator workstation)**: Permanently decommissioned from CI runner duties. 0 GitHub Actions runner registrations exist on `weg54`. All PR execution runs on disposable OCI ARC compute.
+- **`bc-scan-2` (legacy runner)**: Runner registrations decommissioned and barred from Commander PR execution. PR code never runs under privileged root/docker/sudo contexts.
+- **`tailscale-gitops` (edge runner)**: Kept strictly out of PR execution; restricted solely to internal operations.
+- **Azure Spot runner lanes (`az-spot-commander-*`)**: Registrations removed 2026-09-30; labels `pr-isolated`, `heavy`, `artifact-pr` retired.
 
 ## Consolidation and acceptance order
 
