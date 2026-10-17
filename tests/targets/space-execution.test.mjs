@@ -124,6 +124,28 @@ test('SPACE attach fails closed for partial/malformed/error streams and nonzero 
     SpaceCommandError);
 });
 
+test('SPACE permits coalesced SSE reads containing many separately bounded events', async () => {
+  const outputEvents = Array.from({ length: 3500 }, () =>
+    'data: {"type":"stdout","data_base64":"YQ=="}\n\n');
+  const body = [
+    'data: {"type":"attached"}\n\n',
+    ...outputEvents,
+    'data: {"type":"process_exited","exit_code":0}\n\n',
+  ].join('');
+  assert.ok(Buffer.byteLength(body) > 128 * 1024, 'regression requires one over-128KiB coalesced read');
+  const result = await stream(body).adapter.attach(args);
+  assert.equal(result.verified, true);
+  assert.equal(result.stdout, 'a'.repeat(3500));
+  assert.equal(result.output_bytes, 3500);
+});
+
+test('SPACE rejects a genuinely oversized SSE event without relaxing per-frame limits', async () => {
+  const huge = 'data: ' + 'x'.repeat(129 * 1024) + '\n\n';
+  await assert.rejects(stream('data: {"type":"attached"}\n\n' + huge).adapter.attach(args),
+    (error) => error instanceof SpaceCommandError &&
+      /frame exceeds size limit/.test(error.message));
+});
+
 test('SPACE command executor requires explicit authority, identity, running state and expiry', async () => {
   const calls = [];
   let allowed = true;

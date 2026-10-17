@@ -137,6 +137,7 @@ export class SpaceEventStream {
     const decoder = new TextDecoder();
     let buffer = '';
     let data = [];
+    let pendingFrameBytes = 0;
     let bytes = 0;
     let outputBytes = 0;
     let attached = false;
@@ -149,6 +150,7 @@ export class SpaceEventStream {
       if (!data.length) return;
       const text = data.join('\n');
       data = [];
+      pendingFrameBytes = 0;
       let frame;
       try { frame = JSON.parse(text); } catch { throw commandError('SPACE SSE frame is not valid JSON'); }
       if (!frame || typeof frame !== 'object' || Array.isArray(frame)) {
@@ -181,8 +183,16 @@ export class SpaceEventStream {
       if (!line) return processFrame();
       if (line.startsWith(':')) return;
       // SSE event IDs are opaque to this consumer; explicit resync_required is fatal.
+      if (Buffer.byteLength(line, 'utf8') > MAX_FRAME_BYTES) {
+        throw commandError('SPACE SSE frame exceeds size limit');
+      }
       if (line.startsWith('data:')) {
-        data.push(line.slice(5).replace(/^ /, ''));
+        const value = line.slice(5).replace(/^ /, '');
+        pendingFrameBytes += Buffer.byteLength(value, 'utf8');
+        if (pendingFrameBytes > MAX_FRAME_BYTES) {
+          throw commandError('SPACE SSE frame exceeds size limit');
+        }
+        data.push(value);
       }
     }
     try {
@@ -194,12 +204,16 @@ export class SpaceEventStream {
         bytes += next.value.byteLength;
         if (bytes > 4 * MAX_OUTPUT_BYTES) throw commandError('SPACE SSE wire budget exceeded');
         buffer += decoder.decode(next.value, { stream: true });
-        if (buffer.length > MAX_FRAME_BYTES) throw commandError('SPACE SSE frame exceeds size limit');
+        // The transport may coalesce many small frames into a single read.
+        // Enforce limits per unterminated line/event, not on the read chunk.
         let pos;
         while ((pos = buffer.indexOf('\n')) !== -1) {
           const line = buffer.slice(0, pos);
           buffer = buffer.slice(pos + 1);
           parseLine(line);
+        }
+        if (Buffer.byteLength(buffer, 'utf8') > MAX_FRAME_BYTES) {
+          throw commandError('SPACE SSE frame exceeds size limit');
         }
         if (completed) break;
       }
