@@ -4,6 +4,12 @@
 
 Commander exposes code execution. A shell is not made safe by checking command strings. The security boundary must be identity + capabilities + filesystem/process isolation + explicit network/secret policy.
 
+## Public product and demonstration boundary
+
+An externally reachable **Control Center** or limited demo is not permission to expose the internal fleet. Browser, ChatGPT App and visitor requests enter the authenticated gateway and can only use the capabilities of their verified principal. A public demo requires a **separate disposable target class, isolated identity, bounded allowlisted commands, separate service-side provider credentials, finite TTL, quota/spend budget, redacted receipts and independent provider teardown readback**. A model, cookie or client-selected target ID cannot mint real-host authority.
+
+The [public-demo acceptance contract](PUBLIC-PRODUCT-DEMO-GRANT.md) and [Product Experience](PRODUCT-EXPERIENCE.md) add UX and negative-test obligations; they do not reduce any existing capability, device enrollment, consent or daemon security invariant. Keep private devices without public inbound ports, and do not deploy a mocked grant demo as an executable product.
+
 ## Core invariants
 
 1. No unexpected external egress from the daemon or gateway.

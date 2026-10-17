@@ -1,5 +1,11 @@
 # Roadmap
 
+## Product delivery and real user acceptance
+
+The **[Product Vision](PRODUCT-VISION.md)** and **[Control Center UX contract](PRODUCT-EXPERIENCE.md)** define who Commander serves and what the client must actually do. The [Product Delivery gates](PRODUCT-DELIVERY.md) map M4, real ChatGPT-web acceptance, Control Center, GUI consent, disposable sandbox and independently deployable external product milestones. Track cross-functional productization in [implementation epic #217](https://github.com/GroepOnline/chefgroep-commander/issues/217).
+
+Those documents propose a user-facing delivery contract; the following source/ADR/runtime gates remain authoritative. In particular, an isolated demo proof never substitutes for the installed vendor-off canary and rollback.
+
 ## Current execution order — runtime acceptance before broad M5 rollout
 
 The original phases below describe architectural buildup. Production replacement remains governed by the runtime acceptance/retirement gates:
@@ -10,9 +16,12 @@ The original phases below describe architectural buildup. Production replacement
 
 A completed bootstrap phase or green source PR is not evidence that vendor Desktop Commander can be retired. Runtime/cutover truth requires fresh execution evidence.
 
-The current release-line sequence (#95 → #90 → #94 → `v0.2.3` → exact-artifact
-canary and rollback → CHE-200 rings → M5 unpark) is
-[plans/2026-09-13-001-v0.2.3-cutover-plan.md](plans/2026-09-13-001-v0.2.3-cutover-plan.md).
+The **historical v0.2.3 release-line sequence** (#95 → #90 → #94 →
+`v0.2.3` → canary/rollback → CHE-200 rings → M5) is preserved in
+[the 2026-09-13 plan](plans/2026-09-13-001-v0.2.3-cutover-plan.md).
+It is not current release state: the source was verified as `0.3.4` and the
+latest published GitHub release as `v0.3.3` on 2026-10-18. Always verify
+latest tags, installed bytes and real canary receipts anew.
 The operator-facing fleet/runs/audit/releases contract for CHE-200 is
 [FLEET-VISIBILITY.md](FLEET-VISIBILITY.md); the device-identity target is ADR-0017.
 
