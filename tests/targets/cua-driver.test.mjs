@@ -210,6 +210,111 @@ test('CUA requires window-bound observed snapshot, validates element tokens, and
   );
 });
 
+test('CUA reserves a bound action before awaiting the MCP transport', async () => {
+  const args = { target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12 };
+  let releaseClick;
+  let announceClick;
+  const clickStarted = new Promise((resolve) => {
+    announceClick = resolve;
+  });
+  const { driver, calls } = bridge({
+    maxConcurrent: 2,
+    customResponder: async (payload) => {
+      if (payload.name === 'get_window_state') {
+        return {
+          isError: false,
+          structuredContent: {
+            ok: true,
+            pid: args.pid,
+            window_id: args.window_id,
+            snapshot_id: 's00002a',
+            elements: ['s00002a:11'],
+          },
+        };
+      }
+      if (payload.name === 'click') {
+        announceClick();
+        return new Promise((resolve) => {
+          releaseClick = resolve;
+        });
+      }
+      return { isError: false, structuredContent: { ok: true, status: 'applied' } };
+    },
+  });
+  await driver.observeWindow(args);
+
+  const first = driver.click({ ...args, element_token: 's00002a:11' });
+  await clickStarted;
+  await assert.rejects(
+    driver.click({ ...args, element_token: 's00002a:11' }),
+    CuaComputerPolicyError
+  );
+  assert.equal(calls.filter((call) => call.name === 'click').length, 1);
+
+  releaseClick({ isError: false, structuredContent: { ok: true, status: 'applied' } });
+  await first;
+});
+
+test('CUA releases a reserved action when policy denies it before transport', async () => {
+  const args = { target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12 };
+  let clickAuthorizations = 0;
+  const { driver, calls } = bridge({
+    allowed: (grant) => grant.action !== 'click' || ++clickAuthorizations > 1,
+  });
+  await driver.observeWindow(args);
+  const action = { ...args, element_token: 's00002a:11' };
+  await assert.rejects(driver.click(action), CuaComputerPolicyError);
+  await driver.click(action);
+  assert.equal(calls.filter((call) => call.name === 'click').length, 1);
+});
+
+test('CUA sends contract-shaped click and verification arguments', async () => {
+  const args = { target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12 };
+  const expect = [{ window: { exists: true } }, { element: { selector: { role: 'button' }, enabled: true } }];
+  const { driver, calls } = bridge({
+    customResponder: async (payload) => {
+      if (payload.name === 'get_window_state') {
+        return {
+          isError: false,
+          structuredContent: {
+            ok: true,
+            pid: args.pid,
+            window_id: args.window_id,
+            snapshot_id: 's00002a',
+            elements: ['s00002a:11'],
+          },
+        };
+      }
+      if (payload.name === 'verify_state') {
+        return {
+          isError: false,
+          structuredContent: {
+            status: 'satisfied',
+            stable: true,
+            elapsed_ms: 10,
+            samples: 2,
+            predicates: [],
+          },
+        };
+      }
+      return { isError: false, structuredContent: { ok: true, status: 'applied' } };
+    },
+  });
+  await driver.observeWindow(args);
+  await driver.click({ ...args, element_token: 's00002a:11', click_count: 2 });
+  await driver.verifyWindow({ ...args, expect });
+
+  const click = calls.find((call) => call.name === 'click');
+  assert.equal(click.arguments.count, 2);
+  assert.equal('click_count' in click.arguments, false);
+  const verification = calls.find((call) => call.name === 'verify_state');
+  assert.deepEqual(verification.arguments.expect, expect);
+  await assert.rejects(
+    driver.verifyWindow({ ...args, expect: 'Dialog closed' }),
+    CuaComputerPolicyError
+  );
+});
+
 test('CUA rejects expired and superseded window snapshots', async () => {
   let clock = 1_000;
   let currentSnap = 's00002a';
@@ -327,13 +432,16 @@ test('CUA bounds timeout, response size, concurrency and validates postcondition
   const verifyFail = bridge({
     customResponder: async (payload) => {
       if (payload.name === 'verify_state') {
-        return { isError: false, structuredContent: { ok: true, verified: false } };
+        return {
+          isError: false,
+          structuredContent: { status: 'unsatisfied', stable: false, elapsed_ms: 10, samples: 2, predicates: [] },
+        };
       }
       return { isError: false, structuredContent: { status: 'ambiguous' } };
     },
   });
   await assert.rejects(
-    verifyFail.driver.verifyWindow({ ...args, expect: 'Dialog closed' }),
+    verifyFail.driver.verifyWindow({ ...args, expect: [{ window: { exists: true } }] }),
     CuaComputerDriverError
   );
   await assert.rejects(
@@ -401,6 +509,33 @@ test('CUA requires attested session consent, exact PID/window and capability bef
   });
   await assert.rejects(driver.observeWindow(args), CuaComputerPolicyError);
   assert.equal(calls.length, 0);
+});
+
+test('CUA rechecks GUI-session expiry after asynchronous policy authorization', async () => {
+  let clock = 1000;
+  const args = { target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12 };
+  const { driver, calls } = bridge({
+    now: () => clock,
+    verifySession: async (grant) => ({
+      authorized: true,
+      target_id: grant.target_id,
+      session_id: 'short-lived-session',
+      ...(grant.pid != null ? { pid: grant.pid, window_id: grant.window_id } : {}),
+      ...(grant.display_id != null ? { display_id: grant.display_id } : {}),
+      capabilities: ['desktop.observe', 'desktop.input'],
+      expires_at: new Date(clock + 1).toISOString(),
+    }),
+    allowed: async (grant) => {
+      if (grant.action === 'click') clock += 2;
+      return true;
+    },
+  });
+  await driver.observeWindow(args);
+  await assert.rejects(
+    driver.click({ ...args, element_token: 's00002a:11' }),
+    CuaComputerPolicyError
+  );
+  assert.equal(calls.filter((call) => call.name === 'click').length, 0);
 });
 
 test('CUA rebinds snapshot after GUI session rotation and never acts using stale session', async () => {

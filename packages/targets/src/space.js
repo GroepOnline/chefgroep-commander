@@ -337,6 +337,8 @@ export class SpaceHttpClient {
 }
 
 export class SpaceSandboxProvider extends SandboxProvider {
+  #verifyOwnership;
+
   constructor({
     client,
     template,
@@ -345,6 +347,7 @@ export class SpaceSandboxProvider extends SandboxProvider {
     maxPolls = 120,
     now = () => Date.now(),
     commandExecutor = null,
+    verifyOwnership = null,
   } = {}) {
     super('space');
     if (
@@ -368,11 +371,14 @@ export class SpaceSandboxProvider extends SandboxProvider {
     this.sleep = sleep;
     this.pollMs = pollMs;
     this.maxPolls = maxPolls;
-    if (typeof now !== 'function' || (commandExecutor && typeof commandExecutor.execute !== 'function')) {
-      throw new TypeError('SPACE clock or command executor is invalid');
+    if (typeof now !== 'function' ||
+      (commandExecutor && typeof commandExecutor.execute !== 'function') ||
+      (verifyOwnership !== null && typeof verifyOwnership !== 'function')) {
+      throw new TypeError('SPACE clock, command executor or ownership verifier is invalid');
     }
     this.now = now;
     this.commandExecutor = commandExecutor;
+    this.#verifyOwnership = verifyOwnership;
   }
 
   async waitOperation(id, { action = 'operation', sandboxId: sbxId = null } = {}) {
@@ -465,7 +471,12 @@ export class SpaceSandboxProvider extends SandboxProvider {
         }
       }
     }
-    return { state: observedState, resources: observedResources, verified: true };
+    return {
+      state: observedState,
+      resources: observedResources,
+      metadata: snapshot?.metadata ?? null,
+      verified: true,
+    };
   }
 
   async prepare(request) {
@@ -537,6 +548,23 @@ export class SpaceSandboxProvider extends SandboxProvider {
       result.operation_id,
       desiredResources
     );
+    const metadata = verified.metadata;
+    const persistedExpiry = metadata?.commander_expires_at;
+    const persistedExpiryMs = typeof persistedExpiry === 'string' ? Date.parse(persistedExpiry) : NaN;
+    if (
+      metadata?.commander_managed !== 'disposable-v1' ||
+      metadata.commander_owner !== owner ||
+      metadata.commander_request_id !== request.request_id ||
+      !Number.isFinite(persistedExpiryMs) ||
+      new Date(persistedExpiryMs).toISOString() !== persistedExpiry ||
+      persistedExpiryMs <= new Date(this.now()).getTime()
+    ) {
+      throw new SpaceRecoveryRequiredError('SPACE create metadata does not match the verified request', {
+        operationId: result.operation_id,
+        sandboxId: result.sandbox_id,
+        action: 'create',
+      });
+    }
     return {
       name: request.name,
       state: verified.state,
@@ -551,7 +579,7 @@ export class SpaceSandboxProvider extends SandboxProvider {
         request_id: request.request_id,
         owner_principal: owner,
         created_at: createdAt.toISOString(),
-        expires_at: expiresAt,
+        expires_at: persistedExpiry,
         operation_id: result.operation_id,
         idempotency_key: key,
         template: this.template,
@@ -576,7 +604,10 @@ export class SpaceSandboxProvider extends SandboxProvider {
       typeof this.client.list !== 'function') {
       throw new TargetPolicyError('SPACE expiry reconciliation requires list API, clock and budgets');
     }
-    const report = { scanned: 0, expired: 0, deleted: 0, errors: [], complete: true };
+    if (typeof this.#verifyOwnership !== 'function') {
+      throw new SpaceRecoveryRequiredError('SPACE expiry reconciliation requires independent ownership proof');
+    }
+    const report = { scanned: 0, expired: 0, ownership_rejected: 0, deleted: 0, errors: [], complete: true };
     const cursors = new Set();
     let cursor = null;
     for (let page = 0; page < maxPages; page += 1) {
@@ -599,6 +630,16 @@ export class SpaceSandboxProvider extends SandboxProvider {
             expiresMs > instant) continue;
         if (['deleted', 'destroyed', 'terminated'].includes(
           String(entry.status || entry.state || '').toLowerCase())) continue;
+        const ownershipVerified = await this.#verifyOwnership(Object.freeze({
+          sandbox_id: id,
+          owner_principal: meta.commander_owner,
+          request_id: meta.commander_request_id,
+          expires_at: expiry,
+        }));
+        if (ownershipVerified !== true) {
+          report.ownership_rejected += 1;
+          continue;
+        }
         report.expired += 1;
         if (report.deleted + report.errors.length >= maxDeletes) {
           report.complete = false;
@@ -700,10 +741,15 @@ export class SpaceSandboxProvider extends SandboxProvider {
   }
 }
 
-export function createSpaceSandboxProvider({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
+export function createSpaceSandboxProvider({
+  env = process.env,
+  fetchImpl = globalThis.fetch,
+  verifyOwnership,
+} = {}) {
   const config = validatedConfiguration(env);
   return new SpaceSandboxProvider({
     client: new SpaceHttpClient({ apiUrl: config.apiUrl, token: config.token, fetchImpl }),
     template: config.template,
+    verifyOwnership,
   });
 }

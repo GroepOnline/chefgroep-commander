@@ -6,6 +6,7 @@ import {
   SpaceEventStream,
   SpaceSandboxProvider,
   SpaceHttpClient,
+  SpaceRecoveryRequiredError,
   TargetFabric,
   TargetPolicyError,
 } from '../../packages/targets/src/index.js';
@@ -210,7 +211,7 @@ test('SPACE expiry reconciliation deletes only due, explicitly owned disposable 
     async list() {
       return { data: [
         expired,
-        { ...expired, sandbox_id: 'sbx_foreign', metadata: { ...expired.metadata, commander_managed: 'no' } },
+          { ...expired, sandbox_id: 'sbx_spoofed' },
         { ...expired, sandbox_id: 'sbx_future', metadata: {
           ...expired.metadata, commander_expires_at: new Date(NOW + 5000).toISOString() } },
         { ...expired, sandbox_id: 'sbx_invalid', metadata: {
@@ -229,9 +230,20 @@ test('SPACE expiry reconciliation deletes only due, explicitly owned disposable 
     pollMs: 0,
     maxPolls: 1,
     now: () => NOW,
+    verifyOwnership: async ({ sandbox_id, owner_principal, request_id }) =>
+      sandbox_id === 'sbx_owned' &&
+      owner_principal === 'principal:operator' &&
+      request_id === 'create-1',
   });
   const result = await provider.reconcileExpired({ at: new Date(NOW) });
-  assert.deepEqual(result, { scanned: 4, expired: 1, deleted: 1, errors: [], complete: true });
+  assert.deepEqual(result, {
+    scanned: 4,
+    expired: 1,
+    ownership_rejected: 1,
+    deleted: 1,
+    errors: [],
+    complete: true,
+  });
   assert.equal(deletes[0][0], 'sbx_owned');
   assert.match(deletes[0][1], /^[a-f0-9]{64}$/);
   const next = await provider.reconcileExpired({ at: new Date(NOW) });
@@ -240,13 +252,38 @@ test('SPACE expiry reconciliation deletes only due, explicitly owned disposable 
   await assert.rejects(provider.executeCommand(target, {}), TargetPolicyError);
 });
 
+test('SPACE expiry reconciliation refuses metadata-only deletion without an ownership verifier', async () => {
+  let listCalls = 0;
+  let deleteCalls = 0;
+  const client = {
+    create() {}, get() {}, operation() {}, lifecycle() {},
+    async list() {
+      listCalls += 1;
+      return { data: [], next_cursor: null };
+    },
+    async delete() {
+      deleteCalls += 1;
+      return { operation_id: 'op_delete' };
+    },
+  };
+  const provider = new SpaceSandboxProvider({ client, template: 'seed:0.8.0', now: () => NOW });
+  await assert.rejects(provider.reconcileExpired(), SpaceRecoveryRequiredError);
+  assert.equal(listCalls, 0);
+  assert.equal(deleteCalls, 0);
+});
+
 test('SPACE expiry reconciliation fails closed on invalid pagination and reports deletion errors', async () => {
   let list = async () => ({ data: [], next_cursor: 'repeat' });
   const client = {
     create() {}, get() {}, operation() {}, lifecycle() {}, delete() {},
     async list(params) { return list(params); },
   };
-  const provider = new SpaceSandboxProvider({ client, template: 'seed:0.8.0', now: () => NOW });
+  const provider = new SpaceSandboxProvider({
+    client,
+    template: 'seed:0.8.0',
+    now: () => NOW,
+    verifyOwnership: async ({ sandbox_id }) => sandbox_id === 'sbx_one',
+  });
   await assert.rejects(provider.reconcileExpired({ maxPages: 3 }), /cursor did not advance/);
   list = async () => ({ data: [{ sandbox_id: 'sbx_one', status: 'running',
     metadata: { commander_managed: 'disposable-v1', commander_owner: 'user',

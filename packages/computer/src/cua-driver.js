@@ -92,6 +92,9 @@ function validateDriverResult(result, { pid = null, window_id = null, isMutation
     }
     throw new CuaComputerDriverError('Cua Driver returned malformed structuredContent');
   }
+  if (isVerification && !structured) {
+    throw new CuaComputerDriverError('Cua Driver returned no structured window verification result');
+  }
   if (structured) {
     const status = typeof structured.status === 'string' ? structured.status.toLowerCase() : '';
     if (structured.ambiguous === true || status === 'ambiguous' || status === 'unknown') {
@@ -107,8 +110,8 @@ function validateDriverResult(result, { pid = null, window_id = null, isMutation
     if (window_id !== null && targetObj.window_id !== undefined && targetObj.window_id !== window_id) {
       throw new CuaComputerDriverError('Cua Driver response window_id does not match requested window');
     }
-    if (isVerification && (structured.verified === false || structured.matched === false)) {
-      throw new CuaComputerDriverError('Cua Driver window verification postcondition failed');
+    if (isVerification && (status !== 'satisfied' || structured.stable !== true)) {
+      throw new CuaComputerDriverError('Cua Driver window verification was not stably satisfied');
     }
   } else if (!Array.isArray(result.content) || result.content.length === 0) {
     if (isMutation) {
@@ -224,6 +227,7 @@ export class CuaComputerExtension {
       observedAt: this.#now(),
       elements,
       consumedActions: new Set(),
+      inFlightActions: new Set(),
     };
     this.#snapshotsByWindow.set(key, record);
     this.#snapshotsById.set(snapshotId, record);
@@ -256,9 +260,10 @@ export class CuaComputerExtension {
       throw new CuaComputerPolicyError('Cua element_token is not present in the observed window snapshot');
     }
     const actionKey = `${action}:${parsed.token}`;
-    if (active.consumedActions.has(actionKey)) {
+    if (active.consumedActions.has(actionKey) || active.inFlightActions.has(actionKey)) {
       throw new CuaComputerPolicyError('Cua sensitive input action cannot be repeated without a fresh snapshot');
     }
+    active.inFlightActions.add(actionKey);
     return { snapshot: active, snapshotId: parsed.snapshotId, actionKey };
   }
 
@@ -340,6 +345,9 @@ export class CuaComputerExtension {
       const boundContext = { ...authContext, gui_session_id: session.session_id };
       if ((await this.#authorize(Object.freeze(boundContext))) !== true) {
         throw new CuaComputerPolicyError('Cua action denied by Commander policy');
+      }
+      if (expires <= this.#now()) {
+        throw new CuaComputerPolicyError('Cua GUI session attestation expired before dispatch');
       }
 
       const controller = new AbortController();
@@ -469,29 +477,33 @@ export class CuaComputerExtension {
       element_token,
       action: 'click',
     });
-    const callArgs = {
-      target: { kind: 'window', ...win },
-      element_token,
-      delivery_mode: 'background',
-      ...(button !== 'left' ? { button } : {}),
-      ...(click_count !== 1 ? { click_count } : {}),
-    };
-    const result = await this.#call({
-      target_id,
-      name: 'click',
-      action: 'click',
-      args: callArgs,
-      capability: 'desktop.input',
-      context: {
-        ...win,
-        snapshot_id: bound.snapshotId,
+    try {
+      const callArgs = {
+        target: { kind: 'window', ...win },
         element_token,
         delivery_mode: 'background',
-      },
-      isMutation: true,
-    });
-    bound.snapshot.consumedActions.add(bound.actionKey);
-    return result;
+        ...(button !== 'left' ? { button } : {}),
+        ...(click_count !== 1 ? { count: click_count } : {}),
+      };
+      const result = await this.#call({
+        target_id,
+        name: 'click',
+        action: 'click',
+        args: callArgs,
+        capability: 'desktop.input',
+        context: {
+          ...win,
+          snapshot_id: bound.snapshotId,
+          element_token,
+          delivery_mode: 'background',
+        },
+        isMutation: true,
+      });
+      bound.snapshot.consumedActions.add(bound.actionKey);
+      return result;
+    } finally {
+      bound.snapshot.inFlightActions.delete(bound.actionKey);
+    }
   }
 
   async typeText(input = {}) {
@@ -522,35 +534,44 @@ export class CuaComputerExtension {
       element_token,
       action: 'type_text',
     });
-    const callArgs = {
-      target: { kind: 'window', ...win },
-      element_token,
-      text,
-      delivery_mode: 'background',
-    };
-    const result = await this.#call({
-      target_id,
-      name: 'type_text',
-      action: 'type_text',
-      args: callArgs,
-      capability: 'desktop.input',
-      context: {
-        ...win,
-        snapshot_id: bound.snapshotId,
+    try {
+      const callArgs = {
+        target: { kind: 'window', ...win },
         element_token,
+        text,
         delivery_mode: 'background',
-        text_length: text.length,
-      },
-      isMutation: true,
-    });
-    bound.snapshot.consumedActions.add(bound.actionKey);
-    return result;
+      };
+      const result = await this.#call({
+        target_id,
+        name: 'type_text',
+        action: 'type_text',
+        args: callArgs,
+        capability: 'desktop.input',
+        context: {
+          ...win,
+          snapshot_id: bound.snapshotId,
+          element_token,
+          delivery_mode: 'background',
+          text_length: text.length,
+        },
+        isMutation: true,
+      });
+      bound.snapshot.consumedActions.add(bound.actionKey);
+      return result;
+    } finally {
+      bound.snapshot.inFlightActions.delete(bound.actionKey);
+    }
   }
 
   async verifyWindow({ target_id, pid, window_id, expect } = {}) {
     const win = windowArgs({ pid, window_id });
-    if (typeof expect !== 'string' || !expect.trim() || expect.length > 500) {
-      throw new CuaComputerPolicyError('Cua verification needs a bounded expectation');
+    if (
+      !Array.isArray(expect) ||
+      expect.length < 1 ||
+      expect.length > 8 ||
+      expect.some((predicate) => !predicate || typeof predicate !== 'object' || Array.isArray(predicate))
+    ) {
+      throw new CuaComputerPolicyError('Cua verification needs one to eight structured predicates');
     }
     return this.#call({
       target_id,

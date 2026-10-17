@@ -44,6 +44,8 @@ function fakeClient({
 } = {}) {
   const calls = [];
   let currentState = state;
+  let currentMetadata = null;
+  let currentCreateKey = null;
   return {
     calls,
     setState(next) {
@@ -51,12 +53,21 @@ function fakeClient({
     },
     async create(body, key) {
       calls.push(['create', body, key]);
+      if (currentCreateKey !== key) {
+        currentCreateKey = key;
+        currentMetadata = { ...body.metadata };
+      }
       if (autoTransition) currentState = state;
       return { sandbox_id: 'sbx_test1', operation_id: 'op_create1' };
     },
     async get(id) {
       calls.push(['get', id]);
-      return { sandbox_id: id, status: currentState, ...(resources ? { resources } : {}) };
+      return {
+        sandbox_id: id,
+        status: currentState,
+        metadata: currentMetadata,
+        ...(resources ? { resources } : {}),
+      };
     },
     async operation(id) {
       calls.push(['operation', id]);
@@ -112,6 +123,24 @@ test('SPACE prepares disposable Firecracker lifecycle only and separates lifecyc
   assert.equal(client.calls[0][1].metadata.commander_owner, 'principal:operator-1');
   assert.match(client.calls[0][2], /^[a-f0-9]{64}$/);
   assert.equal(JSON.stringify(target).includes('SPACE_API_TOKEN'), false);
+});
+
+test('SPACE idempotent create evidence preserves the sandbox persisted expiry', async () => {
+  let clock = Date.parse('2026-10-17T06:00:00.000Z');
+  const client = fakeClient();
+  const f = fabric(client, { now: () => clock });
+  const provider = f.provider('space');
+  const first = await provider.prepare(request);
+  clock += 5000;
+  const replay = await provider.prepare(request);
+
+  const createCalls = client.calls.filter(([method]) => method === 'create');
+  assert.equal(createCalls[0][2], createCalls[1][2]);
+  assert.notEqual(
+    createCalls[0][1].metadata.commander_expires_at,
+    createCalls[1][1].metadata.commander_expires_at
+  );
+  assert.equal(replay.evidence.expires_at, first.evidence.expires_at);
 });
 
 test('SPACE rejects implicitly mutable and bare template references', () => {
@@ -344,17 +373,22 @@ test('SPACE HTTP transport sends idempotency headers but never follows redirects
     SPACE_TEMPLATE: 'seed:0.8.0',
   };
   const seen = [];
+  let createdMetadata;
   const provider = createSpaceSandboxProvider({
     env,
     fetchImpl: async (url, init) => {
       seen.push({ url, init });
       if (url.endsWith('/v1/sandboxes')) {
+        createdMetadata = JSON.parse(init.body).metadata;
         return { ok: true, json: async () => ({ sandbox_id: 'sbx_one', operation_id: 'op_one' }) };
       }
       if (url.endsWith('/v1/operations/op_one')) {
         return { ok: true, json: async () => ({ status: 'succeeded' }) };
       }
-      return { ok: true, json: async () => ({ sandbox_id: 'sbx_one', status: 'running' }) };
+      return {
+        ok: true,
+        json: async () => ({ sandbox_id: 'sbx_one', status: 'running', metadata: createdMetadata }),
+      };
     },
   });
   await new TargetFabric({ providers: [provider] }).prepare(request);
