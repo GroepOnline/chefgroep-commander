@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/mcp-compat",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "private": true,
   "description": "Transitional stripped MCP runtime derived from Desktop Commander 0.2.47 (MIT, commit 9bd8422).",
   "license": "MIT",
