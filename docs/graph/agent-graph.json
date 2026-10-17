@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "44b0dfa94e5a3168092670929ae9e39a3182a01f5344a929ceed33687b50fe7a",
+  "input_sha256": "b6145cfc9111d9bf0dd0deb6401669759c4634e1dd9367a777fb242a50f43630",
   "source_files": 168,
-  "test_files": 177,
+  "test_files": 178,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -44,6 +44,22 @@
       "kind": "agent",
       "source": "README.md",
       "detail": "Documented client/harness; documentation does not establish a currently active connection.",
+      "status": "documented-only"
+    },
+    {
+      "id": "agent:Devin Desktop Next",
+      "label": "Devin Desktop Next",
+      "kind": "agent",
+      "source": "docs/DEVIN.md",
+      "detail": "Documented client; documentation does not establish a currently active connection.",
+      "status": "documented-only"
+    },
+    {
+      "id": "agent:Devin Local",
+      "label": "Devin Local",
+      "kind": "agent",
+      "source": "docs/DEVIN.md",
+      "detail": "Documented client; documentation does not establish a currently active connection.",
       "status": "documented-only"
     },
     {
@@ -471,6 +487,14 @@
       "status": "source-verified"
     },
     {
+      "id": "surface:devin-mcp-example",
+      "label": "Devin MCP project example (opt-in)",
+      "kind": "surface",
+      "source": ".devin/mcp_config.example.json",
+      "detail": "Opt-in project config example; not active configuration or evidence of reachability.",
+      "status": "documented-only"
+    },
+    {
       "id": "surface:mcp",
       "label": "MCP HTTP / stdio surface",
       "kind": "surface",
@@ -563,6 +587,14 @@
       "label": "ci/agent-graph.test.mjs",
       "kind": "test",
       "source": "tests/ci/agent-graph.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/autoresearch-harness.test.mjs",
+      "label": "ci/autoresearch-harness.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/autoresearch-harness.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2008,7 +2040,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 89
+          "line": 90
         }
       ]
     },
@@ -2081,6 +2113,42 @@
         {
           "path": ".cursor/environment.json",
           "line": 1
+        }
+      ]
+    },
+    {
+      "from": "agent:Devin Desktop Next",
+      "to": "surface:mcp",
+      "kind": "documented-interface",
+      "status": "documented-only",
+      "evidence": [
+        {
+          "path": "docs/DEVIN.md",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "from": "agent:Devin Local",
+      "to": "surface:devin-mcp-example",
+      "kind": "example-config",
+      "status": "documented-only",
+      "evidence": [
+        {
+          "path": ".devin/mcp_config.example.json",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "from": "agent:Devin Local",
+      "to": "surface:mcp",
+      "kind": "documented-interface",
+      "status": "documented-only",
+      "evidence": [
+        {
+          "path": "docs/DEVIN.md",
+          "line": 3
         }
       ]
     },
@@ -2212,7 +2280,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 33
+          "line": 35
         }
       ]
     },
@@ -2224,7 +2292,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 33
+          "line": 35
         }
       ]
     },
@@ -2904,6 +2972,18 @@
       "evidence": [
         {
           "path": ".cursor/environment.json",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "from": "surface:devin-mcp-example",
+      "to": "surface:mcp",
+      "kind": "documented-interface",
+      "status": "documented-only",
+      "evidence": [
+        {
+          "path": ".devin/mcp_config.example.json",
           "line": 1
         }
       ]
@@ -5340,7 +5420,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 33
+          "line": 35
         }
       ]
     },
@@ -5352,7 +5432,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 21
+          "line": 23
         }
       ]
     },
@@ -5364,7 +5444,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 23
+          "line": 25
         }
       ]
     }

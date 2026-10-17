@@ -30,6 +30,8 @@ const inputs = [
     'scripts/package-chatgpt-plugin.mjs',
     'AGENTS.md',
     'README.md',
+    'docs/DEVIN.md',
+    '.devin/mcp_config.example.json',
     '.cursor/mcp.json',
     '.cursor/environment.json',
     '.compound-engineering/config.yaml',
@@ -141,6 +143,18 @@ for (const client of clients) {
     'documented-only'
   );
 }
+const devinClients = ['Devin Desktop Next', 'Devin Local'];
+const devinDoc = read('docs/DEVIN.md');
+for (const client of devinClients) {
+  node(
+    `agent:${client}`,
+    client,
+    'agent',
+    'docs/DEVIN.md',
+    'Documented client; documentation does not establish a currently active connection.',
+    'documented-only'
+  );
+}
 node(
   'surface:mcp',
   'MCP HTTP / stdio surface',
@@ -163,6 +177,14 @@ node(
   'Declared install/start/terminal configuration.'
 );
 edge('surface:mcp', 'module:packages/gateway', 'entrypoint', 'packages/gateway/src/server.mjs');
+node(
+  'surface:devin-mcp-example',
+  'Devin MCP project example (opt-in)',
+  'surface',
+  '.devin/mcp_config.example.json',
+  'Opt-in project config example; not active configuration or evidence of reachability.',
+  'documented-only'
+);
 if (nodes.has('agent:Cursor')) {
   edge('agent:Cursor', 'surface:cursor-config', 'configured', '.cursor/mcp.json');
   edge('agent:Cursor', 'surface:cursor-env', 'configured', '.cursor/environment.json');
@@ -178,6 +200,31 @@ for (const client of clients.filter((c) => c !== 'Cursor' && nodes.has(`agent:${
     readme.split('\n').findIndex((l) => l.includes(client)) + 1,
     'documented-only'
   );
+for (const client of devinClients)
+  edge(
+    `agent:${client}`,
+    'surface:mcp',
+    'documented-interface',
+    'docs/DEVIN.md',
+    lineno(devinDoc, devinDoc.indexOf(client)),
+    'documented-only'
+  );
+edge(
+  'agent:Devin Local',
+  'surface:devin-mcp-example',
+  'example-config',
+  '.devin/mcp_config.example.json',
+  1,
+  'documented-only'
+);
+edge(
+  'surface:devin-mcp-example',
+  'surface:mcp',
+  'documented-interface',
+  '.devin/mcp_config.example.json',
+  1,
+  'documented-only'
+);
 for (const p of agentConfigs) {
   const name = p.split('/')[2],
     id = `skill:${name}`;
@@ -406,7 +453,8 @@ const counts = Object.fromEntries(
     .sort()
     .map((kind) => [kind, graph.nodes.filter((n) => n.kind === kind).length])
 );
-const agentDoc = `# Generated agent, tool and CI graph\n\n> Generated from source; do not edit manually. SHA-256 input fingerprint: \`${digest}\`. Source files: ${source.length}. Direct-import test files: ${tests.length}.\n\n## Client and agent entrypoints\n\n${mermaid(agentNodes, agentEdges)}\n\nAll seven harness entries originate from the README. Cursor also has a tracked MCP registration and cloud environment. Other client edges mean **documented clients, not verified connected sessions**. Skills are tracked definitions, not evidence they ran. The overlay explicitly has \`work_engine_mode: off\`.\n\n## Source-derived inventory\n\n${Object.entries(
+const documentedClientCount = [...nodes.values()].filter((entry) => entry.kind === 'agent').length;
+const agentDoc = `# Generated agent, tool and CI graph\n\n> Generated from source; do not edit manually. SHA-256 input fingerprint: \`${digest}\`. Source files: ${source.length}. Direct-import test files: ${tests.length}.\n\n## Client and agent entrypoints\n\n${mermaid(agentNodes, agentEdges)}\n\nAll ${documentedClientCount} documented client entries originate from README.md and client documentation. Cursor also has a tracked MCP registration and cloud environment. Other client edges mean **documented clients, not verified connected sessions**. Skills are tracked definitions, not evidence they ran. The overlay explicitly has \`work_engine_mode: off\`.\n\n## Source-derived inventory\n\n${Object.entries(
   counts
 )
   .map(([kind, count]) => `- ${kind}: ${count}`)
