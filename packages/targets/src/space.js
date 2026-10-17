@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SandboxProvider, TargetPolicyError } from './provider.js';
 import { sandboxProfile } from './profiles.js';
+import { SpaceCommandExecutor, SpaceEventStream } from './space-execution.js';
 
 const SANDBOX_ID = /^sbx_[A-Za-z0-9_-]+$/;
 const OPERATION_ID = /^op_[A-Za-z0-9_-]+$/;
@@ -745,11 +746,29 @@ export function createSpaceSandboxProvider({
   env = process.env,
   fetchImpl = globalThis.fetch,
   verifyOwnership,
+  authorizeCommand = null,
 } = {}) {
   const config = validatedConfiguration(env);
+  const client = new SpaceHttpClient({ apiUrl: config.apiUrl, token: config.token, fetchImpl });
+  const commandsEnabled = env.COMMANDER_SPACE_COMMANDS === '1';
+  if (commandsEnabled && typeof authorizeCommand !== 'function') {
+    throw new SpaceConfigError('SPACE command admission requires an explicit policy authorizer');
+  }
+  const stream = commandsEnabled
+    ? new SpaceEventStream({
+        dataPlaneUrl: env.SPACE_DATA_PLANE_URL,
+        approvedHosts: String(env.COMMANDER_SPACE_APPROVED_DATA_HOSTS || '')
+          .split(',').map((host) => host.trim()).filter(Boolean),
+        fetchImpl,
+      })
+    : null;
+  const commandExecutor = commandsEnabled
+    ? new SpaceCommandExecutor({ client, stream, authorize: authorizeCommand })
+    : null;
   return new SpaceSandboxProvider({
-    client: new SpaceHttpClient({ apiUrl: config.apiUrl, token: config.token, fetchImpl }),
+    client,
     template: config.template,
     verifyOwnership,
+    commandExecutor,
   });
 }

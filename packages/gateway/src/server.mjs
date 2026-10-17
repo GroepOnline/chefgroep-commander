@@ -473,7 +473,7 @@ function readBody(req) {
   });
 }
 
-function toolsList({ targetFabric = null } = {}) {
+function toolsList({ targetFabric = null, targetExecutionEnabled = false } = {}) {
   const tools = [
     {
       name: 'machine.run',
@@ -696,6 +696,25 @@ function toolsList({ targetFabric = null } = {}) {
       },
     });
   }
+  if (targetExecutionEnabled) {
+    tools.push({
+      name: 'target.execute',
+      description:
+        'Execute one bounded command in an already-created, caller-owned disposable SPACE target. Requires authenticated Commander identity and explicit operator command admission; never runs on enrolled devices.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          target: { type: 'object', description: 'Unchanged target.prepare receipt.' },
+          request_id: { type: 'string', maxLength: 128 },
+          command: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 32 },
+          cwd: { type: 'string' },
+          timeout_ms: { type: 'integer', minimum: 1000, maximum: 120000 },
+        },
+        required: ['target', 'request_id', 'command'],
+        additionalProperties: false,
+      },
+    });
+  }
   return { tools: tools.map(annotateTool) };
 }
 
@@ -719,6 +738,11 @@ export function createGateway(options) {
   );
   const remoteBound = treatBindAsRemote || isRemoteGatewayBind({ host, fleetHost });
   const authConfigured = Boolean(bearerToken || oauth || remoteBound);
+  const targetExecutionEnabled = options.targetExecutionEnabled === true;
+  if (targetExecutionEnabled && (!options.targetFabric || typeof options.targetFabric.executeCommand !== 'function' ||
+      (!bearerToken && !oauth))) {
+    throw new Error('target.execute requires an authenticated gateway and an admitted target executor');
+  }
   const staticIdentity = Object.freeze({
     kind: 'static',
     sub: 'gateway-bearer',
@@ -1023,7 +1047,7 @@ export function createGateway(options) {
       return jsonRpcResult(id, {});
     }
     if (method === 'tools/list') {
-      const catalog = toolsList({ targetFabric });
+      const catalog = toolsList({ targetFabric, targetExecutionEnabled });
       if (appSurface) catalog.tools.push(appSurface.tool);
       if (oauth) {
         catalog.tools = catalog.tools.map((tool) => {
@@ -1109,8 +1133,22 @@ export function createGateway(options) {
       const args = params?.arguments || {};
       if (name === 'target.prepare') {
         if (!targetFabric) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        if (args.provider === 'space' &&
+          (!authenticatedCaller || typeof identity.principal?.id !== 'string')) {
+          return jsonRpcError(id, -32007, 'SPACE targets require an authenticated caller',
+            { code: 'SPACE_AUTH_REQUIRED' });
+        }
+        if (args.provider === 'space' &&
+          [args.owner_principal, args.principal_id].some((principal) =>
+            principal != null && principal !== identity.principal.id)) {
+          return jsonRpcError(id, -32003, 'SPACE ownership is bound to the authenticated caller',
+            { code: 'POLICY_DENIED' });
+        }
         try {
-          const target = await targetFabric.prepare(args);
+          const input = args.provider === 'space'
+            ? { ...args, owner_principal: identity.principal.id, principal_id: identity.principal.id }
+            : args;
+          const target = await targetFabric.prepare(input);
           return jsonRpcResult(id, {
             content: [{ type: 'text', text: JSON.stringify(target) }],
             structuredContent: target,
@@ -1124,6 +1162,44 @@ export function createGateway(options) {
             err instanceof Error ? err.message : String(err),
             policyDenied ? { code: 'POLICY_DENIED' } : undefined
           );
+        }
+      }
+      if (name === 'target.execute') {
+        if (!targetExecutionEnabled) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        if (!authenticatedCaller || typeof identity.principal?.id !== 'string') {
+          return jsonRpcError(id, -32007, 'SPACE commands require an authenticated caller',
+            { code: 'SPACE_AUTH_REQUIRED' });
+        }
+        if (!args || typeof args !== 'object' || Array.isArray(args) ||
+          Object.keys(args).some((key) => !['target', 'request_id', 'command', 'cwd', 'timeout_ms'].includes(key)) ||
+          args.target?.provider !== 'space' ||
+          args.target?.evidence?.owner_principal !== identity.principal.id) {
+          return jsonRpcError(id, -32003, 'SPACE target identity or owner does not match caller',
+            { code: 'POLICY_DENIED' });
+        }
+        try {
+          const result = await targetFabric.executeCommand(args.target, {
+            command: args.command,
+            cwd: args.cwd,
+            timeout_ms: args.timeout_ms,
+            request_id: args.request_id,
+            owner_principal: identity.principal.id,
+          });
+          if (result?.verified !== true || result.exit_code !== 0) {
+            return jsonRpcError(id, -32002, 'SPACE command completion could not be verified',
+              { code: 'SPACE_EXECUTION_UNVERIFIED' });
+          }
+          return jsonRpcResult(id, {
+            content: [{ type: 'text', text: JSON.stringify(result) }],
+            structuredContent: result,
+            isError: false,
+          });
+        } catch (err) {
+          return jsonRpcError(id, err?.name === 'TargetPolicyError' ? -32003 : -32002,
+            err?.name === 'TargetPolicyError'
+              ? 'SPACE command rejected by target policy'
+              : 'SPACE command failed; inspect session before retrying',
+            { code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED' });
         }
       }
       if (
@@ -2042,7 +2118,7 @@ export function createGateway(options) {
     }
 
     if (identity.kind === 'oauth') {
-      const catalog = toolsList({ targetFabric }).tools;
+      const catalog = toolsList({ targetFabric, targetExecutionEnabled }).tools;
       if (appSurface) catalog.push(appSurface.tool);
       const scopes = requiredOAuthScopes(msg, catalog);
       if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {

@@ -181,13 +181,27 @@ const grantBroker = grantHelper ? new CommandWorkloadGrantBroker({
   ttlSeconds: Number(process.env.COMMANDER_GITHUB_GRANT_TTL_SECONDS || 600),
 }) : null;
 const spaceTargetsEnabled = process.env.COMMANDER_SPACE_TARGETS === '1';
+const spaceCommandsEnabled = process.env.COMMANDER_SPACE_COMMANDS === '1';
+if (spaceCommandsEnabled && !spaceTargetsEnabled) {
+  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires COMMANDER_SPACE_TARGETS=1');
+}
+if (spaceCommandsEnabled && !incomingBearerToken && !oauth) {
+  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires a configured authenticated gateway');
+}
 const enabledTargetProviders = [];
 let targetFabric = daytonaTargetsEnabled
   ? await createDaytonaTargetFabric({ grantBroker, repositoryPolicy })
   : null;
 if (daytonaTargetsEnabled) enabledTargetProviders.push('daytona');
 if (spaceTargetsEnabled) {
-  const spaceProvider = createSpaceSandboxProvider();
+  const spaceProvider = createSpaceSandboxProvider({
+    authorizeCommand: spaceCommandsEnabled
+      ? async (grant) => grant?.capability === 'sandbox.command' &&
+          typeof grant.owner_principal === 'string' &&
+          (grant.owner_principal.startsWith('oauth:') ||
+            grant.owner_principal === 'static:gateway-bearer')
+      : null,
+  });
   if (targetFabric) targetFabric.register(spaceProvider);
   else targetFabric = new TargetFabric({ providers: [spaceProvider], repositoryPolicy });
   enabledTargetProviders.push('space');
@@ -230,6 +244,7 @@ try {
   screenOutputDir,
   screenRetentionMs: screenRetention,
   targetFabric,
+  targetExecutionEnabled: spaceCommandsEnabled,
   appUi: enabled(process.env.COMMANDER_APP_UI),
   appDomain: process.env.COMMANDER_APP_DOMAIN,
   connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
@@ -270,6 +285,7 @@ console.log(JSON.stringify({
   screen_capture_enabled: screenCaptureEnabled,
   screen_retention_ms: screenRetention,
   target_providers: enabledTargetProviders,
+  space_command_execution_enabled: spaceCommandsEnabled,
   ...listening,
 }));
 
