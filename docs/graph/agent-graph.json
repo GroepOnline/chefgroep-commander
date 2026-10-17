@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "8076a996e3a6f7297f9c6b3b351080301a897df712bd297da883fab81c5734b5",
-  "source_files": 167,
-  "test_files": 173,
+  "input_sha256": "1ead70478e37541989bccb56d7008de4fbf0c6b3b3b499edd487950835d89a73",
+  "source_files": 168,
+  "test_files": 175,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1819,6 +1819,22 @@
       "label": "targets/runtime.test.mjs",
       "kind": "test",
       "source": "tests/targets/runtime.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space-execution.test.mjs",
+      "label": "targets/space-execution.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space-execution.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space-http-integration.test.mjs",
+      "label": "targets/space-http-integration.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space-http-integration.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -5057,6 +5073,18 @@
         {
           "path": "tests/targets/runtime.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/targets/space-http-integration.test.mjs",
+      "to": "module:packages/targets",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/space-http-integration.test.mjs",
+          "line": 4
         }
       ]
     },

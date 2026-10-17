@@ -253,7 +253,7 @@ export class SpaceHttpClient {
   }
 
   async request(method, path, { body, key } = {}) {
-    if (!/^\/v1\/[A-Za-z0-9_/:?-]+$/.test(path)) throw new TypeError('invalid SPACE API path');
+    if (!/^\/v1\/[A-Za-z0-9_/:?&=%.-]+$/.test(path)) throw new TypeError('invalid SPACE API path');
     const isMutation = method !== 'GET';
     if (isMutation && (!key || typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key))) {
       throw new TargetPolicyError('SPACE mutations require a deterministic 64-char hex Idempotency-Key');
@@ -313,6 +313,18 @@ export class SpaceHttpClient {
   get(id) {
     return this.request('GET', '/v1/sandboxes/' + id);
   }
+  list({ cursor = null, limit = 100 } = {}) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 ||
+        (cursor != null && (typeof cursor !== 'string' || cursor.length > 512 || !cursor))) {
+      throw new TypeError('invalid SPACE list pagination');
+    }
+    const query = '?limit=' + limit + (cursor === null ? '' : '&cursor=' + encodeURIComponent(cursor));
+    return this.request('GET', '/v1/sandboxes' + query);
+  }
+  command(id, body, key) {
+    if (!SANDBOX_ID.test(id)) throw new TargetPolicyError('invalid SPACE command target id');
+    return this.request('POST', '/v1/sandboxes/' + id + '/commands', { body, key });
+  }
   operation(id) {
     return this.request('GET', '/v1/operations/' + id);
   }
@@ -331,6 +343,8 @@ export class SpaceSandboxProvider extends SandboxProvider {
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     pollMs = 500,
     maxPolls = 120,
+    now = () => Date.now(),
+    commandExecutor = null,
   } = {}) {
     super('space');
     if (
@@ -354,6 +368,11 @@ export class SpaceSandboxProvider extends SandboxProvider {
     this.sleep = sleep;
     this.pollMs = pollMs;
     this.maxPolls = maxPolls;
+    if (typeof now !== 'function' || (commandExecutor && typeof commandExecutor.execute !== 'function')) {
+      throw new TypeError('SPACE clock or command executor is invalid');
+    }
+    this.now = now;
+    this.commandExecutor = commandExecutor;
   }
 
   async waitOperation(id, { action = 'operation', sandboxId: sbxId = null } = {}) {
@@ -460,6 +479,9 @@ export class SpaceSandboxProvider extends SandboxProvider {
       throw new TargetPolicyError('SPACE bootstrap, repository materialization and secrets are not yet verified');
     }
     const owner = resolveOwnerPrincipal(request);
+    const createdAt = new Date(this.now());
+    if (!Number.isFinite(createdAt.getTime())) throw new TargetPolicyError('SPACE clock is invalid');
+    const expiresAt = new Date(createdAt.getTime() + request.ttl_minutes * 60_000).toISOString();
     const profile = sandboxProfile(request.profile);
     const labels = request.labels || {};
     if (
@@ -479,6 +501,8 @@ export class SpaceSandboxProvider extends SandboxProvider {
         commander_request_id: request.request_id,
         commander_profile: request.profile,
         commander_owner: owner,
+        commander_managed: 'disposable-v1',
+        commander_expires_at: expiresAt,
       },
     };
     if (profile.resources) {
@@ -526,6 +550,8 @@ export class SpaceSandboxProvider extends SandboxProvider {
         provider: 'space',
         request_id: request.request_id,
         owner_principal: owner,
+        created_at: createdAt.toISOString(),
+        expires_at: expiresAt,
         operation_id: result.operation_id,
         idempotency_key: key,
         template: this.template,
@@ -538,6 +564,80 @@ export class SpaceSandboxProvider extends SandboxProvider {
         ttl_enforced: false,
       },
     };
+  }
+
+  // Metadata lives on SPACE itself, not in gateway memory, so a fresh reconciler
+  // can recover expiry work after a Commander restart. Scheduling stays opt-in.
+  async reconcileExpired({ at = new Date(this.now()), maxPages = 10, maxDeletes = 25 } = {}) {
+    const instant = at instanceof Date ? at.getTime() : NaN;
+    if (!Number.isFinite(instant) ||
+      !Number.isInteger(maxPages) || maxPages < 1 || maxPages > 50 ||
+      !Number.isInteger(maxDeletes) || maxDeletes < 1 || maxDeletes > 100 ||
+      typeof this.client.list !== 'function') {
+      throw new TargetPolicyError('SPACE expiry reconciliation requires list API, clock and budgets');
+    }
+    const report = { scanned: 0, expired: 0, deleted: 0, errors: [], complete: true };
+    const cursors = new Set();
+    let cursor = null;
+    for (let page = 0; page < maxPages; page += 1) {
+      const listing = await this.client.list({ cursor, limit: 100 });
+      if (!listing || !Array.isArray(listing.data)) {
+        throw new SpaceRecoveryRequiredError('SPACE list response cannot prove expiry ownership');
+      }
+      for (const entry of listing.data) {
+        report.scanned += 1;
+        const id = entry?.sandbox_id;
+        const meta = entry?.metadata;
+        if (!SANDBOX_ID.test(String(id || '')) ||
+          !meta || meta.commander_managed !== 'disposable-v1' ||
+          typeof meta.commander_owner !== 'string' ||
+          typeof meta.commander_request_id !== 'string' ||
+          !meta.commander_request_id.trim()) continue;
+        const expiry = meta.commander_expires_at;
+        const expiresMs = typeof expiry === 'string' ? Date.parse(expiry) : NaN;
+        if (!Number.isFinite(expiresMs) || new Date(expiresMs).toISOString() !== expiry ||
+            expiresMs > instant) continue;
+        if (['deleted', 'destroyed', 'terminated'].includes(
+          String(entry.status || entry.state || '').toLowerCase())) continue;
+        report.expired += 1;
+        if (report.deleted + report.errors.length >= maxDeletes) {
+          report.complete = false;
+          return report;
+        }
+        const requestId = 'expire-' + createHash('sha256')
+          .update(id + '\0' + expiry).digest('hex');
+        try {
+          const result = await this.destroy({
+            provider: 'space',
+            provider_ref: { id },
+            disposable: true,
+            evidence: { owner_principal: meta.commander_owner, request_id: requestId },
+          }, { owner_principal: meta.commander_owner, request_id: requestId });
+          if (result?.verified !== true || result?.state !== 'deleted') {
+            throw new SpaceRecoveryRequiredError('SPACE expiry delete not verified');
+          }
+          report.deleted += 1;
+        } catch (error) {
+          report.errors.push({ sandbox_id: id, code: error?.code || 'SPACE_DELETE_FAILED' });
+        }
+      }
+      const next = listing.next_cursor;
+      if (next == null) return report;
+      if (typeof next !== 'string' || !next || next.length > 512 || cursors.has(next)) {
+        throw new SpaceRecoveryRequiredError('SPACE expiry cursor did not advance');
+      }
+      cursors.add(next);
+      cursor = next;
+    }
+    report.complete = false;
+    return report;
+  }
+
+  async executeCommand(target, options = {}) {
+    if (!this.commandExecutor) {
+      throw new TargetPolicyError('SPACE command execution is disabled until operator admission');
+    }
+    return this.commandExecutor.execute(target, options);
   }
 
   async status(target) {

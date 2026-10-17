@@ -123,6 +123,8 @@ function validateDriverResult(result, { pid = null, window_id = null, isMutation
 export class CuaComputerExtension {
   #mcpClient;
   #authorize;
+  #verifySession;
+  #sessionsByWindow = new Map();
   #now;
   #timeoutMs;
   #maxResultBytes;
@@ -136,6 +138,7 @@ export class CuaComputerExtension {
     targetId,
     mcpClient,
     authorize,
+    verifySession,
     now = () => Date.now(),
     timeoutMs = DEFAULT_TIMEOUT_MS,
     maxResultBytes = DEFAULT_MAX_RESULT_BYTES,
@@ -148,6 +151,9 @@ export class CuaComputerExtension {
     }
     if (typeof authorize !== 'function') {
       throw new TypeError('Cua extension needs a policy authorizer');
+    }
+    if (typeof verifySession !== 'function') {
+      throw new TypeError('Cua extension needs an operator-owned GUI session verifier');
     }
     if (typeof now !== 'function') {
       throw new TypeError('Cua extension now clock must be a function');
@@ -166,6 +172,7 @@ export class CuaComputerExtension {
     }
     this.#mcpClient = mcpClient;
     this.#authorize = authorize;
+    this.#verifySession = verifySession;
     this.#now = now;
     this.#timeoutMs = timeoutMs;
     this.#maxResultBytes = maxResultBytes;
@@ -263,6 +270,7 @@ export class CuaComputerExtension {
       this.#snapshotsById.delete(active.snapshotId);
       this.#snapshotsByWindow.delete(key);
     }
+    this.#sessionsByWindow.delete(key);
   }
 
   async #call({
@@ -300,7 +308,37 @@ export class CuaComputerExtension {
         delivery_mode: context.delivery_mode ?? null,
         ...(context.text_length != null ? { text_length: context.text_length } : {}),
       };
-      if ((await this.#authorize(authContext)) !== true) {
+      // The driver-provided session label is NOT a grant. Only the trusted
+      // operator-side verifier can attest consent and exact target/window scope.
+      let session;
+      try {
+        session = await this.#verifySession(Object.freeze({ ...authContext }));
+      } catch {
+        throw new CuaComputerPolicyError('Cua GUI session attestation failed');
+      }
+      const expires = typeof session?.expires_at === 'string' ? Date.parse(session.expires_at) : NaN;
+      if (session?.authorized !== true || session.target_id !== this.targetId ||
+        typeof session.session_id !== 'string' ||
+        !/^[A-Za-z0-9._:-]{1,128}$/.test(session.session_id) ||
+        !Number.isFinite(expires) || expires <= this.#now() ||
+        !Array.isArray(session.capabilities) || !session.capabilities.includes(capability) ||
+        (context.pid != null && (session.pid !== context.pid || session.window_id !== context.window_id)) ||
+        (context.display_id != null && session.display_id !== context.display_id)) {
+        throw new CuaComputerPolicyError('Cua GUI consent or exact window/session binding is not verified');
+      }
+      const windowKey = context.pid != null ? this.#windowKey(context.pid, context.window_id) : null;
+      if (windowKey && isMutation && this.#sessionsByWindow.get(windowKey) !== session.session_id) {
+        this.#invalidateWindowSnapshot(context.pid, context.window_id);
+        throw new CuaComputerPolicyError('Cua input session differs from observed window session');
+      }
+      if (windowKey && action === 'observe_window') {
+        const previous = this.#sessionsByWindow.get(windowKey);
+        if (previous && previous !== session.session_id) {
+          this.#invalidateWindowSnapshot(context.pid, context.window_id);
+        }
+      }
+      const boundContext = { ...authContext, gui_session_id: session.session_id };
+      if ((await this.#authorize(Object.freeze(boundContext))) !== true) {
         throw new CuaComputerPolicyError('Cua action denied by Commander policy');
       }
 
@@ -315,7 +353,7 @@ export class CuaComputerExtension {
           }, this.#timeoutMs);
         });
         result = await Promise.race([
-          Promise.resolve(this.#mcpClient.callTool({ name, arguments: args }, { signal: controller.signal })),
+          Promise.resolve(this.#mcpClient.callTool({ name, arguments: { ...args, session: session.session_id } }, { signal: controller.signal })),
           timeoutPromise,
         ]);
       } catch (error) {
@@ -358,6 +396,7 @@ export class CuaComputerExtension {
         throw error;
       }
 
+      if (windowKey && action === 'observe_window') this.#sessionsByWindow.set(windowKey, session.session_id);
       return result;
     } finally {
       this.#inFlight -= 1;
@@ -434,7 +473,6 @@ export class CuaComputerExtension {
       target: { kind: 'window', ...win },
       element_token,
       delivery_mode: 'background',
-      ...(snapshot_id !== undefined ? { snapshot_id: bound.snapshotId } : {}),
       ...(button !== 'left' ? { button } : {}),
       ...(click_count !== 1 ? { click_count } : {}),
     };
@@ -489,7 +527,6 @@ export class CuaComputerExtension {
       element_token,
       text,
       delivery_mode: 'background',
-      ...(snapshot_id !== undefined ? { snapshot_id: bound.snapshotId } : {}),
     };
     const result = await this.#call({
       target_id,

@@ -36,3 +36,15 @@ SPACE uses Apache-2.0; Cua Driver is MIT. The Cua Spaces application is FSL-1.1-
 ## Local checks
 
 `npm run test:targets` includes the SPACE lifecycle and CUA policy tests. These are mocked API/MCP contract checks, not live host or desktop acceptance.
+
+## PR #206 execution integration (opt-in, not production admitted)
+
+- SPACE command attach uses a separately injected `SpaceCommandExecutor` with an explicit Commander policy authorizer. It verifies ownership, expiry, running target, deterministic request idempotency and a session-scoped data-plane SSE bearer. Stream acceptance requires an `attached` frame and a successful `process_exited`; output size, time, redirect, origin mismatch and replay gaps fail closed. The executor is **not automatically exposed by target.prepare**.
+- SPACE persists managed disposable expiry metadata on create. `SpaceSandboxProvider.reconcileExpired()` lists bounded pages, deletes only due marked Commander targets, and verifies the mutation. `npm run space:reconcile` is a one-shot command, not an installed timer. `ttl_enforced:false` stays unchanged until an external recurring, crash-recoverable worker has passed live acceptance.
+- Cua Driver requires an explicit trusted `verifySession` callback in addition to Commander action authorization. Each operation must be granted for the exact target, current GUI session, PID/window (or display), capability and expiry. Session rotation blocks input until new observation. No default consent, background GUI takeover or daemon spawn is enabled.
+- Remaining admission: verify approved SPACE host with KVM, immutable server and guest/runtime digests, commanderd artifact bootstrap, and end-to-end sandbox execution plus deterministic cleanup with a recurrent supervisor; independently verify a GUI-session attestor with explicit consent on the enrolled desktop. Without these, retain draft, opt-in and `execution_ready:false`.
+
+## Verification
+
+- Mock contract regression: `npm run test:targets`. After every branch update, verify full CI and graph generation on the exact new SHA.
+- Real acceptance must prove run/attach/exit with a disposable SPACE and approved GUI session; mocked API/MCP calls are not evidence of this.

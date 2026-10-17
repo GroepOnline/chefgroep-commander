@@ -45,3 +45,5 @@ export {
   spaceIdempotencyKey,
   validateSpaceTemplate,
 } from './space.js';
+
+export { SpaceCommandError, SpaceCommandExecutor, SpaceEventStream } from './space-execution.js';

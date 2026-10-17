@@ -19,6 +19,7 @@ function bridge({
   maxSnapshotAgeMs = 30_000,
   maxConcurrent = 1,
   customResponder = null,
+  verifySession = null,
 } = {}) {
   const calls = [];
   const grants = [];
@@ -29,6 +30,15 @@ function bridge({
     maxResultBytes,
     maxSnapshotAgeMs,
     maxConcurrent,
+    verifySession: verifySession || (async (grant) => ({
+      authorized: true,
+      target_id: grant.target_id,
+      session_id: 'gui-approved-1',
+      ...(grant.pid != null ? { pid: grant.pid, window_id: grant.window_id } : {}),
+      ...(grant.display_id != null ? { display_id: grant.display_id } : {}),
+      capabilities: ['desktop.observe', 'desktop.input'],
+      expires_at: new Date(now() + 120_000).toISOString(),
+    })),
     mcpClient: {
       async callTool(payload, options) {
         calls.push(payload);
@@ -107,9 +117,10 @@ test('CUA observes only bounded windows and passes rich target and window contex
   });
   assert.deepEqual(calls[0], {
     name: 'get_window_state',
-    arguments: { pid: 101, window_id: 12, query: 'Save', max_elements: 20 },
+    arguments: { pid: 101, window_id: 12, query: 'Save', max_elements: 20, session: 'gui-approved-1' },
   });
   assert.equal(grants[0].capability, 'desktop.observe');
+  assert.equal(grants[0].gui_session_id, 'gui-approved-1');
   assert.equal(grants[0].action, 'observe_window');
   assert.deepEqual(grants[0].window, { pid: 101, window_id: 12 });
   assert.equal(grants[0].pid, 101);
@@ -356,4 +367,64 @@ test('CUA requires an operator-owned client and explicit authorizer', () => {
       }),
     /MCP client/
   );
+});
+
+test('CUA requires attested session consent, exact PID/window and capability before transport', async () => {
+  const args = { target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12 };
+  const patches = [
+    { authorized: false },
+    { target_id: 'ephemeral:space:sbx_other' },
+    { pid: 888 },
+    { window_id: 99 },
+    { expires_at: new Date(1000).toISOString() },
+    { capabilities: ['desktop.input'] },
+    { session_id: '' },
+  ];
+  for (const patch of patches) {
+    const { driver, calls } = bridge({
+      verifySession: async (grant) => ({
+        authorized: true,
+        target_id: grant.target_id,
+        session_id: 'approved-session-1',
+        pid: grant.pid,
+        window_id: grant.window_id,
+        capabilities: ['desktop.observe', 'desktop.input'],
+        expires_at: new Date(60_000).toISOString(),
+        ...patch,
+      }),
+    });
+    await assert.rejects(driver.observeWindow(args), CuaComputerPolicyError);
+    assert.equal(calls.length, 0);
+  }
+  const { driver, calls } = bridge({
+    verifySession: async () => { throw new Error('session-broker unavailable'); },
+  });
+  await assert.rejects(driver.observeWindow(args), CuaComputerPolicyError);
+  assert.equal(calls.length, 0);
+});
+
+test('CUA rebinds snapshot after GUI session rotation and never acts using stale session', async () => {
+  let session = 'approved-session-1';
+  const { driver, calls } = bridge({
+    verifySession: async (grant) => ({
+      authorized: true,
+      target_id: grant.target_id,
+      session_id: session,
+      pid: grant.pid,
+      window_id: grant.window_id,
+      capabilities: ['desktop.observe', 'desktop.input'],
+      expires_at: new Date(60_000).toISOString(),
+    }),
+  });
+  const args = { target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12 };
+  await driver.observeWindow(args);
+  assert.equal(calls.at(-1).arguments.session, 'approved-session-1');
+  session = 'approved-session-2';
+  await assert.rejects(driver.click({ ...args, element_token: 's00002a:11' }), CuaComputerPolicyError);
+  assert.equal(calls.some((call) => call.name === 'click'), false);
+  await driver.observeWindow(args);
+  await driver.click({ ...args, element_token: 's00002a:11' });
+  assert.equal(calls.at(-1).arguments.session, 'approved-session-2');
+  assert.equal('snapshot_id' in calls.at(-1).arguments, false,
+    'snapshot is validated locally rather than sent to the Cua native click contract');
 });
