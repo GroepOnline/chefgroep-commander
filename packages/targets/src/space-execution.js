@@ -249,7 +249,8 @@ export class SpaceCommandExecutor {
     const id = target?.provider_ref?.id;
     const owner = target?.evidence?.owner_principal;
     const expiry = Date.parse(target?.evidence?.expires_at || '');
-    if (!SANDBOX_ID.test(id) || target?.provider !== 'space' || target?.disposable !== true ||
+    if (!SANDBOX_ID.test(id) || target?.target_id !== 'ephemeral:space:' + id ||
+      target?.provider !== 'space' || target?.disposable !== true ||
       !Number.isFinite(expiry) || this.#now() >= expiry ||
       typeof request_id !== 'string' || !/^[A-Za-z0-9._:-]{1,128}$/.test(request_id) ||
       owner !== owner_principal || typeof owner !== 'string' || !owner) {
@@ -267,8 +268,12 @@ export class SpaceCommandExecutor {
     if (decision !== true) throw new TargetPolicyError('SPACE command denied by Commander policy');
 
     const sandbox = await this.#client.get(id);
-    if (sandbox?.sandbox_id !== id || String(sandbox?.status || sandbox?.state).toLowerCase() !== 'running') {
-      throw new TargetPolicyError('SPACE sandbox identity or running state not verified');
+    if (sandbox?.sandbox_id !== id || String(sandbox?.status || sandbox?.state).toLowerCase() !== 'running' ||
+      sandbox?.metadata?.commander_managed !== 'disposable-v1' ||
+      sandbox.metadata.commander_owner !== owner ||
+      sandbox.metadata.commander_expires_at !== target.evidence.expires_at ||
+      this.#now() >= Date.parse(sandbox.metadata.commander_expires_at)) {
+      throw new TargetPolicyError('SPACE sandbox runtime identity, owner, expiry or running state not verified');
     }
     const body = { command: [...command], timeout: Math.ceil(timeout_ms / 1000) + 's', ...(cwd ? { cwd } : {}) };
     const key = createHash('sha256').update(JSON.stringify([

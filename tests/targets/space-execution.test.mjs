@@ -6,6 +6,7 @@ import {
   SpaceEventStream,
   SpaceSandboxProvider,
   SpaceHttpClient,
+  TargetFabric,
   TargetPolicyError,
 } from '../../packages/targets/src/index.js';
 
@@ -129,7 +130,9 @@ test('SPACE command executor requires explicit authority, identity, running stat
   const executor = new SpaceCommandExecutor({
     now: () => NOW,
     client: {
-      async get(sb) { calls.push(['get', sb]); return { sandbox_id: sb, status: state }; },
+      async get(sb) { calls.push(['get', sb]); return { sandbox_id: sb, status: state,
+        metadata: { commander_managed: 'disposable-v1', commander_owner: 'principal:operator',
+          commander_expires_at: expires_at } }; },
       async command(sb, body, key) {
         calls.push(['command', sb, body, key]);
         return { session_id: id, process_id: id, attach };
@@ -161,6 +164,8 @@ test('SPACE command executor requires explicit authority, identity, running stat
   await assert.rejects(executor.execute(target, commandArgs), TargetPolicyError);
   state = 'running';
   await assert.rejects(executor.execute(target, { ...commandArgs, owner_principal: 'other' }), TargetPolicyError);
+  await assert.rejects(executor.execute({ ...target, target_id: 'ephemeral:space:sbx_another' },
+    commandArgs), TargetPolicyError);
   await assert.rejects(executor.execute({ ...target, evidence: { ...target.evidence,
     expires_at: new Date(NOW - 1).toISOString() } }, commandArgs), TargetPolicyError);
 });
@@ -251,4 +256,29 @@ test('SPACE expiry reconciliation fails closed on invalid pagination and reports
   assert.equal(result.errors.length, 1);
   assert.equal(result.deleted, 0);
   assert.equal(result.errors[0].sandbox_id, 'sbx_one');
+});
+
+test('SPACE fabric command entrypoint remains opt-in and is never a lifecycle capability', async () => {
+  const client = { async create() {}, async get() {}, async operation() {},
+    async lifecycle() {}, async delete() {} };
+  const disabled = new TargetFabric({ providers: [new SpaceSandboxProvider({
+    client, template: 'seed:0.8.0',
+  })] });
+  await assert.rejects(disabled.executeCommand(target, { command: ['true'] }), TargetPolicyError);
+  const calls = [];
+  const enabled = new TargetFabric({ providers: [new SpaceSandboxProvider({
+    client,
+    template: 'seed:0.8.0',
+    commandExecutor: {
+      async execute(actualTarget, request) {
+        calls.push([actualTarget, request]);
+        return { verified: true, exit_code: 0 };
+      },
+    },
+  })] });
+  const request = { command: ['true'], request_id: 'one' };
+  assert.deepEqual(await enabled.executeCommand(target, request), { verified: true, exit_code: 0 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], target);
+  assert.equal(calls[0][1], request);
 });

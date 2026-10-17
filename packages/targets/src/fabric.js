@@ -57,6 +57,14 @@ export class TargetFabric {
     });
   }
 
+  async executeCommand(target, request) {
+    const provider = this.provider(target?.provider);
+    if (typeof provider.executeCommand !== 'function') {
+      throw new TargetPolicyError('target provider has no admitted command executor');
+    }
+    return provider.executeCommand(target, request);
+  }
+
   async status(target, options) { return this.provider(target.provider).status(target, options); }
   async start(target, options) { return this.provider(target.provider).start(target, options); }
   async stop(target, options) { return this.provider(target.provider).stop(target, options); }

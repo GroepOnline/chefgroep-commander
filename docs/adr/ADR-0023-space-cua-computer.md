@@ -48,3 +48,5 @@ SPACE uses Apache-2.0; Cua Driver is MIT. The Cua Spaces application is FSL-1.1-
 
 - Mock contract regression: `npm run test:targets`. After every branch update, verify full CI and graph generation on the exact new SHA.
 - Real acceptance must prove run/attach/exit with a disposable SPACE and approved GUI session; mocked API/MCP calls are not evidence of this.
+
+- The opt-in executor can be reached through `TargetFabric.executeCommand` only when the SPACE provider was constructed with an explicitly injected executor. Otherwise it fails closed. Before command creation the live SPACE management record must confirm the exact sandbox ID, `commander_managed` marker, owner, identical expiry and running state; locally supplied target labels are not authorization.

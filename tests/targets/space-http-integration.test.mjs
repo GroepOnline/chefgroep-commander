@@ -26,7 +26,9 @@ test('SPACE real loopback HTTP management-to-SSE attach proves separate auth and
     if (request.method === 'GET' && request.url === '/v1/sandboxes/sbx_loopback01') {
       assert.equal(request.headers.authorization, 'Bearer ' + managementToken);
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ sandbox_id: 'sbx_loopback01', status: 'running' }));
+      response.end(JSON.stringify({ sandbox_id: 'sbx_loopback01', status: 'running',
+        metadata: { commander_managed: 'disposable-v1', commander_owner: 'operator:test',
+          commander_expires_at: expiry } }));
       return;
     }
     if (request.method === 'POST' && request.url === '/v1/sandboxes/sbx_loopback01/commands') {
