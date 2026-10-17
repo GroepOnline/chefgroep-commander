@@ -23,7 +23,7 @@
 | Identity, capabilities, egress and audit trust | [Security](SECURITY.md) |
 | Existing-device vs sandbox semantics | [Operating Model](OPERATING-MODEL.md) |
 | Versioned wire contract | [Protocol v1](protocol/v1.md) |
-| Accepted design decisions | [ADRs](adr/README.md) |
+| Accepted design decisions | [ADRs](adr/) |
 | Historical M0–M5 engineering sequence | [Roadmap](ROADMAP.md) |
 | Third-party license inventory | [Third Party](../THIRD_PARTY.md) |
 
