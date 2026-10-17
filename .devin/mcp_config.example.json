@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "chefgroep-commander": {
+      "url": "${env:COMMANDER_MCP_URL}",
+      "transport": "http",
+      "headers": {
+        "Authorization": "Bearer ${env:COMMANDER_MCP_TOKEN}"
+      }
+    }
+  }
+}

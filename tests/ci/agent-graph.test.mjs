@@ -63,6 +63,45 @@ test('documented clients never masquerade as live connections and Cursor has con
   assert.ok(edges('declares-tool').some((e) => e.to === 'tool:machine.run'));
 });
 
+test('Devin clients and MCP example remain documented-only and opt-in', () => {
+  for (const name of ['Devin Desktop Next', 'Devin Local']) {
+    const client = graph.nodes.find((node) => node.id === `agent:${name}`);
+    assert.ok(client, name);
+    assert.equal(client.source, 'docs/DEVIN.md');
+    assert.equal(client.status, 'documented-only');
+    assert.ok(
+      graph.edges.some(
+        (edge) =>
+          edge.from === client.id &&
+          edge.to === 'surface:mcp' &&
+          edge.kind === 'documented-interface' &&
+          edge.status === 'documented-only'
+      ),
+      `${name} MCP interface remains documented-only`
+    );
+  }
+
+  const example = graph.nodes.find((node) => node.id === 'surface:devin-mcp-example');
+  assert.ok(example);
+  assert.equal(example.source, '.devin/mcp_config.example.json');
+  assert.equal(example.status, 'documented-only');
+  const exampleEdges = graph.edges.filter(
+    (edge) => edge.from === example.id || edge.to === example.id
+  );
+  assert.ok(exampleEdges.length > 0);
+  assert.ok(
+    exampleEdges.every((edge) => ['example-config', 'documented-interface'].includes(edge.kind))
+  );
+  assert.ok(exampleEdges.every((edge) => edge.status === 'documented-only'));
+  assert.ok(
+    !graph.edges.some(
+      (edge) =>
+        (edge.from === example.id || edge.to === example.id) &&
+        ['configured', 'configured-endpoint', 'connected', 'starts'].includes(edge.kind)
+    )
+  );
+});
+
 test('portable plugin skills have declared packaging edges without claiming client installation', () => {
   const plugin = graph.nodes.find((node) => node.id === 'surface:portable-plugin');
   assert.ok(plugin);
@@ -93,6 +132,8 @@ test('CI has a source check and a review-only refresh workflow, never writes pro
   assert.match(refresh, /gh pr create/);
   assert.match(refresh, /persist-credentials: false/);
   assert.match(refresh, /--base main --head/);
+  assert.match(refresh, /'\.devin\/mcp_config\.example\.json'/);
+  assert.match(refresh, /'docs\/DEVIN\.md'/);
   assert.doesNotMatch(refresh, /git push origin main/);
   assert.doesNotMatch(refresh, /^  pull_request:/m);
   assert.ok(graph.edges.some((e) => e.kind === 'verifies-graph' && e.from === 'job:ci:quality'));
