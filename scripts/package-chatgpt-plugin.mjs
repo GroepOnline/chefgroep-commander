@@ -31,9 +31,16 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     );
   }
   if (typeof output !== 'string' || !output.trim()) throw new Error('Output directory is required');
+  // The URL in ChatGPT uses plugin_asdk_app_..., but the .app.json schema
+  // requires the canonical asdk_app_... identifier without plugin_.
+  const registeredAppId =
+    typeof appId === 'string' && appId.startsWith('plugin_')
+      ? appId.slice('plugin_'.length)
+      : appId;
   if (
-    appId !== undefined &&
-    (typeof appId !== 'string' || !/^plugin_asdk_app_[a-zA-Z0-9]+$/.test(appId))
+    registeredAppId !== undefined &&
+    (typeof registeredAppId !== 'string' ||
+      !/^(?:asdk_app|connector|templated_apps)_[A-Za-z0-9][A-Za-z0-9_-]*$/.test(registeredAppId))
   ) {
     throw new Error('OpenAI app ID must identify an existing registered MCP connection');
   }
@@ -83,7 +90,7 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     capabilities: ['Read', 'Write'],
     defaultPrompt: ['Inspect the git workspace on my explicitly selected Commander device.'],
   };
-  const openai = { interface: interfaceMetadata, ...(appId ? { apps: './.app.json' } : {}) };
+  const openai = { interface: interfaceMetadata, ...(registeredAppId ? { apps: './.app.json' } : {}) };
   write('plugin.json', {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
     ...identity,
@@ -91,7 +98,7 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     repository: 'https://github.com/GroepOnline/chefgroep-commander',
     extensions: { 'com.openai': openai },
   });
-  if (appId) write('.app.json', { apps: { commander: { id: appId } } });
+  if (registeredAppId) write('.app.json', { apps: { commander: { id: registeredAppId } } });
   if (sourceSha)
     write('release-manifest.json', {
       schema_version: 1,
@@ -137,7 +144,7 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     '- `plugin.json` — portable plugin manifest',
     '- `mcp.json` — Streamable HTTP MCP wiring',
     '- `.codex-plugin/plugin.json` — Codex compatibility manifest',
-    ...(appId ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${appId})`] : []),
+    ...(registeredAppId ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${registeredAppId})`] : []),
     ...(sourceSha ? ['- `release-manifest.json` — source SHA provenance (not a release)'] : []),
     `- \`skills/\` — ${PLUGIN_SKILLS.length} curated first-party skills`,
     '',

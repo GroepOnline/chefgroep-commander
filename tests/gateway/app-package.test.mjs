@@ -52,7 +52,7 @@ test('registered OpenAI mapping is explicit and optional, never a fabricated con
   assert.equal(fs.existsSync(output), false);
   packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, appId, sourceSha });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(output, '.app.json'))), {
-    apps: { commander: { id: appId } },
+    apps: { commander: { id: 'asdk_app_fixture123' } },
   });
   const manifest = JSON.parse(fs.readFileSync(path.join(output, 'plugin.json')));
   assert.equal(manifest.extensions['com.openai'].apps, './.app.json');
@@ -116,7 +116,8 @@ test('generated package ships the commander-connect skill and a faithful README'
   assert.ok(endpointLine, 'README states the validated endpoint');
   assert.equal(endpointLine, `- MCP URL: ${mcpUrl} (as written in \`mcp.json\`)`);
   assert.ok(readme.includes(result.version), 'README states the package version');
-  assert.ok(readme.includes(appId), 'README mentions only the registered app mapping');
+  assert.ok(readme.includes('asdk_app_fixture123'), 'README mentions the canonical registered app mapping');
+  assert.ok(!readme.includes('plugin_asdk_app_fixture123'), 'README never advertises the noncanonical ID');
   assert.ok(readme.includes(`${PLUGIN_SKILLS.length} curated first-party skills`));
   assert.match(readme, /generated/i);
   assert.match(readme, /not submitted/i);
@@ -133,5 +134,30 @@ test('generated package ships the commander-connect skill and a faithful README'
   assert.ok(referenced.length >= 4, 'README references its packaged files');
   for (const ref of referenced) {
     assert.ok(fs.existsSync(path.join(output, ref)), `README references existing file: ${ref}`);
+  }
+});
+
+test('registered app mapping uses valid canonical asdk_app_ id', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-normalized-app-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'plugin');
+  packagePlugin({mcpUrl: 'https://commander.example/mcp', output, appId: 'plugin_asdk_app_fixture123'});
+  const mapping = JSON.parse(fs.readFileSync(path.join(output, '.app.json')));
+  assert.equal(mapping.apps.commander.id, 'asdk_app_fixture123');
+});
+
+test('canonical registered server IDs remain valid without plugin prefix', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-app-ids-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  for (const appId of ['asdk_app_fixture123', 'connector_fixture123', 'templated_apps_fixture123', 'plugin_connector_fixture123']) {
+    const output = path.join(parent, appId);
+    packagePlugin({mcpUrl: 'https://commander.example/mcp', output, appId});
+    const got = JSON.parse(fs.readFileSync(path.join(output, '.app.json'))).apps.commander.id;
+    assert.equal(got, appId.replace(/^plugin_/, ''));
+  }
+  for (const appId of ['plugin_fake_fixture', 'plugin_asdk_app_', 'asdk_app_', 'plugin_asdk_app_!broken']) {
+    const output = path.join(parent, `invalid-${appId.replace(/[^a-zA-Z0-9-]/g, '-')}`);
+    assert.throws(() => packagePlugin({mcpUrl:'https://commander.example/mcp', output, appId}), /app ID/);
+    assert.equal(fs.existsSync(output), false);
   }
 });
