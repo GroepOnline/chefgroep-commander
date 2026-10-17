@@ -3,21 +3,26 @@
 set -euo pipefail
 mode="${1:-verify}"
 name="${DAYTONA_CUA_NAME:-chef-cua-proof-20261017}"
-here="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+here="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 command -v daytona >/dev/null || { echo "Daytona CLI is required" >&2; exit 2; }
 case "$mode" in provision|verify|accept) ;; *) echo "Usage: $0 provision|verify|accept" >&2; exit 2;; esac
+profile_file="$(mktemp "${TMPDIR:-/tmp}/chefgroep-daytona-profile.XXXXXXXX")"
+trap 'rm -f "$profile_file"' EXIT
 # Fail closed if the requested profile is not the exact ChefGroep organization.
 daytona organization use ChefGroep >/dev/null
-if ! daytona info "$name" -f json >/tmp/chefgroep-daytona-profile.json 2>/dev/null; then
+if ! daytona info "$name" -f json >"$profile_file" 2>/dev/null; then
   [ "$mode" = provision ] || { echo "BLOCKED_SANDBOX_NOT_FOUND" >&2; exit 4; }
   (cd "$here"; daytona create --name "$name" -f ./Dockerfile -c ./ \
     --cpu 2 --memory 4 --disk 10 --ttl 45 --auto-stop 30 --auto-delete 30 \
     --target eu --label owner=chefgroep-commander --label role=cua-acceptance)
-  daytona info "$name" -f json >/tmp/chefgroep-daytona-profile.json
+  daytona info "$name" -f json >"$profile_file"
 fi
-python3 - <<'PY'
-import json,datetime
-x=json.load(open('/tmp/chefgroep-daytona-profile.json'))
+python3 - "$profile_file" <<'PY'
+import datetime
+import json
+import sys
+
+x = json.load(open(sys.argv[1]))
 assert x['organizationId']=='bb665eb6-91e4-4d31-8e27-e4d6199d07ea', 'wrong organization'
 assert x.get('public') is False, 'public sandbox denied'
 assert x.get('sandboxClass')=='container', 'expected docker container'
@@ -36,10 +41,12 @@ if [ "$mode" = accept ]; then
   daytona exec "$name" -- bash /usr/local/bin/chefgroep-cua-smoke
   payload="$(base64 -w0 "$here/acceptance.mjs")"
   daytona exec "$name" -- bash -lc "echo $payload | base64 -d >/tmp/chefgroep-cua-acceptance.mjs; node /tmp/chefgroep-cua-acceptance.mjs"
-  daytona info "$name" -f json >/tmp/chefgroep-daytona-profile.json
-  python3 - <<'PY'
+  daytona info "$name" -f json >"$profile_file"
+  python3 - "$profile_file" <<'PY'
 import json
-x=json.load(open('/tmp/chefgroep-daytona-profile.json'))
+import sys
+
+x = json.load(open(sys.argv[1]))
 assert x.get('public') is False and x.get('autoDestroyAt')
 print('DAYTONA_POSTCONDITION_VERIFIED',x['id'],x['autoDestroyAt'])
 PY

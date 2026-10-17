@@ -26,6 +26,9 @@ test('Daytona CUA Dockerfile is built from an exact base digest and installs ful
 test('Daytona CUA runner enforces actual disposable budget and verifies cloud policy before input', () => {
   const run = read('run.sh');
   assert.match(run, /daytona organization use ChefGroep/);
+  assert.match(run, /mktemp .*chefgroep-daytona-profile/);
+  assert.match(run, /trap 'rm -f "\$profile_file"' EXIT/);
+  assert.doesNotMatch(run, /\/tmp\/chefgroep-daytona-profile\.json/);
   assert.match(run, /--cpu 2 --memory 4 --disk 10 --ttl 45 --auto-stop 30 --auto-delete 30/);
   assert.match(run, /x\.get\('public'\) is False/);
   assert.match(run, /autoDestroyAt/);

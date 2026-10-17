@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "62aedd1489375916280381281c631c16a93a1aef5aaea4a4d197e1c5a0289d97",
+  "input_sha256": "c5f9be7af945b422bb07d7fd25ac0fdfcd91dc558a7b0bc7f36d4a0edb9c995c",
   "source_files": 168,
-  "test_files": 175,
+  "test_files": 176,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1787,6 +1787,14 @@
       "label": "targets/cua-driver.test.mjs",
       "kind": "test",
       "source": "tests/targets/cua-driver.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/daytona-cua-artifact.test.mjs",
+      "label": "targets/daytona-cua-artifact.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/daytona-cua-artifact.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
