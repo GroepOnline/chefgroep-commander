@@ -135,17 +135,26 @@ function cliArgs(argv) {
   return { url: argv[0], tokenFile: argv[2] };
 }
 
+export function readPrivateBearerFile(tokenFile) {
+  // Opening once with O_NOFOLLOW prevents a TOCTOU symlink swap after path validation.
+  // Verify metadata and read from the same open file descriptor, never from the path.
+  const fd = fs.openSync(tokenFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  try {
+    const stats = fs.fstatSync(fd);
+    if (!stats.isFile() || (stats.mode & 0o077) !== 0 || stats.size > 4096) {
+      throw new Error('MCP bearer token file must be a private regular file (mode 0600, max 4 KiB)');
+    }
+    const bearer = fs.readFileSync(fd, 'utf8').trim();
+    if (bearer.length < 24 || /\s/.test(bearer)) throw new Error('MCP bearer token file is invalid');
+    return bearer;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 async function main(argv) {
   const { url, tokenFile } = cliArgs(argv);
-  let bearer = null;
-  if (tokenFile) {
-    const stats = fs.statSync(tokenFile);
-    if (!stats.isFile() || (stats.mode & 0o077) !== 0) {
-      throw new Error('MCP bearer token file must be a private regular file (mode 0600)');
-    }
-    bearer = fs.readFileSync(tokenFile, 'utf8').trim();
-    if (bearer.length < 24 || /\s/.test(bearer)) throw new Error('MCP bearer token file is invalid');
-  }
+  const bearer = tokenFile ? readPrivateBearerFile(tokenFile) : null;
   const result = await verifyPublicMcp({ url, bearer });
   console.log(JSON.stringify(result, null, 2));
 }

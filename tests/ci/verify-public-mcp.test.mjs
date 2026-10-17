@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { verifyPublicMcp } from '../../scripts/ci/verify-public-mcp.mjs';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { readPrivateBearerFile, verifyPublicMcp } from '../../scripts/ci/verify-public-mcp.mjs';
 
 const RESOURCE = 'https://commander.example/mcp';
 const ISSUER = 'https://auth.example';
@@ -119,4 +122,26 @@ test('MCP auth failure does not masquerade as success', async () => {
     verifyPublicMcp({ url: RESOURCE, fetchImpl: server.fetchImpl, bearer: TOKEN }),
     /authenticated initialize failed/,
   );
+});
+
+test('private bearer file is bound to a single descriptor and rejects symlink substitution', (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-mcp-token-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const token = path.join(folder, 'token');
+  fs.writeFileSync(token, TOKEN, { mode: 0o600 });
+  assert.equal(readPrivateBearerFile(token), TOKEN);
+  fs.chmodSync(token, 0o644);
+  assert.throws(() => readPrivateBearerFile(token), /private regular file/);
+  fs.chmodSync(token, 0o600);
+  const link = path.join(folder, 'link');
+  fs.symlinkSync(token, link);
+  if (process.platform !== 'win32') {
+    assert.throws(() => readPrivateBearerFile(link), { code: 'ELOOP' });
+  }
+  const directory = path.join(folder, 'folder');
+  fs.mkdirSync(directory, { mode: 0o700 });
+  assert.throws(() => readPrivateBearerFile(directory), /private regular file|EISDIR/);
+  const huge = path.join(folder, 'oversize');
+  fs.writeFileSync(huge, TOKEN.repeat(200), { mode: 0o600 });
+  assert.throws(() => readPrivateBearerFile(huge), /private regular file/);
 });
