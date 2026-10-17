@@ -1,6 +1,6 @@
 # ChefGroep Commander — complete product vision
 
-> **Status:** product north star / design proposal, **not** evidence that the described experience is already shipped. Checked against repository source on 2026-10-18. Source version on main: \`0.3.4\`; latest published release observed: [v0.3.3](https://github.com/GroepOnline/chefgroep-commander/releases/tag/v0.3.3). A release is not an installed runtime, a vendor-off canary, or successful ChatGPT attachment.
+> **Status:** product north star / design proposal, **not** evidence that the described experience is already shipped. Checked against repository source on 2026-10-18. Source version on main: `0.3.4`; latest published release observed: [v0.3.3](https://github.com/GroepOnline/chefgroep-commander/releases/tag/v0.3.3). A release is not an installed runtime, a vendor-off canary, or successful ChatGPT attachment.
 >
 > **Authority:** [Architecture](ARCHITECTURE.md), [Security](SECURITY.md), [Operating model](OPERATING-MODEL.md), accepted ADRs and [engineering roadmap](ROADMAP.md) govern implementation. [STRATEGY](../STRATEGY.md) governs near-term priorities. This document defines product intent, user value and sequencing; it does **not** silently replace an ADR or authorize a production cutover.
 >
@@ -22,8 +22,8 @@ One implementation powers three complementary surfaces:
 
 | Surface | User promise | Owner |
 | --- | --- | --- |
-| **Commander Runtime** | Execute and inspect on explicit enrolled devices or provisioned targets, with typed receipts | \`commander-gateway\`, \`commanderd\`, protocol/policy/session packages |
-| **Commander Control Center** | Visually operate machines, sessions, workspaces, jobs, access and recovery | Existing \`packages/operator-web\` / gateway UI, using the same contracts |
+| **Commander Runtime** | Execute and inspect on explicit enrolled devices or provisioned targets, with typed receipts | `commander-gateway`, `commanderd`, protocol/policy/session packages |
+| **Commander Control Center** | Visually operate machines, sessions, workspaces, jobs, access and recovery | Existing `packages/operator-web` / gateway UI, using the same contracts |
 | **Commander Connect** | Connect ChatGPT, Cursor, Codex, Pi, Claude, CLI, SDKs and future harnesses without inventing another engine | MCP/HTTP/stdio ingress and app adapters |
 
 **Computer Use** and **Sandbox Spaces** are optional capability families attached to the same Runtime and Control Center. They are not a second trust root.
@@ -45,7 +45,7 @@ One implementation powers three complementary surfaces:
 
 1. **A request is not permission.** A user prompt or agent plan is only intent. A verified principal, explicit target, grant, policy and budget authorize effects.
 2. **One execution contract, many front doors.** MCP, ChatGPT App, operator web, CLI and API never implement incompatible independent shells or policy.
-3. **Explicit target identity.** \`device_id\`, \`session_id\` and \`job_id\` are durable identity. PID is local. No silent default device or device/provider fallback for side-effecting requests.
+3. **Explicit target identity.** `device_id`, `session_id` and `job_id` are durable identity. PID is local. No silent default device or device/provider fallback for side-effecting requests.
 4. **Private machines stay private.** The per-device daemon has no required public inbound port. An externally exposed gateway is authenticated; Tailnet transport alone is not identity.
 5. **Correctness above agent speed.** Results distinguish planned, authorized, running, applied, verified, failed, denied, timed-out, cancelled, lost and unknown. A successful tool call is not necessarily a verified effect.
 6. **Prefer reversible changes.** Workspace modifications use expected revision/hash, pre-image/snapshot, independent readback and guarded revert where supported. The UI must make unavailable rollback explicit.
@@ -68,9 +68,9 @@ One implementation powers three complementary surfaces:
 
 ### B. An agent edits code and verifies the outcome
 
-1. The orchestrator/harness chooses explicit target/workspace and sends a \`machine.task\` or sequence of canonical actions with limits.
+1. The orchestrator/harness chooses explicit target/workspace and sends a `machine.task` or sequence of canonical actions with limits.
 2. Commander checks identity, capabilities, expected workspace revision, time and resource budget.
-3. \`commanderd\` supervises actual process groups and bounded output. For mutations, preserve pre-image/compensation evidence.
+3. `commanderd` supervises actual process groups and bounded output. For mutations, preserve pre-image/compensation evidence.
 4. Return structured exit/result, output cursors, affected files, audit/mutation references and a distinct verification state.
 5. If verification fails, expose tainted descendants and recovery evidence; never automatically retry an ambiguous irreversible effect on another route.
 6. Higher-level experiment decisions, GitHub review and CI authority remain with ChefFactory/the source repositories, not Commander.
@@ -78,7 +78,7 @@ One implementation powers three complementary surfaces:
 ### C. A person wants a clean coding environment
 
 1. Choose **new isolated sandbox**, not a real fleet device.
-2. Provider-neutral \`target.prepare\` admits only approved provider/profile/template, workspace and TTL; credentials stay server-side.
+2. Provider-neutral `target.prepare` admits only approved provider/profile/template, workspace and TTL; credentials stay server-side.
 3. Show sandbox owner, creation receipt, expiry, restrictions and available tools. Run one bounded command on that exact target.
 4. End or expire session and verify provider-side cleanup. Report resource usage/cost rather than inferring teardown.
 5. This is a post-M4 productization track; isolated R&D can progress without claiming fleet cutover or broad M5 readiness.
@@ -89,7 +89,7 @@ One implementation powers three complementary surfaces:
 2. Request fresh screenshot/observation under the desktop's actual consent and capability contract; Wayland portal denial never triggers a hidden X11 fallback.
 3. Bind intended click/type/key input to an authorized window/snapshot/session, with visible human consent where necessary.
 4. Display before/after observation and request/effect receipt; do not issue blind unbounded loops or infer human approval from merely connecting a transport.
-5. \`CuaComputerExtension\`, Cua Spaces transport and SPACE command adapters are distinct layers. Their PRs and licenses must remain independently reviewed.
+5. `CuaComputerExtension`, Cua Spaces transport and SPACE command adapters are distinct layers. Their PRs and licenses must remain independently reviewed.
 
 ### E. An operator recovers from failure
 
@@ -97,7 +97,7 @@ Show the target's authoritative lifecycle, last verified result, cleanup/rollbac
 
 ## 5. Architecture: one core, different callers, bounded providers
 
-\`\`\`mermaid
+```mermaid
 flowchart TB
   subgraph Clients["Clients / presentation"]
     Web["Commander Control Center\nweb / mobile PWA"]
@@ -134,7 +134,7 @@ flowchart TB
   Policy --> DeviceIndex --> Daemon --> Host
   Policy --> Fabric --> Provider --> Target
   Gate -.-> Ext
-\`\`\`
+```
 
 This diagram is the target decomposition, **not** an assertion that all components and edges are deployed.
 
@@ -143,13 +143,13 @@ This diagram is the target decomposition, **not** an assertion that all componen
 | Concern | Canonical owner | Not owned by Commander |
 | --- | --- | --- |
 | Request identity and execution policy | Gateway + device-side enforcement | LLM prompt/harness as authorization |
-| Persistent PTY, process groups, file mutations, device audit | \`commanderd\` | Stateless gateway |
+| Persistent PTY, process groups, file mutations, device audit | `commanderd` | Stateless gateway |
 | Existing-device connection and explicit routing | Gateway/device registry with authenticated private transport | Cloudflare as device agent |
 | Isolated compute provisioning | Optional target provider/TargetFabric | Device daemon on unrelated real host |
 | Human web presentation | Operator-web same-origin client | Duplicated control backend |
 | AI client UI and tools | Configurable MCP/HTTP adapters and ChatGPT App metadata | Separate ChatGPT execution engine |
 | Agent planning, task decomposition, optimization experiments | Caller / ChefFactory | Commander core |
-| CI scheduling/runners and repo merge authority | GitHub / ChefFactory / \`ci-runners\` | Commander |
+| CI scheduling/runners and repo merge authority | GitHub / ChefFactory / `ci-runners` | Commander |
 | Product-wide status and cross-product observability | ChefGroep Status via redacted adapter | Shadow Status database in Commander |
 | Artifact provenance and memory/evidence extension | Commander local receipt, optionally ChefShare/Brain | Mandatory external vendor callback |
 
@@ -162,16 +162,16 @@ Every surface must present the same concepts, not invent synonyms with new ident
 | **Principal** | Authenticated user, service identity or agent client; no principal from user-supplied text alone |
 | **Membership/role** | Deployment-configured context and permission source; externally replaceable, not ChefGroep Auth hard-wired to core |
 | **Grant/capability** | Which device, workspace, operation, path, network class, time window and resource budget are allowed |
-| **Device** | Enrolled machine with stable \`device_id\`, fingerprint, trust/enrollment, connectivity, adapter health and installed/running release identity |
+| **Device** | Enrolled machine with stable `device_id`, fingerprint, trust/enrollment, connectivity, adapter health and installed/running release identity |
 | **Target** | Explicit existing device or separate provisioned capacity; unique identity, owner, provider and lifecycle |
 | **Workspace** | Stable root, revision/hash/commit, allowed directory scope and mutation/snapshot references |
 | **Session** | Device/target-bound actor context, cwd/env overlay, owner, TTL and permission lease |
 | **Job** | Process-group execution with typed stdout/stderr cursors, exit state, cancellation, resource usage and audit |
 | **Task** | Bounded multi-step operation subject to step/time/resources/policy and verification dependencies |
 | **Receipt** | Source SHA/artifact identity when available, target identity, actor, action/operation ID, policy decision, effect state, verification/rollback refs |
-| **Recovery** | Explicit outcome \`reverted\`, \`compensated\`, \`blocked\`, \`partial\`, \`lost\` or \`unknown\` with independent evidence |
+| **Recovery** | Explicit outcome `reverted`, `compensated`, `blocked`, `partial`, `lost` or `unknown` with independent evidence |
 
-The exact wire format is governed by \`docs/protocol/v1.md\` and existing schemas, not this table. Introduce new protocol fields through additive versioned contracts and tests.
+The exact wire format is governed by `docs/protocol/v1.md` and existing schemas, not this table. Introduce new protocol fields through additive versioned contracts and tests.
 
 ## 7. Capability families — now, next and later
 
@@ -196,7 +196,7 @@ The exact wire format is governed by \`docs/protocol/v1.md\` and existing schema
 
 ### Operator web/PWA
 
-Reuse and evolve \`packages/operator-web\` and existing gateway UI. The site is a *real client of the canonical API*. Desktop-first for engineering, iPhone-responsive for safe operator tasks; no app store required for a web clip/PWA. Full remote GUI interaction must be a deliberate separate capability, not forced into an unsafe mobile shell.
+Reuse and evolve `packages/operator-web` and existing gateway UI. The site is a *real client of the canonical API*. Desktop-first for engineering, iPhone-responsive for safe operator tasks; no app store required for a web clip/PWA. Full remote GUI interaction must be a deliberate separate capability, not forced into an unsafe mobile shell.
 
 ### ChatGPT first-party App
 
@@ -216,11 +216,11 @@ The repository is private today. Open-source licensing, commercial packaging and
 
 ## 9. Technology and provider stance
 
-- **Core:** lightweight \`commanderd\` (Rust/native), Node gateway/MCP and versioned protocol. No general-purpose web browser, PDF stack, AI model or Docker daemon requirement inside the headless core.
+- **Core:** lightweight `commanderd` (Rust/native), Node gateway/MCP and versioned protocol. No general-purpose web browser, PDF stack, AI model or Docker daemon requirement inside the headless core.
 - **Transport:** private device network (Tailscale); optional Cloudflare ingress, OpenAI Secure MCP Tunnel or direct secured HTTP/stdio on the **client side**. Device daemons remain private.
 - **Identity:** pluggable OAuth/OIDC or bearer for trusted loopback where allowed; human browser cookie auth is not the same secret as MCP bearer.
 - **Compute:** existing hosts and ephemeral targets are distinct. Daytona is one adapter; [SPACE #214](https://github.com/GroepOnline/chefgroep-commander/pull/214) is experimental opt-in; provisioning is bounded by policy and owner.
-- **GUI:** \`CuaComputerExtension\` and [Cua Spaces transport #215](https://github.com/GroepOnline/chefgroep-commander/pull/215) remain separate from command execution. Never infer GUI permission from bearer transport.
+- **GUI:** `CuaComputerExtension` and [Cua Spaces transport #215](https://github.com/GroepOnline/chefgroep-commander/pull/215) remain separate from command execution. Never infer GUI permission from bearer transport.
 - **Third-party licenses:** pinned upstream reference is a donor, not a service dependency; never copy FSL-1.1-MIT or AGPL code through an adapter without licensing review.
 - **Release:** immutable exact-SHA artifacts, target-specific native digests, provenance/attestations, staged canary/rollback and independent installed/live receipt.
 
@@ -283,7 +283,7 @@ Product telemetry must remain compatible with the no-unexpected-egress policy. R
 
 Research spikes can proceed in parallel; **do not generalize experimental M5 enablement into production until M4 acceptance and each adapter's own gates are satisfied**. The optional [.tech grant demo contract](PUBLIC-PRODUCT-DEMO-GRANT.md) may reuse an isolated sandbox *after* its proof gates, but the funding deadline does not change trust boundaries.
 
-See [PRODUCT-DELIVERY.md](PRODUCT-DELIVERY.md) for implementable milestones and owner/verification matrices. Existing \`ROADMAP.md\` stays the engineering history/architecture roadmap.
+See [PRODUCT-DELIVERY.md](PRODUCT-DELIVERY.md) for implementable milestones and owner/verification matrices. Existing `ROADMAP.md` stays the engineering history/architecture roadmap.
 
 ## 14. What we will explicitly not build
 
@@ -302,7 +302,7 @@ See [PRODUCT-DELIVERY.md](PRODUCT-DELIVERY.md) for implementable milestones and 
 | Decision | Current disposition |
 | --- | --- |
 | First-party, model-neutral execution substrate; MCP is a facade | **Established architecture** |
-| Device state belongs to \`commanderd\`, gateway stateless | **Established architecture** |
+| Device state belongs to `commanderd`, gateway stateless | **Established architecture** |
 | Private devices, explicit target addressing and capability policy | **Established architecture** |
 | M4 vendor-off evidence before general M5 rollout | **Established engineering sequence** |
 | Product name and Control Center information architecture | **Proposed presentation; no new trust root** |

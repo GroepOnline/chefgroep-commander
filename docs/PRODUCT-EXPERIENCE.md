@@ -1,6 +1,6 @@
 # Commander Control Center — product and interaction specification
 
-> **Status:** target UX; does not assert implementation. Companion to [PRODUCT-VISION.md](PRODUCT-VISION.md). Existing product surfaces are \`packages/operator-web\`, \`packages/gateway/ui\` and the [ChatGPT MCP App](CHATGPT-APP.md). Implementation reuses these; do not create an independent shadow backend.
+> **Status:** target UX; does not assert implementation. Companion to [PRODUCT-VISION.md](PRODUCT-VISION.md). Existing product surfaces are `packages/operator-web`, `packages/gateway/ui` and the [ChatGPT MCP App](CHATGPT-APP.md). Implementation reuses these; do not create an independent shadow backend.
 
 ## 1. Experience promise
 
@@ -32,7 +32,7 @@ Only show destinations whose backend capabilities are **verified as enabled**. U
 
 ### Product shell
 
-\`\`\`text
+```text
 ┌────────────────────────────────────────────────────────────────────────────┐
 │ Commander   [Organization / deployment]  [Target context]  [Search]  User │
 ├────────────────┬───────────────────────────────────────┬───────────────────┤
@@ -47,7 +47,7 @@ Only show destinations whose backend capabilities are **verified as enabled**. U
 │ Audit          │                                       │                   │
 │ Releases       │                                       │                   │
 └────────────────┴───────────────────────────────────────┴───────────────────┘
-\`\`\`
+```
 
 On iPhone, this becomes a single scrollable content column with switchable **Context / Activity / Evidence** sections. Do not shrink three panes to unreadable sizes. A fixed, clearly labeled safe **Cancel/Stop** action is allowed only when supported by the session contract.
 
@@ -69,7 +69,7 @@ Mismatches and unknown values should never be hidden behind optimistic color. So
 
 ### Session detail
 
-Show a stable \`device_id/session_id\`, owner, authenticated caller, workspace root (redacted if necessary), cwd, creation/expiry, capability profile, active process groups and restart guarantees. A session cannot migrate between devices. "Reconnect" means reattaching to a still-owned live session, never unverified PID adoption.
+Show a stable `device_id/session_id`, owner, authenticated caller, workspace root (redacted if necessary), cwd, creation/expiry, capability profile, active process groups and restart guarantees. A session cannot migrate between devices. "Reconnect" means reattaching to a still-owned live session, never unverified PID adoption.
 
 ### Job/terminal view
 
@@ -105,12 +105,12 @@ This is a deliberately high-trust experience, not a generic remote browser that 
 
 - **Observation first:** choose an approved active desktop/window, obtain a session-bound capture with timestamp and source. Wayland portal denial stops capture.
 - **Action review:** proposed click/type/keypress, affected window, pre-action snapshot, purpose and allowed scope.
-- **Consent:** human approval where the permission model requires it, not inferred from \`/mcp\` connection.
+- **Consent:** human approval where the permission model requires it, not inferred from `/mcp` connection.
 - **Execution:** one bounded GUI action tied to attested window/session; update post-action screenshot and effect evidence.
 - **Emergency stop:** revoke active GUI authorization and show whether queued actions were cancelled or state remains unknown.
 - **Privacy:** redaction/hidden sensitive areas, no screenshot feed in generalized audit logs, short retention.
 
-\`CuaComputerExtension\` is the trust/policy layer. Optional \`cua-spacesd\` transport in [#215](https://github.com/GroepOnline/chefgroep-commander/pull/215) is **not** user approval or backend takeover. SPACE command transport [#214](https://github.com/GroepOnline/chefgroep-commander/pull/214) is different: it executes in separate sandboxes. No automatic desktop or machine takeover.
+`CuaComputerExtension` is the trust/policy layer. Optional `cua-spacesd` transport in [#215](https://github.com/GroepOnline/chefgroep-commander/pull/215) is **not** user approval or backend takeover. SPACE command transport [#214](https://github.com/GroepOnline/chefgroep-commander/pull/214) is different: it executes in separate sandboxes. No automatic desktop or machine takeover.
 
 ## 7. Sandbox/Spaces surface
 
@@ -142,7 +142,7 @@ The ordinary ChatGPT web interface should support a grounded, minimal sequence:
 
 1. Discover the first-party Commander App (canonical registered app ID).
 2. Complete OAuth and confirm requested resource. No stdio, Work-only dependency or laptop relay for normal web chat.
-3. Render \`machine.workspace.inspect\` or existing workspace metadata as an MCP Apps card if the host supports it; text-only clients receive useful structured data.
+3. Render `machine.workspace.inspect` or existing workspace metadata as an MCP Apps card if the host supports it; text-only clients receive useful structured data.
 4. Present a selected explicit device, repo/root/dirty state and proposed bounded action.
 5. Invoke real approved tools; show result and audit/verification.
 6. Revoke/expire and confirm denial of subsequent requests.
@@ -154,7 +154,7 @@ The real acceptance gate is **human successful connection + action from ordinary
 The first-party user journey after product readiness:
 
 1. Install a pinned release on a supported machine; verify checksum, provenance and version.
-2. Start the isolated \`commanderd\` service and show a device fingerprint / pairing code with exact enrollment target.
+2. Start the isolated `commanderd` service and show a device fingerprint / pairing code with exact enrollment target.
 3. An authorized operator reviews and admits the device. The UI separates enrolled identity from active connection.
 4. Choose a scoped workspace; grant read first, execute separately.
 5. Perform an actual read-only inspection, then a bounded allowed command.
@@ -193,7 +193,7 @@ Terminal output must be capped, searchable without leaking extra audit content, 
 | UX-03 | Agent is denied outside scope | Zero side effects and explicit policy rejection |
 | UX-04 | User edits file and reverts | Expected hash, pre-image, verified readback and guarded revert |
 | UX-05 | Job survives browser disconnect | Correct device-owned state/cursor reattachment while daemon remains active |
-| UX-06 | Daemon restart during live job | Honest \`lost\` state and terminal evidence; no fabricated recovery |
+| UX-06 | Daemon restart during live job | Honest `lost` state and terminal evidence; no fabricated recovery |
 | UX-07 | Human ChatGPT web OAuth flow | Real app discovery, inspect, action, revoke/denial |
 | UX-08 | Approved GUI screen/action | Consent + window/snapshot binding + before/after receipt |
 | UX-09 | Disposable sandbox run and expiry | Provider receipt, allowed output, cleanup and zero fleet access |
