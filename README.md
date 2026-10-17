@@ -4,6 +4,15 @@
 
 ChefGroep Commander is a private, first-party distributed execution substrate for secure local and remote machine control. It starts from the workflows proven by Desktop Commander MCP, but is intentionally designed to outgrow the upstream implementation rather than remain a cosmetic privacy fork.
 
+## Product direction and user experience
+
+- **[Complete product vision](docs/PRODUCT-VISION.md):** north star, target users, execution architecture, trust boundaries, feature families, distribution and commercial hypotheses.
+- **[Control Center experience](docs/PRODUCT-EXPERIENCE.md):** operator screens, mobile experience, ChatGPT App, GUI consent, failure states and golden user journeys.
+- **[Product delivery and evidence gates](docs/PRODUCT-DELIVERY.md):** milestones, acceptance criteria, critical path, existing PR dependencies and test matrix.
+- **[Grant-ready public demo contract](docs/PUBLIC-PRODUCT-DEMO-GRANT.md):** optional narrow isolated product demo; domain registration and external deployment deliberately deferred.
+
+These are product-direction documents. [STRATEGY.md](STRATEGY.md) remains the near-term priority owner; architecture/security/ADR/release/canary contracts remain binding. Roadmap items are not evidence of deployed features.
+
 ## Purpose
 
 Commander gives ChatGPT, Cursor, Codex, Pi, Kater, ChefApp and other agents/harnesses one stable execution interface while keeping machine execution state on a small per-device daemon. MCP is a facade, not the core architecture. Commander is model-agnostic: it has no required LLM, model router or harness-specific execution engine.
