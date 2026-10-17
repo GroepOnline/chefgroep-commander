@@ -158,6 +158,44 @@ test('CUA Spaces releases a known session after a failed tool without replaying 
   assert.equal(api.log.at(-1).headers['Mcp-Session-Id'], 'mcp-space-1');
 });
 
+test('CUA Spaces preserves a minted initialize session even when JSON-RPC identity is malformed', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    return body.method === 'initialize'
+      ? respond({ jsonrpc: '2.0', id: body.id, result: { serverInfo: { name: 'wrong-driver' } } }, 'mcp-space-1')
+      : null;
+  });
+  const c = client(api);
+  await assert.rejects(c.connect(), CuaSpacesMcpError);
+  await assert.rejects(c.connect(), /closing an unverified session/);
+  assert.deepEqual(await c.close(), { closed: true });
+  assert.equal(api.log.filter((item) => item.method === 'DELETE').length, 1);
+  assert.equal(api.log.at(-1).headers['Mcp-Session-Id'], 'mcp-space-1');
+});
+
+test('CUA Spaces retains known session when DELETE outcome is unverified and allows explicit retry', async () => {
+  const api = server();
+  const c = client(api);
+  await c.connect();
+  let failOnce = true;
+  api.setResponseHook((url, init) => {
+    if (init.method === 'DELETE' && failOnce) {
+      failOnce = false;
+      return respond({ error: 'transient' }, null, 500);
+    }
+    return null;
+  });
+  await assert.rejects(c.close(), /end-session could not be verified/);
+  await assert.rejects(c.connect(), /closing an unverified session/);
+  assert.deepEqual(await c.close(), { closed: true });
+  assert.deepEqual(await c.close(), { closed: true, alreadyClosed: true });
+  const deletes = api.log.filter((item) => item.method === 'DELETE');
+  assert.equal(deletes.length, 2, 'do not blindly replay any input, only explicit idempotent DELETE');
+  assert.ok(deletes.every((item) => item.headers['Mcp-Session-Id'] === 'mcp-space-1'));
+});
+
 test('CUA Spaces refuses spoofed server identity or missing actual required driver capability', async () => {
   const missing = server({ toolNames: ['get_window_state', 'click'] });
   await assert.rejects(client(missing).connect(), CuaSpacesMcpError);
