@@ -33,6 +33,27 @@ npm run check:convergence
 
 Observe status codes, test counts and exact SHA. A compile/test pass is **source evidence only**.
 
+## 2.1 Local test-shell and temporary-space failures
+
+A CLI test can fail due to its **caller environment**, even when no production code changed. Check the actual host before fixing source or disabling checks:
+
+```sh
+printf 'shell=%s tmpdir=%s\\n' "$SHELL" "${TMPDIR:-/tmp}"
+df -h "${TMPDIR:-/tmp}"
+```
+
+On **weg54 on 2026-10-18**, the Desktop Commander remote agent inherited `SHELL=/usr/sbin/nologin`. Child-shell tests then returned "This account is currently not available." despite correct Commander behavior. Running the suite with an explicit approved shell (`SHELL=/bin/bash` where present) restored the expected execution tests.
+
+On that same host, `/tmp` was a **2 GiB tmpfs already 100% full**, largely due to an actively referenced `/tmp/opencode/pr-graph` working dataset. Release-identity tests failed `ENOSPC` during fixture copies; deleting those active repositories would risk losing someone else's work. A private temporary directory on the host's disk restored the tests without touching `/tmp/opencode`:
+
+```sh
+mkdir -p "$HOME/.cache/commander-test-tmp"
+chmod 700 "$HOME/.cache/commander-test-tmp"
+SHELL=/bin/bash TMPDIR="$HOME/.cache/commander-test-tmp" npm run test:gateway
+```
+
+**Evidence:** PR #214 at `412bec7d3313351f5895364e99441482a32f9e74` passed **212/212 gateway tests** with the corrected shell and scratch path, after 210/212 passed with only the scratch-space error. These are dated environment observations, not an endorsement of hard-coding `weg54` paths or clearing shared temporary directories. Long-term remediation of `/tmp` capacity belongs to the owning host/operator, not a Commander source-test waiver.
+
 ## 3. GitHub PR acceptance
 
 For each PR: resolve current number/head/ref and base, list changed files and security impact, read reviews/comments, and inspect named checks including merge-gate. For a failed check retrieve the actual failing job log, reproduce locally, patch the root cause plus regression, and commit to the **same live PR head** without overwriting concurrent changes. Refresh the head before a write; retest after.
