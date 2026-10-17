@@ -11,7 +11,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(HERE, '../..');
 
 export const LINT_TARGET_PATTERNS = Object.freeze([
-  /^packages\/[^/]+\/src\/.*\.(?:js|mjs|cjs)$/,
+  /^packages\/[^/]+\/(?:src|bin)\/.*\.(?:js|mjs|cjs)$/,
   /^deploy\/.*\.(?:js|mjs|cjs)$/,
   /^scripts\/.*\.(?:js|mjs|cjs)$/,
   /^\.cursor\/skills\/.*\/helpers\/.*\.(?:js|mjs|cjs)$/,
@@ -58,7 +58,7 @@ export function discoverAllSources(root = DEFAULT_ROOT, patterns = ALL_SOURCE_PA
 
 export function buildCanonicalLintScript(root = DEFAULT_ROOT) {
   const files = discoverTrackedFiles(root, [
-    /^packages\/[^/]+\/src\/.*\.(?:js|mjs|cjs)$/,
+    /^packages\/[^/]+\/(?:src|bin)\/.*\.(?:js|mjs|cjs)$/,
     /^deploy\/.*\.mjs$/,
     /^scripts\/.*\.mjs$/,
     /^\.cursor\/skills\/.*\/helpers\/.*\.mjs$/,

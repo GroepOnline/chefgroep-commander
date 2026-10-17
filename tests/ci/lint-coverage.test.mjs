@@ -18,7 +18,7 @@ import {
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const TARGET_PATTERNS = [
-  /^packages\/[^/]+\/src\/.*\.(?:js|mjs|cjs)$/,
+  /^packages\/[^/]+\/(?:src|bin)\/.*\.(?:js|mjs|cjs)$/,
   /^deploy\/.*\.mjs$/,
   /^scripts\/.*\.mjs$/,
   /^\.cursor\/skills\/.*\/helpers\/.*\.mjs$/,
@@ -34,13 +34,17 @@ function lintTargets() {
 
 function lintCheckedFiles() {
   const { scripts } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  return new Set([...scripts.lint.matchAll(/node --check ([^\s&]+)/g)].map((match) => match[1]));
+  const paths = [...scripts.lint.matchAll(/node --check ('[^']+'|[^\s&]+)/g)].map(
+    ([, token]) => (token.startsWith("'") ? token.slice(1, -1) : token)
+  );
+  return new Set(paths);
 }
 
 test('lint enumerates every tracked first-party JavaScript source', () => {
   const checked = lintCheckedFiles();
   const missing = lintTargets().filter((file) => !checked.has(file));
   assert.deepEqual(missing, [], `npm run lint does not syntax-check: ${missing.join(', ')}`);
+  assert.ok(checked.has('packages/mcp-compat/bin/commander-stdio.mjs'));
   assert.equal(
     JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).scripts.lint,
     buildCanonicalLintScript(root)
@@ -68,6 +72,7 @@ test('typecheck script performs real source discovery, module contract, manifest
 
   const discovered = discoverAllSources(root);
   assert.ok(discovered.length >= 300, 'automatic source discovery must cover all first-party sources and tests');
+  assert.ok(discovered.includes('packages/mcp-compat/bin/commander-stdio.mjs'));
   const report = await runSourceAndTypeCheck({ root });
   assert.equal(report.ok, true, report.errors.join('\n'));
 });

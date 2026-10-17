@@ -13,6 +13,33 @@ test('readiness timeout defaults to 60s and is configurable', () => {
   assert.equal(custom._readyTimeoutMs, 250);
 });
 
+test('readiness probes use the remaining startup deadline', async () => {
+  const harness = await makeAdapterHarness();
+  let probeDuration;
+  const runtime = new OpenAiTunnelRuntime({
+    readyTimeoutMs: 50,
+    fetchImpl: async (_url, { signal }) =>
+      new Promise((_, reject) => {
+        const onAbort = () => {
+          probeDuration = Date.now() - startedAt;
+          reject(signal.reason);
+        };
+        const startedAt = Date.now();
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
+      }),
+  });
+  await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
+  runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+  try {
+    await runtime.start();
+    assert.ok(probeDuration < 1000, `probe exceeded startup deadline: ${probeDuration}ms`);
+  } finally {
+    await runtime.stop();
+    await fs.rm(harness.root, { recursive: true, force: true });
+  }
+});
+
 // Bug 1: a foreground start whose readiness never comes must not permanently
 // give up. It should return a snapshot (not throw) and arm a backoff retry.
 test('foreground start that never becomes ready schedules a reconnect instead of dying', async () => {
@@ -48,8 +75,10 @@ test('reconnect keeps retrying after a failed attempt (epoch is not bumped on fa
   try {
     await runtime.start();
     const firstCount = runtime.snapshot().reconnect_count;
-    // Wait for at least one scheduled retry to fire and fail again.
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    const deadline = Date.now() + 5000;
+    while (runtime.snapshot().reconnect_count <= firstCount && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
     const snap = runtime.snapshot();
     assert.ok(snap.reconnect_count > firstCount, 'retries must keep incrementing');
     assert.notEqual(snap.state, 'stopped');
@@ -112,4 +141,3 @@ test('managed-runtime start reports use_managed_runtime with no foreground child
     await fs.rm(harness.root, { recursive: true, force: true });
   }
 });
-
