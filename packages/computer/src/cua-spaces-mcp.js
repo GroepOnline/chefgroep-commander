@@ -151,6 +151,12 @@ export class CuaSpacesMcpClient {
       this.#connected = false;
       throw new CuaSpacesMcpError('Cua Spaces MCP transport session changed unexpectedly');
     }
+    // A server can allocate a session before returning malformed initialize JSON.
+    // Retain the validated identifier so close() can explicitly release the
+    // otherwise orphaned resource, even when protocol attestation fails.
+    if (minted && message?.method === 'initialize' && !this.#sessionId) {
+      this.#sessionId = minted;
+    }
     const decoded = await readJson(response);
     if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
       throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch');
@@ -260,9 +266,9 @@ export class CuaSpacesMcpClient {
     if (this.#busy) throw new CuaSpacesMcpError('Cua Spaces MCP client is busy');
     const session = this.#sessionId;
     this.#connected = false;
-    this.#sessionId = null;
     if (!session) return { closed: true, alreadyClosed: true };
     const headers = { Authorization: 'Bearer ' + this.#token, 'Mcp-Session-Id': session };
+    this.#busy = true;
     try {
       const response = await this.#fetch(this.#endpoint, {
         method: 'DELETE', headers, redirect: 'error', signal: AbortSignal.timeout(this.#timeoutMs),
@@ -270,10 +276,15 @@ export class CuaSpacesMcpClient {
       if (![200, 202, 204, 404].includes(response?.status)) {
         throw new Error('unexpected DELETE status');
       }
+      this.#sessionId = null; // Clear only after confirmed DELETE/404, not an ambiguous error.
+      return { closed: true };
     } catch {
+      // Retain the known session so an operator may retry idempotent DELETE
+      // after checking the remote state. Never automatically replay input.
       throw new CuaSpacesMcpError('Cua Spaces MCP end-session could not be verified');
+    } finally {
+      this.#busy = false;
     }
-    return { closed: true };
   }
 }
 
