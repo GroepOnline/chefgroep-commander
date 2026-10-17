@@ -12,6 +12,46 @@ trap 'rm -f "$profile_file"' EXIT
 daytona organization use ChefGroep >/dev/null
 if ! daytona info "$name" -f json >"$profile_file" 2>/dev/null; then
   [ "$mode" = provision ] || { echo "BLOCKED_SANDBOX_NOT_FOUND" >&2; exit 4; }
+  if ! python3 - "$name" <<'PY'
+import json
+import subprocess
+import sys
+
+name = sys.argv[1]
+command = ['daytona', 'list', '-f', 'json', '--limit', '100']
+cursor = None
+while True:
+    page_command = command if cursor is None else command + ['--cursor', cursor]
+    try:
+        result = subprocess.run(page_command, capture_output=True, check=False, text=True)
+    except OSError:
+        print('BLOCKED_SANDBOX_ABSENCE_UNVERIFIED', file=sys.stderr)
+        sys.exit(2)
+    if result.returncode != 0:
+        print('BLOCKED_SANDBOX_ABSENCE_UNVERIFIED', file=sys.stderr)
+        sys.exit(2)
+    try:
+        page = json.loads(result.stdout)
+    except json.JSONDecodeError:
+        print('BLOCKED_SANDBOX_ABSENCE_UNVERIFIED', file=sys.stderr)
+        sys.exit(2)
+    if not isinstance(page, dict) or not isinstance(page.get('items'), list):
+        print('BLOCKED_SANDBOX_ABSENCE_UNVERIFIED', file=sys.stderr)
+        sys.exit(2)
+    if any(isinstance(item, dict) and item.get('name') == name for item in page['items']):
+        print('BLOCKED_SANDBOX_INFO_FAILED_FOR_EXISTING_NAME', file=sys.stderr)
+        sys.exit(2)
+    cursor = page.get('nextCursor')
+    if cursor in (None, ''):
+        break
+    if not isinstance(cursor, str):
+        print('BLOCKED_SANDBOX_ABSENCE_UNVERIFIED', file=sys.stderr)
+        sys.exit(2)
+PY
+  then
+    echo "Provision refused: sandbox absence could not be verified" >&2
+    exit 5
+  fi
   (cd "$here"; daytona create --name "$name" -f ./Dockerfile -c ./ \
     --cpu 2 --memory 4 --disk 10 --ttl 45 --auto-stop 30 --auto-delete 30 \
     --target eu --label owner=chefgroep-commander --label role=cua-acceptance)

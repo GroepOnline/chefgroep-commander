@@ -17,7 +17,9 @@ owned by TargetFabric and Commander policy.
   describing MB; passing `4096` correctly failed with a 4096 GB error.
 - Reuse: `run.sh` verifies an existing same-name sandbox's immutable
   creation deadline and identity, never reanchors TTL and never recreates
-  or relabels the existing object. Provision is explicit:
+  or relabels the existing object. Provision verifies absence across the
+  paginated sandbox inventory before creating; lookup or inventory errors
+  fail closed. Provision is explicit:
   `bash deploy/daytona/run.sh provision`.
 - Acceptance: `bash deploy/daytona/run.sh accept` uses authenticated
   `daytona exec` to start the desktop, captures screenshots, extracts
