@@ -1,0 +1,277 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+const TOOLS = Object.freeze([
+  'get_window_state', 'get_desktop_state', 'click', 'type_text', 'verify_state',
+]);
+const TOOL_SET = new Set(TOOLS);
+const SESSION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+const MAX_INPUT_BYTES = 64 * 1024;
+
+export class CuaSpacesMcpError extends Error {
+  constructor(message, { code = 'CUA_SPACES_MCP_ERROR', ambiguous = false } = {}) {
+    super(message);
+    this.name = 'CuaSpacesMcpError';
+    this.code = code;
+    this.ambiguous = ambiguous;
+    this.recoveryRequired = ambiguous;
+    this.verified = false;
+  }
+}
+
+function validatedOrigin(raw, approvedHosts) {
+  if (typeof raw !== 'string' || !raw) throw new CuaSpacesMcpError('Cua Spaces MCP endpoint missing');
+  let url;
+  try { url = new URL(raw); }
+  catch { throw new CuaSpacesMcpError('Cua Spaces MCP endpoint invalid'); }
+  if (!['/', '/mcp'].includes(url.pathname) || url.search || url.hash ||
+    url.username || url.password || !url.hostname) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP URL must be an origin or /mcp path without credentials');
+  }
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP requires HTTPS except loopback');
+  }
+  if (!Array.isArray(approvedHosts) || approvedHosts.some((h) =>
+    typeof h !== 'string' || !/^[a-z0-9][a-z0-9.:-]{0,252}$/.test(h))) {
+    throw new CuaSpacesMcpError('Cua Spaces approved hostnames are invalid');
+  }
+  if (!loopback && !approvedHosts.map((h) => h.toLowerCase()).includes(url.hostname.toLowerCase())) {
+    throw new CuaSpacesMcpError('Cua Spaces remote host is not explicitly approved');
+  }
+  return url.origin + '/mcp';
+}
+
+function boundedText(value) {
+  if (typeof value !== 'string' || Buffer.byteLength(value) > MAX_INPUT_BYTES ||
+    !value || value.includes('\0')) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP request body is invalid');
+  }
+  return value;
+}
+
+async function readJson(response) {
+  if (!String(response.headers?.get?.('content-type') || '').toLowerCase().includes('application/json')) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP must return application/json');
+  }
+  const length = Number(response.headers?.get?.('content-length') || 0);
+  if (length > MAX_RESPONSE_BYTES) throw new CuaSpacesMcpError('Cua Spaces MCP response exceeds size budget');
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    throw new CuaSpacesMcpError('Cua Spaces MCP response body unavailable');
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let bytes = 0;
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      bytes += next.value.byteLength;
+      if (bytes > MAX_RESPONSE_BYTES) {
+        throw new CuaSpacesMcpError('Cua Spaces MCP response exceeds size budget');
+      }
+      chunks.push(Buffer.from(next.value));
+    }
+  } finally {
+    try { await reader.cancel(); } catch { /* already closed */ }
+  }
+  let value;
+  try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw new CuaSpacesMcpError('Cua Spaces MCP response is not valid JSON'); }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP response is not a JSON-RPC object');
+  }
+  return value;
+}
+
+// Transport only. It never grants input rights, starts a daemon, or migrates profiles.
+// Inject this into CuaComputerExtension with a separate operator-owned verifySession.
+export class CuaSpacesMcpClient {
+  #endpoint;
+  #token;
+  #fetch;
+  #sessionId = null;
+  #nextId = 1;
+  #busy = false;
+  #connected = false;
+  #timeoutMs;
+
+  constructor({ url, token, approvedHosts = [], fetchImpl = globalThis.fetch, timeoutMs = 10_000 } = {}) {
+    this.#endpoint = validatedOrigin(url, approvedHosts);
+    if (typeof token !== 'string' || token.trim().length < 20 || /\s/.test(token)) {
+      throw new CuaSpacesMcpError('Cua Spaces service bearer is missing or invalid');
+    }
+    if (typeof fetchImpl !== 'function' || !Number.isInteger(timeoutMs) || timeoutMs < 1000 ||
+      timeoutMs > 60_000) {
+      throw new CuaSpacesMcpError('Cua Spaces transport or timeout configuration invalid');
+    }
+    this.#token = token;
+    this.#fetch = fetchImpl;
+    this.#timeoutMs = timeoutMs;
+  }
+
+  async #request(method, message = null, { signal } = {}) {
+    const headers = {
+      Authorization: 'Bearer ' + this.#token,
+      Accept: 'application/json, text/event-stream',
+    };
+    if (this.#sessionId) headers['Mcp-Session-Id'] = this.#sessionId;
+    if (message !== null) headers['Content-Type'] = 'application/json';
+    const localSignal = AbortSignal.timeout(this.#timeoutMs);
+    const combined = signal ? AbortSignal.any([localSignal, signal]) : localSignal;
+    const request = {
+      method, headers, redirect: 'error', signal: combined,
+      ...(message === null ? {} : { body: boundedText(JSON.stringify(message)) }),
+    };
+    let response;
+    try {
+      response = await this.#fetch(this.#endpoint, request);
+    } catch {
+      throw new CuaSpacesMcpError('Cua Spaces MCP transport failed; inspect state before retrying', {
+        code: 'CUA_SPACES_TRANSPORT_UNVERIFIED', ambiguous: method === 'POST',
+      });
+    }
+    if (response?.status === 404 || response?.status === 401) {
+      this.#sessionId = null;
+      this.#connected = false;
+      throw new CuaSpacesMcpError(
+        response.status === 404 ? 'Cua Spaces MCP session expired' : 'Cua Spaces MCP bearer rejected',
+        { code: response.status === 404 ? 'CUA_SPACES_SESSION_EXPIRED' : 'CUA_SPACES_UNAUTHORIZED' },
+      );
+    }
+    if (response?.status !== 200) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP returned unsuccessful HTTP response', {
+        code: 'CUA_SPACES_HTTP_ERROR', ambiguous: method === 'POST',
+      });
+    }
+    const minted = response.headers?.get?.('Mcp-Session-Id');
+    if (minted && (!SESSION_ID.test(minted) || (this.#sessionId && minted !== this.#sessionId))) {
+      this.#sessionId = null;
+      this.#connected = false;
+      throw new CuaSpacesMcpError('Cua Spaces MCP transport session changed unexpectedly');
+    }
+    const decoded = await readJson(response);
+    if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch');
+    }
+    if (decoded.error || !decoded.result || typeof decoded.result !== 'object' ||
+      Array.isArray(decoded.result)) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP returned an error or invalid result');
+    }
+    return { result: decoded.result, minted };
+  }
+
+  async connect() {
+    if (this.#busy) throw new CuaSpacesMcpError('Cua Spaces MCP client is busy');
+    if (this.#connected) throw new CuaSpacesMcpError('Cua Spaces MCP session is already initialized');
+    this.#busy = true;
+    try {
+      const init = await this.#request('POST', {
+        jsonrpc: '2.0', id: this.#nextId++, method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18', capabilities: {},
+          clientInfo: { name: 'chefgroep-commander', version: '0.3.3' },
+        },
+      });
+      if (!init.minted || !SESSION_ID.test(init.minted) ||
+        init.result.protocolVersion !== '2025-06-18' ||
+        init.result.serverInfo?.name !== 'cua-driver' ||
+        typeof init.result.capabilities?.tools !== 'object') {
+        throw new CuaSpacesMcpError('Cua Spaces MCP identity or protocol not verified');
+      }
+      this.#sessionId = init.minted;
+      const catalog = await this.#request('POST', {
+        jsonrpc: '2.0', id: this.#nextId++, method: 'tools/list', params: {},
+      });
+      const names = new Set((catalog.result.tools || []).map((tool) => tool?.name));
+      if (!TOOLS.every((name) => names.has(name))) {
+        throw new CuaSpacesMcpError('Cua Spaces MCP required Cua Driver tools are missing');
+      }
+      this.#connected = true;
+      return Object.freeze({
+        ready: true, protocol: '2025-06-18',
+        driver: 'cua-driver', tools: [...TOOLS],
+      });
+    } catch (error) {
+      this.#connected = false;
+      this.#sessionId = null;
+      throw error;
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  async callTool({ name, arguments: args = {} } = {}, { signal } = {}) {
+    if (!this.#connected || !this.#sessionId) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP session must be initialized explicitly');
+    }
+    if (this.#busy) throw new CuaSpacesMcpError('Cua Spaces MCP allows one in-flight request');
+    if (!TOOL_SET.has(name) || !args || typeof args !== 'object' || Array.isArray(args)) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP requested tool is not admitted');
+    }
+    this.#busy = true;
+    try {
+      const result = await this.#request('POST', {
+        jsonrpc: '2.0', id: this.#nextId++,
+        method: 'tools/call', params: { name, arguments: args },
+      }, { signal });
+      return result.result;
+    } catch (error) {
+      this.#connected = false;
+      this.#sessionId = null;
+      throw error;
+    } finally {
+      this.#busy = false;
+    }
+  }
+
+  async close() {
+    if (this.#busy) throw new CuaSpacesMcpError('Cua Spaces MCP client is busy');
+    const session = this.#sessionId;
+    this.#connected = false;
+    this.#sessionId = null;
+    if (!session) return { closed: true, alreadyClosed: true };
+    const headers = { Authorization: 'Bearer ' + this.#token, 'Mcp-Session-Id': session };
+    try {
+      const response = await this.#fetch(this.#endpoint, {
+        method: 'DELETE', headers, redirect: 'error', signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+      if (![200, 202, 204, 404].includes(response?.status)) {
+        throw new Error('unexpected DELETE status');
+      }
+    } catch {
+      throw new CuaSpacesMcpError('Cua Spaces MCP end-session could not be verified');
+    }
+    return { closed: true };
+  }
+}
+
+export function createCuaSpacesMcpClient({
+  env = process.env,
+  readFile = fs.readFileSync,
+  lstat = fs.lstatSync,
+  fetchImpl = globalThis.fetch,
+} = {}) {
+  if (env.COMMANDER_CUA_SPACES_MCP !== '1') {
+    throw new CuaSpacesMcpError('COMMANDER_CUA_SPACES_MCP=1 must be explicitly enabled');
+  }
+  const file = env.COMMANDER_CUA_SPACES_BEARER_FILE;
+  if (typeof file !== 'string' || !path.isAbsolute(file)) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP requires an absolute service bearer file');
+  }
+  const stat = lstat(file);
+  if (!stat.isFile() || stat.isSymbolicLink() || (process.platform !== 'win32' && (stat.mode & 0o077))) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP bearer file must be private and not a symlink');
+  }
+  if (stat.size > 4096 || stat.size < 20) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP bearer file size is invalid');
+  }
+  const token = String(readFile(file, 'utf8')).trim();
+  return new CuaSpacesMcpClient({
+    url: env.COMMANDER_CUA_SPACES_MCP_URL,
+    approvedHosts: String(env.COMMANDER_CUA_SPACES_APPROVED_HOSTS || '')
+      .split(',').map((x) => x.trim()).filter(Boolean),
+    token, fetchImpl,
+  });
+}

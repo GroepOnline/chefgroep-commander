@@ -1,0 +1,220 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  CuaComputerExtension,
+  CuaSpacesMcpClient,
+  CuaSpacesMcpError,
+  createCuaSpacesMcpClient,
+} from '../../packages/computer/src/index.js';
+
+const URL = 'https://cua-internal.example/mcp';
+const TOKEN = 'operator-owned-test-token-not-real';
+
+function respond(body, session = null, status = 200) {
+  return new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: {
+      ...(body === null ? {} : { 'Content-Type': 'application/json' }),
+      ...(session ? { 'Mcp-Session-Id': session } : {}),
+    },
+  });
+}
+
+function server({ toolNames = ['get_window_state', 'get_desktop_state', 'click', 'type_text', 'verify_state'] } = {}) {
+  const log = [];
+  let responseHook = null;
+  return {
+    log,
+    setResponseHook(next) { responseHook = next; },
+    async fetch(url, init) {
+      log.push({ url, method: init.method, headers: init.headers, redirect: init.redirect, body: init.body });
+      if (responseHook) {
+        const alt = await responseHook(url, init);
+        if (alt) return alt;
+      }
+      if (init.method === 'DELETE') return respond(null, null, 204);
+      const message = JSON.parse(init.body);
+      if (message.method === 'initialize') {
+        return respond({
+          jsonrpc: '2.0', id: message.id,
+          result: {
+            protocolVersion: '2025-06-18', serverInfo: { name: 'cua-driver', version: '0.28.0' },
+            capabilities: { tools: {} },
+          },
+        }, 'mcp-space-1');
+      }
+      if (message.method === 'tools/list') {
+        return respond({ jsonrpc: '2.0', id: message.id,
+          result: { tools: toolNames.map((name) => ({ name })) } });
+      }
+      if (message.method === 'tools/call') {
+        const { name } = message.params;
+        const result = name === 'get_window_state' ? {
+          isError: false, structuredContent: {
+            ok: true, pid: message.params.arguments.pid,
+            window_id: message.params.arguments.window_id,
+            snapshot_id: 's00002a', elements: [{ element_token: 's00002a:11' }],
+          },
+        } : name === 'verify_state' ? {
+          isError: false, structuredContent: { status: 'satisfied', stable: true },
+        } : {
+          isError: false, structuredContent: { ok: true, status: 'applied' },
+        };
+        return respond({ jsonrpc: '2.0', id: message.id, result });
+      }
+      throw new Error('Unexpected method');
+    },
+  };
+}
+function client(api, options = {}) {
+  return new CuaSpacesMcpClient({
+    url: URL, approvedHosts: ['cua-internal.example'], token: TOKEN,
+    fetchImpl: api.fetch.bind(api), ...options,
+  });
+}
+
+test('CUA Spaces transport requires explicit origin/approval/bearer and rejects URL injection', () => {
+  const api = server();
+  for (const url of [
+    'http://cua-internal.example/mcp',
+    'https://cua-internal.example/other',
+    'https://operator:password@cua-internal.example/mcp',
+    'https://cua-internal.example/mcp?token=leak',
+    'https://cua-internal.example.evil.invalid/mcp',
+  ]) {
+    assert.throws(() => client(api, { url }), CuaSpacesMcpError);
+  }
+  assert.throws(() => new CuaSpacesMcpClient({ url: URL, token: TOKEN, fetchImpl: api.fetch.bind(api) }), CuaSpacesMcpError);
+  assert.throws(() => client(api, { token: 'short' }), CuaSpacesMcpError);
+  assert.equal(api.log.length, 0);
+});
+
+test('CUA Spaces authenticated MCP initializes, lists capabilities, sends bounded tool, and closes', async () => {
+  const api = server();
+  const c = client(api);
+  await assert.rejects(c.callTool({ name: 'get_desktop_state' }), CuaSpacesMcpError);
+  const ready = await c.connect();
+  assert.equal(ready.ready, true);
+  assert.equal(ready.driver, 'cua-driver');
+  const result = await c.callTool({ name: 'get_desktop_state', arguments: { display_id: 'primary' } });
+  assert.equal(result.structuredContent.ok, true);
+  await assert.rejects(c.callTool({ name: 'run_script', arguments: { script: 'unsafe' } }), CuaSpacesMcpError);
+  assert.deepEqual(api.log.map((item) => item.method), ['POST', 'POST', 'POST']);
+  assert.ok(api.log.every((item) => item.headers.Authorization === 'Bearer ' + TOKEN));
+  assert.ok(api.log.every((item) => item.redirect === 'error'));
+  assert.equal(api.log[0].headers['Mcp-Session-Id'], undefined);
+  assert.equal(api.log[1].headers['Mcp-Session-Id'], 'mcp-space-1');
+  assert.equal(api.log[2].headers['Mcp-Session-Id'], 'mcp-space-1');
+  assert.ok(!JSON.stringify(ready).includes(TOKEN));
+  assert.ok(!JSON.stringify(result).includes(TOKEN));
+  assert.deepEqual(await c.close(), { closed: true });
+  assert.equal(api.log.at(-1).method, 'DELETE');
+  assert.equal(api.log.at(-1).headers['Mcp-Session-Id'], 'mcp-space-1');
+  await assert.rejects(c.callTool({ name: 'click', arguments: {} }), CuaSpacesMcpError);
+});
+
+test('CUA Spaces refuses spoofed server identity or missing actual required driver capability', async () => {
+  const missing = server({ toolNames: ['get_window_state', 'click'] });
+  await assert.rejects(client(missing).connect(), CuaSpacesMcpError);
+  const fake = server();
+  fake.setResponseHook((url, init) => {
+    const body = JSON.parse(init.body);
+    return body.method === 'initialize'
+      ? respond({ jsonrpc: '2.0', id: body.id, result: {
+        protocolVersion: '2025-06-18', capabilities: { tools: {} },
+        serverInfo: { name: 'not-cua-driver' },
+      } }, 'mcp-fake')
+      : null;
+  });
+  await assert.rejects(client(fake).connect(), CuaSpacesMcpError);
+  assert.equal(fake.log.length, 1, 'not a genuine Driver: no tools/list request');
+});
+
+test('CUA Spaces dropped MCP session or token invalidates execution without automatic action replay', async () => {
+  const api = server();
+  const c = client(api);
+  await c.connect();
+  const prior = api.log.length;
+  api.setResponseHook((url, init) => respond({ error: 'expired' }, null, 404));
+  await assert.rejects(c.callTool({ name: 'click', arguments: {
+    target: { kind: 'window', pid: 12, window_id: 13 }, element_token: 's00002a:11',
+  } }), (error) => error instanceof CuaSpacesMcpError && error.code === 'CUA_SPACES_SESSION_EXPIRED');
+  assert.equal(api.log.length, prior + 1);
+  await assert.rejects(c.callTool({ name: 'click', arguments: {} }), CuaSpacesMcpError);
+  assert.equal(api.log.length, prior + 1, 'action was not automatically replayed');
+  api.setResponseHook(null);
+  await c.connect();
+  assert.equal(api.log.at(-2).method, 'POST');
+});
+
+test('CUA Spaces rejects JSON-RPC response id mismatch, redirection and oversized response', async () => {
+  const api = server();
+  const c = client(api);
+  await c.connect();
+  api.setResponseHook((url, init) => {
+    const msg = JSON.parse(init.body);
+    return respond({ jsonrpc: '2.0', id: msg.id + 1, result: {} });
+  });
+  await assert.rejects(c.callTool({ name: 'get_desktop_state' }), CuaSpacesMcpError);
+  assert.equal(api.log.at(-1).redirect, 'error');
+
+  const oversized = server();
+  const other = client(oversized);
+  oversized.setResponseHook((url, init) => {
+    const msg = JSON.parse(init.body);
+    if (msg.method === 'initialize') return null;
+    if (msg.method === 'tools/list') return respond({
+      jsonrpc: '2.0', id: msg.id, result: { tools: [
+        ...['get_window_state', 'get_desktop_state', 'click', 'type_text', 'verify_state']
+          .map((name) => ({ name })), { pad: 'x'.repeat(5 * 1024 * 1024) },
+      ] },
+    });
+    return null;
+  });
+  await assert.rejects(other.connect(), CuaSpacesMcpError);
+});
+
+test('CUA Spaces transport is usable only through separate attested CUA window rights', async () => {
+  const api = server();
+  const mcp = client(api);
+  await mcp.connect();
+  const grants = [];
+  const wrapper = new CuaComputerExtension({
+    targetId: 'ephemeral:space:sbx_test1',
+    mcpClient: mcp,
+    authorize: async (grant) => { grants.push(grant); return grant.capability === 'desktop.observe'; },
+    verifySession: async (grant) => ({
+      authorized: true, target_id: grant.target_id,
+      session_id: 'consent-1', pid: grant.pid, window_id: grant.window_id,
+      capabilities: ['desktop.observe', 'desktop.input'],
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    }),
+  });
+  const args = { target_id: 'ephemeral:space:sbx_test1', pid: 101, window_id: 12 };
+  await wrapper.observeWindow(args);
+  await assert.rejects(wrapper.click({ ...args, element_token: 's00002a:11' }));
+  assert.equal(api.log.filter((item) =>
+    item.body && JSON.parse(item.body).params?.name === 'click').length, 0);
+  assert.ok(grants.some((grant) => grant.capability === 'desktop.input'));
+  await mcp.close();
+});
+
+test('CUA Spaces production constructor needs a private service file and explicit opt-in', () => {
+  const lstat = () => ({ isFile: () => true, isSymbolicLink: () => false, mode: 0o100600, size: TOKEN.length });
+  const readFile = () => TOKEN;
+  const env = {
+    COMMANDER_CUA_SPACES_MCP: '1', COMMANDER_CUA_SPACES_MCP_URL: URL,
+    COMMANDER_CUA_SPACES_APPROVED_HOSTS: 'cua-internal.example',
+    COMMANDER_CUA_SPACES_BEARER_FILE: '/etc/commander/cua-spaces.token',
+  };
+  assert.throws(() => createCuaSpacesMcpClient({
+    env: { ...env, COMMANDER_CUA_SPACES_MCP: '0' }, lstat, readFile,
+  }), CuaSpacesMcpError);
+  assert.throws(() => createCuaSpacesMcpClient({
+    env, lstat: () => ({ ...lstat(), mode: 0o100644 }), readFile,
+  }), CuaSpacesMcpError);
+  const api = server();
+  const result = createCuaSpacesMcpClient({ env, lstat, readFile, fetchImpl: api.fetch.bind(api) });
+  assert.ok(result instanceof CuaSpacesMcpClient);
+  assert.equal(result.token, undefined, 'service bearer must remain private');
+});
