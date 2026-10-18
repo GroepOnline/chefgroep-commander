@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { Policy } from '../../packages/policy/src/index.js';
 import { JobSupervisor, RuntimeLedgerAdapter } from '../../packages/jobs/src/index.js';
 import { newId } from '../../packages/protocol/src/index.js';
 
@@ -10,7 +11,7 @@ test('job supervisor persists native-compatible session/job runtime state', asyn
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-ledger-'));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-cwd-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', persistDir });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', persistDir, policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
   try {
     const session = supervisor.openSession({ device_id, cwd });
     const { job, result } = await supervisor.run({
@@ -37,7 +38,7 @@ test('cancelling a completed job preserves its terminal ledger record without pr
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-cancelled-'));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-cancelled-cwd-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', persistDir });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', persistDir, policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
   try {
     const session = supervisor.openSession({ device_id, cwd });
     const { job, result } = await supervisor.run({
