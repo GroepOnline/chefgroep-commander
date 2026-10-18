@@ -4,7 +4,8 @@ set -eu
 # The media source may be in a checkout, linked worktree or CI directory.
 WORK=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 NODE="$WORK/node_modules/node-linux-x64/bin/node"
-CLI="$WORK/node_modules/hyperframes/dist/cli.js"
+# Resolve the installed package bin shim, not a private version-specific path.
+CLI="$WORK/node_modules/.bin/hyperframes"
 if [ ! -x "$NODE" ] || [ ! -f "$CLI" ] || [ ! -f "$WORK/loopback-only.cjs" ]; then
   printf '%s\n' 'Missing isolated wiki-video dependencies. Run npm ci --ignore-scripts --no-audit --no-fund in the video directory.' >&2
   exit 1

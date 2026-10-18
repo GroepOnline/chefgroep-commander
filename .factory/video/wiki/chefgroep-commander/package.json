@@ -1,1 +1,1 @@
-{"name":"commander-wiki-video","private":true,"version":"1.0.0","dependencies":{"@fontsource/geist":"5.3.0","@fontsource/geist-mono":"5.3.0","gsap":"3.15.0","hyperframes":"0.4.44","node-linux-x64":"22.22.3"}}
+{"name":"commander-wiki-video","private":true,"version":"1.0.0","dependencies":{"@fontsource/geist":"5.3.0","@fontsource/geist-mono":"5.3.0","gsap":"3.15.0","hyperframes":"0.8.169","node-linux-x64":"22.22.3"}}

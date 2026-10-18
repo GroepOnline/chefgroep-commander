@@ -4,10 +4,11 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 SCRATCH=$(mktemp -d)
 trap 'rm -rf "$SCRATCH"' EXIT HUP INT TERM
 WORK="$SCRATCH/wiki video fixture"
-mkdir -p "$WORK/node_modules/node-linux-x64/bin" "$WORK/node_modules/hyperframes/dist"
+mkdir -p "$WORK/node_modules/node-linux-x64/bin" "$WORK/node_modules/.bin" "$WORK/node_modules/hyperframes/bin"
 cp "$ROOT/hf.sh" "$WORK/hf.sh"
 cp "$ROOT/loopback-only.cjs" "$WORK/loopback-only.cjs"
-printf '%s\n' '// CLI fixture' > "$WORK/node_modules/hyperframes/dist/cli.js"
+printf '%s\n' '// CLI fixture' > "$WORK/node_modules/hyperframes/bin/hyperframes.mjs"
+ln -s ../hyperframes/bin/hyperframes.mjs "$WORK/node_modules/.bin/hyperframes"
 cat > "$WORK/node_modules/node-linux-x64/bin/node" <<'NODE'
 #!/bin/sh
 printf 'cwd=%s\n' "$(pwd -P)"
@@ -27,7 +28,7 @@ for expected in \
   "tmp=$WORK/.tmp" \
   "cache=$WORK/.cache" \
   "node_options=--require=$WORK/loopback-only.cjs" \
-  "argument1=$WORK/node_modules/hyperframes/dist/cli.js" \
+  "argument1=$WORK/node_modules/.bin/hyperframes" \
   "argument2=doctor" \
   "secret_marker=absent"; do
   printf '%s\n' "$OUTPUT" | grep -Fx -- "$expected" >/dev/null || {
