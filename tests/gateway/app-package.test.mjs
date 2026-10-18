@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { packagePlugin, PLUGIN_SKILLS } from '../../scripts/package-chatgpt-plugin.mjs';
 
 test('plugin packaging emits only first-party remote wiring and preserves existing output', (t) => {
@@ -134,4 +135,47 @@ test('generated package ships the commander-connect skill and a faithful README'
   for (const ref of referenced) {
     assert.ok(fs.existsSync(path.join(output, ref)), `README references existing file: ${ref}`);
   }
+});
+
+
+test('plugin packaging supports explicit resource-local CIMD OAuth', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-oauth-plugin-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'oauth');
+  assert.throws(
+    () => packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, oauth: 'none' }),
+    /OAuth mode/
+  );
+  assert.equal(fs.existsSync(output), false, 'invalid OAuth mode must not write a package');
+  packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, oauth: 'cimd' });
+  const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
+  assert.deepEqual(mcp.mcpServers, {
+    commander: {
+      type: 'streamable-http',
+      url: 'https://commander.example/mcp',
+      extensions: { 'com.openai': { auth: {
+        type: 'oauth',
+        client: { mode: 'cimd' },
+        baseScopes: ['commander:read'],
+        defaultScopes: ['commander:read', 'commander:execute'],
+      } } },
+    },
+  });
+  assert.equal(fs.existsSync(path.join(output, '.app.json')), false);
+  const readme = fs.readFileSync(path.join(output, 'README.md'), 'utf8');
+  assert.match(readme, /OAuth: CIMD/);
+  assert.doesNotMatch(readme, /Bearer [^\s]+/);
+});
+
+test('packager CLI honors opt-in CIMD without changing the default packaging mode', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-cimd-cli-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'cli');
+  const run = spawnSync(process.execPath, [
+    new URL('../../scripts/package-chatgpt-plugin.mjs', import.meta.url).pathname,
+    '--mcp-url', 'https://commander.example/mcp', '--out', output, '--oauth-cimd',
+  ], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const auth = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json'))).mcpServers.commander.extensions['com.openai'].auth;
+  assert.equal(auth.client.mode, 'cimd');
 });

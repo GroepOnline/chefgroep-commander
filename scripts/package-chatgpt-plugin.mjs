@@ -16,7 +16,7 @@ export const PLUGIN_SKILLS = Object.freeze([
   'commander-connect',
 ]);
 
-export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
+export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) {
   const url = new URL(mcpUrl);
   if (
     url.protocol !== 'https:' ||
@@ -31,6 +31,9 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     );
   }
   if (typeof output !== 'string' || !output.trim()) throw new Error('Output directory is required');
+  if (oauth !== undefined && oauth !== 'cimd') {
+    throw new Error('OAuth mode must be cimd when explicitly set');
+  }
   if (
     appId !== undefined &&
     (typeof appId !== 'string' || !/^plugin_asdk_app_[a-zA-Z0-9]+$/.test(appId))
@@ -111,9 +114,21 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
       mode: 0o600,
     });
   }
+  const server = {
+    type: 'streamable-http',
+    url: url.href,
+    ...(oauth === 'cimd'
+      ? { extensions: { 'com.openai': { auth: {
+          type: 'oauth',
+          client: { mode: 'cimd' },
+          baseScopes: ['commander:read'],
+          defaultScopes: ['commander:read', 'commander:execute'],
+        } } } }
+      : {}),
+  };
   write('mcp.json', {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
-    mcpServers: { commander: { type: 'streamable-http', url: url.href } },
+    mcpServers: { commander: server },
   });
   fs.mkdirSync(path.join(root, '.codex-plugin'), { mode: 0o700 });
   write('.codex-plugin/plugin.json', {
@@ -145,6 +160,7 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     '',
     `- MCP URL: ${url.href} (as written in \`mcp.json\`)`,
     `- Package version: ${version} (follows the source package; generating is not a release)`,
+    ...(oauth === 'cimd' ? ['- OAuth: CIMD with commander:read and commander:execute scopes'] : []),
     '',
     '## Install and connect (private Developer Mode)',
     '',
@@ -182,9 +198,10 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    if (args.length !== 4 || args[0] !== '--mcp-url' || args[2] !== '--out') {
+    if ((args.length !== 4 && args.length !== 5) || args[0] !== '--mcp-url' ||
+      args[2] !== '--out' || (args.length === 5 && args[4] !== '--oauth-cimd')) {
       throw new Error(
-        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY'
+        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY [--oauth-cimd]'
       );
     }
     console.log(
@@ -194,6 +211,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           output: args[3],
           appId: process.env.COMMANDER_OPENAI_APP_ID,
           sourceSha: process.env.COMMANDER_RELEASE_SOURCE_SHA,
+          oauth: args[4] === '--oauth-cimd' ? 'cimd' : undefined,
         })
       )
     );
