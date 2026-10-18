@@ -120,6 +120,7 @@ export class JobSupervisor {
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     const activePolicy = requestPolicy ?? this.leasePolicy();
+    activePolicy.assertShell();
     activePolicy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
@@ -194,6 +195,7 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
 
     const activePolicy = requestPolicy ?? this.leasePolicy();
+    if (!executable) activePolicy.assertShell();
     activePolicy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);

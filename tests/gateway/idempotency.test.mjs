@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 
 async function mcp(url, body, sessionId) {
   const headers = {
@@ -59,7 +60,7 @@ test('machine.run semantic retry returns cached result and executes once', async
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-idem-gw-'));
   const marker = path.join(cwd, 'count.txt');
   const deviceId = 'dev-idem';
-  const gw = createGateway({ deviceId, cwd, allowedDirectories: [cwd] });
+  const gw = createGateway({ deviceId, cwd, allowedDirectories: [cwd], taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   const { url } = await gw.listen();
   try {
     const sid = await initialize(url);
@@ -85,7 +86,7 @@ test('machine.run semantic retry returns cached result and executes once', async
 test('reusing an idempotency key for a different command fails closed', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-idem-conflict-'));
   const deviceId = 'dev-conflict';
-  const gw = createGateway({ deviceId, cwd, allowedDirectories: [cwd] });
+  const gw = createGateway({ deviceId, cwd, allowedDirectories: [cwd], taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   const { url } = await gw.listen();
   try {
     const sid = await initialize(url);
@@ -109,7 +110,7 @@ test('persistent idempotency state prevents re-execution across gateway restart'
   const marker = path.join(cwd, 'restart-count.txt');
   const deviceId = 'dev-restart';
   const command = `printf x >> ${JSON.stringify(marker)}; printf sensitive-output`;
-  let gw = createGateway({ deviceId, cwd, persistDir, allowedDirectories: [cwd] });
+  let gw = createGateway({ deviceId, cwd, persistDir, allowedDirectories: [cwd], taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   let listening = await gw.listen();
   try {
     let sid = await initialize(listening.url);
@@ -119,7 +120,7 @@ test('persistent idempotency state prevents re-execution across gateway restart'
     assert.equal(first.json.result.structuredContent.stdout, 'sensitive-output');
     await gw.close();
 
-    gw = createGateway({ deviceId, cwd, persistDir, allowedDirectories: [cwd] });
+    gw = createGateway({ deviceId, cwd, persistDir, allowedDirectories: [cwd], taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
     listening = await gw.listen();
     sid = await initialize(listening.url);
     const retry = await mcp(listening.url, runCall(deviceId, command, {

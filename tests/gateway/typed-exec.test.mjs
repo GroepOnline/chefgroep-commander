@@ -74,9 +74,20 @@ test('explicit v2 raw shell works only with process.shell capability', async () 
   } finally { await gw.close(); await fs.rm(cwd,{recursive:true,force:true}); }
 });
 
-test('legacy command remains compatibility path and consumes one exec step', async () => {
+test('legacy shell command is denied when the caller lacks process.shell', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-shell-legacy-deny-'));
+  const gw = createGateway({ deviceId:'dev-legacy-deny', cwd, allowedDirectories:[cwd] });
+  const { url } = await gw.listen();
+  try {
+    const sid = await init(url);
+    const r = await rpc(url, call('dev-legacy-deny', { command:'printf denied' }), sid);
+    assert.equal(r.json.error?.data?.code, 'POLICY_DENIED');
+  } finally { await gw.close(); await fs.rm(cwd,{recursive:true,force:true}); }
+});
+
+test('legacy shell compatibility requires an explicit process.shell capability', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-shell-legacy-'));
-  const policy = Policy.sandboxed({ allowedDirectories:[cwd], budgets:{stepCount:1} });
+  const policy = Policy.sandboxed({ allowedDirectories:[cwd], capabilities:['process.shell'], budgets:{stepCount:1} });
   const gw = createGateway({ deviceId:'dev-shell-legacy', cwd, allowedDirectories:[cwd], taskPolicy:policy });
   const { url } = await gw.listen();
   try {
