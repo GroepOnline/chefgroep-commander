@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import test from 'node:test';
 import { anonymousMcpAllowed, createGateway, isTailnetAddress, mcpBrowserOriginAllowed, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
   const binary = path.join(cwd, 'fake-commanderd.cjs');
@@ -399,7 +400,7 @@ test('protected-resource metadata does not let Host spoof the issuer', async () 
 test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-'));
   process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
-  const gw = createGateway({ deviceId: 'dev-loopback', cwd, host: '127.0.0.1' });
+  const gw = createGateway({ deviceId: 'dev-loopback', cwd, host: '127.0.0.1', taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   const { url, host } = await gw.listen();
   try {
     assert.equal(host, '127.0.0.1');
@@ -552,7 +553,7 @@ test('initialize negotiates the MCP protocol version instead of always answering
 
 test('ChatGPT and older MCP clients negotiate and retain independent session versions for initialize/list/run', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-mcp-versions-'));
-  const gw = createGateway({ deviceId: 'dev-versioned', cwd, host: '127.0.0.1' });
+  const gw = createGateway({ deviceId: 'dev-versioned', cwd, host: '127.0.0.1', taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   const { url } = await gw.listen();
   try {
     for (const protocolVersion of ['2025-11-25', '2025-06-18']) {
@@ -627,6 +628,7 @@ test('machine.run can use the native commanderd seam without changing MCP shape'
   const gw = createGateway({
     deviceId: 'dev-native-gw', cwd, persistDir, nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
+    taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {
@@ -668,6 +670,7 @@ test('concurrent native machine.run calls share one persistent ledger writer and
   const gw = createGateway({
     deviceId: 'dev-run-ledger', cwd, persistDir, nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
+    taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {

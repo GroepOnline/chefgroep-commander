@@ -3,13 +3,14 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
+import { Policy } from '../../packages/policy/src/index.js';
 import { AffinityError, JobSupervisor } from '../../packages/jobs/src/index.js';
 import { isPidOnlyRoute, newId } from '../../packages/protocol/src/index.js';
 
 async function withSupervisor(fn) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-pid-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
   const session = supervisor.openSession({ device_id, cwd });
   try {
     return await fn({ supervisor, session, device_id, cwd });

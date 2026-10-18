@@ -72,7 +72,7 @@ test('named secret injects only with capability, TTL, and redacts in helper', as
   });
   const policy = Policy.trusted({
     principal: { id: 'admin', kind: 'human' },
-    capabilities: ['secrets.use:demo'],
+    capabilities: ['secrets.use:demo', 'process.shell'],
     broker,
     now: () => now,
   });

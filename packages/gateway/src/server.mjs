@@ -1712,7 +1712,7 @@ export function createGateway(options) {
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
         requestPolicy.assertFs('read', cwd);
-        if (executionMode === 'raw_shell') requestPolicy.assertShell();
+        if (executionMode !== 'argv') requestPolicy.assertShell();
         const runSession = taskSupervisor.openSession({
           session_id: addr.session_id,
           cwd,
