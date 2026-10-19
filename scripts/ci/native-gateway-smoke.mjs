@@ -71,6 +71,16 @@ export async function runNativeGatewaySmoke(commanderdPath) {
       ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
 
+    // The release must preserve the default raw-shell boundary.
+    const denied = await mcp(url, {
+      jsonrpc: '2.0', id: 30, method: 'tools/call',
+      params: {
+        name: 'machine.run',
+        arguments: { device_id: 'ci-native-gateway', command: 'printf denied' },
+      },
+    }, init.sessionId);
+    assert.ok(denied.json.error, 'default policy must reject raw shell');
+
     const run = await mcp(url, {
       jsonrpc: '2.0',
       id: 3,
@@ -80,11 +90,14 @@ export async function runNativeGatewaySmoke(commanderdPath) {
         arguments: {
           device_id: 'ci-native-gateway',
           session_id: 'ci-native-session',
-          command: "printf '%s' ci-native-ok",
+          execution_mode: 'exec',
+          executable: process.execPath,
+          argv: ['-e', 'process.stdout.write("ci-native-ok")'],
         },
       },
     }, init.sessionId);
     assert.equal(run.response.status, 200);
+    assert.ok(run.json.result, `native execution failed: ${JSON.stringify(run.json)}`);
     const result = run.json.result.structuredContent;
     assert.equal(result.status, 'exited');
     assert.equal(result.exit_code, 0);
