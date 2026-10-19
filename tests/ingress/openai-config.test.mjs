@@ -75,6 +75,22 @@ test('lockfile pins exact v0.0.14 and never latest', () => {
   );
 });
 
+test('pinned installer dry-run works through a symlinked current release', () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-tunnel-current-'));
+  try {
+    const current = path.join(temp, 'current');
+    fs.symlinkSync(path.resolve('.'), current, 'dir');
+    const cli = path.join(current, 'packages/ingress-openai-tunnel/src/install-pinned.mjs');
+    const result = spawnSync(process.execPath, [cli], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    const dryRun = JSON.parse(result.stdout);
+    assert.equal(dryRun.applied, false);
+    assert.equal(dryRun.tag, PINNED_TAG);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test('missing/wrong binary, checksum, version and arch fail closed', () => {
   const lock = loadTunnelClientLock();
   fs.chmodSync(FAKE_BIN, 0o755);
