@@ -123,13 +123,14 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     assert.match(missingDevice.body.error.message, /device_id/);
     const onA = await rpc(listening.url, init.sessionId, 4, 'tools/call', {
       name: 'machine.run',
-      arguments: { device_id: 'dev_a', command: 'printf a-ok' },
+      arguments: { device_id: 'dev_a', execution_mode: 'exec', executable: process.execPath, argv: ['-e', 'process.stdout.write("a-ok")'] },
     }, bearerToken);
+    assert.ok(onA.body.result, `machine.run local response: ${JSON.stringify(onA.body)}`);
     assert.equal(onA.body.result.structuredContent.device_id, 'dev_a');
     assert.equal(onA.body.result.structuredContent.stdout, 'a-ok');
     const onB = await rpc(listening.url, init.sessionId, 5, 'tools/call', {
       name: 'machine.run',
-      arguments: { device_id: 'dev_b', command: 'printf b-ok' },
+      arguments: { device_id: 'dev_b', execution_mode: 'exec', executable: process.execPath, argv: ['-e', 'process.stdout.write("b-ok")'] },
     }, bearerToken);
     assert.equal(onB.body.result.structuredContent.device_id, 'dev_b');
     assert.equal(forwarded.length, 1);
