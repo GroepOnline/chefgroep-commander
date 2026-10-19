@@ -49,6 +49,12 @@ test('isolated unpacked source artifact can import the gateway', () => {
     assert.equal(built.status, 0, built.stderr || built.stdout);
     const extracted = run('tar', ['-xzf', artifactTarball(out), '-C', unpacked]);
     assert.equal(extracted.status, 0, extracted.stderr);
+    for (const filename of ['openai-tunnel-client.lock.json', 'openai-tunnel-client.SHA256SUMS.txt']) {
+      assert.ok(fs.statSync(path.join(unpacked, 'third_party', filename)).size > 0, `${filename} missing from shipped artifact`);
+    }
+    const pinnedDryRun = run('node', ['packages/ingress-openai-tunnel/src/install-pinned.mjs'], { cwd: unpacked });
+    assert.equal(pinnedDryRun.status, 0, pinnedDryRun.stderr || pinnedDryRun.stdout);
+    assert.equal(JSON.parse(pinnedDryRun.stdout).tag, 'v0.0.14');
     const imported = run('node', ['--input-type=module', '--eval', "import('./packages/gateway/src/server.mjs')"], {
       cwd: unpacked,
       env: {

@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { loadTunnelClientLock, selectArtifact, hostPlatformArch } from './lock.mjs';
 
 /**
@@ -54,7 +55,10 @@ export async function installPinned({ destDir, apply = false, fetchImpl = fetch,
   return { ...plan, applied: true, archive: zipPath };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Node resolves import.meta.url through the installed 'current' release symlink.
+// Compare physical paths so both direct and symlinked CLI invocations run.
+if (process.argv[1] && fs.existsSync(process.argv[1]) &&
+    fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1])) {
   const apply = process.argv.includes('--apply');
   const plan = await installPinned({ apply });
   process.stdout.write(`${JSON.stringify(plan)}\n`);

@@ -22,6 +22,9 @@ SHA="$(git -C "$ROOT" rev-parse "$SHA^{commit}")"
 # Security-patched vendored npm tarballs (file: deps) must travel with package.json/package-lock.json.
 PATCHED_DEPS=()
 if git -C "$ROOT" cat-file -e "$SHA:patched-deps" 2>/dev/null; then PATCHED_DEPS=(patched-deps); fi
+# Ingress needs its pinned runtime lock and checksum manifest inside every shipped release.
+THIRD_PARTY=()
+if git -C "$ROOT" cat-file -e "$SHA:third_party" 2>/dev/null; then THIRD_PARTY=(third_party); fi
 TREE="$(git -C "$ROOT" rev-parse "$SHA^{tree}")"
 EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")"
 SHORT="$(git -C "$ROOT" rev-parse --short=12 "$SHA")"
@@ -39,7 +42,7 @@ fi
 
 if [[ "$PROFILE" != native ]]; then
   SOURCE="$(mktemp -d)"; trap 'rm -rf "$SOURCE"' EXIT
-  git -C "$ROOT" archive "$SHA" -- package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux ${PATCHED_DEPS[@]+"${PATCHED_DEPS[@]}"} | tar -x -C "$SOURCE"
+  git -C "$ROOT" archive "$SHA" -- package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux ${PATCHED_DEPS[@]+"${PATCHED_DEPS[@]}"} ${THIRD_PARTY[@]+"${THIRD_PARTY[@]}"} | tar -x -C "$SOURCE"
   exec "$ROOT/scripts/build-runtime-from-source.sh" "$SOURCE" "$SHA" "$TREE" "$EPOCH" "$OUT_DIR"
 fi
 
@@ -48,7 +51,7 @@ STAGE="$(mktemp -d)"
 trap 'commander_stop_parent_watcher; rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/release" "$OUT_DIR"
 git -C "$ROOT" archive "$SHA" -- \
-  package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux ${PATCHED_DEPS[@]+"${PATCHED_DEPS[@]}"} \
+  package.json package-lock.json Cargo.toml Cargo.lock packages crates deploy/linux ${PATCHED_DEPS[@]+"${PATCHED_DEPS[@]}"} ${THIRD_PARTY[@]+"${THIRD_PARTY[@]}"} \
   | tar -x -C "$STAGE/release"
 
 # Artifacts must be runnable outside a checkout. Install only the exact locked
