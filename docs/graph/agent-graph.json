@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "ff0e7e26fc175f97358bfc91b45303c81879eae8052407dea1f6fb03f904f02b",
+  "input_sha256": "259a6914faa0e5027e46cae74c97d6f22bffedf47d047c44247a8f4b4f68d961",
   "source_files": 168,
-  "test_files": 180,
+  "test_files": 181,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -651,6 +651,14 @@
       "label": "ci/merge-gate.test.mjs",
       "kind": "test",
       "source": "tests/ci/merge-gate.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/native-gateway-smoke.test.mjs",
+      "label": "ci/native-gateway-smoke.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/native-gateway-smoke.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
