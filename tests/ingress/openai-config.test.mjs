@@ -91,6 +91,15 @@ test('pinned installer dry-run works through a symlinked current release', () =>
   }
 });
 
+test('importing the pinned installer with unrelated argv does not execute or throw', () => {
+  const imported = spawnSync(process.execPath, [
+    '--input-type=module', '-e', "await import('./packages/ingress-openai-tunnel/src/install-pinned.mjs')",
+    'not-an-existing-script-file',
+  ], { encoding: 'utf8' });
+  assert.equal(imported.status, 0, imported.stderr || imported.stdout);
+  assert.equal(imported.stdout, '');
+});
+
 test('missing/wrong binary, checksum, version and arch fail closed', () => {
   const lock = loadTunnelClientLock();
   fs.chmodSync(FAKE_BIN, 0o755);

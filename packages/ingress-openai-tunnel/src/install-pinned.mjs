@@ -57,7 +57,8 @@ export async function installPinned({ destDir, apply = false, fetchImpl = fetch,
 
 // Node resolves import.meta.url through the installed 'current' release symlink.
 // Compare physical paths so both direct and symlinked CLI invocations run.
-if (process.argv[1] && fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1])) {
+if (process.argv[1] && fs.existsSync(process.argv[1]) &&
+    fs.realpathSync(fileURLToPath(import.meta.url)) === fs.realpathSync(process.argv[1])) {
   const apply = process.argv.includes('--apply');
   const plan = await installPinned({ apply });
   process.stdout.write(`${JSON.stringify(plan)}\n`);
