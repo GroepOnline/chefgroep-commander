@@ -1,0 +1,41 @@
+name: Wiki video render smoke
+
+on:
+  pull_request:
+    paths:
+      - '.factory/video/wiki/chefgroep-commander/**'
+      - '.github/workflows/wiki-video-render-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install media dependencies
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Ensure headless browser
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: |
+          if command -v google-chrome || command -v chromium || command -v brave-browser; then
+            echo "Browser already installed"
+          else
+            npx playwright install chromium --with-deps
+            echo "VIDEO_BROWSER_BIN=$(node -p "require('playwright-core').chromium.executablePath()")" >> "$GITHUB_ENV"
+          fi
+      - name: Test launcher and real H264 render
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: sh test-hf.sh && sh test-render.sh
+      - name: Audit isolated dependency graph
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: npm audit --package-lock-only --audit-level=high

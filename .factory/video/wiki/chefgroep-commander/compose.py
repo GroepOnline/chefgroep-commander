@@ -66,6 +66,6 @@ script='const tl=gsap.timeline({paused:true});'+''.join(anims)+f'tl.fromTo(".pro
 # Progress transform is owned exclusively by GSAP.
 css=css.replace(';transform:scaleX(0)','')
 Path('index.html').write_text('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>ChefGroep Commander</title><style>'+css+'</style></head><body><div id="root" data-composition-id="main" data-start="0" data-width="1280" data-height="720" data-duration="'+str(duration)+'">'+''.join(chunks)+'<header><span class="brand mono">Factory</span><span class="context mono">REPOSITORY WALKTHROUGH / CHEFGROEP COMMANDER</span></header><div class="rail"><div class="progress"></div></div></div><script src="assets/gsap.min.js"></script><script>'+script+'</script></body></html>')
-Path('hyperframes.json').write_text(json.dumps({'$schema':'https://hyperframes.heygen.com/schema/hyperframes.json','composition':'index.html','width':1280,'height':720,'fps':24},indent=2)+'\n')
+Path('video-render.json').write_text(json.dumps({'composition':'index.html','width':1280,'height':720,'fps':24},indent=2)+'\n')
 Path('meta.json').write_text(json.dumps({'id':'chefgroep-commander','name':'ChefGroep Commander — repository walkthrough','duration':duration,'sourceSha':'603dc02ef0e2f53e3afc0c7ba91624359d8c4887','brandFallback':'Live guide and official assets returned HTTP 404. Fallback tokens, local Geist fonts and mono Factory label used.'},indent=2)+'\n')
 print('Composition',len(chunks),'scenes',round(duration,3),'seconds',Path('index.html').stat().st_size,'bytes')
