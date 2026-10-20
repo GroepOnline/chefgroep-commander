@@ -17,6 +17,8 @@ The service bearer must be held in an absolute, regular, non-symlinked private f
 
 The transport is bound to one active `Mcp-Session-Id`; session expiration or failed commands do not cause a retry. `await client.close()` requests deletion of the one MCP session. No generic `run_script`, Teleport, profile migration, machine takeover, or blanket CUA grant is supported.
 
+Streamable HTTP responses are accepted exactly as one JSON-RPC document: either an `application/json` body or the documented single response wrapped in a `text/event-stream` payload (one event, optionally split across `data:` lines). SSE `event:`/`id:`/`retry:` metadata is ignored, comments are tolerated, and a long-lived stream, chat stream, multiple responses per POST or an unknown SSE field is refused as an out-of-spec response.
+
 **Upstream license boundary:** `trycua/cua`'s Cua Driver is MIT, but `cua-spacesd`/Cua Spaces is FSL-1.1-MIT; this adapter vendors no FSL or AGPL implementation. Optional perception extension is excluded. Networked/proprietary deployment needs a separate license review.
 
 **Evidence:** `node --test tests/targets/cua-spaces-mcp.test.mjs` exercises mocked MCP connections and an attested CUA wrapper. It is not proof of a real GUI session, legitimate human approval, or production desktop input.

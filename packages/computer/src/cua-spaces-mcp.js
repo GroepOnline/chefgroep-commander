@@ -51,12 +51,7 @@ function boundedText(value) {
   return value;
 }
 
-async function readJson(response) {
-  if (!String(response.headers?.get?.('content-type') || '').toLowerCase().includes('application/json')) {
-    throw new CuaSpacesMcpError('Cua Spaces MCP must return application/json');
-  }
-  const length = Number(response.headers?.get?.('content-length') || 0);
-  if (length > MAX_RESPONSE_BYTES) throw new CuaSpacesMcpError('Cua Spaces MCP response exceeds size budget');
+async function readBody(response) {
   if (!response.body || typeof response.body.getReader !== 'function') {
     throw new CuaSpacesMcpError('Cua Spaces MCP response body unavailable');
   }
@@ -76,13 +71,109 @@ async function readJson(response) {
   } finally {
     try { await reader.cancel(); } catch { /* already closed */ }
   }
+  return Buffer.concat(chunks);
+}
+
+function parseRpcObject(text) {
   let value;
-  try { value = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  try { value = JSON.parse(text); }
   catch { throw new CuaSpacesMcpError('Cua Spaces MCP response is not valid JSON'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new CuaSpacesMcpError('Cua Spaces MCP response is not a JSON-RPC object');
   }
   return value;
+}
+
+// A JSON-RPC response inside an SSE frame is one `data:` field JSON document,
+// possibly split across several `data:` lines. Anything else is not accepted.
+function parseSseData(dataLines) {
+  return parseRpcObject(dataLines.join('\n'));
+}
+
+// Streamable HTTP POST responses may arrive as application/json or as a single
+// JSON-RPC response inside text/event-stream. Accept only those two shapes,
+// then stop reading the stream as soon as one complete response is decoded,
+// because POST responses that carry a chat event afterwards are not allowed in
+// a request/response MCP call.
+async function readRpcResponse(response) {
+  const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
+  if (contentType.includes('application/json')) {
+    return parseRpcObject((await readBody(response)).toString('utf8'));
+  }
+  if (!contentType.includes('text/event-stream')) {
+    throw new CuaSpacesMcpError('Cua Spaces MCP must return application/json or text/event-stream');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffered = '';
+  let dataLines = [];
+  let bytes = 0;
+  function eventHasJson() {
+    if (dataLines.length === 0) return null;
+    let decoded;
+    try {
+      decoded = parseRpcObject(dataLines.join('\n'));
+    } catch {
+      dataLines = [];
+      return null;
+    }
+    return decoded;
+  }
+  try {
+    while (true) {
+      const next = await reader.read();
+      if (next.done) {
+        const decoded = eventHasJson() ?? (buffered.length > 0 ? parseSseTrailing(buffered) : null);
+        if (decoded) return decoded;
+        throw new CuaSpacesMcpError('Cua Spaces MCP response stream ended without a JSON response');
+      }
+      bytes += next.value.byteLength;
+      if (bytes > MAX_RESPONSE_BYTES) {
+        throw new CuaSpacesMcpError('Cua Spaces MCP response exceeds size budget');
+      }
+      buffered += decoder.decode(next.value, { stream: true });
+      let index;
+      while ((index = buffered.indexOf('\n')) !== -1) {
+        let line = buffered.slice(0, index);
+        buffered = buffered.slice(index + 1);
+        if (line.endsWith('\r')) line = line.slice(0, -1);
+        if (line.startsWith(':') || line === '') {
+          const decoded = eventHasJson();
+          if (decoded) return decoded;
+          dataLines = [];
+          continue;
+        }
+        // Standard SSE metadata fields that are irrelevant for a single
+        // request/response cycle are ignored; anything else is rejected.
+        if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).replace(/^ /, ''));
+          continue;
+        }
+        if (/^(event|id|retry):/.test(line)) continue;
+        throw new CuaSpacesMcpError('Cua Spaces MCP response stream contained an SSE field that is not data-only');
+      }
+    }
+  } finally {
+    try { await reader.cancel(); } catch { /* stream already closed */ }
+  }
+}
+
+function parseSseTrailing(buffered) {
+  // The stream ended without a terminator; a final data-only frame still
+  // counts as one response, including data split across several lines.
+  const lines = [];
+  for (const raw of buffered.split('\n')) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (line.startsWith('data:')) {
+      lines.push(line.slice(5).replace(/^ /, ''));
+      continue;
+    }
+    if (line !== '') {
+      throw new CuaSpacesMcpError('Cua Spaces MCP response stream contained an SSE field that is not data-only');
+    }
+  }
+  if (lines.length === 0) throw new CuaSpacesMcpError('Cua Spaces MCP response stream ended without a JSON response');
+  return parseRpcObject(lines.join('\n'));
 }
 
 // Transport only. It never grants input rights, starts a daemon, or migrates profiles.
@@ -157,7 +248,7 @@ export class CuaSpacesMcpClient {
     if (minted && message?.method === 'initialize' && !this.#sessionId) {
       this.#sessionId = minted;
     }
-    const decoded = await readJson(response);
+    const decoded = await readRpcResponse(response);
     if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
       throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch');
     }
@@ -211,7 +302,12 @@ export class CuaSpacesMcpClient {
       if (!init.minted || !SESSION_ID.test(init.minted) ||
         init.result.protocolVersion !== '2025-06-18' ||
         init.result.serverInfo?.name !== 'cua-driver' ||
-        typeof init.result.capabilities?.tools !== 'object') {
+        !init.result.capabilities ||
+        typeof init.result.capabilities !== 'object' ||
+        Array.isArray(init.result.capabilities) ||
+        !init.result.capabilities.tools ||
+        typeof init.result.capabilities.tools !== 'object' ||
+        Array.isArray(init.result.capabilities.tools)) {
         throw new CuaSpacesMcpError('Cua Spaces MCP identity or protocol not verified');
       }
       this.#sessionId = init.minted;
