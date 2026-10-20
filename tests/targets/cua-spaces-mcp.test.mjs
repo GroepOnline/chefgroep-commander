@@ -257,6 +257,73 @@ test('CUA Spaces rejects JSON-RPC response id mismatch, redirection and oversize
   await assert.rejects(other.connect(), CuaSpacesMcpError);
 });
 
+test('CUA Spaces accepts the documented Streamable HTTP SSE response shape once per POST', async () => {
+  const api = server();
+  // MCP Streamable HTTP may answer any POST with text/event-stream. The JSON
+  // document may be one data field or split across several data lines that
+  // concatenate with newlines before decoding; exercise both variants.
+  const sse = (message, session = null, split = false) => {
+    let payload = JSON.stringify(message);
+    if (split) {
+      // SSE data lines may only split at a top-level boundary, never inside a
+      // string literal; exercise the documented form used by conforming servers.
+      const cut = payload.indexOf(',"serverInfo"');
+      payload = `data: ${payload.slice(0, cut)}\ndata: ${payload.slice(cut)}\n`;
+    } else {
+      payload = `event: message\ndata: ${payload}\n\n`;
+    }
+    return new Response(payload, {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream', ...(session ? { 'Mcp-Session-Id': session } : {}) },
+    });
+  };
+  api.setResponseHook((url, init) => {
+    if (init.method === 'DELETE') return null;
+    const msg = JSON.parse(init.body);
+    if (msg.method === 'initialize') {
+      return sse({
+        jsonrpc: '2.0', id: msg.id,
+        result: {
+          protocolVersion: '2025-06-18', serverInfo: { name: 'cua-driver', version: '0.28.0' },
+          capabilities: { tools: {} },
+        },
+      }, 'mcp-space-1', true);
+    }
+    if (msg.method === 'tools/list') {
+      return sse({ jsonrpc: '2.0', id: msg.id, result: { tools: [
+        ...['get_window_state', 'get_desktop_state', 'click', 'type_text', 'verify_state']
+          .map((name) => ({ name })),
+      ] } });
+    }
+    return sse({ jsonrpc: '2.0', id: msg.id, result: { ok: true, status: 'applied' } });
+  });
+
+  // Comment-only SSE frames with no data field are explicitly rejected.
+  const commentOnly = server();
+  commentOnly.setResponseHook(() => new Response(': pending\n\n', {
+    status: 200, headers: { 'Content-Type': 'text/event-stream' },
+  }));
+  await assert.rejects(client(commentOnly).connect(), /stream ended without a JSON response/);
+
+  const c = client(api);
+  const ready = await c.connect();
+  assert.equal(ready.ready, true);
+  assert.equal(ready.driver, 'cua-driver');
+  assert.equal(api.log[0].headers.Accept, 'application/json, text/event-stream');
+  assert.equal(api.log.at(-1).headers.Accept, 'application/json, text/event-stream');
+  assert.equal(api.log[0].headers['Mcp-Session-Id'], undefined);
+  assert.equal(api.log[2].headers['Mcp-Session-Id'], 'mcp-space-1');
+  assert.equal(api.log.at(-1).headers['Mcp-Session-Id'], 'mcp-space-1');
+  const result = await c.callTool({ name: 'get_desktop_state', arguments: { display_id: 'primary' } });
+  assert.deepEqual(result, { ok: true, status: 'applied' });
+  assert.deepEqual(api.log.filter((item) => item.body && item.method === 'POST')
+    .map((item) => JSON.parse(item.body).method),
+    ['initialize', 'notifications/initialized', 'tools/list', 'tools/call']);
+  assert.deepEqual(await c.close(), { closed: true });
+  const deletesOnly = api.log.filter((item) => item.method === 'DELETE').length;
+  assert.equal(deletesOnly, 1);
+});
+
 test('CUA Spaces transport is usable only through separate attested CUA window rights', async () => {
   const api = server();
   const mcp = client(api);
