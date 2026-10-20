@@ -18,7 +18,7 @@ These are product-direction documents. [STRATEGY.md](STRATEGY.md) remains the ne
 | What you want | Canonical starting point | Acceptance proof |
 | --- | --- | --- |
 | Inspect or execute on an enrolled device | [Operator alpha](docs/ALPHA-DELIVERY.md) + [Operating model](docs/OPERATING-MODEL.md) | Explicit device, policy denial tests and on-target result |
-| Connect from an ordinary ChatGPT web conversation | [ChatGPT App](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client |
+| ChatGPT App connector | [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#5-client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client |
 | See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md) | Source/digest and honest offline/unknown states |
 | Provision a disposable sandbox | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md) | Real provider/owner/TTL/command/cleanup receipt |
 | Perform consent-bound GUI actions | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface) | Real desktop window/snapshot plus explicit approval |
