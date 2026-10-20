@@ -550,12 +550,19 @@ export class SpaceSandboxProvider extends SandboxProvider {
       createdAt = new Date(previous.createdAt);
       body = structuredClone(previous.body);
     } else {
+      // Evict only intents whose sandbox has expired; never evict an active
+      // sandbox's guard, so a reused request_id keeps one payload/body.
       if (this.#createIntents.size >= 1024) {
-        this.#createIntents.delete(this.#createIntents.keys().next().value);
+        const nowMs = this.now();
+        for (const [intentKey, value] of [...this.#createIntents]) {
+          if (Date.parse(value.expiresAt) <= nowMs) this.#createIntents.delete(intentKey);
+          if (this.#createIntents.size < 1024) break;
+        }
       }
       this.#createIntents.set(key, {
         fingerprint,
         createdAt: createdAt.toISOString(),
+        expiresAt: expiresAt,
         body: structuredClone(body),
       });
     }

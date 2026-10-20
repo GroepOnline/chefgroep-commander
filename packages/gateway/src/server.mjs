@@ -1162,8 +1162,10 @@ export function createGateway(options) {
           return jsonRpcError(
             id,
             policyDenied ? -32003 : -32602,
-            err instanceof Error ? err.message : String(err),
-            policyDenied ? { code: 'POLICY_DENIED' } : undefined
+            policyDenied
+              ? 'SPACE target rejected by target policy'
+              : 'SPACE target preparation failed; inspect target before retrying',
+            { code: policyDenied ? 'POLICY_DENIED' : (typeof err?.code === 'string' ? err.code : 'SPACE_TARGET_FAILED') }
           );
         }
       }
@@ -2156,7 +2158,10 @@ export function createGateway(options) {
 
     let body;
     try {
-      if (identity.kind === 'oauth' && msg.method === 'tools/call') {
+      if (msg.method === 'tools/call' &&
+      (identity.kind === 'oauth' ||
+        msg.params?.name === 'target.prepare' ||
+        msg.params?.name === 'target.execute')) {
         taskSupervisor.auditStore?.append({
           type: 'gateway.request',
           action: msg.params.name,
@@ -2165,7 +2170,10 @@ export function createGateway(options) {
           device_id: deviceId,
           session_id: `mcp_${sessionId}`,
           job_id: `request_${crypto.randomUUID()}`,
-          redacted_summary: 'OAuth tool request authorized by gateway',
+          redacted_summary:
+            identity.kind === 'oauth'
+              ? 'OAuth tool request authorized by gateway'
+              : 'Gateway tool request authorized by gateway',
         });
       }
       body = await handleRpc(msg, sessionId, identity);

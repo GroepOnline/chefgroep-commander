@@ -305,14 +305,22 @@ export class SpaceCommandExecutor {
     const ledgerKey = `${owner}\u0000${id}\u0000${request_id}`;
     const previous = this.#ledger.get(ledgerKey);
     if (previous) {
-      if (previous !== fingerprint) {
+      if (previous.fingerprint !== fingerprint) {
         throw new TargetPolicyError('SPACE command replay changed the original request');
       }
     } else {
+      // Evict only entries whose sandbox has expired. Evicting active entries
+      // would break the request_id -> payload binding for the life of the
+      // process (the documented idempotency invariant); memory stays bounded
+      // by expired-sandbox cleanup plus the configured soft cap.
       if (this.#ledger.size >= this.#maxEntries) {
-        this.#ledger.delete(this.#ledger.keys().next().value);
+        const nowMs = this.#now();
+        for (const [key, value] of [...this.#ledger]) {
+          if (value.expiresAt <= nowMs) this.#ledger.delete(key);
+          if (this.#ledger.size < this.#maxEntries) break;
+        }
       }
-      this.#ledger.set(ledgerKey, fingerprint);
+      this.#ledger.set(ledgerKey, { fingerprint, expiresAt: expiry });
     }
     const key = createHash('sha256').update(JSON.stringify([
       'commander-space-command-v1', owner, id, request_id,
