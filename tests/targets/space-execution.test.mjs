@@ -193,6 +193,50 @@ test('SPACE command executor requires explicit authority, identity, running stat
     expires_at: new Date(NOW - 1).toISOString() } }, commandArgs), TargetPolicyError);
 });
 
+test('SPACE command replay under one request_id keeps one payload and refuses a changed command', async () => {
+  const calls = [];
+  const executor = new SpaceCommandExecutor({
+    now: () => NOW,
+    client: {
+      async get(sb) { calls.push(['get', sb]); return { sandbox_id: sb, status: 'running',
+        metadata: { commander_managed: 'disposable-v1', commander_owner: 'principal:operator',
+          commander_expires_at: expires_at } }; },
+      async command(sb, body, key) {
+        calls.push(['command', sb, body, key]);
+        return { session_id: id, process_id: id, attach };
+      },
+    },
+    stream: {
+      async attach(values) { calls.push(['attach', values]); return { verified: true, exit_code: 0 }; },
+    },
+    async authorize() { return true; },
+  });
+  const first = {
+    command: ['sh', '-c', 'printf one'],
+    timeout_ms: 5000,
+    request_id: 'run-stable',
+    owner_principal: 'principal:operator',
+  };
+  await executor.execute(target, first);
+  assert.equal(calls.filter(([method]) => method === 'command').length, 1);
+  // Identical replay re-issues the same body under the same deterministic key.
+  await executor.execute(target, first);
+  const commandCalls = calls.filter(([method]) => method === 'command');
+  assert.equal(commandCalls.length, 2, 'identical replay goes to the remote idempotency key');
+  assert.equal(commandCalls[0][3], commandCalls[1][3], 'same request_id always yields the same Idempotency-Key');
+  assert.deepEqual(commandCalls[0][2], commandCalls[1][2], 'same request_id always yields the same command body');
+  await assert.rejects(
+    executor.execute(target, { ...first, command: ['sh', '-c', 'printf two'] }),
+    TargetPolicyError,
+  );
+  assert.equal(calls.filter(([method]) => method === 'command').length, 2,
+    'a changed command never silently becomes a second command');
+  // Distinct request_id still yields a fresh deterministic Idempotency-Key.
+  await executor.execute(target, { ...first, request_id: 'run-two' });
+  const keys = new Set(calls.filter(([method]) => method === 'command').map(([, , , key]) => key));
+  assert.equal(keys.size, 2, 'two distinct request identities, two distinct Idempotency-Keys');
+});
+
 test('SPACE HTTP client POST command uses deterministic idempotency and never follows redirects', async () => {
   const calls = [];
   const client = new SpaceHttpClient({

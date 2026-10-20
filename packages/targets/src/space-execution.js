@@ -246,16 +246,21 @@ export class SpaceCommandExecutor {
   #stream;
   #authorize;
   #now;
-  constructor({ client, stream, authorize, now = () => Date.now() } = {}) {
+  #ledger;
+  #maxEntries;
+  constructor({ client, stream, authorize, now = () => Date.now(), maxEntries = 1024 } = {}) {
     if (!client || typeof client.command !== 'function' || typeof client.get !== 'function' ||
       !stream || typeof stream.attach !== 'function' || typeof authorize !== 'function' ||
-      typeof now !== 'function') {
+      typeof now !== 'function' ||
+      !Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > 65536) {
       throw new TypeError('SPACE command executor requires management, data-plane and policy authorization');
     }
     this.#client = client;
     this.#stream = stream;
     this.#authorize = authorize;
     this.#now = now;
+    this.#ledger = new Map();
+    this.#maxEntries = maxEntries;
   }
 
   async execute(target, { command, cwd, timeout_ms = 30000, request_id, owner_principal } = {}) {
@@ -290,6 +295,25 @@ export class SpaceCommandExecutor {
       throw new TargetPolicyError('SPACE sandbox runtime identity, owner, expiry or running state not verified');
     }
     const body = { command: [...command], timeout: Math.ceil(timeout_ms / 1000) + 's', ...(cwd ? { cwd } : {}) };
+    // A SPACE request_id binds to exactly one command payload for the life of
+    // this process. The remote layer further de-duplicates by the deterministic
+    // Idempotency-Key below; this local ledger refuses a *changed* payload
+    // under a stable request_id instead of silently running the newer command.
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      'commander-space-command-payload-v1', body,
+    ])).digest('hex');
+    const ledgerKey = `${owner}\u0000${id}\u0000${request_id}`;
+    const previous = this.#ledger.get(ledgerKey);
+    if (previous) {
+      if (previous !== fingerprint) {
+        throw new TargetPolicyError('SPACE command replay changed the original request');
+      }
+    } else {
+      if (this.#ledger.size >= this.#maxEntries) {
+        this.#ledger.delete(this.#ledger.keys().next().value);
+      }
+      this.#ledger.set(ledgerKey, fingerprint);
+    }
     const key = createHash('sha256').update(JSON.stringify([
       'commander-space-command-v1', owner, id, request_id,
     ])).digest('hex');
