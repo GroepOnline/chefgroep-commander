@@ -11,31 +11,61 @@ permissions:
   contents: read
 
 jobs:
+  # PR smoke: the isolated launcher contract plus a lockfile-only audit of the
+  # media dependency tree. Neither needs a browser or FFmpeg, so it runs on
+  # the same ephemeral OCI runners as the main CI suite.
+  media-audit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Audit isolated media dependency graph
+        run: npm audit --prefix .factory/video/wiki/chefgroep-commander --package-lock-only --audit-level=high
+      - name: Launcher isolation smoke
+        run: sh .factory/video/wiki/chefgroep-commander/test-hf.sh
+
+  # Real H.264 capture needs Chromium plus FFmpeg on the runner, and the
+  # default GitHub-hosted queue currently refuses to start jobs because of an
+  # organization billing/spending-limit failure ("The job was not started
+  # because recent account payments have failed or your spending limit needs
+  # to be increased"). Keep the expensive capture dispatch-only so pull
+  # requests stay green; run it manually once hosted runners are reachable, or
+  # point this job at a runner that has the browser and FFmpeg installed.
   render:
-    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          lfs: false
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22'
-      - name: Install media dependencies
+          node-version: '22.23.2'
+      - name: Install isolated media dependencies
         working-directory: .factory/video/wiki/chefgroep-commander
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Ensure FFmpeg toolchain
+        run: command -v ffmpeg && command -v ffprobe
       - name: Ensure headless browser
         working-directory: .factory/video/wiki/chefgroep-commander
         run: |
           if command -v google-chrome || command -v chromium || command -v brave-browser; then
             echo "Browser already installed"
           else
-            npx playwright install chromium --with-deps
+            npx --yes playwright@1.64.1 install chromium --with-deps
             echo "VIDEO_BROWSER_BIN=$(node -p "require('playwright-core').chromium.executablePath()")" >> "$GITHUB_ENV"
           fi
       - name: Test launcher and real H264 render
         working-directory: .factory/video/wiki/chefgroep-commander
         run: sh test-hf.sh && sh test-render.sh
-      - name: Audit isolated dependency graph
-        working-directory: .factory/video/wiki/chefgroep-commander
-        run: npm audit --package-lock-only --audit-level=high
