@@ -12,7 +12,7 @@
 | Published release | [v0.3.3](https://github.com/GroepOnline/chefgroep-commander/releases/tag/v0.3.3) published 2026-10-15 | Artifact publication, not installed identity or live parity |
 | Remote first-party ChatGPT | [#55](https://github.com/GroepOnline/chefgroep-commander/issues/55), [#191](https://github.com/GroepOnline/chefgroep-commander/issues/191) open | Code/tests or OAuth metadata alone do not prove ordinary ChatGPT web E2E |
 | Vendor retirement | [CHE-199 / #188](https://github.com/GroepOnline/chefgroep-commander/issues/188) open | M4 remains an acceptance dependency |
-| ChatGPT registered App IDs | [#211](https://github.com/GroepOnline/chefgroep-commander/pull/211) open | Fix is not integrated until merged and verified on live App |
+| ChatGPT registered App IDs | [#223](https://github.com/GroepOnline/chefgroep-commander/pull/223) open (consolidates superseded #211/#221) | Packaging/ID normalization is not integrated until merged and verified on the live App |
 | SPACE command route | [#214](https://github.com/GroepOnline/chefgroep-commander/pull/214) draft | Mock SSE/permission tests, not live KVM admission |
 | CUA Spaces transport | [#215](https://github.com/GroepOnline/chefgroep-commander/pull/215) draft | Mock transport, not approved desktop GUI session |
 | Public demo contract | [#216](https://github.com/GroepOnline/chefgroep-commander/pull/216) | Documentation/plan; no sandbox/frontend/deploy proof |
@@ -54,7 +54,7 @@ Parallel work **allowed:** UX prototyping, security tests, provider adapter R&D,
 
 **Outcome:** an ordinary ChatGPT web conversation (not only developer harness tests) attaches Commander as a registered app and successfully performs OAuth → discover → inspect → bounded execution → receipt → revoke.
 
-- Normalize canonical App IDs via [#211](https://github.com/GroepOnline/chefgroep-commander/pull/211).
+- Normalize canonical App IDs via [#223](https://github.com/GroepOnline/chefgroep-commander/pull/223), which consolidates the former #211/#221 app-ID and CIMD work.
 - One first-party gateway OAuth resource; verify metadata, JWKS, audience/scope, token refresh/revocation, `WWW-Authenticate` denial and cookie/bearer separation.
 - Use existing [CHATGPT-APP.md](CHATGPT-APP.md) workspace MCP UI, not a duplicate execution engine.
 - Test ChatGPT, CLI and stdio against same source SHA, target and authorization result.

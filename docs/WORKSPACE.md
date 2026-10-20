@@ -7,11 +7,13 @@ The only authoritative checkout root for an operation is the path returned by
 from another host or a dated migration note. Confirm `hostname`, `pwd -P`,
 `git rev-parse --show-toplevel`, branch, HEAD and origin before mutations.
 
-**Observed 2026-10-18 on weg54:** the main checkout root is
-`/home/joep/Code/GroepOnline/chefgroep-commander` (not a nested `repo/`
-directory), and linked worktrees include siblings under
-`/home/joep/Code/GroepOnline/.worktrees/chefgroep-commander/`.
-This is **weg54 evidence only**, not an assertion about the Joep laptop.
+**Observed verbatim 2026-10-19 on `bc-edge-1`:** there is no `/home/joep`; the
+only Commander checkout is a plain clone under `/home/ubuntu/Code/chefgroep-commander`
+with no registered linked worktrees. This is on-device evidence only, not a rule
+for the laptop or cloud/fleet checkouts: resolve `git rev-parse --show-toplevel`
+on the current device before mutations. Never infer a checkout layout from
+another host's snapshot, never nest a new Git repository inside a current Git
+root, and never create compatibility symlinks to conceal the actual root.
 
 **Dated 2026-10-14 workstation illustration:** a separate workstation review
 showed `chefgroep-commander/repo/` as a Git root with registered sibling
@@ -76,12 +78,15 @@ any runtime operation; never infer them from the editor's current directory.
 
 ## Isolation and stack procedure
 
-Joep isolates with registered linked worktrees under
-`../worktrees/chefgroep-commander/` relative to the `repo/` Git root.
-Do not nest linked worktrees inside the product checkout. The historical
-`../.worktrees/chefgroep-commander/` path belongs to the older layout described
-below and is not the current worktree path. Generic skill defaults do not
-override the recorded placement.
+Joep historically isolated with registered linked worktrees under
+`../worktrees/chefgroep-commander/` relative to the `repo/` Git root—that is
+the recorded laptop convention in `AGENTS.md`, not a rule every host repeats.
+`bc-edge-1` in 2026-10-19 has no linked worktrees at all; there, fresh session
+checkouts serve as isolation. Do not nest linked worktrees inside a product
+checkout, and do not recreate another host's path from this text: resolve the
+current device layout and follow it. The dated `../.worktrees/chefgroep-commander/` path belongs to the older
+2026-10-18 consolidation-record layout below and is not the current convention
+on any host this document has verified evidence for.
 
 Cloud isolation is sequential checkout of one pull-request head on the agent VM,
 not Joep’s sibling prefix. Do not add worktrees under `/workspace`. Restore
