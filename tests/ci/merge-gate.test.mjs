@@ -30,7 +30,7 @@ function jobBlock(source, id) {
 function assertOciFallbackSelector(block, label) {
   assert.match(
     block,
-    /^    runs-on:\n      group: \$\{\{ github\.event\.inputs\.runner_group \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ github\.event\.inputs\.runner_group == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m,
+    /^    runs-on:\n      group: \$\{\{ github\.event\.inputs\.runner_group \|\| vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ \(github\.event\.inputs\.runner_group \|\| vars\.COMMANDER_CI_RUNNER_GROUP\) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m,
     label
   );
 }

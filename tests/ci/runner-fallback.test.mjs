@@ -10,7 +10,7 @@ const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 
 const script = fs.readFileSync(path.join(ROOT, 'scripts/ci/dispatch-oci-fallback.sh'), 'utf8');
 const readme = fs.readFileSync(path.join(ROOT, 'deploy/ci-runners/README.md'), 'utf8');
 
-test('CI and CodeQL expose an explicit shared OCI fallback without changing PR defaults', () => {
+test('CI and CodeQL expose an explicit shared OCI fallback selected by variable or dispatch', () => {
   for (const [name, source] of [
     ['ci.yml', ci],
     ['codeql.yml', codeql],
@@ -22,13 +22,14 @@ test('CI and CodeQL expose an explicit shared OCI fallback without changing PR d
     const runsOn = (source.match(/^    runs-on:\s*$/gm) || []).length;
     const selectors = (
       source.match(
-        /^      group: \$\{\{ github\.event\.inputs\.runner_group \|\| 'commander-ci-ephemeral' \}\}$/gm
+        /^      group: \$\{\{ github\.event\.inputs\.runner_group \|\| vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}$/gm
       ) || []
     ).length;
     assert.equal(selectors, runsOn, `${name}: every job must use the fallback-aware selector`);
+    assert.match(source, /vars\.COMMANDER_CI_RUNNER_GROUP/, name);
     assert.match(
       source,
-      /^      labels: \$\{\{ github\.event\.inputs\.runner_group == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}$/m,
+      /^      labels: \$\{\{ \(github\.event\.inputs\.runner_group \|\| vars\.COMMANDER_CI_RUNNER_GROUP\) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}$/m,
       name
     );
     assert.doesNotMatch(source, /\b(ubuntu|windows|macos)-(latest|\d)/, name);

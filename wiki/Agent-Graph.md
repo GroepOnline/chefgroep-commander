@@ -2,6 +2,7 @@
 
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 > Generated from source; do not edit manually. SHA-256 input fingerprint: `57662051d81fc8e56c457a7ff94b558038c9dab5fe215ba2f51a35d915ab3201`. Source files: 168. Direct-import test files: 184.
 ||||||| parent of 1e12c527 (docs(graph): regenerate after OCI fallback workflow)
 > Generated from source; do not edit manually. SHA-256 input fingerprint: `d155ef4c4e668072d6c99c41d4da41e7e64b00bf5660e739b1b293e331d45009`. Source files: 168. Direct-import test files: 181.
@@ -13,6 +14,11 @@
 =======
 > Generated from source; do not edit manually. SHA-256 input fingerprint: `7cdf5a137df47af5786686ae22704df2c213a54b4f24d551c33e4473432385d8`. Source files: 168. Direct-import test files: 182.
 >>>>>>> 94bd70ef (fix(deps): carry security locks for the OCI fallback canary)
+||||||| parent of 91fe4f8c (fix(ci): select the shared OCI fallback by repository variable)
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `7cdf5a137df47af5786686ae22704df2c213a54b4f24d551c33e4473432385d8`. Source files: 168. Direct-import test files: 182.
+=======
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `6aae1fd601ba3636ba4def4ef27c49490005e16d8e5d5721542ed9e002604ba0`. Source files: 168. Direct-import test files: 182.
+>>>>>>> 91fe4f8c (fix(ci): select the shared OCI fallback by repository variable)
 
 ## Client and agent entrypoints
 
