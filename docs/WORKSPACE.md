@@ -78,15 +78,16 @@ any runtime operation; never infer them from the editor's current directory.
 
 ## Isolation and stack procedure
 
-Joep historically isolated with registered linked worktrees under
-`../worktrees/chefgroep-commander/` relative to the `repo/` Git root—that is
+Joep isolates with registered linked worktrees under
+`../worktrees/chefgroep-commander/` relative to the `repo/` Git root. That is
 the recorded laptop convention in `AGENTS.md`, not a rule every host repeats.
 `bc-edge-1` in 2026-10-19 has no linked worktrees at all; there, fresh session
-checkouts serve as isolation. Do not nest linked worktrees inside a product
-checkout, and do not recreate another host's path from this text: resolve the
-current device layout and follow it. The dated `../.worktrees/chefgroep-commander/` path belongs to the older
-2026-10-18 consolidation-record layout below and is not the current convention
-on any host this document has verified evidence for.
+checkouts serve as isolation. Do not nest linked worktrees inside the product checkout,
+and do not recreate another host's path from this text: resolve the current
+device layout and follow it. The dated
+`../.worktrees/chefgroep-commander/` path belongs to the older 2026-10-18
+consolidation-record layout below and is not the current convention on any host
+this document has verified evidence for.
 
 Cloud isolation is sequential checkout of one pull-request head on the agent VM,
 not Joep’s sibling prefix. Do not add worktrees under `/workspace`. Restore
