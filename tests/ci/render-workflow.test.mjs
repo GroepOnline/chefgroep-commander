@@ -58,9 +58,18 @@ test('Chromium runtime libraries are provisioned rootlessly for the disposable w
   assert.match(workflow, /Install pinned Chromium system libraries rootlessly/);
   assert.match(workflow, /bash scripts\/ci\/install-chromium-libs\.sh "\$VIDEO_BROWSER_BIN"/);
   assert.match(workflow, /LD_LIBRARY_PATH=%s/);
-  assert.match(chromiumLibs, /https:\/\/archive\.ubuntu\.com\/ubuntu/);
-  assert.match(chromiumLibs, /https:\/\/azure\.archive\.ubuntu\.com\/ubuntu/);
-  assert.match(chromiumLibs, /https:\/\/mirrors\.edge\.kernel\.org\/ubuntu/);
+  // Plain substring checks on purpose: an unanchored URL regex also matches a
+  // URL that merely embeds the mirror, which CodeQL flags as an insecure
+  // pattern even in a test.
+  assert.ok(chromiumLibs.includes('https://archive.ubuntu.com/ubuntu'), 'primary mirror');
+  assert.ok(
+    chromiumLibs.includes('https://azure.archive.ubuntu.com/ubuntu'),
+    'azure mirror'
+  );
+  assert.ok(
+    chromiumLibs.includes('https://mirrors.edge.kernel.org/ubuntu'),
+    'kernel mirror'
+  );
   assert.match(chromiumLibs, /apt-get "\$\{APT_OPTS\[@\]\}" update/);
   assert.match(chromiumLibs, /apt-get "\$\{APT_OPTS\[@\]\}" download/);
   assert.match(chromiumLibs, /dpkg-deb --extract/);
