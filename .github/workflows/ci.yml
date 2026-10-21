@@ -4,9 +4,11 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   # Stable per PR/ref so a new revision cancels superseded OCI work. Keep a
@@ -16,8 +18,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pr-policy:
+    # One cheap read-only admission check before any large build or test.
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
+    timeout-minutes: 3
+    outputs:
+      lane: ${{ steps.scope.outputs.lane }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Classify PR scope and size
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/pr-policy.mjs
+      - name: Admission policy tests
+        run: node --test .github/scripts/pr-policy.test.mjs
   quality:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -75,7 +101,8 @@ jobs:
         run: find scripts deploy -type f -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning -x
 
   node-tests:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -113,8 +140,8 @@ jobs:
 
   node-compat:
     # Both runner slots share two vCPUs. Avoid competing full Node suites.
-    needs: [node-tests]
-    if: always() && !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    needs: [pr-policy, node-tests]
+    if: always() && !cancelled() && needs.pr-policy.result == 'success' && needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -152,7 +179,8 @@ jobs:
           npm test
 
   native:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -183,7 +211,8 @@ jobs:
         run: cargo test --workspace --locked
 
   security:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -213,7 +242,8 @@ jobs:
         run: zizmor --no-online-audits .github/workflows/*.yml
 
   artifact-smoke:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -273,7 +303,7 @@ jobs:
     # Failed dependencies must still produce a red gate, but a superseded run
     # must release its concurrency slot without waiting for another OCI runner.
     if: always() && !cancelled()
-    needs: [quality, node-tests, node-compat, native, security, artifact-smoke]
+    needs: [pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -281,6 +311,8 @@ jobs:
     steps:
       - name: Require every mandatory job to succeed
         env:
+          POLICY_RESULT: ${{ needs.pr-policy.result }}
+          POLICY_LANE: ${{ needs.pr-policy.outputs.lane }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           NODE_RESULT: ${{ needs.node-tests.result }}
           NODE_COMPAT_RESULT: ${{ needs.node-compat.result }}
@@ -289,6 +321,18 @@ jobs:
           ARTIFACT_RESULT: ${{ needs.artifact-smoke.result }}
         run: |
           set -euo pipefail
+          if [[ "$POLICY_RESULT" != "success" ]]; then
+            echo "merge-gate: PR admission failed ($POLICY_RESULT)" >&2
+            exit 1
+          fi
+          if [[ "$POLICY_LANE" == "docs" ]]; then
+            echo "merge-gate: safe documentation-only PR; full test matrix not required"
+            exit 0
+          fi
+          if [[ "$POLICY_LANE" != "code" ]]; then
+            echo "merge-gate: unexpected PR lane ($POLICY_LANE)" >&2
+            exit 1
+          fi
           for result in "$QUALITY_RESULT" "$NODE_RESULT" "$NODE_COMPAT_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "merge-gate blocked: mandatory job result was $result"
