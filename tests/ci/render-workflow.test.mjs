@@ -17,6 +17,10 @@ const launcher = fs.readFileSync(
   path.join(ROOT, '.factory/video/wiki/chefgroep-commander/hf.sh'),
   'utf8'
 );
+const chromiumLibs = fs.readFileSync(
+  path.join(ROOT, 'scripts/ci/install-chromium-libs.sh'),
+  'utf8'
+);
 
 test('media render runs on pull requests and only on OCI runner groups', () => {
   assert.match(
@@ -51,10 +55,16 @@ test('headless Chromium install is rootless and the sandbox exception is explici
 
 test('Chromium runtime libraries are provisioned rootlessly for the disposable worker', () => {
   assert.match(workflow, /Install pinned Chromium system libraries rootlessly/);
-  assert.match(workflow, /apt-get "\$\{APT_OPTS\[@\]\}" update/);
-  assert.match(workflow, /apt-get "\$\{APT_OPTS\[@\]\}" download/);
-  assert.match(workflow, /dpkg-deb --extract/);
-  assert.match(workflow, /ldd "\$VIDEO_BROWSER_BIN"/);
+  assert.match(workflow, /bash scripts\/ci\/install-chromium-libs\.sh "\$VIDEO_BROWSER_BIN"/);
   assert.match(workflow, /LD_LIBRARY_PATH=%s/);
+  assert.match(chromiumLibs, /https:\/\/archive\.ubuntu\.com\/ubuntu/);
+  assert.match(chromiumLibs, /https:\/\/azure\.archive\.ubuntu\.com\/ubuntu/);
+  assert.match(chromiumLibs, /https:\/\/mirrors\.edge\.kernel\.org\/ubuntu/);
+  assert.match(chromiumLibs, /apt-get "\$\{APT_OPTS\[@\]\}" update/);
+  assert.match(chromiumLibs, /apt-get "\$\{APT_OPTS\[@\]\}" download/);
+  assert.match(chromiumLibs, /dpkg-deb --extract/);
+  assert.match(chromiumLibs, /ldd "\$BROWSER"/);
+  assert.match(chromiumLibs, /LD_LIBRARY_PATH="\$SHIM"/);
+  assert.doesNotMatch(chromiumLibs, /sudo\s+/);
   assert.match(launcher, /LD_LIBRARY_PATH="\$\{LD_LIBRARY_PATH:-\}"/);
 });
