@@ -73,10 +73,12 @@ async function render(argv) {
   // Chrome's Unix domain socket path is limited (~108 bytes). Playwright creates
   // private temporary profiles; keep that parent path short even in deep worktrees.
   process.env.TMPDIR = '/tmp';
+  const launchArgs = ['--disable-dev-shm-usage', '--allow-file-access-from-files', '--no-first-run'];
+  if (process.env.VIDEO_BROWSER_NO_SANDBOX === '1') launchArgs.push('--no-sandbox');
   const browser = await chromium.launch({
     executablePath: browserPath,
     headless: true,
-    args: ['--disable-dev-shm-usage', '--allow-file-access-from-files', '--no-first-run']
+    args: launchArgs
   });
   let encoder;
   try {

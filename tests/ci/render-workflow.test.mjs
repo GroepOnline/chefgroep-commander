@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const workflow = fs.readFileSync(
+  path.join(ROOT, '.github/workflows/wiki-video-render-smoke.yml'),
+  'utf8'
+);
+const renderer = fs.readFileSync(
+  path.join(ROOT, '.factory/video/wiki/chefgroep-commander/render.mjs'),
+  'utf8'
+);
+const launcher = fs.readFileSync(
+  path.join(ROOT, '.factory/video/wiki/chefgroep-commander/hf.sh'),
+  'utf8'
+);
+
+test('media render runs on pull requests and only on OCI runner groups', () => {
+  assert.match(
+    workflow,
+    /^  pull_request:\n    paths:\n      - '\.factory\/video\/wiki\/chefgroep-commander\/\*\*'/m
+  );
+  assert.match(workflow, /oci-primary/);
+  assert.match(workflow, /oci-shared-fallback/);
+  assert.match(workflow, /chefgroep-ci-ephemeral/);
+  assert.match(workflow, /chefgroep-ci-oci/);
+  assert.doesNotMatch(workflow, /github\.event_name == 'workflow_dispatch'/);
+  assert.doesNotMatch(workflow, /\b(ubuntu|windows|macos)-(latest|\d)/);
+  assert.doesNotMatch(workflow, /--with-deps/);
+  assert.doesNotMatch(workflow, /sudo\s+/);
+});
+
+test('render job installs and verifies a pinned rootless FFmpeg toolchain', () => {
+  assert.match(workflow, /FFMPEG_SHA256: [0-9a-f]{64}/);
+  assert.match(workflow, /sha256sum --check --status/);
+  assert.match(workflow, /--strip-components=2/);
+  assert.match(workflow, /node_modules\/node-linux-x64\/bin/);
+  assert.match(workflow, /ln -sf "\$DEST\/ffmpeg"/);
+  assert.match(workflow, /ln -sf "\$DEST\/ffprobe"/);
+});
+
+test('headless Chromium install is rootless and the sandbox exception is explicit', () => {
+  assert.match(workflow, /playwright@1\.64\.1 install chromium/);
+  assert.match(workflow, /VIDEO_BROWSER_NO_SANDBOX=1/);
+  assert.match(renderer, /process\.env\.VIDEO_BROWSER_NO_SANDBOX === '1'/);
+  assert.match(launcher, /VIDEO_BROWSER_NO_SANDBOX="\$\{VIDEO_BROWSER_NO_SANDBOX:-\}"/);
+});

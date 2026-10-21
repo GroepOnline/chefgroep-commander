@@ -18,7 +18,13 @@ On Linux, install Chromium, Chrome or Brave, and FFmpeg/ffprobe. In this directo
     sh test-render.sh
     sh hf.sh render -o out/new-render.mp4
 
-Set VIDEO_BROWSER_BIN to an absolute browser executable if it is not on PATH. The launcher passes only that browser path into a minimal scrubbed runtime environment. Browser HTTP(S) requests are blocked during capture; fonts/scripts are loaded from local repository files.
+Set VIDEO_BROWSER_BIN to an absolute browser executable if it is not on PATH. The launcher passes only that browser path into a minimal scrubbed runtime environment. Browser HTTP(S) requests are blocked during capture; fonts/scripts are loaded from local repository files. The launcher exits before capture unless the browser path exists, and `VIDEO_BROWSER_NO_SANDBOX=1` is only needed on disposable CI workers without a usable Chromium sandbox.
+
+## CI rendering
+
+`.github/workflows/wiki-video-render-smoke.yml` runs the real H.264 render on our own ephemeral OCI runners, both for pull requests that touch this directory and for manual dispatch. The worker has no preinstalled media toolchain, so the job downloads a pinned, SHA-256-verified FFmpeg/ffprobe build into `RUNNER_TEMP`, installs the pinned Playwright Chromium rootlessly, and exposes both to the isolated launcher. It does not use GitHub-hosted runners, `sudo`, Docker, or `--with-deps`.
+
+If the dedicated `commander-ci-ephemeral` queue is unavailable, dispatch the exact branch head with `-f runner=oci-shared-fallback`. That selects the admitted shared OCI ephemeral group; pull requests always use the dedicated group.
 
 Options: --start, --duration, --fps, -c, and --no-audio allow bounded exports. Full rendering uses the Git LFS-managed assets/narration-normalized.wav; run git lfs pull before rendering if the file is a pointer. test-render.sh renders one second of the *actual* repo composition, with narration disabled, and asserts codec, dimensions, framerate, duration, and output bytes using ffprobe.
 
