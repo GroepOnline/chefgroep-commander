@@ -473,6 +473,36 @@ function readBody(req) {
   });
 }
 
+/**
+ * SPACE ownership needs a per-caller identity. The static gateway bearer is one
+ * shared secret for every holder, so it can never prove that a caller owns a
+ * sandbox; only an OAuth principal, whose id is unique per caller, can. Anonymous
+ * and static-bearer callers therefore fail closed for SPACE.
+ */
+function spaceCallerIdentity(identity) {
+  if (identity?.kind !== 'oauth') return null;
+  const principalId = identity?.principal?.id;
+  if (typeof principalId !== 'string' || !principalId) return null;
+  return Object.freeze({
+    principalId,
+    owner: spaceOwnerPrincipal(principalId),
+  });
+}
+
+/**
+ * The SPACE owner string is a bounded, whitespace-free projection of the caller
+ * principal. The raw principal id is not a safe owner: it can exceed the owner
+ * bound or contain whitespace, and it would leak the caller subject into SPACE
+ * metadata. The projection stays stable per principal, so ownership checks and
+ * idempotency keys keep working.
+ */
+function spaceOwnerPrincipal(principalId) {
+  return 'oauth:' + crypto
+    .createHash('sha256')
+    .update('commander-space-owner-v1\0' + principalId)
+    .digest('hex');
+}
+
 function toolsList({ targetFabric = null, targetExecutionEnabled = false } = {}) {
   const tools = [
     {
@@ -739,9 +769,11 @@ export function createGateway(options) {
   const remoteBound = treatBindAsRemote || isRemoteGatewayBind({ host, fleetHost });
   const authConfigured = Boolean(bearerToken || oauth || remoteBound);
   const targetExecutionEnabled = options.targetExecutionEnabled === true;
+  // SPACE command admission needs a per-caller identity. A shared bearer is one
+  // secret for every holder, so it cannot carry sandbox ownership.
   if (targetExecutionEnabled && (!options.targetFabric || typeof options.targetFabric.executeCommand !== 'function' ||
-      (!bearerToken && !oauth))) {
-    throw new Error('target.execute requires an authenticated gateway and an admitted target executor');
+      !oauth)) {
+    throw new Error('target.execute requires an OAuth-authenticated gateway and an admitted target executor');
   }
   const staticIdentity = Object.freeze({
     kind: 'static',
@@ -1136,20 +1168,21 @@ export function createGateway(options) {
         // Match the fabric's own provider normalization (trimmed text), so a padded
         // provider such as " space" cannot skip caller binding yet still reach SPACE.
         const spaceTarget = typeof args.provider === 'string' && args.provider.trim() === 'space';
-        if (spaceTarget &&
-          (!authenticatedCaller || typeof identity.principal?.id !== 'string')) {
-          return jsonRpcError(id, -32007, 'SPACE targets require an authenticated caller',
+        const spaceCaller = spaceTarget ? spaceCallerIdentity(identity) : null;
+        if (spaceTarget && !spaceCaller) {
+          return jsonRpcError(id, -32007,
+            'SPACE targets require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
             { code: 'SPACE_AUTH_REQUIRED' });
         }
         if (spaceTarget &&
           [args.owner_principal, args.principal_id].some((principal) =>
-            principal != null && principal !== identity.principal.id)) {
+            principal != null && principal !== spaceCaller.principalId)) {
           return jsonRpcError(id, -32003, 'SPACE ownership is bound to the authenticated caller',
             { code: 'POLICY_DENIED' });
         }
         try {
           const input = spaceTarget
-            ? { ...args, owner_principal: identity.principal.id, principal_id: identity.principal.id }
+            ? { ...args, owner_principal: spaceCaller.owner, principal_id: spaceCaller.owner }
             : args;
           const target = await targetFabric.prepare(input);
           return jsonRpcResult(id, {
@@ -1171,14 +1204,16 @@ export function createGateway(options) {
       }
       if (name === 'target.execute') {
         if (!targetExecutionEnabled) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
-        if (!authenticatedCaller || typeof identity.principal?.id !== 'string') {
-          return jsonRpcError(id, -32007, 'SPACE commands require an authenticated caller',
+        const spaceCaller = spaceCallerIdentity(identity);
+        if (!spaceCaller) {
+          return jsonRpcError(id, -32007,
+            'SPACE commands require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
             { code: 'SPACE_AUTH_REQUIRED' });
         }
         if (!args || typeof args !== 'object' || Array.isArray(args) ||
           Object.keys(args).some((key) => !['target', 'request_id', 'command', 'cwd', 'timeout_ms'].includes(key)) ||
           args.target?.provider !== 'space' ||
-          args.target?.evidence?.owner_principal !== identity.principal.id) {
+          args.target?.evidence?.owner_principal !== spaceCaller.owner) {
           return jsonRpcError(id, -32003, 'SPACE target identity or owner does not match caller',
             { code: 'POLICY_DENIED' });
         }
@@ -1188,7 +1223,7 @@ export function createGateway(options) {
             cwd: args.cwd,
             timeout_ms: args.timeout_ms,
             request_id: args.request_id,
-            owner_principal: identity.principal.id,
+            owner_principal: spaceCaller.owner,
           });
           if (result?.verified !== true || result.exit_code !== 0) {
             return jsonRpcError(id, -32002, 'SPACE command completion could not be verified',

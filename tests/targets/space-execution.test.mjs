@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   SpaceCommandError,
@@ -384,4 +387,28 @@ test('SPACE fabric command entrypoint remains opt-in and is never a lifecycle ca
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], target);
   assert.equal(calls[0][1], request);
+});
+
+test('the expiry reconciler is not blocked by command admission', async () => {
+  const script = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..', '..', 'scripts', 'space-reconcile.mjs',
+  );
+  const result = spawnSync(process.execPath, [script], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      COMMANDER_SPACE_TARGETS: '1',
+      COMMANDER_SPACE_COMMANDS: '1',
+      SPACE_API_URL: 'http://127.0.0.1:8080',
+      SPACE_API_TOKEN: 'management-secret-test-token-012345',
+      SPACE_TEMPLATE: 'seed:0.8.0',
+    },
+  });
+  assert.equal(result.status, 1);
+  // Command admission is a command-path concern. The reconciler must reach the
+  // ownership proof instead of failing on a missing command authorizer.
+  assert.doesNotMatch(result.stderr, /SPACE_CONFIG_INVALID|policy authorizer/);
+  assert.match(result.stderr, /SPACE_RECOVERY_REQUIRED/);
+  assert.match(result.stderr, /independent ownership proof/);
 });

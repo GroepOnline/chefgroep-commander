@@ -776,19 +776,34 @@ export class SpaceSandboxProvider extends SandboxProvider {
   }
 }
 
+/**
+ * Build the SPACE provider.
+ *
+ * `commandsEnabled` is an explicit per-caller decision. `null` (the default)
+ * follows COMMANDER_SPACE_COMMANDS; `false` builds a lifecycle-only provider
+ * that can never execute a command, so maintenance paths such as expiry
+ * reconciliation are not blocked by command admission. `true` still requires an
+ * explicit policy authorizer: commands never run without one.
+ */
 export function createSpaceSandboxProvider({
   env = process.env,
   fetchImpl = globalThis.fetch,
   verifyOwnership,
   authorizeCommand = null,
+  commandsEnabled = null,
 } = {}) {
+  if (commandsEnabled !== null && typeof commandsEnabled !== 'boolean') {
+    throw new TypeError('SPACE commandsEnabled must be a boolean or null');
+  }
   const config = validatedConfiguration(env);
   const client = new SpaceHttpClient({ apiUrl: config.apiUrl, token: config.token, fetchImpl });
-  const commandsEnabled = env.COMMANDER_SPACE_COMMANDS === '1';
-  if (commandsEnabled && typeof authorizeCommand !== 'function') {
+  const commands = commandsEnabled === null
+    ? env.COMMANDER_SPACE_COMMANDS === '1'
+    : commandsEnabled;
+  if (commands && typeof authorizeCommand !== 'function') {
     throw new SpaceConfigError('SPACE command admission requires an explicit policy authorizer');
   }
-  const stream = commandsEnabled
+  const stream = commands
     ? new SpaceEventStream({
         dataPlaneUrl: env.SPACE_DATA_PLANE_URL,
         approvedHosts: String(env.COMMANDER_SPACE_APPROVED_DATA_HOSTS || '')
@@ -796,7 +811,7 @@ export function createSpaceSandboxProvider({
         fetchImpl,
       })
     : null;
-  const commandExecutor = commandsEnabled
+  const commandExecutor = commands
     ? new SpaceCommandExecutor({ client, stream, authorize: authorizeCommand })
     : null;
   return new SpaceSandboxProvider({

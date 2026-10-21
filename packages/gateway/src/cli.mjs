@@ -185,8 +185,10 @@ const spaceCommandsEnabled = process.env.COMMANDER_SPACE_COMMANDS === '1';
 if (spaceCommandsEnabled && !spaceTargetsEnabled) {
   throw new Error('COMMANDER_SPACE_COMMANDS=1 requires COMMANDER_SPACE_TARGETS=1');
 }
-if (spaceCommandsEnabled && !incomingBearerToken && !oauth) {
-  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires a configured authenticated gateway');
+// A shared bearer cannot prove that one caller owns a sandbox, so SPACE command
+// admission requires OAuth, where the principal id is unique per caller.
+if (spaceCommandsEnabled && !oauth) {
+  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires OAuth authentication; a shared bearer cannot own a sandbox');
 }
 const enabledTargetProviders = [];
 let targetFabric = daytonaTargetsEnabled
@@ -198,8 +200,7 @@ if (spaceTargetsEnabled) {
     authorizeCommand: spaceCommandsEnabled
       ? async (grant) => grant?.capability === 'sandbox.command' &&
           typeof grant.owner_principal === 'string' &&
-          (grant.owner_principal.startsWith('oauth:') ||
-            grant.owner_principal === 'static:gateway-bearer')
+          grant.owner_principal.startsWith('oauth:')
       : null,
   });
   if (targetFabric) targetFabric.register(spaceProvider);

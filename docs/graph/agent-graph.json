@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "cebb782a1771fb0780c35350d42fe77eeb4101fcbb85e70afe0943763f8fa916",
+  "input_sha256": "f7f66f86c7420bc550974b2b10af0be1576df20001b5e3dca2cd734aa74e4df3",
   "source_files": 168,
   "test_files": 183,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2604,7 +2604,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 527
+          "line": 557
         }
       ]
     },
@@ -2616,7 +2616,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 543
+          "line": 573
         }
       ]
     },
@@ -2628,7 +2628,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 479
+          "line": 509
         }
       ]
     },
@@ -2640,7 +2640,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 629
+          "line": 659
         }
       ]
     },
@@ -2652,7 +2652,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 609
+          "line": 639
         }
       ]
     },
@@ -2664,7 +2664,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 643
+          "line": 673
         }
       ]
     },
@@ -2676,11 +2676,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 561
+          "line": 591
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1099
+          "line": 1131
         }
       ]
     },
@@ -4176,11 +4176,11 @@
       "evidence": [
         {
           "path": "tests/gateway/space-command.test.mjs",
-          "line": 4
+          "line": 5
         },
         {
           "path": "tests/gateway/space-command.test.mjs",
-          "line": 5
+          "line": 6
         }
       ]
     },

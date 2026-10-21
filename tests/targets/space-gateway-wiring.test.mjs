@@ -105,3 +105,57 @@ test('SPACE executor composition rejects absent policy and unapproved data-plane
   });
   assert.equal(disabled.commandExecutor, null);
 });
+
+test('command admission never blocks a lifecycle-only provider', async () => {
+  // A maintenance caller (expiry reconciliation) must be able to build the
+  // provider while commands are enabled in the environment. Commands stay
+  // impossible: an explicit authorizer is still required to enable them.
+  const lifecycle = createSpaceSandboxProvider({ env: BASE_ENV, commandsEnabled: false });
+  assert.equal(lifecycle.commandExecutor, null);
+  await assert.rejects(
+    lifecycle.executeCommand({ provider: 'space' }, { command: ['true'] }),
+    /disabled until operator admission/,
+  );
+  assert.throws(() => createSpaceSandboxProvider({ env: BASE_ENV, commandsEnabled: true }), SpaceConfigError);
+  assert.throws(() => createSpaceSandboxProvider({
+    env: BASE_ENV, commandsEnabled: 'yes',
+  }), TypeError);
+});
+
+test('the gateway owner projection is a valid SPACE owner', async () => {
+  const capture = [];
+  const provider = createSpaceSandboxProvider({
+    env: BASE_ENV,
+    fetchImpl: async (url, init) => {
+      capture.push({ url, body: init.body });
+      if (url.endsWith('/v1/sandboxes') && init.method === 'POST') {
+        const body = JSON.parse(init.body);
+        capture.metadata = body.metadata;
+        return new Response(JSON.stringify({ sandbox_id: 'sbx_owner', operation_id: 'op_owner' }));
+      }
+      if (url.endsWith('/v1/operations/op_owner')) {
+        return new Response(JSON.stringify({ status: 'succeeded' }));
+      }
+      if (url.endsWith('/v1/sandboxes/sbx_owner')) {
+        return new Response(JSON.stringify({
+          sandbox_id: 'sbx_owner', status: 'running', metadata: capture.metadata,
+        }));
+      }
+      throw new Error('unexpected SPACE endpoint');
+    },
+    authorizeCommand: async () => true,
+  });
+  const fabric = new TargetFabric({ providers: [provider] });
+  const owner = 'oauth:' + 'a'.repeat(64);
+  const target = await fabric.prepare({
+    provider: 'space', profile: 'ci', name: 'owned', request_id: 'prepare-owner',
+    owner_principal: owner, disposable: true, ttl_minutes: 30,
+  });
+  assert.equal(target.evidence.owner_principal, owner);
+  // The raw OAuth principal id is not a safe owner: it can contain whitespace
+  // or exceed the owner bound. The gateway projects it before it reaches here.
+  await assert.rejects(fabric.prepare({
+    provider: 'space', profile: 'ci', name: 'owned', request_id: 'prepare-raw',
+    owner_principal: 'oauth:["internal","alice smith"]', disposable: true, ttl_minutes: 30,
+  }), /owner_principal must be a bounded non-empty identifier/);
+});
