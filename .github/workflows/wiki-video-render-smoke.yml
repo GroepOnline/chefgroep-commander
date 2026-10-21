@@ -144,6 +144,17 @@ jobs:
             tail -n 50 "$APT/update.log"
             exit 1
           fi
+          printf 'apt lists: %s files\n' "$(find "$APT/lists" -type f | wc -l)"
+          tail -n 8 "$APT/update.log"
+          # Prefer the job-local lists. Some runner images already ship usable
+          # system lists; fall back to those if the local mirror is incomplete.
+          if ! apt-cache "${APT_OPTS[@]}" show libasound2t64 >/dev/null 2>&1 &&
+             ! apt-cache "${APT_OPTS[@]}" show libasound2 >/dev/null 2>&1 &&
+             apt-cache show libasound2t64 >/dev/null 2>&1; then
+            printf '%s\n' 'job-local apt lists unusable; using system lists' >&2
+            APT_OPTS=()
+          fi
+          apt-cache "${APT_OPTS[@]}" policy libasound2t64 2>&1 | head -n 5 || true
           # Ubuntu 24.04 renamed several runtime packages with the t64 suffix.
           # Pick whichever variant this disposable worker actually provides.
           pick_pkg() {
