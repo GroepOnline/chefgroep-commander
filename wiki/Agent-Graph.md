@@ -1,6 +1,12 @@
 # Generated agent, tool and CI graph
 
+<<<<<<< HEAD
 > Generated from source; do not edit manually. SHA-256 input fingerprint: `57662051d81fc8e56c457a7ff94b558038c9dab5fe215ba2f51a35d915ab3201`. Source files: 168. Direct-import test files: 184.
+||||||| parent of 1e12c527 (docs(graph): regenerate after OCI fallback workflow)
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `d155ef4c4e668072d6c99c41d4da41e7e64b00bf5660e739b1b293e331d45009`. Source files: 168. Direct-import test files: 181.
+=======
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `baaf738cf4497b54d32096490a3e237d0f10a5aca56f8d0da442337cb845a4ad`. Source files: 168. Direct-import test files: 182.
+>>>>>>> 1e12c527 (docs(graph): regenerate after OCI fallback workflow)
 
 ## Client and agent entrypoints
 
@@ -86,7 +92,13 @@ All 9 documented client entries originate from README.md and client documentatio
 - rust: 2
 - skill: 13
 - surface: 5
+<<<<<<< HEAD
 - test: 184
+||||||| parent of 1e12c527 (docs(graph): regenerate after OCI fallback workflow)
+- test: 181
+=======
+- test: 182
+>>>>>>> 1e12c527 (docs(graph): regenerate after OCI fallback workflow)
 - tool: 7
 - workflow: 2
 
