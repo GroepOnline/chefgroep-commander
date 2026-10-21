@@ -19,6 +19,7 @@ digraph ChefCommander {
   "job:ci:native" [label="native",group="job"];
   "job:ci:node-compat" [label="node-compat",group="job"];
   "job:ci:node-tests" [label="node-tests",group="job"];
+  "job:ci:pr-policy" [label="pr-policy",group="job"];
   "job:ci:pull_request" [label="pull_request",group="job"];
   "job:ci:push" [label="push",group="job"];
   "job:ci:quality" [label="quality",group="job"];
@@ -159,6 +160,7 @@ digraph ChefCommander {
   "workflow:ci" -> "job:ci:native" [label="declares-job"];
   "workflow:ci" -> "job:ci:node-compat" [label="declares-job"];
   "workflow:ci" -> "job:ci:node-tests" [label="declares-job"];
+  "workflow:ci" -> "job:ci:pr-policy" [label="declares-job"];
   "workflow:ci" -> "job:ci:pull_request" [label="declares-job"];
   "workflow:ci" -> "job:ci:push" [label="declares-job"];
   "workflow:ci" -> "job:ci:quality" [label="declares-job"];
