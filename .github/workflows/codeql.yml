@@ -37,8 +37,8 @@ jobs:
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true && github.event.pull_request.changed_files <= 50 && github.event.pull_request.commits <= 20 && github.event.pull_request.additions <= 2000 && github.event.pull_request.deletions <= 2000)
     name: Analyze (${{ matrix.language }})
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 45
     permissions:
       contents: read

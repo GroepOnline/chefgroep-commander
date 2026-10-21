@@ -55,6 +55,8 @@ jobs:
   # repository variable COMMANDER_RENDER_RUNNER=oci-shared-fallback or dispatch
   # the same SHA with `-f runner=oci-shared-fallback`; both select the proven
   # shared OCI ephemeral group. Pull requests default to the dedicated group.
+  # CI/CodeQL use the parallel COMMANDER_CI_RUNNER_GROUP switch documented in
+  # deploy/ci-runners/README.md.
   render:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on:
