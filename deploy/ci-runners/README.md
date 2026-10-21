@@ -23,7 +23,9 @@ plane reachability.
 This table describes source configuration, not live capacity or admission proof.
 The workflow files own selectors and permissions; ChefFactory owns the existing
 OCI/ARC infrastructure. A queued job is not a reason to recreate retired hosts,
-add another coordinator, or borrow a different product's runner group.
+add another coordinator, or silently borrow a different product's runner group.
+The only admitted exception is the explicit shared OCI fallback below; it is
+never selected implicitly by a pull request.
 
 | Jobs / workflow                                 | Runner group / label                                                                                        | Trust and output boundary                                                                                                                                             |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,6 +42,28 @@ the retired Azure Spot CI labels. The publication evidence probe runs isolated o
 to reuse a legacy PR host. Auth and ChefFactory have their own workflow/group contracts and
 may not silently fall back to the Commander pool. Group membership, selected repositories
 and allowed workflow refs require fresh authorized GitHub readback, not inference from labels.
+
+## Admitted shared OCI fallback
+
+`commander-ci-ephemeral` is the default selector and the only selector used by
+pull requests. On 2026-10-21 this repository was admitted to the shared
+organization-level `chefgroep-ci-ephemeral` group, which is backed by the
+ChefGroep-owned OCI ephemeral fleet. This is a manual fallback only, for a
+proven queue incident on the dedicated lane. It does not use GitHub-hosted
+minutes, Blacksmith, Azure Spot or a persistent publisher.
+
+Dispatch the exact branch head with:
+
+```sh
+scripts/ci/dispatch-oci-fallback.sh <branch>
+```
+
+That runs `ci.yml` and `codeql.yml` with
+`runner_group=chefgroep-ci-ephemeral` and the `chefgroep-ci-oci` label. Both
+workflows keep their canonical job names, so the fallback run can satisfy the
+exact-head required checks; branch protection is unchanged. Pull-request events
+never select the fallback implicitly. The fallback group is still ephemeral
+Linux/X64 OCI compute; it is not a release or publisher lane.
 
 ## Legacy runner boundaries and decommissioned hosts
 

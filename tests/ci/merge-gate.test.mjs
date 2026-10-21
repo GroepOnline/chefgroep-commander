@@ -27,6 +27,14 @@ function jobBlock(source, id) {
   return jobs.slice(start, nextJob < 0 ? jobs.length : bodyStart + nextJob);
 }
 
+function assertOciFallbackSelector(block, label) {
+  assert.match(
+    block,
+    /^    runs-on:\n      group: \$\{\{ github\.event\.inputs\.runner_group \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ github\.event\.inputs\.runner_group == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m,
+    label
+  );
+}
+
 test('CI exposes independent quality, Node and native gates behind one merge-gate', () => {
   // The admission policy job runs first and decides the lane; every heavy
   // gate depends on it so a rejected or oversized PR never burns a runner.
@@ -223,10 +231,7 @@ test('nonpublishing artifact smoke uses the isolated pinned Zig backend for ever
   const smoke = jobBlock(workflow, 'artifact-smoke');
   // OCI cutover (#143): the smoke runs on the isolated ephemeral lane, never
   // on a shared host lane or a privileged publisher lane.
-  assert.match(
-    smoke,
-    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
-  );
+  assertOciFallbackSelector(smoke, 'artifact-smoke');
   // The job's fork guard may reference the event; the build steps must not
   // select a privileged artifact-builder or switch backend at runtime.
   const smokeExecution = smoke
@@ -317,17 +322,11 @@ test('pull-request CI never routes native execution through a generic heavy lane
   // OCI cutover (#143): PR native execution runs on the isolated ephemeral
   // lane; the generic heavy lane stays out of the PR path.
   const native = jobBlock(workflow, 'native');
-  assert.match(
-    native,
-    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
-  );
+  assertOciFallbackSelector(native, 'native');
   assert.doesNotMatch(native, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(
-    smoke,
-    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
-  );
+  assertOciFallbackSelector(smoke, 'artifact-smoke');
   assert.doesNotMatch(smoke, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 });
 
@@ -355,10 +354,7 @@ test('CodeQL scans pull requests on the isolated OCI runner lane', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
   assert.match(codeql, /^  pull_request:\s*$/m);
-  assert.match(
-    analyze,
-    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
-  );
+  assertOciFallbackSelector(analyze, 'analyze');
   assert.doesNotMatch(analyze, /ubuntu-latest|pr-isolated|heavy-ci|labels:.*heavy/);
   assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.match(codeql, /persist-credentials: false/);
@@ -369,10 +365,7 @@ test('CodeQL scans pull requests on the isolated OCI runner lane', () => {
 test('CodeQL keeps isolated OCI selection and bounded resources', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
-  assert.match(
-    analyze,
-    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
-  );
+  assertOciFallbackSelector(analyze, 'analyze');
   assert.match(analyze, /^      max-parallel: 1\s*$/m);
   // Both phases need explicit bounds: the host may advertise more RAM/CPUs
   // than the runner's cgroup permits.

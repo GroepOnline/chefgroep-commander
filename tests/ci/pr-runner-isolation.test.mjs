@@ -52,6 +52,7 @@ test('Actionlint configuration disallows retired runner labels', () => {
   assert.doesNotMatch(actionlint, /pr-isolated/);
   assert.doesNotMatch(actionlint, /artifact-pr/);
   assert.match(actionlint, /commander-ci-oci/);
+  assert.match(actionlint, /chefgroep-ci-oci/);
   assert.match(actionlint, /commander-publisher-rootless/);
 });
 
@@ -62,4 +63,7 @@ test('CI runner documentation accurately records decommissioned hosts and legacy
   assert.match(readme, /tailscale-gitops/);
   assert.match(readme, /commander-ci-ephemeral/);
   assert.match(readme, /commander-ci-oci/);
+  assert.match(readme, /chefgroep-ci-ephemeral/);
+  assert.match(readme, /chefgroep-ci-oci/);
+  assert.match(readme, /scripts\/ci\/dispatch-oci-fallback\.sh/);
 });
