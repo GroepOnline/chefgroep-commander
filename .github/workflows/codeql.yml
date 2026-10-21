@@ -9,6 +9,16 @@ on:
   push:
     branches: [main]
   pull_request:
+    paths:
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '**/*.js'
+      - '**/*.cjs'
+      - '**/*.mjs'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/package.json'
+      - '**/package-lock.json'
   schedule:
     - cron: '47 5 * * 1'
 
@@ -23,7 +33,8 @@ concurrency:
 
 jobs:
   analyze:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Never schedule a costly CodeQL matrix for drafts or oversized PRs.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true && github.event.pull_request.changed_files <= 50 && github.event.pull_request.commits <= 20 && github.event.pull_request.additions <= 2000 && github.event.pull_request.deletions <= 2000)
     name: Analyze (${{ matrix.language }})
     runs-on:
       group: commander-ci-ephemeral
