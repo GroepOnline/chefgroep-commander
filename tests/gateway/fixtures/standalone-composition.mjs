@@ -49,7 +49,7 @@ async function exercise(targetFabric) {
     assert.equal(catalog.result.tools.some((tool) => tool.name === 'target.prepare'), Boolean(targetFabric));
     const prepared = await rpc('tools/call', { name: 'target.prepare', arguments: { request_id: 'req-isolation', provider: 'unavailable', profile: 'agent-minimal', name: 'isolation' } });
     assert.equal(prepared.error.code, targetFabric ? -32602 : -32601);
-    if (targetFabric) assert.equal(prepared.error.message, 'configured provider unavailable');
+    if (targetFabric) assert.equal(prepared.error.message, 'SPACE target preparation failed; inspect target before retrying');
     // A failed provision request must not launch an agent or try another provider.
     // Check the actual read operation, not a separate access() probe that races with file creation.
     await assert.rejects(fs.readFile(marker, 'utf8'), { code: 'ENOENT' });

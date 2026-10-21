@@ -2166,7 +2166,7 @@ export function createGateway(options) {
           type: 'gateway.request',
           action: msg.params.name,
           status: 'authorized',
-          principal: identity.principal.id,
+          principal: identity.principal?.id ?? 'anonymous',
           device_id: deviceId,
           session_id: `mcp_${sessionId}`,
           job_id: `request_${crypto.randomUUID()}`,
