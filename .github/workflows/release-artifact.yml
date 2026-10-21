@@ -37,13 +37,15 @@ jobs:
     # All artifact builds (PR, main, tag) ride the repo-scoped OCI commander
     # pool with the pinned Zig backend; the trusted publisher host no longer
     # builds (it has no rustup and its container bind-mount build fails), and
-    # untrusted code must never reach it anyway. Integrity does not depend on
-    # the builder: each artifact is built twice and digests compared, the
-    # installer dry-run verifies the manifest, and the explicitly dispatched
-    # publish job re-verifies manifest/source/digest identity on the trusted runner.
+    # untrusted code must never reach it anyway. Keep this job on the Commander
+    # pool: the shared generic OCI image does not ship the pinned
+    # Rust/Zig/cargo-zigbuild versions. Integrity does not depend on the
+    # builder: each artifact is built twice and digests compared, the installer
+    # dry-run verifies the manifest, and the explicitly dispatched publish job
+    # re-verifies manifest/source/digest identity on the trusted runner.
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 30
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'

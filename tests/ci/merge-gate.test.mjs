@@ -260,11 +260,12 @@ test('isolated artifact smoke retains native installation and gateway assertions
 
 test('release artifacts build isolated everywhere and publish only from the trusted group', () => {
   const build = jobBlock(artifactWorkflow, 'build');
-  // Every build event (PR, main push, tag) rides the OCI ephemeral pool with
-  // the pinned Zig backend; the trusted publisher host no longer builds.
+  // Every build event (PR, main push, tag) rides the Commander OCI pool with
+  // the pinned Zig backend; the shared generic image lacks that toolchain and
+  // the trusted publisher host no longer builds.
   assert.match(
     build,
-    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
+    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
   );
   // Artifact builds are reserved for main and tags: pull-request payloads
   // never reach the builder at all.
