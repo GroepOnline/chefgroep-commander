@@ -304,6 +304,11 @@ test('CUA Spaces accepts the documented Streamable HTTP SSE response shape once 
     status: 200, headers: { 'Content-Type': 'text/event-stream' },
   }));
   await assert.rejects(client(commentOnly).connect(), /stream ended without a JSON response/);
+  const emptySse = server();
+  emptySse.setResponseHook(() => new Response(null, {
+    status: 200, headers: { 'Content-Type': 'text/event-stream' },
+  }));
+  await assert.rejects(client(emptySse).connect(), /response body unavailable/);
 
   const c = client(api);
   const ready = await c.connect();

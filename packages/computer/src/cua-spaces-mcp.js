@@ -103,6 +103,9 @@ async function readRpcResponse(response) {
   if (!contentType.includes('text/event-stream')) {
     throw new CuaSpacesMcpError('Cua Spaces MCP must return application/json or text/event-stream');
   }
+  if (!response.body || typeof response.body.getReader !== 'function') {
+    throw new CuaSpacesMcpError('Cua Spaces MCP response body unavailable');
+  }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffered = '';
