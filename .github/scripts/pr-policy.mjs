@@ -4,17 +4,30 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 const MAX_FILES=50, MAX_LINES=2000, MAX_COMMITS=20;
 export function isDocs(p) {
+  if (typeof p !== 'string' || !p) return false;
+  const name=p.split('/').at(-1);
+  // Markdown can be executable product configuration or generated evidence.
+  if (/^SKILL\.md$/i.test(name)) return false;
+  if (/(^|\/)(?:_?generated|auto-?generated|dist|build|out)(?:\/|$)/i.test(p)) return false;
+  if (/(^|[-_.])generated(?:[-_.]|$)/i.test(name)) return false;
+  if (/^(?:index|manifest|inventory)\.md$/i.test(name)) return false;
   if (/^(README|CHANGELOG|CONTRIBUTING|CODE_OF_CONDUCT|SECURITY|LICENSE)(\.[a-z0-9_-]+)?\.md$/i.test(p)) return true;
   if (/^docs\/graph\//i.test(p) || /^docs\/COMMANDER-DOCS-INDEX\.md$/i.test(p) || /^wiki\/(Agent-Graph|Code-Graph)\.md$/i.test(p)) return false;
   return /^(docs|wiki)\/([^/]+\/)*[^/]+\.md$/i.test(p);
 }
 export function classify(pr,files) {
   if (!pr || !Array.isArray(files) || !files.length) throw Error('missing PR/file data');
-  const n=Number(pr.changed_files), lines=Number(pr.additions)+Number(pr.deletions), commits=Number(pr.commits);
-  if (![n,lines,commits].every(Number.isFinite) || files.length!==n) throw Error('incomplete PR statistics or file list');
-  if (files.some(p=>typeof p!=='string'||!p)) throw Error('invalid file path');
+  const n=pr.changed_files, additions=pr.additions, deletions=pr.deletions, commits=pr.commits;
+  if (![n,additions,deletions,commits].every(Number.isSafeInteger) ||
+      n<1 || additions<0 || deletions<0 || commits<1 || files.length!==n)
+    throw Error('incomplete PR statistics or file list');
+  const lines=additions+deletions;
+  if (!Number.isSafeInteger(lines)) throw Error('incomplete PR statistics or file list');
+  if (files.some(p=>typeof p!=='string'||!p) || new Set(files).size!==files.length)
+    throw Error('invalid or repeated file paths');
   const big=n>MAX_FILES || lines>MAX_LINES || commits>MAX_COMMITS;
-  const labels=(pr.labels||[]).map(l=>typeof l==='string'?l:l.name);
+  if (!Array.isArray(pr.labels)) throw Error('missing PR labels');
+  const labels=pr.labels.map(l=>typeof l==='string'?l:l?.name);
   const approved=labels.includes('ci:oversize-approved') && /^OVERSIZE-JUSTIFICATION:\s*\S.{14,}/m.test(pr.body||'');
   if (big && !approved) return {lane:'oversize',reason:'split or approve '+n+' files / '+lines+' lines / '+commits+' commits'};
   return {lane:files.every(isDocs)?'docs':'code',reason:big?'explicit exception':'within limits'};

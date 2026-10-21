@@ -96,13 +96,15 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
     POLICY_LANE: 'docs',
     QUALITY_RESULT: 'skipped',
     NODE_RESULT: 'skipped',
-    NODE_COMPAT_RESULT: 'skipped',
+    NODE_COMPAT_RESULT: 'success',
     NATIVE_RESULT: 'skipped',
     SECURITY_RESULT: 'skipped',
     ARTIFACT_RESULT: 'skipped',
   });
   assert.equal(docs.status, 0);
   assert.match(docs.stdout, /documentation-only/);
+  assert.equal(run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'skipped' }).status, 1);
+  assert.equal(run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'failure' }).status, 1);
   // An unknown lane fails closed instead of skipping the matrix silently.
   assert.equal(run({ ...successful, POLICY_LANE: 'mystery' }).status, 1);
 });
@@ -172,6 +174,10 @@ test('full Node suites serialize and a skipped compatibility suite still blocks 
   assert.match(compat, /needs\.node-tests\.result == 'success'/);
   assert.match(compat, /needs\.pr-policy\.result == 'success'/);
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'code'/);
+  assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'docs'/);
+  assert.match(compat, /Docs-only required compatibility receipt/);
+  // Every expensive node-compat step is conditional: docs must never install or test Node.
+  assert.equal((compat.match(/if: needs\.pr-policy\.outputs\.lane == 'code'/g)||[]).length,5);
   assert.match(compat, /github\.event\.pull_request\.draft != true/);
   assert.match(compat, /github\.event_name != 'pull_request'/);
   assert.doesNotMatch(compat, /continue-on-error/);

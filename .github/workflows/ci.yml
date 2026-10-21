@@ -27,6 +27,11 @@ jobs:
     outputs:
       lane: ${{ steps.scope.outputs.lane }}
     steps:
+      - name: Reject fork PRs before privileged runner checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Fork PR payloads cannot execute on ChefGroep OCI runners" >&2
+          false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           persist-credentials: false
@@ -141,7 +146,7 @@ jobs:
   node-compat:
     # Both runner slots share two vCPUs. Avoid competing full Node suites.
     needs: [pr-policy, node-tests]
-    if: always() && !cancelled() && needs.node-tests.result == 'success' && needs.pr-policy.result == 'success' && needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    if: always() && !cancelled() && needs.pr-policy.result == 'success' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.pr-policy.outputs.lane == 'docs' || (needs.pr-policy.outputs.lane == 'code' && needs.node-tests.result == 'success'))
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -153,21 +158,29 @@ jobs:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
     steps:
+      - name: Docs-only required compatibility receipt
+        if: needs.pr-policy.outputs.lane == 'docs'
+        run: "echo 'node-compat: docs-only, Node runtime tests safely omitted'"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        if: needs.pr-policy.outputs.lane == 'code'
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: needs.pr-policy.outputs.lane == 'code'
         with:
           node-version: '22.22.1'
       - name: Install locked Node dependencies
+        if: needs.pr-policy.outputs.lane == 'code'
         env:
           HUSKY: '0'
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install isolated Cloudflare MCP dependencies
+        if: needs.pr-policy.outputs.lane == 'code'
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Verify minimum supported Node runtime
+        if: needs.pr-policy.outputs.lane == 'code'
         run: |
           node --version | grep -F 'v22.22.1'
           node - <<'NODE'
@@ -326,6 +339,10 @@ jobs:
             exit 1
           fi
           if [[ "$POLICY_LANE" == "docs" ]]; then
+            if [[ "$NODE_COMPAT_RESULT" != "success" ]]; then
+              echo "merge-gate: docs required node-compat did not pass ($NODE_COMPAT_RESULT)" >&2
+              exit 1
+            fi
             echo "merge-gate: safe documentation-only PR; full test matrix not required"
             exit 0
           fi
