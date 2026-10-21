@@ -48,3 +48,13 @@ test('headless Chromium install is rootless and the sandbox exception is explici
   assert.match(renderer, /process\.env\.VIDEO_BROWSER_NO_SANDBOX === '1'/);
   assert.match(launcher, /VIDEO_BROWSER_NO_SANDBOX="\$\{VIDEO_BROWSER_NO_SANDBOX:-\}"/);
 });
+
+test('Chromium runtime libraries are provisioned rootlessly for the disposable worker', () => {
+  assert.match(workflow, /Install pinned Chromium system libraries rootlessly/);
+  assert.match(workflow, /apt-get "\$\{APT_OPTS\[@\]\}" update/);
+  assert.match(workflow, /apt-get "\$\{APT_OPTS\[@\]\}" download/);
+  assert.match(workflow, /dpkg-deb --extract/);
+  assert.match(workflow, /ldd "\$VIDEO_BROWSER_BIN"/);
+  assert.match(workflow, /LD_LIBRARY_PATH=%s/);
+  assert.match(launcher, /LD_LIBRARY_PATH="\$\{LD_LIBRARY_PATH:-\}"/);
+});

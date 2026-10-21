@@ -22,7 +22,7 @@ Set VIDEO_BROWSER_BIN to an absolute browser executable if it is not on PATH. Th
 
 ## CI rendering
 
-`.github/workflows/wiki-video-render-smoke.yml` runs the real H.264 render on our own ephemeral OCI runners, both for pull requests that touch this directory and for manual dispatch. The worker has no preinstalled media toolchain, so the job downloads a pinned, SHA-256-verified FFmpeg/ffprobe build into `RUNNER_TEMP`, installs the pinned Playwright Chromium rootlessly, and exposes both to the isolated launcher. It does not use GitHub-hosted runners, `sudo`, Docker, or `--with-deps`.
+`.github/workflows/wiki-video-render-smoke.yml` runs the real H.264 render on our own ephemeral OCI runners, both for pull requests that touch this directory and for manual dispatch. The worker has no preinstalled media toolchain, so the job downloads a pinned, SHA-256-verified FFmpeg/ffprobe build into `RUNNER_TEMP`, installs the pinned Playwright Chromium and its runtime libraries rootlessly, and exposes both to the isolated launcher. It does not use GitHub-hosted runners, `sudo`, Docker, or `--with-deps`.
 
 If the dedicated `commander-ci-ephemeral` queue is unavailable, dispatch the exact branch head with `-f runner=oci-shared-fallback`. That selects the admitted shared OCI ephemeral group; pull requests always use the dedicated group.
 

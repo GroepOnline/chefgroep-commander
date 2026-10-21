@@ -26,5 +26,6 @@ exec env -i \
   DO_NOT_TRACK=1 \
   VIDEO_BROWSER_BIN="$BROWSER" \
   VIDEO_BROWSER_NO_SANDBOX="${VIDEO_BROWSER_NO_SANDBOX:-}" \
+  LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}" \
   NODE_OPTIONS="--require=$WORK/loopback-only.cjs" \
   "$NODE" "$RENDER" "$@"
