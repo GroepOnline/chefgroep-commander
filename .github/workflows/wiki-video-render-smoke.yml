@@ -133,7 +133,9 @@ jobs:
         # The mirror list, the rootless apt dance and the ldd check live in
         # scripts/ci/install-chromium-libs.sh and are pinned by
         # tests/ci/render-workflow.test.mjs. Keep this workflow, that script
-        # and that test in sync when any of them changes.
+        # and that test in sync when any of them changes. The mirror
+        # assertions in that test are line-anchored on purpose: an unanchored
+        # URL pattern or a hostname substring check is flagged by CodeQL.
         run: |
           set -euo pipefail
           grep -E '^(ID|VERSION_ID)=' /etc/os-release || true

@@ -58,17 +58,21 @@ test('Chromium runtime libraries are provisioned rootlessly for the disposable w
   assert.match(workflow, /Install pinned Chromium system libraries rootlessly/);
   assert.match(workflow, /bash scripts\/ci\/install-chromium-libs\.sh "\$VIDEO_BROWSER_BIN"/);
   assert.match(workflow, /LD_LIBRARY_PATH=%s/);
-  // Plain substring checks on purpose: an unanchored URL regex also matches a
-  // URL that merely embeds the mirror, which CodeQL flags as an insecure
-  // pattern even in a test.
-  assert.ok(chromiumLibs.includes('https://archive.ubuntu.com/ubuntu'), 'primary mirror');
-  assert.ok(
-    chromiumLibs.includes('https://azure.archive.ubuntu.com/ubuntu'),
-    'azure mirror'
+  // Mirror assertions are line-anchored regexes on the exact "base|security"
+  // pair the installer tries. An unanchored URL pattern matches anywhere, and a
+  // hostname substring check matches a host that merely embeds the mirror;
+  // CodeQL flags both (missing-regexp-anchor, incomplete-url-substring-sanitization).
+  assert.match(
+    chromiumLibs,
+    /^.*"https:\/\/archive\.ubuntu\.com\/ubuntu\|https:\/\/security\.ubuntu\.com\/ubuntu".*$/m
   );
-  assert.ok(
-    chromiumLibs.includes('https://mirrors.edge.kernel.org/ubuntu'),
-    'kernel mirror'
+  assert.match(
+    chromiumLibs,
+    /^.*"https:\/\/azure\.archive\.ubuntu\.com\/ubuntu\|https:\/\/security\.ubuntu\.com\/ubuntu".*$/m
+  );
+  assert.match(
+    chromiumLibs,
+    /^.*"https:\/\/mirrors\.edge\.kernel\.org\/ubuntu\|https:\/\/mirrors\.edge\.kernel\.org\/ubuntu".*$/m
   );
   assert.match(chromiumLibs, /apt-get "\$\{APT_OPTS\[@\]\}" update/);
   assert.match(chromiumLibs, /apt-get "\$\{APT_OPTS\[@\]\}" download/);
