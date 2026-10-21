@@ -32,8 +32,8 @@ jobs:
   media-audit:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on:
-      group: ${{ github.event.inputs.runner == 'oci-shared-fallback' && 'chefgroep-ci-ephemeral' || 'commander-ci-ephemeral' }}
-      labels: ${{ github.event.inputs.runner == 'oci-shared-fallback' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-ephemeral' || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -51,14 +51,15 @@ jobs:
   # are installed rootlessly into the disposable worker, so this job has no
   # preinstalled-tool assumption and needs no sudo, Docker socket or host state.
   #
-  # If the dedicated commander-ci-ephemeral queue is unavailable, dispatch the
-  # same SHA with `-f runner=oci-shared-fallback`; that selects the proven
-  # shared OCI ephemeral group. Pull requests always use the dedicated group.
+  # If the dedicated commander-ci-ephemeral queue is unavailable, set the
+  # repository variable COMMANDER_RENDER_RUNNER=oci-shared-fallback or dispatch
+  # the same SHA with `-f runner=oci-shared-fallback`; both select the proven
+  # shared OCI ephemeral group. Pull requests default to the dedicated group.
   render:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on:
-      group: ${{ github.event.inputs.runner == 'oci-shared-fallback' && 'chefgroep-ci-ephemeral' || 'commander-ci-ephemeral' }}
-      labels: ${{ github.event.inputs.runner == 'oci-shared-fallback' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-ephemeral' || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09

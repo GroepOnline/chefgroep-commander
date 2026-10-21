@@ -29,6 +29,7 @@ test('media render runs on pull requests and only on OCI runner groups', () => {
   );
   assert.match(workflow, /oci-primary/);
   assert.match(workflow, /oci-shared-fallback/);
+  assert.match(workflow, /vars\.COMMANDER_RENDER_RUNNER/);
   assert.match(workflow, /chefgroep-ci-ephemeral/);
   assert.match(workflow, /chefgroep-ci-oci/);
   assert.doesNotMatch(workflow, /github\.event_name == 'workflow_dispatch'/);
