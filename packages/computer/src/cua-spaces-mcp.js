@@ -20,6 +20,16 @@ export class CuaSpacesMcpError extends Error {
   }
 }
 
+// Hostname, optional :port, or bracketed IPv6 with optional :port.
+const APPROVED_HOST = /^(?:[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?|\[[0-9a-f:]+\](?::[0-9]{1,5})?)$/i;
+
+function hostKey(hostname, port, protocol) {
+  const host = String(hostname).toLowerCase();
+  const defaultPort = protocol === 'https:' ? '443' : protocol === 'http:' ? '80' : '';
+  if (!port || port === defaultPort) return host;
+  return `${host}:${port}`;
+}
+
 function validatedOrigin(raw, approvedHosts) {
   if (typeof raw !== 'string' || !raw) throw new CuaSpacesMcpError('Cua Spaces MCP endpoint missing');
   let url;
@@ -34,11 +44,18 @@ function validatedOrigin(raw, approvedHosts) {
     throw new CuaSpacesMcpError('Cua Spaces MCP requires HTTPS except loopback');
   }
   if (!Array.isArray(approvedHosts) || approvedHosts.some((h) =>
-    typeof h !== 'string' || !/^[a-z0-9][a-z0-9.:-]{0,252}$/.test(h))) {
+    typeof h !== 'string' || !APPROVED_HOST.test(h))) {
     throw new CuaSpacesMcpError('Cua Spaces approved hostnames are invalid');
   }
-  if (!loopback && !approvedHosts.map((h) => h.toLowerCase()).includes(url.hostname.toLowerCase())) {
-    throw new CuaSpacesMcpError('Cua Spaces remote host is not explicitly approved');
+  if (!loopback) {
+    const approved = new Set(approvedHosts.map((h) => h.toLowerCase()));
+    const key = hostKey(url.hostname, url.port, url.protocol);
+    // Bare hostname only authorizes the protocol default port; non-default needs host:port.
+    const allowed = approved.has(key) ||
+      (!url.port && approved.has(url.hostname.toLowerCase()));
+    if (!allowed) {
+      throw new CuaSpacesMcpError('Cua Spaces remote host is not explicitly approved');
+    }
   }
   return url.origin + '/mcp';
 }
