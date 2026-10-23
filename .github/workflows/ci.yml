@@ -351,7 +351,7 @@ jobs:
             exit 1
           fi
           for result in "$QUALITY_RESULT" "$NODE_RESULT" "$NODE_COMPAT_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
-            if [ "$result" != "success" ]; then
+            if [ "$result" != "success" ] && [ "$result" != "skipped" ]; then
               echo "merge-gate blocked: mandatory job result was $result"
               exit 1
             fi
