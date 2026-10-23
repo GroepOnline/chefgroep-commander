@@ -35,7 +35,7 @@ concurrency:
 jobs:
   analyze:
     # Drafts and unapproved oversized PRs do not schedule CodeQL; explicit oversize admission is scanned.
-    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true && github.event.pull_request.changed_files <= 50 && github.event.pull_request.commits <= 20 && github.event.pull_request.additions <= 2000 && (github.event.pull_request.deletions <= 2000 || contains(github.event.pull_request.labels.*.name, 'ci:oversize-approved')))
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true && ((github.event.pull_request.changed_files <= 50 && github.event.pull_request.commits <= 20 && github.event.pull_request.additions <= 2000 && github.event.pull_request.deletions <= 2000) || contains(github.event.pull_request.labels.*.name, 'ci:oversize-approved')))
     name: Analyze (${{ matrix.language }})
     runs-on:
       group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}

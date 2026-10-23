@@ -83,8 +83,8 @@ test('Chromium runtime libraries are provisioned rootlessly for the disposable w
   assert.match(launcher, /LD_LIBRARY_PATH="\$\{LD_LIBRARY_PATH:-\}"/);
 });
 
-const codeqlWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/codeql.yml"), "utf8");
-test("CodeQL scans labeled security PRs admitted under the oversize policy", () => {
-  assert.match(codeqlWorkflow, /contains\(github\.event\.pull_request\.labels\.\*\.name, 'ci:oversize-approved'\)/);
+const codeqlWorkflow = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
+test('approved oversized security PRs are included in CodeQL independent of which size limit is exceeded', () => {
+  assert.match(codeqlWorkflow, /\(\(github\.event\.pull_request\.changed_files <= 50.*github\.event\.pull_request\.deletions <= 2000\) \|\| contains\(github\.event\.pull_request\.labels\.\*\.name, 'ci:oversize-approved'\)\)/);
   assert.match(codeqlWorkflow, /types: \[opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited\]/);
 });
