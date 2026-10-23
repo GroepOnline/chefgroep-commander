@@ -37,3 +37,8 @@ test('an oversize approval requires both a maintainer label and a substantive ju
   assert.equal(classify(pr(1,2001,0,1,{...labeled,body:'OVERSIZE-JUSTIFICATION: planned generated update explicitly approved'}),['README.md']).lane,'docs');
 });
 test('missing labels fail closed, not implicitly approved',()=>assert.throws(()=>classify({...pr(),labels:null},['README.md']),/labels/));
+
+// Empty PR file enumeration is not proof of a documentation-only change.
+test('empty diff cannot enter the docs-only CI lane', () => {
+  assert.throws(() => classify({ ...pr(), changed_files: 0 }, []), /missing|incomplete/);
+});

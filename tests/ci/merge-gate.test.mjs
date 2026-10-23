@@ -95,7 +95,7 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
     spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
   assert.equal(run(successful).status, 0);
   for (const name of names) {
-    for (const result of ['failure', 'cancelled', '']) {
+    for (const result of ['failure', 'skipped', 'cancelled', '']) {
       const execution = run({ ...successful, [name]: result });
       assert.equal(execution.status, 1, `${name}=${result} must block merging`);
       assert.match(execution.stdout + execution.stderr, /merge-gate/);

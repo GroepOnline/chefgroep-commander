@@ -28,7 +28,7 @@ export function isDocs(p) {
   return /^(docs|wiki)\/([^/]+\/)*[^/]+\.md$/i.test(p);
 }
 export function classify(pr, files) {
-  if (!pr || !Array.isArray(files) || (files.length === 0 && pr.changed_files > 0))
+  if (!pr || !Array.isArray(files) || !files.length)
     throw Error('missing PR/file data');
   const n = pr.changed_files,
     additions = pr.additions,
@@ -36,7 +36,7 @@ export function classify(pr, files) {
     commits = pr.commits;
   if (
     ![n, additions, deletions, commits].every(Number.isSafeInteger) ||
-    n < 0 ||
+    n < 1 ||
     additions < 0 ||
     deletions < 0 ||
     commits < 1 ||
