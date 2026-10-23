@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "f7f66f86c7420bc550974b2b10af0be1576df20001b5e3dca2cd734aa74e4df3",
+  "input_sha256": "e10b7538aa884bc61706d0ea4bec678abd41772964024f94e469a1c98d079d21",
   "source_files": 168,
   "test_files": 183,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -137,6 +137,14 @@
     {
       "id": "job:ci:node-tests",
       "label": "node-tests",
+      "kind": "job",
+      "source": ".github/workflows/ci.yml",
+      "detail": "Declared workflow job, not proof that a compatible runner exists.",
+      "status": "source-verified"
+    },
+    {
+      "id": "job:ci:pr-policy",
+      "label": "pr-policy",
       "kind": "job",
       "source": ".github/workflows/ci.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -2296,7 +2304,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 19
+          "line": 49
         }
       ]
     },
@@ -2308,7 +2316,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 19
+          "line": 49
         }
       ]
     },
@@ -5536,7 +5544,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 215
+          "line": 257
         }
       ]
     },
@@ -5548,7 +5556,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 271
+          "line": 314
         }
       ]
     },
@@ -5560,7 +5568,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 154
+          "line": 194
         }
       ]
     },
@@ -5572,7 +5580,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 114
+          "line": 146
         }
       ]
     },
@@ -5584,7 +5592,19 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 77
+          "line": 108
+        }
+      ]
+    },
+    {
+      "from": "workflow:ci",
+      "to": "job:ci:pr-policy",
+      "kind": "declares-job",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 21
         }
       ]
     },
@@ -5620,7 +5640,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 19
+          "line": 49
         }
       ]
     },
@@ -5632,7 +5652,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 185
+          "line": 226
         }
       ]
     },

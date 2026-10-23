@@ -1,6 +1,6 @@
 # Generated agent, tool and CI graph
 
-> Generated from source; do not edit manually. SHA-256 input fingerprint: `f7f66f86c7420bc550974b2b10af0be1576df20001b5e3dca2cd734aa74e4df3`. Source files: 168. Direct-import test files: 183.
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `e10b7538aa884bc61706d0ea4bec678abd41772964024f94e469a1c98d079d21`. Source files: 168. Direct-import test files: 183.
 
 ## Client and agent entrypoints
 
@@ -81,7 +81,7 @@ All 9 documented client entries originate from README.md and client documentatio
 - agent: 9
 - config: 2
 - generator: 1
-- job: 13
+- job: 14
 - module: 18
 - rust: 2
 - skill: 13
@@ -90,7 +90,7 @@ All 9 documented client entries originate from README.md and client documentatio
 - tool: 7
 - workflow: 2
 
-Graph edges: 278. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
+Graph edges: 279. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
 
 ## Interactive exploration
 
