@@ -113,22 +113,13 @@ async function readRpcResponse(response) {
   let bytes = 0;
   function eventHasJson() {
     if (dataLines.length === 0) return null;
-    let decoded;
-    try {
-      decoded = parseRpcObject(dataLines.join('\n'));
-    } catch {
-      dataLines = [];
-      return null;
-    }
-    return decoded;
+    return parseRpcObject(dataLines.join('\n'));
   }
   try {
     while (true) {
       const next = await reader.read();
       if (next.done) {
-        const decoded = eventHasJson() ?? (buffered.length > 0 ? parseSseTrailing(buffered) : null);
-        if (decoded) return decoded;
-        throw new CuaSpacesMcpError('Cua Spaces MCP response stream ended without a JSON response');
+        return parseSseTrailing(buffered, dataLines);
       }
       bytes += next.value.byteLength;
       if (bytes > MAX_RESPONSE_BYTES) {
@@ -140,9 +131,16 @@ async function readRpcResponse(response) {
         let line = buffered.slice(0, index);
         buffered = buffered.slice(index + 1);
         if (line.endsWith('\r')) line = line.slice(0, -1);
-        if (line.startsWith(':') || line === '') {
-          const decoded = eventHasJson();
-          if (decoded) return decoded;
+        if (line.startsWith(':')) continue; // SSE comments never terminate a data event.
+        if (line === '') {
+          const decoded = eventHasJson(); // Malformed data is a failure, not a skippable event.
+          if (decoded) {
+            // Reject a second response already present in the same SSE read.
+            if (/(?:^|\n)data:/.test(buffered)) {
+              throw new CuaSpacesMcpError('Cua Spaces MCP returned multiple SSE response events');
+            }
+            return decoded;
+          }
           dataLines = [];
           continue;
         }
@@ -161,16 +159,17 @@ async function readRpcResponse(response) {
   }
 }
 
-function parseSseTrailing(buffered) {
+function parseSseTrailing(buffered, priorDataLines = []) {
   // The stream ended without a terminator; a final data-only frame still
   // counts as one response, including data split across several lines.
-  const lines = [];
+  const lines = [...priorDataLines];
   for (const raw of buffered.split('\n')) {
     const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
     if (line.startsWith('data:')) {
       lines.push(line.slice(5).replace(/^ /, ''));
       continue;
     }
+    if (line.startsWith(':') || /^(event|id|retry):/.test(line)) continue;
     if (line !== '') {
       throw new CuaSpacesMcpError('Cua Spaces MCP response stream contained an SSE field that is not data-only');
     }
