@@ -104,11 +104,13 @@ test('target.execute is absent without opt-in and refuses a gateway without auth
 
 test('a shared gateway bearer cannot own or run a sandbox', async () => {
   const fabric = fakeFabric();
+  const audit = [];
   const gateway = createGateway({
     deviceId: 'space-test', cwd: os.tmpdir(), targetFabric: fabric,
     bearerToken: TOKEN,
     oauth: oauthOptions((token) => active(token)),
     targetExecutionEnabled: true,
+    taskSupervisor: { auditStore: { append(event) { audit.push(event); } } },
   });
   const { url } = await gateway.listen();
   try {
@@ -130,6 +132,9 @@ test('a shared gateway bearer cannot own or run a sandbox', async () => {
     assert.equal(executed.json.error.data.code, 'SPACE_AUTH_REQUIRED');
     assert.equal(fabric.prepares.length, 0);
     assert.equal(fabric.runs.length, 0);
+    const deniedAudit = audit.filter((event) => event.action === 'target.execute');
+    assert.equal(deniedAudit.length, 1);
+    assert.equal(deniedAudit[0].status, 'requested', 'denied request cannot claim authorization');
   } finally { await gateway.close(); }
 });
 

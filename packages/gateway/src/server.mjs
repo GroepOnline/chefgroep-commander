@@ -2200,15 +2200,17 @@ export function createGateway(options) {
         taskSupervisor.auditStore?.append({
           type: 'gateway.request',
           action: msg.params.name,
-          status: 'authorized',
+          // The tool handler has not yet authorized this specific action.
+          // Record receipt only: SPACE can fail OAuth or ownership admission.
+          status: 'requested',
           principal: identity.principal?.id ?? 'anonymous',
           device_id: deviceId,
           session_id: `mcp_${sessionId}`,
           job_id: `request_${crypto.randomUUID()}`,
           redacted_summary:
             identity.kind === 'oauth'
-              ? 'OAuth tool request authorized by gateway'
-              : 'Gateway tool request authorized by gateway',
+              ? 'OAuth tool request received; tool-level admission pending'
+              : 'Gateway tool request received; tool-level admission pending',
         });
       }
       body = await handleRpc(msg, sessionId, identity);

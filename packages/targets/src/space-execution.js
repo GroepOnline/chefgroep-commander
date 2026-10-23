@@ -300,7 +300,7 @@ export class SpaceCommandExecutor {
     // Idempotency-Key below; this local ledger refuses a *changed* payload
     // under a stable request_id instead of silently running the newer command.
     const fingerprint = createHash('sha256').update(JSON.stringify([
-      'commander-space-command-payload-v1', body,
+      'commander-space-command-payload-v1', body, timeout_ms,
     ])).digest('hex');
     const ledgerKey = `${owner}\u0000${id}\u0000${request_id}`;
     const previous = this.#ledger.get(ledgerKey);

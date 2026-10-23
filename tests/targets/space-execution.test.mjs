@@ -234,6 +234,13 @@ test('SPACE command replay under one request_id keeps one payload and refuses a 
   );
   assert.equal(calls.filter(([method]) => method === 'command').length, 2,
     'a changed command never silently becomes a second command');
+  // 4501ms and 5000ms both serialize to 5s remotely, but cannot replay under one ID.
+  await assert.rejects(
+    executor.execute(target, { ...first, timeout_ms: 4501 }),
+    TargetPolicyError,
+  );
+  assert.equal(calls.filter(([method]) => method === 'command').length, 2,
+    'a changed millisecond deadline must not reuse an existing request_id');
   // Distinct request_id still yields a fresh deterministic Idempotency-Key.
   await executor.execute(target, { ...first, request_id: 'run-two' });
   const keys = new Set(calls.filter(([method]) => method === 'command').map(([, , , key]) => key));
