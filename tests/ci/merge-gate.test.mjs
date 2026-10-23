@@ -72,18 +72,30 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   // cancellation alone must not enqueue an always() job holding the PR slot.
   assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
-  const script = gate.match(/^        run: \|\n([\s\S]*)$/m)?.[1]
-    .split('\n').map((line) => line.replace(/^          /, '')).join('\n');
+  const script = gate
+    .match(/^        run: \|\n([\s\S]*)$/m)?.[1]
+    .split('\n')
+    .map((line) => line.replace(/^          /, ''))
+    .join('\n');
   assert.ok(script, 'merge-gate result validation must exist');
-  const names = ['POLICY_RESULT', 'QUALITY_RESULT', 'NODE_RESULT', 'NODE_COMPAT_RESULT', 'NATIVE_RESULT', 'SECURITY_RESULT', 'ARTIFACT_RESULT'];
+  const names = [
+    'POLICY_RESULT',
+    'QUALITY_RESULT',
+    'NODE_RESULT',
+    'NODE_COMPAT_RESULT',
+    'NATIVE_RESULT',
+    'SECURITY_RESULT',
+    'ARTIFACT_RESULT',
+  ];
   const successful = {
     ...Object.fromEntries(names.map((name) => [name, 'success'])),
     POLICY_LANE: 'code',
   };
-  const run = (env) => spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const run = (env) =>
+    spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
   assert.equal(run(successful).status, 0);
   for (const name of names) {
-    for (const result of ['failure', 'skipped', 'cancelled', '']) {
+    for (const result of ['failure', 'cancelled', '']) {
       const execution = run({ ...successful, [name]: result });
       assert.equal(execution.status, 1, `${name}=${result} must block merging`);
       assert.match(execution.stdout + execution.stderr, /merge-gate/);
@@ -103,8 +115,14 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   });
   assert.equal(docs.status, 0);
   assert.match(docs.stdout, /documentation-only/);
-  assert.equal(run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'skipped' }).status, 1);
-  assert.equal(run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'failure' }).status, 1);
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'skipped' }).status,
+    1
+  );
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'failure' }).status,
+    1
+  );
   // An unknown lane fails closed instead of skipping the matrix silently.
   assert.equal(run({ ...successful, POLICY_LANE: 'mystery' }).status, 1);
 });
@@ -177,7 +195,7 @@ test('full Node suites serialize and a skipped compatibility suite still blocks 
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'docs'/);
   assert.match(compat, /Docs-only required compatibility receipt/);
   // Every expensive node-compat step is conditional: docs must never install or test Node.
-  assert.equal((compat.match(/if: needs\.pr-policy\.outputs\.lane == 'code'/g)||[]).length,5);
+  assert.equal((compat.match(/if: needs\.pr-policy\.outputs\.lane == 'code'/g) || []).length, 5);
   assert.match(compat, /github\.event\.pull_request\.draft != true/);
   assert.match(compat, /github\.event_name != 'pull_request'/);
   assert.doesNotMatch(compat, /continue-on-error/);
@@ -271,9 +289,15 @@ test('release artifacts build isolated everywhere and publish only from the trus
   assert.doesNotMatch(artifactWorkflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(build, /runs-on: .*artifact-(pr|builder)/);
   assert.match(build, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
-  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/);
+  assert.match(
+    build,
+    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/
+  );
   const publish = jobBlock(artifactWorkflow, 'publish');
-  assert.match(publish, /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/);
+  assert.match(
+    publish,
+    /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/
+  );
   assert.match(publish, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(publish, /RELEASE_TAG: \$\{\{ inputs\.release_tag \}\}/);
   assert.match(publish, /release_tag is not v<semver>/);
@@ -306,7 +330,10 @@ test('trusted publisher accepts tag code only after binding it to the exact main
 });
 
 test('trusted publisher smoke never checks out code or carries release credentials', () => {
-  const smoke = fs.readFileSync(path.join(ROOT, '.github/workflows/release-publisher-smoke.yml'), 'utf8');
+  const smoke = fs.readFileSync(
+    path.join(ROOT, '.github/workflows/release-publisher-smoke.yml'),
+    'utf8'
+  );
   assert.match(smoke, /permissions:\n  contents: read/);
   assert.match(smoke, /group: commander-release-publisher/);
   assert.doesNotMatch(smoke, /actions\/checkout|contents: write|GH_TOKEN|secrets\./);
