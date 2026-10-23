@@ -11,7 +11,7 @@ COMMANDER_CUA_SPACES_APPROVED_HOSTS=<approved-private-host>
 COMMANDER_CUA_SPACES_BEARER_FILE=/path/to/private/service-owned-token
 ```
 
-The service bearer must be held in an absolute, regular, non-symlinked private file (no group/other permissions on Unix), and is never returned by the client. HTTP is allowed only on loopback. Remote MCP endpoints must use HTTPS and be in an exact hostname allowlist. Redirects and arbitrary destination URLs are rejected. The constructor never creates or starts any service, VM, agent, desktop session, or stored login.
+The service bearer must be held in an absolute, regular, non-symlinked private file (no group/other permissions on Unix), and is never returned by the client. HTTP is allowed only on loopback. Remote MCP endpoints must use HTTPS and be in an exact hostname (or host:port) allowlist. A bare hostname entry only authorizes the protocol default port (443 for HTTPS); non-default ports need an explicit host:port entry. Redirects and arbitrary destination URLs are rejected. The constructor never creates or starts any service, VM, agent, desktop session, or stored login.
 
 `createCuaSpacesMcpClient()` constructs the offline transport. Explicitly call `await client.connect()` to initialize MCP `2025-06-18`, verify `serverInfo.name === 'cua-driver'` and discover five expected tool names. Only then may the operator inject it into `new CuaComputerExtension({ targetId, mcpClient: client, authorize, verifySession })`. The two callbacks remain mandatory, externally owned by the trusted Commander operator. Any desktop input is still checked by the existing CUA window snapshot, caller consent, and capability policy.
 

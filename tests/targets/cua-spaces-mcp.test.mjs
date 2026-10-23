@@ -90,6 +90,16 @@ test('CUA Spaces transport requires explicit origin/approval/bearer and rejects 
   }
   assert.throws(() => new CuaSpacesMcpClient({ url: URL, token: TOKEN, fetchImpl: api.fetch.bind(api) }), CuaSpacesMcpError);
   assert.throws(() => client(api, { token: 'short' }), CuaSpacesMcpError);
+  // Bare hostname allowlist must not authorize arbitrary non-default ports.
+  assert.throws(() => client(api, { url: 'https://cua-internal.example:8443/mcp' }), CuaSpacesMcpError);
+  // Explicit host:port in the allowlist is required for non-default ports.
+  assert.doesNotThrow(() => new CuaSpacesMcpClient({
+    url: 'https://cua-internal.example:8443/mcp',
+    approvedHosts: ['cua-internal.example:8443'],
+    token: TOKEN, fetchImpl: api.fetch.bind(api),
+  }));
+  // Default HTTPS port remains authorized by bare hostname.
+  assert.doesNotThrow(() => client(api, { url: 'https://cua-internal.example:443/mcp' }));
   assert.equal(api.log.length, 0);
 });
 
