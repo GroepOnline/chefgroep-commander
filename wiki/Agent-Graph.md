@@ -3,6 +3,7 @@
 <<<<<<< HEAD
 <<<<<<< HEAD
 <<<<<<< HEAD
+<<<<<<< HEAD
 > Generated from source; do not edit manually. SHA-256 input fingerprint: `57662051d81fc8e56c457a7ff94b558038c9dab5fe215ba2f51a35d915ab3201`. Source files: 168. Direct-import test files: 184.
 ||||||| parent of 1e12c527 (docs(graph): regenerate after OCI fallback workflow)
 > Generated from source; do not edit manually. SHA-256 input fingerprint: `d155ef4c4e668072d6c99c41d4da41e7e64b00bf5660e739b1b293e331d45009`. Source files: 168. Direct-import test files: 181.
@@ -19,6 +20,11 @@
 =======
 > Generated from source; do not edit manually. SHA-256 input fingerprint: `6aae1fd601ba3636ba4def4ef27c49490005e16d8e5d5721542ed9e002604ba0`. Source files: 168. Direct-import test files: 182.
 >>>>>>> 91fe4f8c (fix(ci): select the shared OCI fallback by repository variable)
+||||||| parent of 268249ef (docs(graph): regenerate after rebase onto main@6ed3512)
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `6aae1fd601ba3636ba4def4ef27c49490005e16d8e5d5721542ed9e002604ba0`. Source files: 168. Direct-import test files: 182.
+=======
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `9d87e0015659e8dcd43e2b24d40166c9bc3a857c45051521a38905564e226731`. Source files: 168. Direct-import test files: 182.
+>>>>>>> 268249ef (docs(graph): regenerate after rebase onto main@6ed3512)
 
 ## Client and agent entrypoints
 
@@ -99,7 +105,7 @@ All 9 documented client entries originate from README.md and client documentatio
 - agent: 9
 - config: 2
 - generator: 1
-- job: 14
+- job: 15
 - module: 18
 - rust: 2
 - skill: 13
@@ -114,7 +120,13 @@ All 9 documented client entries originate from README.md and client documentatio
 - tool: 7
 - workflow: 2
 
+<<<<<<< HEAD
 Graph edges: 279. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
+||||||| parent of 268249ef (docs(graph): regenerate after rebase onto main@6ed3512)
+Graph edges: 277. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
+=======
+Graph edges: 278. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
+>>>>>>> 268249ef (docs(graph): regenerate after rebase onto main@6ed3512)
 
 ## Interactive exploration
 
