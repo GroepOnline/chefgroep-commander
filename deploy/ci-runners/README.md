@@ -25,7 +25,7 @@ The workflow files own selectors and permissions; ChefFactory owns the existing
 OCI/ARC infrastructure. A queued job is not a reason to recreate retired hosts,
 add another coordinator, or silently borrow a different product's runner group.
 The only admitted exception is the explicit shared OCI fallback below; it is
-never selected implicitly by a pull request.
+selected for pull requests only when COMMANDER_CI_RUNNER_GROUP is explicitly set.
 
 | Jobs / workflow                                 | Runner group / label                                                                                        | Trust and output boundary                                                                                                                                             |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
