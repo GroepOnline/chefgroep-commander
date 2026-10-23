@@ -80,3 +80,50 @@ digest reconciliation needs a `jan`-scoped probe or operator action.
 - Desired-identity spec for v0.3.3 (`source_sha`, artifact + native digests)
   pulled from the published release, bound to this canary run.
 - Written approval for the bounded vendor stop on `jan` only, plus rollback.
+
+## Canary execution — 2026-10-23T20:21–20:35Z (operator-approved)
+
+Approval: operator granted full `jan@jan` SSH + bounded vendor-stop/rollback
+authority in-session. Executed from `weg54` via Tailscale.
+
+### Exact release identity (verified end-to-end)
+
+- source SHA `ff8f6a11a318b48fcf66c2859e56a5d80b25bb50` (tag v0.3.3)
+- tarball `9f65b0b0e6ed8db7e3f49416fd169651ee0a84c5d0cbe05c4c97e6b5cde41a1b`
+  = published `.sha256` sidecar
+- `commanderd_sha256 7a57bae30d0acbd0f9db914e63d381538245ed4509122de062145eaf9ae87b03`
+  = release-manifest + SHA256SUMS + live healthz readback
+
+### Executed sequence (jan only; vendor config preserved)
+
+1. Stage: `install-artifact.sh --apply` → `releases/ff8f6a11…` + digest
+   sidecar; `current` still `ac2d6247`, `vendor_desktop_commander=untouched`.
+2. Activate: `--activate --restart` → `current`→`ff8f6a11`, `previous`→`ac2d6247`;
+   healthz `healthy / v0.3.3 / native / dev_450b84a5…`.
+3. Vendor stop (bounded): `sudo systemctl stop desktop-commander-remote.service`
+   → `inactive`, 0 vendor processes (was 2). Unit + config preserved.
+4. Vendor-off first-party: healthz `healthy 0.3.3 native`; MCP `initialize`
+   returns valid JSON-RPC on `:18791/mcp`.
+5. Rollback drill: `current`→`ac2d6247` + user-unit restart → healthz
+   `healthy 0.2.4 ac2d6247 native`; roll-forward to `ff8f6a11` → healthz
+   `healthy 0.3.3 ff8f6a11 native 7a57bae3…`. Vendor stayed off throughout.
+
+### End state
+
+- `jan`: v0.3.3 active on `:18791` (`chefgroep-commander.service`), vendor
+  `desktop-commander-remote.service` stopped (config preserved; one-line
+  revert: `sudo systemctl start desktop-commander-remote.service`).
+- Unrelated workloads untouched: 5 `actions.runner` units still running;
+  `chefgroep-commander-public` (:18794) and v033-canary (:18795) unaffected.
+- No `mcp.desktopcommander.app` reference in live MCP client configs on jan
+  (`.claude.json` mcpServers empty; `.codex/config.toml` holds only project
+  workspace entries); earlier hits were historical audit-store traces.
+
+## Next evidence owed
+
+- Deeper behavioral parity beyond healthz/MCP-initialize (bounded job +
+  file mutation + audit row through the canary workspace) via the supported
+  collector.
+- `chef-platform-aws-01` and `chefgroep-1` remain unprobed (off-tailnet /
+  unreachable); fleet inventory still incomplete for non-canary devices.
+- Written record that the vendor stays off on jan vs. one-line revert.
