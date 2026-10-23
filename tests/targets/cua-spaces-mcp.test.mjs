@@ -412,3 +412,56 @@ test('CUA Spaces default bearer reader refuses symlinks and shared files on disk
   }), CuaSpacesMcpError);
   assert.equal(api.log.length, 0);
 });
+
+
+test('CUA Spaces rejects malformed SSE event even when a later event is valid', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => {
+    const msg = JSON.parse(init.body);
+    if (msg.method !== 'initialize') return null;
+    const valid = { jsonrpc: '2.0', id: msg.id, result: {
+      protocolVersion: '2025-06-18', serverInfo: { name: 'cua-driver' },
+      capabilities: { tools: {} },
+    } };
+    return new Response(`data: not-a-json-object\n\ndata: ${JSON.stringify(valid)}\n\n`, {
+      status: 200, headers: { 'Content-Type': 'text/event-stream', 'Mcp-Session-Id': 'mcp-space-1' },
+    });
+  });
+  await assert.rejects(client(api).connect(), /not valid JSON/);
+  assert.equal(api.log.length, 1, 'invalid initial response cannot be replaced by later response');
+});
+
+test('CUA Spaces rejects coalesced duplicate JSON-RPC SSE response frames', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => {
+    const msg = JSON.parse(init.body);
+    if (msg.method !== 'initialize') return null;
+    const event = `data: ${JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {
+      protocolVersion: '2025-06-18', serverInfo: { name: 'cua-driver' }, capabilities: { tools: {} },
+    } })}\n\n`;
+    return new Response(event + event, {
+      status: 200, headers: { 'Content-Type': 'text/event-stream', 'Mcp-Session-Id': 'mcp-space-1' },
+    });
+  });
+  await assert.rejects(client(api).connect(), /multiple SSE response events/);
+});
+
+test('CUA Spaces accepts SSE comments between data lines and metadata on final frame', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const msg = JSON.parse(init.body);
+    if (msg.method !== 'initialize') return null;
+    const payload = JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: {
+      protocolVersion: '2025-06-18', serverInfo: { name: 'cua-driver' }, capabilities: { tools: {} },
+    } });
+    const cut = payload.indexOf(',"serverInfo"');
+    const event = `event: message\ndata: ${payload.slice(0, cut)}\n: heartbeat\ndata: ${payload.slice(cut)}`;
+    return new Response(event, {
+      status: 200, headers: { 'Content-Type': 'text/event-stream', 'Mcp-Session-Id': 'mcp-space-1' },
+    });
+  });
+  const c = client(api);
+  assert.equal((await c.connect()).ready, true);
+  await c.close();
+});
