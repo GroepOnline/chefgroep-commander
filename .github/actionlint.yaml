@@ -1,6 +1,7 @@
 self-hosted-runner:
   labels:
     - commander-ci-oci
+    - chefgroep-ci-oci
     - commander-publisher-rootless
     - artifact-builder
     - Linux

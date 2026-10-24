@@ -225,7 +225,7 @@ test('nonpublishing artifact smoke uses the isolated pinned Zig backend for ever
   // on a shared host lane or a privileged publisher lane.
   assert.match(
     smoke,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
   );
   // The job's fork guard may reference the event; the build steps must not
   // select a privileged artifact-builder or switch backend at runtime.
@@ -260,8 +260,9 @@ test('isolated artifact smoke retains native installation and gateway assertions
 
 test('release artifacts build isolated everywhere and publish only from the trusted group', () => {
   const build = jobBlock(artifactWorkflow, 'build');
-  // Every build event (PR, main push, tag) rides the OCI ephemeral pool with
-  // the pinned Zig backend; the trusted publisher host no longer builds.
+  // Every build event (PR, main push, tag) rides the Commander OCI pool with
+  // the pinned Zig backend; the shared generic image lacks that toolchain and
+  // the trusted publisher host no longer builds.
   assert.match(
     build,
     /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
@@ -318,14 +319,14 @@ test('pull-request CI never routes native execution through a generic heavy lane
   const native = jobBlock(workflow, 'native');
   assert.match(
     native,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
   );
   assert.doesNotMatch(native, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 
   const smoke = jobBlock(workflow, 'artifact-smoke');
   assert.match(
     smoke,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
   );
   assert.doesNotMatch(smoke, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 });
@@ -356,7 +357,7 @@ test('CodeQL scans pull requests on the isolated OCI runner lane', () => {
   assert.match(codeql, /^  pull_request:\s*$/m);
   assert.match(
     analyze,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
   );
   assert.doesNotMatch(analyze, /ubuntu-latest|pr-isolated|heavy-ci|labels:.*heavy/);
   assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
@@ -370,7 +371,7 @@ test('CodeQL keeps isolated OCI selection and bounded resources', () => {
   const analyze = jobBlock(codeql, 'analyze');
   assert.match(
     analyze,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
   );
   assert.match(analyze, /^      max-parallel: 1\s*$/m);
   // Both phases need explicit bounds: the host may advertise more RAM/CPUs
