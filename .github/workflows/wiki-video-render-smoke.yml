@@ -1,0 +1,170 @@
+name: Wiki video render smoke
+
+on:
+  pull_request:
+    paths:
+      - '.factory/video/wiki/chefgroep-commander/**'
+      - '.github/workflows/wiki-video-render-smoke.yml'
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: 'Runner lane'
+        required: true
+        default: oci-primary
+        type: choice
+        options:
+          - oci-primary
+          - oci-shared-fallback
+
+permissions:
+  contents: read
+
+concurrency:
+  # Media renders are expensive. A newer commit cancels an obsolete run, and a
+  # manual fallback dispatch cancels a primary run that is stuck in the queue.
+  group: wiki-video-render-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # PR smoke: the isolated launcher contract plus a lockfile-only audit of the
+  # media dependency tree. Neither needs a browser or FFmpeg, so it runs on
+  # the same ephemeral OCI runners as the main CI suite.
+  media-audit:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on:
+      group: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-ephemeral' || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Audit isolated media dependency graph
+        run: npm audit --prefix .factory/video/wiki/chefgroep-commander --package-lock-only --audit-level=high
+      - name: Launcher isolation smoke
+        run: sh .factory/video/wiki/chefgroep-commander/test-hf.sh
+
+  # Real H.264 capture runs on our own OCI workers. It never depends on a
+  # GitHub-hosted runner or GitHub-hosted minutes. FFmpeg/ffprobe and Chromium
+  # are installed rootlessly into the disposable worker, so this job has no
+  # preinstalled-tool assumption and needs no sudo, Docker socket or host state.
+  #
+  # If the dedicated commander-ci-ephemeral queue is unavailable, set the
+  # repository variable COMMANDER_RENDER_RUNNER=oci-shared-fallback or dispatch
+  # the same SHA with `-f runner=oci-shared-fallback`; both select the proven
+  # shared OCI ephemeral group. Pull requests default to the dedicated group.
+  # CI/CodeQL use the parallel COMMANDER_CI_RUNNER_GROUP switch documented in
+  # deploy/ci-runners/README.md. The release-artifact builder intentionally
+  # stays on the Commander pool: the generic shared image lacks the pinned
+  # Rust/Zig/cargo-zigbuild versions.
+  render:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on:
+      group: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-ephemeral' || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner || vars.COMMANDER_RENDER_RUNNER) == 'oci-shared-fallback' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Install isolated media dependencies
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Install pinned FFmpeg toolchain rootlessly
+        working-directory: .factory/video/wiki/chefgroep-commander
+        env:
+          FFMPEG_TAG: autobuild-2026-10-20-13-08
+          FFMPEG_ASSET: ffmpeg-n8.1.3-18-g46d899d7a0-linux64-gpl-8.1.tar.xz
+          FFMPEG_SHA256: e2a70912ed207cf412a28aa83f2efde7f9fb5c65370af5ad007ad60076d704a6
+        run: |
+          set -euo pipefail
+          TOOLS="$PWD/node_modules/node-linux-x64/bin"
+          DEST="$RUNNER_TEMP/ffmpeg-static"
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            ARCHIVE="$RUNNER_TEMP/ffmpeg-static.tar.xz"
+            rm -rf "$DEST"
+            mkdir -p "$DEST"
+            curl --fail --silent --show-error --location \
+              --retry 3 --retry-delay 2 --connect-timeout 20 \
+              --output "$ARCHIVE" \
+              "https://github.com/BtbN/FFmpeg-Builds/releases/download/${FFMPEG_TAG}/${FFMPEG_ASSET}"
+            printf '%s  %s\n' "$FFMPEG_SHA256" "$ARCHIVE" | sha256sum --check --status
+            tar -xJf "$ARCHIVE" -C "$DEST" --strip-components=2 \
+              --wildcards '*/bin/ffmpeg' '*/bin/ffprobe'
+            rm -f "$ARCHIVE"
+            test -x "$DEST/ffmpeg"
+            test -x "$DEST/ffprobe"
+          fi
+          # hf.sh deliberately runs with a fixed PATH and strips the caller's
+          # environment. Expose the tools through its pinned Node bin dir.
+          if [ -x "$DEST/ffmpeg" ]; then
+            ln -sf "$DEST/ffmpeg" "$TOOLS/ffmpeg"
+            ln -sf "$DEST/ffprobe" "$TOOLS/ffprobe"
+            FFMPEG_BIN="$DEST/ffmpeg"
+            FFPROBE_BIN="$DEST/ffprobe"
+          else
+            FFMPEG_BIN="$(command -v ffmpeg)"
+            FFPROBE_BIN="$(command -v ffprobe)"
+          fi
+          echo "$TOOLS" >> "$GITHUB_PATH"
+          "$FFMPEG_BIN" -version | head -n 1
+          "$FFPROBE_BIN" -version | head -n 1
+      - name: Install pinned headless Chromium rootlessly
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: |
+          set -euo pipefail
+          if ! command -v google-chrome >/dev/null && ! command -v chromium >/dev/null && ! command -v brave-browser >/dev/null; then
+            npx --yes playwright@1.64.1 install chromium
+          fi
+          BROWSER="$(node -p "require('playwright-core').chromium.executablePath()")"
+          test -x "$BROWSER"
+          printf 'VIDEO_BROWSER_BIN=%s\n' "$BROWSER" >> "$GITHUB_ENV"
+          # The disposable ARC worker has no usable Chromium sandbox. Page
+          # navigation is still restricted to file/data/blob URLs by render.mjs.
+          printf 'VIDEO_BROWSER_NO_SANDBOX=1\n' >> "$GITHUB_ENV"
+      - name: Install pinned Chromium system libraries rootlessly
+        # The mirror list, the rootless apt dance and the ldd check live in
+        # scripts/ci/install-chromium-libs.sh and are pinned by
+        # tests/ci/render-workflow.test.mjs. Keep this workflow, that script
+        # and that test in sync when any of them changes. The mirror
+        # assertions in that test are line-anchored on purpose: an unanchored
+        # URL pattern or a hostname substring check is flagged by CodeQL.
+        run: |
+          set -euo pipefail
+          grep -E '^(ID|VERSION_ID)=' /etc/os-release || true
+          SHIM="$(bash scripts/ci/install-chromium-libs.sh "$VIDEO_BROWSER_BIN")"
+          printf 'LD_LIBRARY_PATH=%s\n' "$SHIM" >> "$GITHUB_ENV"
+          printf '%s\n' 'CHROMIUM_SYSTEM_LIBS_OK'
+      - name: Verify headless browser launch
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: |
+          node - <<'NODE'
+          const { chromium } = require('playwright-core');
+          (async () => {
+            const browser = await chromium.launch({
+              executablePath: process.env.VIDEO_BROWSER_BIN,
+              headless: true,
+              args: [
+                '--disable-dev-shm-usage',
+                '--allow-file-access-from-files',
+                '--no-first-run',
+                '--no-sandbox'
+              ]
+            });
+            await browser.close();
+            console.log('WIKI_VIDEO_BROWSER_LAUNCH_OK');
+          })().catch((error) => {
+            console.error(error);
+            process.exit(1);
+          });
+          NODE
+      - name: Test launcher and real H264 render
+        working-directory: .factory/video/wiki/chefgroep-commander
+        run: sh test-hf.sh && sh test-render.sh
