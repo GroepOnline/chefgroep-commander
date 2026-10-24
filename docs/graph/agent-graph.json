@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "5bd025bf6efaa3cc0c9b8bb09fe29280876ec7fc5575f466cb7ce7dd202678f7",
+  "input_sha256": "9cef23f5398169646823c987e8102cbd119150a6195f758a8cb703f228903b8c",
   "source_files": 168,
-  "test_files": 182,
+  "test_files": 184,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1239,6 +1239,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/space-command.test.mjs",
+      "label": "gateway/space-command.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/space-command.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/standalone-composition.test.mjs",
       "label": "gateway/standalone-composition.test.mjs",
       "kind": "test",
@@ -1915,6 +1923,14 @@
       "label": "targets/space-execution.test.mjs",
       "kind": "test",
       "source": "tests/targets/space-execution.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space-gateway-wiring.test.mjs",
+      "label": "targets/space-gateway-wiring.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space-gateway-wiring.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2604,7 +2620,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 527
+          "line": 557
         }
       ]
     },
@@ -2616,7 +2632,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 543
+          "line": 573
         }
       ]
     },
@@ -2628,7 +2644,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 479
+          "line": 509
         }
       ]
     },
@@ -2640,7 +2656,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 629
+          "line": 659
         }
       ]
     },
@@ -2652,7 +2668,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 609
+          "line": 639
         }
       ]
     },
@@ -2664,7 +2680,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 643
+          "line": 673
         }
       ]
     },
@@ -2676,11 +2692,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 561
+          "line": 591
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1075
+          "line": 1131
         }
       ]
     },
@@ -4169,6 +4185,22 @@
       ]
     },
     {
+      "from": "test:tests/gateway/space-command.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/space-command.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/space-command.test.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/streamable-http.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -5376,6 +5408,18 @@
       "evidence": [
         {
           "path": "tests/targets/runtime.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/targets/space-gateway-wiring.test.mjs",
+      "to": "module:packages/targets",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/space-gateway-wiring.test.mjs",
           "line": 3
         }
       ]
