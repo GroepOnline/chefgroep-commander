@@ -63,3 +63,20 @@ test('explicit process.shell capability permits a command-string', async () => {
     assert.equal(result.stdout.trim(), 'allowed');
   });
 });
+
+test('malformed stdin never launches a process', async () => {
+  await withJob([], async ({ supervisor, session, device_id }) => {
+    assert.throws(
+      () => supervisor.run({
+        device_id,
+        session_id: session.session_id,
+        executable: process.execPath,
+        args: ['-e', 'process.exit(0)'],
+        stdin: { unexpected: true },
+        timeoutMs: 5000,
+      }),
+      /stdin must be a string/,
+    );
+    assert.equal(supervisor.jobs.size, 0, 'invalid stdin must not spawn a child');
+  });
+});
