@@ -1,12 +1,6 @@
 # Generated code graph
 
-<<<<<<< HEAD
-> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `57662051d81fc8e56c457a7ff94b558038c9dab5fe215ba2f51a35d915ab3201`. Inputs: 398 tracked files.
-||||||| parent of c09128ca (chore(graph): regenerate source graph for Pendo MCP preflight)
-> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `6079faf19ba33c1bc033ecb78da9be9451d11ef711556e2eaf62fdb22ad8c12c`. Inputs: 398 tracked files.
-=======
-> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `17f8b430bace9e82135f8a075bf57324bf1e6fbce2a71e419dfb7cf9619ab17d`. Inputs: 399 tracked files.
->>>>>>> c09128ca (chore(graph): regenerate source graph for Pendo MCP preflight)
+> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `6f084323a23050f85ddb6121fe6f65e25480059c0faa366a4e69cc2729ed31ba`. Inputs: 399 tracked files.
 
 Static dependencies: 20 modules and 32 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
 

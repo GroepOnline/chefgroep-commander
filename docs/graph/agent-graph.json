@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "57662051d81fc8e56c457a7ff94b558038c9dab5fe215ba2f51a35d915ab3201",
+  "input_sha256": "6f084323a23050f85ddb6121fe6f65e25480059c0faa366a4e69cc2729ed31ba",
   "source_files": 168,
-  "test_files": 184,
+  "test_files": 185,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1395,6 +1395,14 @@
       "label": "ingress/openai-supervisor.test.mjs",
       "kind": "test",
       "source": "tests/ingress/openai-supervisor.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ingress/pendo-mcp-analytics.test.mjs",
+      "label": "ingress/pendo-mcp-analytics.test.mjs",
+      "kind": "test",
+      "source": "tests/ingress/pendo-mcp-analytics.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4449,6 +4457,18 @@
         {
           "path": "tests/ingress/openai-supervisor.test.mjs",
           "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/pendo-mcp-analytics.test.mjs",
+      "to": "module:packages/mcp-cloudflare",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/pendo-mcp-analytics.test.mjs",
+          "line": 3
         }
       ]
     },
