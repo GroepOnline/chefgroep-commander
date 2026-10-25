@@ -339,9 +339,12 @@ export class JobSupervisor {
   }
 
   run(opts) {
+    // Reject malformed input before spawning a process or consuming a job lease.
+    if (opts?.stdin != null && typeof opts.stdin !== 'string') {
+      throw new Error('stdin must be a string');
+    }
     const job = this.spawnSync(opts);
     if (opts?.stdin != null) {
-      if (typeof opts.stdin !== 'string') throw new Error('stdin must be a string');
       job.child.stdin?.end(opts.stdin);
     } else {
       job.child.stdin?.end();
