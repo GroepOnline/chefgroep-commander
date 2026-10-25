@@ -506,6 +506,13 @@ test(
   }
 );
 
+test('first-party stdio facade declares no donor runtime dependencies', async () => {
+  const pkg = JSON.parse(
+    await fs.readFile(new URL('../../packages/mcp-compat/package.json', import.meta.url), 'utf8')
+  );
+  assert.deepEqual(pkg.dependencies, {});
+});
+
 test(
   'executable version reads package metadata without requiring a gateway',
   { timeout: 5000 },
