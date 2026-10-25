@@ -29,6 +29,14 @@ Recommended workspace layout during the bootstrap lane:
 
 If keeping the complete donor tree inside the repo creates too much noise, use a script/subtree import in the working branch and preserve a machine-readable upstream commit SHA. The final repository does not need to retain dead donor code forever.
 
+The executable `packages/mcp-compat/bin/commander-stdio.mjs` is the first-party
+loopback gateway facade, not the retained donor TypeScript server. It needs no
+donor npm dependencies. The SDK, Zod, schema converter and file helpers used by
+that reference server are not installed by the root release dependency graph and
+must not remain advertised as runtime dependencies of the facade. The stdio
+transport tests cover its executable behavior; the pinned vendor snapshot and
+MIT notices remain unchanged.
+
 ## Removal candidates
 
 Audit before deleting. Expected categories:
