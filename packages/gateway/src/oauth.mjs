@@ -316,7 +316,7 @@ export function requiredOAuthScopes(message, catalog) {
     return null;
   }
   if (tool.annotations?.readOnlyHint === true) return ['commander:read'];
-  if (['machine.run', 'target.prepare', 'machine.screenshot'].includes(tool.name))
+  if (['machine.run', 'target.prepare', 'target.execute', 'machine.screenshot'].includes(tool.name))
     return [...OAUTH_SCOPES];
   return null;
 }

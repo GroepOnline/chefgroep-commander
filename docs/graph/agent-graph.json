@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "d155ef4c4e668072d6c99c41d4da41e7e64b00bf5660e739b1b293e331d45009",
+  "input_sha256": "57662051d81fc8e56c457a7ff94b558038c9dab5fe215ba2f51a35d915ab3201",
   "source_files": 168,
-  "test_files": 181,
+  "test_files": 184,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -703,6 +703,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/render-workflow.test.mjs",
+      "label": "ci/render-workflow.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/render-workflow.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/test-glob-coverage.test.mjs",
       "label": "ci/test-glob-coverage.test.mjs",
       "kind": "test",
@@ -1227,6 +1235,14 @@
       "label": "gateway/service-control.test.mjs",
       "kind": "test",
       "source": "tests/gateway/service-control.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/space-command.test.mjs",
+      "label": "gateway/space-command.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/space-command.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -1907,6 +1923,14 @@
       "label": "targets/space-execution.test.mjs",
       "kind": "test",
       "source": "tests/targets/space-execution.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/space-gateway-wiring.test.mjs",
+      "label": "targets/space-gateway-wiring.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/space-gateway-wiring.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2596,7 +2620,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 527
+          "line": 557
         }
       ]
     },
@@ -2608,7 +2632,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 543
+          "line": 573
         }
       ]
     },
@@ -2620,7 +2644,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 479
+          "line": 509
         }
       ]
     },
@@ -2632,7 +2656,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 629
+          "line": 659
         }
       ]
     },
@@ -2644,7 +2668,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 609
+          "line": 639
         }
       ]
     },
@@ -2656,7 +2680,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 643
+          "line": 673
         }
       ]
     },
@@ -2668,11 +2692,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 561
+          "line": 591
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1075
+          "line": 1131
         }
       ]
     },
@@ -4161,6 +4185,22 @@
       ]
     },
     {
+      "from": "test:tests/gateway/space-command.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/space-command.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/space-command.test.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/streamable-http.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -5368,6 +5408,18 @@
       "evidence": [
         {
           "path": "tests/targets/runtime.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/targets/space-gateway-wiring.test.mjs",
+      "to": "module:packages/targets",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/space-gateway-wiring.test.mjs",
           "line": 3
         }
       ]

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SandboxProvider, TargetPolicyError } from './provider.js';
 import { sandboxProfile } from './profiles.js';
+import { SpaceCommandExecutor, SpaceEventStream } from './space-execution.js';
 
 const SANDBOX_ID = /^sbx_[A-Za-z0-9_-]+$/;
 const OPERATION_ID = /^op_[A-Za-z0-9_-]+$/;
@@ -338,6 +339,7 @@ export class SpaceHttpClient {
 
 export class SpaceSandboxProvider extends SandboxProvider {
   #verifyOwnership;
+  #createIntents = new Map();
 
   constructor({
     client,
@@ -490,7 +492,7 @@ export class SpaceSandboxProvider extends SandboxProvider {
       throw new TargetPolicyError('SPACE bootstrap, repository materialization and secrets are not yet verified');
     }
     const owner = resolveOwnerPrincipal(request);
-    const createdAt = new Date(this.now());
+    let createdAt = new Date(this.now());
     if (!Number.isFinite(createdAt.getTime())) throw new TargetPolicyError('SPACE clock is invalid');
     const expiresAt = new Date(createdAt.getTime() + request.ttl_minutes * 60_000).toISOString();
     const profile = sandboxProfile(request.profile);
@@ -503,7 +505,7 @@ export class SpaceSandboxProvider extends SandboxProvider {
     ) {
       throw new TargetPolicyError('SPACE labels must be bounded text metadata');
     }
-    const body = {
+    let body = {
       template: this.template,
       runtime: 'fc',
       name: request.name,
@@ -531,6 +533,39 @@ export class SpaceSandboxProvider extends SandboxProvider {
       template: this.template,
       profile: request.profile,
     });
+    // SPACE deduplicates creates only when method, path, body and key match.
+    // Preserve the first expiry and body for in-process retries; never mutate
+    // TTL under a reused idempotency key after a timeout.
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({
+        owner, request_id: request.request_id, name: request.name,
+        profile: request.profile, ttl_minutes: request.ttl_minutes,
+        labels, template: this.template,
+      })).digest('hex');
+    const previous = this.#createIntents.get(key);
+    if (previous) {
+      if (previous.fingerprint !== fingerprint) {
+        throw new TargetPolicyError('SPACE create replay changed the original request');
+      }
+      createdAt = new Date(previous.createdAt);
+      body = structuredClone(previous.body);
+    } else {
+      // Evict only intents whose sandbox has expired; never evict an active
+      // sandbox's guard, so a reused request_id keeps one payload/body.
+      if (this.#createIntents.size >= 1024) {
+        const nowMs = this.now();
+        for (const [intentKey, value] of [...this.#createIntents]) {
+          if (Date.parse(value.expiresAt) <= nowMs) this.#createIntents.delete(intentKey);
+          if (this.#createIntents.size < 1024) break;
+        }
+      }
+      this.#createIntents.set(key, {
+        fingerprint,
+        createdAt: createdAt.toISOString(),
+        expiresAt: expiresAt,
+        body: structuredClone(body),
+      });
+    }
     const result = await this.client.create(body, key);
     if (!SANDBOX_ID.test(String(result?.sandbox_id || ''))) {
       throw new SpaceAmbiguousResultError('SPACE create response lacks a sandbox id', {
@@ -741,15 +776,48 @@ export class SpaceSandboxProvider extends SandboxProvider {
   }
 }
 
+/**
+ * Build the SPACE provider.
+ *
+ * `commandsEnabled` is an explicit per-caller decision. `null` (the default)
+ * follows COMMANDER_SPACE_COMMANDS; `false` builds a lifecycle-only provider
+ * that can never execute a command, so maintenance paths such as expiry
+ * reconciliation are not blocked by command admission. `true` still requires an
+ * explicit policy authorizer: commands never run without one.
+ */
 export function createSpaceSandboxProvider({
   env = process.env,
   fetchImpl = globalThis.fetch,
   verifyOwnership,
+  authorizeCommand = null,
+  commandsEnabled = null,
 } = {}) {
+  if (commandsEnabled !== null && typeof commandsEnabled !== 'boolean') {
+    throw new TypeError('SPACE commandsEnabled must be a boolean or null');
+  }
   const config = validatedConfiguration(env);
+  const client = new SpaceHttpClient({ apiUrl: config.apiUrl, token: config.token, fetchImpl });
+  const commands = commandsEnabled === null
+    ? env.COMMANDER_SPACE_COMMANDS === '1'
+    : commandsEnabled;
+  if (commands && typeof authorizeCommand !== 'function') {
+    throw new SpaceConfigError('SPACE command admission requires an explicit policy authorizer');
+  }
+  const stream = commands
+    ? new SpaceEventStream({
+        dataPlaneUrl: env.SPACE_DATA_PLANE_URL,
+        approvedHosts: String(env.COMMANDER_SPACE_APPROVED_DATA_HOSTS || '')
+          .split(',').map((host) => host.trim()).filter(Boolean),
+        fetchImpl,
+      })
+    : null;
+  const commandExecutor = commands
+    ? new SpaceCommandExecutor({ client, stream, authorize: authorizeCommand })
+    : null;
   return new SpaceSandboxProvider({
-    client: new SpaceHttpClient({ apiUrl: config.apiUrl, token: config.token, fetchImpl }),
+    client,
     template: config.template,
     verifyOwnership,
+    commandExecutor,
   });
 }
