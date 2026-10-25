@@ -1423,6 +1423,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ingress/pendo-mcp-analytics.test.mjs",
+      "label": "ingress/pendo-mcp-analytics.test.mjs",
+      "kind": "test",
+      "source": "tests/ingress/pendo-mcp-analytics.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ingress/registry.test.mjs",
       "label": "ingress/registry.test.mjs",
       "kind": "test",
@@ -4485,6 +4493,18 @@
         {
           "path": "tests/ingress/openai-supervisor.test.mjs",
           "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/pendo-mcp-analytics.test.mjs",
+      "to": "module:packages/mcp-cloudflare",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/pendo-mcp-analytics.test.mjs",
+          "line": 3
         }
       ]
     },
