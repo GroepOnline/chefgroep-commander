@@ -24,6 +24,7 @@ digraph ChefCommander {
   "job:ci:push" [label="push",group="job"];
   "job:ci:quality" [label="quality",group="job"];
   "job:ci:security" [label="security",group="job"];
+  "job:ci:workflow_dispatch" [label="workflow_dispatch",group="job"];
   "job:graph-refresh:push" [label="push",group="job"];
   "job:graph-refresh:refresh" [label="refresh",group="job"];
   "job:graph-refresh:schedule" [label="schedule",group="job"];
@@ -165,6 +166,7 @@ digraph ChefCommander {
   "workflow:ci" -> "job:ci:push" [label="declares-job"];
   "workflow:ci" -> "job:ci:quality" [label="declares-job"];
   "workflow:ci" -> "job:ci:security" [label="declares-job"];
+  "workflow:ci" -> "job:ci:workflow_dispatch" [label="declares-job"];
   "workflow:graph-refresh" -> "job:graph-refresh:push" [label="declares-job"];
   "workflow:graph-refresh" -> "job:graph-refresh:refresh" [label="declares-job"];
   "workflow:graph-refresh" -> "job:graph-refresh:schedule" [label="declares-job"];

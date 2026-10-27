@@ -5,6 +5,20 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
+  # Manual fallback: dispatch this exact branch on the admitted shared OCI
+  # pool when the dedicated commander-ci-ephemeral queue is unavailable.
+  # PR runs select the fallback only with an explicit repository variable;
+  # workflow_dispatch selects it only when an operator supplies the input.
+  workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
@@ -21,8 +35,8 @@ jobs:
   pr-policy:
     # One cheap read-only admission check before any large build or test.
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 3
     outputs:
       lane: ${{ steps.scope.outputs.lane }}
@@ -50,8 +64,8 @@ jobs:
     needs: [pr-policy]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 10
     steps:
       # v5.1.0 writes http.extraheader directly. Checkout v6+ includeIf.gitdir
@@ -109,8 +123,8 @@ jobs:
     needs: [pr-policy]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     # Repeated npm ci inside deploy/release tests, and a per-file stat walk
     # that stalled behind cmp(1), cancelled this job at 15m and again at 30m
     # on the shared 2-vCPU spot runner. Installs now reuse one locked
@@ -148,8 +162,8 @@ jobs:
     needs: [pr-policy, node-tests]
     if: always() && !cancelled() && needs.pr-policy.result == 'success' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.pr-policy.outputs.lane == 'docs' || (needs.pr-policy.outputs.lane == 'code' && needs.node-tests.result == 'success'))
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     # Same suite as node-tests, on the minimum Node patch. The old 30/45 minute
     # caps papered over repeated production installs. 20 minutes matches
     # node-tests: enough for spot-runner contention, still a hang bound.
@@ -195,8 +209,8 @@ jobs:
     needs: [pr-policy]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -227,8 +241,8 @@ jobs:
     needs: [pr-policy]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -258,8 +272,8 @@ jobs:
     needs: [pr-policy]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 20
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -318,8 +332,8 @@ jobs:
     if: always() && !cancelled()
     needs: [pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 5
     steps:
       - name: Require every mandatory job to succeed

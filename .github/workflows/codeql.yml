@@ -22,6 +22,16 @@ on:
       - '**/package-lock.json'
   schedule:
     - cron: '47 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
@@ -38,8 +48,8 @@ jobs:
     if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true && ((github.event.pull_request.changed_files <= 50 && github.event.pull_request.commits <= 20 && github.event.pull_request.additions <= 2000 && github.event.pull_request.deletions <= 2000) || contains(github.event.pull_request.labels.*.name, 'ci:oversize-approved')))
     name: Analyze (${{ matrix.language }})
     runs-on:
-      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 45
     permissions:
       contents: read

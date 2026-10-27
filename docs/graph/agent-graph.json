@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "fea06c41c3c90bb4e1eae8e3e78b158da94007d97d12569afab4acf7b3943193",
+  "input_sha256": "d7f2c9429743b4e3faa82f57ab0122d867f332bafeaaed6cb0cfa2197014e6dd",
   "source_files": 168,
-  "test_files": 184,
+  "test_files": 185,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -177,6 +177,14 @@
     {
       "id": "job:ci:security",
       "label": "security",
+      "kind": "job",
+      "source": ".github/workflows/ci.yml",
+      "detail": "Declared workflow job, not proof that a compatible runner exists.",
+      "status": "source-verified"
+    },
+    {
+      "id": "job:ci:workflow_dispatch",
+      "label": "workflow_dispatch",
       "kind": "job",
       "source": ".github/workflows/ci.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -707,6 +715,14 @@
       "label": "ci/render-workflow.test.mjs",
       "kind": "test",
       "source": "tests/ci/render-workflow.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/runner-fallback.test.mjs",
+      "label": "ci/runner-fallback.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/runner-fallback.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2312,7 +2328,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 49
+          "line": 63
         }
       ]
     },
@@ -2324,7 +2340,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 49
+          "line": 63
         }
       ]
     },
@@ -5552,7 +5568,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 257
+          "line": 271
         }
       ]
     },
@@ -5564,7 +5580,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 314
+          "line": 328
         }
       ]
     },
@@ -5576,7 +5592,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 194
+          "line": 208
         }
       ]
     },
@@ -5588,7 +5604,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 146
+          "line": 160
         }
       ]
     },
@@ -5600,7 +5616,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 108
+          "line": 122
         }
       ]
     },
@@ -5612,7 +5628,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 21
+          "line": 35
         }
       ]
     },
@@ -5648,7 +5664,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 49
+          "line": 63
         }
       ]
     },
@@ -5660,7 +5676,19 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 226
+          "line": 240
+        }
+      ]
+    },
+    {
+      "from": "workflow:ci",
+      "to": "job:ci:workflow_dispatch",
+      "kind": "declares-job",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 12
         }
       ]
     },
