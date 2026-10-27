@@ -10,6 +10,7 @@ function request(url = 'http://127.0.0.1:8788/mcp', tool = 'tools/list') {
   return new Request(url, {
     method: 'POST',
     headers: {
+      host: new URL(url).host,
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
     },
