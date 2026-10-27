@@ -76,8 +76,11 @@ ChatGPT connection. They use advertised Commander schemas, explicit device selec
 and the existing capability/lease/fingerprint boundaries; no vendor skill or
 workstation path is copied. The portable manifest has current `extensions.com.openai`
 presentation, plus a Codex compatibility manifest with relative MCP/skill paths.
-Optionally supply `COMMANDER_OPENAI_APP_ID` for a real registered `plugin_asdk_app...`
-connection; the generator never invents or registers one. A generated `README.md`
+Optionally supply `COMMANDER_OPENAI_APP_ID` with the real registered
+`plugin_asdk_app_...` ID from ChatGPT or its canonical `asdk_app_...` ID.
+The generator strips the `plugin_` wrapper before writing `.app.json`, as required
+by the registered server ID schema; it never invents, registers or verifies a
+ChatGPT account connection. A generated `README.md`
 lists the packaged files, the validated endpoint URL and package version, and
 installation plus connect-acceptance steps; it states that the package is generated
 but not submitted, deployed or accepted, and it never contains credentials.
