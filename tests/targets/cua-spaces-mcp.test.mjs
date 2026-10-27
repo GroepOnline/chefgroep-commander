@@ -252,7 +252,7 @@ test('CUA Spaces rejects JSON-RPC response id mismatch, redirection and oversize
   assert.equal(api.log.at(-1).redirect, 'error');
 
   const oversized = server();
-  const other = client(oversized);
+  const other = client(oversized, { maxResponseBytes: 1024 });
   oversized.setResponseHook((url, init) => {
     const msg = JSON.parse(init.body);
     if (msg.method === 'initialize') return null;

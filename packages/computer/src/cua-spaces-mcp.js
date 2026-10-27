@@ -6,7 +6,7 @@ const TOOLS = Object.freeze([
 ]);
 const TOOL_SET = new Set(TOOLS);
 const SESSION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
-const MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
+const DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const MAX_INPUT_BYTES = 64 * 1024;
 
 export class CuaSpacesMcpError extends Error {
@@ -68,7 +68,7 @@ function boundedText(value) {
   return value;
 }
 
-async function readBody(response) {
+async function readBody(response, limit) {
   if (!response.body || typeof response.body.getReader !== 'function') {
     throw new CuaSpacesMcpError('Cua Spaces MCP response body unavailable');
   }
@@ -80,7 +80,7 @@ async function readBody(response) {
       const next = await reader.read();
       if (next.done) break;
       bytes += next.value.byteLength;
-      if (bytes > MAX_RESPONSE_BYTES) {
+      if (bytes > limit) {
         throw new CuaSpacesMcpError('Cua Spaces MCP response exceeds size budget');
       }
       chunks.push(Buffer.from(next.value));
@@ -112,10 +112,10 @@ function parseSseData(dataLines) {
 // then stop reading the stream as soon as one complete response is decoded,
 // because POST responses that carry a chat event afterwards are not allowed in
 // a request/response MCP call.
-async function readRpcResponse(response) {
+async function readRpcResponse(response, limit) {
   const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
   if (contentType.includes('application/json')) {
-    return parseRpcObject((await readBody(response)).toString('utf8'));
+    return parseRpcObject((await readBody(response, limit)).toString('utf8'));
   }
   if (!contentType.includes('text/event-stream')) {
     throw new CuaSpacesMcpError('Cua Spaces MCP must return application/json or text/event-stream');
@@ -139,7 +139,7 @@ async function readRpcResponse(response) {
         return parseSseTrailing(buffered, dataLines);
       }
       bytes += next.value.byteLength;
-      if (bytes > MAX_RESPONSE_BYTES) {
+      if (bytes > limit) {
         throw new CuaSpacesMcpError('Cua Spaces MCP response exceeds size budget');
       }
       buffered += decoder.decode(next.value, { stream: true });
@@ -206,8 +206,10 @@ export class CuaSpacesMcpClient {
   #busy = false;
   #connected = false;
   #timeoutMs;
+  #maxResponseBytes;
+  #protocolVersion = null;
 
-  constructor({ url, token, approvedHosts = [], fetchImpl = globalThis.fetch, timeoutMs = 10_000 } = {}) {
+  constructor({ url, token, approvedHosts = [], fetchImpl = globalThis.fetch, timeoutMs = 10_000, maxResponseBytes = DEFAULT_MAX_RESPONSE_BYTES } = {}) {
     this.#endpoint = validatedOrigin(url, approvedHosts);
     if (typeof token !== 'string' || token.trim().length < 20 || /\s/.test(token)) {
       throw new CuaSpacesMcpError('Cua Spaces service bearer is missing or invalid');
@@ -216,8 +218,13 @@ export class CuaSpacesMcpClient {
       timeoutMs > 60_000) {
       throw new CuaSpacesMcpError('Cua Spaces transport or timeout configuration invalid');
     }
+    if (!Number.isInteger(maxResponseBytes) || maxResponseBytes < 1024 ||
+      maxResponseBytes > 512 * 1024 * 1024) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP response budget invalid');
+    }
     this.#token = token;
     this.#fetch = fetchImpl;
+    this.#maxResponseBytes = maxResponseBytes;
     this.#timeoutMs = timeoutMs;
   }
 
@@ -227,6 +234,7 @@ export class CuaSpacesMcpClient {
       Accept: 'application/json, text/event-stream',
     };
     if (this.#sessionId) headers['Mcp-Session-Id'] = this.#sessionId;
+    if (this.#protocolVersion) headers['MCP-Protocol-Version'] = this.#protocolVersion;
     if (message !== null) headers['Content-Type'] = 'application/json';
     const localSignal = AbortSignal.timeout(this.#timeoutMs);
     const combined = signal ? AbortSignal.any([localSignal, signal]) : localSignal;
@@ -244,6 +252,7 @@ export class CuaSpacesMcpClient {
     }
     if (response?.status === 404 || response?.status === 401) {
       this.#sessionId = null;
+      this.#protocolVersion = null;
       this.#connected = false;
       throw new CuaSpacesMcpError(
         response.status === 404 ? 'Cua Spaces MCP session expired' : 'Cua Spaces MCP bearer rejected',
@@ -258,6 +267,7 @@ export class CuaSpacesMcpClient {
     const minted = response.headers?.get?.('Mcp-Session-Id');
     if (minted && (!SESSION_ID.test(minted) || (this.#sessionId && minted !== this.#sessionId))) {
       this.#sessionId = null;
+      this.#protocolVersion = null;
       this.#connected = false;
       throw new CuaSpacesMcpError('Cua Spaces MCP transport session changed unexpectedly');
     }
@@ -267,7 +277,7 @@ export class CuaSpacesMcpClient {
     if (minted && message?.method === 'initialize' && !this.#sessionId) {
       this.#sessionId = minted;
     }
-    const decoded = await readRpcResponse(response);
+    const decoded = await readRpcResponse(response, this.#maxResponseBytes);
     if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
       throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch');
     }
@@ -330,6 +340,7 @@ export class CuaSpacesMcpClient {
         throw new CuaSpacesMcpError('Cua Spaces MCP identity or protocol not verified');
       }
       this.#sessionId = init.minted;
+      this.#protocolVersion = init.result.protocolVersion;
       // MCP lifecycle: the client MUST confirm initialization before normal requests.
       await this.#notify({ jsonrpc: '2.0', method: 'notifications/initialized' });
       const catalog = await this.#request('POST', {
@@ -383,15 +394,19 @@ export class CuaSpacesMcpClient {
     this.#connected = false;
     if (!session) return { closed: true, alreadyClosed: true };
     const headers = { Authorization: 'Bearer ' + this.#token, 'Mcp-Session-Id': session };
+    if (this.#protocolVersion) headers['MCP-Protocol-Version'] = this.#protocolVersion;
     this.#busy = true;
     try {
       const response = await this.#fetch(this.#endpoint, {
         method: 'DELETE', headers, redirect: 'error', signal: AbortSignal.timeout(this.#timeoutMs),
       });
-      if (![200, 202, 204, 404].includes(response?.status)) {
+      // 405 means the server does not support explicit DELETE; the session is
+      // already unverifiable server-side, so releasing the local id is safe.
+      if (![200, 202, 204, 404, 405].includes(response?.status)) {
         throw new Error('unexpected DELETE status');
       }
-      this.#sessionId = null; // Clear only after confirmed DELETE/404, not an ambiguous error.
+      this.#sessionId = null; // Clear only after confirmed DELETE/404/405, not an ambiguous error.
+      this.#protocolVersion = null;
       return { closed: true };
     } catch {
       // Retain the known session so an operator may retry idempotent DELETE
