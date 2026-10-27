@@ -22,6 +22,16 @@ on:
       - '**/package-lock.json'
   schedule:
     - cron: '47 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
