@@ -1,14 +1,70 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
 import { createJob, createRunResult, newId } from '../../protocol/src/index.js';
 import { AffinityError, assertDeviceAffinity, pickAddress } from './address.js';
 import { getLocalIdentity, IdentityError } from './identity.js';
 import { OutputRing } from './ring.js';
 import { SessionStore } from './session.js';
 import { evaluateWait } from './wait.js';
-import { Policy } from '../../policy/src/index.js';
+import { Policy, PolicyDeniedError, parseCapability, pathCoveredBy } from '../../policy/src/index.js';
 import { RuntimeLedgerAdapter } from './runtime-ledger.js';
 import { AuditStore, resolveAuditDbPath } from '../../audit/src/index.js';
 import { appendRunAudit } from './run-audit.js';
+
+/**
+ * Spawn-time sandbox gate (finding d60f89aa).
+ *
+ * A sandboxed-class policy promises filesystem scope and network.egress:none.
+ * The Node fallback cannot install OS-level confinement, so it must not
+ * silently run a program with the service account's full filesystem and
+ * network authority. The gate enforces what this backend can honestly apply:
+ *  - the working directory must sit inside the policy's declared filesystem
+ *    scope (fail-closed whenever a scope is declared);
+ *  - sandboxed (network.egress:none) execution is rejected unless a
+ *    confinement provider is installed or the operator explicitly
+ *    acknowledges the residual gap via sandboxEnforcement:'acknowledge' or
+ *    COMMANDER_ALLOW_UNCONFINED_SANDBOX=1.
+ */
+const SANDBOX_ENFORCEMENT_MODES = ['acknowledge', 'reject-unconfined'];
+
+function defaultSandboxEnforcement() {
+  return process.env.COMMANDER_ALLOW_UNCONFINED_SANDBOX === '1'
+    ? 'acknowledge'
+    : 'reject-unconfined';
+}
+
+/** Declared filesystem scope of a policy: '/' grants world, empty grants nothing. */
+function policyFsScope(policy) {
+  const scope = new Set();
+  for (const dir of policy.allowedDirectories || []) {
+    if (dir) scope.add(path.resolve(dir));
+  }
+  for (const raw of policy.capabilities || []) {
+    let cap;
+    try {
+      cap = parseCapability(raw);
+    } catch {
+      continue;
+    }
+    if ((cap.kind === 'fs.read' || cap.kind === 'fs.write') && cap.qualifier) {
+      scope.add(path.resolve(cap.qualifier));
+    }
+  }
+  return Array.from(scope);
+}
+
+/** True when the policy promises no outbound network (sandboxed class). */
+function promisesNoEgress(policy) {
+  if (policy.class === 'sandboxed') return true;
+  return (policy.capabilities || []).some((raw) => {
+    try {
+      const cap = parseCapability(raw);
+      return cap.kind === 'network.egress' && (cap.qualifier === 'none' || cap.qualifier === '*');
+    } catch {
+      return false;
+    }
+  });
+}
 
 export function killProcessGroup(pgid, signal = 'SIGTERM') {
   if (pgid == null) return false;
@@ -55,6 +111,15 @@ export class JobSupervisor {
     policy = null,
     runtimeLedger = null,
     auditStore = null,
+    /**
+     * 'reject-unconfined' (default): sandboxed (network.egress:none) spawn is
+     * refused because this backend cannot install OS confinement.
+     * 'acknowledge': operator accepts unconstrained fallback execution.
+     * COMMANDER_ALLOW_UNCONFINED_SANDBOX=1 selects 'acknowledge' globally.
+     */
+    sandboxEnforcement = null,
+    /** Optional confinement provider: ({ executable, args, cwd, env }) => spawn options. */
+    sandboxProvider = null,
   } = {}) {
     const id = device_id || getLocalIdentity().device_id;
     this.device_id = id;
@@ -75,6 +140,12 @@ export class JobSupervisor {
       this.auditStore = null;
     }
     this.ringBytes = ringBytes;
+    const enforcementMode = sandboxEnforcement ?? defaultSandboxEnforcement();
+    if (!SANDBOX_ENFORCEMENT_MODES.includes(enforcementMode)) {
+      throw new Error(`unknown sandboxEnforcement mode ${enforcementMode}`);
+    }
+    this.sandboxEnforcement = enforcementMode;
+    this.sandboxProvider = sandboxProvider;
     this.policy =
       policy ??
       Policy.sandboxed({
@@ -167,6 +238,44 @@ export class JobSupervisor {
   }
 
   /**
+   * Fail-closed spawn gate for the effective execution policy (d60f89aa).
+   * Returns the confinement actually available for the job record; throws
+   * PolicyDeniedError when the promised restrictions cannot be honored.
+   */
+  _enforceSandboxPolicy({ policy, workdir }) {
+    const absWorkdir = path.resolve(workdir || process.cwd());
+    const scope = policyFsScope(policy);
+    if (scope.length > 0 && !scope.some((dir) => pathCoveredBy(absWorkdir, dir))) {
+      throw new PolicyDeniedError(
+        `denied spawn: workdir ${absWorkdir} is outside the granted filesystem scope for principal ${policy.principal.id}`,
+        {
+          capability: 'fs.read',
+          principal: policy.principal.id,
+          action: 'exec',
+          workload: policy.workload.kind,
+        }
+      );
+    }
+    if (this.sandboxProvider) return 'provider';
+    if (promisesNoEgress(policy)) {
+      if (this.sandboxEnforcement === 'acknowledge') return 'acknowledged-unconfined';
+      throw new PolicyDeniedError(
+        'sandboxed execution cannot be confined by this backend: network.egress:none is not ' +
+          'enforceable from the Node fallback. Run jobs through the native commanderd backend ' +
+          'with OS confinement, install a sandboxProvider, or acknowledge the residual gap with ' +
+          "sandboxEnforcement:'acknowledge' / COMMANDER_ALLOW_UNCONFINED_SANDBOX=1.",
+        {
+          capability: 'process.exec:sandboxed',
+          principal: policy.principal.id,
+          action: 'exec',
+          workload: policy.workload.kind,
+        }
+      );
+    }
+    return 'unconfined-trusted';
+  }
+
+  /**
    * Spawn a process group and register a stable job_id. Returns the job
    * record immediately; use waitFor() for wait policies.
    */
@@ -203,6 +312,7 @@ export class JobSupervisor {
     const shellPath = shell || defaultShell();
     const spawnExecutable = executable || shellPath;
     const spawnArgs = executable ? args || [] : shellArgs(shellPath, command);
+    const confinement = this._enforceSandboxPolicy({ policy: activePolicy, workdir });
 
     const child = spawn(spawnExecutable, spawnArgs, {
       cwd: workdir,
@@ -240,6 +350,7 @@ export class JobSupervisor {
       idleMs,
       timeoutMs,
       onData,
+      confinement,
       exitCode: null,
       signal: null,
       exited: false,

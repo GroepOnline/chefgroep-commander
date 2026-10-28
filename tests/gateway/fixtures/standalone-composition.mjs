@@ -1,3 +1,6 @@
+// d60f89aa: standalone fixture runs on the Node fallback and acknowledges
+// its unconstrained sandbox execution (see packages/jobs/src/supervisor.js).
+process.env.COMMANDER_ALLOW_UNCONFINED_SANDBOX = '1';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';

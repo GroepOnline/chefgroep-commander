@@ -1,3 +1,6 @@
+// d60f89aa: this suite exercises supervisor mechanics on the Node fallback and
+// explicitly acknowledges its unconstrained sandbox execution (see packages/jobs/src/supervisor.js).
+process.env.COMMANDER_ALLOW_UNCONFINED_SANDBOX = '1';
 import assert from 'node:assert/strict';
 import os from 'node:os';
 import path from 'node:path';
