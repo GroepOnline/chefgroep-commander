@@ -1,0 +1,2 @@
+unset $(git rev-parse --local-env-vars)
+node scripts/prepush.mjs
