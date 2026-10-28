@@ -55,7 +55,10 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
-  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
+  assert.match(
+    gate,
+    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
+  );
   assert.match(
     gate,
     /^    needs: \[pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
@@ -78,7 +81,12 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   const gate = jobBlock(workflow, 'merge-gate');
   // This condition remains true after failure/skipping, unlike success();
   // cancellation alone must not enqueue an always() job holding the PR slot.
-  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
+  // Draft PRs skip every lane, so the gate skips too instead of reading each
+  // skipped mandatory job as a block.
+  assert.match(
+    gate,
+    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
+  );
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
   const script = gate.match(/^        run: \|\n([\s\S]*)$/m)?.[1]
     .split('\n').map((line) => line.replace(/^          /, '')).join('\n');
