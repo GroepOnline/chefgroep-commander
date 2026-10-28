@@ -69,7 +69,8 @@ RELEASE="$INSTALL_ROOT/releases/$SHA"
 CONFIG_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander"
 UNIT_ROOT="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 
-node_major="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+node_major="$( (node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0) | tr -cd '0-9')"
+node_major="${node_major:-0}"
 (( node_major >= 22 )) || { echo "node>=22 required (got $node_major)" >&2; exit 1; }
 
 mkdir -p "$RELEASE" "$CONFIG_ROOT" "$UNIT_ROOT"

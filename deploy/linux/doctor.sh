@@ -26,7 +26,7 @@ fi
 HOST="${COMMANDER_HOST:-127.0.0.1}"
 PORT="${COMMANDER_PORT:-18791}"
 
-NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
+NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])' | tr -cd '0-9')"
 if (( NODE_MAJOR < 22 )); then
   echo "FAIL node_major=$NODE_MAJOR expected>=22" >&2
   exit 1
