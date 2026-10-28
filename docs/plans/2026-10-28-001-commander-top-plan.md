@@ -8,6 +8,11 @@ remain `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/ROADMAP.md`,
 `docs/RELEASE.md`, `docs/MIGRATION.md`, `docs/CANARY.md` and the PRODUCT-* gates
 on PR #216.
 
+Amended 2026-10-29 (v3): adds Phase 0 (docs, skills, pre-push, CI learning loop,
+CI output contract, PAT removal), an adversarial canary, and a concrete isolation
+recommendation for CodeQL #4. Control Center (Phase D) is deferred until the P0
+canary is green.
+
 ## 1. Definition of "top"
 
 "Top" = every core lane at evidence label **end-to-end user verified**
@@ -45,6 +50,50 @@ may not claim production readiness before P0 exits.
 
 ## 3. Approach
 
+### Phase 0 — Foundations: docs, skills, CI that teaches (start now, keep small)
+
+Evidence 2026-10-29: of the last 35 failed `CI` runs the failing steps were
+`node-tests` 15, agent-graph freshness 9, dependency vulnerability gate 5,
+`node-compat` 4 and `pr-policy` 2 (`merge-gate` is only the rollup). The scheduled
+`publication` probe failed on all 9 listed runs. No workflow references
+`secrets.*`: there is no deploy job, and any PAT workaround lives outside the
+workflows.
+
+1. Docs: one sub-agent sweep consolidates `docs/`, `wiki/` and `droid-wiki/`
+   into one indexed set (nothing deleted without review). `AGENTS.md` and
+   `CONCEPTS.md` are refreshed first (this PR).
+2. Pre-push contract: `scripts/prepush.mjs`, run from `.husky/pre-push`, mirrors
+   the CI classes above on changed paths: `generate-agent-graph.mjs --check`,
+   `check-version-sync.mjs`, `npm run lint`, the CI dependency audit, a Node/jq
+   version preflight, PR scope classification and the focused suite via
+   `scripts/local-verify.mjs`. No `--no-verify`; existing tests are not modified,
+   skipped or weakened to get green.
+3. CI learning loop: record each failed `CI` run by job + failing step. A class
+   seen twice requires a `.compound-engineering/artifacts/solutions/` entry
+   (`problem_type: ci-failure`) and a new or extended local preflight check in
+   the PR that fixes it. Weekly digest of classes by count.
+4. Dev skills (one source, mirrored to `.cursor`, `.devin`, `.factory`):
+   `ci-triage`, `prepush`, `release` (bump, tag, artifact, probe),
+   `canary-runbook`, `rust-change` (fmt, clippy, zig cache race), `docs-sweep`.
+5. CI output contract: each workflow declares its outputs and a final
+   `assert-outputs` job fails closed when one is missing. PR: merge-gate result
+   (agent-graph drift regenerated, not hand-fixed; extend `graph-refresh.yml` or
+   equivalent). `main`: per-target binaries, sha256, SBOM, provenance
+   attestation. Tag `v*`: publish, publication probe, Worker deploy
+   (environment-gated, previous tag is the rollback), staged canary rollout.
+   Nightly: publication probe. Split `ci.yml` into reusable workflows.
+6. No long-lived PATs: inventory scripts, `deploy/`, `.circleci`, `.devin`, hosts
+   and connector accounts; replace with GitHub App installation tokens and OIDC;
+   verify each removal with a run that no longer has the PAT.
+7. Rust crates where enforcement belongs (`commanderd`): `landlock` and
+   `seccompiler` for OS isolation, `cargo-deny` for the Rust supply chain,
+   `sccache` against the zig/LLVM race (#236). The Node gateway stays the
+   control plane.
+
+Exit: pre-push mirrors every recorded CI class, a repeated class cannot recur
+without a recorded solution, every workflow has an enforced output contract,
+zero long-lived PATs.
+
 ### Phase A — Hygiene gate (unblock everything; Devin-executable now)
 
 Goal: green baseline where "top" is measured, no stale queue.
@@ -54,7 +103,8 @@ Goal: green baseline where "top" is measured, no stale queue.
    real immutable artifact — reconcile probe expectations only if the gap is
    definitional.
 2. Regenerate agent-graph outputs on the three red branches
-   (`node scripts/generate-agent-graph.mjs`, commit outputs); land #237 (draft
+   (`node scripts/generate-agent-graph.mjs`, commit outputs) and fix the class
+   (Phase 0 items 2 and 5) so the next PR does not go red on drift again; land #237 (draft
    merge-gate skip), #228, #233 after exact-head review.
 3. Fix #216 CI (graph drift + quality/node-tests) and merge it — it anchors the
    PRODUCT-* vocabulary and delivery gates this plan cites.
@@ -78,7 +128,12 @@ proves parity, rolls back with receipts (#188).
    inspect, bounded task, session, audit; negative auth/path/capability/egress
    tests; no exposed `commanderd` public port.
 4. Bounded tested rollback + post-rollback smoke; record recovery latency.
-5. Then staged rings per `docs/MIGRATION.md`; untrusted/offline devices stay
+5. Adversarial proof, not just "vendor stopped": block `mcp.desktopcommander.app`
+   at the canary's DNS/firewall during the run (any fallback attempt becomes
+   evidence); `kill -9` `commanderd` mid-job and prove no ghost, duplicate or
+   stale-running work after restart; keep stdio and HTTP evidence separate;
+   emit one fail-closed run artifact; time the rollback drill.
+6. Then staged rings per `docs/MIGRATION.md`; untrusted/offline devices stay
    exceptions.
 
 Exit: SHA+digest receipt, installed/running readbacks, canary traces, executed
@@ -103,6 +158,9 @@ Exit: UX-07 transcript/screenshots, exact App ID + resource, on-device receipt,
 negative scope/revoke tests, `tests/egress` green.
 
 ### Phase D — P2 Control Center (read-only first, high-risk last)
+
+Deferred until the P0 canary is green: UI work that does not improve execution
+correctness waits.
 
 1. Navigation/order: Overview → Machines → Workspaces → Sessions/Jobs → Tasks →
    Audit & Evidence → Releases → Access. Computer/Sandboxes stay
@@ -144,7 +202,13 @@ render as healthy.
 ### Security lane (parallel, gate for P0 canary claims)
 
 1. Land #235 reachability evidence + regression tests after review.
-2. Owner decision on the spawn/sandbox contract (§5); if "not trusted":
+2. Owner decision on the spawn/sandbox contract (§5). #235 shows typed
+   `/bin/sh -c` is allowed under `process.exec:sandboxed` and a typed Node child
+   read a canary outside `allowedDirectories`, so the label does not currently
+   describe OS isolation. Recommendation: implement OS-enforced isolation in
+   `commanderd` (Linux first: Landlock + seccomp), make the #235 canary-read
+   probe the red-to-green regression test, and until then restrict or rename
+   the label. If "not trusted":
    remediate toward OS-enforced isolation (descriptor-anchored FS ops for the
    `js/file-system-race` group #32–#40, process isolation for #4/#3/#31) in a
    separate reviewed PR with denial tests.
@@ -154,6 +218,8 @@ render as healthy.
 ## 4. Sequencing
 
 ```text
+0 foundations (docs, skills, pre-push, CI learning loop, CI contract)
+   │
 A hygiene (probe, PR queue, #216, CodeQL decision)
    │
    ├─► B (P0) ──► staged fleet rings
@@ -202,6 +268,7 @@ test matrices.
 
 | #   | Action                                                                        | Lane  | Blocking                 |
 | --- | ----------------------------------------------------------------------------- | ----- | ------------------------ |
+| 0   | Refresh AGENTS.md/CONCEPTS.md; pre-push contract + CI failure recorder        | 0     | Recurring CI failures    |
 | 1   | Publish v0.3.4 release; publication probe green                               | A     | Canary artifact          |
 | 2   | Regenerate agent-graph on #216/#233/#237; land queue after review             | A     | Shared vocabulary (#216) |
 | 3   | Owner decision: sandbox contract for CodeQL #4 → land #235                    | A/sec | Security baseline        |
