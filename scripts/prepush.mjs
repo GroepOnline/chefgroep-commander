@@ -35,6 +35,7 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
     const pkg = /^packages\/([^/]+)\//.exec(file);
     if (pkg) addDir(`tests/${pkg[1]}`);
     if (file.startsWith('scripts/ci/')) addDir('tests/ci');
+    if (file.startsWith('deploy/')) addDir('tests/deploy');
   }
   return [...found].sort();
 }
@@ -43,6 +44,8 @@ function git(args) {
   return spawnSync('git', args, { encoding: 'utf8' });
 }
 
+// Returns null when no main ref is resolvable: callers must not treat an
+// undeterminable scope as an empty scope (that would silently skip tests).
 function changedFiles() {
   for (const base of ['origin/main', 'main']) {
     const mb = git(['merge-base', 'HEAD', base]);
@@ -50,7 +53,7 @@ function changedFiles() {
     const diff = git(['diff', '--name-only', mb.stdout.trim(), 'HEAD']);
     if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   }
-  return [];
+  return null;
 }
 
 function testEnv() {
@@ -61,14 +64,23 @@ function testEnv() {
   return env;
 }
 
-function preflight() {
+export function nodeSatisfies(version = process.versions.node) {
+  const [major, minor, patch] = String(version).split('.').map(Number);
+  return major > 22 || (major === 22 && (minor > 22 || (minor === 22 && patch >= 1)));
+}
+
+function preflight({ checkJq }) {
   const problems = [];
-  const major = Number(process.versions.node.split('.')[0]);
-  if (major < 22) problems.push(`env/node: Node >=22.22.1 required, found ${process.version}`);
-  const jq = spawnSync('jq', ['--version'], { encoding: 'utf8' });
-  const version = jq.status === 0 ? parseJqVersion(jq.stdout) : null;
-  if (!jqSatisfies(version)) {
-    problems.push('env/jq: jq >=1.7 required (tests/ci/bc-publisher-routing.test.mjs); install it, do not bypass');
+  if (!nodeSatisfies())
+    problems.push(`env/node: Node >=22.22.1 required, found ${process.version}`);
+  if (checkJq) {
+    const jq = spawnSync('jq', ['--version'], { encoding: 'utf8' });
+    const version = jq.status === 0 ? parseJqVersion(jq.stdout) : null;
+    if (!jqSatisfies(version)) {
+      problems.push(
+        'env/jq: jq >=1.7 required (tests/ci/bc-publisher-routing.test.mjs); install it, do not bypass'
+      );
+    }
   }
   return problems;
 }
@@ -84,7 +96,13 @@ function record(entries) {
 
 export function main(argv = process.argv.slice(2)) {
   const all = argv.includes('--all');
-  const problems = preflight();
+  const changed = changedFiles();
+  // Undeterminable scope (no main ref) widens to the full suite rather than
+  // silently skipping tests; jq is required only when a tests/ci file can run.
+  const tests = all ? null : changed && focusedTests(changed);
+  const problems = preflight({
+    checkJq: all || Boolean(tests && tests.some((t) => t.startsWith('tests/ci/'))),
+  });
   if (problems.length) {
     for (const p of problems) console.error(`prepush: ${p}`);
     record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
@@ -96,23 +114,23 @@ export function main(argv = process.argv.slice(2)) {
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
     { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
   ];
-  if (all) {
+  if (all || changed === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
-  } else {
-    const tests = focusedTests(changedFiles());
-    if (tests.length) {
-      checks.push({ cls: 'node-tests', cmd: ['node', 'scripts/local-verify.mjs', ...tests] });
-    }
+  } else if (tests.length) {
+    checks.push({ cls: 'node-tests', cmd: ['node', 'scripts/local-verify.mjs', ...tests] });
   }
   const failed = [];
   for (const check of checks) {
     console.error(`prepush: ${check.cls} -> ${check.cmd.join(' ').slice(0, 120)}`);
     const run = spawnSync(check.cmd[0], check.cmd.slice(1), { stdio: 'inherit', env: testEnv() });
-    if (run.status !== 0) failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
+    if (run.status !== 0)
+      failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
   }
   if (failed.length) {
     record(failed);
-    console.error(`prepush: FAILED ${failed.map((f) => f.class).join(', ')} (same classes CI would reject)`);
+    console.error(
+      `prepush: FAILED ${failed.map((f) => f.class).join(', ')} (same classes CI would reject)`
+    );
     return 1;
   }
   console.error('prepush: ok');
