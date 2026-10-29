@@ -131,7 +131,7 @@ if [[ "$SCHEMA" == 2 ]]; then
   }
 fi
 (( REQUIRE_NATIVE == 0 || SCHEMA == 2 )) || { echo "native artifact required for cutover" >&2; exit 1; }
-NODE_MAJOR="$( (node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0) | tr -cd '0-9')"
+NODE_MAJOR="$( (env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0) | tr -cd '0-9')"
 NODE_MAJOR="${NODE_MAJOR:-0}"
 (( NODE_MAJOR >= 22 )) || { echo "node>=22 required (got $NODE_MAJOR)" >&2; exit 1; }
 printf 'verified_sha=%s\nartifact_sha256=%s\nprofile=%s\nnative_target=%s\nlinux_glibc_required=%s\nnative_build_backend=%s\napply=%s\nactivate=%s\nstart_mode=%s\n' "$SHA" "$ACTUAL_HASH" "$PROFILE" "$NATIVE_TARGET" "$GLIBC_REQUIRED" "${NATIVE_BUILD_BACKEND:-container}" "$APPLY" "$ACTIVATE" "$START_MODE"
