@@ -34,8 +34,19 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
     }
     const pkg = /^packages\/([^/]+)\//.exec(file);
     if (pkg) addDir(`tests/${pkg[1]}`);
-    if (file.startsWith('scripts/ci/')) addDir('tests/ci');
+    if (file.startsWith('scripts/ci/') || file.startsWith('.husky/')) addDir('tests/ci');
+    if (/^scripts\/(prepush|local-verify)\.mjs$/.test(file)) addDir('tests/ci');
     if (file.startsWith('deploy/')) addDir('tests/deploy');
+    // Fail closed: an unmapped executable script cannot be scoped to a test
+    // directory, so it widens to the full suite instead of silently skipping
+    // node tests (the gate's own regressions live under tests/ci).
+    if (
+      /^scripts\/.+\.mjs$/.test(file) &&
+      !file.startsWith('scripts/ci/') &&
+      !/^scripts\/(prepush|local-verify)\.mjs$/.test(file)
+    ) {
+      return null;
+    }
   }
   return [...found].sort();
 }
@@ -46,11 +57,11 @@ function git(args) {
 
 // Returns null when no main ref is resolvable: callers must not treat an
 // undeterminable scope as an empty scope (that would silently skip tests).
-function changedFiles() {
+export function changedFiles(gitFn = git) {
   for (const base of ['origin/main', 'main']) {
-    const mb = git(['merge-base', 'HEAD', base]);
+    const mb = gitFn(['merge-base', 'HEAD', base]);
     if (mb.status !== 0) continue;
-    const diff = git(['diff', '--name-only', mb.stdout.trim(), 'HEAD']);
+    const diff = gitFn(['diff', '--name-only', mb.stdout.trim(), 'HEAD']);
     if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   }
   return null;
@@ -67,6 +78,12 @@ function testEnv() {
 export function nodeSatisfies(version = process.versions.node) {
   const [major, minor, patch] = String(version).split('.').map(Number);
   return major > 22 || (major === 22 && (minor > 22 || (minor === 22 && patch >= 1)));
+}
+
+// jq >=1.7 is only needed when the run can execute a tests/ci file: on
+// --all, on a widened (null) scope, or when the focused set includes one.
+export function jqRequired(all, tests) {
+  return Boolean(all || tests === null || tests.some((t) => t.startsWith('tests/ci/')));
 }
 
 function preflight({ checkJq }) {
@@ -100,9 +117,7 @@ export function main(argv = process.argv.slice(2)) {
   // Undeterminable scope (no main ref) widens to the full suite rather than
   // silently skipping tests; jq is required only when a tests/ci file can run.
   const tests = all ? null : changed && focusedTests(changed);
-  const problems = preflight({
-    checkJq: all || Boolean(tests && tests.some((t) => t.startsWith('tests/ci/'))),
-  });
+  const problems = preflight({ checkJq: jqRequired(all, tests) });
   if (problems.length) {
     for (const p of problems) console.error(`prepush: ${p}`);
     record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
@@ -114,7 +129,7 @@ export function main(argv = process.argv.slice(2)) {
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
     { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
   ];
-  if (all || changed === null) {
+  if (tests === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
   } else if (tests.length) {
     checks.push({ cls: 'node-tests', cmd: ['node', 'scripts/local-verify.mjs', ...tests] });
