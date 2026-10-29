@@ -1,5 +1,5 @@
 import { GatewayAuthError, normalizeBearerToken } from './auth.mjs';
-import { parseJwt, publicKeyFromJwk, verifyRs256 } from './jwt.mjs';
+import { parseJwt, publicKeyFromJwk, verifyEs256, verifyRs256 } from './jwt.mjs';
 
 export const OAUTH_SCOPES = Object.freeze(['commander:read', 'commander:execute']);
 
@@ -116,7 +116,9 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
   } catch {
     throw new GatewayAuthenticationError('unauthorized');
   }
-  if (parsed.header.alg !== 'RS256') throw new GatewayAuthenticationError('unauthorized');
+  if (!['RS256', 'ES256'].includes(parsed.header.alg)) {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
   const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
   const jwk = parsed.header.kid
     ? keys.find((item) => item.kid === parsed.header.kid)
@@ -124,13 +126,22 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
       ? keys[0]
       : null;
   if (!jwk) throw new GatewayAuthenticationError('unauthorized');
-  let key;
+  if (
+    (parsed.header.alg === 'RS256' && jwk.kty !== 'RSA') ||
+    (parsed.header.alg === 'ES256' && (jwk.kty !== 'EC' || jwk.crv !== 'P-256'))
+  ) {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
+  let verified = false;
   try {
-    key = publicKeyFromJwk(jwk);
+    const key = publicKeyFromJwk(jwk);
+    verified = parsed.header.alg === 'ES256'
+      ? verifyEs256(token, key)
+      : verifyRs256(token, key);
   } catch {
     throw new GatewayAuthenticationError('unauthorized');
   }
-  if (!verifyRs256(token, key)) throw new GatewayAuthenticationError('unauthorized');
+  if (!verified) throw new GatewayAuthenticationError('unauthorized');
   const payload = parsed.payload;
   const exp = payload.exp;
   const nowSeconds = Math.floor(now() / 1000);

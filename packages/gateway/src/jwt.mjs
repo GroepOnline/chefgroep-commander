@@ -32,10 +32,16 @@ export function parseJwt(token) {
 }
 
 export function publicKeyFromJwk(jwk) {
-  if (!jwk || jwk.kty !== 'RSA' || jwk.alg && jwk.alg !== 'RS256') {
-    throw new Error('unsupported JWK');
+  if (jwk?.kty === 'RSA' && (!jwk.alg || jwk.alg === 'RS256')) {
+    return crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
   }
-  return crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e }, format: 'jwk' });
+  if (jwk?.kty === 'EC' && jwk.crv === 'P-256' && (!jwk.alg || jwk.alg === 'ES256')) {
+    return crypto.createPublicKey({
+      key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y },
+      format: 'jwk',
+    });
+  }
+  throw new Error('unsupported JWK');
 }
 
 export function verifyRs256(token, key) {
@@ -47,6 +53,23 @@ export function verifyRs256(token, key) {
   verifier.update(parsed.signingInput);
   verifier.end();
   return verifier.verify(key, parsed.signature);
+}
+
+export function verifyEs256(token, key) {
+  const parsed = parseJwt(token);
+  if (
+    parsed.header.alg !== 'ES256' ||
+    (parsed.header.typ && parsed.header.typ !== 'JWT') ||
+    parsed.signature.length !== 64
+  ) {
+    return false;
+  }
+  return crypto.verify(
+    'sha256',
+    Buffer.from(parsed.signingInput),
+    { key, dsaEncoding: 'ieee-p1363' },
+    parsed.signature,
+  );
 }
 
 export function signRs256(payload, privateKey, { kid, header = {} } = {}) {
