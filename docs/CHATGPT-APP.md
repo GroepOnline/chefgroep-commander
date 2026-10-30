@@ -5,6 +5,29 @@ The inline card shows the selected device, workspace root, commit, dirty state
 and fingerprint. Refresh performs a read-only inspection. The same tools remain
 usable from clients that do not render UI.
 
+## One ChatGPT connection, multiple Commander devices
+
+The ChatGPT integration terminates at the **central Commander gateway**, not at
+a particular device or at the host running the gateway. Call the read-only
+`machine.devices` MCP tool after authentication to discover the device IDs
+known to that gateway, then require an **explicit** `device_id` for subsequent
+`machine.run`, `machine.workspace`, and other device operations. The gateway
+preserves routing, policy, capability checks and downstream session isolation.
+
+The tool reports the local gateway device and configured remote routes with
+the recorded health/lifecycle and `route_eligibility` (`eligible`,
+`ineligible`, `unverified`, `not_routed` or `local`). Eligibility is
+an inventory decision, **not** a successful live probe or an execution grant.
+Unknown registration never becomes a healthy device. Neither route URLs nor
+credentials are returned. No remote calls occur during discovery.
+
+The same inventory projection feeds the authenticated operator console at
+`/app`. Its devices view is still **read-only**; selecting a machine in the
+website and binding that choice to a ChatGPT OAuth session is separate,
+unimplemented acceptance work. The OpenAI Secure MCP Tunnel and Cloudflare
+HTTPS OAuth ingress are interchangeable paths to the **same gateway**, not
+separate device-specific backends.
+
 ## Enable the first-party app surface
 
 On the existing approved gateway deployment, set:
