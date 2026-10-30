@@ -703,6 +703,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/prepush.test.mjs",
+      "label": "ci/prepush.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/prepush.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/release-readiness.test.mjs",
       "label": "ci/release-readiness.test.mjs",
       "kind": "test",
