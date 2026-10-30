@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "5496757d1e2355337ceb9c0e058fa96b1bbca4acea7b05b87d8e50a4067cdf18",
+  "input_sha256": "0e5b4f19d9d49794d1fb370950124beead55ad87729169513972be85d7279994",
   "source_files": 168,
-  "test_files": 185,
+  "test_files": 186,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1179,6 +1179,14 @@
       "label": "gateway/oauth-cli.test.mjs",
       "kind": "test",
       "source": "tests/gateway/oauth-cli.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/oauth-es256.test.mjs",
+      "label": "gateway/oauth-es256.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-es256.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3920,6 +3928,18 @@
       "evidence": [
         {
           "path": "tests/gateway/mcp-origin-matrix.test.mjs",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/oauth-es256.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/oauth-es256.test.mjs",
           "line": 5
         }
       ]
