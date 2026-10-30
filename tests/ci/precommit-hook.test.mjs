@@ -19,3 +19,10 @@ test('pre-commit clears repository-local Git environment before repo-mutating te
   assert.ok(typecheck > clearGitEnv, 'typecheck runs with repository-local Git env cleared');
   assert.ok(tests > typecheck, 'full tests run only after Git env isolation');
 });
+
+test('pre-push runs the CI lint gate and leaves the suite to pre-commit', () => {
+  const hook = fs.readFileSync(path.join(ROOT, '.husky/pre-push'), 'utf8');
+  assert.match(hook, /^npm run lint$/m);
+  assert.equal(hook.includes('npm test'), false);
+  assert.equal(hook.includes('npm run typecheck'), false);
+});
