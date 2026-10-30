@@ -1903,6 +1903,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/targets/cua-spaces-mcp.test.mjs",
+      "label": "targets/cua-spaces-mcp.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/cua-spaces-mcp.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/targets/daytona-cua-artifact.test.mjs",
       "label": "targets/daytona-cua-artifact.test.mjs",
       "kind": "test",
@@ -5409,6 +5417,18 @@
         {
           "path": "tests/targets/commanderd-bootstrap.test.mjs",
           "line": 4
+        }
+      ]
+    },
+    {
+      "from": "test:tests/targets/cua-spaces-mcp.test.mjs",
+      "to": "module:packages/computer",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/cua-spaces-mcp.test.mjs",
+          "line": 6
         }
       ]
     },
