@@ -5,14 +5,15 @@ export const WORKSPACE_UI_URI = 'ui://commander/workspace-v1.html';
 export const WORKSPACE_INSPECT_TOOL = 'machine.workspace.inspect';
 
 export function annotateTool(tool) {
-  const bounded = ['machine.workspace', 'machine.lease', 'machine.screenshot'].includes(tool.name);
+  const inventory = tool.name === 'machine.devices';
+  const bounded = inventory || ['machine.workspace', 'machine.lease', 'machine.screenshot'].includes(tool.name);
   return {
     ...tool,
     annotations: {
-      readOnlyHint: false,
-      destructiveHint: !['machine.lease', 'machine.screenshot'].includes(tool.name),
+      readOnlyHint: inventory,
+      destructiveHint: !inventory && !['machine.lease', 'machine.screenshot'].includes(tool.name),
       openWorldHint: !bounded,
-      idempotentHint: false,
+      idempotentHint: inventory,
     },
   };
 }

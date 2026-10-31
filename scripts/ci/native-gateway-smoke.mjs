@@ -105,8 +105,36 @@ export async function runNativeGatewaySmoke(commanderdPath) {
     const tools = requireRpcResult(listed, 2).tools;
     assert.deepEqual(
       tools.map((tool) => tool.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
+
+    // Native artifacts must preserve the read-only fleet discovery contract,
+    // not just expose the tool name. This local smoke has no configured routes.
+    const discoveryTool = tools.find((tool) => tool.name === 'machine.devices');
+    assert.equal(discoveryTool.annotations?.readOnlyHint, true);
+    assert.equal(discoveryTool.annotations?.destructiveHint, false);
+    assert.equal(discoveryTool.annotations?.idempotentHint, true);
+    assert.equal(discoveryTool.annotations?.openWorldHint, false);
+
+    const discovery = await mcp(url, {
+      jsonrpc: '2.0', id: 40, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} },
+    }, init.sessionId);
+    const inventory = requireToolContent(discovery, 40);
+    assert.equal(inventory.inventory, 'ready');
+    assert.equal(inventory.selection, 'explicit_device_id');
+    assert.deepEqual(
+      inventory.devices.map(({ device_id, route, route_eligibility }) =>
+        [device_id, route, route_eligibility]),
+      [['ci-native-gateway', 'local', 'local']],
+    );
+    assert.equal(JSON.stringify(inventory).includes(binary), false);
+
+    const invalidDiscovery = await mcp(url, {
+      jsonrpc: '2.0', id: 41, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: { device_id: 'ci-native-gateway' } },
+    }, init.sessionId);
+    assert.equal(requireRpcError(invalidDiscovery, 41).code, -32602);
 
     // The release must preserve the default raw-shell boundary.
     const denied = await mcp(url, {
