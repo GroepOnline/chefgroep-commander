@@ -29,3 +29,13 @@ test('pre-push clears repository-local Git environment before the mirrored CI cl
   assert.ok(clearGitEnv >= 0, 'pre-push clears Git hook-local env before checks');
   assert.ok(prepush > clearGitEnv, 'prepush.mjs runs only after Git env isolation');
 });
+
+test('pre-push runs CI lint once through the fail-closed prepush gate', () => {
+  const hook = fs.readFileSync(path.join(ROOT, '.husky/pre-push'), 'utf8');
+  const gate = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
+  assert.match(hook, /^node scripts\/prepush\.mjs$/m);
+  assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
+  assert.doesNotMatch(hook, /^npm run lint$/m, 'avoid running the same lint gate twice');
+  assert.equal(hook.includes('npm test'), false);
+  assert.equal(hook.includes('npm run typecheck'), false);
+});
