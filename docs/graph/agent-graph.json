@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "c5564edad0a10bc87156ac3312bd504f2d5f042e2467756a76caa288aff5436e",
+  "input_sha256": "12806377db68c5fd93d4faf5c3fd04b8ec1d58726c07bccbf6ea13e9e7bf8252",
   "source_files": 168,
-  "test_files": 189,
+  "test_files": 190,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1123,6 +1123,14 @@
       "label": "gateway/catalog-parity.test.mjs",
       "kind": "test",
       "source": "tests/gateway/catalog-parity.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/codeql-4-boundary.test.mjs",
+      "label": "gateway/codeql-4-boundary.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/codeql-4-boundary.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3785,6 +3793,30 @@
         {
           "path": "tests/gateway/catalog-parity.test.mjs",
           "line": 9
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/codeql-4-boundary.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/codeql-4-boundary.test.mjs",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/codeql-4-boundary.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/codeql-4-boundary.test.mjs",
+          "line": 8
         }
       ]
     },
