@@ -16,10 +16,10 @@ export function isDocs(p) {
   return /^(docs|wiki)\/([^/]+\/)*[^/]+\.md$/i.test(p);
 }
 export function classify(pr,files) {
-  if (!pr || !Array.isArray(files) || !files.length) throw Error('missing PR/file data');
+  if (!pr || !Array.isArray(files) || (files.length===0 && pr.changed_files>0)) throw Error('missing PR/file data');
   const n=pr.changed_files, additions=pr.additions, deletions=pr.deletions, commits=pr.commits;
   if (![n,additions,deletions,commits].every(Number.isSafeInteger) ||
-      n<1 || additions<0 || deletions<0 || commits<1 || files.length!==n)
+      n<0 || additions<0 || deletions<0 || commits<1 || files.length!==n)
     throw Error('incomplete PR statistics or file list');
   const lines=additions+deletions;
   if (!Number.isSafeInteger(lines)) throw Error('incomplete PR statistics or file list');
