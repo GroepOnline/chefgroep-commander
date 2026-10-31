@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "852f75d43bbb2ca66827009856bae965e943647f93354ec1e0a5def932029021",
+  "input_sha256": "12806377db68c5fd93d4faf5c3fd04b8ec1d58726c07bccbf6ea13e9e7bf8252",
   "source_files": 168,
-  "test_files": 188,
+  "test_files": 190,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -631,6 +631,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/ci-failure-ledger-workflow.test.mjs",
+      "label": "ci/ci-failure-ledger-workflow.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/ci-failure-ledger-workflow.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/ci-tool-architecture.test.mjs",
       "label": "ci/ci-tool-architecture.test.mjs",
       "kind": "test",
@@ -643,6 +651,14 @@
       "label": "ci/cloud-agent-environment.test.mjs",
       "kind": "test",
       "source": "tests/ci/cloud-agent-environment.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/failure-classes.test.mjs",
+      "label": "ci/failure-classes.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/failure-classes.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
