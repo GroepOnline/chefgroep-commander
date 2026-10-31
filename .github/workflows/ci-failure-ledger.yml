@@ -7,10 +7,14 @@ name: CI failure ledger
 # PR still carries the solution artifact and preflight extension itself.
 #
 # Safety properties:
-# - only genuinely failed steps are classified (failure/timed_out/cancelled);
-#   steps skipped after an earlier failure never become classes;
-# - the concurrency group serializes ledger writes (cancel-in-progress: false)
-#   and the merge+publish retry loop re-reads the remote ledger on conflict,
+# - only genuine regressions are classified (failure/timed_out). Cancelled
+#   runs and steps stay out of the ledger: upstream workflows cancel superseded
+#   runs, and those are not a second-time-rule failure class;
+# - steps skipped after an earlier failure never become classes;
+# - concurrency serializes ledger writes. queue: max keeps up to 100 pending
+#   runs instead of replacing the single waiting run. An hourly reconcile
+#   backfills failure/timed_out runs dropped past that cap or lost in transit;
+# - the merge+publish retry loop re-reads the remote ledger on conflict,
 #   so parallel failed runs cannot lose each other's entries;
 # - entries dedup on (run_id, run_attempt, class): replayed events are
 #   idempotent, while a failing rerun attempt still counts toward the
@@ -35,6 +39,11 @@ on:
       - 'Commander publication probe (read-only)'
       - 'Refresh Commander graph'
     types: [completed]
+  # Hourly backfill for runs the concurrency cap cancelled, and for a
+  # recorder that died after the triggering workflow had already finished.
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -42,10 +51,11 @@ permissions:
 concurrency:
   group: ci-failure-ledger
   cancel-in-progress: false
+  queue: max
 
 jobs:
   record:
-    if: contains(fromJSON('["failure","timed_out","cancelled"]'), github.event.workflow_run.conclusion)
+    if: github.event_name != 'workflow_run' || contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
     permissions:
       actions: read # required for GET /actions/runs/{id}/jobs
       contents: write
@@ -68,6 +78,7 @@ jobs:
       - name: Install pinned GitHub CLI
         run: bash scripts/ci/install-ci-tool.sh gh
       - name: Classify failed jobs and steps
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -88,9 +99,49 @@ jobs:
             --run-attempt "${RUN_ATTEMPT}" --sha "${HEAD_SHA}" --run-at "${RUN_AT}" \
             > new-entries.jsonl
           wc -l < new-entries.jsonl | xargs echo "classified entries:"
+      - name: Backfill failed runs the recorder missed
+        if: github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p ledger
+          if metadata="$(gh api "repos/${GH_REPO}/contents/ci-failures/ledger.jsonl?ref=ci-failure-ledger" 2>ledger-fetch.err)"; then
+            sha="$(printf '%s\n' "$metadata" | jq -er '.sha')"
+            gh api "repos/${GH_REPO}/git/blobs/${sha}" --jq '.content' | base64 -d > ledger/ledger.jsonl
+            if [ "$(git hash-object ledger/ledger.jsonl)" != "$sha" ]; then
+              echo "remote ledger blob hash mismatch" >&2
+              exit 1
+            fi
+          elif grep -q 'HTTP 404' ledger-fetch.err; then
+            : > ledger/ledger.jsonl
+          else
+            cat ledger-fetch.err >&2
+            exit 1
+          fi
+          gh api "repos/${GH_REPO}/actions/runs?status=failure&per_page=50" --jq '.workflow_runs // []' > runs-failure.json
+          gh api "repos/${GH_REPO}/actions/runs?status=timed_out&per_page=20" --jq '.workflow_runs // []' > runs-timeout.json
+          jq -s 'add' runs-failure.json runs-timeout.json > runs.json
+          node scripts/ci/failure-classes.mjs backfill-plan runs.json ledger/ledger.jsonl > backfill.json
+          : > new-entries.jsonl
+          jq -c '.[]' backfill.json | while IFS= read -r row; do
+            id="$(printf '%s' "$row" | jq -r '.id')"
+            attempt="$(printf '%s' "$row" | jq -r '.run_attempt')"
+            name="$(printf '%s' "$row" | jq -r '.name')"
+            head_sha="$(printf '%s' "$row" | jq -r '.head_sha')"
+            updated="$(printf '%s' "$row" | jq -r '.updated_at')"
+            gh api "repos/${GH_REPO}/actions/runs/${id}/attempts/${attempt}/jobs" --paginate --slurp \
+              | jq '[.[].jobs[]]' > jobs.json
+            node scripts/ci/failure-classes.mjs classify jobs.json \
+              --workflow "$name" --run-id "$id" --run-attempt "$attempt" \
+              --sha "$head_sha" --run-at "$updated" >> new-entries.jsonl
+          done
+          wc -l < new-entries.jsonl | xargs echo "backfill entries:"
       - name: Merge and publish ledger (serialized, retried, readback-verified)
         id: record
         env:
+          EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
@@ -104,6 +155,14 @@ jobs:
               -f ref=refs/heads/ci-failure-ledger -f sha="$base_sha" > /dev/null
             echo "created ci-failure-ledger branch at ${base_sha}"
           fi
+
+          ledger_message() {
+            if [ "${EVENT_NAME}" = "workflow_run" ]; then
+              printf 'ci: record failed run %s (%s)' "$RUN_ID" "$WORKFLOW_NAME"
+            else
+              printf 'ci: backfill missed failed runs'
+            fi
+          }
 
           upsert() {
             # PUT one file with a complete JSON body (message+branch+content+sha),
@@ -154,24 +213,37 @@ jobs:
             rc=0
             node scripts/ci/failure-classes.mjs summary ledger/ledger.jsonl ledger/classes.json || rc=$?
             if [ "$rc" != "0" ] && [ "$rc" != "2" ]; then return "$rc"; fi
-            upsert ledger/ledger.jsonl ci-failures/ledger.jsonl "ci: record failed run ${RUN_ID} (${WORKFLOW_NAME})" || return 1
+            upsert ledger/ledger.jsonl ci-failures/ledger.jsonl "$(ledger_message)" || return 1
             upsert ledger/classes.json ci-failures/classes.json "ci: refresh failure-class summary" || return 1
           }
 
-          attempt=0
-          until merge_publish; do
-            attempt=$((attempt + 1))
-            if [ "$attempt" -ge 3 ]; then
-              echo "ledger publish failed after ${attempt} attempts" >&2
+          if [ ! -s new-entries.jsonl ]; then
+            # Nothing new to publish. Still reload the class summary so a
+            # previously failed issue step is retried on the next schedule.
+            if meta="$(gh api "repos/${GH_REPO}/contents/ci-failures/classes.json?ref=ci-failure-ledger" 2>classes-fetch.err)"; then
+              printf '%s\n' "$meta" | jq -r '.content' | base64 -d | jq -r '.recurring[]?' > recurring.txt
+            elif grep -q 'HTTP 404' classes-fetch.err; then
+              : > recurring.txt
+            else
+              cat classes-fetch.err >&2
               exit 1
             fi
-            echo "publish conflict/error; retrying with fresh merge (attempt ${attempt})" >&2
-            sleep 3
-          done
-          cat report.json
-          # Reconcile ALL recurring classes on every invocation: a partial
-          # publish or a failed issue step cannot permanently lose a notice.
-          jq -r '.recurring[]' ledger/classes.json > recurring.txt
+          else
+            attempt=0
+            until merge_publish; do
+              attempt=$((attempt + 1))
+              if [ "$attempt" -ge 3 ]; then
+                echo "ledger publish failed after ${attempt} attempts" >&2
+                exit 1
+              fi
+              echo "publish conflict/error; retrying with fresh merge (attempt ${attempt})" >&2
+              sleep 3
+            done
+            cat report.json
+            # Reconcile ALL recurring classes on every invocation: a partial
+            # publish or a failed issue step cannot permanently lose a notice.
+            jq -r '.recurring[]' ledger/classes.json > recurring.txt
+          fi
           printf 'recurring_count=%s\n' "$(wc -l < recurring.txt | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
       - name: Reconcile tracking issues for all recurring classes
         if: steps.record.outputs.recurring_count != '0'
@@ -193,6 +265,11 @@ jobs:
               echo "issue already tracks ${cls}; skipping"
               continue
             fi
-            body="$(printf 'Failure class %s (CI job + failing step) occurred at least twice.\n\nObserved again: run %s @ %s — %s\n\nPer AGENTS.md CI failure discipline, the fixing PR must include a solution artifact under .compound-engineering/artifacts/solutions/ (problem_type: ci-failure) and extend the local preflight.' "$cls" "$RUN_ID" "$HEAD_SHA" "$RUN_URL")"
+            if [ -n "$RUN_ID" ]; then
+              observed="run ${RUN_ID} @ ${HEAD_SHA} — ${RUN_URL}"
+            else
+              observed="scheduled ledger reconcile"
+            fi
+            body="$(printf 'Failure class %s (CI job + failing step) occurred at least twice.\n\nObserved again: %s\n\nPer AGENTS.md CI failure discipline, the fixing PR must include a solution artifact under .compound-engineering/artifacts/solutions/ (problem_type: ci-failure) and extend the local preflight.' "$cls" "$observed")"
             gh issue create --repo "$GH_REPO" --title "$title" --body "$body"
           done < recurring.txt

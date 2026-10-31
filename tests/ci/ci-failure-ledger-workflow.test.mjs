@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { WATCHED_WORKFLOWS } from '../../scripts/ci/failure-classes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const workflow = readFileSync(path.join(root, '.github/workflows/ci-failure-ledger.yml'), 'utf8');
@@ -22,6 +23,24 @@ test('recurring issues are reconciled after partial publication or retry', () =>
   assert.match(workflow, /jq -e --arg title "\$title"/);
   assert.match(workflow, /done < recurring\.txt/);
   assert.doesNotMatch(workflow, /steps\.record\.outputs\.newly_recurring/);
+});
+
+test('cancelled runs are not classes and pending recorders queue instead of replacing each other', () => {
+  assert.match(workflow, /queue: max/);
+  assert.match(workflow, /cancel-in-progress: false/);
+  assert.match(workflow, /cron: '23 \* \* \* \*'/);
+  assert.match(workflow, /backfill-plan/);
+  assert.doesNotMatch(workflow, /\["failure","timed_out","cancelled"\]/);
+  for (const name of WATCHED_WORKFLOWS) {
+    assert.match(workflow, new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  }
+});
+
+test('workflow_run checkout stays on the trusted default branch', () => {
+  assert.match(workflow, /ref: main/);
+  assert.match(workflow, /zizmor: ignore\[dangerous-triggers\]/);
+  assert.doesNotMatch(workflow, /ref: \$\{\{ github\.event\.workflow_run\.head_sha \}\}/);
+  assert.doesNotMatch(workflow, /download-artifact/);
 });
 
 test('all multiline workflow shell steps parse with bash -n', () => {

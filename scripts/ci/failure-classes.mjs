@@ -13,7 +13,43 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const KNOWN_CONCLUSIONS = new Set(['failure', 'timed_out', 'cancelled']);
+const KNOWN_CONCLUSIONS = new Set(['failure', 'timed_out']);
+
+// Display names of the workflows this ledger records. Kept in sync with the
+// workflow_run list in ci-failure-ledger.yml; the hourly backfill uses it so
+// a cancelled recorder can still catch a real regression.
+export const WATCHED_WORKFLOWS = [
+  'CI',
+  'codeql',
+  'Commander release readiness (non-publishing)',
+  'Commander publication probe (read-only)',
+  'Refresh Commander graph',
+];
+
+// Recent failed runs that are not already in the ledger, newest first.
+// Cancelled runs are ignored: superseding cancellation is not a regression.
+export function selectBackfillRuns(runs, ledgerEntries, { workflowNames = WATCHED_WORKFLOWS, limit = 20 } = {}) {
+  const names = new Set(workflowNames);
+  const known = new Set(ledgerEntries.map((entry) => String(entry.run_id)));
+  const ranked = [...runs].sort((a, b) =>
+    String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? ''))
+  );
+  const selected = [];
+  for (const run of ranked) {
+    if (!names.has(run.name)) continue;
+    if (run.conclusion !== 'failure' && run.conclusion !== 'timed_out') continue;
+    if (run.id == null || known.has(String(run.id))) continue;
+    selected.push({
+      id: run.id,
+      run_attempt: run.run_attempt ?? 1,
+      name: run.name,
+      head_sha: run.head_sha ?? null,
+      updated_at: run.updated_at ?? null,
+    });
+    if (selected.length >= limit) break;
+  }
+  return selected;
+}
 
 export function classKey(job, step) {
   return `${job}/${step}`;
@@ -25,9 +61,10 @@ function dedupKey(e) {
 
 // jobs: REST payload for /actions/runs/{run_id}/jobs (object with .jobs or an
 // array of jobs). Produces one ledger entry per actually-failed step
-// (failure/timed_out/cancelled) plus one `(job)` entry for a failed job whose
-// steps never got a conclusion (infrastructure aborts). Steps skipped because
-// an earlier step failed are not failures and are never classified.
+// (failure/timed_out) plus one `(job)` entry for a failed job whose steps
+// never got a conclusion (infrastructure aborts). Cancelled jobs and steps
+// are not classes: superseding cancellation is not a regression. Steps
+// skipped because an earlier step failed are not failures either.
 export function classifyRun({
   workflow = null,
   run_id = null,
@@ -164,6 +201,14 @@ export function main(argv = process.argv.slice(2)) {
     return 0;
   }
 
+  if (cmd === 'backfill-plan') {
+    // backfill-plan <runs.json> <ledger.jsonl> — JSON array of runs still missing.
+    const runs = JSON.parse(readFileSync(file, 'utf8'));
+    const selected = selectBackfillRuns(Array.isArray(runs) ? runs : [], readLedger(argv[2]));
+    process.stdout.write(JSON.stringify(selected));
+    return 0;
+  }
+
   if (cmd === 'append') {
     // append <ledger.jsonl> <entries.jsonl> — dedup-merge into the ledger and
     // print the report (recurring classes are computed against the merged file).
@@ -203,7 +248,7 @@ export function main(argv = process.argv.slice(2)) {
     return recurring.length > 0 ? 2 : 0;
   }
   console.error(
-    'usage: failure-classes.mjs classify <jobs.json> [opts] | append <ledger.jsonl> <entries.jsonl> | count <ledger.jsonl> | summary <ledger.jsonl> <out.json>'
+    'usage: failure-classes.mjs classify <jobs.json> [opts] | backfill-plan <runs.json> <ledger.jsonl> | append <ledger.jsonl> <entries.jsonl> | count <ledger.jsonl> | summary <ledger.jsonl> <out.json>'
   );
   return 1;
 }

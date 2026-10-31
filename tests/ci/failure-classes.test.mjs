@@ -9,6 +9,7 @@ import {
   countClasses,
   readLedger,
   recurringClasses,
+  selectBackfillRuns,
 } from '../../scripts/ci/failure-classes.mjs';
 
 const run = {
@@ -54,7 +55,7 @@ test('classifyRun never classifies steps skipped after an earlier failure', () =
   );
 });
 
-test('classifyRun falls back to a (job) entry for infra aborts, timeouts and cancels', () => {
+test('classifyRun records infra aborts and timeouts, not cancelled runs', () => {
   const jobs = [
     { name: 'native', conclusion: 'failure', steps: [{ name: 'boot', conclusion: 'success' }] },
     { name: 'codeql', conclusion: 'timed_out', steps: [{ name: 'scan', conclusion: 'timed_out' }] },
@@ -62,8 +63,24 @@ test('classifyRun falls back to a (job) entry for infra aborts, timeouts and can
   ];
   assert.deepEqual(
     classifyRun({ ...run, jobs }).map((e) => e.class),
-    ['native/(job)', 'codeql/scan', 'gate/wait']
+    ['native/(job)', 'codeql/scan']
   );
+});
+
+test('selectBackfillRuns keeps unknown failures and drops cancels, other workflows and known ids', () => {
+  const runs = [
+    { id: 1, name: 'CI', conclusion: 'failure', updated_at: '2026-10-01T00:00:00Z', run_attempt: 1, head_sha: 'a' },
+    { id: 2, name: 'CI', conclusion: 'cancelled', updated_at: '2026-10-03T00:00:00Z', run_attempt: 1, head_sha: 'b' },
+    { id: 3, name: 'codeql', conclusion: 'timed_out', updated_at: '2026-10-04T00:00:00Z', run_attempt: 2, head_sha: 'c' },
+    { id: 4, name: 'CI', conclusion: 'failure', updated_at: '2026-10-02T00:00:00Z', run_attempt: 1, head_sha: 'd' },
+    { id: 5, name: 'Other', conclusion: 'failure', updated_at: '2026-10-05T00:00:00Z', run_attempt: 1, head_sha: 'e' },
+  ];
+  const selected = selectBackfillRuns(runs, [{ run_id: 1, class: 'q/s' }]);
+  assert.deepEqual(
+    selected.map((item) => item.id),
+    [3, 4]
+  );
+  assert.equal(selected[0].run_attempt, 2);
 });
 
 function withLedger(fn) {
