@@ -64,9 +64,12 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
       if (!addDir('tests/deploy')) return null;
       continue;
     }
-    // Source outside a known test map also widens to full tests. This covers
-    // new scripts, .github implementation code and other executable roots.
-    if (/\.(?:mjs|cjs|js|ts|tsx)$/.test(file)) return null;
+    // Only explicitly documentation-only changes can skip Node tests.
+    // Workflow YAML, shell/Rust sources, config and unrecognised paths can
+    // change CI or runtime behaviour; they must fail closed to the full suite.
+    if (/^(?:docs|wiki|droid-wiki)\//.test(file) ||
+        /\.mdx?$/.test(file) || file === 'LICENSE') continue;
+    return null;
   }
   return [...found].sort();
 }

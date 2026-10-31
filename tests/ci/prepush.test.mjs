@@ -31,7 +31,6 @@ test('focusedTests maps changed paths to test files without inventing any', () =
       'packages/gateway/src/x.mjs',
       'scripts/ci/y.mjs',
       'tests/jobs/x.test.mjs',
-      'crates/z.rs',
       'tests/../evil.test.mjs',
     ],
     exists,
@@ -91,6 +90,22 @@ test('focusedTests treats manifest edits, missing test files and empty mapped su
   assert.equal(focusedTests(['tests/ci/deleted.test.mjs'], exists, list), null);
   assert.equal(focusedTests(['packages/mcp-cloudflare/src/server.mjs'], exists, list), null,
     'existing directory without any tests must widen scope');
+});
+
+test('focusedTests fails closed for workflow YAML, shell, Rust and unknown config changes', () => {
+  const exists = (p) => p === 'tests/ci';
+  const list = () => ['prepush.test.mjs'];
+  for (const file of [
+    '.github/workflows/ci.yml',
+    'scripts/release.sh',
+    'crates/commanderd/src/main.rs',
+    'config/policy.yaml',
+    'tests/ci/fixture.json',
+  ]) {
+    assert.equal(focusedTests([file], exists, list), null, file);
+  }
+  assert.deepEqual(focusedTests(['README.md', 'docs/audit/notes.md'], exists, list), []);
+  assert.equal(focusedTests(['README.md', '.github/workflows/ci.yml'], exists, list), null);
 });
 
 test('nodeSatisfies requires Node >=22.22.1, not just major 22', () => {
