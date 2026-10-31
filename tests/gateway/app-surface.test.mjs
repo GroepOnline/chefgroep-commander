@@ -124,7 +124,9 @@ test('read-only UI annotations do not mislabel existing mutating tools', async (
   });
   assert.equal(view._meta.ui.resourceUri, URI);
   assert.equal(view.outputSchema.properties.workspace.type, 'object');
-  for (const tool of tools.filter((x) => x.name !== view.name)) {
+  const inventory = tools.find((x) => x.name === 'machine.devices');
+  assert.deepEqual(inventory.annotations, view.annotations);
+  for (const tool of tools.filter((x) => ![view.name, inventory.name].includes(x.name))) {
     assert.equal(tool.annotations.readOnlyHint, false, tool.name);
     assert.equal(tool.annotations.idempotentHint, false, tool.name);
   }
