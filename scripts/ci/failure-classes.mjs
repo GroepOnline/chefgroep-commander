@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+// CI failure ledger: classify a failed run's jobs/steps into failure classes,
+// append them to a JSONL ledger, and count classes. A class is
+// `<job>/<step>`; the AGENTS.md second-time rule treats the same CI job +
+// failing step twice as a recurring class that requires a solution artifact
+// under .compound-engineering/artifacts/solutions/ (problem_type: ci-failure)
+// plus a local-preflight extension in the fixing PR.
+//
+// Idempotency: ledger entries dedup on (run_id, run_attempt, class) so a
+// replayed workflow_run event cannot duplicate rows, while a re-run attempt
+// that fails the same way still counts toward the second-time rule.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const KNOWN_CONCLUSIONS = new Set(['failure', 'timed_out', 'cancelled']);
+
+export function classKey(job, step) {
+  return `${job}/${step}`;
+}
+
+function dedupKey(e) {
+  return `${e.run_id}|${e.run_attempt ?? ''}|${e.class}`;
+}
+
+// jobs: REST payload for /actions/runs/{run_id}/jobs (object with .jobs or an
+// array of jobs). Produces one ledger entry per actually-failed step
+// (failure/timed_out/cancelled) plus one `(job)` entry for a failed job whose
+// steps never got a conclusion (infrastructure aborts). Steps skipped because
+// an earlier step failed are not failures and are never classified.
+export function classifyRun({
+  workflow = null,
+  run_id = null,
+  run_attempt = null,
+  head_sha = null,
+  run_at = null,
+  jobs = [],
+}) {
+  const list = Array.isArray(jobs) ? jobs : jobs.jobs || [];
+  const entries = [];
+  for (const job of list) {
+    const jobName = job.name ?? 'job';
+    const failedSteps = (job.steps || []).filter((step) => KNOWN_CONCLUSIONS.has(step.conclusion));
+    for (const step of failedSteps) {
+      entries.push({
+        class: classKey(jobName, step.name ?? 'step'),
+        workflow,
+        job: jobName,
+        step: step.name ?? 'step',
+        run_id,
+        run_attempt,
+        head_sha,
+        run_at,
+      });
+    }
+    if (KNOWN_CONCLUSIONS.has(job.conclusion) && failedSteps.length === 0) {
+      entries.push({
+        class: classKey(jobName, '(job)'),
+        workflow,
+        job: jobName,
+        step: '(job)',
+        run_id,
+        run_attempt,
+        head_sha,
+        run_at,
+      });
+    }
+  }
+  return entries;
+}
+
+export function readLedger(file) {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+}
+
+// Appends entries that are not already in the ledger (dedup on
+// run_id+run_attempt+class). Returns {appended, duplicates} — appended rows get
+// a `ts` receipt stamp.
+export function appendLedger(file, entries, ts = new Date().toISOString()) {
+  const existing = new Set(readLedger(file).map(dedupKey));
+  const fresh = entries.filter((e) => {
+    const key = dedupKey(e);
+    if (existing.has(key)) return false;
+    existing.add(key);
+    return true;
+  });
+  if (!fresh.length) return { appended: 0, duplicates: entries.length };
+  mkdirSync(path.dirname(file), { recursive: true });
+  const lines = fresh.map((e) => JSON.stringify({ ts, ...e })).join('\n') + '\n';
+  appendFileSync(file, lines);
+  return { appended: fresh.length, duplicates: entries.length - fresh.length };
+}
+
+// countClasses: class -> {class, count, first, last, run_ids[]}
+export function countClasses(entries) {
+  const byClass = new Map();
+  for (const e of entries) {
+    const cur = byClass.get(e.class) ?? {
+      class: e.class,
+      count: 0,
+      first: e.ts ?? e.run_at,
+      last: e.ts ?? e.run_at,
+      run_ids: [],
+    };
+    cur.count += 1;
+    cur.last = e.ts ?? e.run_at ?? cur.last;
+    if (e.run_id != null && !cur.run_ids.includes(e.run_id)) cur.run_ids.push(e.run_id);
+    byClass.set(e.class, cur);
+  }
+  return [...byClass.values()].sort((a, b) => b.count - a.count || a.class.localeCompare(b.class));
+}
+
+// AGENTS.md second-time rule: the same CI job + failing step twice.
+export function recurringClasses(entries, threshold = 2) {
+  return countClasses(entries).filter((c) => c.count >= threshold);
+}
+
+export function writeSummary(file, entries) {
+  const classes = countClasses(entries);
+  const recurring = recurringClasses(entries);
+  writeFileSync(
+    file,
+    JSON.stringify(
+      {
+        generated_at: new Date().toISOString(),
+        totals: { entries: entries.length, classes: classes.length, recurring: recurring.length },
+        classes,
+        recurring: recurring.map((c) => c.class),
+      },
+      null,
+      2
+    ) + '\n'
+  );
+}
+
+function opt(argv, name) {
+  const i = argv.indexOf(name);
+  return i >= 0 ? argv[i + 1] : null;
+}
+
+export function main(argv = process.argv.slice(2)) {
+  const cmd = argv[0];
+  const file = argv[1];
+  const threshold = opt(argv, '--threshold') == null ? 2 : Number(opt(argv, '--threshold'));
+
+  if (cmd === 'classify') {
+    // classify <jobs.json> --workflow W --run-id N --run-attempt A --sha S --run-at T > entries.jsonl
+    const jobs = JSON.parse(readFileSync(file, 'utf8'));
+    const entries = classifyRun({
+      workflow: opt(argv, '--workflow'),
+      run_id: opt(argv, '--run-id') == null ? null : Number(opt(argv, '--run-id')),
+      run_attempt: opt(argv, '--run-attempt') == null ? null : Number(opt(argv, '--run-attempt')),
+      head_sha: opt(argv, '--sha'),
+      run_at: opt(argv, '--run-at'),
+      jobs,
+    });
+    process.stdout.write(
+      entries.map((e) => JSON.stringify(e)).join('\n') + (entries.length ? '\n' : '')
+    );
+    return 0;
+  }
+
+  if (cmd === 'append') {
+    // append <ledger.jsonl> <entries.jsonl> — dedup-merge into the ledger and
+    // print the report (recurring classes are computed against the merged file).
+    const ledgerFile = file;
+    const entries = readFileSync(argv[2], 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    const before = new Set(recurringClasses(readLedger(ledgerFile), threshold).map((c) => c.class));
+    const { appended, duplicates } = appendLedger(ledgerFile, entries);
+    const after = recurringClasses(readLedger(ledgerFile), threshold);
+    const report = {
+      appended,
+      duplicates,
+      recurring: after.map((c) => c.class),
+      newly_recurring: after.filter((c) => !before.has(c.class)).map((c) => c.class),
+    };
+    console.log(JSON.stringify(report));
+    console.error(
+      `failure-classes: appended ${appended} entries to ${ledgerFile} (${duplicates} duplicates skipped)`
+    );
+    return 0;
+  }
+
+  if (cmd === 'count') {
+    const entries = readLedger(file);
+    console.log(JSON.stringify(countClasses(entries), null, 2));
+    return 0;
+  }
+  if (cmd === 'summary') {
+    const entries = readLedger(file);
+    writeSummary(argv[2], entries);
+    const recurring = recurringClasses(entries);
+    console.error(
+      `failure-classes: ${entries.length} entries, ${recurring.length} recurring classes`
+    );
+    return recurring.length > 0 ? 2 : 0;
+  }
+  console.error(
+    'usage: failure-classes.mjs classify <jobs.json> [opts] | append <ledger.jsonl> <entries.jsonl> | count <ledger.jsonl> | summary <ledger.jsonl> <out.json>'
+  );
+  return 1;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exit(main());
+}
