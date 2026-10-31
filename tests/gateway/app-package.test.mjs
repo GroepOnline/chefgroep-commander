@@ -108,6 +108,8 @@ test('generated package ships the commander-connect skill and a faithful README'
   );
   assert.match(connect, /^---\nname: commander-connect\n/);
   assert.match(connect, /^description: .+/m);
+  assert.match(connect, /machine\.devices/, 'published skill discovers the central fleet');
+  assert.match(connect, /single central gateway/, 'published skill does not bind ChatGPT to one host');
   assert.ok(connect.split('\n').length < 80, 'connection skill stays under 80 lines');
 
   const readme = fs.readFileSync(path.join(output, 'README.md'), 'utf8');

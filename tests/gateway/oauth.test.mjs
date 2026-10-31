@@ -167,7 +167,7 @@ test('OAuth discovery advertises conservative tool scopes and the ChatGPT compat
   assert.ok(result.tools.length > 1);
   for (const tool of result.tools) {
     const scopes =
-      tool.name === 'machine.workspace.inspect'
+      ['machine.workspace.inspect', 'machine.devices'].includes(tool.name)
         ? ['commander:read']
         : ['commander:read', 'commander:execute'];
     assert.deepEqual(tool.securitySchemes, [{ type: 'oauth2', scopes }], tool.name);
@@ -176,6 +176,15 @@ test('OAuth discovery advertises conservative tool scopes and the ChatGPT compat
   }
   const inspect = result.tools.find((tool) => tool.name === 'machine.workspace.inspect');
   assert.equal(inspect._meta.ui.resourceUri, 'ui://commander/workspace-v1.html');
+  // Read-scoped discovery is allowed, but it never grants execution.
+  const discovered = await request(f.url, {
+    token: 'alice',
+    session,
+    body: { jsonrpc: '2.0', id: 22, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} } },
+  });
+  assert.equal(discovered.status, 200);
+  assert.equal((await discovered.json()).result.structuredContent.selection, 'explicit_device_id');
   // Discovery hints do not grant execution to the read-only principal.
   const denied = await request(f.url, {
     token: 'alice',

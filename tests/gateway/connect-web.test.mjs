@@ -255,6 +255,29 @@ test('operator snapshot bounds rows and marks failed or missing sources unavaila
   assert.deepEqual(snapshot.audit, []);
 });
 
+test('operator inventory distinguishes routed remote machines from unrouted registrations', () => {
+  const snapshot = operatorSnapshot({
+    deviceId: 'dev_gateway',
+    health: { ok: true, status: 'healthy' },
+    remoteRouter: {
+      routes: new Map([['dev_remote', 'https://private.example/mcp']]),
+      deviceRegistry: {
+        list: () => [
+          { device_id: 'dev_remote', health: 'offline', lifecycle: 'maintenance' },
+          { device_id: 'dev_orphan', health: 'healthy', lifecycle: 'active' },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(snapshot.devices.map(({ device_id, health, route }) =>
+    [device_id, health, route]), [
+    ['dev_gateway', 'healthy', 'local'],
+    ['dev_remote', 'offline', 'remote'],
+    ['dev_orphan', 'healthy', 'unrouted'],
+  ]);
+  assert.equal(snapshot.devices[1].lifecycle, 'maintenance');
+});
+
 test('operator snapshot deterministically stays below the browser one MiB boundary', () => {
   const hostile = '\u0000'.repeat(4096);
   const records = Array.from({ length: 200 }, (_, index) => ({
