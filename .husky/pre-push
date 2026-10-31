@@ -1,2 +1,5 @@
 unset $(git rev-parse --local-env-vars)
+# CI quality lint. Typecheck and the Node suite stay in pre-commit.
+# Skip once: git push --no-verify
+npm run lint
 node scripts/prepush.mjs

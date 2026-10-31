@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "061ac31f5592647627d6e43412585c4fa3c477ce30a7347dc6a69aad185174d4",
+  "input_sha256": "62b5e56ca8a110864d6f12ef485037d7987315b22e43fe5d3dbb24d12af6d3e2",
   "source_files": 168,
   "test_files": 187,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2023,6 +2023,14 @@
       "status": "source-verified"
     },
     {
+      "id": "tool:machine.devices",
+      "label": "machine.devices",
+      "kind": "tool",
+      "source": "packages/gateway/src/server.mjs",
+      "detail": "Name declared in gateway source, not a live discovery result.",
+      "status": "source-verified"
+    },
+    {
       "id": "tool:machine.job",
       "label": "machine.job",
       "kind": "tool",
@@ -2104,7 +2112,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 10
         }
       ]
     },
@@ -2116,7 +2124,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2128,7 +2136,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 90
+          "line": 129
         }
       ]
     },
@@ -2140,7 +2148,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2248,7 +2256,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2260,7 +2268,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2272,7 +2280,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2284,7 +2292,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2296,7 +2304,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 212
+          "line": 231
         }
       ]
     },
@@ -2320,7 +2328,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2332,7 +2340,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2646,31 +2654,7 @@
     },
     {
       "from": "module:packages/gateway",
-      "to": "tool:machine.job",
-      "kind": "declares-tool",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 557
-        }
-      ]
-    },
-    {
-      "from": "module:packages/gateway",
-      "to": "tool:machine.lease",
-      "kind": "declares-tool",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 573
-        }
-      ]
-    },
-    {
-      "from": "module:packages/gateway",
-      "to": "tool:machine.run",
+      "to": "tool:machine.devices",
       "kind": "declares-tool",
       "status": "source-verified",
       "evidence": [
@@ -2682,13 +2666,49 @@
     },
     {
       "from": "module:packages/gateway",
+      "to": "tool:machine.job",
+      "kind": "declares-tool",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 563
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
+      "to": "tool:machine.lease",
+      "kind": "declares-tool",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 579
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
+      "to": "tool:machine.run",
+      "kind": "declares-tool",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 515
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
       "to": "tool:machine.screenshot",
       "kind": "declares-tool",
       "status": "source-verified",
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 659
+          "line": 665
         }
       ]
     },
@@ -2700,7 +2720,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 639
+          "line": 645
         }
       ]
     },
@@ -2712,7 +2732,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 673
+          "line": 679
         }
       ]
     },
@@ -2724,11 +2744,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 591
+          "line": 597
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1132
+          "line": 1138
         }
       ]
     },
@@ -4080,19 +4100,15 @@
       "evidence": [
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 72
+          "line": 38
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 104
+          "line": 164
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 140
-        },
-        {
-          "path": "tests/gateway/remote-router.test.mjs",
-          "line": 178
+          "line": 196
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
@@ -4100,19 +4116,27 @@
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 293
+          "line": 270
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 372
+          "line": 324
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 424
+          "line": 385
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 798
+          "line": 464
+        },
+        {
+          "path": "tests/gateway/remote-router.test.mjs",
+          "line": 516
+        },
+        {
+          "path": "tests/gateway/remote-router.test.mjs",
+          "line": 890
         }
       ]
     },

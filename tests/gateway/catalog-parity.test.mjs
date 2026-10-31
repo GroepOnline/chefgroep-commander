@@ -116,7 +116,7 @@ test('tools/list stays on the first-party production catalog and unknown donor t
     });
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
     const unknown = await mcp(url, {
       sessionId,
