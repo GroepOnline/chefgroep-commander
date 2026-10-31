@@ -19,34 +19,54 @@ export function jqSatisfies(version) {
   return Boolean(version) && (version.major > 1 || (version.major === 1 && version.minor >= 7));
 }
 
+// Packages without their own tests/ directory must use their verified shared
+// test suites. Anything without a known executable-code coverage map runs the
+// full suite rather than silently reporting a successful zero-test pre-push.
+const PACKAGE_TEST_DIRS = Object.freeze({
+  computer: ['tests/targets'],
+  'mcp-cloudflare': ['tests/ingress'],
+  'ingress-openai-tunnel': ['tests/ingress'],
+  'execution-workspace': ['tests/execution'],
+  'operator-web': ['tests/browser', 'tests/gateway'],
+});
+
 export function focusedTests(changed, exists = existsSync, list = (d) => readdirSync(d)) {
   const found = new Set();
   const addDir = (dir) => {
-    if (!exists(dir)) return;
-    for (const name of list(dir)) {
-      if (name.endsWith('.test.mjs')) found.add(`${dir}/${name}`);
-    }
+    if (!exists(dir)) return false;
+    const tests = list(dir).filter((name) => name.endsWith('.test.mjs'));
+    for (const name of tests) found.add(dir + '/' + name);
+    return tests.length > 0;
   };
   for (const file of changed) {
-    if (TEST_FILE.test(file) && !file.split('/').includes('..') && exists(file)) {
+    // Manifests can change the runtime of any suite; no safe focused mapping.
+    if (['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc'].includes(file)) {
+      return null;
+    }
+    if (TEST_FILE.test(file)) {
+      if (file.split('/').includes('..')) continue;
+      if (!exists(file)) return null;
       found.add(file);
       continue;
     }
     const pkg = /^packages\/([^/]+)\//.exec(file);
-    if (pkg) addDir(`tests/${pkg[1]}`);
-    if (file.startsWith('scripts/ci/') || file.startsWith('.husky/')) addDir('tests/ci');
-    if (/^scripts\/(prepush|local-verify)\.mjs$/.test(file)) addDir('tests/ci');
-    if (file.startsWith('deploy/')) addDir('tests/deploy');
-    // Fail closed: an unmapped executable script cannot be scoped to a test
-    // directory, so it widens to the full suite instead of silently skipping
-    // node tests (the gate's own regressions live under tests/ci).
-    if (
-      /^scripts\/.+\.mjs$/.test(file) &&
-      !file.startsWith('scripts/ci/') &&
-      !/^scripts\/(prepush|local-verify)\.mjs$/.test(file)
-    ) {
-      return null;
+    if (pkg) {
+      const dirs = PACKAGE_TEST_DIRS[pkg[1]] || ['tests/' + pkg[1]];
+      if (!dirs.every(addDir)) return null;
+      continue;
     }
+    if (file.startsWith('scripts/ci/') || file.startsWith('.husky/') ||
+      /^scripts\/(prepush|local-verify)\.mjs$/.test(file)) {
+      if (!addDir('tests/ci')) return null;
+      continue;
+    }
+    if (file.startsWith('deploy/')) {
+      if (!addDir('tests/deploy')) return null;
+      continue;
+    }
+    // Source outside a known test map also widens to full tests. This covers
+    // new scripts, .github implementation code and other executable roots.
+    if (/\.(?:mjs|cjs|js|ts|tsx)$/.test(file)) return null;
   }
   return [...found].sort();
 }
