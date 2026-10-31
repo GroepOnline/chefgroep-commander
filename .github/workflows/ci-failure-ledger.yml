@@ -51,7 +51,6 @@ permissions:
 concurrency:
   group: ci-failure-ledger
   cancel-in-progress: false
-  queue: max
 
 jobs:
   record:
