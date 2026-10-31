@@ -43,8 +43,13 @@ function cookieHeader(name, value, { secure, maxAge, clear = false } = {}) {
   return parts.join('; ');
 }
 
-function requestOrigin(req, fallbackHost) {
+function requestOrigin(req, fallbackHost, configuredPublicOrigin = null) {
   const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : fallbackHost;
+  // The trusted HTTPS origin is configured by the operator, not inferred from
+  // the cloudflared -> loopback HTTP transport or untrusted forwarded headers.
+  if (configuredPublicOrigin && host.toLowerCase() === new URL(configuredPublicOrigin).host.toLowerCase()) {
+    return configuredPublicOrigin;
+  }
   const proto = req.socket?.encrypted ? 'https:' : 'http:';
   try {
     return new URL(`${proto}//${host}`).origin;
@@ -123,7 +128,24 @@ export function createOperatorWeb({
   now = Date.now,
   enabled = true,
   identityProviderLabel = 'de ingestelde identityprovider',
+  appDomain = null,
 } = {}) {
+  let publicOrigin = null;
+  if (appDomain != null && appDomain !== '') {
+    let url;
+    try {
+      url = new URL(appDomain);
+    } catch {
+      throw new Error('Operator app domain must be an HTTPS origin without credentials or a path');
+    }
+    if (
+      url.protocol !== 'https:' || url.username || url.password ||
+      url.search || url.hash || url.pathname !== '/'
+    ) {
+      throw new Error('Operator app domain must be an HTTPS origin without credentials or a path');
+    }
+    publicOrigin = url.origin;
+  }
   const sessions = new Map();
   const logins = new Map();
   const assets = new Map(Object.entries(ASSETS).map(([route, [file, type]]) => [
@@ -169,7 +191,7 @@ export function createOperatorWeb({
     loginEnabled,
     async handle(req, res, url, ctx) {
       if (!enabled) return false;
-      const origin = requestOrigin(req, ctx.host);
+      const origin = requestOrigin(req, ctx.host, publicOrigin);
       if (!origin) return false;
       const secure = origin.startsWith('https:');
       const mcpUrl = resource || `${origin}/mcp`;

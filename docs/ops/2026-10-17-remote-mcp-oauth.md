@@ -96,3 +96,45 @@ desktop service needs to be stopped.
 - **Source/release drift**: live canary v0.3.3 is separately pinned from
   GitHub `main` and from the legacy v0.2.4 release. Do not describe this
   change as a merged release, or relink the `current` release symlink.
+
+
+## Recovery update (2026-10-29): OAuth ES256 and canary service
+
+The historical RS256 observation above is no longer current. The ChefGroep
+Auth development issuer now advertises an ES256/P-256 JWKS key; the original
+Commander v0.3.3 gateway verified RS256 only. The Auth production issuers
+also advertise ES256, but they do not currently expose the same Commander
+scopes, so the canary issuer must not be changed blindly.
+
+On 29 October the public canary returned HTTP 502. On jan, the user unit
+chefgroep-commander-v033-canary.service was inactive and disabled, and
+port 18795 was closed. Its previous OAuth JWKS drop-in had been moved to
+the user-unit archive-20261024 folder; why it was archived is unknown.
+Starting the old service restored health but left OAuth metadata at 404.
+
+The recovery uses a reversible overlay at
+~/.local/share/chefgroep-commander/canaries/20261029-es256. Only
+packages/gateway/src/jwt.mjs and oauth.mjs differ from the pinned
+20261017-v033 runtime. The systemd user-unit drop-in
+chefgroep-commander-v033-canary.service.d/20-hotfix-es256.conf selects
+this overlay and restores the development issuer, resource, JWKS URL and
+internal plane. The original bearer credential remains unchanged.
+The service is enabled and active with user linger. Tunnel and DNS
+configuration were not modified. This is a local runtime hotfix, not
+a published or merged release.
+
+Verification: failing ES256 regression became green; all 35 targeted
+OAuth/JWT tests passed; the deployed overlay passed 9 dedicated tests;
+the public remote MCP verifier passed OAuth discovery, anonymous denial,
+and bearer-authenticated initialize/tools-list (8 tools). Public
+health 200, OAuth protected-resource metadata 200 and MCP 401 were
+independently verified from jan, joep and weg54.
+
+Still unverified: an interactive ChatGPT PKCE authorization, consent and
+token exchange, a live issued OAuth token, and fleet routing. The
+gateway currently reports remote_routes=0.
+
+Rollback: move or remove only the new 20-hotfix-es256.conf drop-in;
+systemctl --user daemon-reload; restart the canary unit. That returns
+the original pinned bearer-only state. Preserve the overlay until a
+verified release containing the ES256 fix is deployed.

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import http from 'node:http';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { operatorSnapshot, publicAuditEvent } from '../../packages/gateway/src/web-app.mjs';
@@ -94,6 +95,36 @@ test('landing and connect pages advertise the resource URL without secrets or in
   const metadata = await client.json();
   assert.equal(metadata.client_id, `${origin}/oauth/client.json`);
   assert.deepEqual(metadata.redirect_uris, [`${origin}/app/callback`]);
+});
+
+test('public operator OAuth metadata uses configured HTTPS domain behind a loopback tunnel', async (t) => {
+  const { origin } = await listen(t, { appUi: true, appDomain: 'https://commander.example' });
+  const headers = { Host: 'commander.example', 'X-Forwarded-Proto': 'http' };
+  const request = (path) => new Promise((resolve, reject) => {
+    const req = http.get(origin + path, { headers }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({
+        status: res.statusCode,
+        headers: res.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+      }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+  const metadataResponse = await request('/oauth/client.json');
+  assert.equal(metadataResponse.status, 200);
+  const metadata = JSON.parse(metadataResponse.body);
+  assert.equal(metadata.client_id, 'https://commander.example/oauth/client.json');
+  assert.deepEqual(metadata.redirect_uris, ['https://commander.example/app/callback']);
+  const login = await request('/app/login');
+  assert.equal(login.status, 302);
+  const authorize = new URL(login.headers.location);
+  assert.equal(authorize.searchParams.get('client_id'), metadata.client_id);
+  assert.equal(authorize.searchParams.get('redirect_uri'), metadata.redirect_uris[0]);
+  const local = await (await fetch(origin + '/oauth/client.json')).json();
+  assert.equal(local.client_id, origin + '/oauth/client.json');
 });
 
 test('operator login uses PKCE, stores a cookie session, and keeps the token out of HTML', async (t) => {

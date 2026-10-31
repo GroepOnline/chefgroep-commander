@@ -800,6 +800,7 @@ export function createGateway(options) {
           fetchImpl: options.webFetchImpl ?? options.oauth?.fetchImpl ?? fetch,
           tokenEndpoint: options.webTokenEndpoint ?? options.oauth?.tokenEndpoint ?? null,
           identityProviderLabel: options.identityProviderLabel,
+          appDomain: options.appDomain,
         });
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
 
