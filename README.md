@@ -135,4 +135,4 @@ A Daytona sandbox is separately provisioned compute. It is not a sandbox wrapper
 
 ## Bootstrap rule
 
-Fork/clone for evidence and compatibility, then rewrite behind a stable protocol. Preserve upstream MIT attribution for copied/substantially derived code. Keep upstream read-only and never auto-merge upstream changes into Commander.
+Fork/clone for evidence and compatibility, then rewrite behind a stable protocol. Preserve upstream MIT attribution for copied/substantially derived code. Keep upstream read-only and never auto-merge upstream changes into Commander. Husky's `prepare` installs `.husky/pre-push`, which runs `npm run lint` (`npm run typecheck` and `npm test` already run in `.husky/pre-commit`).
