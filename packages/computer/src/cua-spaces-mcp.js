@@ -101,18 +101,10 @@ function parseRpcObject(text) {
   return value;
 }
 
-// A JSON-RPC response inside an SSE frame is one `data:` field JSON document,
-// possibly split across several `data:` lines. Anything else is not accepted.
-function parseSseData(dataLines) {
-  return parseRpcObject(dataLines.join('\n'));
-}
-
-// Streamable HTTP POST responses may arrive as application/json or as a single
-// JSON-RPC response inside text/event-stream. Accept only those two shapes,
-// then stop reading the stream as soon as one complete response is decoded,
-// because POST responses that carry a chat event afterwards are not allowed in
-// a request/response MCP call.
-async function readRpcResponse(response, limit) {
+// Streamable HTTP responses may contain bounded server notifications before
+// the matching JSON-RPC reply. They are informational only: unsolicited server
+// requests (with an id) are not admitted as CUA driver capabilities.
+async function readRpcResponse(response, limit, expectedId) {
   const contentType = String(response.headers?.get?.('content-type') || '').toLowerCase();
   if (contentType.includes('application/json')) {
     return parseRpcObject((await readBody(response, limit)).toString('utf8'));
@@ -123,20 +115,66 @@ async function readRpcResponse(response, limit) {
   if (!response.body || typeof response.body.getReader !== 'function') {
     throw new CuaSpacesMcpError('Cua Spaces MCP response body unavailable');
   }
+
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffered = '';
   let dataLines = [];
+  let reply = null;
   let bytes = 0;
-  function eventHasJson() {
-    if (dataLines.length === 0) return null;
-    return parseRpcObject(dataLines.join('\n'));
+
+  function finishEvent() {
+    if (dataLines.length === 0) return;
+    const decoded = parseRpcObject(dataLines.join('\n'));
+    dataLines = [];
+    if (decoded.jsonrpc !== '2.0') {
+      throw new CuaSpacesMcpError('Cua Spaces MCP SSE JSON-RPC version mismatch');
+    }
+    if (typeof decoded.method === 'string') {
+      if (Object.hasOwn(decoded, 'id')) {
+        throw new CuaSpacesMcpError('Cua Spaces MCP unsolicited server request is not admitted');
+      }
+      // Notifications are not CUA commands and never grant permissions.
+      return;
+    }
+    if (decoded.id !== expectedId) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP SSE response id mismatch');
+    }
+    if (reply) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP returned multiple SSE response events');
+    }
+    if (!Object.hasOwn(decoded, 'result') && !Object.hasOwn(decoded, 'error')) {
+      throw new CuaSpacesMcpError('Cua Spaces MCP SSE event is not a JSON-RPC response');
+    }
+    reply = decoded;
   }
+
+  function readLine(raw) {
+    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
+    if (line.startsWith(':')) return;
+    if (line === '') {
+      finishEvent();
+      return;
+    }
+    if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).replace(/^ /, ''));
+      return;
+    }
+    if (/^(event|id|retry):/.test(line)) return;
+    throw new CuaSpacesMcpError('Cua Spaces MCP response stream contained an SSE field that is not data-only');
+  }
+
   try {
     while (true) {
       const next = await reader.read();
       if (next.done) {
-        return parseSseTrailing(buffered, dataLines);
+        buffered += decoder.decode();
+        if (buffered) readLine(buffered);
+        finishEvent(); // A final data-only frame does not need a blank line.
+        if (!reply) {
+          throw new CuaSpacesMcpError('Cua Spaces MCP response stream ended without a JSON response');
+        }
+        return reply;
       }
       bytes += next.value.byteLength;
       if (bytes > limit) {
@@ -145,54 +183,16 @@ async function readRpcResponse(response, limit) {
       buffered += decoder.decode(next.value, { stream: true });
       let index;
       while ((index = buffered.indexOf('\n')) !== -1) {
-        let line = buffered.slice(0, index);
+        readLine(buffered.slice(0, index));
         buffered = buffered.slice(index + 1);
-        if (line.endsWith('\r')) line = line.slice(0, -1);
-        if (line.startsWith(':')) continue; // SSE comments never terminate a data event.
-        if (line === '') {
-          const decoded = eventHasJson(); // Malformed data is a failure, not a skippable event.
-          if (decoded) {
-            // Reject a second response already present in the same SSE read.
-            if (/(?:^|\n)data:/.test(buffered)) {
-              throw new CuaSpacesMcpError('Cua Spaces MCP returned multiple SSE response events');
-            }
-            return decoded;
-          }
-          dataLines = [];
-          continue;
-        }
-        // Standard SSE metadata fields that are irrelevant for a single
-        // request/response cycle are ignored; anything else is rejected.
-        if (line.startsWith('data:')) {
-          dataLines.push(line.slice(5).replace(/^ /, ''));
-          continue;
-        }
-        if (/^(event|id|retry):/.test(line)) continue;
-        throw new CuaSpacesMcpError('Cua Spaces MCP response stream contained an SSE field that is not data-only');
       }
+      // Consume all complete events from this chunk first to reject coalesced
+      // duplicate responses. Do not wait for an SSE stream to remain open.
+      if (reply) return reply;
     }
   } finally {
     try { await reader.cancel(); } catch { /* stream already closed */ }
   }
-}
-
-function parseSseTrailing(buffered, priorDataLines = []) {
-  // The stream ended without a terminator; a final data-only frame still
-  // counts as one response, including data split across several lines.
-  const lines = [...priorDataLines];
-  for (const raw of buffered.split('\n')) {
-    const line = raw.endsWith('\r') ? raw.slice(0, -1) : raw;
-    if (line.startsWith('data:')) {
-      lines.push(line.slice(5).replace(/^ /, ''));
-      continue;
-    }
-    if (line.startsWith(':') || /^(event|id|retry):/.test(line)) continue;
-    if (line !== '') {
-      throw new CuaSpacesMcpError('Cua Spaces MCP response stream contained an SSE field that is not data-only');
-    }
-  }
-  if (lines.length === 0) throw new CuaSpacesMcpError('Cua Spaces MCP response stream ended without a JSON response');
-  return parseRpcObject(lines.join('\n'));
 }
 
 // Transport only. It never grants input rights, starts a daemon, or migrates profiles.
@@ -277,7 +277,7 @@ export class CuaSpacesMcpClient {
     if (minted && message?.method === 'initialize' && !this.#sessionId) {
       this.#sessionId = minted;
     }
-    const decoded = await readRpcResponse(response, this.#maxResponseBytes);
+    const decoded = await readRpcResponse(response, this.#maxResponseBytes, message?.id);
     if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
       throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch');
     }
@@ -295,6 +295,7 @@ export class CuaSpacesMcpClient {
       Accept: 'application/json, text/event-stream',
       'Content-Type': 'application/json',
       'Mcp-Session-Id': this.#sessionId,
+      'MCP-Protocol-Version': this.#protocolVersion,
     };
     let response;
     try {

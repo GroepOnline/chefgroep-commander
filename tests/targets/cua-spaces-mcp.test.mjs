@@ -339,6 +339,82 @@ test('CUA Spaces accepts the documented Streamable HTTP SSE response shape once 
   assert.equal(deletesOnly, 1);
 });
 
+test('CUA Spaces sends the negotiated protocol version on initialized and subsequent POSTs', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const message = JSON.parse(init.body);
+    if (message.method === 'initialize') return null;
+    if (init.headers['MCP-Protocol-Version'] !== '2025-06-18') {
+      return respond({ error: 'Missing MCP-Protocol-Version' }, null, 400);
+    }
+    return null;
+  });
+  const c = client(api);
+  await c.connect();
+  await c.callTool({ name: 'get_desktop_state', arguments: {} });
+  assert.equal(api.log[0].headers['MCP-Protocol-Version'], undefined);
+  assert.ok(api.log.slice(1).every((entry) =>
+    entry.headers['MCP-Protocol-Version'] === '2025-06-18'));
+  await c.close();
+  assert.equal(api.log.at(-1).headers['MCP-Protocol-Version'], '2025-06-18');
+});
+
+test('CUA Spaces SSE ignores progress notifications before matching response in one or multiple chunks', async () => {
+  for (const chunks of [1, 3]) {
+    const api = server();
+    api.setResponseHook((url, init) => {
+      if (init.method !== 'POST') return null;
+      const message = JSON.parse(init.body);
+      if (message.method !== 'tools/call') return null;
+      const progress = 'event: message\n' +
+        'data: ' + JSON.stringify({
+          jsonrpc: '2.0', method: 'notifications/progress',
+          params: { progressToken: 'test', progress: 1, total: 2 },
+        }) + '\n\n';
+      const reply = 'event: message\n' +
+        'data: ' + JSON.stringify({
+          jsonrpc: '2.0', id: message.id,
+          result: { isError: false, structuredContent: { ok: true } },
+        }) + '\n\n';
+      const text = progress + reply;
+      const boundaries = chunks === 1 ? [text] :
+        [text.slice(0, 13), text.slice(13, progress.length + 8), text.slice(progress.length + 8)];
+      return new Response(new ReadableStream({
+        start(controller) {
+          for (const part of boundaries) controller.enqueue(new TextEncoder().encode(part));
+          controller.close();
+        },
+      }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    });
+    const c = client(api);
+    await c.connect();
+    const result = await c.callTool({ name: 'get_desktop_state', arguments: {} });
+    assert.equal(result.structuredContent.ok, true, 'chunk count: ' + chunks);
+    await c.close();
+  }
+});
+
+test('CUA Spaces fails closed on unsolicited SSE server requests before a tool response', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const message = JSON.parse(init.body);
+    if (message.method !== 'tools/call') return null;
+    const request = { jsonrpc: '2.0', id: 900, method: 'roots/list', params: {} };
+    const reply = { jsonrpc: '2.0', id: message.id, result: { ok: true } };
+    return new Response('data: ' + JSON.stringify(request) + '\n\n' +
+      'data: ' + JSON.stringify(reply) + '\n\n', {
+      status: 200, headers: { 'Content-Type': 'text/event-stream' },
+    });
+  });
+  const c = client(api);
+  await c.connect();
+  await assert.rejects(c.callTool({ name: 'click', arguments: {} }), /unsolicited server request/);
+  await assert.rejects(c.callTool({ name: 'click', arguments: {} }), /initialized explicitly/);
+  await c.close();
+});
+
 test('CUA Spaces transport is usable only through separate attested CUA window rights', async () => {
   const api = server();
   const mcp = client(api);
