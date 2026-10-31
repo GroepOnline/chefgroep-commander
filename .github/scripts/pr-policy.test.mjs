@@ -15,6 +15,11 @@ test('commit cap is greater than 20',()=>assert.equal(classify(pr(1,1,0,21),['a.
 test('no silent size override',()=>assert.equal(classify(pr(1,3000,0,1,{labels:[{name:'ci:oversize-approved'}]}),['a.js']).lane,'oversize'));
 test('explicit label and justification override',()=>assert.equal(classify(pr(1,3000,0,1,{labels:[{name:'ci:oversize-approved'}],body:'OVERSIZE-JUSTIFICATION: generated dependency update with review'}),['a.js']).lane,'code'));
 test('missing file page fails closed',()=>assert.throws(()=>classify(pr(2),['README.md']),/incomplete/));
+test('an empty diff admits the docs lane, an inconsistent empty file list still fails closed',()=>{
+  assert.equal(classify(pr(0,0,0,1),[]).lane,'docs');
+  assert.throws(()=>classify(pr(1),[]),/missing PR\/file data/);
+  assert.throws(()=>classify(pr(0,0,0,0),[]),/incomplete/);
+});
 test('nested skill definitions and generated markdown remain code',()=>{
   for (const path of ['docs/SKILL.md','docs/foo/SKILL.md','wiki/SKILL.md','docs/generated-index.md','docs/generated/guide.md','wiki/auto-generated/guide.md','docs/index.md','wiki/manifest.md','docs/build/readme.md']) assert.equal(isDocs(path),false,path);
 });
