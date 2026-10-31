@@ -77,10 +77,26 @@ test('selectBackfillRuns keeps unknown failures and drops cancels, other workflo
   ];
   const selected = selectBackfillRuns(runs, [{ run_id: 1, class: 'q/s' }]);
   assert.deepEqual(
-    selected.map((item) => item.id),
-    [3, 4]
+    selected.map((item) => [item.id, item.run_attempt]),
+    [[3, 1], [3, 2], [4, 1]]
   );
-  assert.equal(selected[0].run_attempt, 2);
+  assert.equal(selected[1].run_attempt, 2);
+});
+
+test('backfill covers 3+ missed runs and every missing attempt after a successful rerun', () => {
+  const recent = [
+    { id: 10, name: 'CI', status: 'completed', conclusion: 'success', run_attempt: 2, updated_at: '2026-10-31T20:00:00Z' },
+    { id: 11, name: 'CI', status: 'completed', conclusion: 'failure', run_attempt: 2, updated_at: '2026-10-31T19:00:00Z' },
+    ...[12, 13, 14].map((id) => ({ id, name: 'CI', status: 'completed', conclusion: 'failure', run_attempt: 1, updated_at: '2026-10-31T18:00:00Z' })),
+  ];
+  const known = [{ run_id: 11, run_attempt: 1, class: 'quality/npm test' }];
+  const selected = selectBackfillRuns(recent, known);
+  assert.deepEqual(selected.map((r) => [r.id, r.run_attempt]), [
+    [10, 1], [10, 2], [11, 2], [12, 1], [13, 1], [14, 1],
+  ]);
+  assert.throws(() => selectBackfillRuns(Array.from({ length: 1000 }, (_, i) => ({
+    ...recent[2], id: 100 + i,
+  })), []), /cap/i);
 });
 
 function withLedger(fn) {

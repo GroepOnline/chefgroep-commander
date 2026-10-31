@@ -65,7 +65,7 @@ jobs:
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -120,9 +120,12 @@ jobs:
             cat ledger-fetch.err >&2
             exit 1
           fi
-          gh api "repos/${GH_REPO}/actions/runs?status=failure&per_page=50" --jq '.workflow_runs // []' > runs-failure.json
-          gh api "repos/${GH_REPO}/actions/runs?status=timed_out&per_page=20" --jq '.workflow_runs // []' > runs-timeout.json
-          jq -s 'add' runs-failure.json runs-timeout.json > runs.json
+          # A top-N query loses failures when the queue overflows. The full
+          # 48-hour overlapping window includes successful reruns whose older
+          # attempts failed. The classifier rejects GitHub's 1000-result cap.
+          since="$(date -u -d '48 hours ago' '+%Y-%m-%dT%H:%M:%SZ')"
+          gh api -X GET "repos/${GH_REPO}/actions/runs" -f "created=>=${since}" -f per_page=100 \
+            --paginate --slurp | jq '[.[].workflow_runs[]]' > runs.json
           node scripts/ci/failure-classes.mjs backfill-plan runs.json ledger/ledger.jsonl > backfill.json
           : > new-entries.jsonl
           jq -c '.[]' backfill.json | while IFS= read -r row; do

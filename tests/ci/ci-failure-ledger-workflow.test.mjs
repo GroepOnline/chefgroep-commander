@@ -43,6 +43,13 @@ test('workflow_run checkout stays on the trusted default branch', () => {
   assert.doesNotMatch(workflow, /download-artifact/);
 });
 
+test('scheduled backfill fetches a paginated time window rather than a truncated failure top-N', () => {
+  assert.match(workflow, /queue: max/);
+  assert.match(workflow, /created=>=/);
+  assert.match(workflow, /--paginate --slurp \| jq '\[\.\[\]\.workflow_runs\[\]\]' > runs\.json/);
+  assert.doesNotMatch(workflow, /actions\/runs\?status=failure&per_page=50/);
+});
+
 test('all multiline workflow shell steps parse with bash -n', () => {
   const scripts = [];
   let current = null;

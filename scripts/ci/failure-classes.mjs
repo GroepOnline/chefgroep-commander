@@ -26,27 +26,37 @@ export const WATCHED_WORKFLOWS = [
   'Refresh Commander graph',
 ];
 
-// Recent failed runs that are not already in the ledger, newest first.
-// Cancelled runs are ignored: superseding cancellation is not a regression.
-export function selectBackfillRuns(runs, ledgerEntries, { workflowNames = WATCHED_WORKFLOWS, limit = 20 } = {}) {
+// Reconcile all attempts in the bounded lookback, including prior failures
+// when a rerun ultimately succeeded. Dedup is by (run_id, attempt), never just
+// run_id: two failing attempts contribute separate ledger occurrences.
+// Refuse partial API windows or a truncated selection rather than losing data.
+export function selectBackfillRuns(runs, ledgerEntries, { workflowNames = WATCHED_WORKFLOWS, limit = 1000 } = {}) {
+  if (runs.length >= 1000) throw new Error('backfill API cap reached: split time window');
   const names = new Set(workflowNames);
-  const known = new Set(ledgerEntries.map((entry) => String(entry.run_id)));
+  const known = new Set(ledgerEntries.map((entry) => String(entry.run_id) + '|' + String(entry.run_attempt ?? 1)));
   const ranked = [...runs].sort((a, b) =>
     String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? ''))
   );
   const selected = [];
   for (const run of ranked) {
     if (!names.has(run.name)) continue;
-    if (run.conclusion !== 'failure' && run.conclusion !== 'timed_out') continue;
-    if (run.id == null || known.has(String(run.id))) continue;
-    selected.push({
-      id: run.id,
-      run_attempt: run.run_attempt ?? 1,
-      name: run.name,
-      head_sha: run.head_sha ?? null,
-      updated_at: run.updated_at ?? null,
-    });
-    if (selected.length >= limit) break;
+    if (run.status && run.status !== 'completed') continue;
+    if (!Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) {
+      throw new Error('malformed run id/attempt in backfill');
+    }
+    // A success/cancellation after a rerun may conceal an earlier failure.
+    if (!['failure', 'timed_out'].includes(run.conclusion) && run.run_attempt === 1) continue;
+    for (let attempt = 1; attempt <= run.run_attempt; attempt++) {
+      if (known.has(String(run.id) + '|' + String(attempt))) continue;
+      if (selected.length >= limit) throw new Error('backfill selection cap reached');
+      selected.push({
+        id: run.id,
+        run_attempt: attempt,
+        name: run.name,
+        head_sha: run.head_sha ?? null,
+        updated_at: run.updated_at ?? null,
+      });
+    }
   }
   return selected;
 }
