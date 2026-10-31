@@ -5,6 +5,12 @@ The inline card shows the selected device, workspace root, commit, dirty state
 and fingerprint. Refresh performs a read-only inspection. The same tools remain
 usable from clients that do not render UI.
 
+## Actual ChatGPT web acceptance
+
+This document describes a **supported source contract**, not evidence that a human has successfully connected from an ordinary ChatGPT web conversation. The required ladder is: (1) verified HTTPS origin and OAuth protected-resource metadata, (2) matching issuer, JWKS, audience and token scope, (3) authenticated MCP initialize/tool discovery, (4) explicit-device workspace inspection and bounded effect, (5) **real ChatGPT web consent, tool run, result, revoke and denied follow-up**. Record each layer against the exact source/runtime identity. A local mock, URL returning 200, advertised tool list or generated plugin package is not layer (5).
+
+Current work is tracked by [#55](https://github.com/GroepOnline/chefgroep-commander/issues/55), [#191](https://github.com/GroepOnline/chefgroep-commander/issues/191) and registered app-ID normalization [PR #223](https://github.com/GroepOnline/chefgroep-commander/pull/223). Consult their **live** statuses. End-to-end runbook: [Commander Operations](COMMANDER-OPERATIONS.md). Product UI behavior: [Product Experience](PRODUCT-EXPERIENCE.md).
+
 ## One ChatGPT connection, multiple Commander devices
 
 The ChatGPT integration terminates at the **central Commander gateway**, not at

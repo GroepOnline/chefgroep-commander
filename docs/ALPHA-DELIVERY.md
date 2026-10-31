@@ -4,6 +4,10 @@ This contract separates the first usable operator alpha from M4 retirement and
 later product integration. It preserves the order in FOUNDATION. An alpha
 endpoint or audit PR does not authorize M5.
 
+## Alpha vs complete product
+
+The operator alpha remains a **single trusted-operator** acceptance contract. The [Product Vision](PRODUCT-VISION.md), [Control Center UX](PRODUCT-EXPERIENCE.md) and [Delivery Gates](PRODUCT-DELIVERY.md) describe later user-visible capabilities; they do not imply multi-tenant isolation, external product availability or M5 admission. The [public grant demo](PUBLIC-PRODUCT-DEMO-GRANT.md) is a separate disposable-target deployment with its own negative tests and may not route visitors to the operator alpha.
+
 ## First usable alpha
 
 The alpha is one isolated deployment for trusted operators. ChefGroep uses its

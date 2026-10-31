@@ -1,6 +1,6 @@
 ---
 name: ChefGroep Commander
-last_updated: 2026-10-14
+last_updated: 2026-10-18
 ---
 
 # ChefGroep Commander Strategy
@@ -13,7 +13,7 @@ Agents need one private way to run commands, files, and desktops on ChefGroep ma
 
 Ship a first-party substrate (`commander-gateway` + `commanderd`) with MCP as a facade. Keep the vendor install as rollback until CHE-199 proves a vendor-off canary. M4 cutover before M5 fabric.
 
-**Status 2026-10-14:** source is v0.3.0 on `main`; the first-party foundation is substantially converged. Publication repairs #185 and #186 are merged. Exact-main CI, immutable artifact publication and provenance verification remain separate release gates tracked in #190. Publication and its evidence probe are the current critical path before the release-bound canary.
+**Repository/release snapshot checked 2026-10-18:** source `main` declares `0.3.4`, and the latest published GitHub release observed is [v0.3.3](https://github.com/GroepOnline/chefgroep-commander/releases/tag/v0.3.3). These do not establish the installed running release, fleet migration, live first-party ChatGPT attachment, or CHE-199 vendor retirement. Fresh exact-head CI and runtime readback remain required for every actionable change. The older 2026-10-14 `0.3.0` source snapshot is superseded.
 
 ## Who it's for
 
@@ -67,3 +67,7 @@ _Why it serves the approach:_ Agents ship M4 without Spiral defaults or Cursor-o
 - grok-cli / `harness: grok` as “use Grok”
 - Daytona sandbox fabric (CHE-190 / M5) until the vendor-off canary is proven
 - Treating `blockedCommands` as a security boundary
+
+## Long-range product vision (not an M4 shortcut)
+
+The complete product north star, unified operator experience and staged external offering live in [Product Vision](docs/PRODUCT-VISION.md), [Product Experience](docs/PRODUCT-EXPERIENCE.md) and [Product Delivery](docs/PRODUCT-DELIVERY.md). They preserve the existing first-party runtime and product boundaries; the [public demo](docs/PUBLIC-PRODUCT-DEMO-GRANT.md) and optional `.tech` application follow proof of a genuinely isolated working product. M4 vendor-off/rollback is still the condition for broad M5 rollout. Proposals are not evidence of implementation or runtime acceptance.
