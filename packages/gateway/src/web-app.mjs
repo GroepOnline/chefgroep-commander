@@ -443,25 +443,42 @@ export function operatorSnapshot({
     devices.push({
       device_id: id,
       health: requiredValue(device.health, 'unknown'),
-      lifecycle: requiredValue(device.lifecycle, 'active'),
-      route: requiredValue(device.route, 'local'),
+      lifecycle: requiredValue(device.lifecycle, 'unknown'),
+      route: requiredValue(device.route, 'unrouted'),
     });
   }
-  add({ device_id: deviceId, health: normalizedHealth, route: 'local' });
+  add({ device_id: deviceId, health: normalizedHealth, lifecycle: 'active', route: 'local' });
   const registry = remoteRouter?.deviceRegistry;
+  const registered = new Map();
   if (registry?.list) {
     try {
-      for (const device of registry.list()) add(device);
+      for (const device of registry.list()) {
+        const id = value(device?.device_id);
+        if (id) registered.set(id, device);
+      }
     } catch {
       availability.devices = 'unavailable';
     }
   }
+  // A configured route is not evidence that its host is online. Populate the
+  // route first so a registry entry cannot accidentally label it as local.
   if (remoteRouter?.routes) {
     try {
-      for (const [id] of remoteRouter.routes) add({ device_id: id, route: 'remote' });
+      for (const [id] of remoteRouter.routes) {
+        const record = registered.get(id);
+        add({
+          device_id: id,
+          health: record?.health ?? 'unknown',
+          lifecycle: record?.lifecycle ?? 'unknown',
+          route: 'remote',
+        });
+      }
     } catch {
       availability.devices = 'unavailable';
     }
+  }
+  for (const record of registered.values()) {
+    add({ ...record, route: 'unrouted' });
   }
   let sessions = [];
   if (availability.sessions === 'ready') {

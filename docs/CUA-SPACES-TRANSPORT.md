@@ -17,7 +17,11 @@ The service bearer must be held in an absolute, regular, non-symlinked private f
 
 The transport is bound to one active `Mcp-Session-Id`; session expiration or failed commands do not cause a retry. `await client.close()` requests deletion of the one MCP session. No generic `run_script`, Teleport, profile migration, machine takeover, or blanket CUA grant is supported.
 
-Streamable HTTP responses are accepted exactly as one JSON-RPC document: either an `application/json` body or the documented single response wrapped in a `text/event-stream` payload (one event, optionally split across `data:` lines). SSE `event:`/`id:`/`retry:` metadata is ignored, comments are tolerated, and a long-lived stream, chat stream, multiple responses per POST or an unknown SSE field is refused as an out-of-spec response.
+After `initialize` the client sends `notifications/initialized` and then carries the negotiated `MCP-Protocol-Version` header (plus `Mcp-Session-Id`) on every later request, including the initialized notification and the closing `DELETE`.
+
+Each POST is answered with exactly one JSON-RPC response, either as an `application/json` body or inside a `text/event-stream` payload. On an SSE stream the adapter consumes a bounded number of server **notifications** (for example `notifications/progress`) that arrive before the response and then returns the response whose `id` matches the request. `event:`/`id:`/`retry:` metadata is ignored and comments are tolerated. It fails closed on unsolicited server requests (messages with both a `method` and an `id`), a second response, a response with a different `id`, an unknown SSE field, a stream that ends without a response, or any other content type. Notifications never grant permissions or become CUA commands.
+
+Responses are read through a size budget (`maxResponseBytes`, default 64 MiB, accepted range 1 KiB to 512 MiB) so that high-resolution screenshots fit while an unbounded body still disconnects the client. `close()` treats `200/202/204`, `404` and `405` (server without explicit `DELETE` support) as a released session and clears the local session id; any other outcome keeps the id so an operator can retry the idempotent `DELETE` after checking remote state. Input is never replayed.
 
 **Upstream license boundary:** `trycua/cua`'s Cua Driver is MIT, but `cua-spacesd`/Cua Spaces is FSL-1.1-MIT; this adapter vendors no FSL or AGPL implementation. Optional perception extension is excluded. Networked/proprietary deployment needs a separate license review.
 
