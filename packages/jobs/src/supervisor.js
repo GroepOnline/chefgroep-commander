@@ -76,12 +76,10 @@ export class JobSupervisor {
       this.auditStore = null;
     }
     this.ringBytes = ringBytes;
-    // Confinement the delegated backend installs around a spawned program.
-    // Only the native path (prepareExec -> commanderd) can declare
-    // 'os-sandbox'; the in-process spawn paths (prepareRun, spawnSync) always
-    // execute through bare Node spawn, which cannot enforce fs grants or
-    // network.egress on the child, and are therefore hard-gated on 'none'.
-    // Sandboxed-class exec fails closed against 'none'.
+    // A declared native backend capability is not OS enforcement. Until
+    // commanderd installs filesystem/network restrictions before spawn
+    // (CHE-166), every execution path denies sandboxed-class processes.
+    // Trusted-class execution remains explicit and ambient by contract.
     this.execConfinement = execConfinement;
     this.policy =
       policy ??
@@ -161,7 +159,9 @@ export class JobSupervisor {
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     const activePolicy = requestPolicy ?? this.leasePolicy();
-    activePolicy.assertExecConfinement(this.execConfinement);
+    // commanderd does not transmit or enforce this declared confinement.
+    // Never let a label 'os-sandbox' authorize an unrestricted native spawn.
+    activePolicy.assertExecConfinement('none');
     activePolicy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);

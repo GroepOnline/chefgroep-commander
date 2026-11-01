@@ -92,15 +92,18 @@ test('argv execution stays permitted under the ambient trusted class', async () 
   });
 });
 
-test('os-sandbox declaration admits the delegated backend path, never the in-process spawn', async () => {
+test('os-sandbox declaration is not enforcement for delegated commanderd', async () => {
   await withJob({ execConfinement: 'os-sandbox' }, async ({ supervisor, session, device_id }) => {
-    const prepared = supervisor.prepareExec({
-      device_id,
-      session_id: session.session_id,
-      executable: process.execPath,
-      args: ['-p', '1'],
-    });
-    assert.equal(prepared.executable, process.execPath);
+    assert.throws(
+      () => supervisor.prepareExec({
+        device_id,
+        session_id: session.session_id,
+        executable: process.execPath,
+        args: ['-p', '1'],
+      }),
+      (error) => error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
+      'the unimplemented native OS sandbox must deny before commanderd spawn',
+    );
     assert.throws(
       () => supervisor.spawnSync({
         device_id,
@@ -109,11 +112,22 @@ test('os-sandbox declaration admits the delegated backend path, never the in-pro
         args: ['-p', '2 + 3'],
         timeoutMs: 5000,
       }),
-      (error) =>
-        error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
-      'the in-process spawn backend is always execConfinement none and must keep denying',
+      (error) => error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
     );
-    assert.equal(supervisor.jobs.size, 0, 'denied request must never spawn a job');
+    assert.equal(supervisor.jobs.size, 0);
+  });
+});
+
+test('trusted execution can still prepare delegated argv', async () => {
+  await withJob({ trusted: true, execConfinement: 'os-sandbox' }, async ({ supervisor, session, device_id }) => {
+    const prepared = supervisor.prepareExec({
+      device_id,
+      session_id: session.session_id,
+      executable: process.execPath,
+      args: ['-p', '1'],
+    });
+    assert.equal(prepared.executable, process.execPath);
+    assert.deepEqual(prepared.args, ['-p', '1']);
   });
 });
 
