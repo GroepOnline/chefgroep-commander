@@ -79,6 +79,32 @@ test('sandboxed exec is denied when the backend cannot enforce OS isolation', as
   });
 });
 
+test('sandboxed denial reports the missing process.exec grant, not the backend gap', async () => {
+  await withJob({}, async ({ supervisor, session, device_id }) => {
+    const noExec = new Policy({
+      class: 'sandboxed',
+      allowedDirectories: [],
+      capabilities: ['process.shell'],
+    });
+    assert.throws(
+      () =>
+        supervisor.prepareExec({
+          device_id,
+          session_id: session.session_id,
+          executable: process.execPath,
+          args: ['-p', '1'],
+          policy: noExec,
+        }),
+      (error) =>
+        error instanceof PolicyDeniedError &&
+        /denied process\.exec:sandboxed for principal/.test(error.message) &&
+        !/restrictions/.test(error.message),
+      'a policy that never granted process.exec must fail on the capability check',
+    );
+    assert.equal(supervisor.jobs.size, 0);
+  });
+});
+
 test('argv execution stays permitted under the ambient trusted class', async () => {
   await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
     const { result } = await supervisor.run({

@@ -126,9 +126,12 @@ export class JobSupervisor {
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     const activePolicy = requestPolicy ?? this.leasePolicy();
-    activePolicy.assertExecConfinement('none');
     activePolicy.assertShell();
     activePolicy.assertExec();
+    // Deny on the capability gap first so the reported cause is the missing
+    // grant; sandboxed-class exec still fails closed below because no
+    // execution backend installs OS isolation yet (CHE-166).
+    activePolicy.assertExecConfinement('none');
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
     return {
@@ -159,10 +162,10 @@ export class JobSupervisor {
     const session = this.sessionStore.get({ device_id: this.device_id, session_id });
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     const activePolicy = requestPolicy ?? this.leasePolicy();
+    activePolicy.assertExec();
     // commanderd does not transmit or enforce this declared confinement.
     // Never let a label 'os-sandbox' authorize an unrestricted native spawn.
     activePolicy.assertExecConfinement('none');
-    activePolicy.assertExec();
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
     return {
@@ -205,9 +208,9 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
 
     const activePolicy = requestPolicy ?? this.leasePolicy();
-    activePolicy.assertExecConfinement('none');
     if (!executable) activePolicy.assertShell();
     activePolicy.assertExec();
+    activePolicy.assertExecConfinement('none');
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
     const workdir = cwd || session.cwd;
