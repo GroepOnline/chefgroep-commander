@@ -4,6 +4,43 @@
 
 ChefGroep Commander is a private, first-party distributed execution substrate for secure local and remote machine control. It starts from the workflows proven by Desktop Commander MCP, but is intentionally designed to outgrow the upstream implementation rather than remain a cosmetic privacy fork.
 
+## Product direction and user experience
+
+- **[Complete product vision](docs/PRODUCT-VISION.md):** north star, target users, execution architecture, trust boundaries, feature families, distribution and commercial hypotheses.
+- **[Control Center experience](docs/PRODUCT-EXPERIENCE.md):** operator screens, mobile experience, ChatGPT App, GUI consent, failure states and golden user journeys.
+- **[Product delivery and evidence gates](docs/PRODUCT-DELIVERY.md):** milestones, acceptance criteria, critical path, existing PR dependencies and test matrix.
+- **[Grant-ready public demo contract](docs/PUBLIC-PRODUCT-DEMO-GRANT.md):** optional narrow isolated product demo; domain registration and external deployment deliberately deferred.
+
+These are product-direction documents. [STRATEGY.md](STRATEGY.md) remains the near-term priority owner; architecture/security/ADR/release/canary contracts remain binding. Roadmap items are not evidence of deployed features.
+
+## Start here: choose the right workflow
+
+| What you want | Canonical starting point | Acceptance proof |
+| --- | --- | --- |
+| Inspect or execute on an enrolled device | [Operator alpha](docs/ALPHA-DELIVERY.md) + [Operating model](docs/OPERATING-MODEL.md) | Explicit device, policy denial tests and on-target result |
+| ChatGPT App connector | [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#5-client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client |
+| See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md) | Source/digest and honest offline/unknown states |
+| Provision a disposable sandbox | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md) | Real provider/owner/TTL/command/cleanup receipt |
+| Perform consent-bound GUI actions | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface) | Real desktop window/snapshot plus explicit approval |
+| Ship a release or replace the vendor | [Release](docs/RELEASE.md), [canary](docs/CANARY.md) and [migration](docs/MIGRATION.md) | Exact installed/running artifact, canary and rollback |
+
+The **[Documentation map](docs/COMMANDER-DOCS-INDEX.md)** organizes the architecture, source contracts, operator procedures and product plans. [Commander Operations](docs/COMMANDER-OPERATIONS.md) has tested local commands and the evidence ladder. [Product Vision](docs/PRODUCT-VISION.md) describes the future direction, not a currently shipped SaaS.
+
+## Verify source before claiming runtime
+
+Run in a verified Commander source root on an approved host (never use a guessed checkout path):
+
+```sh
+git rev-parse --show-toplevel
+git status --short --branch
+npm run lint
+npm run test:gateway
+npm run test:targets
+npm run check:convergence
+```
+
+The complete suite is `npm test`; native Rust acceptance is `cargo test --workspace --locked` on approved CI/fleet. Build success is not an installed source/digest match, and health metadata is not a complete ChatGPT-web acceptance. See [Operations](docs/COMMANDER-OPERATIONS.md).
+
 ## Purpose
 
 Commander gives ChatGPT, Cursor, Codex, Pi, Kater, ChefApp and other agents/harnesses one stable execution interface while keeping machine execution state on a small per-device daemon. MCP is a facade, not the core architecture. Commander is model-agnostic: it has no required LLM, model router or harness-specific execution engine.
@@ -27,8 +64,10 @@ Target properties:
 
 ## Repository status
 
-The checkout root is the project root: work directly in
-`/home/joep/Code/GroepOnline/chefgroep-commander`, not `repo/`.
+The checkout root is always what `git rev-parse --show-toplevel` reports.
+On **weg54** it was independently observed as
+`/home/joep/Code/GroepOnline/chefgroep-commander` on 2026-10-18.
+Other hosts and historical workspace snapshots may use a `repo/` subdirectory.
 Source, linked worktrees and installed runtime have distinct ownership; see
 [Workspace layout](docs/WORKSPACE.md). Native builds run on fleet/CI, not Joep's laptop.
 Devin Desktop Next and Devin Local client setup: [Devin MCP setup](docs/DEVIN.md).
@@ -96,4 +135,4 @@ A Daytona sandbox is separately provisioned compute. It is not a sandbox wrapper
 
 ## Bootstrap rule
 
-Fork/clone for evidence and compatibility, then rewrite behind a stable protocol. Preserve upstream MIT attribution for copied/substantially derived code. Keep upstream read-only and never auto-merge upstream changes into Commander.
+Fork/clone for evidence and compatibility, then rewrite behind a stable protocol. Preserve upstream MIT attribution for copied/substantially derived code. Keep upstream read-only and never auto-merge upstream changes into Commander. Husky's `prepare` installs `.husky/pre-push`, which runs `npm run lint` (`npm run typecheck` and `npm test` already run in `.husky/pre-commit`).

@@ -20,7 +20,7 @@ install_system_deps() {
   command -v aarch64-linux-gnu-objdump >/dev/null || need+=(binutils-aarch64-linux-gnu)
   [ -d /usr/aarch64-linux-gnu/lib ] || need+=(libc6-arm64-cross)
   local node_major
-  node_major="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+  node_major="$(env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
   if [ "$node_major" -lt 22 ]; then
     echo "system node < 22 or missing; install Node 22.x (deb.nodesource.com) first" >&2
     exit 1
