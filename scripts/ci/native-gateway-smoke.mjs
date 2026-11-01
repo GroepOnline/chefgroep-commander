@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 
 async function mcp(url, body, sessionId = null) {
   const headers = {
@@ -81,6 +82,9 @@ export async function runNativeGatewaySmoke(commanderdPath) {
     persistDir,
     nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
+    // The smoke verifies ambient execution; sandboxed exec stays fail-closed
+    // until commanderd installs OS isolation.
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
 
   try {

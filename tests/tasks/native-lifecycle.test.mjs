@@ -68,7 +68,7 @@ async function fixture() {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-task-'));
   const agent = path.join(cwd, 'agent');
   await fs.writeFile(agent, '#!/bin/sh\n', { mode: 0o700 });
-  const policy = Policy.forMcp({
+  const policy = Policy.trusted({
     principal: { id: 'native-task-test', kind: 'mcp' },
     allowedDirectories: [cwd],
   });
@@ -230,7 +230,7 @@ test('native task budget is request-scoped and survives gateway uptime', async (
   const agent = path.join(cwd, 'agent');
   await fs.writeFile(agent, '#!/bin/sh\n', { mode: 0o700 });
   let fakeNow = Date.now();
-  const policy = Policy.forMcp({
+  const policy = Policy.trusted({
     principal: { id: 'native-aged-task', kind: 'mcp' },
     allowedDirectories: [cwd],
     now: () => fakeNow,

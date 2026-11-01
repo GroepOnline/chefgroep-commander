@@ -24,7 +24,7 @@ function call(deviceId, args, id=2) {
 test('machine.job get/list/input/cancel controls one Node-owned job lifecycle', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(),'commander-job-control-'));
   const deviceId='dev-job-control';
-  const policy=Policy.sandboxed({allowedDirectories:[cwd]});
+  const policy=Policy.trusted({allowedDirectories:[cwd]});
   const supervisor=new JobSupervisor({device_id:deviceId,host:deviceId,policy,persistDir:null});
   supervisor.openSession({session_id:'ses-job',cwd,owner:'test'});
   const job=supervisor.spawnSync({

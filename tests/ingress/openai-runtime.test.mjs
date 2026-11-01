@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 import { OpenAiTunnelRuntime } from '../../packages/ingress-openai-tunnel/src/runtime.mjs';
 import { makeAdapterHarness } from './helpers.mjs';
 
@@ -96,6 +97,7 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     remoteRouter,
     agentBinaries: { cursor: fakeAgent },
     bearerToken,
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
   const listening = await gateway.listen();
   const harness = await makeAdapterHarness({ mcp_url: listening.url });

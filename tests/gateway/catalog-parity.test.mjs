@@ -214,7 +214,7 @@ test('blockedCommands is UX-only on HTTP machine.run', async () => {
     cwd,
     persistDir,
     allowedDirectories: [cwd],
-    taskPolicy: Policy.sandboxed({
+    taskPolicy: Policy.trusted({
       principal: { id: 'gw-ux', kind: 'chatgpt' },
       allowedDirectories: [cwd],
       capabilities: ['process.shell'],
@@ -261,7 +261,7 @@ test('Node fallback and native machine.run share RunResult fields; pid may diffe
     cwd,
     persistDir,
     allowedDirectories: [cwd],
-    taskPolicy: Policy.sandboxed({ principal: { id: 'gateway-machine-task', kind: 'chatgpt' }, allowedDirectories: [cwd], capabilities: ['process.shell'] }),
+    taskPolicy: Policy.trusted({ principal: { id: 'gateway-machine-task', kind: 'chatgpt' }, allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const nativeGw = createGateway({
     deviceId: 'dev-native-parity',
@@ -269,7 +269,7 @@ test('Node fallback and native machine.run share RunResult fields; pid may diffe
     persistDir: nativePersist,
     nativeCommanderdPath: binary,
     allowedDirectories: [nativeDir],
-    taskPolicy: Policy.sandboxed({ principal: { id: 'gateway-machine-task', kind: 'chatgpt' }, allowedDirectories: [nativeDir], capabilities: ['process.shell'] }),
+    taskPolicy: Policy.trusted({ principal: { id: 'gateway-machine-task', kind: 'chatgpt' }, allowedDirectories: [nativeDir], capabilities: ['process.shell'] }),
   });
   const nodeUrl = (await nodeGw.listen()).url;
   const nativeUrl = (await nativeGw.listen()).url;

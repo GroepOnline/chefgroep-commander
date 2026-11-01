@@ -10,7 +10,7 @@ import { newId } from '../../packages/protocol/src/index.js';
 async function withSupervisor(fn) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-wait-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   const session = supervisor.openSession({ device_id, cwd });
   try {
     return await fn({ supervisor, session, device_id });

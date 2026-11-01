@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createGateway } from '../../../../packages/gateway/src/server.mjs';
 import { HttpMcpClient } from '../../../../packages/mcp-compat/src/loopback-client.mjs';
+import { Policy } from '../../../../packages/policy/src/index.js';
 import { decodeScreenshotResult } from '../../../../packages/protocol/src/index.js';
 
 const FEATURES = ['healthz', 'mcp-initialize', 'tools-list', 'machine-run', 'screenshot'];
@@ -251,6 +252,7 @@ async function featureMachineRun(mcpUrl, deviceId, { sessionId } = {}) {
       arguments: {
         device_id: deviceId,
         session_id: sid,
+        execution_mode: 'exec',
         executable: 'printf',
         argv: ['%s', 'verify-ok'],
       },
@@ -332,6 +334,7 @@ export async function startIsolated(
       nativeCommanderdPath: binary,
       allowedDirectories: [cwd],
       bearerToken: token || null,
+      taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
     });
     const listening = await gateway.listen();
     const started = { gateway, listening, cwd, binary };

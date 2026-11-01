@@ -26,6 +26,15 @@ system.service:restart:chef-*
 
 `blockedCommands` may remain as a UX guard only. It is never the security boundary.
 
+`process.exec:sandboxed` authorizes execution only inside an enforcing backend:
+the fs.* grants and network.egress qualifier bind what the backend must
+install around the child, not merely what the gateway checks before spawn.
+Sandboxes are declared by the execution backend (`execConfinement`); a backend
+that cannot install OS isolation (`'os-sandbox'`) must deny sandboxed
+execution. `process.exec:trusted` is ambient by explicit deployment contract
+(`COMMANDER_EXEC_POLICY_CLASS=trusted`), never by caller-supplied policy or
+capability fields.
+
 Child environments are built from an explicit allowlist. Secrets enter a job only with a capability (scoped env, fd/stdin, temp file, TTL broker). Redaction is defense in depth.
 
 `allowedDirectories` has no implicit home fallback. Empty list is fail-closed, not world-open.

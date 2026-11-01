@@ -97,7 +97,7 @@ test('CodeQL #4: process.shell alone cannot launch without process.exec', async 
   }
 });
 
-test('CodeQL #4: a configured bearer prevents unauthenticated execution but preserves authorized argv', async () => {
+test('CodeQL #4: a configured bearer prevents unauthenticated execution; sandboxed argv denies without an enforcing backend', async () => {
   const bearer = 'codeql-229-test-bearer';
   await withGateway({ deviceId: 'codeql-bearer', bearerToken: bearer }, async ({ url, cwd }) => {
     const marker = path.join(cwd, 'unauthorized-auth-marker');
@@ -117,7 +117,41 @@ test('CodeQL #4: a configured bearer prevents unauthenticated execution but pres
       executable: process.execPath,
       argv: ['-e', "process.stdout.write('typed-authorized')"],
     }), { bearer, sessionId: authenticated.sessionId });
-    assert.equal(authorizedRun.body.result?.structuredContent?.stdout, 'typed-authorized');
-    assert.equal(authorizedRun.body.result?._meta?.execution_mode, 'argv');
+    assert.equal(authorizedRun.body.error?.data?.code, 'POLICY_DENIED');
+    assert.match(
+      authorizedRun.body.error?.message ?? '',
+      /cannot install the sandboxed filesystem\/network restrictions/
+    );
+    await assert.rejects(fs.access(marker), { code: 'ENOENT' });
   });
+});
+
+test('CodeQL #4: ambient typed argv executes only under the explicit trusted policy class', async () => {
+  const bearer = 'codeql-229-trusted-bearer';
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-codeql-trusted-'));
+  try {
+    const gateway = createGateway({
+      deviceId: 'codeql-trusted',
+      cwd,
+      allowedDirectories: [cwd],
+      bearerToken: bearer,
+      taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
+    });
+    try {
+      const { url } = await gateway.listen();
+      const authenticated = await rpc(url, initialize(), { bearer });
+      assert.equal(authenticated.status, 200);
+      const authorizedRun = await rpc(url, machineRun('codeql-trusted', {
+        execution_mode: 'exec',
+        executable: process.execPath,
+        argv: ['-e', "process.stdout.write('typed-authorized')"],
+      }), { bearer, sessionId: authenticated.sessionId });
+      assert.equal(authorizedRun.body.result?.structuredContent?.stdout, 'typed-authorized');
+      assert.equal(authorizedRun.body.result?._meta?.execution_mode, 'argv');
+    } finally {
+      await gateway.close();
+    }
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
 });

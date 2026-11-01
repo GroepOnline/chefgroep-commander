@@ -53,6 +53,17 @@ screen.capture
 
 A regex/command denylist may remain as a UX guard, but it is not authorization.
 
+`process.exec:sandboxed` also requires an execution backend that installs the
+sandboxed filesystem and network restrictions before starting the program
+(`execConfinement: 'os-sandbox'`). Capability checks, environment sealing and
+cwd authorization are request authorization only; they do not confine the
+running child. A backend that cannot install those restrictions must deny
+sandboxed execution rather than run the program with the gateway account's
+ambient filesystem/network authority. Ambient execution remains possible only
+through the explicit trusted class (`process.exec:trusted`,
+`COMMANDER_EXEC_POLICY_CLASS=trusted`); it is a deployment decision, never a
+caller claim.
+
 ## Principal model
 
 Every request must resolve to a principal. Principals may represent a human, ChatGPT client, Cursor worker, Kater chain, CI identity or service account.
