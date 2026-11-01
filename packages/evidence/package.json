@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-evidence",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "description": "Typed content-addressed evidence references and Brain-safe execution statements.",
   "type": "module",
