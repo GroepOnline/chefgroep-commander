@@ -17,7 +17,7 @@ The service bearer must be held in an absolute, regular, non-symlinked private f
 
 The transport is bound to one active `Mcp-Session-Id`; session expiration or failed commands do not cause a retry. `await client.close()` requests deletion of the one MCP session. No generic `run_script`, Teleport, profile migration, machine takeover, or blanket CUA grant is supported.
 
-After `initialize` the client sends `notifications/initialized` and then carries the negotiated `MCP-Protocol-Version` header (plus `Mcp-Session-Id`) on every later request, including the initialized notification and the closing `DELETE`.
+After `initialize` the client sends `notifications/initialized` and then carries the negotiated `MCP-Protocol-Version` header (plus `Mcp-Session-Id`) on every later request, including the initialized notification and the closing `DELETE`. The reported protocol version is retained as soon as the server returns it, so a cleanup `DELETE` still presents it even when identity attestation fails after a session was minted.
 
 Each POST is answered with exactly one JSON-RPC response, either as an `application/json` body or inside a `text/event-stream` payload. On an SSE stream the adapter consumes a bounded number of server **notifications** (for example `notifications/progress`) that arrive before the response and then returns the response whose `id` matches the request. `event:`/`id:`/`retry:` metadata is ignored and comments are tolerated. It fails closed on unsolicited server requests (messages with both a `method` and an `id`), a second response, a response with a different `id`, an unknown SSE field, a stream that ends without a response, or any other content type. Notifications never grant permissions or become CUA commands.
 

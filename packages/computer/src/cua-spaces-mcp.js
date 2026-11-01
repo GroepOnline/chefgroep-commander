@@ -1,11 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const CLIENT_VERSION = JSON.parse(
+  fs.readFileSync(new URL('../../../package.json', import.meta.url))).version;
 const TOOLS = Object.freeze([
   'get_window_state', 'get_desktop_state', 'click', 'type_text', 'verify_state',
 ]);
 const TOOL_SET = new Set(TOOLS);
 const SESSION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
+// MCP protocol versions are date strings ('2025-06-18') or 'draft'; keep the
+// accepted shape bounded so a hostile initialize result cannot inject header bytes.
+const PROTOCOL_VERSION = /^[A-Za-z0-9._:-]{1,64}$/;
 const DEFAULT_MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const MAX_INPUT_BYTES = 64 * 1024;
 
@@ -48,7 +53,16 @@ function validatedOrigin(raw, approvedHosts) {
     throw new CuaSpacesMcpError('Cua Spaces approved hostnames are invalid');
   }
   if (!loopback) {
-    const approved = new Set(approvedHosts.map((h) => h.toLowerCase()));
+    const defaultPort = url.protocol === 'https:' ? '443' : url.protocol === 'http:' ? '80' : '';
+    // 'host:443' on https (or 'host:80' on http) names the same endpoint as the
+    // bare host because the URL parser drops the default port; normalize entries
+    // the same way so explicit default-port approvals still match.
+    const approved = new Set(approvedHosts.map((h) => {
+      const entry = h.toLowerCase();
+      return defaultPort && entry.endsWith(':' + defaultPort)
+        ? entry.slice(0, -(defaultPort.length + 1))
+        : entry;
+    }));
     const key = hostKey(url.hostname, url.port, url.protocol);
     // Bare hostname only authorizes the protocol default port; non-default needs host:port.
     const allowed = approved.has(key) ||
@@ -326,9 +340,16 @@ export class CuaSpacesMcpClient {
         jsonrpc: '2.0', id: this.#nextId++, method: 'initialize',
         params: {
           protocolVersion: '2025-06-18', capabilities: {},
-          clientInfo: { name: 'chefgroep-commander', version: '0.3.3' },
+          clientInfo: { name: 'chefgroep-commander', version: CLIENT_VERSION },
         },
       });
+      // Retain the server's reported protocol version even when full identity
+      // attestation fails below: the minted session is kept for explicit cleanup,
+      // and a strict server still requires MCP-Protocol-Version on that DELETE.
+      if (typeof init.result?.protocolVersion === 'string' &&
+        PROTOCOL_VERSION.test(init.result.protocolVersion)) {
+        this.#protocolVersion = init.result.protocolVersion;
+      }
       if (!init.minted || !SESSION_ID.test(init.minted) ||
         init.result.protocolVersion !== '2025-06-18' ||
         init.result.serverInfo?.name !== 'cua-driver' ||

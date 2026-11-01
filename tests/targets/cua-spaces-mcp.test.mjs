@@ -100,6 +100,23 @@ test('CUA Spaces transport requires explicit origin/approval/bearer and rejects 
   }));
   // Default HTTPS port remains authorized by bare hostname.
   assert.doesNotThrow(() => client(api, { url: 'https://cua-internal.example:443/mcp' }));
+  // An explicit default-port entry names the same endpoint: the URL parser drops
+  // ':443', so 'host:443' must still approve both the bare and explicit form.
+  for (const approved of [['cua-internal.example:443']]) {
+    assert.doesNotThrow(() => new CuaSpacesMcpClient({
+      url: 'https://cua-internal.example/mcp', approvedHosts: approved,
+      token: TOKEN, fetchImpl: api.fetch.bind(api),
+    }));
+    assert.doesNotThrow(() => new CuaSpacesMcpClient({
+      url: 'https://cua-internal.example:443/mcp', approvedHosts: approved,
+      token: TOKEN, fetchImpl: api.fetch.bind(api),
+    }));
+    // A default-port entry must not widen to other ports.
+    assert.throws(() => new CuaSpacesMcpClient({
+      url: 'https://cua-internal.example:8443/mcp', approvedHosts: approved,
+      token: TOKEN, fetchImpl: api.fetch.bind(api),
+    }), CuaSpacesMcpError);
+  }
   assert.equal(api.log.length, 0);
 });
 
@@ -183,6 +200,30 @@ test('CUA Spaces preserves a minted initialize session even when JSON-RPC identi
   assert.deepEqual(await c.close(), { closed: true });
   assert.equal(api.log.filter((item) => item.method === 'DELETE').length, 1);
   assert.equal(api.log.at(-1).headers['Mcp-Session-Id'], 'mcp-space-1');
+});
+
+test('CUA Spaces cleanup DELETE carries the negotiated protocol version after failed attestation', async () => {
+  const api = server();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    // Server negotiates 2025-06-18 and mints a session but fails attestation on
+    // serverInfo. The retained cleanup DELETE must still present the negotiated
+    // MCP-Protocol-Version or a strict server answers 400 and cleanup wedges.
+    return body.method === 'initialize'
+      ? respond({ jsonrpc: '2.0', id: body.id, result: {
+        protocolVersion: '2025-06-18', serverInfo: { name: 'wrong-driver' },
+        capabilities: { tools: {} },
+      } }, 'mcp-space-1')
+      : null;
+  });
+  const c = client(api);
+  await assert.rejects(c.connect(), CuaSpacesMcpError);
+  assert.deepEqual(await c.close(), { closed: true });
+  const deletes = api.log.filter((item) => item.method === 'DELETE');
+  assert.equal(deletes.length, 1);
+  assert.equal(deletes[0].headers['Mcp-Session-Id'], 'mcp-space-1');
+  assert.equal(deletes[0].headers['MCP-Protocol-Version'], '2025-06-18');
 });
 
 test('CUA Spaces retains known session when DELETE outcome is unverified and allows explicit retry', async () => {
