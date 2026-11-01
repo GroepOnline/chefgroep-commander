@@ -5,7 +5,8 @@ of overlap wijzen. **Er is niets verwijderd, hernoemd of verplaatst.** De dispos
 is een voorstel; Joep beslist per onderdeel wat ermee gebeurt.
 
 Bron: `main@c33e26d`, inventaris op 2026-10-29. Laatste-commit-datums via
-`git log -1 --format=%ci -- <pad>` (datum van de laatste inhoudelijke commit op main).
+`git log c33e26d -1 --format=%ci -- <pad>` (datum van de laatste commit die het pad raakt;
+er zijn geen commits uitgesloten).
 
 ## Klassen en signalen
 
