@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "bc633441eab1e03e51ffa93511993d87427727087585f39852e271f06d454d7a",
-  "source_files": 168,
-  "test_files": 191,
+  "input_sha256": "6b13adaee3dc6f76066b776170703a451e22c7e3ff4eb387ef4d6c45d5cc4b20",
+  "source_files": 169,
+  "test_files": 192,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1147,6 +1147,14 @@
       "label": "gateway/control-leases.test.mjs",
       "kind": "test",
       "source": "tests/gateway/control-leases.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/exec-policy.test.mjs",
+      "label": "gateway/exec-policy.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/exec-policy.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2588,7 +2596,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/cli.mjs",
-          "line": 8
+          "line": 9
         },
         {
           "path": "packages/gateway/src/server.mjs",
@@ -2640,7 +2648,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/cli.mjs",
-          "line": 9
+          "line": 10
         },
         {
           "path": "packages/gateway/src/server.mjs",
@@ -2668,7 +2676,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/cli.mjs",
-          "line": 10
+          "line": 11
         }
       ]
     },
@@ -3453,6 +3461,18 @@
       ]
     },
     {
+      "from": "test:tests/deploy/canary-runtime-collector.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/deploy/canary-runtime-collector.test.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
       "from": "test:tests/deploy/stdio-launcher.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -3877,6 +3897,18 @@
         {
           "path": "tests/gateway/control-leases.test.mjs",
           "line": 9
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/exec-policy.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/exec-policy.test.mjs",
+          "line": 4
         }
       ]
     },
@@ -4523,6 +4555,18 @@
     {
       "from": "test:tests/ingress/openai-runtime.test.mjs",
       "to": "module:packages/ingress-openai-tunnel",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/openai-runtime.test.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/openai-runtime.test.mjs",
+      "to": "module:packages/policy",
       "kind": "direct-test-import",
       "status": "source-verified",
       "evidence": [

@@ -13,7 +13,7 @@ async function fixture(script) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-task-life-'));
   const agent = path.join(cwd, 'fake-agent');
   await fs.writeFile(agent, `#!/bin/sh\n${script}\n`, { mode: 0o700 });
-  const policy = Policy.forMcp({
+  const policy = Policy.trusted({
     principal: { id: 'task-life-test', kind: 'mcp' },
     allowedDirectories: [cwd],
   });

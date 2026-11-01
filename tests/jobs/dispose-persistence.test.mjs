@@ -17,7 +17,7 @@ test('dispose prevents late child close from writing runtime persistence', async
     device_id,
     host: 'test',
     runtimeLedger,
-    policy: Policy.sandboxed({ capabilities: ['process.shell'] }),
+    policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
   const session = supervisor.openSession({ device_id, cwd: process.cwd() });
   const job = supervisor.spawnSync({

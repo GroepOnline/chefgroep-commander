@@ -31,7 +31,7 @@ export class IsolatedSession {
     this.supervisor = new JobSupervisor({
       device_id: this.device_id,
       host,
-      policy: Policy.sandboxed({ capabilities: ['process.shell'] }),
+      policy: Policy.trusted({ capabilities: ['process.shell'] }),
     });
     const session = this.supervisor.openSession({
       device_id: this.device_id,

@@ -26,6 +26,7 @@ test('machine.task runs through TaskRunner, JobSupervisor and MCP policy', async
     cwd,
     allowedDirectories: [cwd],
     agentBinaries: { cursor: fakeAgent },
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
   const { url } = await gw.listen();
   try {
@@ -82,6 +83,7 @@ test('machine.task start/status/cancel preserves legacy queue semantics without 
     cwd,
     allowedDirectories: [cwd],
     agentBinaries: { cursor: fakeAgent },
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
   const { url } = await gw.listen();
   try {
@@ -195,6 +197,7 @@ rl.on('line',(line)=>{const m=JSON.parse(line); let snapshot;
     nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
     agentBinaries: { cursor: '/bin/true' },
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
   const { url } = await gw.listen();
   try {
@@ -234,7 +237,7 @@ test('machine.task keeps its full budget on an aged gateway policy', async () =>
     cwd,
     allowedDirectories: [cwd],
     agentBinaries: { cursor: fakeAgent },
-    taskPolicy: Policy.forMcp({
+    taskPolicy: Policy.trusted({
       principal: { id: 'gateway-machine-task', kind: 'chatgpt' },
       allowedDirectories: [cwd],
       now: () => fakeNow,

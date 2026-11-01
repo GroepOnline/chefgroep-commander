@@ -39,7 +39,7 @@ test('spawned job does not inherit unrelated secrets', async () => {
   process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-env-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   try {
     const session = supervisor.openSession({
       device_id,
@@ -65,7 +65,7 @@ test('spawned job does not inherit unrelated secrets', async () => {
 test('non-interactive jobs do not source login profiles', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-profile-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   try {
     await fs.writeFile(
       path.join(home, '.profile'),
@@ -98,7 +98,7 @@ test('session cwd persists across commands on the same session', async () => {
   const nested = path.join(root, 'nested');
   await fs.mkdir(nested);
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   try {
     const session = supervisor.openSession({ device_id, cwd: root });
     const marker = '__CG_CWD__';
