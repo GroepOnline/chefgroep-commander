@@ -27,6 +27,34 @@ const localActionInput = emptyInput;
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 
+// Pendo MCP Agent Analytics is closed beta. This is a fail-closed preflight,
+// NOT an analytics exporter. In particular, no third-party request is emitted.
+export const PENDO_MCP_ANALYTICS_UNVERIFIED =
+  'Pendo MCP analytics is unavailable: SDK v2 / Cloudflare Workers proof is missing';
+
+export function pendoMcpAnalyticsReadiness(env = {}) {
+  if (env?.PENDO_MCP_ANALYTICS_ENABLED !== 'true') {
+    return { requested: false, ready: false, missing: [], reason: 'disabled' };
+  }
+  const missing = [];
+  if (!env.PENDO_MCP_APPLICATION_ID) missing.push('PENDO_MCP_APPLICATION_ID');
+  if (!env.PENDO_MCP_AGENT_ID) missing.push('PENDO_MCP_AGENT_ID');
+  if (env.PENDO_MCP_DATA_PROCESSING_APPROVED !== 'true') {
+    missing.push('PENDO_MCP_DATA_PROCESSING_APPROVED');
+  }
+  // Pendo's documented initMcp() adapter targets the v1 MCP class. This
+  // Worker uses the stateless @modelcontextprotocol/server v2 factory.
+  // A validated, Worker-compatible adapter and isolated wire-level test
+  // must land in a separate reviewed change before ready may become true.
+  return {
+    requested: true,
+    ready: false,
+    missing,
+    reason: 'sdk-v2-worker-compatibility-not-proven',
+  };
+}
+
+
 function isLoopbackRequest(request) {
   try {
     return LOOPBACK_HOSTNAMES.has(new URL(request.url).hostname);
@@ -209,6 +237,12 @@ export async function workerFetch(request, env, ctx) {
     }
     if (rpc && rpc.method === 'tools/call' && rpc.params?.name === 'local_action') {
       return localActionResponse(request, rpc, env);
+    }
+    if (pendoMcpAnalyticsReadiness(env).requested) {
+      return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
+        status: 503,
+        headers: { 'cache-control': 'no-store' },
+      });
     }
     return mcpHandler(replay, env, ctx);
   }
