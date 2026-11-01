@@ -43,8 +43,13 @@ function cookieHeader(name, value, { secure, maxAge, clear = false } = {}) {
   return parts.join('; ');
 }
 
-function requestOrigin(req, fallbackHost) {
+function requestOrigin(req, fallbackHost, configuredPublicOrigin = null) {
   const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : fallbackHost;
+  // The trusted HTTPS origin is configured by the operator, not inferred from
+  // the cloudflared -> loopback HTTP transport or untrusted forwarded headers.
+  if (configuredPublicOrigin && host.toLowerCase() === new URL(configuredPublicOrigin).host.toLowerCase()) {
+    return configuredPublicOrigin;
+  }
   const proto = req.socket?.encrypted ? 'https:' : 'http:';
   try {
     return new URL(`${proto}//${host}`).origin;
@@ -123,7 +128,24 @@ export function createOperatorWeb({
   now = Date.now,
   enabled = true,
   identityProviderLabel = 'de ingestelde identityprovider',
+  appDomain = null,
 } = {}) {
+  let publicOrigin = null;
+  if (appDomain != null && appDomain !== '') {
+    let url;
+    try {
+      url = new URL(appDomain);
+    } catch {
+      throw new Error('Operator app domain must be an HTTPS origin without credentials or a path');
+    }
+    if (
+      url.protocol !== 'https:' || url.username || url.password ||
+      url.search || url.hash || url.pathname !== '/'
+    ) {
+      throw new Error('Operator app domain must be an HTTPS origin without credentials or a path');
+    }
+    publicOrigin = url.origin;
+  }
   const sessions = new Map();
   const logins = new Map();
   const assets = new Map(Object.entries(ASSETS).map(([route, [file, type]]) => [
@@ -169,7 +191,7 @@ export function createOperatorWeb({
     loginEnabled,
     async handle(req, res, url, ctx) {
       if (!enabled) return false;
-      const origin = requestOrigin(req, ctx.host);
+      const origin = requestOrigin(req, ctx.host, publicOrigin);
       if (!origin) return false;
       const secure = origin.startsWith('https:');
       const mcpUrl = resource || `${origin}/mcp`;
@@ -421,25 +443,42 @@ export function operatorSnapshot({
     devices.push({
       device_id: id,
       health: requiredValue(device.health, 'unknown'),
-      lifecycle: requiredValue(device.lifecycle, 'active'),
-      route: requiredValue(device.route, 'local'),
+      lifecycle: requiredValue(device.lifecycle, 'unknown'),
+      route: requiredValue(device.route, 'unrouted'),
     });
   }
-  add({ device_id: deviceId, health: normalizedHealth, route: 'local' });
+  add({ device_id: deviceId, health: normalizedHealth, lifecycle: 'active', route: 'local' });
   const registry = remoteRouter?.deviceRegistry;
+  const registered = new Map();
   if (registry?.list) {
     try {
-      for (const device of registry.list()) add(device);
+      for (const device of registry.list()) {
+        const id = value(device?.device_id);
+        if (id) registered.set(id, device);
+      }
     } catch {
       availability.devices = 'unavailable';
     }
   }
+  // A configured route is not evidence that its host is online. Populate the
+  // route first so a registry entry cannot accidentally label it as local.
   if (remoteRouter?.routes) {
     try {
-      for (const [id] of remoteRouter.routes) add({ device_id: id, route: 'remote' });
+      for (const [id] of remoteRouter.routes) {
+        const record = registered.get(id);
+        add({
+          device_id: id,
+          health: record?.health ?? 'unknown',
+          lifecycle: record?.lifecycle ?? 'unknown',
+          route: 'remote',
+        });
+      }
     } catch {
       availability.devices = 'unavailable';
     }
+  }
+  for (const record of registered.values()) {
+    add({ ...record, route: 'unrouted' });
   }
   let sessions = [];
   if (availability.sessions === 'ready') {

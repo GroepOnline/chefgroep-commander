@@ -1,5 +1,14 @@
 # Architecture
 
+## Product and API navigation
+
+- [Commander Product Vision](PRODUCT-VISION.md) explains intended user value and distribution; it does not authorize any new execution authority.
+- [Control Center Experience](PRODUCT-EXPERIENCE.md) specifies the human web/mobile surface that consumes the canonical gateway.
+- [Delivery and proof gates](PRODUCT-DELIVERY.md) keeps source, CI, published artifacts, runtime and actual ChatGPT-web experience distinct.
+- [Operations runbook](COMMANDER-OPERATIONS.md) identifies how to verify implementation and runtime outcomes.
+
+The existing gateway, daemon, protocol, identity and provider boundaries below remain the source of truth; no independent browser execution engine is permitted.
+
 ## Decision
 
 Commander is not an MCP server with extra helpers. It is a distributed execution system with MCP as one transport facade.

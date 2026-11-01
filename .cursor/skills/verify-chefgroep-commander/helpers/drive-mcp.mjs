@@ -251,7 +251,8 @@ async function featureMachineRun(mcpUrl, deviceId, { sessionId } = {}) {
       arguments: {
         device_id: deviceId,
         session_id: sid,
-        command: "printf '%s' verify-ok",
+        executable: 'printf',
+        argv: ['%s', 'verify-ok'],
       },
     });
     const body = assertMachineRunResult(result?.structuredContent, deviceId, sid);

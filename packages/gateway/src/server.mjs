@@ -506,6 +506,12 @@ function spaceOwnerPrincipal(principalId) {
 function toolsList({ targetFabric = null, targetExecutionEnabled = false } = {}) {
   const tools = [
     {
+      name: 'machine.devices',
+      description:
+        'Discover device IDs known to this central Commander gateway. Read-only: reports route and last known health without probing hosts or selecting an execution target. The user must explicitly choose device_id for subsequent operations.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    },
+    {
       name: 'machine.run',
       description:
         'Run a command on an explicit Commander device. Requires device_id. Returns a structured envelope (not raw terminal dump). PID is not a route key.',
@@ -800,6 +806,7 @@ export function createGateway(options) {
           fetchImpl: options.webFetchImpl ?? options.oauth?.fetchImpl ?? fetch,
           tokenEndpoint: options.webTokenEndpoint ?? options.oauth?.tokenEndpoint ?? null,
           identityProviderLabel: options.identityProviderLabel,
+          appDomain: options.appDomain,
         });
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
 
@@ -1069,7 +1076,7 @@ export function createGateway(options) {
         },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. Treat tool result structuredContent as the protocol truth; content text is display-only and must not be scraped for PID, status, or addresses. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; ChatGPT does not connect directly to any fleet host.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -1242,6 +1249,45 @@ export function createGateway(options) {
             { code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED',
               ...(Number.isInteger(err?.exitCode) ? { exit_code: err.exitCode } : {}) });
         }
+      }
+      if (name === 'machine.devices') {
+        if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
+          return jsonRpcError(id, -32602, 'machine.devices does not accept arguments');
+        }
+        const runtime = runtimeHealthSnapshot({
+          deviceId,
+          persistDir: options.persistDir || null,
+          nativeCommanderdPath,
+          startupError: runtimeStartupError,
+          nativeProbe: nativeCommanderdProbe,
+        });
+        const snapshot = operatorSnapshot({
+          deviceId,
+          health: { status: runtime.status, ok: runtime.ok },
+          remoteRouter,
+        });
+        const devices = snapshot.devices.map((device) => {
+          if (device.route === 'local') return { ...device, route_eligibility: 'local' };
+          if (device.route !== 'remote') return { ...device, route_eligibility: 'not_routed' };
+          let routeEligibility = 'unverified';
+          const registry = remoteRouter?.deviceRegistry;
+          if (typeof registry?.check === 'function') {
+            try {
+              routeEligibility = registry.check(device.device_id, {
+                adapter: remoteRouter.adapterName || 'commander-http',
+              }).eligible ? 'eligible' : 'ineligible';
+            } catch {
+              // Missing registry information is not evidence of an eligible host.
+            }
+          }
+          return { ...device, route_eligibility: routeEligibility };
+        });
+        return jsonRpcResult(id, jobToolResult({
+          schema_version: 1,
+          inventory: snapshot.availability.devices,
+          devices,
+          selection: 'explicit_device_id',
+        }));
       }
       if (
         ![

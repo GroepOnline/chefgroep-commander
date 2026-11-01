@@ -11,4 +11,5 @@ git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/age
 unset $(git rev-parse --local-env-vars)
 
 npm run typecheck
-npm run test
+
+# The full suite runs in .husky/pre-push (scripts/prepush.mjs) and in CI, not on every commit.

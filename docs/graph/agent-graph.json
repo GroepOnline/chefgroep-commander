@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "d7f2c9429743b4e3faa82f57ab0122d867f332bafeaaed6cb0cfa2197014e6dd",
+  "input_sha256": "12806377db68c5fd93d4faf5c3fd04b8ec1d58726c07bccbf6ea13e9e7bf8252",
   "source_files": 168,
-  "test_files": 185,
+  "test_files": 190,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -631,6 +631,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/ci-failure-ledger-workflow.test.mjs",
+      "label": "ci/ci-failure-ledger-workflow.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/ci-failure-ledger-workflow.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/ci-tool-architecture.test.mjs",
       "label": "ci/ci-tool-architecture.test.mjs",
       "kind": "test",
@@ -643,6 +651,14 @@
       "label": "ci/cloud-agent-environment.test.mjs",
       "kind": "test",
       "source": "tests/ci/cloud-agent-environment.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/failure-classes.test.mjs",
+      "label": "ci/failure-classes.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/failure-classes.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -699,6 +715,14 @@
       "label": "ci/precommit-hook.test.mjs",
       "kind": "test",
       "source": "tests/ci/precommit-hook.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/prepush.test.mjs",
+      "label": "ci/prepush.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/prepush.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -1103,6 +1127,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/codeql-4-boundary.test.mjs",
+      "label": "gateway/codeql-4-boundary.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/codeql-4-boundary.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/connect-web.test.mjs",
       "label": "gateway/connect-web.test.mjs",
       "kind": "test",
@@ -1179,6 +1211,14 @@
       "label": "gateway/oauth-cli.test.mjs",
       "kind": "test",
       "source": "tests/gateway/oauth-cli.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/oauth-es256.test.mjs",
+      "label": "gateway/oauth-es256.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-es256.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2007,6 +2047,14 @@
       "status": "source-verified"
     },
     {
+      "id": "tool:machine.devices",
+      "label": "machine.devices",
+      "kind": "tool",
+      "source": "packages/gateway/src/server.mjs",
+      "detail": "Name declared in gateway source, not a live discovery result.",
+      "status": "source-verified"
+    },
+    {
       "id": "tool:machine.job",
       "label": "machine.job",
       "kind": "tool",
@@ -2088,7 +2136,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 10
         }
       ]
     },
@@ -2100,7 +2148,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2112,7 +2160,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 90
+          "line": 129
         }
       ]
     },
@@ -2124,7 +2172,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2232,7 +2280,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2244,7 +2292,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 9
+          "line": 46
         }
       ]
     },
@@ -2256,7 +2304,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2268,7 +2316,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2280,7 +2328,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 212
+          "line": 231
         }
       ]
     },
@@ -2304,7 +2352,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2316,7 +2364,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 224
+          "line": 243
         }
       ]
     },
@@ -2630,31 +2678,7 @@
     },
     {
       "from": "module:packages/gateway",
-      "to": "tool:machine.job",
-      "kind": "declares-tool",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 557
-        }
-      ]
-    },
-    {
-      "from": "module:packages/gateway",
-      "to": "tool:machine.lease",
-      "kind": "declares-tool",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 573
-        }
-      ]
-    },
-    {
-      "from": "module:packages/gateway",
-      "to": "tool:machine.run",
+      "to": "tool:machine.devices",
       "kind": "declares-tool",
       "status": "source-verified",
       "evidence": [
@@ -2666,13 +2690,49 @@
     },
     {
       "from": "module:packages/gateway",
+      "to": "tool:machine.job",
+      "kind": "declares-tool",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 563
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
+      "to": "tool:machine.lease",
+      "kind": "declares-tool",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 579
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
+      "to": "tool:machine.run",
+      "kind": "declares-tool",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 515
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
       "to": "tool:machine.screenshot",
       "kind": "declares-tool",
       "status": "source-verified",
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 659
+          "line": 665
         }
       ]
     },
@@ -2684,7 +2744,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 639
+          "line": 645
         }
       ]
     },
@@ -2696,7 +2756,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 673
+          "line": 679
         }
       ]
     },
@@ -2708,11 +2768,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 591
+          "line": 597
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1131
+          "line": 1138
         }
       ]
     },
@@ -3737,6 +3797,30 @@
       ]
     },
     {
+      "from": "test:tests/gateway/codeql-4-boundary.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/codeql-4-boundary.test.mjs",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/codeql-4-boundary.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/codeql-4-boundary.test.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/connect-web.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -3744,11 +3828,11 @@
       "evidence": [
         {
           "path": "tests/gateway/connect-web.test.mjs",
-          "line": 5
+          "line": 6
         },
         {
           "path": "tests/gateway/connect-web.test.mjs",
-          "line": 6
+          "line": 7
         }
       ]
     },
@@ -3925,6 +4009,18 @@
       ]
     },
     {
+      "from": "test:tests/gateway/oauth-es256.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/oauth-es256.test.mjs",
+          "line": 5
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/oauth.test.mjs",
       "to": "module:packages/files",
       "kind": "direct-test-import",
@@ -4052,19 +4148,15 @@
       "evidence": [
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 72
+          "line": 38
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 104
+          "line": 164
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 140
-        },
-        {
-          "path": "tests/gateway/remote-router.test.mjs",
-          "line": 178
+          "line": 196
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
@@ -4072,19 +4164,27 @@
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 293
+          "line": 270
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 372
+          "line": 324
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 424
+          "line": 385
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 798
+          "line": 464
+        },
+        {
+          "path": "tests/gateway/remote-router.test.mjs",
+          "line": 516
+        },
+        {
+          "path": "tests/gateway/remote-router.test.mjs",
+          "line": 890
         }
       ]
     },

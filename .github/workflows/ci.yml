@@ -329,7 +329,9 @@ jobs:
     name: merge-gate
     # Failed dependencies must still produce a red gate, but a superseded run
     # must release its concurrency slot without waiting for another OCI runner.
-    if: always() && !cancelled()
+    # Draft PRs skip every lane; a skipped mandatory job is not gate evidence,
+    # so the gate skips too (matches chefgroep-os).
+    if: always() && !cancelled() && github.event.pull_request.draft != true
     needs: [pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
