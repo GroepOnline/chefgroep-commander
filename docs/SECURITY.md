@@ -54,8 +54,12 @@ screen.capture
 A regex/command denylist may remain as a UX guard, but it is not authorization.
 
 `process.exec:sandboxed` also requires an execution backend that installs the
-sandboxed filesystem and network restrictions before starting the program
-(`execConfinement: 'os-sandbox'`). Capability checks, environment sealing and
+sandboxed filesystem and network restrictions before starting the program.
+No execution backend can declare that enforcement yet: the supervisor gates
+every execution path as `execConfinement: 'none'`, so sandboxed-class
+execution always denies until CHE-166 lands OS isolation in commanderd
+(the declared `execConfinement` field is inert). Capability checks,
+environment sealing and
 cwd authorization are request authorization only; they do not confine the
 running child. A backend that cannot install those restrictions must deny
 sandboxed execution rather than run the program with the gateway account's

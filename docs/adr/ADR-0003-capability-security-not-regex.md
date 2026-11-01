@@ -29,9 +29,9 @@ system.service:restart:chef-*
 `process.exec:sandboxed` authorizes execution only inside an enforcing backend:
 the fs.* grants and network.egress qualifier bind what the backend must
 install around the child, not merely what the gateway checks before spawn.
-Sandboxes are declared by the execution backend (`execConfinement`); a backend
-that cannot install OS isolation (`'os-sandbox'`) must deny sandboxed
-execution. `process.exec:trusted` is ambient by explicit deployment contract
+No execution backend can declare enforcement yet: `execConfinement` is an
+inert field and the supervisor gates every path on `'none'`, so sandboxed
+execution always denies until CHE-166 lands OS isolation. `process.exec:trusted` is ambient by explicit deployment contract
 (`COMMANDER_EXEC_POLICY_CLASS=trusted`), never by caller-supplied policy or
 capability fields.
 
