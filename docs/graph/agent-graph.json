@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "082573d89b9914772435873439b6ac2a8afdf876d83a00143003a9b8957af1d4",
-  "source_files": 169,
-  "test_files": 191,
+  "input_sha256": "c0199cc6f1b045ed313d226d84b05255fa9a47ccedb0f1a4dd8ac97d215907d3",
+  "source_files": 170,
+  "test_files": 193,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1151,6 +1151,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/exec-policy.test.mjs",
+      "label": "gateway/exec-policy.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/exec-policy.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/fleet-bind-auth.test.mjs",
       "label": "gateway/fleet-bind-auth.test.mjs",
       "kind": "test",
@@ -1451,6 +1459,14 @@
       "label": "ingress/openai-supervisor.test.mjs",
       "kind": "test",
       "source": "tests/ingress/openai-supervisor.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ingress/pendo-mcp-analytics.test.mjs",
+      "label": "ingress/pendo-mcp-analytics.test.mjs",
+      "kind": "test",
+      "source": "tests/ingress/pendo-mcp-analytics.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2588,7 +2604,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/cli.mjs",
-          "line": 8
+          "line": 9
         },
         {
           "path": "packages/gateway/src/server.mjs",
@@ -2640,7 +2656,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/cli.mjs",
-          "line": 9
+          "line": 10
         },
         {
           "path": "packages/gateway/src/server.mjs",
@@ -2668,7 +2684,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/cli.mjs",
-          "line": 10
+          "line": 11
         }
       ]
     },
@@ -3453,6 +3469,18 @@
       ]
     },
     {
+      "from": "test:tests/deploy/canary-runtime-collector.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/deploy/canary-runtime-collector.test.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
       "from": "test:tests/deploy/stdio-launcher.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -3877,6 +3905,18 @@
         {
           "path": "tests/gateway/control-leases.test.mjs",
           "line": 9
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/exec-policy.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/exec-policy.test.mjs",
+          "line": 4
         }
       ]
     },
@@ -4528,6 +4568,18 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-runtime.test.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/openai-runtime.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/openai-runtime.test.mjs",
           "line": 7
         }
       ]
@@ -4573,6 +4625,18 @@
         {
           "path": "tests/ingress/openai-supervisor.test.mjs",
           "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/pendo-mcp-analytics.test.mjs",
+      "to": "module:packages/mcp-cloudflare",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/pendo-mcp-analytics.test.mjs",
+          "line": 3
         }
       ]
     },

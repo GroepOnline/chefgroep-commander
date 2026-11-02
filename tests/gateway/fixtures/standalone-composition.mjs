@@ -19,6 +19,7 @@ for (const dependency of ['cheffactory', 'chefshare', 'brain', 'herdr', 'kater',
   await assert.rejects(import(dependency), /optional dependency unavailable/);
 }
 const { createGateway } = await import('../../../packages/gateway/src/server.mjs');
+const { Policy } = await import('../../../packages/policy/src/index.js');
 const { TargetFabric } = await import('../../../packages/targets/src/fabric.js');
 const cwd = process.cwd();
 const agent = path.join(cwd, 'agent');
@@ -28,7 +29,7 @@ let providerCalls = 0;
 let fallbackCalls = 0;
 
 async function exercise(targetFabric) {
-  const gateway = createGateway({ deviceId: 'standalone', cwd, allowedDirectories: [cwd], agentBinaries: { cursor: agent }, targetFabric });
+  const gateway = createGateway({ deviceId: 'standalone', cwd, allowedDirectories: [cwd], agentBinaries: { cursor: agent }, targetFabric, taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }) });
   try {
     const { url } = await gateway.listen();
     let session;

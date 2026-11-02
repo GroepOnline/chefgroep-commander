@@ -45,3 +45,19 @@ From the repository root, with the Worker already listening:
 ```bash
 node scripts/prove-mcp-cloudflare.mjs
 ```
+
+
+## Pendo MCP analytics preflight (inactive)
+
+This Cloudflare Worker uses stateless MCP SDK **v2** and stays loopback-only. Pendo
+MCP Agent Analytics is closed beta, and its documented TypeScript adapter is
+written for the older v1 \`@modelcontextprotocol/sdk\` class. It has **not**
+been shown to work on the Worker runtime. No Pendo dependency, tokens, exporter
+or outbound analytics are installed or executed.
+
+See [the Pendo MCP compatibility contract](../../docs/observability/pendo-mcp-analytics-compatibility.md).
+\`PENDO_MCP_ANALYTICS_ENABLED\` is **not** an activation switch: attempting to
+set it to \`true\` fails closed with HTTP 503 on ordinary MCP requests, rather
+than falsely showing successful telemetry. Existing \`local_action\` authorization,
+loopback policy, health endpoint and normal requests when the switch is unset
+remain unchanged. The preflight does not print or retain Application IDs or credentials.

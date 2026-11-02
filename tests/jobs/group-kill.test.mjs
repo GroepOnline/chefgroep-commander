@@ -29,7 +29,7 @@ async function waitUntil(fn, { timeoutMs = 1500, intervalMs = 25 } = {}) {
 test('timeout kills the full process group (no leftover sleepers)', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-kill-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   const session = supervisor.openSession({ device_id, cwd });
   try {
     const job = supervisor.spawnSync({
@@ -54,7 +54,7 @@ test('timeout kills the full process group (no leftover sleepers)', async () => 
 test('cancel kills the process group', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-cancel-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   const session = supervisor.openSession({ device_id, cwd });
   try {
     const job = supervisor.spawnSync({

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGateway, isRemoteGatewayBind, resolveGatewayBind } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
+import { resolveExecPolicyClass } from './exec-policy.mjs';
 import { GatewayAuthError, bearerFromTokenFile, normalizeBearerToken } from './auth.mjs';
 import { createObservability } from './observability.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
@@ -115,6 +116,18 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .map((value) => value.trim())
   .filter(Boolean)
   .map((value) => path.resolve(value));
+// Sandboxed exec now fails closed on backends that cannot install OS
+// isolation. Deployments that intentionally grant ambient-authority execution
+// opt in by declaring the trusted class here; the default stays sandboxed.
+const execPolicyClass = resolveExecPolicyClass(process.env.COMMANDER_EXEC_POLICY_CLASS);
+const taskPolicy = execPolicyClass === 'trusted'
+  ? Policy.trusted({
+      principal: { id: 'gateway-machine-task', kind: 'chatgpt' },
+      allowedDirectories,
+      rateLimits: { execPerMinute: 60, writePerMinute: 120 },
+      budgets: { wallTimeMs: 120_000, stepCount: 50 },
+    })
+  : null;
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const deviceRegistry = loadDeviceInventory();
 const bearerFileConfigured = Boolean(process.env.COMMANDER_BEARER_TOKEN_FILE);
@@ -237,6 +250,7 @@ try {
     : {}),
   port,
   allowedDirectories,
+  ...(taskPolicy ? { taskPolicy } : {}),
   remoteRouter,
   bearerToken: incomingBearerToken,
   oauth,

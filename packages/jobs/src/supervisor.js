@@ -55,6 +55,7 @@ export class JobSupervisor {
     policy = null,
     runtimeLedger = null,
     auditStore = null,
+    execConfinement = 'none',
   } = {}) {
     const id = device_id || getLocalIdentity().device_id;
     this.device_id = id;
@@ -75,6 +76,11 @@ export class JobSupervisor {
       this.auditStore = null;
     }
     this.ringBytes = ringBytes;
+    // A declared native backend capability is not OS enforcement. Until
+    // commanderd installs filesystem/network restrictions before spawn
+    // (CHE-166), every execution path denies sandboxed-class processes.
+    // Trusted-class execution remains explicit and ambient by contract.
+    this.execConfinement = execConfinement;
     this.policy =
       policy ??
       Policy.sandboxed({
@@ -122,6 +128,10 @@ export class JobSupervisor {
     const activePolicy = requestPolicy ?? this.leasePolicy();
     activePolicy.assertShell();
     activePolicy.assertExec();
+    // Deny on the capability gap first so the reported cause is the missing
+    // grant; sandboxed-class exec still fails closed below because no
+    // execution backend installs OS isolation yet (CHE-166).
+    activePolicy.assertExecConfinement('none');
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
     return {
@@ -153,6 +163,9 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     const activePolicy = requestPolicy ?? this.leasePolicy();
     activePolicy.assertExec();
+    // commanderd does not transmit or enforce this declared confinement.
+    // Never let a label 'os-sandbox' authorize an unrestricted native spawn.
+    activePolicy.assertExecConfinement('none');
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
     return {
@@ -197,6 +210,7 @@ export class JobSupervisor {
     const activePolicy = requestPolicy ?? this.leasePolicy();
     if (!executable) activePolicy.assertShell();
     activePolicy.assertExec();
+    activePolicy.assertExecConfinement('none');
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
     const workdir = cwd || session.cwd;

@@ -563,7 +563,7 @@ test('concurrent executions retain their own audit principal and idempotency nam
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-oauth-audit-'));
   t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const events = [];
-  const base = Policy.forMcp({ allowedDirectories: [cwd], principal: { id: 'base', kind: 'mcp' } });
+  const base = Policy.trusted({ allowedDirectories: [cwd], principal: { id: 'base', kind: 'mcp' } });
   const supervisor = new JobSupervisor({
     device_id: 'oauth-device',
     policy: base,

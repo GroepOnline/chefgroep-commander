@@ -19,7 +19,7 @@ async function withPersistedSupervisor(fn, { env } = {}) {
   }
   let supervisor;
   try {
-    supervisor = new JobSupervisor({ device_id, host: 'test', persistDir, policy: Policy.sandboxed({ capabilities: ['process.shell'] }) });
+    supervisor = new JobSupervisor({ device_id, host: 'test', persistDir, policy: Policy.trusted({ capabilities: ['process.shell'] }) });
     const session = supervisor.openSession({ device_id, cwd });
     return await fn({ supervisor, session, device_id, persistDir });
   } finally {
@@ -164,7 +164,7 @@ test('unwritable audit append is a structured failure not audit_id null success'
     host: 'test',
     persistDir,
     auditStore: broken,
-    policy: Policy.sandboxed({ capabilities: ['process.shell'] }),
+    policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
   const session = supervisor.openSession({ device_id, cwd: persistDir });
   try {

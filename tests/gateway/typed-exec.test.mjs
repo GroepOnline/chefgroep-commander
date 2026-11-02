@@ -22,7 +22,7 @@ function call(deviceId, args, id=2) {
 
 test('typed executable preserves argv literally without shell expansion', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-typed-'));
-  const gw = createGateway({ deviceId:'dev-typed', cwd, allowedDirectories:[cwd] });
+  const gw = createGateway({ deviceId:'dev-typed', cwd, allowedDirectories:[cwd], taskPolicy: Policy.trusted({ allowedDirectories:[cwd] }) });
   const { url } = await gw.listen();
   try {
     const sid = await init(url);
@@ -38,7 +38,7 @@ test('typed executable preserves argv literally without shell expansion', async 
 
 test('typed exec supports explicit env overlay and stdin', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-typed-stdin-'));
-  const gw = createGateway({ deviceId:'dev-typed-stdin', cwd, allowedDirectories:[cwd] });
+  const gw = createGateway({ deviceId:'dev-typed-stdin', cwd, allowedDirectories:[cwd], taskPolicy: Policy.trusted({ allowedDirectories:[cwd] }) });
   const { url } = await gw.listen();
   try {
     const sid = await init(url);
@@ -63,7 +63,7 @@ test('explicit v2 raw shell is denied without process.shell capability', async (
 
 test('explicit v2 raw shell works only with process.shell capability', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-shell-allow-'));
-  const policy = Policy.sandboxed({ allowedDirectories:[cwd], capabilities:['process.shell'] });
+  const policy = Policy.trusted({ allowedDirectories:[cwd], capabilities:['process.shell'] });
   const gw = createGateway({ deviceId:'dev-shell-allow', cwd, allowedDirectories:[cwd], taskPolicy:policy });
   const { url } = await gw.listen();
   try {
@@ -87,7 +87,7 @@ test('legacy shell command is denied when the caller lacks process.shell', async
 
 test('legacy shell compatibility requires an explicit process.shell capability', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-shell-legacy-'));
-  const policy = Policy.sandboxed({ allowedDirectories:[cwd], capabilities:['process.shell'], budgets:{stepCount:1} });
+  const policy = Policy.trusted({ allowedDirectories:[cwd], capabilities:['process.shell'], budgets:{stepCount:1} });
   const gw = createGateway({ deviceId:'dev-shell-legacy', cwd, allowedDirectories:[cwd], taskPolicy:policy });
   const { url } = await gw.listen();
   try {
