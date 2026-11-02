@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGateway, isRemoteGatewayBind, resolveGatewayBind } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
+import { resolveExecPolicyClass } from './exec-policy.mjs';
 import { GatewayAuthError, bearerFromTokenFile, normalizeBearerToken } from './auth.mjs';
 import { createObservability } from './observability.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
@@ -115,6 +116,18 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .map((value) => value.trim())
   .filter(Boolean)
   .map((value) => path.resolve(value));
+// Sandboxed exec now fails closed on backends that cannot install OS
+// isolation. Deployments that intentionally grant ambient-authority execution
+// opt in by declaring the trusted class here; the default stays sandboxed.
+const execPolicyClass = resolveExecPolicyClass(process.env.COMMANDER_EXEC_POLICY_CLASS);
+const taskPolicy = execPolicyClass === 'trusted'
+  ? Policy.trusted({
+      principal: { id: 'gateway-machine-task', kind: 'chatgpt' },
+      allowedDirectories,
+      rateLimits: { execPerMinute: 60, writePerMinute: 120 },
+      budgets: { wallTimeMs: 120_000, stepCount: 50 },
+    })
+  : null;
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const deviceRegistry = loadDeviceInventory();
 const bearerFileConfigured = Boolean(process.env.COMMANDER_BEARER_TOKEN_FILE);
@@ -181,13 +194,28 @@ const grantBroker = grantHelper ? new CommandWorkloadGrantBroker({
   ttlSeconds: Number(process.env.COMMANDER_GITHUB_GRANT_TTL_SECONDS || 600),
 }) : null;
 const spaceTargetsEnabled = process.env.COMMANDER_SPACE_TARGETS === '1';
+const spaceCommandsEnabled = process.env.COMMANDER_SPACE_COMMANDS === '1';
+if (spaceCommandsEnabled && !spaceTargetsEnabled) {
+  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires COMMANDER_SPACE_TARGETS=1');
+}
+// A shared bearer cannot prove that one caller owns a sandbox, so SPACE command
+// admission requires OAuth, where the principal id is unique per caller.
+if (spaceCommandsEnabled && !oauth) {
+  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires OAuth authentication; a shared bearer cannot own a sandbox');
+}
 const enabledTargetProviders = [];
 let targetFabric = daytonaTargetsEnabled
   ? await createDaytonaTargetFabric({ grantBroker, repositoryPolicy })
   : null;
 if (daytonaTargetsEnabled) enabledTargetProviders.push('daytona');
 if (spaceTargetsEnabled) {
-  const spaceProvider = createSpaceSandboxProvider();
+  const spaceProvider = createSpaceSandboxProvider({
+    authorizeCommand: spaceCommandsEnabled
+      ? async (grant) => grant?.capability === 'sandbox.command' &&
+          typeof grant.owner_principal === 'string' &&
+          grant.owner_principal.startsWith('oauth:')
+      : null,
+  });
   if (targetFabric) targetFabric.register(spaceProvider);
   else targetFabric = new TargetFabric({ providers: [spaceProvider], repositoryPolicy });
   enabledTargetProviders.push('space');
@@ -222,6 +250,7 @@ try {
     : {}),
   port,
   allowedDirectories,
+  ...(taskPolicy ? { taskPolicy } : {}),
   remoteRouter,
   bearerToken: incomingBearerToken,
   oauth,
@@ -230,6 +259,7 @@ try {
   screenOutputDir,
   screenRetentionMs: screenRetention,
   targetFabric,
+  targetExecutionEnabled: spaceCommandsEnabled,
   appUi: enabled(process.env.COMMANDER_APP_UI),
   appDomain: process.env.COMMANDER_APP_DOMAIN,
   connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
@@ -270,6 +300,7 @@ console.log(JSON.stringify({
   screen_capture_enabled: screenCaptureEnabled,
   screen_retention_ms: screenRetention,
   target_providers: enabledTargetProviders,
+  space_command_execution_enabled: spaceCommandsEnabled,
   ...listening,
 }));
 

@@ -15,7 +15,14 @@ function run(file, jobsDir, home) {
   });
 }
 function envMap(file) {
-  return Object.fromEntries(fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).filter(Boolean).map((line) => line.split(/=(.*)/s).slice(0, 2)));
+  return Object.fromEntries(
+    fs
+      .readFileSync(file, 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => line.split(/=(.*)/s).slice(0, 2))
+  );
 }
 function fixture() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-env-'));
@@ -39,19 +46,26 @@ test('runtime env generates one persistent device id and durable jobs dir', () =
     result = run(f.file, f.jobs, f.home);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, first.COMMANDER_DEVICE_ID);
-  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(f.home, { recursive: true, force: true });
+  }
 });
 
 test('runtime env recovers the unique persisted ledger device id', () => {
   const f = fixture();
   try {
     fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\n`);
-    fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_from_ledger' }));
+    fs.writeFileSync(
+      path.join(f.jobs, 'runtime.json'),
+      JSON.stringify({ device_id: 'dev_from_ledger' })
+    );
     const result = run(f.file, f.jobs, f.home);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, 'dev_from_ledger');
     assert.match(result.stdout, /device_identity_source=ledger/);
-  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(f.home, { recursive: true, force: true });
+  }
 });
 
 test('runtime env refuses multiple persisted device identities', () => {
@@ -59,12 +73,17 @@ test('runtime env refuses multiple persisted device identities', () => {
   try {
     fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\n`);
     fs.writeFileSync(path.join(f.jobs, 'runtime.json'), JSON.stringify({ device_id: 'dev_one' }));
-    fs.writeFileSync(path.join(f.jobs, 'native-run-runtime.json'), JSON.stringify({ device_id: 'dev_two' }));
+    fs.writeFileSync(
+      path.join(f.jobs, 'native-run-runtime.json'),
+      JSON.stringify({ device_id: 'dev_two' })
+    );
     const result = run(f.file, f.jobs, f.home);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /multiple device ids/);
     assert.equal(envMap(f.file).COMMANDER_DEVICE_ID, undefined);
-  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(f.home, { recursive: true, force: true });
+  }
 });
 
 test('runtime env keeps a hostname device id already configured on the host', () => {
@@ -76,7 +95,9 @@ test('runtime env keeps a hostname device id already configured on the host', ()
     assert.equal(result.status, 0, result.stderr);
     assert.equal(fs.readFileSync(f.file, 'utf8'), original);
     assert.match(result.stdout, /device_identity_source=existing/);
-  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(f.home, { recursive: true, force: true });
+  }
 });
 
 test('runtime env still rejects a device id with a path separator', () => {
@@ -86,7 +107,9 @@ test('runtime env still rejects a device id with a path separator', () => {
     const result = run(f.file, f.jobs, f.home);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /configured COMMANDER_DEVICE_ID is invalid/);
-  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(f.home, { recursive: true, force: true });
+  }
 });
 
 test('runtime env refuses configured identity that conflicts with durable state', () => {
@@ -97,7 +120,9 @@ test('runtime env refuses configured identity that conflicts with durable state'
     const result = run(f.file, f.jobs, f.home);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /conflicts with persisted ledger identity/);
-  } finally { fs.rmSync(f.home, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(f.home, { recursive: true, force: true });
+  }
 });
 
 test('both Linux installers enforce runtime identity persistence', () => {
@@ -110,46 +135,66 @@ test('both Linux installers enforce runtime identity persistence', () => {
 function runCommand(command, args, env = {}) {
   return spawnSync(command, args, {
     cwd: root,
-    encoding: "utf8",
+    encoding: 'utf8',
     env: { ...process.env, ...env },
   });
 }
 
-test("ensure-runtime-env.mjs owns durable device identity and jobs-dir defaults", () => {
-  const script = "deploy/linux/ensure-runtime-env.mjs";
-  const source = fs.readFileSync(script, "utf8");
+test('ensure-runtime-env.mjs owns durable device identity and jobs-dir defaults', () => {
+  const script = 'deploy/linux/ensure-runtime-env.mjs';
+  const source = fs.readFileSync(script, 'utf8');
   assert.match(source, /COMMANDER_DEVICE_ID/);
   assert.match(source, /COMMANDER_JOBS_DIR/);
   assert.match(source, /\.local\/state\/chefgroep-commander\/jobs/);
   assert.match(source, /persisted ledger identity/);
 });
 
-test("rewrite-commander-env.mjs atomically rewrites only the native runtime path", () => {
-  const script = "deploy/linux/rewrite-commander-env.mjs";
-  const source = fs.readFileSync(script, "utf8");
+test('rewrite-commander-env.mjs atomically rewrites only the native runtime path', () => {
+  const script = 'deploy/linux/rewrite-commander-env.mjs';
+  const source = fs.readFileSync(script, 'utf8');
   assert.match(source, /startsWith\('COMMANDER_COMMANDERD_BIN='\)/);
   assert.match(source, /fs\.renameSync\(tmp, file\)/);
   assert.match(source, /fs\.fsyncSync/);
   assert.doesNotMatch(source, /process\.env/);
 });
 
-test("artifact installer binds commanderd through the current release symlink", () => {
-  const script = "deploy/linux/install-artifact.sh";
-  const source = fs.readFileSync(script, "utf8");
+test('artifact installer binds commanderd through the current release symlink', () => {
+  const script = 'deploy/linux/install-artifact.sh';
+  const source = fs.readFileSync(script, 'utf8');
   assert.match(source, /current\/bin\/commanderd/);
 });
 
-test("runtime env scripts parse with node", () => {
+test('node version probes neutralize FORCE_COLOR so output stays numeric', () => {
+  // `node -p` colorizes numbers when FORCE_COLOR=1; raw \x1b[33m22\x1b[39m
+  // output contains the ANSI digits (33/39) that break numeric gates.
   const scripts = [
-    "deploy/linux/ensure-runtime-env.mjs",
-    "deploy/linux/rewrite-commander-env.mjs",
+    'deploy/linux/install-artifact.sh',
+    'deploy/linux/install-remote.sh',
+    'deploy/linux/doctor.sh',
+    'deploy/ci-runners/bootstrap-runner-toolchain.sh',
+    'deploy/ci-runners/bootstrap-platform-publisher.sh',
+  ];
+  for (const script of scripts) {
+    const source = fs.readFileSync(script, 'utf8');
+    assert.match(
+      source,
+      /env -u FORCE_COLOR node -p/,
+      `${script} must unset FORCE_COLOR for its node -p version probe`
+    );
+  }
+});
+
+test('runtime env scripts parse with node', () => {
+  const scripts = [
+    'deploy/linux/ensure-runtime-env.mjs',
+    'deploy/linux/rewrite-commander-env.mjs',
   ].filter(fs.existsSync);
   if (scripts.length === 0) {
-    console.log("SKIP: runtime env scripts do not exist yet");
+    console.log('SKIP: runtime env scripts do not exist yet');
     return;
   }
   for (const script of scripts) {
-    const result = runCommand(process.execPath, ["--check", script]);
+    const result = runCommand(process.execPath, ['--check', script]);
     assert.equal(result.status, 0, `${script}: ${result.stderr}`);
   }
 });

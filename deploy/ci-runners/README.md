@@ -23,7 +23,9 @@ plane reachability.
 This table describes source configuration, not live capacity or admission proof.
 The workflow files own selectors and permissions; ChefFactory owns the existing
 OCI/ARC infrastructure. A queued job is not a reason to recreate retired hosts,
-add another coordinator, or borrow a different product's runner group.
+add another coordinator, or silently borrow a different product's runner group.
+The only admitted exception is the explicit shared OCI fallback below; it is
+selected for pull requests only when COMMANDER_CI_RUNNER_GROUP is explicitly set.
 
 | Jobs / workflow                                 | Runner group / label                                                                                        | Trust and output boundary                                                                                                                                             |
 | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -34,12 +36,52 @@ add another coordinator, or borrow a different product's runner group.
 | `release-publication-probe.yml`                 | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Read-only publication evidence and focused collector tests on disposable OCI worker; no build, fleet or publisher authority.                                           |
 | `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless` | Trusted rootless account on BC edge. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
 
+`ci.yml` and `codeql.yml` default to the dedicated group but honor
+`vars.COMMANDER_CI_RUNNER_GROUP`; the fallback section below is the merge-gate
+path when the dedicated queue is unavailable.
+
 Canonical source/native/build gates do not select GitHub-hosted, Blacksmith, or
 the retired Azure Spot CI labels. The publication evidence probe runs isolated on the OCI pool.
 `self-hosted` remains intentional in the trusted publisher selector; it is not permission
 to reuse a legacy PR host. Auth and ChefFactory have their own workflow/group contracts and
 may not silently fall back to the Commander pool. Group membership, selected repositories
 and allowed workflow refs require fresh authorized GitHub readback, not inference from labels.
+
+## Admitted shared OCI fallback
+
+`commander-ci-ephemeral` is the default selector. On 2026-10-21 this repository
+was admitted to the shared organization-level `chefgroep-ci-ephemeral` group,
+which is backed by the ChefGroep-owned OCI ephemeral fleet. This is an
+operator-selected fallback for a proven queue incident on the dedicated lane.
+It does not use GitHub-hosted minutes, Blacksmith, Azure Spot or a persistent
+publisher.
+
+For a merge gate, set the repository variable before the pull-request run:
+
+```sh
+gh variable set COMMANDER_CI_RUNNER_GROUP \
+  --body chefgroep-ci-ephemeral \
+  --repo GroepOnline/chefgroep-commander
+```
+
+`ci.yml` and `codeql.yml` resolve the group as
+`inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || commander-ci-ephemeral`
+and derive the `chefgroep-ci-oci` label from the same value. The pull-request
+run therefore executes on the fallback and produces the normal required checks.
+Unset the variable (or set it back to `commander-ci-ephemeral`) to return to the
+dedicated lane. Job names and branch protection are unchanged.
+
+For a one-off exact-head execution that must not wait for the next PR event:
+
+```sh
+scripts/ci/dispatch-oci-fallback.sh <branch>
+```
+
+That dispatches `ci.yml` and `codeql.yml` with
+`runner_group=chefgroep-ci-ephemeral`. Treat it as run evidence: a
+`workflow_dispatch` check suite may not replace the pull-request check rollup,
+so the repository variable is the merge-gate path. The fallback group is still
+ephemeral Linux/X64 OCI compute; it is not a release or publisher lane.
 
 ## Legacy runner boundaries and decommissioned hosts
 

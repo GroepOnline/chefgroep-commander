@@ -203,6 +203,25 @@ Every lane should leave:
 - updated docs/ADR when a design decision changes;
 - a concise PR summary with evidence and remaining risks.
 
+## CI failure discipline
+
+- Never bypass hooks (`--no-verify`) and never skip, delete or weaken a test to
+  turn CI green. A hook that fails for environmental reasons (for example jq older
+  than 1.7, which `tests/ci/bc-publisher-routing.test.mjs` requires) is fixed in
+  the environment or install script, not bypassed.
+- Before pushing, run the local equivalents of the classes that fail most:
+  `node scripts/generate-agent-graph.mjs --check`,
+  `node scripts/check-version-sync.mjs`, `npm run lint` and the focused suite via
+  `node scripts/local-verify.mjs`. Agent-graph drift returns after rebases and
+  hand edits; regenerate after every rebase.
+- A recurring failure class is the same CI job and failing step twice. Record it
+  as a solution under `.compound-engineering/artifacts/solutions/`
+  (`problem_type: ci-failure`) and extend the local preflight in the PR that fixes
+  it. `merge-gate` is the rollup, never the class.
+- No long-lived personal access tokens in workflows, scripts or host
+  configuration. Use a GitHub App installation token or OIDC; a temporary PAT
+  needs an owner, an expiry and a removal issue.
+
 ## Branch/PR behavior
 
 Use the matching Linear issue in branch/PR titles where possible. Keep main deployable/documented. Open a draft PR early for large lanes, then mark ready only when its acceptance criteria are evidenced.

@@ -5,6 +5,35 @@ The inline card shows the selected device, workspace root, commit, dirty state
 and fingerprint. Refresh performs a read-only inspection. The same tools remain
 usable from clients that do not render UI.
 
+## Actual ChatGPT web acceptance
+
+This document describes a **supported source contract**, not evidence that a human has successfully connected from an ordinary ChatGPT web conversation. The required ladder is: (1) verified HTTPS origin and OAuth protected-resource metadata, (2) matching issuer, JWKS, audience and token scope, (3) authenticated MCP initialize/tool discovery, (4) explicit-device workspace inspection and bounded effect, (5) **real ChatGPT web consent, tool run, result, revoke and denied follow-up**. Record each layer against the exact source/runtime identity. A local mock, URL returning 200, advertised tool list or generated plugin package is not layer (5).
+
+Current work is tracked by [#55](https://github.com/GroepOnline/chefgroep-commander/issues/55), [#191](https://github.com/GroepOnline/chefgroep-commander/issues/191) and registered app-ID normalization [PR #223](https://github.com/GroepOnline/chefgroep-commander/pull/223). Consult their **live** statuses. End-to-end runbook: [Commander Operations](COMMANDER-OPERATIONS.md). Product UI behavior: [Product Experience](PRODUCT-EXPERIENCE.md).
+
+## One ChatGPT connection, multiple Commander devices
+
+The ChatGPT integration terminates at the **central Commander gateway**, not at
+a particular device or at the host running the gateway. Call the read-only
+`machine.devices` MCP tool after authentication to discover the device IDs
+known to that gateway, then require an **explicit** `device_id` for subsequent
+`machine.run`, `machine.workspace`, and other device operations. The gateway
+preserves routing, policy, capability checks and downstream session isolation.
+
+The tool reports the local gateway device and configured remote routes with
+the recorded health/lifecycle and `route_eligibility` (`eligible`,
+`ineligible`, `unverified`, `not_routed` or `local`). Eligibility is
+an inventory decision, **not** a successful live probe or an execution grant.
+Unknown registration never becomes a healthy device. Neither route URLs nor
+credentials are returned. No remote calls occur during discovery.
+
+The same inventory projection feeds the authenticated operator console at
+`/app`. Its devices view is still **read-only**; selecting a machine in the
+website and binding that choice to a ChatGPT OAuth session is separate,
+unimplemented acceptance work. The OpenAI Secure MCP Tunnel and Cloudflare
+HTTPS OAuth ingress are interchangeable paths to the **same gateway**, not
+separate device-specific backends.
+
 ## Enable the first-party app surface
 
 On the existing approved gateway deployment, set:
@@ -76,8 +105,11 @@ ChatGPT connection. They use advertised Commander schemas, explicit device selec
 and the existing capability/lease/fingerprint boundaries; no vendor skill or
 workstation path is copied. The portable manifest has current `extensions.com.openai`
 presentation, plus a Codex compatibility manifest with relative MCP/skill paths.
-Optionally supply `COMMANDER_OPENAI_APP_ID` for a real registered `plugin_asdk_app...`
-connection; the generator never invents or registers one. A generated `README.md`
+Optionally supply `COMMANDER_OPENAI_APP_ID` with the real registered
+`plugin_asdk_app_...` ID from ChatGPT or its canonical `asdk_app_...` ID.
+The generator strips the `plugin_` wrapper before writing `.app.json`, as required
+by the registered server ID schema; it never invents, registers or verifies a
+ChatGPT account connection. A generated `README.md`
 lists the packaged files, the validated endpoint URL and package version, and
 installation plus connect-acceptance steps; it states that the package is generated
 but not submitted, deployed or accepted, and it never contains credentials.

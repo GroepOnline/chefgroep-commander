@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  appendLedger,
+  classifyRun,
+  countClasses,
+  readLedger,
+  recurringClasses,
+  selectBackfillRuns,
+} from '../../scripts/ci/failure-classes.mjs';
+
+const run = {
+  workflow: 'CI',
+  run_id: 100,
+  run_attempt: 1,
+  head_sha: 'abc',
+  run_at: '2026-10-29T00:00:00Z',
+};
+
+test('classifyRun emits one entry per actually-failed step', () => {
+  const jobs = [
+    {
+      name: 'quality',
+      conclusion: 'failure',
+      steps: [
+        { name: 'checkout', conclusion: 'success' },
+        { name: 'agent-graph --check', conclusion: 'failure' },
+      ],
+    },
+  ];
+  assert.deepEqual(
+    classifyRun({ ...run, jobs }).map((e) => e.class),
+    ['quality/agent-graph --check']
+  );
+});
+
+test('classifyRun never classifies steps skipped after an earlier failure', () => {
+  const jobs = [
+    {
+      name: 'node-tests',
+      conclusion: 'failure',
+      steps: [
+        { name: 'npm test', conclusion: 'failure', status: 'completed' },
+        { name: 'upload evidence', conclusion: 'skipped', status: 'completed' },
+        { name: 'post cleanup', conclusion: 'skipped', status: 'completed' },
+      ],
+    },
+  ];
+  assert.deepEqual(
+    classifyRun({ ...run, jobs }).map((e) => e.class),
+    ['node-tests/npm test']
+  );
+});
+
+test('classifyRun records infra aborts and timeouts, not cancelled runs', () => {
+  const jobs = [
+    { name: 'native', conclusion: 'failure', steps: [{ name: 'boot', conclusion: 'success' }] },
+    { name: 'codeql', conclusion: 'timed_out', steps: [{ name: 'scan', conclusion: 'timed_out' }] },
+    { name: 'gate', conclusion: 'cancelled', steps: [{ name: 'wait', conclusion: 'cancelled' }] },
+  ];
+  assert.deepEqual(
+    classifyRun({ ...run, jobs }).map((e) => e.class),
+    ['native/(job)', 'codeql/scan']
+  );
+});
+
+test('selectBackfillRuns keeps unknown failures and drops cancels, other workflows and known ids', () => {
+  const runs = [
+    { id: 1, name: 'CI', conclusion: 'failure', updated_at: '2026-10-01T00:00:00Z', run_attempt: 1, head_sha: 'a' },
+    { id: 2, name: 'CI', conclusion: 'cancelled', updated_at: '2026-10-03T00:00:00Z', run_attempt: 1, head_sha: 'b' },
+    { id: 3, name: 'codeql', conclusion: 'timed_out', updated_at: '2026-10-04T00:00:00Z', run_attempt: 2, head_sha: 'c' },
+    { id: 4, name: 'CI', conclusion: 'failure', updated_at: '2026-10-02T00:00:00Z', run_attempt: 1, head_sha: 'd' },
+    { id: 5, name: 'Other', conclusion: 'failure', updated_at: '2026-10-05T00:00:00Z', run_attempt: 1, head_sha: 'e' },
+  ];
+  const selected = selectBackfillRuns(runs, [{ run_id: 1, class: 'q/s' }]);
+  assert.deepEqual(
+    selected.map((item) => [item.id, item.run_attempt]),
+    [[3, 1], [3, 2], [4, 1]]
+  );
+  assert.equal(selected[1].run_attempt, 2);
+});
+
+test('backfill covers 3+ missed runs and every missing attempt after a successful rerun', () => {
+  const recent = [
+    { id: 10, name: 'CI', status: 'completed', conclusion: 'success', run_attempt: 2, updated_at: '2026-10-31T20:00:00Z' },
+    { id: 11, name: 'CI', status: 'completed', conclusion: 'failure', run_attempt: 2, updated_at: '2026-10-31T19:00:00Z' },
+    ...[12, 13, 14].map((id) => ({ id, name: 'CI', status: 'completed', conclusion: 'failure', run_attempt: 1, updated_at: '2026-10-31T18:00:00Z' })),
+  ];
+  const known = [{ run_id: 11, run_attempt: 1, class: 'quality/npm test' }];
+  const selected = selectBackfillRuns(recent, known);
+  assert.deepEqual(selected.map((r) => [r.id, r.run_attempt]), [
+    [10, 1], [10, 2], [11, 2], [12, 1], [13, 1], [14, 1],
+  ]);
+  assert.throws(() => selectBackfillRuns(Array.from({ length: 1000 }, (_, i) => ({
+    ...recent[2], id: 100 + i,
+  })), []), /cap/i);
+});
+
+function withLedger(fn) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ci-ledger-'));
+  try {
+    return fn(path.join(dir, 'ledger.jsonl'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('appendLedger dedups replayed events on run_id+run_attempt+class', () => {
+  withLedger((file) => {
+    const entries = classifyRun({
+      ...run,
+      jobs: [{ name: 'q', conclusion: 'failure', steps: [{ name: 's', conclusion: 'failure' }] }],
+    });
+    assert.deepEqual(appendLedger(file, entries, 't1'), { appended: 1, duplicates: 0 });
+    // Same event reprocessed (workflow_run replay / publish retry): no rows added.
+    assert.deepEqual(appendLedger(file, entries, 't2'), { appended: 0, duplicates: 1 });
+    assert.equal(readLedger(file).length, 1);
+    // A rerun attempt failing the same class is a NEW occurrence and counts.
+    const attempt2 = classifyRun({
+      ...run,
+      run_attempt: 2,
+      jobs: [{ name: 'q', conclusion: 'failure', steps: [{ name: 's', conclusion: 'failure' }] }],
+    });
+    assert.deepEqual(appendLedger(file, attempt2, 't3'), { appended: 1, duplicates: 0 });
+    assert.equal(readLedger(file).length, 2);
+    assert.equal(recurringClasses(readLedger(file))[0].class, 'q/s');
+  });
+});
+
+test('countClasses aggregates per class and recurringClasses applies the second-time rule', () => {
+  const entries = [
+    { class: 'a/b', run_id: 1, ts: 't1' },
+    { class: 'a/b', run_id: 2, ts: 't2' },
+    { class: 'a/c', run_id: 1, ts: 't1' },
+  ];
+  const counts = countClasses(entries);
+  assert.equal(counts[0].class, 'a/b');
+  assert.equal(counts[0].count, 2);
+  assert.deepEqual(counts[0].run_ids, [1, 2]);
+  assert.deepEqual(
+    recurringClasses(entries).map((c) => c.class),
+    ['a/b']
+  );
+  assert.deepEqual(recurringClasses(entries, 3), []);
+});

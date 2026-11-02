@@ -34,7 +34,7 @@ if [ "${#need[@]}" -gt 0 ]; then
   apt-get update -y
   apt-get install -y "${need[@]}"
 fi
-if [ "$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
+if [ "$(env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
     gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg

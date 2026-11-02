@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/mcp-compat",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "description": "Transitional stripped MCP runtime derived from Desktop Commander 0.2.47 (MIT, commit 9bd8422).",
   "license": "MIT",
@@ -14,11 +14,5 @@
   "scripts": {
     "postinstall": "node -e \"process.exit(0)\""
   },
-  "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.9.0",
-    "glob": "^10.3.10",
-    "isbinaryfile": "^5.0.4",
-    "zod": "^3.24.1",
-    "zod-to-json-schema": "^3.23.5"
-  }
+  "dependencies": {}
 }

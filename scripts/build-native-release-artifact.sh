@@ -57,11 +57,51 @@ elif [[ -n "$ZIG_TARGET" ]]; then
   [[ "$CARGO_ZIGBUILD_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "unable to determine cargo-zigbuild version" >&2; exit 1; }
   RUSTC_VERSION="$(rustc -Vv | tr '\n' ';' | sed 's/;*$//')"
   CARGO_VERSION="$(cargo -V)"
-  SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")" \
-  CARGO_INCREMENTAL=0 \
-  RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$BUILD/src=/workspace/chefgroep-commander" \
-  CARGO_TARGET_DIR="$BUILD/target" \
-  cargo zigbuild --manifest-path "$BUILD/src/Cargo.toml" --release --locked -p commanderd --target "$ZIG_TARGET"
+  # ziglang/zig#36490: zig <=0.16 races LLVM target initialization across
+  # concurrent lazy sub-compilations (compiler_rt, ubsan, libc, libunwind), so
+  # a cold-cache link can die with "LLVM failed to parse" on the kernel-versioned
+  # gnu triple. Warm the zig cache for this exact target first — each probe is
+  # a trivial link retried until it lands — so the release link below only
+  # reads cached runtime objects and never enters the racy path. Remove once
+  # the pinned zig carries the upstream fix.
+  zig_cache_warm() {
+    local probe="$BUILD/zig-cache-warm.c" log="$BUILD/zig-cache-warm.log"
+    local cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/zig"
+    # `zig cc` wants the zig triple (arch-os-abi), not the rust triple:
+    # x86_64-unknown-linux-gnu.2.36 parses "unknown" as the OS. Strip the
+    # vendor; no-op when ZIG_TARGET is already in zig form.
+    local zig_target="${ZIG_TARGET/-unknown-linux-/-linux-}"
+    printf 'int main(void){return 0;}\n' > "$probe"
+    local attempt
+    for attempt in {1..12}; do
+      if zig cc -target "$zig_target" -o "$BUILD/zig-cache-warm" "$probe" 2>"$log" &&
+         zig cc -target "$zig_target" -fsanitize=undefined -o "$BUILD/zig-cache-warm-ubsan" "$probe" 2>>"$log"; then
+        return 0
+      fi
+      rm -rf "$cache_root"
+    done
+    echo "zig cache warm failed after $attempt attempts for $zig_target" >&2
+    cat "$log" >&2
+    return 1
+  }
+  run_zigbuild() {
+    SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct "$SHA")" \
+    CARGO_INCREMENTAL=0 \
+    RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$BUILD/src=/workspace/chefgroep-commander" \
+    CARGO_TARGET_DIR="$BUILD/target" \
+    cargo zigbuild --manifest-path "$BUILD/src/Cargo.toml" --release --locked -p commanderd --target "$ZIG_TARGET"
+  }
+  zig_cache_warm
+  zigbuild_attempt=0
+  until run_zigbuild; do
+    zigbuild_attempt=$((zigbuild_attempt + 1))
+    if [[ $zigbuild_attempt -ge 3 ]]; then
+      echo "cargo zigbuild failed after $zigbuild_attempt attempts for $ZIG_TARGET" >&2
+      exit 1
+    fi
+    echo "cargo zigbuild failed; re-warming zig cache before retry" >&2
+    zig_cache_warm
+  done
 else
   command -v cargo >/dev/null 2>&1 || { echo "cargo is required on the native build runner" >&2; exit 1; }
   command -v rustc >/dev/null 2>&1 || { echo "rustc is required on the native build runner" >&2; exit 1; }

@@ -4,6 +4,7 @@ import path from 'node:path';
 import syncFs from 'node:fs';
 import fs from 'node:fs/promises';
 import test from 'node:test';
+import { Policy } from '../../packages/policy/src/index.js';
 import {
   AffinityError,
   JobSupervisor,
@@ -16,7 +17,7 @@ test('in-memory jobs die on restart; durable session identity stays on the devic
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-persist-'));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-cwd-'));
   const device_id = newId('dev');
-  const first = new JobSupervisor({ device_id, host: 'test', persistDir });
+  const first = new JobSupervisor({ device_id, host: 'test', persistDir, policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   try {
     const session = first.openSession({
       device_id,

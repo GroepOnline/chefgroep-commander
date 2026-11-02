@@ -31,5 +31,9 @@ export COMMANDER_HOST=127.0.0.1
 export COMMANDER_PORT=18791
 export COMMANDER_JOBS_DIR="${HOME}/.commander/jobs"
 export COMMANDER_COMMANDERD_BIN="${PWD}/target/release/commanderd"
+# This dev-box gateway intentionally runs host-level agent execution; declare
+# the trusted class so machine.run keeps working until commanderd enforces
+# sandboxed isolation.
+export COMMANDER_EXEC_POLICY_CLASS=trusted
 
 exec node packages/gateway/src/cli.mjs

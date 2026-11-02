@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import {
   SpaceCommandError,
@@ -124,6 +127,28 @@ test('SPACE attach fails closed for partial/malformed/error streams and nonzero 
     SpaceCommandError);
 });
 
+test('SPACE permits coalesced SSE reads containing many separately bounded events', async () => {
+  const outputEvents = Array.from({ length: 3500 }, () =>
+    'data: {"type":"stdout","data_base64":"YQ=="}\n\n');
+  const body = [
+    'data: {"type":"attached"}\n\n',
+    ...outputEvents,
+    'data: {"type":"process_exited","exit_code":0}\n\n',
+  ].join('');
+  assert.ok(Buffer.byteLength(body) > 128 * 1024, 'regression requires one over-128KiB coalesced read');
+  const result = await stream(body).adapter.attach(args);
+  assert.equal(result.verified, true);
+  assert.equal(result.stdout, 'a'.repeat(3500));
+  assert.equal(result.output_bytes, 3500);
+});
+
+test('SPACE rejects a genuinely oversized SSE event without relaxing per-frame limits', async () => {
+  const huge = 'data: ' + 'x'.repeat(129 * 1024) + '\n\n';
+  await assert.rejects(stream('data: {"type":"attached"}\n\n' + huge).adapter.attach(args),
+    (error) => error instanceof SpaceCommandError &&
+      /frame exceeds size limit/.test(error.message));
+});
+
 test('SPACE command executor requires explicit authority, identity, running state and expiry', async () => {
   const calls = [];
   let allowed = true;
@@ -169,6 +194,57 @@ test('SPACE command executor requires explicit authority, identity, running stat
     commandArgs), TargetPolicyError);
   await assert.rejects(executor.execute({ ...target, evidence: { ...target.evidence,
     expires_at: new Date(NOW - 1).toISOString() } }, commandArgs), TargetPolicyError);
+});
+
+test('SPACE command replay under one request_id keeps one payload and refuses a changed command', async () => {
+  const calls = [];
+  const executor = new SpaceCommandExecutor({
+    now: () => NOW,
+    client: {
+      async get(sb) { calls.push(['get', sb]); return { sandbox_id: sb, status: 'running',
+        metadata: { commander_managed: 'disposable-v1', commander_owner: 'principal:operator',
+          commander_expires_at: expires_at } }; },
+      async command(sb, body, key) {
+        calls.push(['command', sb, body, key]);
+        return { session_id: id, process_id: id, attach };
+      },
+    },
+    stream: {
+      async attach(values) { calls.push(['attach', values]); return { verified: true, exit_code: 0 }; },
+    },
+    async authorize() { return true; },
+  });
+  const first = {
+    command: ['sh', '-c', 'printf one'],
+    timeout_ms: 5000,
+    request_id: 'run-stable',
+    owner_principal: 'principal:operator',
+  };
+  await executor.execute(target, first);
+  assert.equal(calls.filter(([method]) => method === 'command').length, 1);
+  // Identical replay re-issues the same body under the same deterministic key.
+  await executor.execute(target, first);
+  const commandCalls = calls.filter(([method]) => method === 'command');
+  assert.equal(commandCalls.length, 2, 'identical replay goes to the remote idempotency key');
+  assert.equal(commandCalls[0][3], commandCalls[1][3], 'same request_id always yields the same Idempotency-Key');
+  assert.deepEqual(commandCalls[0][2], commandCalls[1][2], 'same request_id always yields the same command body');
+  await assert.rejects(
+    executor.execute(target, { ...first, command: ['sh', '-c', 'printf two'] }),
+    TargetPolicyError,
+  );
+  assert.equal(calls.filter(([method]) => method === 'command').length, 2,
+    'a changed command never silently becomes a second command');
+  // 4501ms and 5000ms both serialize to 5s remotely, but cannot replay under one ID.
+  await assert.rejects(
+    executor.execute(target, { ...first, timeout_ms: 4501 }),
+    TargetPolicyError,
+  );
+  assert.equal(calls.filter(([method]) => method === 'command').length, 2,
+    'a changed millisecond deadline must not reuse an existing request_id');
+  // Distinct request_id still yields a fresh deterministic Idempotency-Key.
+  await executor.execute(target, { ...first, request_id: 'run-two' });
+  const keys = new Set(calls.filter(([method]) => method === 'command').map(([, , , key]) => key));
+  assert.equal(keys.size, 2, 'two distinct request identities, two distinct Idempotency-Keys');
 });
 
 test('SPACE HTTP client POST command uses deterministic idempotency and never follows redirects', async () => {
@@ -318,4 +394,28 @@ test('SPACE fabric command entrypoint remains opt-in and is never a lifecycle ca
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], target);
   assert.equal(calls[0][1], request);
+});
+
+test('the expiry reconciler is not blocked by command admission', async () => {
+  const script = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..', '..', 'scripts', 'space-reconcile.mjs',
+  );
+  const result = spawnSync(process.execPath, [script], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      COMMANDER_SPACE_TARGETS: '1',
+      COMMANDER_SPACE_COMMANDS: '1',
+      SPACE_API_URL: 'http://127.0.0.1:8080',
+      SPACE_API_TOKEN: 'management-secret-test-token-012345',
+      SPACE_TEMPLATE: 'seed:0.8.0',
+    },
+  });
+  assert.equal(result.status, 1);
+  // Command admission is a command-path concern. The reconciler must reach the
+  // ownership proof instead of failing on a missing command authorizer.
+  assert.doesNotMatch(result.stderr, /SPACE_CONFIG_INVALID|policy authorizer/);
+  assert.match(result.stderr, /SPACE_RECOVERY_REQUIRED/);
+  assert.match(result.stderr, /independent ownership proof/);
 });

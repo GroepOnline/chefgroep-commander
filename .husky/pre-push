@@ -1,0 +1,3 @@
+unset $(git rev-parse --local-env-vars)
+# The mirrored CI checks, including lint, run once in prepush.mjs.
+node scripts/prepush.mjs

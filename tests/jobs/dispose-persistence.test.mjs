@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { Policy } from '../../packages/policy/src/index.js';
 import { JobSupervisor } from '../../packages/jobs/src/index.js';
 import { newId } from '../../packages/protocol/src/index.js';
 
@@ -16,6 +17,7 @@ test('dispose prevents late child close from writing runtime persistence', async
     device_id,
     host: 'test',
     runtimeLedger,
+    policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
   const session = supervisor.openSession({ device_id, cwd: process.cwd() });
   const job = supervisor.spawnSync({

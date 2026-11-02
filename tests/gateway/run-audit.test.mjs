@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 import { decodeRunResult } from '../../packages/protocol/src/index.js';
 
 async function mcp(url, { body, sessionId } = {}) {
@@ -26,6 +27,7 @@ test('machine.run with persistDir returns a decodeable RunResult audit_id', asyn
     cwd,
     persistDir,
     allowedDirectories: [cwd],
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {

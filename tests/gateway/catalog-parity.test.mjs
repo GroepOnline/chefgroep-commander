@@ -116,7 +116,7 @@ test('tools/list stays on the first-party production catalog and unknown donor t
     });
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
     const unknown = await mcp(url, {
       sessionId,
@@ -214,9 +214,10 @@ test('blockedCommands is UX-only on HTTP machine.run', async () => {
     cwd,
     persistDir,
     allowedDirectories: [cwd],
-    taskPolicy: Policy.forMcp({
+    taskPolicy: Policy.trusted({
       principal: { id: 'gw-ux', kind: 'chatgpt' },
       allowedDirectories: [cwd],
+      capabilities: ['process.shell'],
       blockedCommands: ['printf'],
     }),
   });
@@ -260,6 +261,7 @@ test('Node fallback and native machine.run share RunResult fields; pid may diffe
     cwd,
     persistDir,
     allowedDirectories: [cwd],
+    taskPolicy: Policy.trusted({ principal: { id: 'gateway-machine-task', kind: 'chatgpt' }, allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const nativeGw = createGateway({
     deviceId: 'dev-native-parity',
@@ -267,6 +269,7 @@ test('Node fallback and native machine.run share RunResult fields; pid may diffe
     persistDir: nativePersist,
     nativeCommanderdPath: binary,
     allowedDirectories: [nativeDir],
+    taskPolicy: Policy.trusted({ principal: { id: 'gateway-machine-task', kind: 'chatgpt' }, allowedDirectories: [nativeDir], capabilities: ['process.shell'] }),
   });
   const nodeUrl = (await nodeGw.listen()).url;
   const nativeUrl = (await nativeGw.listen()).url;

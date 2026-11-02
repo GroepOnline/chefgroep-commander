@@ -4,6 +4,12 @@
 
 Commander exposes code execution. A shell is not made safe by checking command strings. The security boundary must be identity + capabilities + filesystem/process isolation + explicit network/secret policy.
 
+## Public product and demonstration boundary
+
+An externally reachable **Control Center** or limited demo is not permission to expose the internal fleet. Browser, ChatGPT App and visitor requests enter the authenticated gateway and can only use the capabilities of their verified principal. A public demo requires a **separate disposable target class, isolated identity, bounded allowlisted commands, separate service-side provider credentials, finite TTL, quota/spend budget, redacted receipts and independent provider teardown readback**. A model, cookie or client-selected target ID cannot mint real-host authority.
+
+The [public-demo acceptance contract](PUBLIC-PRODUCT-DEMO-GRANT.md) and [Product Experience](PRODUCT-EXPERIENCE.md) add UX and negative-test obligations; they do not reduce any existing capability, device enrollment, consent or daemon security invariant. Keep private devices without public inbound ports, and do not deploy a mocked grant demo as an executable product.
+
 ## Core invariants
 
 1. No unexpected external egress from the daemon or gateway.
@@ -46,6 +52,21 @@ screen.capture
 ```
 
 A regex/command denylist may remain as a UX guard, but it is not authorization.
+
+`process.exec:sandboxed` also requires an execution backend that installs the
+sandboxed filesystem and network restrictions before starting the program.
+No execution backend can declare that enforcement yet: the supervisor gates
+every execution path as `execConfinement: 'none'`, so sandboxed-class
+execution always denies until CHE-166 lands OS isolation in commanderd
+(the declared `execConfinement` field is inert). Capability checks,
+environment sealing and
+cwd authorization are request authorization only; they do not confine the
+running child. A backend that cannot install those restrictions must deny
+sandboxed execution rather than run the program with the gateway account's
+ambient filesystem/network authority. Ambient execution remains possible only
+through the explicit trusted class (`process.exec:trusted`,
+`COMMANDER_EXEC_POLICY_CLASS=trusted`); it is a deployment decision, never a
+caller claim.
 
 ## Principal model
 
