@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7807d2ab227797273a579e9db4f96a200469e5411027e19f436f50bee0d859ee",
-  "source_files": 169,
-  "test_files": 192,
+  "input_sha256": "c0199cc6f1b045ed313d226d84b05255fa9a47ccedb0f1a4dd8ac97d215907d3",
+  "source_files": 170,
+  "test_files": 193,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1947,6 +1947,14 @@
       "label": "targets/cua-driver.test.mjs",
       "kind": "test",
       "source": "tests/targets/cua-driver.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/cua-spaces-mcp.test.mjs",
+      "label": "targets/cua-spaces-mcp.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/cua-spaces-mcp.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -5553,6 +5561,18 @@
         {
           "path": "tests/targets/commanderd-bootstrap.test.mjs",
           "line": 4
+        }
+      ]
+    },
+    {
+      "from": "test:tests/targets/cua-spaces-mcp.test.mjs",
+      "to": "module:packages/computer",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/cua-spaces-mcp.test.mjs",
+          "line": 6
         }
       ]
     },
