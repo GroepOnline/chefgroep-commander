@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AllowlistError, SnapshotPathError } from './errors.js';
@@ -58,6 +59,46 @@ export function assertAllowed(targetPath, allowedDirectories, { allowRoot = fals
       );
     }
     throw new AllowlistError(`Access denied: path outside allowedDirectories: ${targetPath}`);
+  }
+}
+
+/**
+ * Canonical containment (findings 716bb599 / 81c9393a): the lexical allowlist
+ * does not constrain symlinked directory components, so a permitted path can
+ * resolve outside the authorized roots. Resolve the deepest existing ancestor
+ * of the target with fs.realpath and require the canonical location to stay
+ * inside the allowlist. For existing targets the final component's symlinks
+ * are resolved too; a component created after this check is a residual race
+ * (documented in the security PR) that only a descriptor-relative open could
+ * fully close.
+ */
+export async function assertCanonicalAllowed(
+  targetPath,
+  allowedDirectories,
+  { allowRoot = false } = {}
+) {
+  let current = path.resolve(targetPath);
+  const root = path.parse(current).root;
+  for (;;) {
+    try {
+      const canonical = await fsp.realpath(current);
+      assertAllowed(canonical, allowedDirectories, { allowRoot });
+      return canonical;
+    } catch (err) {
+      if (err instanceof AllowlistError) throw err;
+      if (err && err.code === 'ENOENT' && current !== root) {
+        current = path.dirname(current);
+        continue;
+      }
+      if (err && err.code === 'ENOENT') {
+        throw new AllowlistError(
+          `Access denied: path cannot be canonically resolved: ${targetPath}`,
+        );
+      }
+      throw new AllowlistError(
+        `Access denied: canonical resolution failed for ${targetPath}: ${err?.code ?? err}`,
+      );
+    }
   }
 }
 

@@ -799,10 +799,15 @@ impl NativeSnapshotStore {
 
     fn bind_target(&self, path: &Path) -> io::Result<BoundTarget> {
         let resolved = self.resolve_confined(path)?;
+        // Select and validate the SAME root (969404ea): a root is only
+        // eligible for descriptor-relative access when its identity still
+        // matches. A displaced (replaced) nested root is excluded so access
+        // resolves through a validated ancestor instead of a stale handle.
         let allowed = self
             .allowed_directories
             .iter()
             .filter(|allowed| resolved == allowed.path || resolved.starts_with(&allowed.path))
+            .filter(|allowed| root_identity_matches(allowed).unwrap_or(false))
             .max_by_key(|allowed| allowed.path.components().count())
             .ok_or_else(|| permission_denied("snapshot path has no allowed root"))?;
         BoundTarget::open(allowed, resolved)
