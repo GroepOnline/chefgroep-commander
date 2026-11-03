@@ -93,7 +93,22 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     capabilities: ['Read', 'Write'],
     defaultPrompt: ['Inspect the git workspace on my explicitly selected Commander device.'],
   };
-  const openai = { interface: interfaceMetadata, ...(registeredAppId ? { apps: './.app.json' } : {}) };
+  // CIMD OAuth is an OpenAI-vendor extension; it belongs on the plugin
+  // manifest's com.openai surface. The mcp.schema.json streamable-http server
+  // entry is closed (type/url/headers only), so putting it there would make
+  // conforming clients reject the whole wiring file.
+  const openai = {
+    interface: interfaceMetadata,
+    ...(registeredAppId ? { apps: './.app.json' } : {}),
+    ...(oauth === 'cimd'
+      ? { auth: {
+          type: 'oauth',
+          client: { mode: 'cimd' },
+          baseScopes: ['commander:read'],
+          defaultScopes: ['commander:read', 'commander:execute'],
+        } }
+      : {}),
+  };
   write('plugin.json', {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
     ...identity,
@@ -121,18 +136,8 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
       mode: 0o600,
     });
   }
-  const server = {
-    type: 'streamable-http',
-    url: url.href,
-    ...(oauth === 'cimd'
-      ? { extensions: { 'com.openai': { auth: {
-          type: 'oauth',
-          client: { mode: 'cimd' },
-          baseScopes: ['commander:read'],
-          defaultScopes: ['commander:read', 'commander:execute'],
-        } } } }
-      : {}),
-  };
+  // Closed schema: streamable-http entries allow only type, url and headers.
+  const server = { type: 'streamable-http', url: url.href };
   write('mcp.json', {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
     mcpServers: { commander: server },

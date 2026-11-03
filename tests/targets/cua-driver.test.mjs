@@ -428,6 +428,32 @@ test('CUA bounds timeout, response size, concurrency and validates postcondition
     CuaComputerDriverError
   );
 
+  // 3b. An oversized mutation result stays ambiguous: the effect may already
+  // have applied, so the caller reconciles state instead of retrying.
+  const mutOversized = bridge({
+    maxResultBytes: 512,
+    customResponder: async (payload) => ({
+      isError: false,
+      structuredContent: {
+        ok: true,
+        pid: payload.arguments.pid,
+        window_id: payload.arguments.window_id,
+        snapshot_id: 's00002a',
+        elements: [{ element_token: 's00002a:11' }],
+        ...(payload.name === 'click' ? { status: 'applied', pad: 'x'.repeat(1024) } : {}),
+      },
+    }),
+  });
+  await mutOversized.driver.observeWindow(args);
+  await assert.rejects(
+    mutOversized.driver.click({ ...args, element_token: 's00002a:11' }),
+    (err) => {
+      assert.ok(err instanceof CuaComputerAmbiguousError);
+      assert.equal(err.ambiguous, true);
+      return true;
+    }
+  );
+
   // 4. Ambiguous result & verification postcondition failure
   const verifyFail = bridge({
     customResponder: async (payload) => {

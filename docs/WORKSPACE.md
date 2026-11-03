@@ -129,7 +129,7 @@ The installed portable CE skill link now targets this checkout's `.cursor/skills
 satellite. The Codex adapter remains a second-hop link through `~/.agents/skills`.
 This 2026-09-06 consolidation record is preserved as **dated history**. Its
 checkout and worktree paths are dated history; the top section now records the
-different verified weg54 layout of 2026-10-18. Do not relocate a checkout based
+newer verified host layouts recorded above. Do not relocate a checkout based
 on either historical snapshot. Resolve the live Git root and registered worktrees
 on each host before changes.
 

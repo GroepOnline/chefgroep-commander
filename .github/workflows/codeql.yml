@@ -37,9 +37,10 @@ permissions:
   contents: read
 
 concurrency:
-  # Stable per PR/ref so later revisions cancel obsolete CodeQL work while the
-  # recovery suffix avoids the historical admission-era concurrency holder.
-  group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-oci-recovery-v2
+  # Stable per PR/ref/event so later revisions cancel obsolete CodeQL work
+  # while a push and a manual dispatch on the same ref stay independent, and
+  # the recovery suffix avoids the historical admission-era concurrency holder.
+  group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-oci-recovery-v2
   cancel-in-progress: true
 
 jobs:

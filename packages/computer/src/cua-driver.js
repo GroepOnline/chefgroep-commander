@@ -384,11 +384,23 @@ export class CuaComputerExtension {
       try {
         serialized = JSON.stringify(result);
       } catch {
-        if (isMutation) this.#invalidateWindowSnapshot(context.pid, context.window_id);
+        if (isMutation) {
+          this.#invalidateWindowSnapshot(context.pid, context.window_id);
+          // The mutation was dispatched and returned; only its result is
+          // unverifiable. Surface ambiguity so callers reconcile before retry.
+          throw new CuaComputerAmbiguousError(
+            'Cua Driver mutation returned a non-serializable response'
+          );
+        }
         throw new CuaComputerDriverError('Cua Driver returned a non-serializable response');
       }
       if (typeof serialized !== 'string' || Buffer.byteLength(serialized, 'utf8') > this.#maxResultBytes) {
-        if (isMutation) this.#invalidateWindowSnapshot(context.pid, context.window_id);
+        if (isMutation) {
+          this.#invalidateWindowSnapshot(context.pid, context.window_id);
+          throw new CuaComputerAmbiguousError(
+            'Cua mutation result exceeds the bounded result size'
+          );
+        }
         throw new CuaComputerDriverError('Cua response exceeds the bounded result size');
       }
 

@@ -291,13 +291,30 @@ export class CuaSpacesMcpClient {
     if (minted && message?.method === 'initialize' && !this.#sessionId) {
       this.#sessionId = minted;
     }
-    const decoded = await readRpcResponse(response, this.#maxResponseBytes, message?.id);
+    // A dispatched tools/call may already have applied its effect. Only a
+    // definite JSON-RPC error proves the server rejected it; every other
+    // post-dispatch failure leaves the outcome unverifiable, so it is marked
+    // ambiguous for reconciliation instead of ever being auto-retried.
+    const effectCall = message?.method === 'tools/call';
+    let decoded;
+    try {
+      decoded = await readRpcResponse(response, this.#maxResponseBytes, message?.id);
+    } catch (error) {
+      if (effectCall && error instanceof CuaSpacesMcpError) {
+        throw new CuaSpacesMcpError(error.message, { code: error.code, ambiguous: true });
+      }
+      throw error;
+    }
     if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
-      throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch');
+      throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch', {
+        ambiguous: effectCall,
+      });
     }
     if (decoded.error || !decoded.result || typeof decoded.result !== 'object' ||
       Array.isArray(decoded.result)) {
-      throw new CuaSpacesMcpError('Cua Spaces MCP returned an error or invalid result');
+      throw new CuaSpacesMcpError('Cua Spaces MCP returned an error or invalid result', {
+        ambiguous: effectCall && !decoded.error,
+      });
     }
     return { result: decoded.result, minted };
   }
@@ -466,6 +483,8 @@ export function createCuaSpacesMcpClient({
   readFile = readPrivateFile,
   lstat = fs.lstatSync,
   fetchImpl = globalThis.fetch,
+  timeoutMs,
+  maxResponseBytes,
 } = {}) {
   if (env.COMMANDER_CUA_SPACES_MCP !== '1') {
     throw new CuaSpacesMcpError('COMMANDER_CUA_SPACES_MCP=1 must be explicitly enabled');
@@ -489,5 +508,7 @@ export function createCuaSpacesMcpClient({
     approvedHosts: String(env.COMMANDER_CUA_SPACES_APPROVED_HOSTS || '')
       .split(',').map((x) => x.trim()).filter(Boolean),
     token, fetchImpl,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }),
   });
 }

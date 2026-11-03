@@ -141,7 +141,7 @@ Show client display name, requested OAuth resource/audience, selected scope, dev
 The ordinary ChatGPT web interface should support a grounded, minimal sequence:
 
 1. Discover the first-party Commander App (canonical registered app ID).
-2. Complete OAuth and confirm requested resource. No stdio, Work-only dependency or laptop relay for normal web chat.
+2. Complete OAuth and confirm requested resource. No stdio transport, no paid/work-tier-only dependency and no laptop relay for normal web chat.
 3. Render `machine.workspace.inspect` or existing workspace metadata as an MCP Apps card if the host supports it; text-only clients receive useful structured data.
 4. Present a selected explicit device, repo/root/dirty state and proposed bounded action.
 5. Invoke real approved tools; show result and audit/verification.

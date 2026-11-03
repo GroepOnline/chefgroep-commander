@@ -37,11 +37,28 @@ test('CI and CodeQL expose an explicit shared OCI fallback selected by variable 
 });
 
 test('fallback dispatch uses the admitted shared OCI group for both required workflows', () => {
-  assert.match(script, /gh workflow run ci\.yml/);
-  assert.match(script, /gh workflow run codeql\.yml/);
+  assert.match(script, /workflows=\(ci\.yml codeql\.yml\)/);
+  assert.match(script, /gh workflow run "\$workflow"/);
   assert.match(script, /runner_group="chefgroep-ci-ephemeral"/);
   assert.doesNotMatch(script, /\bsudo\s+/);
   assert.match(readme, /chefgroep-ci-ephemeral/);
   assert.match(readme, /chefgroep-ci-oci/);
   assert.match(readme, /scripts\/ci\/dispatch-oci-fallback\.sh/);
+});
+
+test('fallback dispatch pins one resolved commit and refuses split-head evidence', () => {
+  assert.match(
+    script,
+    /gh api "repos\/\$\{repo\}\/commits\/\$\{ref\}"/,
+    'branch ref is resolved to an immutable SHA before any dispatch'
+  );
+  assert.match(script, /workflow_dispatch/, 'each workflow is preflighted for the trigger');
+  assert.match(script, /ref=\$\{sha\}/, 'preflight reads the workflow at the pinned commit');
+  assert.match(script, /headSHA/, 'dispatched runs are verified against the resolved SHA');
+  assert.match(script, /expected %s/, 'a moved ref fails closed instead of accepting split evidence');
+});
+
+test('fallback CI and CodeQL runs on one ref never cancel each other across event types', () => {
+  assert.match(ci, /group: ci-\$\{\{ github\.workflow \}\}-\$\{\{ github\.ref \}\}-\$\{\{ github\.event_name \}\}/);
+  assert.match(codeql, /group: codeql-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}-\$\{\{ github\.event_name \}\}/);
 });

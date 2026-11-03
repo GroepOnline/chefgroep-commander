@@ -592,3 +592,98 @@ test('CUA Spaces accepts SSE comments between data lines and metadata on final f
   assert.equal((await c.connect()).ready, true);
   await c.close();
 });
+
+test('CUA Spaces closes cleanly when the server does not support explicit DELETE (405)', async () => {
+  const api = server();
+  const c = client(api);
+  await c.connect();
+  api.setResponseHook((url, init) =>
+    init.method === 'DELETE' ? new Response(null, { status: 405 }) : null);
+  assert.deepEqual(await c.close(), { closed: true });
+  assert.deepEqual(await c.close(), { closed: true, alreadyClosed: true });
+  assert.equal(api.log.filter((item) => item.method === 'DELETE').length, 1);
+});
+
+test('CUA Spaces marks a malformed tools/call reply ambiguous and never replays the effect', async () => {
+  const api = server();
+  const c = client(api);
+  await c.connect();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    return body.method === 'tools/call'
+      ? new Response('this is not a json-rpc reply', {
+          status: 200, headers: { 'Content-Type': 'application/json' },
+        })
+      : null;
+  });
+  const error = await c.callTool({ name: 'click', arguments: { pid: 12, window_id: 13 } }).then(
+    () => { throw new Error('must reject'); },
+    (rejected) => rejected
+  );
+  assert.ok(error instanceof CuaSpacesMcpError);
+  assert.equal(error.ambiguous, true, 'a dispatched effect with an unverifiable reply is ambiguous');
+  assert.equal(error.recoveryRequired, true);
+  const before = api.log.length;
+  await assert.rejects(
+    c.callTool({ name: 'click', arguments: { pid: 12, window_id: 13 } }),
+    CuaSpacesMcpError
+  );
+  assert.equal(api.log.length, before, 'ambiguous outcomes are never auto-replayed');
+  assert.deepEqual(await c.close(), { closed: true });
+});
+
+test('CUA Spaces keeps a JSON-RPC error a definite rejection, not an ambiguous outcome', async () => {
+  const api = server();
+  const c = client(api);
+  await c.connect();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    return body.method === 'tools/call'
+      ? respond({ jsonrpc: '2.0', id: body.id, error: { code: -32603, message: 'denied' } })
+      : null;
+  });
+  const error = await c.callTool({ name: 'click', arguments: { pid: 12, window_id: 13 } }).then(
+    () => { throw new Error('must reject'); },
+    (rejected) => rejected
+  );
+  assert.ok(error instanceof CuaSpacesMcpError);
+  assert.equal(error.ambiguous, false, 'a definite server rejection is not ambiguous');
+  assert.deepEqual(await c.close(), { closed: true });
+});
+
+test('createCuaSpacesMcpClient forwards bounded response and timeout limits', async () => {
+  const api = server();
+  const c = createCuaSpacesMcpClient({
+    env: {
+      COMMANDER_CUA_SPACES_MCP: '1',
+      COMMANDER_CUA_SPACES_MCP_URL: URL,
+      COMMANDER_CUA_SPACES_BEARER_FILE: '/run/secrets/cua-spaces-bearer',
+      COMMANDER_CUA_SPACES_APPROVED_HOSTS: 'cua-internal.example',
+    },
+    lstat: () => ({ isFile: () => true, isSymbolicLink: () => false, mode: 0o600, size: 44 }),
+    readFile: () => `${TOKEN}\n`,
+    fetchImpl: api.fetch.bind(api),
+    timeoutMs: 5000,
+    maxResponseBytes: 2048,
+  });
+  await c.connect();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    return body.method === 'tools/call'
+      ? respond({ jsonrpc: '2.0', id: body.id,
+          result: { isError: false, structuredContent: { pad: 'x'.repeat(4096) } } })
+      : null;
+  });
+  // The forwarded 2 KiB bound trips where the 64 MiB default would not, and the
+  // dispatched effect stays ambiguous because its outcome is unverifiable.
+  const error = await c.callTool({ name: 'click', arguments: { pid: 12, window_id: 13 } }).then(
+    () => { throw new Error('must reject'); },
+    (rejected) => rejected
+  );
+  assert.match(error.message, /exceeds size budget/);
+  assert.equal(error.ambiguous, true);
+  assert.deepEqual(await c.close(), { closed: true });
+});

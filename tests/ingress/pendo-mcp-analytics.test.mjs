@@ -65,12 +65,15 @@ test('explicit Pendo opt-in fails closed: no fake analytics or credential reflec
     PENDO_MCP_AGENT_ID: 'secret-pendo-agent-value',
     PENDO_MCP_DATA_PROCESSING_APPROVED: 'true',
   };
-  const response = await workerFetch(request(), env, {});
+  const req = request();
+  req.headers.set('authorization', 'Bearer secret-probe-value');
+  const response = await workerFetch(req, env, {});
   assert.equal(response.status, 503);
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const body = await response.text();
   assert.equal(body, PENDO_MCP_ANALYTICS_UNVERIFIED);
   assert.doesNotMatch(body, /secret-pendo-app-value|secret-pendo-agent-value/);
+  assert.doesNotMatch(body, /secret-probe-value/, 'inbound bearer material is never reflected');
 });
 
 test('loopback restriction precedes Pendo check, authenticated local_action remains unchanged', async () => {
