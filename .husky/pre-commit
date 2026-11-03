@@ -1,5 +1,9 @@
 # Format staged source first, then regenerate from the formatted content.
 npx lint-staged
+# Fail closed when a graph input or output differs between index and worktree:
+# the generator fingerprints worktree contents, so partially staged inputs
+# would commit outputs that describe source outside this commit.
+node scripts/check-graph-staging.mjs
 # Stage only known generated paths; do not stage unrelated user changes.
 node scripts/generate-agent-graph.mjs
 node scripts/generate-agent-graph.mjs --check

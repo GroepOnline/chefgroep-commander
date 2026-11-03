@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { GRAPH_OUTPUTS } from './agent-graph-inputs.mjs';
 
 export const FOUNDATION_LEFTOVER_REFS = Object.freeze([
   'feat/async-execution-runtime',
@@ -158,6 +159,13 @@ function isSettingsPath(filePath) {
   return filePath === SETTINGS_PATH || filePath.endsWith(`/${SETTINGS_PATH}`);
 }
 
+// Regenerated graph outputs are derived artifacts, not unique behavior. A
+// branch whose only remaining diff is stale generated output must not be
+// classified unique: regenerate from main instead of opening a PR.
+function isGeneratedGraphPath(filePath) {
+  return GRAPH_OUTPUTS.includes(filePath);
+}
+
 export function analyzeTwoDot({ repoDir, baseRef, ref }) {
   const gitBase = resolveGitRef(repoDir, baseRef);
   const gitRef = resolveGitRef(repoDir, ref);
@@ -174,8 +182,11 @@ export function analyzeTwoDot({ repoDir, baseRef, ref }) {
     .split('\0')
     .filter(Boolean);
   const addsOnBranchPaths = restricted.filter((row) => row.added > 0);
-  const productAdds = addsOnBranchPaths.filter((row) => !isSettingsPath(row.path));
+  const productAdds = addsOnBranchPaths.filter(
+    (row) => !isSettingsPath(row.path) && !isGeneratedGraphPath(row.path)
+  );
   const settingsAdds = addsOnBranchPaths.filter((row) => isSettingsPath(row.path));
+  const generatedAdds = addsOnBranchPaths.filter((row) => isGeneratedGraphPath(row.path));
   const settingsOnBranch = branchPaths.some((filePath) => isSettingsPath(filePath));
   const settingsRemaining = restricted.some((row) => isSettingsPath(row.path));
   const netAdditiveProduct = productAdds.some((row) => row.added > row.deleted);
@@ -187,6 +198,7 @@ export function analyzeTwoDot({ repoDir, baseRef, ref }) {
     threeDotEmpty: threeDotPaths.length === 0,
     addsBehavior: productAdds.length > 0,
     addsSettingsOnly: productAdds.length === 0 && settingsAdds.length > 0,
+    addsGeneratedOnly: productAdds.length === 0 && generatedAdds.length > 0,
     netAdditiveProduct,
     deletesMainOwned: twoDotRows.some((row) => row.deleted > 0),
     touchesSettings: twoDotRows.some((row) => isSettingsPath(row.path)),
@@ -313,6 +325,21 @@ function classifyOne(rawRef, ctx) {
       reason: foundationLeftover
         ? 'FOUNDATION landed/superseded leftover (#65 table); ahead-count is not uniqueness'
         : `merged PR #${merged.pr} leftover; three-dot stats are not uniqueness`,
+      stats: uniquenessStats(analysis),
+    };
+  }
+
+  if (analysis.addsGeneratedOnly) {
+    return {
+      ref,
+      class: 'B',
+      disposition: 'leftover',
+      pruneEligible: false,
+      landCandidate: false,
+      missingPr: false,
+      prs,
+      reason:
+        'remaining unique-diff is regenerated graph output; regenerate from main, do not open a PR',
       stats: uniquenessStats(analysis),
     };
   }
