@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-mcp-cloudflare",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "description": "Loopback Cloudflare Worker MCP surface for Commander contract facts. local_action is disabled behind ChefGroep Auth. Not commander-gateway and not a device daemon.",
