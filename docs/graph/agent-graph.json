@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "16de0a8c4ea28fd19be513f934e803f8ff8833873d524ac7c050d3b26b9ea50d",
+  "input_sha256": "f38fa34b1d04fd42837cd33897f1547ac6dfa6204fefacbf0a50ed73722f4f7d",
   "source_files": 170,
-  "test_files": 193,
+  "test_files": 194,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -603,6 +603,14 @@
       "label": "ci/cloud-agent-environment.test.mjs",
       "kind": "test",
       "source": "tests/ci/cloud-agent-environment.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/codeql-upload-gate.test.mjs",
+      "label": "ci/codeql-upload-gate.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/codeql-upload-gate.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
