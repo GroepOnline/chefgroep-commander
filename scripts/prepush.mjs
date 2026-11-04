@@ -151,6 +151,9 @@ export function main(argv = process.argv.slice(2)) {
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
     { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
+    // ci-failure class guard: ungated CodeQL SARIF uploads fail on this
+    // GHAS-free org (solutions/codeql-sarif-upload-needs-ghas).
+    { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
   ];
   if (tests === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
