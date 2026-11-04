@@ -103,6 +103,7 @@ node --check scripts/package-release-companions.mjs
 node --test --test-reporter spec scripts/ci/package-release-companions.test.mjs
 ```
 
-The tool is opt-in. Repository integration should add both new `.mjs` files to
-the explicit root lint script and the test file to root `test` and `test:release`.
+The tool is opt-in. Canonical lint discovery includes its source and tests.
+The `scripts/ci/*.test.mjs` glob runs its regressions in root `test` and
+`test:release`. A standalone script-test change widens local pre-push to the full suite.
 No publisher workflow change is implied or authorized by this tool.

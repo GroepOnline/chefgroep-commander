@@ -409,6 +409,33 @@ test('existing output and dangling symlink are never overwritten', (t) => {
   assert.equal(fs.readlinkSync(file), 'missing');
 });
 
+for (const suffix of ['', '.sha256']) {
+  test(`release ${suffix ? 'sidecar' : 'archive'} FIFO fails closed without blocking`, (t) => {
+    const info = fixture(t);
+    makeAssets(info);
+    const file = path.join(info.dist, nativeName(info)) + suffix;
+    fs.unlinkSync(file);
+    run('mkfifo', [file]);
+    const module = new URL('../package-release-companions.mjs', import.meta.url).href;
+    const result = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import { buildReleaseCompanions } from ${JSON.stringify(module)};
+      buildReleaseCompanions(${JSON.stringify({ root: info.root, dist: info.dist, tag: TAG, sha: info.commit })});
+    `,
+      ],
+      { encoding: 'utf8', timeout: 3000, killSignal: 'SIGKILL' }
+    );
+    assert.notEqual(result.error?.code, 'ETIMEDOUT', 'opening a FIFO must not block');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /regular bounded file required/);
+    noOutputs(info);
+  });
+}
+
 test('archive input symlinks fail closed', (t) => {
   const info = fixture(t);
   makeAssets(info);

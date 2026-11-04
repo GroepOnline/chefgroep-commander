@@ -16,7 +16,10 @@ function ensure(condition, reason) {
   if (!condition) throw new Error(reason);
 }
 function read(file) {
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+  const fd = fs.openSync(
+    file,
+    fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+  );
   try {
     const stat = fs.fstatSync(fd);
     ensure(

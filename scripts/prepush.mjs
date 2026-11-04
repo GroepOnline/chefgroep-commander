@@ -39,6 +39,8 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
     return tests.length > 0;
   };
   for (const file of changed) {
+    // local-verify accepts only tests/... paths; standalone script tests need npm test.
+    if (/^scripts\/ci\/[^/]+\.test\.mjs$/.test(file)) return null;
     // Manifests can change the runtime of any suite; no safe focused mapping.
     if (['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc'].includes(file)) {
       return null;
@@ -55,8 +57,11 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
       if (!dirs.every(addDir)) return null;
       continue;
     }
-    if (file.startsWith('scripts/ci/') || file.startsWith('.husky/') ||
-      /^scripts\/(prepush|local-verify)\.mjs$/.test(file)) {
+    if (
+      file.startsWith('scripts/ci/') ||
+      file.startsWith('.husky/') ||
+      /^scripts\/(prepush|local-verify)\.mjs$/.test(file)
+    ) {
       if (!addDir('tests/ci')) return null;
       continue;
     }
@@ -67,8 +72,8 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
     // Only explicitly documentation-only changes can skip Node tests.
     // Workflow YAML, shell/Rust sources, config and unrecognised paths can
     // change CI or runtime behaviour; they must fail closed to the full suite.
-    if (/^(?:docs|wiki|droid-wiki)\//.test(file) ||
-        /\.mdx?$/.test(file) || file === 'LICENSE') continue;
+    if (/^(?:docs|wiki|droid-wiki)\//.test(file) || /\.mdx?$/.test(file) || file === 'LICENSE')
+      continue;
     return null;
   }
   return [...found].sort();
