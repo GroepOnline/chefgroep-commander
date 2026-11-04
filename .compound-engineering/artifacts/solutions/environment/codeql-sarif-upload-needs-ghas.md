@@ -45,8 +45,13 @@ every PR repeatedly and was auto-filed as GH issues #276-295
 1. Before changing `codeql.yml` or adding `codeql-action` upload steps to any
    workflow, keep `upload: never` on `analyze` and gate each `upload-sarif` step
    on exactly `vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'`.
-   `scripts/ci/check-codeql-upload-gate.mjs` enforces this during local pre-push;
-   the full GitHub CodeQL run independently verifies analysis and archival.
+   `scripts/ci/check-codeql-upload-gate.mjs` parses every workflow as YAML and
+   checks this. It runs in the local pre-push hook and in the `quality` job of
+   `ci.yml` (step `CodeQL SARIF upload gate`); CI installs with
+   `npm ci --ignore-scripts` and `HUSKY=0`, so the hook alone never runs there.
+   The gate is a static check of workflow source. It does not verify GitHub
+   entitlement, and a successful CodeQL run only shows that analysis and SARIF
+   archival completed.
 2. To inspect findings without code-scanning entitlement, download the
    `codeql-sarif-<lang>-<run_id>-<run_attempt>` workflow artifact and inspect
    the SARIF locally.

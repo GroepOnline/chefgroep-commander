@@ -117,6 +117,8 @@ jobs:
           git diff --check "$BASE_SHA" "$HEAD_SHA"
       - name: Workflow lint
         run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
+      - name: CodeQL SARIF upload gate
+        run: node scripts/ci/check-codeql-upload-gate.mjs
       - name: Shell lint
         run: find scripts deploy -type f -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning -x
 

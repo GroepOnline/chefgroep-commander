@@ -4,82 +4,82 @@
 // upload:never or conditional cannot conceal an unguarded upload step.
 // GitHub code-scanning entitlement is opt-in through the repository variable
 // CODEQL_SARIF_UPLOAD_ENABLED; absent/false means local SARIF artifacts only.
+//
+// Workflows are parsed as YAML rather than line-matched: flow mappings, quoted
+// keys, block/folded scalars, anchors, aliases and merge keys are all legal
+// GitHub workflow syntax and a line matcher fails open on them.
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseDocument } from 'yaml';
 
 const workflowsDir = fileURLToPath(new URL('../../.github/workflows', import.meta.url));
-const stepStart = /^( *)- [A-Za-z_][\w-]*:/;
-const analyzeAction = /github\/codeql-action\/analyze@/;
-const uploadAction = /github\/codeql-action\/upload-sarif@/;
-const safeUploadCondition = /^(?:\x24\x7b\x7b\s*)?vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'(?:\s*\}\})?\s*(?:#.*)?$/;
+// GitHub resolves owner/repo of `uses:` case-insensitively.
+const codeqlAction = /github\/codeql-action\/(analyze|upload-sarif)@/i;
+const safeUploadCondition =
+  /^\s*(?:vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'|\$\{\{\s*vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'\s*\}\})\s*$/;
 
-// Follow each YAML list item's indentation instead of assuming a fixed column.
-// This prevents adjacent CodeQL steps from being mistaken for one step.
-function yamlStepBlocks(lines) {
-  const starts = lines.flatMap((line, index) => {
-    const match = line.match(stepStart);
-    return match ? [{ index, indent: match[1].length }] : [];
-  });
-  return starts.map((start, n) => {
-    const end = starts.slice(n + 1).find((item) => item.indent <= start.indent)?.index ?? lines.length;
-    return { indent: start.indent, lines: lines.slice(start.index, end) };
-  });
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+function stepPath(trail) {
+  return trail.length === 5 && trail[0] === 'jobs' && trail[2] === 'steps';
 }
 
-function ownField(step, field) {
-  const start = new RegExp('^ {' + step.indent + '}- ' + field + ':\\s*(.*)$');
-  const child = new RegExp('^ {' + (step.indent + 2) + '}' + field + ':\\s*(.*)$');
-  for (let index = 0; index < step.lines.length; index += 1) {
-    const match = step.lines[index].match(index === 0 ? start : child);
-    if (match) return { index, value: match[1], indent: step.indent + 2 };
+function checkStep(step, label, file, problems) {
+  const action = step.uses.match(codeqlAction)[1].toLowerCase();
+  if (action === 'analyze') {
+    if (!isObject(step.with) || step.with.upload !== 'never') {
+      problems.push(file + ': ' + label + ': CodeQL analyze step must set its own with.upload: never');
+    }
+  } else if (typeof step.if !== 'string' || !safeUploadCondition.test(step.if)) {
+    problems.push(file + ': ' + label + ": CodeQL upload-sarif step requires CODEQL_SARIF_UPLOAD_ENABLED == 'true'");
   }
-  return null;
 }
 
-function hasContinuedCondition(step, condition) {
-  for (let index = condition.index + 1; index < step.lines.length; index += 1) {
-    const line = step.lines[index];
-    if (!line.trim() || /^\s*#/.test(line)) continue;
-    // YAML folds indented continuation lines into a plain scalar.
-    // A safe first line must not mask an unguarded multiline condition.
-    return line.match(/^ */)[0].length > condition.indent;
+// Every CodeQL action reference must sit in a jobs.<id>.steps[].uses field,
+// where it is validated. A reference anywhere else (a misplaced key, a
+// reusable-workflow `uses`, a template block) cannot be proven safe and is
+// reported instead of ignored. Step `run:` scripts are shell text, not actions.
+function walk(node, trail, file, problems) {
+  if (typeof node === 'string') {
+    if (!codeqlAction.test(node)) return;
+    if (stepPath(trail) && trail[4] === 'run') return;
+    if (!(stepPath(trail) && trail[4] === 'uses')) {
+      problems.push(file + ': unverifiable CodeQL action reference at ' + trail.join('.'));
+    }
+    return;
   }
-  return false;
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => walk(item, [...trail, index], file, problems));
+    return;
+  }
+  if (!isObject(node)) return;
+  if (trail.length === 4 && trail[0] === 'jobs' && trail[2] === 'steps' &&
+      typeof node.uses === 'string' && codeqlAction.test(node.uses)) {
+    const label = 'jobs.' + trail[1] + '.steps[' + trail[3] + ']';
+    checkStep(node, label, file, problems);
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (codeqlAction.test(key)) {
+      problems.push(file + ': unverifiable CodeQL action reference in key at ' + [...trail, key].join('.'));
+    }
+    walk(value, [...trail, key], file, problems);
+  }
 }
 
 export function validateWorkflow(text, file = 'workflow.yml') {
-  const lines = text.split(/\r?\n/);
-  const problems = [];
-
-  for (const step of yamlStepBlocks(lines)) {
-    const uses = ownField(step, 'uses')?.value.split(/\s+#/)[0].trim() ?? '';
-    if (!analyzeAction.test(uses) && !uploadAction.test(uses)) continue;
-
-    if (analyzeAction.test(uses)) {
-      const withField = ownField(step, 'with');
-      let uploadLine = false;
-      if (withField) {
-        for (const line of step.lines.slice(withField.index + 1)) {
-          if (!line.trim() || /^\s*#/.test(line)) continue;
-          const indent = line.match(/^ */)[0].length;
-          if (indent <= withField.indent) break;
-          if (indent === withField.indent + 2 && /^ *upload:\s*never\s*(?:#.*)?$/.test(line)) {
-            uploadLine = true;
-          }
-        }
-      }
-      if (!uploadLine) {
-        problems.push(file + ': CodeQL analyze step must set its own with.upload: never');
-      }
-    }
-    if (uploadAction.test(uses)) {
-      const condition = ownField(step, 'if');
-      if (!condition || !safeUploadCondition.test(condition.value) || hasContinuedCondition(step, condition)) {
-        problems.push(file + ": CodeQL upload-sarif step requires CODEQL_SARIF_UPLOAD_ENABLED == 'true'");
-      }
-    }
+  const doc = parseDocument(text, { merge: true, prettyErrors: false });
+  if (doc.errors.length) {
+    return [file + ': unparseable workflow YAML: ' + doc.errors[0].message.split('\n')[0]];
   }
+  let data;
+  try {
+    data = doc.toJS({ maxAliasCount: 1000 });
+  } catch (error) {
+    return [file + ': unparseable workflow YAML: ' + String(error.message).split('\n')[0]];
+  }
+  const problems = [];
+  walk(data, [], file, problems);
   return problems;
 }
 
