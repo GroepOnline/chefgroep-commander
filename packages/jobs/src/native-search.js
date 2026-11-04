@@ -3,6 +3,17 @@ import { buildChildEnv } from './env.js';
 import { normalizeMaxResults } from './search-limits.js';
 import { assertSearchPattern } from './search-pattern.js';
 
+// e75d7fb4: mirror the facade's per-file byte cap; the native engine clamps
+// to the same ceiling (crates/commanderd/src/search.rs MAX_FILE_BYTES).
+const MAX_SEARCH_FILE_BYTES = 16 * 1024 * 1024;
+
+function normalizeMaxFileBytes(value) {
+  if (value == null) return MAX_SEARCH_FILE_BYTES;
+  const raw = Number(value);
+  if (!Number.isFinite(raw) || raw < 0) return MAX_SEARCH_FILE_BYTES;
+  return Math.min(MAX_SEARCH_FILE_BYTES, Math.trunc(raw));
+}
+
 export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_000 } = {}) {
   if (!commanderdPath) throw new Error('commanderdPath is required');
   if (!request?.rootPath || request?.pattern == null || !request?.searchType) {
@@ -16,6 +27,7 @@ export function searchWithCommanderd({ commanderdPath, request, timeoutMs = 30_0
   const nativeRequest = {
     ...request,
     maxResults: normalizeMaxResults(request.maxResults),
+    maxFileBytes: normalizeMaxFileBytes(request.maxFileBytes),
     timeout: effectiveTimeoutMs,
   };
   return new Promise((resolve, reject) => {
