@@ -1,0 +1,165 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      body {
+        margin: 0;
+        font-family: ui-monospace, monospace;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+      }
+      .cell {
+        padding: 16px 6px;
+        text-align: center;
+      }
+      .light {
+        background: #fafafa;
+      }
+      .dark {
+        background: #14161a;
+        color: #eee;
+      }
+      .icon {
+        width: 56px;
+        height: 56px;
+        margin-bottom: 6px;
+      }
+      .icon svg {
+        width: 56px;
+        height: 56px;
+      }
+      .label {
+        font-size: 9px;
+        opacity: 0.7;
+        word-break: break-all;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grid light">
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="chefgroep-arena"></div>
+        <div class="label">chefgroep-arena</div>
+      </div>
+      <div class="cell">
+        <div
+          class="icon"
+          style="color: #111"
+          data-svg="chefgroep-commander-compound-engineering"
+        ></div>
+        <div class="label">chefgroep-commander-compound-engineering</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-connect"></div>
+        <div class="label">commander-connect</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-desktop"></div>
+        <div class="label">commander-desktop</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-execution"></div>
+        <div class="label">commander-execution</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-files"></div>
+        <div class="label">commander-files</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-jobs"></div>
+        <div class="label">commander-jobs</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-release"></div>
+        <div class="label">commander-release</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-targets"></div>
+        <div class="label">commander-targets</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-tasks"></div>
+        <div class="label">commander-tasks</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-webmcp"></div>
+        <div class="label">commander-webmcp</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="commander-workspace"></div>
+        <div class="label">commander-workspace</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #111" data-svg="verify-chefgroep-commander"></div>
+        <div class="label">verify-chefgroep-commander</div>
+      </div>
+    </div>
+    <div class="grid dark">
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="chefgroep-arena"></div>
+        <div class="label">chefgroep-arena</div>
+      </div>
+      <div class="cell">
+        <div
+          class="icon"
+          style="color: #eee"
+          data-svg="chefgroep-commander-compound-engineering"
+        ></div>
+        <div class="label">chefgroep-commander-compound-engineering</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-connect"></div>
+        <div class="label">commander-connect</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-desktop"></div>
+        <div class="label">commander-desktop</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-execution"></div>
+        <div class="label">commander-execution</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-files"></div>
+        <div class="label">commander-files</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-jobs"></div>
+        <div class="label">commander-jobs</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-release"></div>
+        <div class="label">commander-release</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-targets"></div>
+        <div class="label">commander-targets</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-tasks"></div>
+        <div class="label">commander-tasks</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-webmcp"></div>
+        <div class="label">commander-webmcp</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="commander-workspace"></div>
+        <div class="label">commander-workspace</div>
+      </div>
+      <div class="cell">
+        <div class="icon" style="color: #eee" data-svg="verify-chefgroep-commander"></div>
+        <div class="label">verify-chefgroep-commander</div>
+      </div>
+    </div>
+    <script>
+      for (const el of document.querySelectorAll("[data-svg]")) {
+        const r = await fetch(el.dataset.svg + ".svg");
+        el.innerHTML = await r.text();
+      }
+    </script>
+  </body>
+</html>
