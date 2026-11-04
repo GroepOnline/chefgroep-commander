@@ -54,8 +54,9 @@ test('fallback dispatch pins one resolved commit and refuses split-head evidence
   );
   assert.match(script, /workflow_dispatch/, 'each workflow is preflighted for the trigger');
   assert.match(script, /ref=\$\{sha\}/, 'preflight reads the workflow at the pinned commit');
-  assert.match(script, /headSHA/, 'dispatched runs are verified against the resolved SHA');
-  assert.match(script, /expected %s/, 'a moved ref fails closed instead of accepting split evidence');
+  assert.match(script, /headSha/, 'dispatched runs are verified against the resolved SHA');
+  assert.match(script, /row\.headSha === want/, 'only a run pinned to this dispatch verifies');
+  assert.match(script, /became visible at %s/, 'an invisible or foreign-only dispatch fails closed');
 });
 
 test('fallback CI and CodeQL runs on one ref never cancel each other across event types', () => {

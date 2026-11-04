@@ -47,31 +47,31 @@ for workflow in "${workflows[@]}"; do
 done
 
 # The ref may advance between resolve and dispatch; only a run pinned to the
-# resolved SHA counts as evidence for this commit.
+# resolved SHA counts as evidence for this commit. Foreign dispatches in the
+# same window are ignored rather than prematurely rejecting a valid dispatch.
 verify_run() {
   local workflow="$1" attempts=18
-  local runs run_sha
+  local runs matched seen
   for ((i = 0; i < attempts; i += 1)); do
     runs="$(gh run list --repo "$repo" --workflow "$workflow" --branch "$ref" \
-      --event workflow_dispatch --limit 10 --json databaseId,headSHA,createdAt)"
-    run_sha="$(printf '%s' "$runs" | node -e '
+      --event workflow_dispatch --limit 10 --json databaseId,headSha,createdAt)"
+    read -r matched seen < <(printf '%s' "$runs" | node -e '
       const rows = JSON.parse(require("fs").readFileSync(0, "utf8"));
       const cutoff = Date.parse(process.argv[1]) - 30000;
-      const hit = rows.find((row) => Date.parse(row.createdAt) >= cutoff);
-      process.stdout.write(hit ? hit.headSHA : "");
-    ' "$dispatched_at")"
-    if [[ -n "$run_sha" ]]; then
-      if [[ "$run_sha" == "$sha" ]]; then
-        printf '%s dispatched on resolved head %s\n' "$workflow" "$sha" >&2
-        return 0
-      fi
-      printf 'error: %s dispatched on %s, expected %s; the ref moved between resolve and dispatch\n' \
-        "$workflow" "$run_sha" "$sha" >&2
-      return 1
+      const want = process.argv[2];
+      const recent = rows.filter((row) => Date.parse(row.createdAt) >= cutoff);
+      const ours = recent.find((row) => row.headSha === want);
+      process.stdout.write((ours ? "match" : "none") + " " +
+        (recent.length ? recent.map((row) => String(row.headSha).slice(0, 12)).join(",") : "-") + "\n");
+    ' "$dispatched_at" "$sha")
+    if [[ "$matched" == "match" ]]; then
+      printf '%s dispatched on resolved head %s\n' "$workflow" "$sha" >&2
+      return 0
     fi
     sleep 5
   done
-  printf 'error: no workflow_dispatch run for %s became visible; inspect manually\n' "$workflow" >&2
+  printf 'error: no workflow_dispatch run for %s became visible at %s (saw: %s); inspect manually\n' \
+    "$workflow" "$sha" "$seen" >&2
   return 1
 }
 

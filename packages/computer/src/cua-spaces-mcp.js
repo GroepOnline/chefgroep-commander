@@ -317,8 +317,18 @@ export class CuaSpacesMcpClient {
     }
     if (decoded.error || !decoded.result || typeof decoded.result !== 'object' ||
       Array.isArray(decoded.result)) {
+      // Only a well-formed JSON-RPC error object with no simultaneous result
+      // proves the server rejected the dispatched effect; malformed errors or
+      // error+result replies leave the outcome unverifiable and ambiguous.
+      const definiteRejection =
+        decoded.error !== null &&
+        typeof decoded.error === 'object' &&
+        !Array.isArray(decoded.error) &&
+        typeof decoded.error.code === 'number' &&
+        typeof decoded.error.message === 'string' &&
+        decoded.result == null;
       throw new CuaSpacesMcpError('Cua Spaces MCP returned an error or invalid result', {
-        ambiguous: effectCall && !decoded.error,
+        ambiguous: effectCall && !definiteRejection,
       });
     }
     return { result: decoded.result, minted };

@@ -659,6 +659,45 @@ test('CUA Spaces marks a mid-stream transport failure on tools/call ambiguous to
   assert.deepEqual(await c.close(), { closed: true });
 });
 
+test('CUA Spaces treats error-plus-result and malformed errors on tools/call as ambiguous', async () => {
+  // A reply carrying both a well-formed error and a result is malformed: it
+  // cannot prove the server rejected the dispatched effect.
+  const apiBoth = server();
+  const cBoth = client(apiBoth);
+  await cBoth.connect();
+  apiBoth.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    return body.method === 'tools/call'
+      ? respond({ jsonrpc: '2.0', id: body.id, error: { code: -32603, message: 'denied' }, result: { ok: true } })
+      : null;
+  });
+  const bothError = await cBoth.callTool({ name: 'click', arguments: { pid: 1, window_id: 2 } }).then(
+    () => { throw new Error('must reject'); },
+    (rejected) => rejected
+  );
+  assert.equal(bothError.ambiguous, true, 'error+result cannot prove rejection');
+  assert.deepEqual(await cBoth.close(), { closed: true });
+
+  // A non-object error payload is malformed for the same reason.
+  const apiStr = server();
+  const cStr = client(apiStr);
+  await cStr.connect();
+  apiStr.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    return body.method === 'tools/call'
+      ? respond({ jsonrpc: '2.0', id: body.id, error: 'failed' })
+      : null;
+  });
+  const strError = await cStr.callTool({ name: 'click', arguments: { pid: 1, window_id: 2 } }).then(
+    () => { throw new Error('must reject'); },
+    (rejected) => rejected
+  );
+  assert.equal(strError.ambiguous, true, 'a non-object error does not prove rejection');
+  assert.deepEqual(await cStr.close(), { closed: true });
+});
+
 test('CUA Spaces keeps a JSON-RPC error a definite rejection, not an ambiguous outcome', async () => {
   const api = server();
   const c = client(api);

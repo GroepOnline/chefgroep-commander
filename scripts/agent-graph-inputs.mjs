@@ -24,10 +24,12 @@ export function listTrackedFiles(root) {
     .sort();
 }
 
-// Declared input set before the worktree-existence filter. The staging
-// contract guards this set: a tracked input deleted only in the working tree
-// must still fail the contract, which computeInputs' existsSync filter would
-// silently drop. The generator hashes computeInputs (existing files only).
+// Declared input set restricted to git-tracked paths, before the
+// worktree-existence filter. The staging contract guards this set: a tracked
+// input deleted only in the working tree must still fail the contract, while
+// an input staged for deletion and recreated untracked is consistently
+// excluded from both the fingerprint and the guard. The generator hashes
+// computeInputs (existing files only).
 export function graphInputPaths(root, tracked = listTrackedFiles(root)) {
   const source = tracked.filter(
     (p) =>
@@ -60,7 +62,9 @@ export function graphInputPaths(root, tracked = listTrackedFiles(root)) {
       'crates/protocol/Cargo.toml',
       ...tracked.filter((p) => /^packages\/[^/]+\/package\.json$/.test(p)),
     ]),
-  ].sort();
+  ]
+    .filter((p) => tracked.includes(p))
+    .sort();
 }
 
 export function computeInputs(root, tracked = listTrackedFiles(root)) {

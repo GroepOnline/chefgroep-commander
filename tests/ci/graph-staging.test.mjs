@@ -8,6 +8,7 @@ import test from 'node:test';
 import {
   computeInputs,
   GRAPH_OUTPUTS,
+  graphInputPaths,
   listTrackedFiles,
 } from '../../scripts/agent-graph-inputs.mjs';
 import { unstagedGraphPaths } from '../../scripts/check-graph-staging.mjs';
@@ -101,6 +102,19 @@ test('worktree-deleted graph input is refused: the index still tracks it', (t) =
   // slip past the contract via the generator's worktree-existence filter.
   fs.rmSync(path.join(dir, 'packages/gateway/src/web-app.mjs'));
   assert.deepEqual(unstagedGraphPaths(dir), ['packages/gateway/src/web-app.mjs']);
+});
+
+test('input staged for deletion and recreated untracked is consistently excluded', (t) => {
+  const dir = buildRepo();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Index deletion + untracked recreation: the commit will not contain the
+  // path, so it is neither guarded nor fingerprinted — untracked replacements
+  // must not be admitted as inputs.
+  git(dir, ['rm', '-q', '--cached', 'packages/gateway/src/web-app.mjs']);
+  writeFile(dir, 'packages/gateway/src/web-app.mjs', 'export const origin = 9;\n');
+  assert.ok(!graphInputPaths(dir).includes('packages/gateway/src/web-app.mjs'));
+  assert.ok(!computeInputs(dir).includes('packages/gateway/src/web-app.mjs'));
+  assert.deepEqual(unstagedGraphPaths(dir), []);
 });
 
 test('unstaged generated output is refused: staged outputs must match the worktree fingerprint', (t) => {
