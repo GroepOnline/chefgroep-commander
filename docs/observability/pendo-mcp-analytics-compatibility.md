@@ -55,8 +55,9 @@ Owner: ChefGroep Engineering. Reviewed 2026-10-25. Intended target:
 ## Verification available in this PR
 
 \`node --test tests/ingress/pendo-mcp-analytics.test.mjs\` covers disabled
-behavior, missing IDs, 503 fail-closed behavior, token non-reflection,
-loopback rejection and unchanged \`local_action\`/health. It does not claim
+behavior, missing IDs, 503 fail-closed behavior, non-reflection of env
+credential values and inbound bearer headers in responses, loopback rejection
+and unchanged \`local_action\`/health. It does not claim
 SDK-level or Pendo end-to-end acceptance.
 
 References: Pendo \`setup-mcp-agent-analytics\` skill, Pendo AI Skills

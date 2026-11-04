@@ -312,6 +312,12 @@ jobs:
           tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$plugin_root" -cf - . | gzip -n > "$plugin"
           (cd dist && sha256sum "$(basename "$plugin")" > "$(basename "$plugin").sha256")
           assets+=("$plugin" "$plugin.sha256")
+          # Count the packaged manifest skills, never a hardcoded note: a catalog
+          # change must not silently fork the release text from the artifact.
+          skill_count="$(node -e '
+            const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            process.stdout.write(String(m.skills.length));
+          ' "$plugin_root/release-manifest.json")"
           # Keep this private client config through image attestation. The pinned
           # OCI reader uses HOME/.docker/config.json rather than DOCKER_CONFIG.
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
@@ -321,7 +327,7 @@ jobs:
           git show "$MAIN_SHA:scripts/publish-release-images.sh" |
             bash -s -- "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
           assets+=(dist/release-image.json)
-          printf '\nPlugin skills: 9 first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' >> "$notes"
+          printf '\nPlugin skills: %s first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' "$skill_count" >> "$notes"
           gh release create "$TAG" "${assets[@]}" \
             --title "ChefGroep Commander ${TAG}" --notes-file "$notes"
       - name: Attest build provenance of the published tarballs

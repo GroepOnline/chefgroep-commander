@@ -47,8 +47,27 @@ function requestOrigin(req, fallbackHost, configuredPublicOrigin = null) {
   const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : fallbackHost;
   // The trusted HTTPS origin is configured by the operator, not inferred from
   // the cloudflared -> loopback HTTP transport or untrusted forwarded headers.
-  if (configuredPublicOrigin && host.toLowerCase() === new URL(configuredPublicOrigin).host.toLowerCase()) {
-    return configuredPublicOrigin;
+  if (configuredPublicOrigin) {
+    const configured = new URL(configuredPublicOrigin);
+    try {
+      // Compare authorities like-for-like: parsing under the configured scheme
+      // drops its default port, so 'host:443' and 'host' are the same origin.
+      // Authority-embedded components (userinfo, path, query, fragment) must
+      // not be smuggled past the match: 'u@host' or 'host/path' stay foreign.
+      const incoming = new URL(`${configured.protocol}//${host}`);
+      if (
+        !incoming.username &&
+        !incoming.password &&
+        (incoming.pathname === '/' || incoming.pathname === '') &&
+        !incoming.search &&
+        !incoming.hash &&
+        incoming.host.toLowerCase() === configured.host.toLowerCase()
+      ) {
+        return configuredPublicOrigin;
+      }
+    } catch {
+      // An unparseable Host header can never match the configured origin.
+    }
   }
   const proto = req.socket?.encrypted ? 'https:' : 'http:';
   try {

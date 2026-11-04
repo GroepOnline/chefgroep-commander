@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "5a00024112f16304f49d3105fbccb2c1aac85a61179f6d6774ca8bd91b0f6aa1",
+  "input_sha256": "36420bef66aa8132a963e0d5430fc72c7266204fa3c2f2c44369ddae8a232519",
   "source_files": 170,
-  "test_files": 192,
+  "test_files": 193,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -151,22 +151,6 @@
       "status": "source-verified"
     },
     {
-      "id": "job:ci:pull_request",
-      "label": "pull_request",
-      "kind": "job",
-      "source": ".github/workflows/ci.yml",
-      "detail": "Declared workflow job, not proof that a compatible runner exists.",
-      "status": "source-verified"
-    },
-    {
-      "id": "job:ci:push",
-      "label": "push",
-      "kind": "job",
-      "source": ".github/workflows/ci.yml",
-      "detail": "Declared workflow job, not proof that a compatible runner exists.",
-      "status": "source-verified"
-    },
-    {
       "id": "job:ci:quality",
       "label": "quality",
       "kind": "job",
@@ -183,40 +167,8 @@
       "status": "source-verified"
     },
     {
-      "id": "job:ci:workflow_dispatch",
-      "label": "workflow_dispatch",
-      "kind": "job",
-      "source": ".github/workflows/ci.yml",
-      "detail": "Declared workflow job, not proof that a compatible runner exists.",
-      "status": "source-verified"
-    },
-    {
-      "id": "job:graph-refresh:push",
-      "label": "push",
-      "kind": "job",
-      "source": ".github/workflows/graph-refresh.yml",
-      "detail": "Declared workflow job, not proof that a compatible runner exists.",
-      "status": "source-verified"
-    },
-    {
       "id": "job:graph-refresh:refresh",
       "label": "refresh",
-      "kind": "job",
-      "source": ".github/workflows/graph-refresh.yml",
-      "detail": "Declared workflow job, not proof that a compatible runner exists.",
-      "status": "source-verified"
-    },
-    {
-      "id": "job:graph-refresh:schedule",
-      "label": "schedule",
-      "kind": "job",
-      "source": ".github/workflows/graph-refresh.yml",
-      "detail": "Declared workflow job, not proof that a compatible runner exists.",
-      "status": "source-verified"
-    },
-    {
-      "id": "job:graph-refresh:workflow_dispatch",
-      "label": "workflow_dispatch",
       "kind": "job",
       "source": ".github/workflows/graph-refresh.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -659,6 +611,14 @@
       "label": "ci/failure-classes.test.mjs",
       "kind": "test",
       "source": "tests/ci/failure-classes.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/graph-staging.test.mjs",
+      "label": "ci/graph-staging.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/graph-staging.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2392,7 +2352,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 63
+          "line": 64
         }
       ]
     },
@@ -2404,7 +2364,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 63
+          "line": 64
         }
       ]
     },
@@ -3276,7 +3236,7 @@
       "evidence": [
         {
           "path": "scripts/package-chatgpt-plugin.mjs",
-          "line": 138
+          "line": 143
         }
       ]
     },
@@ -5744,7 +5704,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 271
+          "line": 272
         }
       ]
     },
@@ -5756,7 +5716,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 328
+          "line": 329
         }
       ]
     },
@@ -5768,7 +5728,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 208
+          "line": 209
         }
       ]
     },
@@ -5780,7 +5740,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 160
+          "line": 161
         }
       ]
     },
@@ -5792,7 +5752,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 122
+          "line": 123
         }
       ]
     },
@@ -5804,31 +5764,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 35
-        }
-      ]
-    },
-    {
-      "from": "workflow:ci",
-      "to": "job:ci:pull_request",
-      "kind": "declares-job",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": ".github/workflows/ci.yml",
-          "line": 6
-        }
-      ]
-    },
-    {
-      "from": "workflow:ci",
-      "to": "job:ci:push",
-      "kind": "declares-job",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": ".github/workflows/ci.yml",
-          "line": 4
+          "line": 36
         }
       ]
     },
@@ -5840,7 +5776,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 63
+          "line": 64
         }
       ]
     },
@@ -5852,31 +5788,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 240
-        }
-      ]
-    },
-    {
-      "from": "workflow:ci",
-      "to": "job:ci:workflow_dispatch",
-      "kind": "declares-job",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": ".github/workflows/ci.yml",
-          "line": 12
-        }
-      ]
-    },
-    {
-      "from": "workflow:graph-refresh",
-      "to": "job:graph-refresh:push",
-      "kind": "declares-job",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": ".github/workflows/graph-refresh.yml",
-          "line": 4
+          "line": 241
         }
       ]
     },
@@ -5889,30 +5801,6 @@
         {
           "path": ".github/workflows/graph-refresh.yml",
           "line": 35
-        }
-      ]
-    },
-    {
-      "from": "workflow:graph-refresh",
-      "to": "job:graph-refresh:schedule",
-      "kind": "declares-job",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": ".github/workflows/graph-refresh.yml",
-          "line": 23
-        }
-      ]
-    },
-    {
-      "from": "workflow:graph-refresh",
-      "to": "job:graph-refresh:workflow_dispatch",
-      "kind": "declares-job",
-      "status": "source-verified",
-      "evidence": [
-        {
-          "path": ".github/workflows/graph-refresh.yml",
-          "line": 25
         }
       ]
     }

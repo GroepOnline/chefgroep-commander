@@ -11,11 +11,17 @@ const PREPUSH = path.join(ROOT, '.husky/pre-push');
 test('pre-commit clears repository-local Git environment before repo-mutating tests', () => {
   const hook = fs.readFileSync(HOOK, 'utf8');
   const lintStaged = hook.indexOf('npx lint-staged');
+  const stagingGuard = hook.indexOf('node scripts/check-graph-staging.mjs');
+  const generate = hook.indexOf('node scripts/generate-agent-graph.mjs\n');
+  const stageOutputs = hook.indexOf('git add -- docs/graph/agent-graph.json');
   const clearGitEnv = hook.indexOf('unset $(git rev-parse --local-env-vars)');
   const typecheck = hook.indexOf('npm run typecheck');
   const tests = hook.indexOf('npm run test');
 
   assert.ok(lintStaged >= 0, 'lint-staged remains the first staged-file gate');
+  assert.ok(stagingGuard > lintStaged, 'staging contract runs after formatting, before generation');
+  assert.ok(generate > stagingGuard, 'outputs regenerate only on a consistent index/worktree pair');
+  assert.ok(stageOutputs > generate, 'known generated paths are staged after regeneration');
   assert.ok(clearGitEnv > lintStaged, 'Git hook-local env is cleared after lint-staged');
   assert.ok(typecheck > clearGitEnv, 'typecheck runs with repository-local Git env cleared');
   assert.equal(tests, -1, 'full test suite moved to .husky/pre-push, not the commit hook');

@@ -25,10 +25,11 @@ permissions:
   pull-requests: read
 
 concurrency:
-  # Stable per PR/ref so a new revision cancels superseded OCI work. Keep a
-  # recovery namespace suffix to avoid reusing the historical wedged plain-ref
-  # group from the admission-hold era.
-  group: ci-${{ github.workflow }}-${{ github.ref }}-oci-recovery-v2
+  # Stable per PR/ref/event so a new revision cancels superseded OCI work
+  # without a push cancelling a deliberately dispatched run on the same ref.
+  # Keep a recovery namespace suffix to avoid reusing the historical wedged
+  # plain-ref group from the admission-hold era.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-oci-recovery-v2
   cancel-in-progress: true
 
 jobs:

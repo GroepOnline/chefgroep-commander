@@ -118,6 +118,28 @@ test('public operator OAuth metadata uses configured HTTPS domain behind a loopb
   const metadata = JSON.parse(metadataResponse.body);
   assert.equal(metadata.client_id, 'https://commander.example/oauth/client.json');
   assert.deepEqual(metadata.redirect_uris, ['https://commander.example/app/callback']);
+  // An explicit default port on Host still names the configured public origin;
+  // normalizing it must not fall back to the untrusted tunnel transport.
+  headers.Host = 'commander.example:443';
+  const defaultPort = await request('/oauth/client.json');
+  assert.equal(defaultPort.status, 200);
+  assert.equal(
+    JSON.parse(defaultPort.body).client_id,
+    'https://commander.example/oauth/client.json'
+  );
+  // Authority-embedded Host components must not be parsed into a configured-
+  // origin match: userinfo, path, query and fragment fall back to loopback.
+  for (const hostile of ['u@commander.example', 'commander.example/path', 'commander.example?q=1', 'commander.example#frag']) {
+    headers.Host = hostile;
+    const res = await request('/oauth/client.json');
+    assert.equal(res.status, 200);
+    assert.notEqual(
+      JSON.parse(res.body).client_id,
+      'https://commander.example/oauth/client.json',
+      `Host "${hostile}" must not match the configured public origin`
+    );
+  }
+  headers.Host = 'commander.example';
   const login = await request('/app/login');
   assert.equal(login.status, 302);
   const authorize = new URL(login.headers.location);

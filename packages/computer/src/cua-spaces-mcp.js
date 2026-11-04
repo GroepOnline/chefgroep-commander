@@ -291,13 +291,45 @@ export class CuaSpacesMcpClient {
     if (minted && message?.method === 'initialize' && !this.#sessionId) {
       this.#sessionId = minted;
     }
-    const decoded = await readRpcResponse(response, this.#maxResponseBytes, message?.id);
+    // A dispatched tools/call may already have applied its effect. Only a
+    // definite JSON-RPC error proves the server rejected it; every other
+    // post-dispatch failure leaves the outcome unverifiable, so it is marked
+    // ambiguous for reconciliation instead of ever being auto-retried.
+    const effectCall = message?.method === 'tools/call';
+    let decoded;
+    try {
+      decoded = await readRpcResponse(response, this.#maxResponseBytes, message?.id);
+    } catch (error) {
+      if (!effectCall) throw error;
+      if (error instanceof CuaSpacesMcpError) {
+        throw new CuaSpacesMcpError(error.message, { code: error.code, ambiguous: true });
+      }
+      // A mid-stream transport failure after dispatch is equally unverifiable:
+      // surface it as ambiguous instead of an unmarked retryable-looking error.
+      throw new CuaSpacesMcpError('Cua Spaces MCP response read failed; effect unverifiable', {
+        ambiguous: true,
+      });
+    }
     if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
-      throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch');
+      throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch', {
+        ambiguous: effectCall,
+      });
     }
     if (decoded.error || !decoded.result || typeof decoded.result !== 'object' ||
       Array.isArray(decoded.result)) {
-      throw new CuaSpacesMcpError('Cua Spaces MCP returned an error or invalid result');
+      // Only a well-formed JSON-RPC error object with no simultaneous result
+      // proves the server rejected the dispatched effect; malformed errors or
+      // error+result replies leave the outcome unverifiable and ambiguous.
+      const definiteRejection =
+        decoded.error !== null &&
+        typeof decoded.error === 'object' &&
+        !Array.isArray(decoded.error) &&
+        typeof decoded.error.code === 'number' &&
+        typeof decoded.error.message === 'string' &&
+        decoded.result == null;
+      throw new CuaSpacesMcpError('Cua Spaces MCP returned an error or invalid result', {
+        ambiguous: effectCall && !definiteRejection,
+      });
     }
     return { result: decoded.result, minted };
   }
@@ -466,6 +498,8 @@ export function createCuaSpacesMcpClient({
   readFile = readPrivateFile,
   lstat = fs.lstatSync,
   fetchImpl = globalThis.fetch,
+  timeoutMs,
+  maxResponseBytes,
 } = {}) {
   if (env.COMMANDER_CUA_SPACES_MCP !== '1') {
     throw new CuaSpacesMcpError('COMMANDER_CUA_SPACES_MCP=1 must be explicitly enabled');
@@ -489,5 +523,7 @@ export function createCuaSpacesMcpClient({
     approvedHosts: String(env.COMMANDER_CUA_SPACES_APPROVED_HOSTS || '')
       .split(',').map((x) => x.trim()).filter(Boolean),
     token, fetchImpl,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(maxResponseBytes === undefined ? {} : { maxResponseBytes }),
   });
 }
