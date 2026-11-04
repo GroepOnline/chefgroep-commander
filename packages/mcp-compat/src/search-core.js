@@ -72,13 +72,19 @@ async function readRegularFile(filePath, maxBytes) {
     const stats = await handle.stat();
     if (!stats.isFile() || stats.size > maxBytes) return null;
 
-    // Do not use the unbounded bulk-read helper here. The stat above and the read are
-    // necessarily separate operations, so a file can grow after stat. Read a
-    // single bounded buffer (one extra byte detects growth) and reject any
-    // content that no longer fits the bound.
-    const buffer = Buffer.allocUnsafe(maxBytes + 1);
+    // Start with the observed file size. If the file grows after stat, expand
+    // only up to maxBytes + 1 so an over-limit read is still rejected.
+    let buffer = Buffer.allocUnsafe(Math.min(maxBytes + 1, stats.size + 1));
     let bytesReadTotal = 0;
-    while (bytesReadTotal < buffer.length) {
+    while (true) {
+      if (bytesReadTotal === buffer.length) {
+        if (bytesReadTotal > maxBytes) return null;
+        const next = Buffer.allocUnsafe(
+          Math.min(maxBytes + 1, Math.max(buffer.length * 2, buffer.length + 1)),
+        );
+        buffer.copy(next, 0, 0, bytesReadTotal);
+        buffer = next;
+      }
       const { bytesRead } = await handle.read(
         buffer,
         bytesReadTotal,
