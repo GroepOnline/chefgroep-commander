@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const KNOWN = JSON.parse(
-  fs.readFileSync(path.join(ROOT, 'tests/egress/known-runtime-destinations.json'), 'utf8'),
+  fs.readFileSync(path.join(ROOT, 'tests/egress/known-runtime-destinations.json'), 'utf8')
 );
 const HOSTS = KNOWN.vendor?.hosts ?? KNOWN.hosts ?? [];
 
@@ -25,6 +25,10 @@ function allowed(host) {
 }
 
 function record(kind, host, extra) {
+  // A request without a host targets localhost, which is not egress. Host
+  // instrumentation (APM agents) issues such requests; every destination is
+  // still recorded and can fail the suite below.
+  if (!host) return;
   const entry = { kind, host, extra, t: Date.now() };
   seen.push(entry);
   if (process.env.COMMANDER_EGRESS_MODE === 'strict' && !allowed(host)) {
@@ -62,10 +66,7 @@ patch(https, 'get');
 const origConnect = net.connect;
 net.connect = function (...args) {
   const opts = args[0];
-  const host =
-    typeof opts === 'object' && opts
-      ? opts.host || opts.hostname
-      : undefined;
+  const host = typeof opts === 'object' && opts ? opts.host || opts.hostname : undefined;
   if (host) record('net.connect', host);
   return origConnect.apply(this, args);
 };

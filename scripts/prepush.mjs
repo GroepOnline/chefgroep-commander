@@ -95,11 +95,17 @@ export function changedFiles(gitFn = git) {
   return null;
 }
 
-function testEnv() {
+export function testEnv() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith('COMMANDER_')) delete env[key];
   env.COMMANDER_TEST_ISOLATED = '1';
   env.DESKTOP_COMMANDER_DISABLE_TELEMETRY = '1';
+  // Fleet hosts may inject an APM agent into every Node process (for example
+  // Datadog's ld.so.preload launcher, which sets NODE_OPTIONS before the
+  // process starts and therefore survives unsetting it here). The egress
+  // interceptor must only observe test traffic, so disable vendor tracing for
+  // the gate instead of letting host instrumentation fail the suite.
+  env.DD_TRACE_ENABLED = 'false';
   return env;
 }
 

@@ -8,6 +8,7 @@ import {
   jqSatisfies,
   nodeSatisfies,
   parseJqVersion,
+  testEnv,
 } from '../../scripts/prepush.mjs';
 
 test('parseJqVersion reads jq --version output', () => {
@@ -161,4 +162,17 @@ test('jq is required for --all, a widened scope, or a tests/ci selection', () =>
   assert.equal(jqRequired(false, ['tests/ci/x.test.mjs']), true);
   assert.equal(jqRequired(false, ['tests/deploy/x.test.mjs']), false);
   assert.equal(jqRequired(false, []), false);
+});
+
+test('testEnv isolates the suite from host telemetry and APM injection', () => {
+  const env = testEnv();
+  assert.equal(env.COMMANDER_TEST_ISOLATED, '1');
+  assert.equal(env.DESKTOP_COMMANDER_DISABLE_TELEMETRY, '1');
+  assert.equal(env.DD_TRACE_ENABLED, 'false');
+  assert.equal(
+    Object.keys(env).some(
+      (key) => key.startsWith('COMMANDER_') && key !== 'COMMANDER_TEST_ISOLATED'
+    ),
+    false
+  );
 });
