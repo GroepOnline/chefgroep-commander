@@ -79,6 +79,12 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
+          # Ephemeral OCI runners keep no local npm cache; one shared
+          # dependency-path key lets all Node jobs reuse the same archive.
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/mcp-cloudflare/package-lock.json
       - name: Install pinned workflow linter
         run: scripts/ci/install-ci-tool.sh actionlint
       - name: Verify quality toolchain
@@ -145,6 +151,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/mcp-cloudflare/package-lock.json
       - name: Install locked Node dependencies
         env:
           HUSKY: '0'
@@ -188,6 +198,10 @@ jobs:
         if: needs.pr-policy.outputs.lane == 'code'
         with:
           node-version: '22.22.1'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/mcp-cloudflare/package-lock.json
       - name: Install locked Node dependencies
         if: needs.pr-policy.outputs.lane == 'code'
         env:
@@ -233,6 +247,9 @@ jobs:
           cargo --version | grep -F 'cargo 1.98.0'
           cargo fmt --version
           cargo clippy --version
+      # Ephemeral runners rebuild the whole workspace on every run; the
+      # default per-job key keeps the registry and target archive stable.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Rust formatting
         run: cargo fmt --all -- --check
       - name: Rust clippy
@@ -295,6 +312,7 @@ jobs:
           test -x "$HOME/.cargo/bin/rustup"
           "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
           printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build one exact-head native artifact
         env:
           COMMANDER_NATIVE_BUILD_IMAGE: ''
