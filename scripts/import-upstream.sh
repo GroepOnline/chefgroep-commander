@@ -27,6 +27,7 @@ rsync -a \
   --exclude '.git/' \
   --exclude 'node_modules/' \
   --exclude 'dist/' \
+  --exclude 'package-lock.json' \
   --exclude '1080_60.mp4' \
   --exclude 'screenshots/' \
   --exclude 'testemonials/' \
