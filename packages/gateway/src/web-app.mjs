@@ -52,8 +52,17 @@ function requestOrigin(req, fallbackHost, configuredPublicOrigin = null) {
     try {
       // Compare authorities like-for-like: parsing under the configured scheme
       // drops its default port, so 'host:443' and 'host' are the same origin.
+      // Authority-embedded components (userinfo, path, query, fragment) must
+      // not be smuggled past the match: 'u@host' or 'host/path' stay foreign.
       const incoming = new URL(`${configured.protocol}//${host}`);
-      if (incoming.host.toLowerCase() === configured.host.toLowerCase()) {
+      if (
+        !incoming.username &&
+        !incoming.password &&
+        (incoming.pathname === '/' || incoming.pathname === '') &&
+        !incoming.search &&
+        !incoming.hash &&
+        incoming.host.toLowerCase() === configured.host.toLowerCase()
+      ) {
         return configuredPublicOrigin;
       }
     } catch {

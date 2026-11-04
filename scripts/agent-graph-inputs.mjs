@@ -24,7 +24,11 @@ export function listTrackedFiles(root) {
     .sort();
 }
 
-export function computeInputs(root, tracked = listTrackedFiles(root)) {
+// Declared input set before the worktree-existence filter. The staging
+// contract guards this set: a tracked input deleted only in the working tree
+// must still fail the contract, which computeInputs' existsSync filter would
+// silently drop. The generator hashes computeInputs (existing files only).
+export function graphInputPaths(root, tracked = listTrackedFiles(root)) {
   const source = tracked.filter(
     (p) =>
       /^(packages\/[^/]+\/src\/|crates\/[^/]+\/src\/)/.test(p) &&
@@ -56,7 +60,9 @@ export function computeInputs(root, tracked = listTrackedFiles(root)) {
       'crates/protocol/Cargo.toml',
       ...tracked.filter((p) => /^packages\/[^/]+\/package\.json$/.test(p)),
     ]),
-  ]
-    .filter((p) => fs.existsSync(path.join(root, p)))
-    .sort();
+  ].sort();
+}
+
+export function computeInputs(root, tracked = listTrackedFiles(root)) {
+  return graphInputPaths(root, tracked).filter((p) => fs.existsSync(path.join(root, p)));
 }

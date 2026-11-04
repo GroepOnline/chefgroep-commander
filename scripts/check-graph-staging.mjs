@@ -9,7 +9,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { computeInputs, GRAPH_OUTPUTS } from './agent-graph-inputs.mjs';
+import { graphInputPaths, GRAPH_OUTPUTS } from './agent-graph-inputs.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -21,7 +21,7 @@ export function unstagedGraphPaths(root, gitFn) {
     throw new Error(`git diff --name-only failed: ${diff.stderr || 'unknown git error'}`);
   }
   const changed = diff.stdout.split('\0').filter(Boolean);
-  const guarded = new Set([...computeInputs(root), ...GRAPH_OUTPUTS]);
+  const guarded = new Set([...graphInputPaths(root), ...GRAPH_OUTPUTS]);
   return changed.filter((p) => guarded.has(p)).sort();
 }
 

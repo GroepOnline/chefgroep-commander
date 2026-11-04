@@ -300,10 +300,15 @@ export class CuaSpacesMcpClient {
     try {
       decoded = await readRpcResponse(response, this.#maxResponseBytes, message?.id);
     } catch (error) {
-      if (effectCall && error instanceof CuaSpacesMcpError) {
+      if (!effectCall) throw error;
+      if (error instanceof CuaSpacesMcpError) {
         throw new CuaSpacesMcpError(error.message, { code: error.code, ambiguous: true });
       }
-      throw error;
+      // A mid-stream transport failure after dispatch is equally unverifiable:
+      // surface it as ambiguous instead of an unmarked retryable-looking error.
+      throw new CuaSpacesMcpError('Cua Spaces MCP response read failed; effect unverifiable', {
+        ambiguous: true,
+      });
     }
     if (message && (decoded.jsonrpc !== '2.0' || decoded.id !== message.id)) {
       throw new CuaSpacesMcpError('Cua Spaces MCP response id or version mismatch', {

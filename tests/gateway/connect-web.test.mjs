@@ -127,6 +127,18 @@ test('public operator OAuth metadata uses configured HTTPS domain behind a loopb
     JSON.parse(defaultPort.body).client_id,
     'https://commander.example/oauth/client.json'
   );
+  // Authority-embedded Host components must not be parsed into a configured-
+  // origin match: userinfo, path, query and fragment fall back to loopback.
+  for (const hostile of ['u@commander.example', 'commander.example/path', 'commander.example?q=1', 'commander.example#frag']) {
+    headers.Host = hostile;
+    const res = await request('/oauth/client.json');
+    assert.equal(res.status, 200);
+    assert.notEqual(
+      JSON.parse(res.body).client_id,
+      'https://commander.example/oauth/client.json',
+      `Host "${hostile}" must not match the configured public origin`
+    );
+  }
   headers.Host = 'commander.example';
   const login = await request('/app/login');
   assert.equal(login.status, 302);

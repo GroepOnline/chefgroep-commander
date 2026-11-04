@@ -94,6 +94,15 @@ test('fully staged or untouched graph inputs and non-input edits pass the contra
   assert.deepEqual(unstagedGraphPaths(dir), []);
 });
 
+test('worktree-deleted graph input is refused: the index still tracks it', (t) => {
+  const dir = buildRepo();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Deleting an input in the worktree without staging the deletion must not
+  // slip past the contract via the generator's worktree-existence filter.
+  fs.rmSync(path.join(dir, 'packages/gateway/src/web-app.mjs'));
+  assert.deepEqual(unstagedGraphPaths(dir), ['packages/gateway/src/web-app.mjs']);
+});
+
 test('unstaged generated output is refused: staged outputs must match the worktree fingerprint', (t) => {
   const dir = buildRepo();
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -633,6 +633,32 @@ test('CUA Spaces marks a malformed tools/call reply ambiguous and never replays 
   assert.deepEqual(await c.close(), { closed: true });
 });
 
+test('CUA Spaces marks a mid-stream transport failure on tools/call ambiguous too', async () => {
+  const api = server();
+  const c = client(api);
+  await c.connect();
+  api.setResponseHook((url, init) => {
+    if (init.method !== 'POST') return null;
+    const body = JSON.parse(init.body);
+    return body.method === 'tools/call'
+      ? new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('{"jsonrpc":"2.0"'));
+            controller.error(new TypeError('connection reset mid-stream'));
+          },
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      : null;
+  });
+  const error = await c.callTool({ name: 'click', arguments: { pid: 12, window_id: 13 } }).then(
+    () => { throw new Error('must reject'); },
+    (rejected) => rejected
+  );
+  assert.ok(error instanceof CuaSpacesMcpError);
+  assert.equal(error.ambiguous, true, 'a mid-stream failure after dispatch is unverifiable');
+  assert.equal(error.recoveryRequired, true);
+  assert.deepEqual(await c.close(), { closed: true });
+});
+
 test('CUA Spaces keeps a JSON-RPC error a definite rejection, not an ambiguous outcome', async () => {
   const api = server();
   const c = client(api);
