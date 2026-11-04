@@ -40,12 +40,13 @@
     "verify:local": "node scripts/local-verify.mjs",
     "prepush": "node scripts/prepush.mjs",
     "verify:remote-mcp": "node scripts/ci/verify-public-mcp.mjs",
-    "test:app": "node scripts/local-verify.mjs tests/gateway/app-surface.test.mjs tests/gateway/app-widget.test.mjs tests/gateway/app-package.test.mjs tests/ci/local-verify.test.mjs"
+    "test:app": "node scripts/local-verify.mjs tests/gateway/app-surface.test.mjs tests/gateway/app-widget.test.mjs tests/gateway/app-package.test.mjs tests/gateway/chatgpt-sites-bridge.test.mjs tests/ci/local-verify.test.mjs"
   },
   "devDependencies": {
     "husky": "^9.1.7",
     "lint-staged": "^17.4.1",
-    "prettier": "^3.9.6"
+    "prettier": "^3.9.6",
+    "yaml": "^2.9.0"
   },
   "dependencies": {
     "@daytona/sdk": "0.207.0",
