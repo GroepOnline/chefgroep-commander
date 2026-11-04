@@ -142,6 +142,23 @@ proof of ChatGPT attachment. Tests of a mock API prove only registration/lifecyc
 contracts; native browser API acceptance remains a separate live check. Reference:
 https://developer.chrome.com/docs/ai/webmcp/imperative-api (retrieved 2026-10-01).
 
+## Optional Sites bridge
+
+`integrations/chatgpt-sites-commander` contains an optional server-side `/mcp`
+proxy to the existing Commander gateway. It does not own policy, device routing,
+leases, budgets, or audit state. See its [configuration and security contract](../integrations/chatgpt-sites-commander/README.md).
+
+The bridge requires separate caller authentication before it uses the configured
+upstream service identity. Keep both the Site and its plugin owner-only. Shared
+deployment requires per-user authorization at the Commander boundary, not a shared
+bridge credential. Never put either credential in browser code, hosting metadata,
+source control, or a plugin package.
+
+Local source tests do not prove Sites account availability, hosted secret delivery,
+caller-authentication compatibility, or a working ChatGPT connection. Those remain
+deployment acceptance checks. This bridge does not replace the direct OAuth path
+or authorize a Site publication.
+
 ## Private ChatGPT connection and acceptance
 
 Use the current Developer Mode connection flow documented by OpenAI. A private

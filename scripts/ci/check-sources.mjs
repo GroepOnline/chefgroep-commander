@@ -14,6 +14,7 @@ export const LINT_TARGET_PATTERNS = Object.freeze([
   /^packages\/[^/]+\/(?:src|bin)\/.*\.(?:js|mjs|cjs)$/,
   /^deploy\/.*\.(?:js|mjs|cjs)$/,
   /^scripts\/.*\.(?:js|mjs|cjs)$/,
+  /^integrations\/[^/]+\/lib\/.*\.mjs$/,
   /^\.cursor\/skills\/.*\/helpers\/.*\.(?:js|mjs|cjs)$/,
 ]);
 
@@ -26,10 +27,7 @@ export const ALL_SOURCE_PATTERNS = Object.freeze([
 const GRANDFATHERED_ADR_DUPLICATES = new Map([
   [
     '0009',
-    new Set([
-      'ADR-0009-control-contract-v2.md',
-      'ADR-0009-sandbox-provider-target-fabric.md',
-    ]),
+    new Set(['ADR-0009-control-contract-v2.md', 'ADR-0009-sandbox-provider-target-fabric.md']),
   ],
 ]);
 
@@ -53,7 +51,12 @@ export function discoverUntrackedSources(root = DEFAULT_ROOT, patterns = ALL_SOU
 }
 
 export function discoverAllSources(root = DEFAULT_ROOT, patterns = ALL_SOURCE_PATTERNS) {
-  return [...new Set([...discoverTrackedFiles(root, patterns), ...discoverUntrackedSources(root, patterns)])].sort();
+  return [
+    ...new Set([
+      ...discoverTrackedFiles(root, patterns),
+      ...discoverUntrackedSources(root, patterns),
+    ]),
+  ].sort();
 }
 
 export function buildCanonicalLintScript(root = DEFAULT_ROOT) {
@@ -61,6 +64,7 @@ export function buildCanonicalLintScript(root = DEFAULT_ROOT) {
     /^packages\/[^/]+\/(?:src|bin)\/.*\.(?:js|mjs|cjs)$/,
     /^deploy\/.*\.mjs$/,
     /^scripts\/.*\.mjs$/,
+    /^integrations\/[^/]+\/lib\/.*\.mjs$/,
     /^\.cursor\/skills\/.*\/helpers\/.*\.mjs$/,
   ]);
   const shellQuote = (str) => "'" + str.replace(/'/g, "'\\''") + "'";
@@ -189,15 +193,16 @@ export function extractModuleSurface(source) {
     }
   }
 
-  for (const match of clean.matchAll(
-    /^[ \t]*import\s+([\s\S]*?)\s+from\s*['"]([^'"]+)['"]/gm
-  )) {
+  for (const match of clean.matchAll(/^[ \t]*import\s+([\s\S]*?)\s+from\s*['"]([^'"]+)['"]/gm)) {
     const clause = match[1].trim();
     const specifier = match[2].trim();
     if (clause.includes('\nimport ') || clause.includes(';')) continue;
     const namedMatch = clause.match(/\{([^}]*)\}/);
     const named = namedMatch ? parseNamedSpecifiers(namedMatch[1]) : [];
-    const withoutBraces = clause.replace(/\{[^}]*\}/, '').replace(/,/g, ' ').trim();
+    const withoutBraces = clause
+      .replace(/\{[^}]*\}/, '')
+      .replace(/,/g, ' ')
+      .trim();
     const hasDefault = Boolean(withoutBraces && !withoutBraces.startsWith('*'));
     imports.push({ specifier, named, hasDefault });
   }
@@ -246,7 +251,9 @@ export function verifyPackageManifests(root = DEFAULT_ROOT) {
       if (entry.name === 'mcp-compat' && rel.startsWith('build/')) continue;
       const resolved = path.resolve(pkgDir, rel);
       if (!fs.existsSync(resolved)) {
-        errors.push(`packages/${entry.name}/package.json: declared entrypoint "${rel}" does not exist`);
+        errors.push(
+          `packages/${entry.name}/package.json: declared entrypoint "${rel}" does not exist`
+        );
       }
     }
   }
@@ -259,7 +266,10 @@ export function verifyAdrUniqueness(root = DEFAULT_ROOT) {
   if (!fs.existsSync(adrDir)) return errors;
 
   const byNumber = new Map();
-  for (const file of fs.readdirSync(adrDir).filter((name) => name.endsWith('.md')).sort()) {
+  for (const file of fs
+    .readdirSync(adrDir)
+    .filter((name) => name.endsWith('.md'))
+    .sort()) {
     const match = file.match(/^ADR-([0-9]{4})-[a-z0-9-]+\.md$/);
     if (!match) {
       errors.push(`docs/adr/${file}: filename must match ADR-XXXX-<slug>.md`);
@@ -275,7 +285,9 @@ export function verifyAdrUniqueness(root = DEFAULT_ROOT) {
     if (!headingMatch) {
       errors.push(`docs/adr/${file}: missing "# ADR-${num}" title heading`);
     } else if (headingMatch[1] !== num) {
-      errors.push(`docs/adr/${file}: title heading ADR-${headingMatch[1]} does not match filename ADR-${num}`);
+      errors.push(
+        `docs/adr/${file}: title heading ADR-${headingMatch[1]} does not match filename ADR-${num}`
+      );
     }
   }
 
@@ -360,7 +372,9 @@ export function verifyModuleContracts(root = DEFAULT_ROOT, files = discoverAllSo
       const targetExports = resolveExports(targetAbs);
       if (!targetExports) continue;
       if (imp.hasDefault && !targetExports.has('default')) {
-        errors.push(`${surface.rel}: imports default from "${imp.specifier}" which has no default export`);
+        errors.push(
+          `${surface.rel}: imports default from "${imp.specifier}" which has no default export`
+        );
       }
       for (const binding of imp.named) {
         if (!targetExports.has(binding.imported)) {
@@ -408,7 +422,9 @@ export async function verifySyntaxAll(root = DEFAULT_ROOT, files = discoverAllSo
       try {
         await execFileAsync(process.execPath, ['--check', abs], { cwd: root });
       } catch (err) {
-        errors.push(`${current}: syntax check failed (${(err.stderr || err.message || '').trim()})`);
+        errors.push(
+          `${current}: syntax check failed (${(err.stderr || err.message || '').trim()})`
+        );
       }
     }
   }
