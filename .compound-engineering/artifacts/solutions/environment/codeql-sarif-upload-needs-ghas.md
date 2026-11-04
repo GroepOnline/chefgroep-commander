@@ -1,5 +1,5 @@
 ---
-title: Analyze/Perform CodeQL Analysis fails at the SARIF upload — code scanning upload requires GitHub Advanced Security on this private repo in the free org; emit SARIF locally and gate the upload on a runtime probe
+title: Analyze/Perform CodeQL Analysis fails at the SARIF upload — code scanning upload requires GitHub Advanced Security on this private repo in the free org; emit SARIF locally and require explicit opt-in for upload
 date: 2026-11-04
 category: environment
 module: codeql-workflow
@@ -29,11 +29,13 @@ every PR repeatedly and was auto-filed as GH issues #276-295
   upload — a REST call with `GITHUB_TOKEN` that requires GitHub Advanced
   Security, which private repositories in a free org do not have. Runner
   location is irrelevant to the gate.
-- Fix (PR #296): `github/codeql-action/analyze` with `upload: false` and
-  `output: sarif-<lang>` so SARIF is emitted locally; a runtime probe reads
-  `security_and_analysis.advanced_security.status` and only then runs
-  `github/codeql-action/upload-sarif`; otherwise the SARIF is archived as a
-  workflow artifact. Uploads re-engage automatically if GHAS is enabled.
+- Fix (PR #296): `github/codeql-action/analyze` uses `upload: never` and
+  `output: sarif-<lang>` to emit SARIF without an implicit or failure-path
+  upload. By default, `actions/upload-artifact` archives the SARIF. An
+  administrator can explicitly set `CODEQL_SARIF_UPLOAD_ENABLED=true` only
+  after verifying an eligible code-scanning entitlement; that option runs
+  `github/codeql-action/upload-sarif`. The workflow token cannot reliably
+  read `security_and_analysis`, so entitlement is not automatically inferred.
 - Do not confuse this class with runner or spend issues: hosted-minute
   billing and the upload gate are separate axes (see ci-runners
   `docs/ACTIONS-BILLING.md`).
@@ -41,11 +43,13 @@ every PR repeatedly and was auto-filed as GH issues #276-295
 ## Working routes
 
 1. Before changing `codeql.yml` or adding `codeql-action` upload steps to any
-   workflow, keep `upload: false` on `analyze` and gate the upload step on the
-   runtime `advanced_security` probe — `scripts/ci/check-codeql-upload-gate.mjs`
-   (prepush `ci/codeql-upload-gate`) fails the push otherwise.
-2. To inspect findings without GHAS, download the `codeql-sarif-<lang>-<run>`
-   workflow artifact and open the SARIF locally.
+   workflow, keep `upload: never` on `analyze` and gate each `upload-sarif` step
+   on exactly `vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'`.
+   `scripts/ci/check-codeql-upload-gate.mjs` enforces this during local pre-push;
+   the full GitHub CodeQL run independently verifies analysis and archival.
+2. To inspect findings without code-scanning entitlement, download the
+   `codeql-sarif-<lang>-<run_id>-<run_attempt>` workflow artifact and inspect
+   the SARIF locally.
 3. Enabling GitHub Advanced Security is an org-billing decision, not a routing
    or workflow decision — do not weaken or delete the analysis to turn the
    lane green.
