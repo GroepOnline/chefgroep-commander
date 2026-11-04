@@ -13,6 +13,10 @@ use std::time::{Duration, Instant};
 const DEFAULT_MAX_RESULTS: usize = 500;
 // Keep room for the +1 truncation probe used by both search implementations.
 const MAX_SAFE_SEARCH_RESULTS: u64 = 9_007_199_254_740_990;
+// Per-file read cap. Mirrors the JS facade's MAX_SEARCH_FILE_BYTES
+// (packages/mcp-compat/src/search-core.js) so a sparse or oversized file can
+// never drive native memory use past what the caller authorized (e75d7fb4).
+const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 const SKIP_DIRS: &[&str] = &["node_modules", ".git"];
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -35,6 +39,7 @@ pub struct SearchRequest {
     pub timeout: Option<u64>,
     pub early_termination: Option<bool>,
     pub literal_search: Option<bool>,
+    pub max_file_bytes: Option<u64>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -101,6 +106,10 @@ impl NativeSearchEngine {
         // facade sends a safe integer, but direct JSON callers must not be
         // able to wrap `max + 1` at the usize boundary.
         let requested_max = normalize_max_results(request.max_results)?;
+        let max_file_bytes = request
+            .max_file_bytes
+            .unwrap_or(MAX_FILE_BYTES)
+            .min(MAX_FILE_BYTES);
         let mut state = SearchState {
             results: Vec::new(),
             total: 0,
@@ -119,6 +128,7 @@ impl NativeSearchEngine {
             ignore_case,
             file_regex.as_ref(),
             content_regex.as_ref(),
+            max_file_bytes,
             &mut state,
         )?;
         let truncated = state.results.len() > requested_max && !state.early_terminated;
@@ -139,6 +149,7 @@ fn walk(
     ignore_case: bool,
     file_regex: Option<&Regex>,
     content_regex: Option<&Regex>,
+    max_file_bytes: u64,
     state: &mut SearchState,
 ) -> io::Result<()> {
     if stop(state) {
@@ -175,6 +186,7 @@ fn walk(
                 ignore_case,
                 file_regex,
                 content_regex,
+                max_file_bytes,
                 state,
             )?;
             continue;
@@ -184,9 +196,12 @@ fn walk(
         }
         match request.search_type {
             SearchType::Files => search_file_name(&path, &name, request, ignore_case, state),
-            SearchType::Content => {
-                search_content(&path, content_regex.expect("content regex"), state)
-            }
+            SearchType::Content => search_content(
+                &path,
+                content_regex.expect("content regex"),
+                max_file_bytes,
+                state,
+            ),
         }
     }
     Ok(())
@@ -224,7 +239,18 @@ fn search_file_name(
     }
 }
 
-fn search_content(path: &Path, regex: &Regex, state: &mut SearchState) {
+fn search_content(path: &Path, regex: &Regex, max_file_bytes: u64, state: &mut SearchState) {
+    // Bounded read (e75d7fb4): re-check the entry on the current pathname and
+    // require a regular file within the clamped byte cap before buffering.
+    // A sparse file reports its full logical length here, so cheaply stored
+    // oversized files are skipped instead of read into memory.
+    let metadata = match fs::metadata(path) {
+        Ok(meta) => meta,
+        Err(_) => return,
+    };
+    if !metadata.is_file() || metadata.len() > max_file_bytes {
+        return;
+    }
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(_) => return,
@@ -465,6 +491,7 @@ mod tests {
             timeout: None,
             early_termination: None,
             literal_search: None,
+            max_file_bytes: None,
         }
     }
 
@@ -582,6 +609,43 @@ mod tests {
         let err = NativeSearchEngine::search(&request(&root, SearchType::Content, "")).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
         assert!(err.to_string().contains("empty search pattern"));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn content_search_skips_files_over_the_byte_cap() {
+        // e75d7fb4: a sparse file whose logical size exceeds the clamped
+        // per-file cap must be skipped, not buffered whole.
+        let root = fixture("byte-cap");
+        let sparse = root.join("src/sparse.log");
+        let file = fs::File::create(&sparse).unwrap();
+        file.set_len(MAX_FILE_BYTES + 1).unwrap();
+        drop(file);
+        let output =
+            NativeSearchEngine::search(&request(&root, SearchType::Content, "needle")).unwrap();
+        assert!(output
+            .results
+            .iter()
+            .all(|result| !result.file.ends_with("sparse.log")));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn max_file_bytes_is_clamped_to_the_facade_ceiling() {
+        let root = fixture("byte-cap-clamp");
+        let mut req = request(&root, SearchType::Content, "needle");
+        // Even a caller-supplied huge cap is clamped to MAX_FILE_BYTES, and a
+        // file just over the ceiling is skipped either way.
+        req.max_file_bytes = Some(u64::MAX);
+        let sparse = root.join("src/sparse.log");
+        let file = fs::File::create(&sparse).unwrap();
+        file.set_len(MAX_FILE_BYTES + 1).unwrap();
+        drop(file);
+        let output = NativeSearchEngine::search(&req).unwrap();
+        assert!(output
+            .results
+            .iter()
+            .all(|result| !result.file.ends_with("sparse.log")));
         let _ = fs::remove_dir_all(root);
     }
 }

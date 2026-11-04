@@ -270,6 +270,13 @@ impl NativeProcessSupervisor {
                 if let Some(status) = job.child.try_wait()? {
                     job.drain_readers();
                     apply_exit_status(job, status);
+                    // The leader's exit does not end the job (cce85001): any
+                    // surviving group member is killed before the job is
+                    // archived, so cleanup ownership is not relinquished while
+                    // descendants may still be running.
+                    if group_alive(job.pgid) {
+                        let _ = kill_group(job.pgid, libc::SIGKILL);
+                    }
                     changed = true;
                 }
             }
@@ -323,13 +330,19 @@ impl NativeProcessSupervisor {
             .pgid;
         kill_group(pgid, libc::SIGTERM)?;
         thread::sleep(Duration::from_millis(50));
-        let running = self
+        // Escalate on the whole job group, not just the direct child
+        // (cce85001): a descendant can outlive the leader after SIGTERM, and
+        // skipping SIGKILL then would archive the job with live processes.
+        // The un-reaped leader pins the pgid during this probe, so the id
+        // cannot refer to an unrelated group.
+        let leader_running = self
             .jobs
             .get_mut(job_id)
             .map(|job| job.child.try_wait())
             .transpose()?
             .flatten()
             .is_none();
+        let running = leader_running || group_alive(pgid);
         if running {
             let _ = kill_group(pgid, libc::SIGKILL);
         }
@@ -619,6 +632,26 @@ fn kill_group(pgid: i32, signal: i32) -> io::Result<()> {
     }
 }
 
+/// True when any process still belongs to the job's process group (cce85001):
+/// termination ownership must outlive the leader's exit. The un-reaped leader
+/// pins the pgid while we probe, so the id cannot have been reused yet. A
+/// signal-0 kill neither signals nor requires delivery permission to prove
+/// existence (EPERM still means the group is alive).
+#[cfg(unix)]
+fn group_alive(pgid: i32) -> bool {
+    let rc = unsafe { libc::kill(-pgid, 0) };
+    if rc == 0 {
+        return true;
+    }
+    let error = io::Error::last_os_error();
+    error.raw_os_error() != Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn group_alive(_pgid: i32) -> bool {
+    false
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -852,6 +885,39 @@ mod tests {
             .find(|job| job.job_id == "job_group")
             .unwrap();
         assert_eq!(job.state, RuntimeState::Cancelled);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn exited_leader_does_not_archive_a_live_process_group() {
+        let (mut supervisor, path) = supervisor("archive");
+        supervisor
+            .spawn(request("job_archive", "/bin/sleep 30 & echo $!; exit 0"))
+            .unwrap();
+        let ready = supervisor
+            .wait_for(
+                "job_archive",
+                WaitPolicy::Regex,
+                Duration::from_secs(1),
+                Some("[0-9]+"),
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        let child_pid: i32 = ready.snapshot.stdout.trim().parse().unwrap();
+        let mut state = RuntimeState::Running;
+        for _ in 0..40 {
+            state = supervisor.refresh("job_archive").unwrap().state;
+            if state != RuntimeState::Running {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(state, RuntimeState::Exited);
+        thread::sleep(Duration::from_millis(50));
+        assert!(
+            !process_exists(child_pid),
+            "surviving group member must be killed before the job is archived"
+        );
         let _ = fs::remove_file(path);
     }
 
