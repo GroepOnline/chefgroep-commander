@@ -15,9 +15,9 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function probe(url) {
+async function probe(url, fetchImpl = fetch, timeoutMs = 1500) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(1500) });
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
     return res.ok;
   } catch {
     return false;
@@ -206,12 +206,12 @@ export class OpenAiTunnelRuntime {
   }
 
   async health() {
-    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/healthz`) : false;
+    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/healthz`, this.fetchImpl) : false;
     return { ...this.snapshot(), healthy: ok, state: ok ? this._state : this._state === 'stopped' ? 'stopped' : 'degraded' };
   }
 
   async ready() {
-    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/readyz`) : false;
+    const ok = this._adapter ? await probe(`http://${this._adapter.health_listen_addr}/readyz`, this.fetchImpl) : false;
     return { ...this.snapshot(), ready: ok };
   }
 
@@ -275,11 +275,23 @@ export class OpenAiTunnelRuntime {
       if (this._epoch !== epoch || this._stopping) {
         throw Object.assign(new Error('adapter start aborted'), { code: 'ABORTED' });
       }
-      const healthy = await probe(`http://${this._adapter.health_listen_addr}/healthz`);
-      const ready = await probe(`http://${this._adapter.health_listen_addr}/readyz`);
+      const healthBudget = Math.min(1500, deadline - Date.now());
+      const healthy = await probe(
+        `http://${this._adapter.health_listen_addr}/healthz`,
+        this.fetchImpl,
+        healthBudget,
+      );
+      const readyBudget = deadline - Date.now();
+      if (readyBudget <= 0) break;
+      const ready = await probe(
+        `http://${this._adapter.health_listen_addr}/readyz`,
+        this.fetchImpl,
+        Math.min(1500, readyBudget),
+      );
       if (healthy && ready) return;
       last = healthy ? 'ready' : 'health';
-      await sleep(50);
+      const remaining = deadline - Date.now();
+      if (remaining > 0) await sleep(Math.min(50, remaining));
     }
     throw Object.assign(new Error('adapter not ready'), { code: last });
   }

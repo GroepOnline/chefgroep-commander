@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-mcp-cloudflare",
-  "version": "0.2.4",
+  "version": "0.3.6",
   "private": true,
   "type": "module",
   "description": "Loopback Cloudflare Worker MCP surface for Commander contract facts. local_action is disabled behind ChefGroep Auth. Not commander-gateway and not a device daemon.",
@@ -15,12 +15,24 @@
     "test": "node --test --test-reporter spec ../../tests/ingress/mcp-cloudflare.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.30.0",
-    "@modelcontextprotocol/server": "2.0.0",
-    "agents": "0.24.0",
-    "zod": "4.4.3"
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@modelcontextprotocol/server": "2.3.1",
+    "agents": "0.29.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "wrangler": "4.105.0"
+    "wrangler": "4.152.0"
+  },
+  "overrides": {
+    "@hono/node-server": "2.1.3",
+    "@modelcontextprotocol/client": "2.3.1",
+    "@modelcontextprotocol/core": "2.3.1",
+    "@modelcontextprotocol/sdk": "1.32.1",
+    "@modelcontextprotocol/server": "2.3.1",
+    "hono": "4.13.13",
+    "body-parser": "2.4.0",
+    "fast-uri": "3.1.9",
+    "ip-address": "10.7.4",
+    "undici": "7.30.1"
   }
 }

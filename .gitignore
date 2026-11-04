@@ -13,6 +13,7 @@ vendor/upstream-desktop-commander/dist/
 
 .auto/log.jsonl
 .auto/*.out
+.opencode/
 
 # Compound Engineering checkout-local settings (tracked: config.yaml + example)
 .compound-engineering/*.local.yaml
@@ -26,3 +27,15 @@ vendor/upstream-desktop-commander/dist/
 
 # Continual-learning local index (agents-memory-updater)
 .cursor/hooks/state/
+
+# Local git worktrees (git worktree add), never product source.
+worktrees/
+
+# Operator audit log (scratch evidence, not repo content)
+.audit/
+
+# Locally generated Factory video source and output stay out of Git.
+/.factory/video/
+
+# Husky-generated hook shims (source hooks remain tracked).
+.husky/_/

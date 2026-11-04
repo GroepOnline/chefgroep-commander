@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only preflight: the existing tag-triggered publisher owns all release writes.
+# Read-only preflight: main-dispatch publication owns all release writes.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -33,14 +33,42 @@ VERSION="$(node -p 'require("./package.json").version')"
   echo 'trusted artifact publisher missing' >&2
   exit 1
 }
+[[ -f scripts/publish-release-images.sh ]] || {
+  echo 'image publication script missing' >&2
+  exit 1
+}
 TAG="v${VERSION}"
+if [[ -n "${RELEASE_TAG:-}" && "${RELEASE_TAG}" != "$TAG" ]]; then
+  echo "release preflight dispatch tag ${RELEASE_TAG} disagrees with main version $TAG; use a matching release version" >&2
+  exit 1
+fi
 if git show-ref --verify --quiet "refs/tags/$TAG"; then
   TAG_SHA="$(git rev-parse --verify "refs/tags/${TAG}^{commit}")"
-  [[ "$TAG_SHA" == "$GITHUB_SHA" ]] || {
-    echo "${TAG} belongs to ${TAG_SHA}, not ${GITHUB_SHA}; bump version before cutting" >&2
-    exit 1
-  }
-  echo "release preflight: existing ${TAG} matches ${GITHUB_SHA}; no tag created"
+  if [[ "$TAG_SHA" == "$GITHUB_SHA" ]]; then
+    echo "release preflight: existing ${TAG} matches ${GITHUB_SHA}; no tag created"
+  else
+    git merge-base --is-ancestor "$TAG_SHA" "$GITHUB_SHA" || {
+      echo "${TAG} is not an ancestor of ${GITHUB_SHA}; bump version before cutting" >&2
+      exit 1
+    }
+    # Later main may repair publication without moving an immutable source tag.
+    # Disable rename detection so both removed source and added docs are checked.
+    changes="$(mktemp)"
+    trap 'rm -f -- "$changes"' EXIT
+    git diff --no-renames --name-only -z "$TAG_SHA" "$GITHUB_SHA" > "$changes"
+    while IFS= read -r -d '' changed; do
+      case "$changed" in
+        .github/workflows/release.yml|.github/workflows/release-artifact.yml|\
+        .github/workflows/release-publication-probe.yml|.github/scripts/probe-release-publication.mjs|\
+        STRATEGY.md|deploy/ci-runners/README.md|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/publish-release-images.sh) ;;
+        *)
+          echo "${TAG} belongs to ${TAG_SHA}; changed product source requires a version bump before cutting" >&2
+          exit 1
+          ;;
+      esac
+    done < "$changes"
+    echo "release preflight: reuse immutable ${TAG} at ${TAG_SHA}; only publication/docs/tests changed on main; no tag created"
+  fi
 else
   echo "release preflight: ${TAG} is available for a separately authorized release cut"
 fi

@@ -34,6 +34,111 @@ test('device routes require explicit secure endpoints', () => {
   );
 });
 
+test('one authenticated Commander gateway discovers multiple devices without opening remote sessions', async () => {
+  const { DeviceRegistry } = await import('../../packages/policy/src/index.js');
+  let remoteFetches = 0;
+  const remoteRouter = new RemoteDeviceRouter({
+    routes: {
+      dev_healthy: 'https://healthy.private.example',
+      dev_offline: 'https://offline.private.example',
+    },
+    deviceRegistry: new DeviceRegistry({
+      devices: [
+        {
+          device_id: 'dev_healthy',
+          health: 'healthy',
+          lifecycle: 'active',
+          capabilities: ['process.exec:trusted'],
+          adapters: { 'commander-http': { health: 'healthy', credential_state: 'valid' } },
+        },
+        {
+          device_id: 'dev_offline',
+          health: 'offline',
+          lifecycle: 'maintenance',
+          capabilities: [],
+          adapters: { 'commander-http': { health: 'offline', credential_state: 'expired' } },
+        },
+      ],
+    }),
+    fetchImpl: async () => {
+      remoteFetches += 1;
+      throw new Error('discovery must not probe remote hosts');
+    },
+  });
+  const secret = 'commander-discovery-test-bearer';
+  const gateway = createGateway({
+    deviceId: 'dev_gateway',
+    cwd: os.tmpdir(),
+    remoteRouter,
+    bearerToken: secret,
+  });
+  const { url } = await gateway.listen();
+  const rpc = async (message, sessionId = null, token = secret) => {
+    const headers = { 'content-type': 'application/json', accept: 'application/json' };
+    if (token) headers.authorization = `Bearer ${token}`;
+    if (sessionId) headers['mcp-session-id'] = sessionId;
+    const response = await fetch(url, {
+      method: 'POST', headers, body: JSON.stringify(message),
+    });
+    return {
+      status: response.status,
+      sessionId: response.headers.get('mcp-session-id'),
+      body: await response.json(),
+    };
+  };
+  try {
+    const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} };
+    assert.equal((await rpc(initialize, null, null)).status, 401);
+    const init = await rpc(initialize);
+    assert.equal(init.status, 200);
+    const catalog = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, init.sessionId);
+    const discoveryTool = catalog.body.result.tools.find((tool) => tool.name === 'machine.devices');
+    assert.equal(discoveryTool.annotations.readOnlyHint, true);
+    assert.equal(discoveryTool.annotations.destructiveHint, false);
+    const discovery = await rpc({
+      jsonrpc: '2.0', id: 3, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} },
+    }, init.sessionId);
+    assert.equal(discovery.status, 200);
+    const result = discovery.body.result.structuredContent;
+    assert.equal(result.selection, 'explicit_device_id');
+    assert.equal(result.inventory, 'ready');
+    assert.deepEqual(result.devices.map(({ device_id, route, route_eligibility }) =>
+      [device_id, route, route_eligibility]), [
+      ['dev_gateway', 'local', 'local'],
+      ['dev_healthy', 'remote', 'eligible'],
+      ['dev_offline', 'remote', 'ineligible'],
+    ]);
+    assert.equal(result.devices[1].health, 'healthy');
+    assert.equal(result.devices[2].health, 'offline');
+    assert.equal(result.devices[2].lifecycle, 'maintenance');
+    assert.ok(!JSON.stringify(result).includes('private.example'));
+    assert.ok(!JSON.stringify(result).includes(secret));
+    assert.equal(remoteFetches, 0);
+    const invalid = await rpc({
+      jsonrpc: '2.0', id: 4, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: { device_id: 'dev_healthy' } },
+    }, init.sessionId);
+    assert.equal(invalid.body.error.code, -32602);
+    assert.equal(remoteFetches, 0);
+  } finally {
+    await gateway.close();
+  }
+});
+
+test('remote router rejects unsupported configured MCP protocol versions', () => {
+  assert.throws(
+    () =>
+      new RemoteDeviceRouter({
+        fetchImpl: async () => {
+          throw new Error('must not fetch');
+        },
+        protocolVersion: '2099-01-01',
+      }),
+    /supported MCP protocol version/
+  );
+});
+
 function trackSetTimeoutDelays() {
   const delays = [];
   const original = globalThis.setTimeout;
@@ -641,6 +746,87 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
   assert.equal(calls[1].headers['mcp-session-id'], 'remote-session-1');
   assert.equal(calls[2].headers['mcp-session-id'], 'remote-session-1');
   assert.equal(calls[1].url, 'https://remote.tailnet.example/mcp');
+});
+
+test('remote hop independently follows negotiated protocol version on subsequent calls', async () => {
+  const calls = [];
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async (_url, options) => {
+      const request = JSON.parse(options.body);
+      calls.push({ request, headers: options.headers });
+      if (request.method === 'initialize') {
+        return jsonResponse({
+          jsonrpc: '2.0', id: request.id,
+          result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'remote', version: '1' } },
+        }, { sessionId: 'remote-negotiated-session' });
+      }
+      return jsonResponse({ jsonrpc: '2.0', id: request.id, result: { routed: true } });
+    },
+  });
+  for (const id of [21, 22]) {
+    const result = await router.forward('dev_remote', {
+      jsonrpc: '2.0', id, method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
+    });
+    assert.equal(result.result.routed, true);
+  }
+  assert.equal(calls.length, 3);
+  assert.equal(calls[0].headers['mcp-protocol-version'], '2025-06-18');
+  for (const call of calls.slice(1)) {
+    assert.equal(call.headers['mcp-protocol-version'], '2025-11-25');
+    assert.equal(call.headers['mcp-session-id'], 'remote-negotiated-session');
+  }
+});
+
+test('remote router rejects an initialize JSON-RPC error before forwarding execution', async () => {
+  let requests = 0;
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse({ jsonrpc: '2.0', id: 'route-init-dev_remote', error: {
+        code: -32600, message: 'unsupported version',
+      } }, { sessionId: 'bad-session' });
+    },
+  });
+  await assert.rejects(() => router.forward('dev_remote', {
+    jsonrpc: '2.0', id: 10, method: 'tools/call',
+    params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
+  }), (error) => error instanceof RemoteRouteError && error.code === 'REMOTE_PROTOCOL_ERROR');
+  assert.equal(requests, 1);
+});
+
+test('remote router rejects an unsupported negotiated version before forwarding execution', async () => {
+  let requests = 0;
+  const router = new RemoteDeviceRouter({
+    routes: { dev_remote: 'https://remote.tailnet.example' },
+    fetchImpl: async () => {
+      requests += 1;
+      return jsonResponse(
+        {
+          jsonrpc: '2.0',
+          id: 'route-init-dev_remote',
+          result: { protocolVersion: '2099-01-01', capabilities: {} },
+        },
+        { sessionId: 'unsupported-session' }
+      );
+    },
+  });
+  await assert.rejects(
+    () =>
+      router.forward('dev_remote', {
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: {
+          name: 'machine.run',
+          arguments: { device_id: 'dev_remote', command: 'true' },
+        },
+      }),
+    (error) => error instanceof RemoteRouteError && error.code === 'REMOTE_PROTOCOL_ERROR'
+  );
+  assert.equal(requests, 1);
 });
 
 test('gateway forwards explicit non-local device calls through injected router', async () => {

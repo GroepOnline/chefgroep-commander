@@ -29,7 +29,7 @@ test('Bearer challenge uses comma-separated HTTP authentication parameters', () 
   });
   assert.equal(
     header,
-    `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource", error="insufficient_scope", scope="commander:read commander:execute"`,
+    `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource", error="insufficient_scope", scope="commander:read commander:execute"`
   );
   assert.match(header, /^Bearer [a-z_]+="[^"]+"(?:, [a-z_]+="[^"]+")*$/);
   assert.equal(bearerChallenge({ code: null }), 'Bearer');
@@ -150,6 +150,78 @@ async function fixture(t, { response = () => active(), ...options } = {}) {
   return { ...address, calls, start };
 }
 
+test('OAuth discovery advertises conservative tool scopes and the ChatGPT compatibility mirror', async (t) => {
+  const f = await fixture(t, {
+    appUi: true,
+    bearerToken: 'static-commander-secret-0123456789',
+    response: () => active('alice', 'commander:read'),
+  });
+  const session = await f.start();
+  const res = await request(f.url, {
+    token: 'alice',
+    session,
+    body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  });
+  assert.equal(res.status, 200);
+  const { result } = await res.json();
+  assert.ok(result.tools.length > 1);
+  for (const tool of result.tools) {
+    const scopes =
+      ['machine.workspace.inspect', 'machine.devices'].includes(tool.name)
+        ? ['commander:read']
+        : ['commander:read', 'commander:execute'];
+    assert.deepEqual(tool.securitySchemes, [{ type: 'oauth2', scopes }], tool.name);
+    assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes, tool.name);
+    assert.ok(!JSON.stringify(tool).includes('static-commander-secret'));
+  }
+  const inspect = result.tools.find((tool) => tool.name === 'machine.workspace.inspect');
+  assert.equal(inspect._meta.ui.resourceUri, 'ui://commander/workspace-v1.html');
+  // Read-scoped discovery is allowed, but it never grants execution.
+  const discovered = await request(f.url, {
+    token: 'alice',
+    session,
+    body: { jsonrpc: '2.0', id: 22, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} } },
+  });
+  assert.equal(discovered.status, 200);
+  assert.equal((await discovered.json()).result.structuredContent.selection, 'explicit_device_id');
+  // Discovery hints do not grant execution to the read-only principal.
+  const denied = await request(f.url, {
+    token: 'alice',
+    session,
+    body: {
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'oauth-device' } },
+    },
+  });
+  assert.equal(denied.status, 403);
+});
+
+test('static bearer discovery does not claim OAuth or unauthenticated access', async (t) => {
+  const token = 'static-only-commander-secret';
+  const gateway = createGateway({
+    deviceId: 'static-device',
+    cwd: os.tmpdir(),
+    bearerToken: token,
+  });
+  const { url } = await gateway.listen();
+  t.after(() => gateway.close());
+  const init = await request(url, { token });
+  assert.equal(init.status, 200);
+  const res = await request(url, {
+    token,
+    session: init.headers.get('mcp-session-id'),
+    body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+  });
+  assert.equal(res.status, 200);
+  for (const tool of (await res.json()).result.tools) {
+    assert.equal(tool.securitySchemes, undefined);
+    assert.equal(tool._meta?.securitySchemes, undefined);
+  }
+});
+
 test('every session request revalidates the token, including GET and DELETE after revocation', async (t) => {
   let revoked = false;
   const f = await fixture(t, { response: () => (revoked ? { active: false } : active()) });
@@ -196,15 +268,24 @@ test('protected session admission rejects missing, unknown and foreign IDs for e
   for (const token of ['alice', staticToken]) {
     const foreignSession = await f.start('bob');
     for (const method of ['POST', 'GET', 'DELETE']) {
-      for (const [session, status] of [[undefined, 400], ['unknown-session', 404], [foreignSession, 403]]) {
+      for (const [session, status] of [
+        [undefined, 400],
+        ['unknown-session', 404],
+        [foreignSession, 403],
+      ]) {
         const res = await request(f.url, { token, session, method, body });
         assert.equal(res.status, status, `${token}/${method}/${session}`);
       }
       const ownedSession = await f.start(token);
-      assert.equal((await request(f.url, { token, session: ownedSession, method, body })).status,
-        method === 'DELETE' ? 204 : 200);
+      assert.equal(
+        (await request(f.url, { token, session: ownedSession, method, body })).status,
+        method === 'DELETE' ? 204 : 200
+      );
     }
-    assert.equal((await request(f.url, { token: 'bob', session: foreignSession, body })).status, 200);
+    assert.equal(
+      (await request(f.url, { token: 'bob', session: foreignSession, body })).status,
+      200
+    );
     const ownedSession = await f.start(token);
     for (const session of [ownedSession, foreignSession, 'unknown-session']) {
       assert.equal((await request(f.url, { token, session })).status, 400);
@@ -215,7 +296,11 @@ test('protected session admission rejects missing, unknown and foreign IDs for e
 
 test('static-only authentication requires owned GET and DELETE sessions', async (t) => {
   const token = 'static-commander-secret-0123456789';
-  const gateway = createGateway({ deviceId: 'static-device', cwd: os.tmpdir(), bearerToken: token });
+  const gateway = createGateway({
+    deviceId: 'static-device',
+    cwd: os.tmpdir(),
+    bearerToken: token,
+  });
   const { url } = await gateway.listen();
   t.after(() => gateway.close());
   for (const method of ['GET', 'DELETE']) {
@@ -223,8 +308,10 @@ test('static-only authentication requires owned GET and DELETE sessions', async 
     assert.equal((await request(url, { token, method, session: 'unknown-session' })).status, 404);
     const res = await request(url, { token });
     assert.equal(res.status, 200);
-    assert.equal((await request(url, { token, method, session: res.headers.get('mcp-session-id') })).status,
-      method === 'DELETE' ? 204 : 200);
+    assert.equal(
+      (await request(url, { token, method, session: res.headers.get('mcp-session-id') })).status,
+      method === 'DELETE' ? 204 : 200
+    );
   }
 });
 
@@ -346,13 +433,15 @@ test('introspection transport failures fail closed without exposing credentials'
 
 test('configured cross-origin HTTPS introspection is provider-neutral and explicit', async () => {
   const calls = [];
-  const auth = createOAuthAuthenticator(oauthOptions({
-    introspectionUrl: 'https://tokens.example/v1/introspect',
-    fetchImpl: async (url) => {
-      calls.push(url);
-      return Response.json(active());
-    },
-  }));
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      introspectionUrl: 'https://tokens.example/v1/introspect',
+      fetchImpl: async (url) => {
+        calls.push(url);
+        return Response.json(active());
+      },
+    })
+  );
   assert.equal((await auth.authenticate('Bearer sample')).sub, 'alice');
   assert.deepEqual(calls, ['https://tokens.example/v1/introspect']);
 });
@@ -474,7 +563,7 @@ test('concurrent executions retain their own audit principal and idempotency nam
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-oauth-audit-'));
   t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const events = [];
-  const base = Policy.forMcp({ allowedDirectories: [cwd], principal: { id: 'base', kind: 'mcp' } });
+  const base = Policy.trusted({ allowedDirectories: [cwd], principal: { id: 'base', kind: 'mcp' } });
   const supervisor = new JobSupervisor({
     device_id: 'oauth-device',
     policy: base,
@@ -614,13 +703,13 @@ test('JWKS authenticator admits a resource-bound RS256 token and rejects the wro
     auth.authenticate(
       `Bearer ${signRs256(jwtClaims('alice', { aud: 'https://other.example/mcp' }), pair.privateKey, { kid: pair.kid })}`
     ),
-    { status: 401 },
+    { status: 401 }
   );
   await assert.rejects(
     auth.authenticate(
       `Bearer ${signRs256(jwtClaims('alice', { exp: Math.floor(Date.now() / 1000) - 10 }), pair.privateKey, { kid: pair.kid })}`
     ),
-    { status: 401 },
+    { status: 401 }
   );
   const gateway = createGateway({
     deviceId: 'oauth-device',
@@ -679,11 +768,8 @@ test('JWKS authentication enforces optional not-before NumericDate claims', asyn
     jwks: { keys: [pair.jwk] },
     now: () => seconds * 1000,
   });
-  const tokenFor = (nbf) => signRs256(
-    jwtClaims('alice', { nbf, exp: seconds + 7200 }),
-    pair.privateKey,
-    { kid: pair.kid },
-  );
+  const tokenFor = (nbf) =>
+    signRs256(jwtClaims('alice', { nbf, exp: seconds + 7200 }), pair.privateKey, { kid: pair.kid });
   for (const nbf of [seconds + 1, seconds + 3600, String(seconds), null, false, {}]) {
     await assert.rejects(auth.authenticate(`Bearer ${tokenFor(nbf)}`), { status: 401 });
   }

@@ -11,7 +11,13 @@ The five generated outputs live here (`agent-graph.json`, `.dot`, `.html`) and i
 
 ## What is and is not captured
 
-The scanner extracts JS/TS ESM/CJS static import declarations and literal dynamic imports as approximate source dependencies; Cargo `path` dependencies; declared `machine.*` tool names in gateway source; README-listed clients; tracked Cursor MCP/environment and skill definitions; root agent/overlay instructions; workflow jobs and direct test-to-module imports. It excludes `vendor/`, generated outputs, build products, private host state and secrets. Unresolved imports, dataflow, dynamic target routing, runtime tool registration conditions, transitive test coverage, live client enrollment and remote process availability require separate evidence. An unlinked test does not imply the test is ineffective.
+The scanner extracts JS/TS ESM/CJS static import declarations and literal dynamic imports as approximate source dependencies; Cargo `path` dependencies; declared `machine.*` tool names in gateway source; README-listed clients; tracked Cursor MCP/environment and skill definitions; Devin Desktop client docs and the opt-in `.devin/mcp_config.example.json`; root agent/overlay instructions; workflow jobs and direct test-to-module imports. Devin's example config edges are labeled `documented-only`: the example is not active project or user configuration and does not prove a client connection. It excludes `vendor/`, generated outputs, build products, private host state and secrets. Unresolved imports, dataflow, dynamic target routing, runtime tool registration conditions, transitive test coverage, live client enrollment and remote process availability require separate evidence. An unlinked test does not imply the test is ineffective.
+
+The portable plugin's curated skill catalog is read from
+`scripts/package-chatgpt-plugin.mjs`. Its declared skill files and generator
+participate in the input fingerprint, including a newly declared skill before
+staging. `packages-skill` edges mean package contents, never a ChatGPT/Codex
+installation, successful OAuth consent or active skill invocation.
 
 Evidence flags: `source-verified` = code/config exists; `documented-only` = a stated client/relationship not proven connected; `configured-only` = configuration/skill is present, not a successful invocation. Edge kinds describe declared relationships, **never current operational health**. Never infer agent model routing, active device sessions or vendor-off success from this graph.
 

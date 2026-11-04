@@ -11,3 +11,6 @@ Learnings:
 - `conventions/product-git-is-nested-repo-fast-forward-origin-main.md` — product git is the nested clone; fast-forward by naming `origin/main`
 - `environment/node-test-suite-needs-fts5-node-not-exec-daemon-node.md` — Cloud PATH must resolve an FTS5 Node, not `/exec-daemon/node`
 - `verification/2026-09-12-unique-diff-census-repeated-git-walks.md` — census cost is repeated git walks; encode live invariants in the harness, not extra FOUNDATION prose
+- `conventions/generated-graph-files-conflict-on-every-main-merge.md` — resolve generated-graph merge conflicts by regenerating on the merged tree, never by picking a side
+- `environment/github-workflow-push-blocked-for-oauth-apps.md` — workflow-file pushes need a GitHub App with `workflows` permission; OAuth tokens and git-data API are all blocked
+- `environment/npm-audit-high-blocks-on-transitive-vuln.md` — `npm audit --audit-level=high` fails on transitive advisories; fix is the `package.json` override plus regenerated lockfile in one commit

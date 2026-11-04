@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
+import { Policy } from '../../packages/policy/src/index.js';
 import { AffinityError, JobSupervisor, SessionStore, buildChildEnv } from '../../packages/jobs/src/index.js';
 import { newId } from '../../packages/protocol/src/index.js';
 
@@ -18,11 +19,27 @@ test('child env is allowlisted; overlay is explicit', () => {
   }
 });
 
+test('session store rejects non-object env overlays', () => {
+  const device_id = newId('dev');
+  const store = new SessionStore({ device_id, host: 'test' });
+
+  assert.throws(
+    () => store.open({ device_id, cwd: os.tmpdir(), envOverlay: 'TOKEN=oops' }),
+    /envOverlay must be an object/,
+  );
+
+  const session = store.open({ device_id, cwd: os.tmpdir(), envOverlay: { MARKER: 'ok' } });
+  assert.throws(
+    () => store.childEnv(session.session_id, ['bad']),
+    /extraOverlay must be an object/,
+  );
+});
+
 test('spawned job does not inherit unrelated secrets', async () => {
   process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-env-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   try {
     const session = supervisor.openSession({
       device_id,
@@ -48,7 +65,7 @@ test('spawned job does not inherit unrelated secrets', async () => {
 test('non-interactive jobs do not source login profiles', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-profile-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   try {
     await fs.writeFile(
       path.join(home, '.profile'),
@@ -81,7 +98,7 @@ test('session cwd persists across commands on the same session', async () => {
   const nested = path.join(root, 'nested');
   await fs.mkdir(nested);
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   try {
     const session = supervisor.openSession({ device_id, cwd: root });
     const marker = '__CG_CWD__';

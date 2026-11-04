@@ -106,6 +106,9 @@ commander_install_production_deps() {
   identity="$(
     cd "$prefix" || exit 2
     sha256sum package.json package-lock.json
+    if [[ -d patched-deps ]]; then
+      find patched-deps -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
+    fi
     node -p 'process.version + " " + process.platform + " " + process.arch'
     npm -v
     printf '%s\n' '--omit=dev --ignore-scripts --bin-links=false --no-audit --no-fund --userconfig=empty'
@@ -118,6 +121,10 @@ commander_install_production_deps() {
   if [[ ! -f "$dest/READY" || ! -d "$dest/node_modules" ]]; then
     tmp="$(mktemp -d "$cache_root/.partial.XXXXXX")"
     cp -a "$prefix/package.json" "$prefix/package-lock.json" "$tmp/"
+    # file: dependencies (security-patched vendored tarballs) must resolve inside the isolated install dir.
+    if [[ -d "$prefix/patched-deps" ]]; then
+      cp -a "$prefix/patched-deps" "$tmp/patched-deps"
+    fi
     if ! commander_npm_ci "$tmp"; then
       rm -rf "$tmp"
       flock -u "$fd"

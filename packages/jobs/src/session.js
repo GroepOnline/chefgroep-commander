@@ -7,6 +7,14 @@ import { ensureStateDir } from './paths.js';
 
 const STATE_FILE = 'sessions.json';
 
+function requireEnvOverlay(value, name) {
+  if (value == null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError(`${name} must be an object`);
+  }
+  return value;
+}
+
 /**
  * Durable session table: cwd + env overlay, keyed by device_id/session_id.
  * Live processes are NOT stored here. Overlay values stay private to this store.
@@ -24,6 +32,7 @@ export class SessionStore {
     const dev = device_id || this.device_id;
     assertDeviceAffinity(dev, this.device_id);
     const sid = session_id || newId('ses');
+    const normalizedEnvOverlay = requireEnvOverlay(envOverlay, 'envOverlay');
     makeAddress({ device_id: this.device_id, session_id: sid, job_id: 'job_placeholder' });
 
     const existing = this.sessions.get(sid);
@@ -32,15 +41,15 @@ export class SessionStore {
         throw new AffinityError('session cannot be resumed on another device');
       }
       if (cwd) existing.cwd = cwd;
-      if (envOverlay && Object.keys(envOverlay).length > 0) {
-        existing.env_overlay = { ...existing.env_overlay, ...envOverlay };
+      if (Object.keys(normalizedEnvOverlay).length > 0) {
+        existing.env_overlay = { ...existing.env_overlay, ...normalizedEnvOverlay };
         existing.env_keys = Object.keys(existing.env_overlay);
       }
       this._save();
       return existing;
     }
 
-    const overlay = envOverlay ? { ...envOverlay } : {};
+    const overlay = { ...normalizedEnvOverlay };
     const record = {
       device_id: this.device_id,
       session_id: sid,
@@ -78,8 +87,9 @@ export class SessionStore {
 
   childEnv(session_id, extraOverlay = {}) {
     const record = this.sessions.get(session_id);
+    const normalizedExtraOverlay = requireEnvOverlay(extraOverlay, 'extraOverlay');
     const baseOverlay = record?.env_overlay ? { ...record.env_overlay } : {};
-    const overlay = { ...baseOverlay, ...extraOverlay };
+    const overlay = { ...baseOverlay, ...normalizedExtraOverlay };
     return buildChildEnv(overlay);
   }
 

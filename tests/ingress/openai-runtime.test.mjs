@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 import { OpenAiTunnelRuntime } from '../../packages/ingress-openai-tunnel/src/runtime.mjs';
 import { makeAdapterHarness } from './helpers.mjs';
 
@@ -96,6 +97,7 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     remoteRouter,
     agentBinaries: { cursor: fakeAgent },
     bearerToken,
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
   const listening = await gateway.listen();
   const harness = await makeAdapterHarness({ mcp_url: listening.url });
@@ -114,7 +116,7 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     const listed = await rpc(listening.url, init.sessionId, 2, 'tools/list', {}, bearerToken);
     assert.deepEqual(
       listed.body.result.tools.map((tool) => tool.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
     const missingDevice = await rpc(listening.url, init.sessionId, 3, 'tools/call', {
       name: 'machine.run',
@@ -123,13 +125,14 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     assert.match(missingDevice.body.error.message, /device_id/);
     const onA = await rpc(listening.url, init.sessionId, 4, 'tools/call', {
       name: 'machine.run',
-      arguments: { device_id: 'dev_a', command: 'printf a-ok' },
+      arguments: { device_id: 'dev_a', execution_mode: 'exec', executable: process.execPath, argv: ['-e', 'process.stdout.write("a-ok")'] },
     }, bearerToken);
+    assert.ok(onA.body.result, `machine.run local response: ${JSON.stringify(onA.body)}`);
     assert.equal(onA.body.result.structuredContent.device_id, 'dev_a');
     assert.equal(onA.body.result.structuredContent.stdout, 'a-ok');
     const onB = await rpc(listening.url, init.sessionId, 5, 'tools/call', {
       name: 'machine.run',
-      arguments: { device_id: 'dev_b', command: 'printf b-ok' },
+      arguments: { device_id: 'dev_b', execution_mode: 'exec', executable: process.execPath, argv: ['-e', 'process.stdout.write("b-ok")'] },
     }, bearerToken);
     assert.equal(onB.body.result.structuredContent.device_id, 'dev_b');
     assert.equal(forwarded.length, 1);
@@ -153,4 +156,39 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     await fs.rm(harness.root, { recursive: true, force: true });
     await fs.rm(cwd, { recursive: true, force: true });
   }
+});
+
+
+test('runtime probes honor injected fetch for startup, health, and ready', async () => {
+  const harness = await makeAdapterHarness();
+  const seen = [];
+  const runtime = new OpenAiTunnelRuntime({
+    fetchImpl: async (url, options) => {
+      seen.push(String(url));
+      return fetch(url, options);
+    },
+  });
+  await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
+  runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+  await runtime.start();
+  try {
+    assert.ok(seen.some((url) => url.endsWith('/healthz')));
+    assert.ok(seen.some((url) => url.endsWith('/readyz')));
+    const before = seen.length;
+    assert.equal((await runtime.health()).healthy, true);
+    assert.equal((await runtime.ready()).ready, true);
+    assert.ok(seen.length >= before + 2);
+  } finally {
+    await runtime.stop();
+    await fs.rm(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('runtime probes remain fail-closed when injected fetch returns non-ok', async () => {
+  const runtime = new OpenAiTunnelRuntime({
+    fetchImpl: async () => new Response('down', { status: 503 }),
+  });
+  runtime._adapter = { health_listen_addr: '127.0.0.1:1' };
+  assert.equal((await runtime.health()).healthy, false);
+  assert.equal((await runtime.ready()).ready, false);
 });

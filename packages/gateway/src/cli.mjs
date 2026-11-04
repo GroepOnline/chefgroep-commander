@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGateway, isRemoteGatewayBind, resolveGatewayBind } from './server.mjs';
 import { RemoteDeviceRouter, parseDeviceRoutes } from './remote-router.mjs';
+import { resolveExecPolicyClass } from './exec-policy.mjs';
 import { GatewayAuthError, bearerFromTokenFile, normalizeBearerToken } from './auth.mjs';
+import { createObservability } from './observability.mjs';
 import { getLocalIdentity } from '../../jobs/src/identity.js';
 import { Policy, parseDeviceInventory } from '../../policy/src/index.js';
 import { defaultScreenOutputDir } from '../../screen/src/index.js';
@@ -11,6 +13,8 @@ import {
   CommandWorkloadGrantBroker,
   GitHubRepositoryPolicy,
   createDaytonaTargetFabric,
+  createSpaceSandboxProvider,
+  TargetFabric,
 } from '../../targets/src/index.js';
 
 const SCREEN_CAPTURE_MAX_FILES = 32;
@@ -112,6 +116,18 @@ const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .map((value) => value.trim())
   .filter(Boolean)
   .map((value) => path.resolve(value));
+// Sandboxed exec now fails closed on backends that cannot install OS
+// isolation. Deployments that intentionally grant ambient-authority execution
+// opt in by declaring the trusted class here; the default stays sandboxed.
+const execPolicyClass = resolveExecPolicyClass(process.env.COMMANDER_EXEC_POLICY_CLASS);
+const taskPolicy = execPolicyClass === 'trusted'
+  ? Policy.trusted({
+      principal: { id: 'gateway-machine-task', kind: 'chatgpt' },
+      allowedDirectories,
+      rateLimits: { execPerMinute: 60, writePerMinute: 120 },
+      budgets: { wallTimeMs: 120_000, stepCount: 50 },
+    })
+  : null;
 const deviceRoutes = parseDeviceRoutes(process.env.COMMANDER_DEVICE_ROUTES);
 const deviceRegistry = loadDeviceInventory();
 const bearerFileConfigured = Boolean(process.env.COMMANDER_BEARER_TOKEN_FILE);
@@ -177,9 +193,33 @@ const grantBroker = grantHelper ? new CommandWorkloadGrantBroker({
   env: grantHelperEnv(),
   ttlSeconds: Number(process.env.COMMANDER_GITHUB_GRANT_TTL_SECONDS || 600),
 }) : null;
-const targetFabric = daytonaTargetsEnabled
+const spaceTargetsEnabled = process.env.COMMANDER_SPACE_TARGETS === '1';
+const spaceCommandsEnabled = process.env.COMMANDER_SPACE_COMMANDS === '1';
+if (spaceCommandsEnabled && !spaceTargetsEnabled) {
+  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires COMMANDER_SPACE_TARGETS=1');
+}
+// A shared bearer cannot prove that one caller owns a sandbox, so SPACE command
+// admission requires OAuth, where the principal id is unique per caller.
+if (spaceCommandsEnabled && !oauth) {
+  throw new Error('COMMANDER_SPACE_COMMANDS=1 requires OAuth authentication; a shared bearer cannot own a sandbox');
+}
+const enabledTargetProviders = [];
+let targetFabric = daytonaTargetsEnabled
   ? await createDaytonaTargetFabric({ grantBroker, repositoryPolicy })
   : null;
+if (daytonaTargetsEnabled) enabledTargetProviders.push('daytona');
+if (spaceTargetsEnabled) {
+  const spaceProvider = createSpaceSandboxProvider({
+    authorizeCommand: spaceCommandsEnabled
+      ? async (grant) => grant?.capability === 'sandbox.command' &&
+          typeof grant.owner_principal === 'string' &&
+          grant.owner_principal.startsWith('oauth:')
+      : null,
+  });
+  if (targetFabric) targetFabric.register(spaceProvider);
+  else targetFabric = new TargetFabric({ providers: [spaceProvider], repositoryPolicy });
+  enabledTargetProviders.push('space');
+}
 const remoteRouter = new RemoteDeviceRouter({
   routes: deviceRoutes,
   bearerToken: routeBearerToken,
@@ -187,7 +227,20 @@ const remoteRouter = new RemoteDeviceRouter({
   adapterName: 'commander-http',
 });
 
-const gateway = createGateway({
+const cliObservability = process.env.POSTHOG_API_KEY ? createObservability({
+  env: {
+    POSTHOG_API_KEY: process.env.POSTHOG_API_KEY,
+    ...(process.env.POSTHOG_HOST ? { POSTHOG_HOST: process.env.POSTHOG_HOST } : {}),
+  },
+}) : null;
+const cliStartedAt = Date.now();
+const cliArgCount = Math.min(process.argv.slice(2).length, 5);
+await cliObservability?.start({ emitInitialized: false });
+
+let gateway;
+let listening;
+try {
+  gateway = createGateway({
   deviceId,
   cwd,
   host,
@@ -197,6 +250,7 @@ const gateway = createGateway({
     : {}),
   port,
   allowedDirectories,
+  ...(taskPolicy ? { taskPolicy } : {}),
   remoteRouter,
   bearerToken: incomingBearerToken,
   oauth,
@@ -205,12 +259,39 @@ const gateway = createGateway({
   screenOutputDir,
   screenRetentionMs: screenRetention,
   targetFabric,
+  targetExecutionEnabled: spaceCommandsEnabled,
   appUi: enabled(process.env.COMMANDER_APP_UI),
   appDomain: process.env.COMMANDER_APP_DOMAIN,
   connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
   webTokenEndpoint: process.env.COMMANDER_OAUTH_TOKEN_URL || null,
 });
-const listening = await gateway.listen();
+  listening = await gateway.listen();
+  cliObservability?.capture('cli_command', {
+    command: 'gateway-start',
+    arg_count: cliArgCount,
+    duration_ms: Date.now() - cliStartedAt,
+    exit_code: 0,
+    success: true,
+    os: process.platform,
+    node_version: process.version,
+  });
+} catch (error) {
+  cliObservability?.capture('cli_error', {
+    command: 'gateway-start',
+    error_type: error?.constructor?.name || 'Error',
+  });
+  cliObservability?.capture('cli_command', {
+    command: 'gateway-start',
+    arg_count: cliArgCount,
+    duration_ms: Date.now() - cliStartedAt,
+    exit_code: 1,
+    success: false,
+    os: process.platform,
+    node_version: process.version,
+  });
+  await cliObservability?.close();
+  throw error;
+}
 console.log(JSON.stringify({
   event: 'commander.gateway.ready',
   device_id: deviceId,
@@ -218,7 +299,8 @@ console.log(JSON.stringify({
   auth_required: Boolean(incomingBearerToken || oauth),
   screen_capture_enabled: screenCaptureEnabled,
   screen_retention_ms: screenRetention,
-  target_providers: targetFabric ? ['daytona'] : [],
+  target_providers: enabledTargetProviders,
+  space_command_execution_enabled: spaceCommandsEnabled,
   ...listening,
 }));
 
@@ -229,6 +311,7 @@ async function shutdown(signal) {
   try {
     await gateway.close();
   } finally {
+    await cliObservability?.close();
     console.log(JSON.stringify({ event: 'commander.gateway.stopped', signal }));
     process.exit(0);
   }

@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { normalizeMaxResults } from '../../jobs/src/search-limits.js';
 
 export const SKIP_DIRS = new Set(['node_modules', '.git']);
 export const DEFAULT_MAX = 500;
@@ -35,7 +36,10 @@ export function isUnderRoot(candidate, root) {
 }
 
 export function globToRegExp(glob) {
-  const esc = glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+  const esc = glob
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*')
+    .replace(/\?/g, '.');
   return new RegExp(`^${esc}$`, 'i');
 }
 
@@ -67,7 +71,7 @@ async function readRegularFile(filePath, maxBytes) {
     // closes the symlink-replacement race after canonical path validation.
     handle = await fs.open(
       filePath,
-      fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW,
+      fs.constants.O_RDONLY | fs.constants.O_NONBLOCK | fs.constants.O_NOFOLLOW
     );
     const stats = await handle.stat();
     if (!stats.isFile() || stats.size > maxBytes) return null;
@@ -84,7 +88,7 @@ async function readRegularFile(filePath, maxBytes) {
         buffer,
         bytesReadTotal,
         buffer.length - bytesReadTotal,
-        bytesReadTotal,
+        bytesReadTotal
       );
       if (bytesRead === 0) break;
       bytesReadTotal += bytesRead;
@@ -117,7 +121,7 @@ async function readRegularFile(filePath, maxBytes) {
  * @returns {Promise<{ results: object[], totalMatches: number, filesVisited: number, dirsVisited: number }>}
  */
 export async function walkSearch(options) {
-  const maxResults = options.maxResults ?? DEFAULT_MAX;
+  const maxResults = normalizeMaxResults(options.maxResults);
   const results = [];
   let totalMatches = 0;
   let filesVisited = 0;

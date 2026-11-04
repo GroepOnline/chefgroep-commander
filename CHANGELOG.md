@@ -1,13 +1,47 @@
 # Changelog
 
-## 0.2.5
+## 0.3.0
 
+Consolidation release: every valuable unique delta from the recovery/research
+branch ecosystem is either landed here or explicitly archived; CI runs on the
+isolated OCI ARC pool; release publishing is a separate trusted lane. The
+previously drafted 0.2.5 section is folded into this release (no 0.2.5 tag
+exists).
+
+### Features
+
+- Consolidated source queue with ancestry preservation, cancellation-safe fail-closed merge gate, strict JWT segments, case-insensitive bearer schemes, isolated audit-path checks and fleet-listen cleanup.
+- Operator logout/browser regressions, bounded privacy-safe CLI analytics and shared search-result limits.
+- Portable OpenAI/Codex plugin packaging now includes nine first-party governed workflows; endpoint and registered app mapping remain deployment configuration, never credentials.
+- Feature-detected, read-only browser WebMCP snapshot tool reuses the authenticated operator UI and rejects stale or unauthorized observations.
+- Trusted tag publisher source now bundles a checksummed plugin and attested multi-platform GHCR image from the verified native artifacts. Publication, installed-runtime and real ChatGPT/WebMCP acceptance are separate pending gates until evidenced.
 - Policy: distinct interactive and background workload execution envelopes, separate rate-limit quota buckets, and typed non-upgrading workload identity (CHE-191, #93).
-- Targets: Placement resolver with exclusive leases, ordered floor evaluation, lifecycle constraints, and concurrency enforcement without tool-surface explosion (CHE-192, #92).
+- Targets: placement resolver with exclusive leases, ordered floor evaluation, lifecycle constraints, and concurrency enforcement without tool-surface explosion (CHE-192, #92).
 - Evidence: ChefShare content-addressed evidence refs and Brain-safe statement sanitization rejecting audit/credential secrets and terminal blobs (CHE-193, #91).
-- Ops: recorded isolated authenticated alpha and public ingress evidence (#104).
-- Refactor: code quality optimizations across ingress tunnel CLI and job supervisor (#106).
-- Release hierarchy: added formal v0.0.1 genesis anchor and complete hierarchy documentation.
+- Gateway: consolidated queue, component operator web UI and Cloudflare contract surface (#129); ChatGPT developer-mode tunnel install path fixed (#117).
+- Files: secure atomic staging for release artifacts (#133).
+- Release hierarchy: formal v0.0.1 genesis anchor and complete hierarchy documentation.
+
+### Security and correctness
+
+- Removed the OAuth-gated arbitrary local-execution path from the Cloudflare compatibility surface; `local_action` is now a disabled endpoint behind fail-closed ChefGroep Auth (exact-array scopes, redaction, upstream deadlines, bounded responses) with test-enforced absence of process/network executors.
+- Job state paths: banned home-dir locations are rejected through symlinks (canonical ancestor resolution) and the validate/mkdir symlink-swap race is closed by writing through the canonical path.
+- Cancelling an exited job no longer probes or signals a possibly-reused process-group id; terminal ledger receipts are preserved.
+- Bounded search reads size their buffer from the observed stat length and fail closed on post-stat file growth.
+- Operator web: same-origin logout restored (`Referrer-Policy: same-origin`) while keeping strict CSRF/origin validation; cross-origin logout with a stolen CSRF token is still rejected and the session survives.
+- Verification helper no longer defaults to the shared loopback gateway; explicit `--url` or `--isolated` is required.
+
+### CI, runners and release trust
+
+- General CI (including CodeQL, artifact builds, graph refresh and release readiness) runs on the isolated OCI ARC ephemeral pool (`commander-ci-ephemeral` / `commander-ci-oci`) with an admission/security smoke (#143, #153).
+- Azure Spot runner lanes (`pr-isolated`, `heavy`, `artifact-pr`) are retired; their provisioning scripts are removed and a shared pinned toolchain bootstrap remains for trusted infrastructure.
+- Release publishing is tag-gated and isolated on the trusted `commander-release-publisher` runner group with a secretless admission smoke; ephemeral CI never receives release credentials. Artifact integrity stays builder-independent: build-twice digest comparison, installer dry-run verification, and publish-side manifest/source/digest re-verification with monotonic release gates.
+- Documentation: agent execution latches; the 2026-09-26 runner trust audit is retained as clearly-labeled historical evidence with a current-status header.
+
+### Refactor
+
+- Code quality optimizations across ingress tunnel CLI and job supervisor (#106); CodeFactor empty-fallback cleanups (#145 lane).
+
 - Rollback target: v0.2.4.
 
 ## 0.2.4

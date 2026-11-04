@@ -39,7 +39,7 @@ test('CHEF_FAKE_SERVICE_TOKEN in process.env never reaches children', async () =
       });
       assert.equal(result.status, 'exited');
       assert.equal(result.stdout, 'ABSENT');
-    });
+    }, Policy.trusted());
   } finally {
     delete process.env.CHEF_FAKE_SERVICE_TOKEN;
   }
@@ -57,7 +57,7 @@ test('overlay cannot sneak CHEF_FAKE_SERVICE_TOKEN without secrets.use', async (
       timeoutMs: 5000,
     });
     assert.equal(result.stdout, 'ABSENT');
-  });
+  }, Policy.trusted());
 });
 
 test('named secret injects only with capability, TTL, and redacts in helper', async () => {
@@ -72,7 +72,7 @@ test('named secret injects only with capability, TTL, and redacts in helper', as
   });
   const policy = Policy.trusted({
     principal: { id: 'admin', kind: 'human' },
-    capabilities: ['secrets.use:demo'],
+    capabilities: ['secrets.use:demo', 'process.shell'],
     broker,
     now: () => now,
   });

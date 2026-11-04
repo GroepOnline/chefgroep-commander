@@ -1,4 +1,7 @@
-const DEFAULT_PROTOCOL_VERSION = '2025-06-18';
+import {
+  DEFAULT_MCP_PROTOCOL_VERSION,
+  isSupportedMcpProtocolVersion,
+} from './mcp-version.mjs';
 
 export class RemoteRouteError extends Error {
   constructor(message, code = 'REMOTE_ROUTE_ERROR', { eligibilityReason = null } = {}) {
@@ -96,13 +99,16 @@ export class RemoteDeviceRouter {
   constructor({
     routes = {},
     fetchImpl = globalThis.fetch,
-    protocolVersion = DEFAULT_PROTOCOL_VERSION,
+    protocolVersion = DEFAULT_MCP_PROTOCOL_VERSION,
     timeoutMs = 15_000,
     bearerToken = null,
     deviceRegistry = null,
     adapterName = 'commander-http',
   } = {}) {
     if (typeof fetchImpl !== 'function') throw new TypeError('RemoteDeviceRouter requires fetch');
+    if (!isSupportedMcpProtocolVersion(protocolVersion)) {
+      throw new TypeError('RemoteDeviceRouter requires a supported MCP protocol version');
+    }
     this.fetchImpl = fetchImpl;
     this.protocolVersion = protocolVersion;
     this.timeoutMs = timeoutMs;
@@ -111,6 +117,7 @@ export class RemoteDeviceRouter {
     this.adapterName = String(adapterName || 'commander-http');
     this.routes = new Map();
     this.sessions = new Map();
+    this.sessionVersions = new Map();
     for (const [deviceId, route] of Object.entries(routes)) {
       this.routes.set(deviceId, normalizeBaseUrl(route));
     }
@@ -152,11 +159,12 @@ export class RemoteDeviceRouter {
     let sessionId = this.sessions.get(deviceId) || null;
     if (!sessionId) sessionId = await this.#initialize(deviceId, baseUrl);
 
-    let response = await this.#post(baseUrl, request, sessionId, callTimeoutMs);
+    let response = await this.#post(baseUrl, request, sessionId, callTimeoutMs, this.sessionVersions.get(deviceId));
     if (response.status === 404) {
       this.sessions.delete(deviceId);
+      this.sessionVersions.delete(deviceId);
       sessionId = await this.#initialize(deviceId, baseUrl);
-      response = await this.#post(baseUrl, request, sessionId, callTimeoutMs);
+      response = await this.#post(baseUrl, request, sessionId, callTimeoutMs, this.sessionVersions.get(deviceId));
     }
     if (!response.ok) {
       throw new RemoteRouteError(
@@ -192,18 +200,30 @@ export class RemoteDeviceRouter {
         'REMOTE_PROTOCOL_ERROR'
       );
     }
-    await response.json();
+    const initialized = await response.json();
+    if (initialized.error) {
+      throw new RemoteRouteError('remote device rejected MCP initialize', 'REMOTE_PROTOCOL_ERROR');
+    }
+    const negotiatedVersion = initialized.result?.protocolVersion || this.protocolVersion;
+    if (!isSupportedMcpProtocolVersion(negotiatedVersion)) {
+      throw new RemoteRouteError(
+        'remote device returned unsupported MCP protocol version',
+        'REMOTE_PROTOCOL_ERROR'
+      );
+    }
+    // Each downstream MCP session negotiates independently from ChatGPT.
+    this.sessionVersions.set(deviceId, negotiatedVersion);
     this.sessions.set(deviceId, sessionId);
     return sessionId;
   }
 
-  #post(baseUrl, body, sessionId, timeoutMs = this.timeoutMs) {
+  #post(baseUrl, body, sessionId, timeoutMs = this.timeoutMs, protocolVersion = this.protocolVersion) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const headers = {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
-      'mcp-protocol-version': this.protocolVersion,
+      'mcp-protocol-version': protocolVersion,
     };
     if (sessionId) headers['mcp-session-id'] = sessionId;
     if (this.bearerToken) headers.authorization = `Bearer ${this.bearerToken}`;

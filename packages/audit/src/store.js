@@ -98,25 +98,42 @@ export function resolveAuditDbPath({ persistDir = null, env = process.env } = {}
       }
       return ':memory:';
     }
-    assertIsolatedAuditPath(override);
-    return path.resolve(override);
+    return assertIsolatedAuditPath(override);
   }
   if (!persistDir) return null;
   return path.join(path.resolve(persistDir), 'audit.sqlite');
 }
 
+function canonicalizeThroughExistingAncestor(targetPath) {
+  const resolved = path.resolve(targetPath);
+  let cursor = resolved;
+  const suffix = [];
+  while (true) {
+    try {
+      return path.join(fs.realpathSync.native(cursor), ...suffix);
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      const parent = path.dirname(cursor);
+      if (parent === cursor) throw error;
+      suffix.unshift(path.basename(cursor));
+      cursor = parent;
+    }
+  }
+}
+
 export function assertIsolatedAuditPath(dbPath) {
-  if (!dbPath || dbPath === ':memory:') return;
-  const resolved = path.resolve(dbPath);
+  if (!dbPath || dbPath === ':memory:') return dbPath;
+  const resolved = canonicalizeThroughExistingAncestor(dbPath);
   const home = os.homedir();
   for (const name of BANNED_HOME_DIRS) {
-    const banned = path.join(home, name);
+    const banned = canonicalizeThroughExistingAncestor(path.join(home, name));
     if (resolved === banned || resolved.startsWith(banned + path.sep)) {
       throw new AuditPathError(
         `refusing to write audit DB under ${banned}; pass an isolated tmp path`
       );
     }
   }
+  return resolved;
 }
 
 function row(stmt, ...params) {
@@ -188,12 +205,10 @@ export class AuditStore {
    *   `path` = sqlite file or ':memory:'. `dir` = isolated directory for `audit.sqlite`.
    */
   constructor({ path: dbPath, dir } = {}) {
-    if (dir) {
-      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-      dbPath = path.join(dir, 'audit.sqlite');
-    }
+    if (dir) dbPath = path.join(dir, 'audit.sqlite');
     if (!dbPath) dbPath = ':memory:';
-    assertIsolatedAuditPath(dbPath);
+    dbPath = assertIsolatedAuditPath(dbPath);
+    if (dir) fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
     this.path = dbPath;
     this.db = new DatabaseSync(dbPath);
     try {

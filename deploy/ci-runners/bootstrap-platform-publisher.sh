@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 # Root-side provisioning of the trusted Commander release publisher on the
-# platform VM (no PR runners on that host). Delivered by
+# dedicated release VM (no PR runners on that host). Delivered by
 # provision-platform-publisher.sh through an Azure managed run-command, with
 # the toolchain bootstrap appended after the __BOOTSTRAP__ marker and the
-# registration token as the protected parameter RUNNER_TOKEN.
+# organization registration token as the protected parameter RUNNER_TOKEN.
 #
-# The publisher user has no sudo. It is in the docker group because the
-# non-PR x86_64 release leg builds inside the pinned Rust image; that is
-# root-equivalent, which is acceptable only because this host never runs
+# The publisher user has no sudo. It is in the docker group because release
+# publication pushes the verified multi-platform image to GHCR; Docker access
+# is root-equivalent and is acceptable only because this host never runs
 # pull-request code.
 set -euo pipefail
 
 PUBLISHER_USER="${PUBLISHER_USER:-ghr-publisher}"
-SLOT="${SLOT:-platform-commander-publisher}"
-LABELS="artifact-builder"
-REPO_URL="https://github.com/GroepOnline/chefgroep-commander"
+SLOT="${SLOT:-chef-release-sec-01}"
+LABELS="${LABELS:-artifact-builder,release-publisher}"
+ORG_URL="https://github.com/GroepOnline"
+RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"
 HOME_DIR="/home/$PUBLISHER_USER"
 SELF="${BASH_SOURCE[0]}"
 RUNNER_TOKEN="${RUNNER_TOKEN:-${1:-}}"
@@ -22,10 +23,18 @@ RUNNER_TOKEN="${RUNNER_TOKEN:-${1:-}}"
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -y
-apt-get install -y ca-certificates curl git jq shellcheck docker.io build-essential pkg-config \
-  unzip python3-venv qemu-user binutils-aarch64-linux-gnu libc6-arm64-cross
-if [ "$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
+need=()
+[ -r /etc/ssl/certs/ca-certificates.crt ] || need+=(ca-certificates)
+command -v curl >/dev/null || need+=(curl)
+command -v git >/dev/null || need+=(git)
+command -v jq >/dev/null || need+=(jq)
+command -v gpg >/dev/null || need+=(gnupg)
+command -v docker >/dev/null || need+=(docker.io)
+if [ "${#need[@]}" -gt 0 ]; then
+  apt-get update -y
+  apt-get install -y "${need[@]}"
+fi
+if [ "$(env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
     gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
@@ -47,10 +56,31 @@ chmod 700 "$HOME_DIR"
 sed -n '/^__BOOTSTRAP__$/,$p' "$SELF" | tail -n +2 > "$HOME_DIR/bootstrap-runner-toolchain.sh"
 chown "$PUBLISHER_USER:" "$HOME_DIR/bootstrap-runner-toolchain.sh"
 chmod 700 "$HOME_DIR/bootstrap-runner-toolchain.sh"
-runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh tools"
+runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh runner"
 
-dir="$HOME_DIR/actions-runners/$SLOT"
-if [ ! -f "$dir/.runner" ]; then
+runner_root="$HOME_DIR/actions-runners"
+dir="$runner_root/$SLOT"
+matching_dirs=()
+while IFS= read -r -d '' marker; do
+  [ "$(jq -r '.agentName // empty' "$marker")" = "$SLOT" ] || continue
+  matching_dirs+=("$(dirname "$marker")")
+done < <(find "$runner_root" -mindepth 2 -maxdepth 2 -type f -name .runner -print0 2>/dev/null || true)
+[ "${#matching_dirs[@]}" -le 1 ] || {
+  echo "multiple local runner registrations claim identity $SLOT" >&2
+  exit 3
+}
+if [ "${#matching_dirs[@]}" -eq 1 ]; then
+  dir="${matching_dirs[0]}"
+fi
+if [ -f "$dir/.runner" ]; then
+  current_name="$(jq -r '.agentName // empty' "$dir/.runner")"
+  current_url="$(jq -r '.gitHubUrl // empty' "$dir/.runner")"
+  current_group="$(jq -r '.poolName // empty' "$dir/.runner")"
+  [ "$current_name" = "$SLOT" ] && [ "$current_url" = "$ORG_URL" ] && [ "$current_group" = "$RUNNER_GROUP" ] || {
+    echo "existing runner identity mismatch: name=$current_name url=$current_url group=$current_group" >&2
+    exit 3
+  }
+else
   [ -n "${RUNNER_TOKEN:-}" ] || { echo "RUNNER_TOKEN protected parameter required" >&2; exit 2; }
   # shellcheck disable=SC2016
   runuser -u "$PUBLISHER_USER" -- bash -c '
@@ -60,14 +90,15 @@ if [ ! -f "$dir/.runner" ]; then
     tarball="$(ls "$root"/actions-runner-linux-x64-*.tar.gz | head -n1)"
     mkdir -p "$1"
     tar -xzf "$tarball" -C "$1"
-    "$1/config.sh" --unattended --url "$2" --token "$4" --name "$3" --labels "$5" --replace
-  ' _ "$dir" "$REPO_URL" "$SLOT" "$RUNNER_TOKEN" "$LABELS"
+    "$1/config.sh" --unattended --url "$2" --runnergroup "$4" --token "$5" --name "$3" --labels "$6" --replace
+  ' _ "$dir" "$ORG_URL" "$SLOT" "$RUNNER_GROUP" "$RUNNER_TOKEN" "$LABELS"
 fi
 chmod 600 "$dir/.credentials" "$dir/.credentials_rsaparams" 2>/dev/null || true
 [ -f "$dir/.service" ] || (cd "$dir" && ./svc.sh install "$PUBLISHER_USER")
 (cd "$dir" && ./svc.sh start)
-systemctl is-active "actions.runner.GroepOnline-chefgroep-commander.$SLOT.service"
-runuser -u "$PUBLISHER_USER" -- bash -lc "cd && bash ./bootstrap-runner-toolchain.sh verify" || true
+service_name="$(cat "$dir/.service")"
+[ -n "$service_name" ] || { echo "runner service marker is empty" >&2; exit 4; }
+systemctl is-active "$service_name"
 exit 0
 # shellcheck disable=SC2317
 __BOOTSTRAP__

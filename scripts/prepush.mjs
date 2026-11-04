@@ -1,0 +1,183 @@
+#!/usr/bin/env node
+// Local mirror of the CI classes that fail most often (agent-graph drift,
+// version sync, lint, typecheck, node-tests, runtime preflight). Run by
+// .husky/pre-push. There is no skip flag by design: fix the environment or the
+// code, do not bypass the check. Existing tests are run, never modified.
+import { spawnSync } from 'node:child_process';
+import { appendFileSync, existsSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const TEST_FILE = /^tests\/[A-Za-z0-9_./-]+\.test\.mjs$/;
+
+export function parseJqVersion(text) {
+  const m = /^jq-(\d+)\.(\d+)/.exec(String(text).trim());
+  return m ? { major: Number(m[1]), minor: Number(m[2]) } : null;
+}
+
+export function jqSatisfies(version) {
+  return Boolean(version) && (version.major > 1 || (version.major === 1 && version.minor >= 7));
+}
+
+// Packages without their own tests/ directory must use their verified shared
+// test suites. Anything without a known executable-code coverage map runs the
+// full suite rather than silently reporting a successful zero-test pre-push.
+const PACKAGE_TEST_DIRS = Object.freeze({
+  computer: ['tests/targets'],
+  'mcp-cloudflare': ['tests/ingress'],
+  'ingress-openai-tunnel': ['tests/ingress'],
+  'execution-workspace': ['tests/execution'],
+  'operator-web': ['tests/browser', 'tests/gateway'],
+});
+
+export function focusedTests(changed, exists = existsSync, list = (d) => readdirSync(d)) {
+  const found = new Set();
+  const addDir = (dir) => {
+    if (!exists(dir)) return false;
+    const tests = list(dir).filter((name) => name.endsWith('.test.mjs'));
+    for (const name of tests) found.add(dir + '/' + name);
+    return tests.length > 0;
+  };
+  for (const file of changed) {
+    // Manifests can change the runtime of any suite; no safe focused mapping.
+    if (['package.json', 'package-lock.json', 'npm-shrinkwrap.json', '.npmrc'].includes(file)) {
+      return null;
+    }
+    if (TEST_FILE.test(file)) {
+      if (file.split('/').includes('..')) continue;
+      if (!exists(file)) return null;
+      found.add(file);
+      continue;
+    }
+    const pkg = /^packages\/([^/]+)\//.exec(file);
+    if (pkg) {
+      const dirs = PACKAGE_TEST_DIRS[pkg[1]] || ['tests/' + pkg[1]];
+      if (!dirs.every(addDir)) return null;
+      continue;
+    }
+    if (file.startsWith('scripts/ci/') || file.startsWith('.husky/') ||
+      /^scripts\/(prepush|local-verify)\.mjs$/.test(file)) {
+      if (!addDir('tests/ci')) return null;
+      continue;
+    }
+    if (file.startsWith('deploy/')) {
+      if (!addDir('tests/deploy')) return null;
+      continue;
+    }
+    // Only explicitly documentation-only changes can skip Node tests.
+    // Workflow YAML, shell/Rust sources, config and unrecognised paths can
+    // change CI or runtime behaviour; they must fail closed to the full suite.
+    if (/^(?:docs|wiki|droid-wiki)\//.test(file) ||
+        /\.mdx?$/.test(file) || file === 'LICENSE') continue;
+    return null;
+  }
+  return [...found].sort();
+}
+
+function git(args) {
+  return spawnSync('git', args, { encoding: 'utf8' });
+}
+
+// Returns null when no main ref is resolvable: callers must not treat an
+// undeterminable scope as an empty scope (that would silently skip tests).
+export function changedFiles(gitFn = git) {
+  for (const base of ['origin/main', 'main']) {
+    const mb = gitFn(['merge-base', 'HEAD', base]);
+    if (mb.status !== 0) continue;
+    const diff = gitFn(['diff', '--name-only', mb.stdout.trim(), 'HEAD']);
+    if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
+  }
+  return null;
+}
+
+function testEnv() {
+  const env = { ...process.env };
+  for (const key of Object.keys(env)) if (key.startsWith('COMMANDER_')) delete env[key];
+  env.COMMANDER_TEST_ISOLATED = '1';
+  env.DESKTOP_COMMANDER_DISABLE_TELEMETRY = '1';
+  return env;
+}
+
+export function nodeSatisfies(version = process.versions.node) {
+  const [major, minor, patch] = String(version).split('.').map(Number);
+  return major > 22 || (major === 22 && (minor > 22 || (minor === 22 && patch >= 1)));
+}
+
+// jq >=1.7 is only needed when the run can execute a tests/ci file: on
+// --all, on a widened (null) scope, or when the focused set includes one.
+export function jqRequired(all, tests) {
+  return Boolean(all || tests === null || tests.some((t) => t.startsWith('tests/ci/')));
+}
+
+function preflight({ checkJq }) {
+  const problems = [];
+  if (!nodeSatisfies())
+    problems.push(`env/node: Node >=22.22.1 required, found ${process.version}`);
+  if (checkJq) {
+    const jq = spawnSync('jq', ['--version'], { encoding: 'utf8' });
+    const version = jq.status === 0 ? parseJqVersion(jq.stdout) : null;
+    if (!jqSatisfies(version)) {
+      problems.push(
+        'env/jq: jq >=1.7 required (tests/ci/bc-publisher-routing.test.mjs); install it, do not bypass'
+      );
+    }
+  }
+  return problems;
+}
+
+function record(entries) {
+  const dir = git(['rev-parse', '--git-dir']).stdout.trim();
+  if (!dir) return;
+  const head = git(['rev-parse', 'HEAD']).stdout.trim();
+  const ts = new Date().toISOString();
+  const lines = entries.map((e) => JSON.stringify({ ts, head, ...e })).join('\n') + '\n';
+  appendFileSync(path.join(dir, 'prepush-failures.jsonl'), lines);
+}
+
+export function main(argv = process.argv.slice(2)) {
+  const all = argv.includes('--all');
+  const changed = changedFiles();
+  // Undeterminable scope (no main ref) widens to the full suite rather than
+  // silently skipping tests; jq is required only when a tests/ci file can run.
+  const tests = all ? null : changed && focusedTests(changed);
+  const problems = preflight({ checkJq: jqRequired(all, tests) });
+  if (problems.length) {
+    for (const p of problems) console.error(`prepush: ${p}`);
+    record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
+    return 1;
+  }
+  const checks = [
+    { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
+    { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
+    { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
+    { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
+    // ci-failure class guard: ungated CodeQL SARIF uploads fail on this
+    // GHAS-free org (solutions/codeql-sarif-upload-needs-ghas).
+    { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
+  ];
+  if (tests === null) {
+    checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
+  } else if (tests.length) {
+    checks.push({ cls: 'node-tests', cmd: ['node', 'scripts/local-verify.mjs', ...tests] });
+  }
+  const failed = [];
+  for (const check of checks) {
+    console.error(`prepush: ${check.cls} -> ${check.cmd.join(' ').slice(0, 120)}`);
+    const run = spawnSync(check.cmd[0], check.cmd.slice(1), { stdio: 'inherit', env: testEnv() });
+    if (run.status !== 0)
+      failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
+  }
+  if (failed.length) {
+    record(failed);
+    console.error(
+      `prepush: FAILED ${failed.map((f) => f.class).join(', ')} (same classes CI would reject)`
+    );
+    return 1;
+  }
+  console.error('prepush: ok');
+  return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exit(main());
+}

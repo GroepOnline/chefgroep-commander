@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
+import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp-version.mjs';
 import {
   createOAuthAuthenticator,
   GatewayAuthenticationError,
@@ -67,7 +68,12 @@ import {
   sha256hex,
 } from '../../protocol/src/index.js';
 
-const PROTOCOL_VERSION = '2025-06-18';
+// Protocol versions the initialize handshake may echo back, newest first.
+// '2025-11-25' is the version observed on the real ChatGPT client
+// (chefgroep-auth docs/evidence/chatgpt-protocol-proof-2026-09-11.md);
+// '2025-06-18' is the previous fixed constant and stays the fallback for
+// missing or unknown requests. Remote hops negotiate their own transport
+// version independently from the upstream ChatGPT session.
 const MAX_BODY = 1_000_000;
 export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
 export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
@@ -141,7 +147,7 @@ export function isRemoteGatewayBind({ host, fleetHost } = {}) {
 export function anonymousMcpAllowed(
   bindHost,
   _remoteAddress,
-  { bearerConfigured = false, remoteBound = false, oauthConfigured = false } = {},
+  { bearerConfigured = false, remoteBound = false, oauthConfigured = false } = {}
 ) {
   if (remoteBound || oauthConfigured) return false;
   if (classifyGatewayBind(bindHost) !== 'loopback') return false;
@@ -156,10 +162,12 @@ export function assertRemoteBindAuthenticated(bind, mechanisms = {}) {
   const remote = mechanisms.treatBindAsRemote === true || isRemoteGatewayBind(bind);
   if (!remote) return;
   if (mechanisms.bearerToken || mechanisms.authorizationServer || mechanisms.oauth) return;
-  const addresses = [bind.host, bind.fleetHost].filter((item) => item && classifyGatewayBind(item) === 'remote');
+  const addresses = [bind.host, bind.fleetHost].filter(
+    (item) => item && classifyGatewayBind(item) === 'remote'
+  );
   const where = addresses.length ? addresses.join(', ') : 'non-loopback listener';
   const error = new Error(
-    `gateway bind refused: ${where} requires authentication before listen. Configure a non-empty bearer token or COMMANDER_OAUTH_AUTHORIZATION_SERVER. A network address is not an identity.`,
+    `gateway bind refused: ${where} requires authentication before listen. Configure a non-empty bearer token or COMMANDER_OAUTH_AUTHORIZATION_SERVER. A network address is not an identity.`
   );
   error.code = 'REMOTE_BIND_AUTH_REQUIRED';
   throw error;
@@ -231,7 +239,8 @@ function protectedResourceUrl(req) {
   } catch {
     return null;
   }
-  if (url.username || url.password || url.pathname !== '/mcp' || url.search || url.hash) return null;
+  if (url.username || url.password || url.pathname !== '/mcp' || url.search || url.hash)
+    return null;
   if (url.host.toLowerCase() !== host.toLowerCase()) return null;
   return url.href;
 }
@@ -386,6 +395,55 @@ const FORWARD_SANITIZERS = Object.freeze({
   'machine.screenshot': sanitizeForwardedScreenshot,
 });
 
+function parseMcpHost(hostHeader) {
+  if (typeof hostHeader !== 'string' || !hostHeader) return null;
+  try {
+    const url = new URL(`http://${hostHeader}/`);
+    if (
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      url.host.toLowerCase() !== hostHeader.toLowerCase()
+    )
+      return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Browser Origin is an extra CSRF/DNS-rebinding boundary, not a substitute for MCP
+ * authentication. Non-browser clients can omit Origin. An anonymous loopback
+ * gateway must also reject non-loopback Host authorities even without Origin.
+ */
+export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback = false } = {}) {
+  const requestHost = parseMcpHost(hostHeader);
+  if (
+    anonymousLoopback &&
+    (!requestHost || !isLoopback(requestHost.hostname.replace(/^\[|\]$/g, '')))
+  )
+    return false;
+  if (origin === undefined) return true;
+  if (typeof origin !== 'string') return false;
+  if (CHATGPT_ORIGINS.includes(origin)) return true;
+  if (!requestHost) return false;
+  try {
+    const browser = new URL(origin);
+    if (browser.origin !== origin || browser.host.toLowerCase() !== requestHost.host.toLowerCase())
+      return false;
+    const local = isLoopback(browser.hostname.replace(/^\[|\]$/g, ''));
+    return (
+      (browser.protocol === 'http:' && local) ||
+      (!anonymousLoopback && browser.protocol === 'https:')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function corsHeaders(origin) {
   const allow = CHATGPT_ORIGINS.includes(origin) ? origin : CHATGPT_ORIGINS[0];
   return {
@@ -415,8 +473,44 @@ function readBody(req) {
   });
 }
 
-function toolsList({ targetFabric = null } = {}) {
+/**
+ * SPACE ownership needs a per-caller identity. The static gateway bearer is one
+ * shared secret for every holder, so it can never prove that a caller owns a
+ * sandbox; only an OAuth principal, whose id is unique per caller, can. Anonymous
+ * and static-bearer callers therefore fail closed for SPACE.
+ */
+function spaceCallerIdentity(identity) {
+  if (identity?.kind !== 'oauth') return null;
+  const principalId = identity?.principal?.id;
+  if (typeof principalId !== 'string' || !principalId) return null;
+  return Object.freeze({
+    principalId,
+    owner: spaceOwnerPrincipal(principalId),
+  });
+}
+
+/**
+ * The SPACE owner string is a bounded, whitespace-free projection of the caller
+ * principal. The raw principal id is not a safe owner: it can exceed the owner
+ * bound or contain whitespace, and it would leak the caller subject into SPACE
+ * metadata. The projection stays stable per principal, so ownership checks and
+ * idempotency keys keep working.
+ */
+function spaceOwnerPrincipal(principalId) {
+  return 'oauth:' + crypto
+    .createHash('sha256')
+    .update('commander-space-owner-v1\0' + principalId)
+    .digest('hex');
+}
+
+function toolsList({ targetFabric = null, targetExecutionEnabled = false } = {}) {
   const tools = [
+    {
+      name: 'machine.devices',
+      description:
+        'Discover device IDs known to this central Commander gateway. Read-only: reports route and last known health without probing hosts or selecting an execution target. The user must explicitly choose device_id for subsequent operations.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    },
     {
       name: 'machine.run',
       description:
@@ -638,6 +732,25 @@ function toolsList({ targetFabric = null } = {}) {
       },
     });
   }
+  if (targetExecutionEnabled) {
+    tools.push({
+      name: 'target.execute',
+      description:
+        'Execute one bounded command in an already-created, caller-owned disposable SPACE target. Requires authenticated Commander identity and explicit operator command admission; never runs on enrolled devices.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          target: { type: 'object', description: 'Unchanged target.prepare receipt.' },
+          request_id: { type: 'string', maxLength: 128 },
+          command: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 32 },
+          cwd: { type: 'string' },
+          timeout_ms: { type: 'integer', minimum: 1000, maximum: 120000 },
+        },
+        required: ['target', 'request_id', 'command'],
+        additionalProperties: false,
+      },
+    });
+  }
   return { tools: tools.map(annotateTool) };
 }
 
@@ -650,17 +763,39 @@ export function createGateway(options) {
   const bearerToken = configuredBearerToken(options.bearerToken);
   const oauth = options.oauth ? createOAuthAuthenticator(options.oauth) : null;
   const treatBindAsRemote = options.treatBindAsRemote === true;
-  assertRemoteBindAuthenticated({ host, fleetHost }, {
-    bearerToken,
-    authorizationServer,
-    oauth,
-    treatBindAsRemote,
-  });
+  assertRemoteBindAuthenticated(
+    { host, fleetHost },
+    {
+      bearerToken,
+      authorizationServer,
+      oauth,
+      treatBindAsRemote,
+    }
+  );
   const remoteBound = treatBindAsRemote || isRemoteGatewayBind({ host, fleetHost });
   const authConfigured = Boolean(bearerToken || oauth || remoteBound);
-  const staticIdentity = Object.freeze({ kind: 'static', sub: 'gateway-bearer', plane: 'local', principal: Object.freeze({ id: 'static:gateway-bearer', kind: 'service' }) });
-  const anonymousIdentity = Object.freeze({ kind: 'anonymous', sub: 'gateway-loopback', plane: 'local' });
-  const appSurface = options.appUi === true ? createAppSurface({ bearerToken, authConfigured, domain: options.appDomain }) : null;
+  const targetExecutionEnabled = options.targetExecutionEnabled === true;
+  // SPACE command admission needs a per-caller identity. A shared bearer is one
+  // secret for every holder, so it cannot carry sandbox ownership.
+  if (targetExecutionEnabled && (!options.targetFabric || typeof options.targetFabric.executeCommand !== 'function' ||
+      !oauth)) {
+    throw new Error('target.execute requires an OAuth-authenticated gateway and an admitted target executor');
+  }
+  const staticIdentity = Object.freeze({
+    kind: 'static',
+    sub: 'gateway-bearer',
+    plane: 'local',
+    principal: Object.freeze({ id: 'static:gateway-bearer', kind: 'service' }),
+  });
+  const anonymousIdentity = Object.freeze({
+    kind: 'anonymous',
+    sub: 'gateway-loopback',
+    plane: 'local',
+  });
+  const appSurface =
+    options.appUi === true
+      ? createAppSurface({ bearerToken, authConfigured, domain: options.appDomain })
+      : null;
   const operatorWeb =
     options.connectUi === false
       ? null
@@ -671,6 +806,7 @@ export function createGateway(options) {
           fetchImpl: options.webFetchImpl ?? options.oauth?.fetchImpl ?? fetch,
           tokenEndpoint: options.webTokenEndpoint ?? options.oauth?.tokenEndpoint ?? null,
           identityProviderLabel: options.identityProviderLabel,
+          appDomain: options.appDomain,
         });
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
 
@@ -908,11 +1044,21 @@ export function createGateway(options) {
   }
 
   async function handleRpc(msg, session, identity = anonymousIdentity) {
-    const requestPolicy = taskPolicy.lease(identity.principal ? { principal: identity.principal } : {});
-    const requestScreenPolicy = screenPolicy?.lease(identity.principal ? { principal: identity.principal } : {});
-    const requestWorkspaceTransactions = identity.principal && !options.workspaceTransactions && workspaceFileEngine
-      ? new WorkspaceTransactionEngine({ fileEngine: workspaceFileEngine.withPolicy(workspaceFileEngine.policy.lease({ principal: identity.principal })), workspaceGuard })
-      : workspaceTransactions;
+    const requestPolicy = taskPolicy.lease(
+      identity.principal ? { principal: identity.principal } : {}
+    );
+    const requestScreenPolicy = screenPolicy?.lease(
+      identity.principal ? { principal: identity.principal } : {}
+    );
+    const requestWorkspaceTransactions =
+      identity.principal && !options.workspaceTransactions && workspaceFileEngine
+        ? new WorkspaceTransactionEngine({
+            fileEngine: workspaceFileEngine.withPolicy(
+              workspaceFileEngine.policy.lease({ principal: identity.principal })
+            ),
+            workspaceGuard,
+          })
+        : workspaceTransactions;
     // Bind hop authorization from HTTP identity before JSON-RPC method/name
     // dispatch. Caller-controlled method/params.name must not dominate the
     // authorization calls (CWE-807 / CodeQL js/user-controlled-bypass).
@@ -923,11 +1069,14 @@ export function createGateway(options) {
     const { id, method, params } = msg;
     if (method === 'initialize') {
       return jsonRpcResult(id, {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: { tools: { listChanged: false }, ...(appSurface ? { resources: { listChanged: false } } : {}) },
+        protocolVersion: negotiateMcpProtocolVersion(params?.protocolVersion),
+        capabilities: {
+          tools: { listChanged: false },
+          ...(appSurface ? { resources: { listChanged: false } } : {}),
+        },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. Treat tool result structuredContent as the protocol truth; content text is display-only and must not be scraped for PID, status, or addresses. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; ChatGPT does not connect directly to any fleet host.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -937,12 +1086,31 @@ export function createGateway(options) {
       return jsonRpcResult(id, {});
     }
     if (method === 'tools/list') {
-      const catalog = toolsList({ targetFabric });
+      const catalog = toolsList({ targetFabric, targetExecutionEnabled });
       if (appSurface) catalog.tools.push(appSurface.tool);
+      if (oauth) {
+        catalog.tools = catalog.tools.map((tool) => {
+          // Mixed-action tools conservatively request execute too. Per-call
+          // authorization still uses the exact action in requiredOAuthScopes.
+          const securitySchemes = [
+            {
+              type: 'oauth2',
+              scopes:
+                tool.annotations?.readOnlyHint === true ? ['commander:read'] : [...OAUTH_SCOPES],
+            },
+          ];
+          return {
+            ...tool,
+            securitySchemes,
+            _meta: { ...tool._meta, securitySchemes },
+          };
+        });
+      }
       return jsonRpcResult(id, catalog);
     }
     if (appSurface && method === 'resources/list') {
-      if (params?.cursor != null) return jsonRpcError(id, -32602, 'Resource cursor is not supported');
+      if (params?.cursor != null)
+        return jsonRpcError(id, -32602, 'Resource cursor is not supported');
       return jsonRpcResult(id, { resources: appSurface.resources });
     }
     if (appSurface && method === 'resources/templates/list') {
@@ -950,28 +1118,80 @@ export function createGateway(options) {
     }
     if (appSurface && method === 'resources/read') {
       const resource = appSurface.read(params?.uri);
-      return resource ? jsonRpcResult(id, resource) : jsonRpcError(id, -32002, 'Resource not found');
+      return resource
+        ? jsonRpcResult(id, resource)
+        : jsonRpcError(id, -32002, 'Resource not found');
     }
     if (appSurface && method === 'tools/call' && params?.name === WORKSPACE_INSPECT_TOOL) {
       const args = params.arguments;
-      if (!validateInspectArguments(args)) return jsonRpcError(id, -32602, 'Only device_id and root are accepted by the read-only inspector');
+      if (!validateInspectArguments(args))
+        return jsonRpcError(
+          id,
+          -32602,
+          'Only device_id and root are accepted by the read-only inspector'
+        );
       const requestedDeviceId = args.device_id.trim();
-      const reply = await handleRpc({ ...msg, params: { name: 'machine.workspace', arguments: { device_id: requestedDeviceId, root: args.root, action: 'inspect' } } }, session, identity);
+      const reply = await handleRpc(
+        {
+          ...msg,
+          params: {
+            name: 'machine.workspace',
+            arguments: { device_id: requestedDeviceId, root: args.root, action: 'inspect' },
+          },
+        },
+        session,
+        identity
+      );
       if (reply.error) return reply;
       if (reply.result?.isError === true) {
-        return jsonRpcResult(id, { isError: true, content: [{ type: 'text', text: 'Workspace inspection failed. Check the selected device and access.' }] });
+        return jsonRpcResult(id, {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: 'Workspace inspection failed. Check the selected device and access.',
+            },
+          ],
+        });
       }
       const view = workspaceView(reply.result?.structuredContent?.workspace, requestedDeviceId);
       if (!view) return jsonRpcError(id, -32002, 'Invalid workspace identity response');
-      return jsonRpcResult(id, { structuredContent: view, content: [{ type: 'text', text: `Workspace ${view.workspace.root} on ${view.device_id}: ${view.workspace.dirty ? 'uncommitted changes' : 'clean'}.` }], isError: false });
+      return jsonRpcResult(id, {
+        structuredContent: view,
+        content: [
+          {
+            type: 'text',
+            text: `Workspace ${view.workspace.root} on ${view.device_id}: ${view.workspace.dirty ? 'uncommitted changes' : 'clean'}.`,
+          },
+        ],
+        isError: false,
+      });
     }
     if (method === 'tools/call') {
       const name = params?.name;
       const args = params?.arguments || {};
       if (name === 'target.prepare') {
         if (!targetFabric) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        // Match the fabric's own provider normalization (trimmed text), so a padded
+        // provider such as " space" cannot skip caller binding yet still reach SPACE.
+        const spaceTarget = typeof args.provider === 'string' && args.provider.trim() === 'space';
+        const spaceCaller = spaceTarget ? spaceCallerIdentity(identity) : null;
+        if (spaceTarget && !spaceCaller) {
+          return jsonRpcError(id, -32007,
+            'SPACE targets require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
+            { code: 'SPACE_AUTH_REQUIRED' });
+        }
+        if (spaceTarget &&
+          [args.owner_principal, args.principal_id].some((principal) =>
+            principal != null && principal !== spaceCaller.principalId)) {
+          return jsonRpcError(id, -32003, 'SPACE ownership is bound to the authenticated caller',
+            { code: 'POLICY_DENIED' });
+        }
         try {
-          const target = await targetFabric.prepare(args);
+          const input = spaceTarget
+            ? { ...args, owner_principal: spaceCaller.owner, principal_id: spaceCaller.owner }
+            : args;
+          const target = await targetFabric.prepare(input);
           return jsonRpcResult(id, {
             content: [{ type: 'text', text: JSON.stringify(target) }],
             structuredContent: target,
@@ -982,10 +1202,92 @@ export function createGateway(options) {
           return jsonRpcError(
             id,
             policyDenied ? -32003 : -32602,
-            err instanceof Error ? err.message : String(err),
-            policyDenied ? { code: 'POLICY_DENIED' } : undefined
+            policyDenied
+              ? 'SPACE target rejected by target policy'
+              : 'SPACE target preparation failed; inspect target before retrying',
+            { code: policyDenied ? 'POLICY_DENIED' : (typeof err?.code === 'string' ? err.code : 'SPACE_TARGET_FAILED') }
           );
         }
+      }
+      if (name === 'target.execute') {
+        if (!targetExecutionEnabled) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        const spaceCaller = spaceCallerIdentity(identity);
+        if (!spaceCaller) {
+          return jsonRpcError(id, -32007,
+            'SPACE commands require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
+            { code: 'SPACE_AUTH_REQUIRED' });
+        }
+        if (!args || typeof args !== 'object' || Array.isArray(args) ||
+          Object.keys(args).some((key) => !['target', 'request_id', 'command', 'cwd', 'timeout_ms'].includes(key)) ||
+          args.target?.provider !== 'space' ||
+          args.target?.evidence?.owner_principal !== spaceCaller.owner) {
+          return jsonRpcError(id, -32003, 'SPACE target identity or owner does not match caller',
+            { code: 'POLICY_DENIED' });
+        }
+        try {
+          const result = await targetFabric.executeCommand(args.target, {
+            command: args.command,
+            cwd: args.cwd,
+            timeout_ms: args.timeout_ms,
+            request_id: args.request_id,
+            owner_principal: spaceCaller.owner,
+          });
+          if (result?.verified !== true || result.exit_code !== 0) {
+            return jsonRpcError(id, -32002, 'SPACE command completion could not be verified',
+              { code: 'SPACE_EXECUTION_UNVERIFIED' });
+          }
+          return jsonRpcResult(id, {
+            content: [{ type: 'text', text: JSON.stringify(result) }],
+            structuredContent: result,
+            isError: false,
+          });
+        } catch (err) {
+          return jsonRpcError(id, err?.name === 'TargetPolicyError' ? -32003 : -32002,
+            err?.name === 'TargetPolicyError'
+              ? 'SPACE command rejected by target policy'
+              : 'SPACE command failed; inspect session before retrying',
+            { code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED',
+              ...(Number.isInteger(err?.exitCode) ? { exit_code: err.exitCode } : {}) });
+        }
+      }
+      if (name === 'machine.devices') {
+        if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
+          return jsonRpcError(id, -32602, 'machine.devices does not accept arguments');
+        }
+        const runtime = runtimeHealthSnapshot({
+          deviceId,
+          persistDir: options.persistDir || null,
+          nativeCommanderdPath,
+          startupError: runtimeStartupError,
+          nativeProbe: nativeCommanderdProbe,
+        });
+        const snapshot = operatorSnapshot({
+          deviceId,
+          health: { status: runtime.status, ok: runtime.ok },
+          remoteRouter,
+        });
+        const devices = snapshot.devices.map((device) => {
+          if (device.route === 'local') return { ...device, route_eligibility: 'local' };
+          if (device.route !== 'remote') return { ...device, route_eligibility: 'not_routed' };
+          let routeEligibility = 'unverified';
+          const registry = remoteRouter?.deviceRegistry;
+          if (typeof registry?.check === 'function') {
+            try {
+              routeEligibility = registry.check(device.device_id, {
+                adapter: remoteRouter.adapterName || 'commander-http',
+              }).eligible ? 'eligible' : 'ineligible';
+            } catch {
+              // Missing registry information is not evidence of an eligible host.
+            }
+          }
+          return { ...device, route_eligibility: routeEligibility };
+        });
+        return jsonRpcResult(id, jobToolResult({
+          schema_version: 1,
+          inventory: snapshot.availability.devices,
+          devices,
+          selection: 'explicit_device_id',
+        }));
       }
       if (
         ![
@@ -1012,7 +1314,8 @@ export function createGateway(options) {
           // caller before the route lookup. An anonymous caller neither learns which
           // devices exist nor triggers a remote capture. The remote device applies its
           // own screen policy; local screenPolicy never runs on this path.
-          if (hopDenied) return jsonRpcError(id, -32007, hopDenied.message, { code: hopDenied.code });
+          if (hopDenied)
+            return jsonRpcError(id, -32007, hopDenied.message, { code: hopDenied.code });
         }
         if (!hopRouter?.has?.(addr.device_id)) {
           return jsonRpcError(id, -32001, `unknown device_id: ${addr.device_id}`, {
@@ -1572,7 +1875,7 @@ export function createGateway(options) {
       if (!cwd) return jsonRpcError(id, -32602, 'gateway cwd is required');
       try {
         requestPolicy.assertFs('read', cwd);
-        if (executionMode === 'raw_shell') requestPolicy.assertShell();
+        if (executionMode !== 'argv') requestPolicy.assertShell();
         const runSession = taskSupervisor.openSession({
           session_id: addr.session_id,
           cwd,
@@ -1652,9 +1955,23 @@ export function createGateway(options) {
     const origin = req.headers.origin || '';
     const headers = {
       ...corsHeaders(origin),
-      'MCP-Protocol-Version': PROTOCOL_VERSION,
+      'MCP-Protocol-Version': DEFAULT_MCP_PROTOCOL_VERSION,
     };
     const url = new URL(req.url || '/', `http://${host}`);
+
+    if (
+      url.pathname === '/mcp' &&
+      !mcpBrowserOriginAllowed(req.headers.origin, req.headers.host, {
+        anonymousLoopback: !authConfigured,
+      })
+    ) {
+      res.writeHead(403, {
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify({ error: 'forbidden MCP origin or host' }));
+      return;
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, headers);
@@ -1677,7 +1994,7 @@ export function createGateway(options) {
           status: runtime.status,
           service: 'chefgroep-commander-gateway',
           device_id: deviceId,
-          protocol_version: PROTOCOL_VERSION,
+          protocol_version: DEFAULT_MCP_PROTOCOL_VERSION,
           remote_routes: remoteRouter?.size || 0,
           auth_required: authConfigured,
           release: releaseIdentity,
@@ -1687,29 +2004,38 @@ export function createGateway(options) {
       return;
     }
 
-    const metadataPaths = oauth?.metadataPaths
-      ?? (authorizationServer
+    const metadataPaths =
+      oauth?.metadataPaths ??
+      (authorizationServer
         ? ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp']
         : []);
     if (req.method === 'GET' && metadataPaths.includes(url.pathname)) {
       const document = oauth
         ? oauth.metadata
         : (() => {
-          const resource = protectedResourceUrl(req);
-          if (!resource) return null;
-          return {
-            resource,
-            authorization_servers: [authorizationServer],
-            scopes_supported: [...OAUTH_SCOPES],
-            bearer_methods_supported: ['header'],
-          };
-        })();
+            const resource = protectedResourceUrl(req);
+            if (!resource) return null;
+            return {
+              resource,
+              authorization_servers: [authorizationServer],
+              scopes_supported: [...OAUTH_SCOPES],
+              bearer_methods_supported: ['header'],
+            };
+          })();
       if (!document) {
-        res.writeHead(400, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.writeHead(400, {
+          ...headers,
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+        });
         res.end(JSON.stringify({ error: 'invalid host' }));
         return;
       }
-      res.writeHead(200, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.writeHead(200, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
       res.end(JSON.stringify(document));
       return;
     }
@@ -1774,21 +2100,33 @@ export function createGateway(options) {
     let identity = anonymousIdentity;
     try {
       const bindHost = req.socket?.localAddress || host;
-      if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken)) identity = staticIdentity;
-      else if (anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, {
-        bearerConfigured: Boolean(bearerToken),
-        remoteBound,
-        oauthConfigured: Boolean(oauth),
-      })) identity = anonymousIdentity;
+      if (bearerToken && bearerAuthorized(req.headers.authorization, bearerToken))
+        identity = staticIdentity;
+      else if (
+        anonymousMcpAllowed(bindHost, req.socket?.remoteAddress, {
+          bearerConfigured: Boolean(bearerToken),
+          remoteBound,
+          oauthConfigured: Boolean(oauth),
+        })
+      )
+        identity = anonymousIdentity;
       else if (oauth) identity = await oauth.authenticate(req.headers.authorization);
       else throw new GatewayAuthenticationError('unauthorized');
       if (identity.kind === 'oauth' && !identity.scopes.includes('commander:read')) {
-        const error = new GatewayAuthenticationError('insufficient scope', 403, 'insufficient_scope');
+        const error = new GatewayAuthenticationError(
+          'insufficient scope',
+          403,
+          'insufficient_scope'
+        );
         error.scope = 'commander:read';
         throw error;
       }
     } catch (error) {
-      authFailure(error instanceof GatewayAuthenticationError ? error : new GatewayAuthenticationError('authentication service unavailable', 503));
+      authFailure(
+        error instanceof GatewayAuthenticationError
+          ? error
+          : new GatewayAuthenticationError('authentication service unavailable', 503)
+      );
       return;
     }
 
@@ -1798,13 +2136,28 @@ export function createGateway(options) {
       const session = mcpSessions.get(sessionId);
       if (!session) {
         res.writeHead(sessionId ? 404 : 400, { ...headers, 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' }));
+        res.end(
+          JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' })
+        );
         return null;
       }
       if (!sameGatewayIdentity(session.identity, identity)) {
-        authFailure(new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token'));
+        authFailure(
+          new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token')
+        );
         return null;
       }
+      // The negotiated version belongs to the authenticated MCP session, not
+      // to a server-wide default or to an independently negotiated remote hop.
+      const requestVersion = req.headers['mcp-protocol-version'];
+      if (requestVersion !== undefined && requestVersion !== session.protocolVersion) {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({ error: 'MCP-Protocol-Version does not match the initialized session' })
+        );
+        return null;
+      }
+      headers['MCP-Protocol-Version'] = session.protocolVersion;
       return sessionId;
     }
 
@@ -1852,11 +2205,15 @@ export function createGateway(options) {
     }
 
     if (identity.kind === 'oauth') {
-      const catalog = toolsList({ targetFabric }).tools;
+      const catalog = toolsList({ targetFabric, targetExecutionEnabled }).tools;
       if (appSurface) catalog.push(appSurface.tool);
       const scopes = requiredOAuthScopes(msg, catalog);
       if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
-        const error = new GatewayAuthenticationError(scopes ? 'insufficient scope' : 'unsupported OAuth operation', 403, 'insufficient_scope');
+        const error = new GatewayAuthenticationError(
+          scopes ? 'insufficient scope' : 'unsupported OAuth operation',
+          403,
+          'insufficient_scope'
+        );
         error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
         authFailure(error);
         return;
@@ -1872,7 +2229,9 @@ export function createGateway(options) {
         return;
       }
       sessionId = crypto.randomUUID();
-      mcpSessions.set(sessionId, { created: Date.now(), identity });
+      const protocolVersion = negotiateMcpProtocolVersion(msg.params?.protocolVersion);
+      mcpSessions.set(sessionId, { created: Date.now(), identity, protocolVersion });
+      headers['MCP-Protocol-Version'] = protocolVersion;
     } else {
       sessionId = resolveOwnedSession();
       if (!sessionId) return;
@@ -1880,12 +2239,24 @@ export function createGateway(options) {
 
     let body;
     try {
-      if (identity.kind === 'oauth' && msg.method === 'tools/call') {
+      if (msg.method === 'tools/call' &&
+      (identity.kind === 'oauth' ||
+        msg.params?.name === 'target.prepare' ||
+        msg.params?.name === 'target.execute')) {
         taskSupervisor.auditStore?.append({
-          type: 'gateway.request', action: msg.params.name, status: 'authorized',
-          principal: identity.principal.id, device_id: deviceId,
-          session_id: `mcp_${sessionId}`, job_id: `request_${crypto.randomUUID()}`,
-          redacted_summary: 'OAuth tool request authorized by gateway',
+          type: 'gateway.request',
+          action: msg.params.name,
+          // The tool handler has not yet authorized this specific action.
+          // Record receipt only: SPACE can fail OAuth or ownership admission.
+          status: 'requested',
+          principal: identity.principal?.id ?? 'anonymous',
+          device_id: deviceId,
+          session_id: `mcp_${sessionId}`,
+          job_id: `request_${crypto.randomUUID()}`,
+          redacted_summary:
+            identity.kind === 'oauth'
+              ? 'OAuth tool request received; tool-level admission pending'
+              : 'Gateway tool request received; tool-level admission pending',
         });
       }
       body = await handleRpc(msg, sessionId, identity);
@@ -1909,6 +2280,27 @@ export function createGateway(options) {
   });
 
   const extraServers = [];
+  let runtimeClosing;
+  function closeRuntime() {
+    if (runtimeClosing) return runtimeClosing;
+    runtimeClosing = (async () => {
+      for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
+      screenshotExpiryTimers.clear();
+      await Promise.all(
+        [server, ...extraServers].map(
+          (item) =>
+            new Promise((resolve, reject) => {
+              item.close((err) =>
+                err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()
+              );
+            })
+        )
+      );
+      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
+      taskSupervisor.dispose?.();
+    })();
+    return runtimeClosing;
+  }
   return {
     server,
     deviceId,
@@ -1917,40 +2309,51 @@ export function createGateway(options) {
       return mcpSessions.size;
     },
     async listen() {
-      assertRemoteBindAuthenticated({ host, fleetHost }, {
-        bearerToken,
-        authorizationServer,
-        oauth,
-        treatBindAsRemote,
-      });
+      assertRemoteBindAuthenticated(
+        { host, fleetHost },
+        {
+          bearerToken,
+          authorizationServer,
+          oauth,
+          treatBindAsRemote,
+        }
+      );
       observability.start({ startupFailed: runtimeStartupError });
       const listening = await new Promise((resolve, reject) => {
-        const onError = (err) => {
+        const onError = async (err) => {
           observability.captureError('gateway_listen');
-          void observability.close();
+          try {
+            await closeRuntime();
+          } catch {
+            // Preserve the original bind failure.
+          }
+          await observability.close();
           reject(err);
         };
         server.once('error', onError);
         server.listen(port, host, () => {
           server.removeListener('error', onError);
           const addr = server.address();
-          const openFleet = fleetHost && fleetHost !== host
-            ? new Promise((resolveFleet, rejectFleet) => {
-              const fleetServer = http.createServer();
-              fleetServer.on('request', (req, res) => server.emit('request', req, res));
-              fleetServer.once('error', rejectFleet);
-              fleetServer.listen(addr.port, fleetHost, () => {
-                extraServers.push(fleetServer);
-                resolveFleet();
-              });
-            })
-            : Promise.resolve();
-          openFleet.then(() => resolve({
-            host: addr.address,
-            port: addr.port,
-            url: `http://${addr.address}:${addr.port}/mcp`,
-            healthUrl: `http://${addr.address}:${addr.port}/healthz`,
-          }), reject);
+          const openFleet =
+            fleetHost && fleetHost !== host
+              ? new Promise((resolveFleet, rejectFleet) => {
+                  const fleetServer = http.createServer();
+                  extraServers.push(fleetServer);
+                  fleetServer.on('request', (req, res) => server.emit('request', req, res));
+                  fleetServer.once('error', rejectFleet);
+                  fleetServer.listen(addr.port, fleetHost, resolveFleet);
+                })
+              : Promise.resolve();
+          openFleet.then(
+            () =>
+              resolve({
+                host: addr.address,
+                port: addr.port,
+                url: `http://${addr.address}:${addr.port}/mcp`,
+                healthUrl: `http://${addr.address}:${addr.port}/healthz`,
+              }),
+            (err) => void onError(err)
+          );
         });
       });
       try {
@@ -1963,13 +2366,7 @@ export function createGateway(options) {
     },
     async close() {
       try {
-      for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
-      screenshotExpiryTimers.clear();
-      await Promise.all([server, ...extraServers].map((item) => new Promise((resolve, reject) => {
-        item.close((err) => (err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()));
-      })));
-      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
-      taskSupervisor.dispose?.();
+        await closeRuntime();
       } catch (err) {
         observability.captureError('gateway_close');
         throw err;

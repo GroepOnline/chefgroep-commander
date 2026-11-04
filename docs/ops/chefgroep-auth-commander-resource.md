@@ -54,6 +54,35 @@ Commander access tokens. Until then Commander uses introspection. If Auth later
 offers JWKS, set `COMMANDER_OAUTH_JWKS_URL` and unset the introspection pair.
 Never configure both.
 
+## Packaged OAuth configuration for ChatGPT and Codex
+
+The first-party package generator defaults to plain Streamable HTTP wiring because
+existing deployments can use an ingress-managed bearer instead of OAuth. For a
+Commander endpoint with protected-resource metadata and ChefGroep Auth as its
+issuer, generate an explicitly scoped CIMD package:
+
+```sh
+node scripts/package-chatgpt-plugin.mjs --mcp-url https://commander-dev.chefgroep.online/mcp --out /tmp/new-commander-oauth-plugin --oauth-cimd
+```
+
+`--oauth-cimd` adds OpenAI OAuth metadata to portable `mcp.json` with
+`auth.type=oauth`, `auth.client.mode=cimd`, `baseScopes=[commander:read]`, and
+`defaultScopes=[commander:read, commander:execute]`. It does not include a
+credential or change a gateway's runtime. Without the flag the generator
+preserves legacy wiring. Never request the union of issuer-wide scopes: the
+Commander resource accepts only its own scopes.
+
+ChefGroep Auth development includes the Codex client-ID and ephemeral loopback
+redirect support from
+[Auth PR #141](https://github.com/GroepOnline/chefgroep-auth/pull/141).
+ChatGPT Web has a *different* stable CIMD client and HTTPS redirect. The Auth
+development preflight (`scripts/verify-codex-dev-authorize.py` in the Auth repo)
+checks a consent redirect but cannot prove user SSO, token exchange, MCP
+`initialize`, `tools/list`, or connected remote device routes. In a Codex app,
+plugin-provided MCP servers appear under **From plugins** and may not appear
+in `codex mcp list`. The **Authenticate** button indicates that the user has not
+yet completed a grant in that client, not that anonymous HTTP 401 is a defect.
+
 ## Ingress
 
 Route to the same gateway process:

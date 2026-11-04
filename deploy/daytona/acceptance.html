@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><title>CUA READY</title>
+  <style>
+    body {
+      font: 22px sans-serif;
+      background: #f5f7fb;
+      padding: 62px;
+    }
+    input,
+    button {
+      font: 20px sans-serif;
+      padding: 14px;
+      display: block;
+      margin: 18px 0;
+      width: 420px;
+    }
+    #state {
+      font-weight: bold;
+      padding: 14px;
+      color: #182c40;
+    }
+  </style>
+  <h1>ChefGroep Daytona CUA acceptance</h1>
+  <label for="payload">Typed input</label
+  ><input id="payload" aria-label="Typed input" autocomplete="off" />
+  <button id="apply" type="button">Apply typed input</button>
+  <div id="state" role="status">WAITING</div>
+  <script>
+    document.getElementById('apply').addEventListener('click', () => {
+      const value = document.getElementById('payload').value.trim();
+      const verified = value === 'CHEFGROEP CUA PASS';
+      document.getElementById('state').textContent = verified
+        ? 'VERIFIED: CHEFGROEP CUA PASS'
+        : 'FAILED: ' + value;
+      document.title = verified ? 'CUA VERIFIED CHEFGROEP' : 'CUA FAILED';
+    });
+  </script>
+</html>

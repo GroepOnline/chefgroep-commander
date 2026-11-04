@@ -120,15 +120,26 @@ export function normalizePrepareRequest(request, { repositoryPolicy = null } = {
   if (!Array.isArray(secretRefs) || secretRefs.some((ref) => typeof ref !== 'string' || !ref.trim())) {
     throw new TypeError('secret_refs must contain non-empty reference strings');
   }
+  const labels = request.labels ?? {};
+  if (!labels || typeof labels !== 'object' || Array.isArray(labels)) {
+    throw new TypeError('labels must be an object');
+  }
+  const ownerPrincipal =
+    request.owner_principal == null
+      ? request.principal_id == null
+        ? null
+        : requiredText(request.principal_id, 'principal_id')
+      : requiredText(request.owner_principal, 'owner_principal');
   return Object.freeze({
     request_id: requestId,
+    ...(ownerPrincipal ? { owner_principal: ownerPrincipal } : {}),
     lifecycle: 'ephemeral',
     provider,
     profile,
     name,
     ttl_minutes: ttlMinutes,
     disposable: request.disposable === true,
-    labels: request.labels ? { ...request.labels } : {},
+    labels: { ...labels },
     workspace: normalizeWorkspace(request.workspace, { repositoryPolicy }),
     bootstrap: normalizeBootstrap(request.bootstrap),
     secret_refs: secretRefs.map((ref) => ref.trim()),

@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-execution",
-  "version": "0.2.4",
+  "version": "0.3.6",
   "private": true,
   "description": "Bounded optimistic execution, asynchronous verification and rollback semantics.",
   "type": "module",

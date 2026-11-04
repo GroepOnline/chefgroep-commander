@@ -2,25 +2,30 @@
 
 ## Canonical entry point
 
-The project directory is the product Git root, with a real `.git/` directory:
+The only authoritative checkout root for an operation is the path returned by
+`git rev-parse --show-toplevel` on the **current device**. Never infer the path
+from another host or a dated migration note. Confirm `hostname`, `pwd -P`,
+`git rev-parse --show-toplevel`, branch, HEAD and origin before mutations.
 
-```text
-Code/GroepOnline/
-  chefgroep-commander/                 product checkout; open this directory
-  .worktrees/chefgroep-commander/      temporary, registered linked worktrees
-  .archive/                          local preservation and recovery material
-```
+**Observed verbatim 2026-10-19 on `bc-edge-1`:** there is no `/home/joep`; the
+only Commander checkout is a plain clone under `/home/ubuntu/Code/chefgroep-commander`
+with no registered linked worktrees. This is on-device evidence only, not a rule
+for the laptop or cloud/fleet checkouts: resolve `git rev-parse --show-toplevel`
+on the current device before mutations. Never infer a checkout layout from
+another host's snapshot, never nest a new Git repository inside a current Git
+root, and never create compatibility symlinks to conceal the actual root.
 
-On Joep's machine the prefix is `/home/joep`. Cloud/fleet checkouts may use a
-different prefix; scripts must derive the root instead of hardcoding that path.
-A linked worktree normally has a `.git` file pointing to shared metadata. That
-is valid Git behavior; it is not a reason to create a second wrapper repository.
+**Dated 2026-10-14 workstation illustration:** a separate workstation review
+showed `chefgroep-commander/repo/` as a Git root with registered sibling
+worktrees. This illustrates that host-specific layouts may differ; it is no
+longer an instruction to move or recreate the repository. Preserve existing
+worktrees, never nest a new Git repository inside a current Git root, and
+never create compatibility symlinks to conceal the actual root.
 
-Do not put a second product clone under `repo/`, nest linked worktrees inside the
-product checkout, or use a recursive `repo -> .` compatibility symlink. Start
-from this directory, inspect `git status` and the current branch, and explicitly
-name `origin/main` when comparing or fast-forwarding. A task branch is not main,
-and a source checkout is not the installed version.
+A linked worktree may have a `.git` file pointing at shared Git metadata.
+Start from its resolved root, inspect `git status` and current branch, compare
+against explicit `origin/main` and keep installed runtime ownership separate
+from source checkout and task branches.
 
 ## Runtime is separate from source
 
@@ -74,9 +79,15 @@ any runtime operation; never infer them from the editor's current directory.
 ## Isolation and stack procedure
 
 Joep isolates with registered linked worktrees under
-`../.worktrees/chefgroep-commander/`. Do not nest `.worktrees/` inside the
-product checkout. Generic skill defaults that gitignore `.worktrees/` inside the
-clone do not override this layout.
+`../worktrees/chefgroep-commander/` relative to the `repo/` Git root. That is
+the recorded laptop convention in `AGENTS.md`, not a rule every host repeats.
+`bc-edge-1` in 2026-10-19 has no linked worktrees at all; there, fresh session
+checkouts serve as isolation. Do not nest linked worktrees inside the product checkout,
+and do not recreate another host's path from this text: resolve the current
+device layout and follow it. The dated
+`../.worktrees/chefgroep-commander/` path belongs to the older 2026-10-18
+consolidation-record layout below and is not the current convention on any host
+this document has verified evidence for.
 
 Cloud isolation is sequential checkout of one pull-request head on the agent VM,
 not Joep’s sibling prefix. Do not add worktrees under `/workspace`. Restore
@@ -116,8 +127,11 @@ Open PR heads remain GitHub-owned and require their normal exact-head gates.
 
 The installed portable CE skill link now targets this checkout's `.cursor/skills`
 satellite. The Codex adapter remains a second-hop link through `~/.agents/skills`.
-Historical `LEARNED.md` and review notes may mention `repo/`; those dated records
-do not override this current placement contract.
+This 2026-09-06 consolidation record is preserved as **dated history**. Its
+checkout and worktree paths are dated history; the top section now records the
+newer verified host layouts recorded above. Do not relocate a checkout based
+on either historical snapshot. Resolve the live Git root and registered worktrees
+on each host before changes.
 
 ## Recovery
 

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import os from 'node:os';
+import http from 'node:http';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { operatorSnapshot, publicAuditEvent } from '../../packages/gateway/src/web-app.mjs';
@@ -70,6 +71,7 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.doesNotMatch(html, new RegExp(SERVICE_TOKEN));
   assert.doesNotMatch(html, /<script[^>]*>[^<]+/i);
   assert.match(html, /<script type="module" src="\/ui\/connect\.js"><\/script>/i);
+  assert.equal(home.headers.get('referrer-policy'), 'same-origin');
   assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
   assert.doesNotMatch(home.headers.get('content-security-policy'), /unsafe-inline/);
   const connect = await fetch(origin + '/connect');
@@ -93,6 +95,58 @@ test('landing and connect pages advertise the resource URL without secrets or in
   const metadata = await client.json();
   assert.equal(metadata.client_id, `${origin}/oauth/client.json`);
   assert.deepEqual(metadata.redirect_uris, [`${origin}/app/callback`]);
+});
+
+test('public operator OAuth metadata uses configured HTTPS domain behind a loopback tunnel', async (t) => {
+  const { origin } = await listen(t, { appUi: true, appDomain: 'https://commander.example' });
+  const headers = { Host: 'commander.example', 'X-Forwarded-Proto': 'http' };
+  const request = (path) => new Promise((resolve, reject) => {
+    const req = http.get(origin + path, { headers }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => resolve({
+        status: res.statusCode,
+        headers: res.headers,
+        body: Buffer.concat(chunks).toString('utf8'),
+      }));
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+  });
+  const metadataResponse = await request('/oauth/client.json');
+  assert.equal(metadataResponse.status, 200);
+  const metadata = JSON.parse(metadataResponse.body);
+  assert.equal(metadata.client_id, 'https://commander.example/oauth/client.json');
+  assert.deepEqual(metadata.redirect_uris, ['https://commander.example/app/callback']);
+  // An explicit default port on Host still names the configured public origin;
+  // normalizing it must not fall back to the untrusted tunnel transport.
+  headers.Host = 'commander.example:443';
+  const defaultPort = await request('/oauth/client.json');
+  assert.equal(defaultPort.status, 200);
+  assert.equal(
+    JSON.parse(defaultPort.body).client_id,
+    'https://commander.example/oauth/client.json'
+  );
+  // Authority-embedded Host components must not be parsed into a configured-
+  // origin match: userinfo, path, query and fragment fall back to loopback.
+  for (const hostile of ['u@commander.example', 'commander.example/path', 'commander.example?q=1', 'commander.example#frag']) {
+    headers.Host = hostile;
+    const res = await request('/oauth/client.json');
+    assert.equal(res.status, 200);
+    assert.notEqual(
+      JSON.parse(res.body).client_id,
+      'https://commander.example/oauth/client.json',
+      `Host "${hostile}" must not match the configured public origin`
+    );
+  }
+  headers.Host = 'commander.example';
+  const login = await request('/app/login');
+  assert.equal(login.status, 302);
+  const authorize = new URL(login.headers.location);
+  assert.equal(authorize.searchParams.get('client_id'), metadata.client_id);
+  assert.equal(authorize.searchParams.get('redirect_uri'), metadata.redirect_uris[0]);
+  const local = await (await fetch(origin + '/oauth/client.json')).json();
+  assert.equal(local.client_id, origin + '/oauth/client.json');
 });
 
 test('operator login uses PKCE, stores a cookie session, and keeps the token out of HTML', async (t) => {
@@ -223,6 +277,29 @@ test('operator snapshot bounds rows and marks failed or missing sources unavaila
   assert.deepEqual(snapshot.audit, []);
 });
 
+test('operator inventory distinguishes routed remote machines from unrouted registrations', () => {
+  const snapshot = operatorSnapshot({
+    deviceId: 'dev_gateway',
+    health: { ok: true, status: 'healthy' },
+    remoteRouter: {
+      routes: new Map([['dev_remote', 'https://private.example/mcp']]),
+      deviceRegistry: {
+        list: () => [
+          { device_id: 'dev_remote', health: 'offline', lifecycle: 'maintenance' },
+          { device_id: 'dev_orphan', health: 'healthy', lifecycle: 'active' },
+        ],
+      },
+    },
+  });
+  assert.deepEqual(snapshot.devices.map(({ device_id, health, route }) =>
+    [device_id, health, route]), [
+    ['dev_gateway', 'healthy', 'local'],
+    ['dev_remote', 'offline', 'remote'],
+    ['dev_orphan', 'healthy', 'unrouted'],
+  ]);
+  assert.equal(snapshot.devices[1].lifecycle, 'maintenance');
+});
+
 test('operator snapshot deterministically stays below the browser one MiB boundary', () => {
   const hostile = '\u0000'.repeat(4096);
   const records = Array.from({ length: 200 }, (_, index) => ({
@@ -323,6 +400,18 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
   assert.equal(denied.status, 403);
   const page = await (await fetch(origin + '/app', { headers: { Cookie: sessionCookie } })).text();
   const csrf = /name="csrf" value="([^"]+)"/.exec(page)[1];
+  const crossOrigin = await fetch(origin + '/app/logout', {
+    method: 'POST',
+    headers: {
+      Cookie: sessionCookie,
+      Origin: 'https://attacker.example',
+      'Content-Type': 'application/x-www-form-urlencoded',
+    },
+    body: `csrf=${csrf}`,
+    redirect: 'manual',
+  });
+  assert.equal(crossOrigin.status, 403);
+  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 200);
   const loggedOut = await fetch(origin + '/app/logout', {
     method: 'POST',
     headers: {
@@ -335,6 +424,52 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
   });
   assert.equal(loggedOut.status, 302);
   assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 401);
+});
+
+test('logout origin edge cases are pinned (null and sibling origins rejected, missing origin allowed)', async (t) => {
+  const supervisor = {
+    listJobs() {
+      return [];
+    },
+    auditStore: {
+      listRecent() {
+        return [];
+      },
+    },
+  };
+  const { origin } = await listen(t, { taskSupervisor: supervisor });
+  const login = await fetch(origin + '/app/login', { redirect: 'manual' });
+  const authorize = new URL(login.headers.get('location'));
+  const callback = await fetch(
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
+    { redirect: 'manual' },
+  );
+  const sessionCookie = cookie(callback);
+  const page = await (await fetch(origin + '/app', { headers: { Cookie: sessionCookie } })).text();
+  const csrf = /name="csrf" value="([^"]+)"/.exec(page)[1];
+  const post = (headers, body) => fetch(origin + '/app/logout', {
+    method: 'POST',
+    headers: {
+      Cookie: sessionCookie,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      ...headers,
+    },
+    body: body ?? `csrf=${csrf}`,
+    redirect: 'manual',
+  });
+  const live = () => fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } });
+  const nullOrigin = await post({ Origin: 'null' });
+  assert.equal(nullOrigin.status, 403);
+  assert.equal((await live()).status, 200);
+  const sibling = origin.includes('127.0.0.1')
+    ? origin.replace('127.0.0.1', 'localhost')
+    : origin.replace('localhost', '127.0.0.1');
+  const siblingOrigin = await post({ Origin: sibling });
+  assert.equal(siblingOrigin.status, 403);
+  assert.equal((await live()).status, 200);
+  const missingOrigin = await post({});
+  assert.equal(missingOrigin.status, 302);
+  assert.equal((await live()).status, 401);
 });
 
 test('connect UI can be disabled and unauthenticated snapshots stay closed', async (t) => {

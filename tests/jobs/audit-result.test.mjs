@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { Policy } from '../../packages/policy/src/index.js';
 import { AuditConfigError, AuditStore, AuditWriteError } from '../../packages/audit/src/index.js';
 import { JobSupervisor } from '../../packages/jobs/src/index.js';
 import { runResultFromNative } from '../../packages/jobs/src/native-runner.js';
@@ -18,7 +19,7 @@ async function withPersistedSupervisor(fn, { env } = {}) {
   }
   let supervisor;
   try {
-    supervisor = new JobSupervisor({ device_id, host: 'test', persistDir });
+    supervisor = new JobSupervisor({ device_id, host: 'test', persistDir, policy: Policy.trusted({ capabilities: ['process.shell'] }) });
     const session = supervisor.openSession({ device_id, cwd });
     return await fn({ supervisor, session, device_id, persistDir });
   } finally {
@@ -163,6 +164,7 @@ test('unwritable audit append is a structured failure not audit_id null success'
     host: 'test',
     persistDir,
     auditStore: broken,
+    policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
   const session = supervisor.openSession({ device_id, cwd: persistDir });
   try {

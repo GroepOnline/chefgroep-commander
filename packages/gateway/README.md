@@ -45,11 +45,11 @@ Alternatively, set `COMMANDER_OAUTH_JWKS_URL` with `COMMANDER_OAUTH_RESOURCE`,
 RS256 access tokens against an explicit JWKS document. Do not combine JWKS with
 introspection. Commander does not discover JWKS from OIDC metadata.
 
-| Variable                    | Value                                                                 |
-| --------------------------- | --------------------------------------------------------------------- |
-| `COMMANDER_OAUTH_JWKS_URL`  | HTTPS JWKS URL (optional; mutually exclusive with introspection)      |
+| Variable                    | Value                                                                     |
+| --------------------------- | ------------------------------------------------------------------------- |
+| `COMMANDER_OAUTH_JWKS_URL`  | HTTPS JWKS URL (optional; mutually exclusive with introspection)          |
 | `COMMANDER_OAUTH_TOKEN_URL` | Token endpoint the operator web uses (defaults to `{issuer}/oauth/token`) |
-| `COMMANDER_CONNECT_UI`      | Set `0` to disable the connect pages and operator dashboard           |
+| `COMMANDER_CONNECT_UI`      | Set `0` to disable the connect pages and operator dashboard               |
 
 The connect UI is served by the same gateway process (`/`, `/connect`, `/app`).
 Operator login is a cookie session after PKCE against ChefGroep Auth. It is not
@@ -63,6 +63,13 @@ targets. Existing Commander policy still applies. The complete action mapping,
 session identity contract, audit behavior and revocation limits are in
 [ADR-0015](../../docs/adr/ADR-0015-optional-oauth-introspection.md). Operator web
 behavior is [ADR-0020](../../docs/adr/ADR-0020-connect-ui-and-operator-dashboard.md).
+
+OAuth-enabled `tools/list` responses advertise `securitySchemes` and its
+ChatGPT compatibility mirror `_meta.securitySchemes`. The read-only workspace
+inspector requests `commander:read`; mixed-action and execution tools
+conservatively request both scopes. Actual authorization remains action-specific:
+these discovery hints grant no capabilities. Static-bearer-only deployments do
+not advertise OAuth or claim `noauth`, and never embed a credential in metadata.
 
 The default listener is loopback. `COMMANDER_FLEET_HOST` may add the host's tailnet
 address; that address is reachability, not a caller identity, and the process

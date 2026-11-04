@@ -251,6 +251,28 @@ export class Policy {
     return true;
   }
 
+  /**
+   * `process.exec:sandboxed` authorizes execution only inside the effective OS
+   * sandbox: fs.* grants bound filesystem access and the network.egress
+   * qualifier binds egress. `backend` is the confinement the execution backend
+   * installs before starting the program; 'os-sandbox' is the only enforcing
+   * value today. A backend that cannot install those restrictions must deny
+   * rather than run the program with ambient filesystem/network authority.
+   * Trusted-class exec is ambient by explicit contract.
+   */
+  assertExecConfinement(backend = 'none') {
+    if (this.class !== 'sandboxed' || backend === 'os-sandbox') return true;
+    throw new PolicyDeniedError(
+      `denied process.exec:sandboxed for principal ${this.principal.id}: execution backend cannot install the sandboxed filesystem/network restrictions`,
+      {
+        capability: 'process.exec:sandboxed',
+        principal: this.principal.id,
+        action: 'exec',
+        workload: this.workload.kind,
+      }
+    );
+  }
+
   assertShell() {
     const ok = this._parsed.some((c) => c.kind === 'process.shell');
     if (!ok) {

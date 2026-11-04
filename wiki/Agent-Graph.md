@@ -1,6 +1,6 @@
 # Generated agent, tool and CI graph
 
-> Generated from source; do not edit manually. SHA-256 input fingerprint: `ff30c13dae05938f647f7b96d9a9bea7a9121ba90206fa4770f7ceb22da1e919`. Source files: 163. Direct-import test files: 159.
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `4107d0ee6a75ddf6fd3cf02db71e586b7e629d8d9ff91a75bcaa007d81f62abe`. Source files: 170. Direct-import test files: 194.
 
 ## Client and agent entrypoints
 
@@ -11,17 +11,31 @@ flowchart LR
   agent_Claude["Claude"]
   agent_Codex["Codex"]
   agent_Cursor["Cursor"]
+  agent_Devin_Desktop_Next["Devin Desktop Next"]
+  agent_Devin_Local["Devin Local"]
   agent_Kater["Kater"]
   agent_Pi["Pi"]
   config_agents["Repository agent instructions"]
   config_overlay["Compound Engineering overlay"]
   module_packages_gateway["packages/gateway"]
+  plugin_skill_commander_connect["commander-connect"]
+  plugin_skill_commander_desktop["commander-desktop"]
+  plugin_skill_commander_execution["commander-execution"]
+  plugin_skill_commander_files["commander-files"]
+  plugin_skill_commander_jobs["commander-jobs"]
+  plugin_skill_commander_release["commander-release"]
+  plugin_skill_commander_targets["commander-targets"]
+  plugin_skill_commander_tasks["commander-tasks"]
+  plugin_skill_commander_webmcp["commander-webmcp"]
+  plugin_skill_commander_workspace["commander-workspace"]
   skill_chefgroep_arena["chefgroep-arena"]
   skill_chefgroep_commander_compound_engineering["chefgroep-commander-compound-engineering"]
   skill_verify_chefgroep_commander["verify-chefgroep-commander"]
   surface_cursor_config["Cursor MCP registration"]
   surface_cursor_env["Cursor cloud environment"]
+  surface_devin_mcp_example["Devin MCP project example (opt-in)"]
   surface_mcp["MCP HTTP / stdio surface"]
+  surface_portable_plugin["Portable Commander plugin"]
   agent_ChatGPT --> surface_mcp
   agent_ChefApp --> surface_mcp
   agent_Claude --> surface_mcp
@@ -31,6 +45,9 @@ flowchart LR
   agent_Cursor --> skill_verify_chefgroep_commander
   agent_Cursor --> surface_cursor_config
   agent_Cursor --> surface_cursor_env
+  agent_Devin_Desktop_Next --> surface_mcp
+  agent_Devin_Local --> surface_devin_mcp_example
+  agent_Devin_Local --> surface_mcp
   agent_Kater --> surface_mcp
   agent_Pi --> surface_mcp
   config_agents --> agent_Claude
@@ -42,26 +59,38 @@ flowchart LR
   skill_verify_chefgroep_commander --> module_packages_gateway
   surface_cursor_config --> surface_mcp
   surface_cursor_env --> module_packages_gateway
+  surface_devin_mcp_example --> surface_mcp
   surface_mcp --> module_packages_gateway
+  surface_portable_plugin --> plugin_skill_commander_connect
+  surface_portable_plugin --> plugin_skill_commander_desktop
+  surface_portable_plugin --> plugin_skill_commander_execution
+  surface_portable_plugin --> plugin_skill_commander_files
+  surface_portable_plugin --> plugin_skill_commander_jobs
+  surface_portable_plugin --> plugin_skill_commander_release
+  surface_portable_plugin --> plugin_skill_commander_targets
+  surface_portable_plugin --> plugin_skill_commander_tasks
+  surface_portable_plugin --> plugin_skill_commander_webmcp
+  surface_portable_plugin --> plugin_skill_commander_workspace
+  surface_portable_plugin --> surface_mcp
 ```
 
-All seven harness entries originate from the README. Cursor also has a tracked MCP registration and cloud environment. Other client edges mean **documented clients, not verified connected sessions**. Skills are tracked definitions, not evidence they ran. The overlay explicitly has `work_engine_mode: off`.
+All 9 documented client entries originate from README.md and client documentation. Cursor also has a tracked MCP registration and cloud environment. Other client edges mean **documented clients, not verified connected sessions**. Skills are tracked definitions, not evidence they ran. The overlay explicitly has `work_engine_mode: off`.
 
 ## Source-derived inventory
 
-- agent: 7
+- agent: 9
 - config: 2
 - generator: 1
-- job: 13
-- module: 17
+- job: 9
+- module: 18
 - rust: 2
-- skill: 3
-- surface: 3
-- test: 159
-- tool: 7
+- skill: 13
+- surface: 5
+- test: 194
+- tool: 8
 - workflow: 2
 
-Graph edges: 243. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
+Graph edges: 283. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
 
 ## Interactive exploration
 

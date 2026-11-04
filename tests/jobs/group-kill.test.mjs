@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
+import { Policy } from '../../packages/policy/src/index.js';
 import { JobSupervisor, killProcessGroup } from '../../packages/jobs/src/index.js';
 import { IsolatedSession } from '../golden/lib/session.mjs';
 import { newId } from '../../packages/protocol/src/index.js';
@@ -28,7 +29,7 @@ async function waitUntil(fn, { timeoutMs = 1500, intervalMs = 25 } = {}) {
 test('timeout kills the full process group (no leftover sleepers)', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-kill-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   const session = supervisor.openSession({ device_id, cwd });
   try {
     const job = supervisor.spawnSync({
@@ -53,7 +54,7 @@ test('timeout kills the full process group (no leftover sleepers)', async () => 
 test('cancel kills the process group', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-cancel-'));
   const device_id = newId('dev');
-  const supervisor = new JobSupervisor({ device_id, host: 'test' });
+  const supervisor = new JobSupervisor({ device_id, host: 'test', policy: Policy.trusted({ capabilities: ['process.shell'] }) });
   const session = supervisor.openSession({ device_id, cwd });
   try {
     const job = supervisor.spawnSync({

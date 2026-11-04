@@ -25,10 +25,37 @@ test('COMMANDER_AUDIT_PATH override wins when it is an isolated filesystem path'
   try {
     assert.equal(
       resolveAuditDbPath({ persistDir, env: { COMMANDER_AUDIT_PATH: override } }),
-      override,
+      path.join(await fs.realpath(persistDir), 'custom.sqlite')
     );
   } finally {
     await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('COMMANDER_AUDIT_PATH canonicalizes an isolated symlink before creating its file', async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-audit-alias-'));
+  try {
+    const target = path.join(root, 'target');
+    const alias = path.join(root, 'alias');
+    await fs.mkdir(target);
+    await fs.symlink(target, alias, 'dir');
+    const override = path.join(alias, 'nested', 'audit.sqlite');
+    const expected = path.join(await fs.realpath(target), 'nested', 'audit.sqlite');
+    const resolved = resolveAuditDbPath({
+      persistDir: root,
+      env: { COMMANDER_AUDIT_PATH: override },
+    });
+    assert.equal(resolved, expected);
+    await assert.rejects(fs.access(expected), { code: 'ENOENT' });
+    const store = new AuditStore({ dir: path.dirname(override) });
+    try {
+      assert.equal(store.path, expected);
+      await fs.access(expected);
+    } finally {
+      store.close();
+    }
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
   }
 });
 
@@ -37,7 +64,7 @@ test('COMMANDER_AUDIT_PATH=:memory: with persistDir is a config failure', async 
   try {
     assert.throws(
       () => resolveAuditDbPath({ persistDir, env: { COMMANDER_AUDIT_PATH: ':memory:' } }),
-      AuditConfigError,
+      AuditConfigError
     );
   } finally {
     await fs.rm(persistDir, { recursive: true, force: true });
@@ -47,7 +74,7 @@ test('COMMANDER_AUDIT_PATH=:memory: with persistDir is a config failure', async 
 test('COMMANDER_AUDIT_PATH=:memory: without persistDir stays in-memory for tests', () => {
   assert.equal(
     resolveAuditDbPath({ persistDir: null, env: { COMMANDER_AUDIT_PATH: ':memory:' } }),
-    ':memory:',
+    ':memory:'
   );
 });
 
@@ -55,7 +82,7 @@ test('isolated-path refusal still applies to COMMANDER_AUDIT_PATH', () => {
   const banned = path.join(os.homedir(), '.claude-server-commander', 'audit.sqlite');
   assert.throws(
     () => resolveAuditDbPath({ persistDir: '/tmp/ok', env: { COMMANDER_AUDIT_PATH: banned } }),
-    /refusing to write audit/,
+    /refusing to write audit/
   );
 });
 

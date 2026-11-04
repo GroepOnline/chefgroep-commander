@@ -215,6 +215,16 @@ function buildCensusRepo() {
   commitAll(dir, 'delete stale documentation');
 
   git(dir, ['checkout', '-q', 'main']);
+  git(dir, ['checkout', '-q', '-b', 'stale/graph-only-rewrite']);
+  writeFile(dir, 'docs/graph/agent-graph.json', '{"stale": true}\n');
+  commitAll(dir, 'stale generated graph json');
+  writeFile(dir, 'wiki/Agent-Graph.md', '# stale regenerated graph\n');
+  writeFile(dir, 'packages/execution/src/runtime.js', 'export const runtime = "v2 rewrite";\n');
+  commitAll(dir, 'stale graph wiki plus a rewrite');
+  writeFile(dir, 'packages/execution/src/runtime.js', 'export const runtime = "v1";\n');
+  commitAll(dir, 'revert rewrite; remaining diff is generated output only');
+
+  git(dir, ['checkout', '-q', 'main']);
   git(dir, ['branch', 'stale/no-unique-diff']);
 
   git(dir, ['checkout', '-q', '-b', 'cursor/plugin-land-8400']);
@@ -257,6 +267,7 @@ const FIXTURE_REFS = [
   'cursor/plugin-settings-8400',
   'stale/behind-rewrite',
   'fix/delete-stale-doc',
+  'stale/graph-only-rewrite',
   'stale/no-unique-diff',
   'cursor/plugin-land-8400',
 ];
@@ -314,6 +325,18 @@ test('feat/async-execution-runtime is class B at eight ahead because FOUNDATION 
   assert.match(row.reason, /foundation|#65|landed/i);
   assert.equal(row.pruneEligible, true);
   assert.equal(row.landCandidate, false);
+});
+
+test('a multi-commit branch whose only remaining diff is generated graph output is class B', () => {
+  const row = byRef(fixtureResult.refs).get('stale/graph-only-rewrite');
+  const ahead = Number(
+    git(fixtureDir, ['rev-list', '--count', 'main..stale/graph-only-rewrite'])
+  );
+  assert.ok(ahead >= 3, 'fixture stays ahead so commit count alone would look unique');
+  assert.equal(row.class, 'B');
+  assert.equal(row.disposition, 'leftover');
+  assert.equal(row.landCandidate, false);
+  assert.match(row.reason, /regenerated graph output|regenerate from main/i);
 });
 
 test('oauth #88, ChatGPT #83, and foundation #81 are class B despite non-empty three-dot stats', () => {
@@ -520,8 +543,14 @@ test('default leftover catalogs name the FOUNDATION and merged-PR refs used in f
 
 test('WORKSPACE forbids nested worktrees and names Cloud sequential checkout', () => {
   const text = fs.readFileSync(path.join(ROOT, 'docs/WORKSPACE.md'), 'utf8');
-  assert.match(text, /\.\.\/\.worktrees\/chefgroep-commander\//);
-  assert.match(text, /Do not nest `\.worktrees\/` inside the\nproduct checkout/);
+  // Assert the placement invariants, not one sentence's wording: the isolation
+  // path and the nesting prohibition were rephrased in the 2026-10-14 layout
+  // update, and a wording-locked regex failed CI on a documentation-only change.
+  assert.match(text, /\.\.\/(?:\.)?worktrees\/chefgroep-commander\//);
+  assert.match(
+    text,
+    /Do not nest (?:`\.worktrees\/`|linked worktrees) inside the\s+product checkout/
+  );
   assert.match(text, /sequential checkout of one pull-request head on the agent VM/);
   assert.match(text, /STACK-READY/);
   assert.doesNotMatch(text, /vendor a `pstack\/` tree and treat Origin `gh stack` as required/);

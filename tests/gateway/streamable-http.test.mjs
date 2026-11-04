@@ -5,8 +5,9 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import test from 'node:test';
-import { anonymousMcpAllowed, createGateway, isTailnetAddress, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
+import { anonymousMcpAllowed, createGateway, isTailnetAddress, mcpBrowserOriginAllowed, resolveAuthorizationServer, resolveGatewayBind } from '../../packages/gateway/src/server.mjs';
 import { requireDeviceAddress } from '../../packages/gateway/src/address.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 
 async function fakeNativeSupervisor(cwd, stdoutText = 'native-gateway') {
   const binary = path.join(cwd, 'fake-commanderd.cjs');
@@ -79,12 +80,13 @@ rl.on('line', (line) => {
   return binary;
 }
 
-async function mcp(url, { method, body, sessionId, origin } = {}) {
+async function mcp(url, { method, body, sessionId, origin, protocolVersion } = {}) {
   const headers = {
     'Content-Type': 'application/json',
     Accept: 'application/json, text/event-stream',
   };
   if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+  if (protocolVersion) headers['MCP-Protocol-Version'] = protocolVersion;
   if (origin) headers.Origin = origin;
   const res = await fetch(url, {
     method: method || 'POST',
@@ -147,6 +149,47 @@ function dispatch(gateway, { method = 'GET', path: urlPath = '/mcp', remoteAddre
     }
   });
 }
+
+test('anonymous MCP refuses browser CSRF and DNS-rebinding Host before allocating sessions', async () => {
+  assert.equal(mcpBrowserOriginAllowed(undefined, '127.0.0.1:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('https://chatgpt.com', '127.0.0.1:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('http://localhost:18791', 'localhost:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('http://[::1]:18791', '[::1]:18791', { anonymousLoopback: true }), true);
+  assert.equal(mcpBrowserOriginAllowed('https://commander.chefgroep.online', 'commander.chefgroep.online', { anonymousLoopback: false }), true);
+  assert.equal(mcpBrowserOriginAllowed('http://commander.chefgroep.online', 'commander.chefgroep.online', { anonymousLoopback: false }), false);
+  assert.equal(mcpBrowserOriginAllowed(undefined, 'attacker.example', { anonymousLoopback: true }), false);
+  assert.equal(mcpBrowserOriginAllowed('null', '127.0.0.1', { anonymousLoopback: true }), false);
+  assert.equal(mcpBrowserOriginAllowed('https://chatgpt.com.evil.example', '127.0.0.1', { anonymousLoopback: true }), false);
+
+  const gw = createGateway({ deviceId: 'dev-origin-guard', cwd: os.tmpdir(), host: '127.0.0.1' });
+  try {
+    const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} });
+    for (const headers of [
+      { host: '127.0.0.1', origin: 'https://evil.example' },
+      { host: '127.0.0.1', origin: 'null' },
+      { host: 'evil.example', origin: 'http://evil.example' },
+      { host: 'evil.example' },
+      { host: '127.0.0.1', origin: 'http://127.0.0.1.evil.example' },
+    ]) {
+      const rejected = await dispatch(gw, { method: 'POST', headers, body });
+      assert.equal(rejected.status, 403, JSON.stringify(headers));
+      assert.equal(JSON.parse(rejected.body).error, 'forbidden MCP origin or host');
+      assert.equal(gw.sessionCount(), 0);
+      const preflight = await dispatch(gw, { method: 'OPTIONS', headers });
+      assert.equal(preflight.status, 403, JSON.stringify(headers));
+      assert.equal(gw.sessionCount(), 0);
+    }
+    const { url } = await gw.listen();
+    const realDenied = await fetch(url, { method: 'POST', headers: {
+      origin: 'https://evil.example', 'content-type': 'text/plain',
+    }, body });
+    assert.equal(realDenied.status, 403);
+    assert.equal(realDenied.headers.get('cache-control'), 'no-store');
+    assert.equal(gw.sessionCount(), 0);
+  } finally {
+    await gw.close();
+  }
+});
 
 test('fleet bind classification accepts only CGNAT and Tailscale IPv6', () => {
   assert.equal(isTailnetAddress('100.64.0.0'), true);
@@ -357,7 +400,7 @@ test('protected-resource metadata does not let Host spoof the issuer', async () 
 test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-'));
   process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
-  const gw = createGateway({ deviceId: 'dev-loopback', cwd, host: '127.0.0.1' });
+  const gw = createGateway({ deviceId: 'dev-loopback', cwd, host: '127.0.0.1', taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   const { url, host } = await gw.listen();
   try {
     assert.equal(host, '127.0.0.1');
@@ -394,7 +437,7 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(listed.res.status, 200);
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
 
     const noDevice = await mcp(url, {
@@ -470,6 +513,112 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
   }
 });
 
+test('initialize negotiates the MCP protocol version instead of always answering the fixed constant', async () => {
+  const gw = createGateway({ deviceId: 'dev-negotiation', cwd: os.tmpdir(), host: '127.0.0.1' });
+  try {
+    const initialize = async (protocolVersion, withParams = true) => {
+      const response = await dispatch(gw, {
+        method: 'POST',
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          ...(withParams
+            ? {
+                params: {
+                  ...(protocolVersion === undefined ? {} : { protocolVersion }),
+                  capabilities: {},
+                  clientInfo: { name: 'test', version: '0' },
+                },
+              }
+            : {}),
+        }),
+      });
+      assert.equal(response.status, 200);
+      return JSON.parse(response.body).result;
+    };
+    // The version observed on the real ChatGPT client is echoed back.
+    assert.equal((await initialize('2025-11-25')).protocolVersion, '2025-11-25');
+    // The previously hard-coded constant is still echoed when requested.
+    assert.equal((await initialize('2025-06-18')).protocolVersion, '2025-06-18');
+    // Missing or unknown versions keep the previous fixed fallback.
+    assert.equal((await initialize(undefined)).protocolVersion, '2025-06-18');
+    assert.equal((await initialize('2099-01-01')).protocolVersion, '2025-06-18');
+    assert.equal((await initialize(undefined, false)).protocolVersion, '2025-06-18');
+  } finally {
+    await gw.close();
+  }
+});
+
+
+test('ChatGPT and older MCP clients negotiate and retain independent session versions for initialize/list/run', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-mcp-versions-'));
+  const gw = createGateway({ deviceId: 'dev-versioned', cwd, host: '127.0.0.1', taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
+  const { url } = await gw.listen();
+  try {
+    for (const protocolVersion of ['2025-11-25', '2025-06-18']) {
+      const init = await mcp(url, {
+        origin: 'https://chatgpt.com',
+        body: {
+          jsonrpc: '2.0', id: 1, method: 'initialize',
+          params: { protocolVersion, capabilities: {}, clientInfo: { name: 'chatgpt', version: '0' } },
+        },
+      });
+      assert.equal(init.res.status, 200);
+      assert.equal(init.json.result.protocolVersion, protocolVersion);
+      assert.equal(init.res.headers.get('mcp-protocol-version'), protocolVersion);
+      assert.ok(init.sessionId);
+
+      const initialized = await mcp(url, {
+        sessionId: init.sessionId, protocolVersion,
+        body: { jsonrpc: '2.0', method: 'notifications/initialized' },
+      });
+      assert.equal(initialized.res.status, 202);
+      assert.equal(initialized.res.headers.get('mcp-protocol-version'), protocolVersion);
+
+      const listed = await mcp(url, {
+        sessionId: init.sessionId, protocolVersion,
+        body: { jsonrpc: '2.0', id: 2, method: 'tools/list' },
+      });
+      assert.equal(listed.res.status, 200);
+      assert.equal(listed.res.headers.get('mcp-protocol-version'), protocolVersion);
+      assert.ok(listed.json.result.tools.some((tool) => tool.name === 'machine.run'));
+
+      const run = await mcp(url, {
+        sessionId: init.sessionId, protocolVersion,
+        body: {
+          jsonrpc: '2.0', id: 3, method: 'tools/call',
+          params: { name: 'machine.run', arguments: {
+            device_id: 'dev-versioned', session_id: 'versioned-chat', command: 'printf compatible',
+          } },
+        },
+      });
+      assert.equal(run.res.status, 200);
+      assert.equal(run.res.headers.get('mcp-protocol-version'), protocolVersion);
+      assert.equal(run.json.result.structuredContent.stdout, 'compatible');
+      assert.equal(run.json.error, undefined);
+
+      for (const mismatch of ['2099-01-01', protocolVersion === '2025-11-25' ? '2025-06-18' : '2025-11-25']) {
+        const rejected = await mcp(url, {
+          sessionId: init.sessionId, protocolVersion: mismatch,
+          body: { jsonrpc: '2.0', id: 4, method: 'tools/list' },
+        });
+        assert.equal(rejected.res.status, 400);
+        assert.match(rejected.json.error, /MCP-Protocol-Version/);
+      }
+      // Legacy clients that omitted the header can still use their session.
+      const missingHeader = await mcp(url, {
+        sessionId: init.sessionId,
+        body: { jsonrpc: '2.0', id: 5, method: 'tools/list' },
+      });
+      assert.equal(missingHeader.res.status, 200);
+      assert.equal(missingHeader.res.headers.get('mcp-protocol-version'), protocolVersion);
+    }
+  } finally {
+    await gw.close();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
 
 test('machine.run can use the native commanderd seam without changing MCP shape', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-gw-'));
@@ -479,6 +628,7 @@ test('machine.run can use the native commanderd seam without changing MCP shape'
   const gw = createGateway({
     deviceId: 'dev-native-gw', cwd, persistDir, nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {
@@ -520,6 +670,7 @@ test('concurrent native machine.run calls share one persistent ledger writer and
   const gw = createGateway({
     deviceId: 'dev-run-ledger', cwd, persistDir, nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {

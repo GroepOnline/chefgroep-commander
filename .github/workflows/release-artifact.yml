@@ -4,8 +4,12 @@ on:
   push:
     branches: [main]
     tags: ['v*']
-  pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing v<semver> tag to publish; blank runs build-only smoke'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,9 +37,11 @@ jobs:
     # All artifact builds (PR, main, tag) ride the repo-scoped OCI commander
     # pool with the pinned Zig backend; the trusted publisher host no longer
     # builds (it has no rustup and its container bind-mount build fails), and
-    # untrusted code must never reach it anyway. Integrity does not depend on
-    # the builder: each artifact is built twice and digests compared, the
-    # installer dry-run verifies the manifest, and the tag-gated publish job
+    # untrusted code must never reach it anyway. Keep this job on the Commander
+    # pool: the shared generic OCI image does not ship the pinned
+    # Rust/Zig/cargo-zigbuild versions. Integrity does not depend on the
+    # builder: each artifact is built twice and digests compared, the installer
+    # dry-run verifies the manifest, and the explicitly dispatched publish job
     # re-verifies manifest/source/digest identity on the trusted runner.
     runs-on:
       group: commander-ci-ephemeral
@@ -53,16 +59,26 @@ jobs:
       - name: Resolve commit identity
         env:
           EVENT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RELEASE_TAG: ${{ inputs.release_tag || '' }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-              echo "tag is not v<semver>: $GITHUB_REF_NAME" >&2
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+              echo "tag is not v<semver>: $RELEASE_TAG" >&2
               exit 1
             }
+            SOURCE_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+            git checkout --detach "$SOURCE_SHA"
+          else
+            if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+              [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+                echo "tag is not v<semver>: $GITHUB_REF_NAME" >&2
+                exit 1
+              }
+            fi
+            SOURCE_SHA="$(git rev-parse "${EVENT_SOURCE_SHA}^{commit}")"
           fi
-          SOURCE_SHA="$(git rev-parse "${EVENT_SOURCE_SHA}^{commit}")"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
@@ -168,16 +184,20 @@ jobs:
 
   publish:
     # Never route release credentials or publishing to the ephemeral build
-    # pool. Publishing is tag-gated, runs only on the dedicated trusted
-    # publisher runner group, and re-verifies artifact identity there.
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    # pool. Publishing is an explicit main-workflow dispatch for an existing
+    # semver tag, so the trusted runner group can remain pinned to this workflow
+    # on refs/heads/main instead of requiring per-tag runner-group mutations.
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
     needs: build
     runs-on:
       group: commander-release-publisher
-      labels: [self-hosted, Linux, X64, artifact-builder]
-    timeout-minutes: 10
+      labels: [self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless]
+    # Rootless edge is CPU-capped and validates AMD64 through QEMU as well as
+    # native ARM64 before pushing; allow bounded cold image downloads/probes.
+    timeout-minutes: 20
     permissions:
       contents: write
+      packages: write
       id-token: write
       attestations: write
     steps:
@@ -185,32 +205,80 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          # The trusted publisher starts from the exact protected-main dispatch
+          # commit. Do not execute repository code from the requested tag until
+          # the inline ancestry latch below has accepted it.
+          ref: ${{ github.sha }}
+      - name: Bind release tag to the exact main dispatch commit
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          DISPATCH_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+            echo "release_tag is not v<semver>: $RELEASE_TAG" >&2
+            exit 1
+          }
+          test "$(git rev-parse 'HEAD^{commit}')" = "$DISPATCH_SHA"
+          SOURCE_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
+          git merge-base --is-ancestor "$SOURCE_SHA" "$DISPATCH_SHA" || {
+            echo "release tag is not on the exact main dispatch history: $RELEASE_TAG" >&2
+            exit 1
+          }
+          {
+            echo "TAG=$RELEASE_TAG"
+            echo "SOURCE_SHA=$SOURCE_SHA"
+            echo "MAIN_SHA=$DISPATCH_SHA"
+          } >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
+      - name: Verify publication tag against protected main before tag checkout
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/check-release-readiness.sh
+          git checkout --detach "$SOURCE_SHA"
+      - name: Verify release versions after the main-history latch
+        run: node scripts/check-version-sync.mjs
+      - name: Install pinned GitHub CLI
+        run: scripts/ci/install-ci-tool.sh gh
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: chefgroep-commander-${{ github.sha }}-*
           merge-multiple: true
           path: dist
-      - name: Verify release versions and exact tag commit
+      - name: Prepare isolated registry authentication
         shell: bash
         run: |
           set -euo pipefail
-          node scripts/check-version-sync.mjs
-          test "$(git rev-parse "${GITHUB_REF_NAME}^{commit}")" = "$(git rev-parse "${GITHUB_SHA}^{commit}")"
+          umask 077
+          registry_home="$(mktemp -d "$RUNNER_TEMP/commander-registry-home.XXXXXX")"
+          mkdir -m 700 "$registry_home/.docker"
+          {
+            echo "RELEASE_REGISTRY_HOME=$registry_home"
+            echo "DOCKER_CONFIG=$registry_home/.docker"
+          } >> "$GITHUB_ENV"
       - name: Gate and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          COMMANDER_RELEASE_MCP_URL: ${{ vars.COMMANDER_RELEASE_MCP_URL }}
+          COMMANDER_OPENAI_APP_ID: ${{ vars.COMMANDER_OPENAI_APP_ID }}
           RELEASE_TARGETS: x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
         shell: bash
         run: |
           set -euo pipefail
-          if ! git rev-parse --verify origin/main >/dev/null 2>&1; then
-            git -c "http.extraheader=AUTHORIZATION: bearer ${GH_TOKEN}" fetch origin refs/heads/main:refs/remotes/origin/main
-          fi
-          TAG="${GITHUB_REF_NAME}"
-          SOURCE_SHA="$(git rev-parse "${GITHUB_SHA}^{commit}")"
+          # These identities were established before any tag-owned script ran.
+          : "${TAG:?release tag verification did not export TAG}"
+          : "${SOURCE_SHA:?release tag verification did not export SOURCE_SHA}"
+          : "${MAIN_SHA:?main dispatch verification did not export MAIN_SHA}"
+          # Endpoint configuration is deployment-owned, never guessed or baked
+          # into source. A full release must include the configured skill plugin.
+          : "${COMMANDER_RELEASE_MCP_URL:?configure the approved authenticated HTTPS MCP endpoint}"
+          if [[ -z "$COMMANDER_OPENAI_APP_ID" ]]; then unset COMMANDER_OPENAI_APP_ID; fi
           RELEASES="$(gh release list --limit 1000 --json tagName,isDraft,createdAt)"
           node scripts/check-release-publish-gates.mjs --verify-monotonic --tag="$TAG" --releases-json="$RELEASES"
           ROLLBACK="$(node scripts/check-release-publish-gates.mjs --print-rollback --tag="$TAG" --releases-json="$RELEASES")"
@@ -227,7 +295,7 @@ jobs:
             mkdir -p "$manifest_dir"
             tar -xzf "$artifact" -C "$manifest_dir" ./release-manifest.json ./SHA256SUMS
             node scripts/check-release-publish-gates.mjs \
-              --tag="$TAG" --commit="$SOURCE_SHA" --main-ref=origin/main \
+              --tag="$TAG" --commit="$SOURCE_SHA" --main-ref="$MAIN_SHA" \
               --manifest="$manifest_dir/release-manifest.json" --native-target="$target" \
               --artifact="$artifact" --sha256-file="$artifact.sha256"
             sums="dist/$(basename "$artifact").SHA256SUMS"
@@ -237,9 +305,80 @@ jobs:
             assets+=("$artifact" "$artifact.sha256" "$sums")
           done
           [[ $(find dist -maxdepth 1 -name '*.tar.gz' | wc -l) -eq ${#targets[@]} ]] || { echo 'unexpected release artifact' >&2; exit 1; }
+          plugin_root="$RUNNER_TEMP/commander-plugin-$SOURCE_SHA"
+          COMMANDER_RELEASE_SOURCE_SHA="$SOURCE_SHA" node scripts/package-chatgpt-plugin.mjs --mcp-url "$COMMANDER_RELEASE_MCP_URL" --out "$plugin_root"
+          plugin="dist/chefgroep-commander-plugin-${TAG}.tar.gz"
+          epoch="$(git show -s --format=%ct "$SOURCE_SHA")"
+          tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$plugin_root" -cf - . | gzip -n > "$plugin"
+          (cd dist && sha256sum "$(basename "$plugin")" > "$(basename "$plugin").sha256")
+          assets+=("$plugin" "$plugin.sha256")
+          # Count the packaged manifest skills, never a hardcoded note: a catalog
+          # change must not silently fork the release text from the artifact.
+          skill_count="$(node -e '
+            const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            process.stdout.write(String(m.skills.length));
+          ' "$plugin_root/release-manifest.json")"
+          # Keep this private client config through image attestation. The pinned
+          # OCI reader uses HOME/.docker/config.json rather than DOCKER_CONFIG.
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          # Publication repairs belong to the reviewed main dispatch. The
+          # verified runtime, Dockerfile and gateway probe remain tag-owned.
+          # pipefail also rejects a missing publication script before release creation.
+          git show "$MAIN_SHA:scripts/publish-release-images.sh" |
+            bash -s -- "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
+          assets+=(dist/release-image.json)
+          printf '\nPlugin skills: %s first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' "$skill_count" >> "$notes"
           gh release create "$TAG" "${assets[@]}" \
             --title "ChefGroep Commander ${TAG}" --notes-file "$notes"
       - name: Attest build provenance of the published tarballs
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: dist/chefgroep-commander-*.tar.gz
+      - name: Attest the published multi-platform image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        env:
+          HOME: ${{ env.RELEASE_REGISTRY_HOME }}
+        with:
+          subject-name: ${{ env.RELEASE_IMAGE }}
+          subject-digest: ${{ env.RELEASE_IMAGE_DIGEST }}
+          push-to-registry: true
+      - name: Verify published artifact and image provenance
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOME: ${{ env.RELEASE_REGISTRY_HOME }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/provenance-verification
+          policy=(--repo "$GITHUB_REPOSITORY"
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-artifact.yml"
+            --signer-digest "$MAIN_SHA" --source-digest "$MAIN_SHA"
+            --source-ref refs/heads/main --format json)
+          # Certificates bind the protected-main workflow commit; the already
+          # checked manifests bind the unchanged release-tag source commit.
+          for artifact in dist/chefgroep-commander-*.tar.gz; do
+            gh attestation verify "$artifact" "${policy[@]}" > "dist/provenance-verification/$(basename "$artifact").json"
+          done
+          gh attestation verify "oci://$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" "${policy[@]}" > dist/provenance-verification/image.json
+          docker manifest inspect "$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" > dist/provenance-verification/image-index.json
+      - name: Save publication verification
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: commander-publication-verification-${{ github.run_id }}
+          path: dist/provenance-verification/*.json
+          if-no-files-found: error
+          retention-days: 30
+      - name: Remove registry authentication
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          registry_home="${RELEASE_REGISTRY_HOME:-}"
+          [[ -n "$registry_home" ]] || exit 0
+          [[ "$(dirname -- "$registry_home")" == "$RUNNER_TEMP" && "$(basename -- "$registry_home")" == commander-registry-home.* && ! -L "$registry_home" ]] || {
+            echo 'refusing to remove an unexpected registry home' >&2
+            exit 1
+          }
+          [[ -e "$registry_home" ]] || exit 0
+          [[ -d "$registry_home" ]] || { echo 'registry home is not a directory' >&2; exit 1; }
+          rm -rf -- "$registry_home"

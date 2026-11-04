@@ -4,23 +4,69 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
+  # Manual fallback: dispatch this exact branch on the admitted shared OCI
+  # pool when the dedicated commander-ci-ephemeral queue is unavailable.
+  # PR runs select the fallback only with an explicit repository variable;
+  # workflow_dispatch selects it only when an operator supplies the input.
+  workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
-  # Stable per PR/ref so a new revision cancels superseded OCI work. Keep a
-  # recovery namespace suffix to avoid reusing the historical wedged plain-ref
-  # group from the admission-hold era.
-  group: ci-${{ github.workflow }}-${{ github.ref }}-oci-recovery-v2
+  # Stable per PR/ref/event so a new revision cancels superseded OCI work
+  # without a push cancelling a deliberately dispatched run on the same ref.
+  # Keep a recovery namespace suffix to avoid reusing the historical wedged
+  # plain-ref group from the admission-hold era.
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}-oci-recovery-v2
   cancel-in-progress: true
 
 jobs:
-  quality:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+  pr-policy:
+    # One cheap read-only admission check before any large build or test.
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 3
+    outputs:
+      lane: ${{ steps.scope.outputs.lane }}
+    steps:
+      - name: Reject fork PRs before privileged runner checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Fork PR payloads cannot execute on ChefGroep OCI runners" >&2
+          false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Classify PR scope and size
+        id: scope
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: node .github/scripts/pr-policy.mjs
+      - name: Admission policy tests
+        run: node --test .github/scripts/pr-policy.test.mjs
+  quality:
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on:
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 10
     steps:
       # v5.1.0 writes http.extraheader directly. Checkout v6+ includeIf.gitdir
@@ -33,6 +79,12 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
+          # Ephemeral OCI runners keep no local npm cache; one shared
+          # dependency-path key lets all Node jobs reuse the same archive.
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/mcp-cloudflare/package-lock.json
       - name: Install pinned workflow linter
         run: scripts/ci/install-ci-tool.sh actionlint
       - name: Verify quality toolchain
@@ -46,6 +98,8 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: JavaScript syntax lint
         run: npm run lint
+      - name: Source discovery and contract typecheck
+        run: npm run typecheck
       - name: Agent graph source freshness and generated files
         run: |
           node --check scripts/generate-agent-graph.mjs
@@ -69,14 +123,17 @@ jobs:
           git diff --check "$BASE_SHA" "$HEAD_SHA"
       - name: Workflow lint
         run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
+      - name: CodeQL SARIF upload gate
+        run: node scripts/ci/check-codeql-upload-gate.mjs
       - name: Shell lint
         run: find scripts deploy -type f -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning -x
 
   node-tests:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     # Repeated npm ci inside deploy/release tests, and a per-file stat walk
     # that stalled behind cmp(1), cancelled this job at 15m and again at 30m
     # on the shared 2-vCPU spot runner. Installs now reuse one locked
@@ -94,6 +151,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/mcp-cloudflare/package-lock.json
       - name: Install locked Node dependencies
         env:
           HUSKY: '0'
@@ -111,11 +172,11 @@ jobs:
 
   node-compat:
     # Both runner slots share two vCPUs. Avoid competing full Node suites.
-    needs: [node-tests]
-    if: always() && !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    needs: [pr-policy, node-tests]
+    if: always() && !cancelled() && needs.pr-policy.result == 'success' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.pr-policy.outputs.lane == 'docs' || (needs.pr-policy.outputs.lane == 'code' && needs.node-tests.result == 'success'))
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     # Same suite as node-tests, on the minimum Node patch. The old 30/45 minute
     # caps papered over repeated production installs. 20 minutes matches
     # node-tests: enough for spot-runner contention, still a hang bound.
@@ -124,21 +185,33 @@ jobs:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
     steps:
+      - name: Docs-only required compatibility receipt
+        if: needs.pr-policy.outputs.lane == 'docs'
+        run: "echo 'node-compat: docs-only, Node runtime tests safely omitted'"
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        if: needs.pr-policy.outputs.lane == 'code'
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        if: needs.pr-policy.outputs.lane == 'code'
         with:
           node-version: '22.22.1'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            packages/mcp-cloudflare/package-lock.json
       - name: Install locked Node dependencies
+        if: needs.pr-policy.outputs.lane == 'code'
         env:
           HUSKY: '0'
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Install isolated Cloudflare MCP dependencies
+        if: needs.pr-policy.outputs.lane == 'code'
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Verify minimum supported Node runtime
+        if: needs.pr-policy.outputs.lane == 'code'
         run: |
           node --version | grep -F 'v22.22.1'
           node - <<'NODE'
@@ -150,10 +223,11 @@ jobs:
           npm test
 
   native:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -173,6 +247,9 @@ jobs:
           cargo --version | grep -F 'cargo 1.98.0'
           cargo fmt --version
           cargo clippy --version
+      # Ephemeral runners rebuild the whole workspace on every run; the
+      # default per-job key keeps the registry and target archive stable.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Rust formatting
         run: cargo fmt --all -- --check
       - name: Rust clippy
@@ -181,10 +258,11 @@ jobs:
         run: cargo test --workspace --locked
 
   security:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -202,17 +280,20 @@ jobs:
           test "$(gitleaks version)" = "8.24.2"
           test "$(zizmor --version)" = "zizmor 0.10.0"
       - name: Dependency vulnerability gate
-        run: npm audit --audit-level=high
+        run: |
+          npm audit --audit-level=high
+          npm audit --prefix packages/mcp-cloudflare --audit-level=high
       - name: Working-tree secret scan
         run: gitleaks dir . --no-banner --redact --exit-code 1
       - name: GitHub Actions security audit
         run: zizmor --no-online-audits .github/workflows/*.yml
 
   artifact-smoke:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 20
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
@@ -231,6 +312,7 @@ jobs:
           test -x "$HOME/.cargo/bin/rustup"
           "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
           printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build one exact-head native artifact
         env:
           COMMANDER_NATIVE_BUILD_IMAGE: ''
@@ -266,15 +348,21 @@ jobs:
 
   merge-gate:
     name: merge-gate
-    if: always()
-    needs: [quality, node-tests, node-compat, native, security, artifact-smoke]
+    # Failed dependencies must still produce a red gate, but a superseded run
+    # must release its concurrency slot without waiting for another OCI runner.
+    # Draft PRs skip every lane; a skipped mandatory job is not gate evidence,
+    # so the gate skips too (matches chefgroep-os).
+    if: always() && !cancelled() && github.event.pull_request.draft != true
+    needs: [pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 5
     steps:
       - name: Require every mandatory job to succeed
         env:
+          POLICY_RESULT: ${{ needs.pr-policy.result }}
+          POLICY_LANE: ${{ needs.pr-policy.outputs.lane }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           NODE_RESULT: ${{ needs.node-tests.result }}
           NODE_COMPAT_RESULT: ${{ needs.node-compat.result }}
@@ -283,6 +371,22 @@ jobs:
           ARTIFACT_RESULT: ${{ needs.artifact-smoke.result }}
         run: |
           set -euo pipefail
+          if [[ "$POLICY_RESULT" != "success" ]]; then
+            echo "merge-gate: PR admission failed ($POLICY_RESULT)" >&2
+            exit 1
+          fi
+          if [[ "$POLICY_LANE" == "docs" ]]; then
+            if [[ "$NODE_COMPAT_RESULT" != "success" ]]; then
+              echo "merge-gate: docs required node-compat did not pass ($NODE_COMPAT_RESULT)" >&2
+              exit 1
+            fi
+            echo "merge-gate: safe documentation-only PR; full test matrix not required"
+            exit 0
+          fi
+          if [[ "$POLICY_LANE" != "code" ]]; then
+            echo "merge-gate: unexpected PR lane ($POLICY_LANE)" >&2
+            exit 1
+          fi
           for result in "$QUALITY_RESULT" "$NODE_RESULT" "$NODE_COMPAT_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "merge-gate blocked: mandatory job result was $result"

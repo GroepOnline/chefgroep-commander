@@ -3,7 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { packagePlugin } from '../../scripts/package-chatgpt-plugin.mjs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { packagePlugin, PLUGIN_SKILLS } from '../../scripts/package-chatgpt-plugin.mjs';
 
 test('plugin packaging emits only first-party remote wiring and preserves existing output', (t) => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-plugin-'));
@@ -17,12 +19,49 @@ test('plugin packaging emits only first-party remote wiring and preserves existi
   const compatibility = JSON.parse(fs.readFileSync(path.join(output, '.codex-plugin/plugin.json')));
   assert.equal(compatibility.author.name, 'ChefGroep');
   assert.deepEqual(compatibility.interface.capabilities, ['Read', 'Write']);
+  assert.deepEqual(manifest.extensions['com.openai'].interface, compatibility.interface);
+  assert.equal(compatibility.skills, './skills/');
+  assert.equal(compatibility.mcpServers, './mcp.json');
+  assert.deepEqual(fs.readdirSync(path.join(output, 'skills')).sort(), [...PLUGIN_SKILLS].sort());
+  for (const name of PLUGIN_SKILLS) {
+    const skill = path.join(output, 'skills', name, 'SKILL.md');
+    assert.match(fs.readFileSync(skill, 'utf8'), new RegExp(`^---\\nname: ${name}\\n`));
+  }
+  assert.equal(result.skills.length, PLUGIN_SKILLS.length);
   assert.deepEqual(mcp.mcpServers, {
     commander: { type: 'streamable-http', url: 'https://commander.example/mcp' },
   });
   const original = fs.readFileSync(path.join(output, 'mcp.json'), 'utf8');
   assert.throws(() => packagePlugin({ mcpUrl: 'https://different.example/mcp', output }), /EEXIST/);
   assert.equal(fs.readFileSync(path.join(output, 'mcp.json'), 'utf8'), original);
+});
+
+test('registered OpenAI mapping is explicit and optional, never a fabricated connection', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-app-mapping-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'plugin');
+  assert.throws(
+    () => packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, appId: '../token' }),
+    /app ID/
+  );
+  assert.equal(fs.existsSync(output), false);
+  const appId = 'plugin_asdk_app_fixture123';
+  const sourceSha = 'a'.repeat(40);
+  assert.throws(
+    () => packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, sourceSha: 'main' }),
+    /source SHA/
+  );
+  assert.equal(fs.existsSync(output), false);
+  packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, appId, sourceSha });
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(output, '.app.json'))), {
+    apps: { commander: { id: 'asdk_app_fixture123' } },
+  });
+  const manifest = JSON.parse(fs.readFileSync(path.join(output, 'plugin.json')));
+  assert.equal(manifest.extensions['com.openai'].apps, './.app.json');
+  const release = JSON.parse(fs.readFileSync(path.join(output, 'release-manifest.json')));
+  assert.equal(release.git_sha, sourceSha);
+  assert.equal(release.version, manifest.version);
+  assert.deepEqual(release.skills, [...PLUGIN_SKILLS]);
 });
 
 test('plugin packaging rejects secret-bearing or non-HTTPS destinations before writing', (t) => {
@@ -39,4 +78,161 @@ test('plugin packaging rejects secret-bearing or non-HTTPS destinations before w
     assert.throws(() => packagePlugin({ mcpUrl, output }), /MCP URL/);
     assert.equal(fs.existsSync(output), false);
   }
+});
+
+test('generated package ships the commander-connect skill and a faithful README', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-connect-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'plugin');
+  const mcpUrl = 'https://commander.example/mcp';
+  const appId = 'plugin_asdk_app_fixture123';
+  const result = packagePlugin({ mcpUrl, output, appId, sourceSha: 'b'.repeat(40) });
+
+  for (const legacy of [
+    'commander-workspace',
+    'commander-files',
+    'commander-execution',
+    'commander-jobs',
+    'commander-tasks',
+    'commander-targets',
+    'commander-desktop',
+    'commander-release',
+    'commander-webmcp',
+  ]) {
+    assert.ok(PLUGIN_SKILLS.includes(legacy), `legacy skill preserved: ${legacy}`);
+  }
+  assert.ok(PLUGIN_SKILLS.includes('commander-connect'), 'connection skill added to catalog');
+  assert.equal(result.skills.length, PLUGIN_SKILLS.length);
+  const connect = fs.readFileSync(
+    path.join(output, 'skills', 'commander-connect', 'SKILL.md'),
+    'utf8'
+  );
+  assert.match(connect, /^---\nname: commander-connect\n/);
+  assert.match(connect, /^description: .+/m);
+  assert.match(connect, /machine\.devices/, 'published skill discovers the central fleet');
+  assert.match(connect, /single central gateway/, 'published skill does not bind ChatGPT to one host');
+  assert.ok(connect.split('\n').length < 80, 'connection skill stays under 80 lines');
+
+  const readme = fs.readFileSync(path.join(output, 'README.md'), 'utf8');
+  // Exact line equality, not a substring check: the endpoint must be the whole
+  // MCP URL on its own line, never embedded inside a different URL.
+  const endpointLine = readme.split('\n').find((line) => line.startsWith('- MCP URL:'));
+  assert.ok(endpointLine, 'README states the validated endpoint');
+  assert.equal(endpointLine, `- MCP URL: ${mcpUrl} (as written in \`mcp.json\`)`);
+  assert.ok(readme.includes(result.version), 'README states the package version');
+  assert.ok(readme.includes('asdk_app_fixture123'), 'README mentions the canonical registered app mapping');
+  assert.ok(!readme.includes('plugin_asdk_app_fixture123'), 'README never advertises the noncanonical ID');
+  assert.ok(readme.includes(`${PLUGIN_SKILLS.length} curated first-party skills`));
+  assert.match(readme, /generated/i);
+  assert.match(readme, /not submitted/i);
+  assert.match(readme, /not deployed/);
+  assert.match(readme, /not an HTTP server to host/);
+  assert.match(readme, /static bearer must be delivered by the trusted ingress/);
+  assert.doesNotMatch(readme, /Host this package behind/);
+  assert.doesNotMatch(readme, /bearer\s*[:=]\s*\S+/i);
+  assert.doesNotMatch(readme, /authorization\s*:\s*\S+/i);
+  assert.doesNotMatch(readme, /token\s*[:=]\s*\S+/i);
+  const referenced = [...readme.matchAll(/`([A-Za-z0-9./_-]+)`/g)]
+    .map((match) => match[1])
+    .filter((ref) => ref.endsWith('.json') || ref.endsWith('.md') || ref.endsWith('/'));
+  assert.ok(referenced.length >= 4, 'README references its packaged files');
+  for (const ref of referenced) {
+    assert.ok(fs.existsSync(path.join(output, ref)), `README references existing file: ${ref}`);
+  }
+});
+
+test('registered app mapping uses valid canonical asdk_app_ id', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-normalized-app-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'plugin');
+  packagePlugin({mcpUrl: 'https://commander.example/mcp', output, appId: 'plugin_asdk_app_fixture123'});
+  const mapping = JSON.parse(fs.readFileSync(path.join(output, '.app.json')));
+  assert.equal(mapping.apps.commander.id, 'asdk_app_fixture123');
+});
+
+test('canonical registered server IDs remain valid without plugin prefix', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-app-ids-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  for (const appId of ['asdk_app_fixture123', 'connector_fixture123', 'templated_apps_fixture123', 'plugin_connector_fixture123']) {
+    const output = path.join(parent, appId);
+    packagePlugin({mcpUrl: 'https://commander.example/mcp', output, appId});
+    const got = JSON.parse(fs.readFileSync(path.join(output, '.app.json'))).apps.commander.id;
+    assert.equal(got, appId.replace(/^plugin_/, ''));
+  }
+  for (const appId of ['plugin_fake_fixture', 'plugin_asdk_app_', 'asdk_app_', 'plugin_asdk_app_!broken']) {
+    const output = path.join(parent, `invalid-${appId.replace(/[^a-zA-Z0-9-]/g, '-')}`);
+    assert.throws(() => packagePlugin({mcpUrl:'https://commander.example/mcp', output, appId}), /app ID/);
+    assert.equal(fs.existsSync(output), false);
+  }
+});
+
+
+test('plugin packaging supports explicit resource-local CIMD OAuth', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-oauth-plugin-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'oauth');
+  assert.throws(
+    () => packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, oauth: 'none' }),
+    /OAuth mode/
+  );
+  assert.equal(fs.existsSync(output), false, 'invalid OAuth mode must not write a package');
+  packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, oauth: 'cimd' });
+  const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
+  // The declared mcp.schema.json streamable-http entry is closed: only
+  // type/url/headers are permitted. CIMD auth lives on the plugin manifest's
+  // com.openai extension so conforming clients can still parse the wiring.
+  assert.deepEqual(mcp.mcpServers, {
+    commander: { type: 'streamable-http', url: 'https://commander.example/mcp' },
+  });
+  const manifest = JSON.parse(fs.readFileSync(path.join(output, 'plugin.json')));
+  assert.deepEqual(manifest.extensions['com.openai'].auth, {
+    type: 'oauth',
+    client: { mode: 'cimd' },
+    baseScopes: ['commander:read'],
+    defaultScopes: ['commander:read', 'commander:execute'],
+  });
+  const compatibility = JSON.parse(fs.readFileSync(path.join(output, '.codex-plugin/plugin.json')));
+  assert.deepEqual(compatibility.auth, manifest.extensions['com.openai'].auth);
+  assert.equal(fs.existsSync(path.join(output, '.app.json')), false);
+  const readme = fs.readFileSync(path.join(output, 'README.md'), 'utf8');
+  assert.match(readme, /OAuth: CIMD/);
+  assert.doesNotMatch(readme, /Bearer [^\s]+/);
+});
+
+test('packager CLI honors opt-in CIMD without changing the default packaging mode', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-cimd-cli-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'cli');
+  const run = spawnSync(process.execPath, [
+    fileURLToPath(new URL('../../scripts/package-chatgpt-plugin.mjs', import.meta.url)),
+    '--mcp-url', 'https://commander.example/mcp', '--out', output, '--oauth-cimd',
+  ], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const manifest = JSON.parse(fs.readFileSync(path.join(output, 'plugin.json')));
+  assert.equal(manifest.extensions['com.openai'].auth.client.mode, 'cimd');
+  const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
+  assert.deepEqual(Object.keys(mcp.mcpServers.commander).sort(), ['type', 'url']);
+});
+
+test('CIMD OAuth and canonical app ID work together without broadening scopes', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-combined-app-'));
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const output = path.join(parent, 'plugin');
+  packagePlugin({
+    mcpUrl: 'https://commander.example/mcp',
+    output,
+    appId: 'plugin_asdk_app_fixture123',
+    oauth: 'cimd',
+  });
+  const registration = JSON.parse(fs.readFileSync(path.join(output, '.app.json')));
+  const manifest = JSON.parse(fs.readFileSync(path.join(output, 'plugin.json')));
+  const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
+  assert.equal(registration.apps.commander.id, 'asdk_app_fixture123');
+  assert.deepEqual(manifest.extensions['com.openai'].auth, {
+    type: 'oauth',
+    client: { mode: 'cimd' },
+    baseScopes: ['commander:read'],
+    defaultScopes: ['commander:read', 'commander:execute'],
+  });
+  assert.deepEqual(Object.keys(mcp.mcpServers.commander).sort(), ['type', 'url']);
 });

@@ -58,6 +58,27 @@ test('checkpoint fails after a bit-flip even if the checkpoint row is unchanged'
   }
 });
 
+test('refuses symlink aliases into Desktop Commander home state before creating descendants', async () => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-home-symlink-'));
+  const prev = process.env.HOME;
+  process.env.HOME = home;
+  const banned = path.join(home, '.desktop-commander-device');
+  const outside = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-alias-'));
+  const alias = path.join(outside, 'audit-alias');
+  const nested = path.join(alias, 'nested', 'audit.sqlite');
+  try {
+    await fs.mkdir(banned, { recursive: true });
+    await fs.symlink(banned, alias, 'dir');
+    assert.throws(() => assertIsolatedAuditPath(nested), AuditPathError);
+    assert.throws(() => new AuditStore({ dir: path.dirname(nested) }), AuditPathError);
+    await assert.rejects(fs.access(path.join(banned, 'nested')));
+  } finally {
+    process.env.HOME = prev;
+    await fs.rm(outside, { recursive: true, force: true });
+    await fs.rm(home, { recursive: true, force: true });
+  }
+});
+
 test('refuses the live Desktop Commander home state directories', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-home-'));
   const prev = process.env.HOME;

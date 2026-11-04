@@ -20,6 +20,12 @@ for path in package.json package-lock.json Cargo.toml Cargo.lock packages crates
   mkdir -p "$STAGE/release/$(dirname "$path")"
   cp -a "$SOURCE_DIR/$path" "$STAGE/release/$path"
 done
+if [[ -d "$SOURCE_DIR/patched-deps" ]]; then
+  cp -a "$SOURCE_DIR/patched-deps" "$STAGE/release/patched-deps"
+fi
+if [[ -d "$SOURCE_DIR/third_party" ]]; then
+  cp -a "$SOURCE_DIR/third_party" "$STAGE/release/third_party"
+fi
 commander_install_production_deps "$STAGE/release"
 cat > "$STAGE/release/release-manifest.json" <<JSON
 {

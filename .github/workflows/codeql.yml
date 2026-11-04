@@ -9,25 +9,48 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
+    paths:
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '**/*.js'
+      - '**/*.cjs'
+      - '**/*.mjs'
+      - '**/*.ts'
+      - '**/*.tsx'
+      - '**/package.json'
+      - '**/package-lock.json'
   schedule:
     - cron: '47 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
 
 concurrency:
-  # Stable per PR/ref so later revisions cancel obsolete CodeQL work while the
-  # recovery suffix avoids the historical admission-era concurrency holder.
-  group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-oci-recovery-v2
+  # Stable per PR/ref/event so later revisions cancel obsolete CodeQL work
+  # while a push and a manual dispatch on the same ref stay independent, and
+  # the recovery suffix avoids the historical admission-era concurrency holder.
+  group: codeql-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}-oci-recovery-v2
   cancel-in-progress: true
 
 jobs:
   analyze:
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Drafts and unapproved oversized PRs do not schedule CodeQL; explicit oversize admission is scanned.
+    if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true && ((github.event.pull_request.changed_files <= 50 && github.event.pull_request.commits <= 20 && github.event.pull_request.additions <= 2000 && github.event.pull_request.deletions <= 2000) || contains(github.event.pull_request.labels.*.name, 'ci:oversize-approved')))
     name: Analyze (${{ matrix.language }})
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 45
     permissions:
       contents: read
@@ -79,3 +102,28 @@ jobs:
           # Two shared CI runners and other repositories compete for just 2 vCPUs.
           # One analysis thread avoids starving the mandatory Node suites.
           threads: 1
+          # This private repo sits in a free org: the code scanning upload API
+          # requires GitHub Advanced Security, which is not enabled. Emit SARIF
+          # locally; release administrators can explicitly enable upload after
+          # GHAS or standalone Code Security entitlement is verified.
+          upload: never
+          output: sarif-${{ matrix.language }}
+      # GITHUB_TOKEN cannot reliably read security_and_analysis on a private
+      # repository. Opt in only after code-scanning entitlement is verified:
+      # set repository variable CODEQL_SARIF_UPLOAD_ENABLED=true. By default,
+      # the SARIF is retained as an artifact without a failing upload request.
+      - name: Upload SARIF to code scanning
+        if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'
+        # github/codeql-action/upload-sarif@v4.37.3
+        uses: github/codeql-action/upload-sarif@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81
+        with:
+          sarif_file: sarif-${{ matrix.language }}
+          category: '/language:${{ matrix.language }}'
+      - name: Archive SARIF artifact
+        if: vars.CODEQL_SARIF_UPLOAD_ENABLED != 'true'
+        # actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: codeql-sarif-${{ matrix.language }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: sarif-${{ matrix.language }}
+          retention-days: 14

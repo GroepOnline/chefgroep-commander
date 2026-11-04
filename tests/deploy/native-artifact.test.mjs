@@ -602,7 +602,18 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.doesNotMatch(workflow, /heavy, artifact-builder/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /install-artifact\.sh/);
-  assert.match(workflow, /if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+  assert.match(workflow, /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/);
+  assert.match(workflow, /release_tag:\n\s+description:/);
+  assert.match(workflow, /RELEASE_TAG: \$\{\{ inputs\.release_tag \|\| '' \}\}/);
+  assert.match(workflow, /git checkout --detach "\$SOURCE_SHA"/);
+  // Trust the protected main dispatch; a tag cannot run scripts before ancestry validation.
+  assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(workflow, /git merge-base --is-ancestor "\$SOURCE_SHA" "\$DISPATCH_SHA"/);
+  const trustedPublisher = workflow.split('\n  publish:\n')[1] || '';
+  const mainCheckout = trustedPublisher.indexOf('ref: ${{ github.sha }}');
+  const ancestryLatch = trustedPublisher.indexOf('git merge-base --is-ancestor "$SOURCE_SHA" "$DISPATCH_SHA"');
+  const tagCheckout = trustedPublisher.indexOf('git checkout --detach "$SOURCE_SHA"');
+  assert.ok(mainCheckout >= 0 && mainCheckout < ancestryLatch && ancestryLatch < tagCheckout);
   assert.match(workflow, /check-release-publish-gates\.mjs/);
   assert.match(workflow, /tags: \['v\*'\]/);
   assert.match(workflow, /Resolve commit identity/);
@@ -615,10 +626,11 @@ test('artifact workflow is locked to exact-head native build and strict installe
   );
   assert.match(workflow, /rev-parse "\$\{EVENT_SOURCE_SHA\}\^\{commit\}"/);
   assert.doesNotMatch(workflow, /rev-parse "[^"\n]*\$\{\{/);
-  assert.match(workflow, /rev-parse "\$\{GITHUB_SHA\}\^\{commit\}"/);
+  assert.match(workflow, /rev-parse "refs\/tags\/\$\{RELEASE_TAG\}\^\{commit\}"/);
   assert.match(workflow, /--commit="\$SOURCE_SHA"/);
-  assert.match(workflow, /if ! git rev-parse --verify origin\/main/);
-  assert.match(workflow, /http\.extraheader=AUTHORIZATION: bearer/);
+  assert.match(workflow, /--main-ref="\$MAIN_SHA"/);
+  assert.doesNotMatch(workflow, /if ! git rev-parse --verify origin\/main/);
+  assert.doesNotMatch(workflow, /http\.extraheader=AUTHORIZATION: bearer/);
   assert.match(workflow, /write-release-notes\.mjs/);
   assert.equal(workflow.includes('SOURCE_REF'), false);
   assert.equal(workflow.includes('COMMIT='), false);

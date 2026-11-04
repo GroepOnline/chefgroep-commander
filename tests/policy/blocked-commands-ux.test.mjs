@@ -21,8 +21,9 @@ async function withJob(fn, policy) {
 }
 
 test('blockedCommands is UX-only and is not the spawn authorization gate', async () => {
-  const policy = Policy.sandboxed({
+  const policy = Policy.trusted({
     principal: { id: 'mcp', kind: 'chatgpt' },
+    capabilities: ['process.shell'],
     blockedCommands: ['printf', 'rm'],
   });
   assert.equal(uxCommandBlocked('printf hello', policy.blockedCommands), true);

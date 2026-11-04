@@ -20,7 +20,7 @@ install_system_deps() {
   command -v aarch64-linux-gnu-objdump >/dev/null || need+=(binutils-aarch64-linux-gnu)
   [ -d /usr/aarch64-linux-gnu/lib ] || need+=(libc6-arm64-cross)
   local node_major
-  node_major="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+  node_major="$(env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
   if [ "$node_major" -lt 22 ]; then
     echo "system node < 22 or missing; install Node 22.x (deb.nodesource.com) first" >&2
     exit 1
@@ -29,6 +29,18 @@ install_system_deps() {
     # Noninteractive: a password prompt would hang an SSH provisioner.
     sudo -n apt-get update -y
     sudo -n apt-get install -y "${need[@]}"
+  fi
+}
+
+install_runner_archive() {
+  mkdir -p "$RUNNER_ROOT"
+  local tarball="$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
+  if [ ! -f "$tarball" ] ||
+     ! printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check --status; then
+    curl -fsSL \
+      "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" \
+      -o "$tarball"
+    printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check
   fi
 }
 
@@ -56,13 +68,7 @@ install_tools() {
     "$HOME/.cargo/bin/cargo" "+$RUST_TOOLCHAIN" install --locked "cargo-zigbuild@$CARGO_ZIGBUILD_VERSION"
   fi
 
-  # Runner tarball (sha256-verified, reused across slots).
-  mkdir -p "$RUNNER_ROOT"
-  local tarball="$RUNNER_ROOT/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz"
-  if [ ! -f "$tarball" ] || ! printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check --status; then
-    curl -fsSL "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" -o "$tarball"
-    printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check
-  fi
+  install_runner_archive
   verify
 }
 
@@ -79,6 +85,7 @@ verify() {
 
 case "${1:-}" in
   tools)  install_tools ;;
+  runner) install_runner_archive ;;
   verify) verify ;;
-  *) echo "usage: $0 tools|verify" >&2; exit 2 ;;
+  *) echo "usage: $0 tools|runner|verify" >&2; exit 2 ;;
 esac

@@ -34,7 +34,18 @@ test('stdio reinitialize starts a fresh underlying HTTP session', { timeout: 500
     req.setEncoding('utf8');
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
-      const message = JSON.parse(body);
+      // Parallel test scheduling can deliver an abandoned HTTP request with an
+      // empty body. Reject it without throwing in the fixture event handler;
+      // only actual JSON-RPC requests participate in the session assertion.
+      let message;
+      try {
+        if (!body.trim()) throw new SyntaxError('empty RPC body');
+        message = JSON.parse(body);
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'invalid RPC body' }));
+        return;
+      }
       seenSessions.push(req.headers['mcp-session-id'] ?? null);
       const headers = { 'content-type': 'application/json' };
       let result = { tools: [] };
