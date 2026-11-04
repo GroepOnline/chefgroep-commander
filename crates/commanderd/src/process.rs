@@ -268,16 +268,18 @@ impl NativeProcessSupervisor {
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
             if job.state == RuntimeState::Running {
                 if let Some(status) = job.child.try_wait()? {
-                    job.drain_readers();
-                    apply_exit_status(job, status);
-                    // The leader's exit does not end the job (cce85001): any
-                    // surviving group member is killed before the job is
-                    // archived, so cleanup ownership is not relinquished while
-                    // descendants may still be running.
-                    if group_alive(job.pgid) {
-                        let _ = kill_group(job.pgid, libc::SIGKILL);
+                    // The leader's exit does not end the job (cce85001): signal
+                    // any surviving group member first so cleanup never waits
+                    // on inherited pipes, and only archive once that signal is
+                    // sent. A failed kill keeps the job live so a later refresh
+                    // retains cleanup ownership and retries.
+                    let cleanup_pending =
+                        group_alive(job.pgid) && kill_group(job.pgid, libc::SIGKILL).is_err();
+                    if !cleanup_pending {
+                        job.drain_readers();
+                        apply_exit_status(job, status);
+                        changed = true;
                     }
-                    changed = true;
                 }
             }
         }

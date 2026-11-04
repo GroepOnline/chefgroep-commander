@@ -65,6 +65,10 @@ process.stdout.write(JSON.stringify({results:[],totalResults:0,runtime:1,truncat
       rootPath: cwd, pattern: 'needle', searchType: 'content', maxFileBytes: 1024.9,
     } });
     assert.equal(small.receivedCap, 1024);
+    const zero = await searchWithCommanderd({ commanderdPath: binary, request: {
+      rootPath: cwd, pattern: 'needle', searchType: 'content', maxFileBytes: 0,
+    } });
+    assert.equal(zero.receivedCap, 0);
   } finally {
     await fs.rm(cwd, { recursive: true, force: true });
   }

@@ -258,7 +258,7 @@ fn search_content(path: &Path, regex: &Regex, max_file_bytes: u64, state: &mut S
     let mut bytes = Vec::new();
     let mut limited = io::Read::take(&file, max_file_bytes.saturating_add(1));
     if io::Read::read_to_end(&mut limited, &mut bytes).is_err()
-        || bytes.len() as u64 > max_file_bytes
+        || !u64::try_from(bytes.len()).is_ok_and(|len| len <= max_file_bytes)
     {
         return;
     }

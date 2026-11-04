@@ -8,8 +8,9 @@ import { assertSearchPattern } from './search-pattern.js';
 const MAX_SEARCH_FILE_BYTES = 16 * 1024 * 1024;
 
 function normalizeMaxFileBytes(value) {
+  if (value == null) return MAX_SEARCH_FILE_BYTES;
   const raw = Number(value);
-  if (!Number.isFinite(raw) || raw <= 0) return MAX_SEARCH_FILE_BYTES;
+  if (!Number.isFinite(raw) || raw < 0) return MAX_SEARCH_FILE_BYTES;
   return Math.min(MAX_SEARCH_FILE_BYTES, Math.trunc(raw));
 }
 

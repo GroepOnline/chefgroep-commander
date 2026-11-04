@@ -1,15 +1,17 @@
 # Remote branch audit — 4 November 2026
 
-Post-v0.3.6 audit of all 32 non-main remote branches. Squash merges make
-ancestry/ahead-behind misleading, so each branch was classified on exact head
-SHA + per-file blob presence in main history + semantic marker checks
-(`git merge-tree` conflicts treated as a signal, not proof of unique work).
+Post-v0.3.6 audit of all 34 non-main remote heads (30 removed, 4 retained).
+Squash merges make ancestry/ahead-behind misleading, so each branch was
+classified on exact head SHA + per-file blob presence in main history +
+semantic marker checks (`git merge-tree` conflicts treated as a signal, not
+proof of unique work).
 
-Deleted-branch objects remain recoverable: PR-linked heads persist as
-`refs/pull/<n>/head`; all fetched objects remain in local clones (and in the
-GitHub object store until server GC).
+Recovery: every PR-linked head persists as `refs/pull/<n>/head` on GitHub.
+Non-PR head SHAs were recorded at classification time in the 4 Nov audit
+transcript and the `1GR-599` issue comment; fetched objects persist locally
+until `git gc` prunes them.
 
-## Removed (29) — fully integrated, superseded, or dead
+## Removed (30) — fully integrated, superseded, or dead
 
 | Branch | Disposition |
 |---|---|
