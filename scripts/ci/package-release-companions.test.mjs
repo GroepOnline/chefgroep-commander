@@ -400,6 +400,50 @@ test('reject symlink in immutable docs and plugin inputs', (t) => {
   assert.throws(() => prepare(other), /unsupported archive entry/);
   noOutputs(other);
 });
+test('copy failure after earlier outputs leaves no companions and allows clean retry', (t) => {
+  const info = fixture(t);
+  makeAssets(info);
+  const copy = fs.copyFileSync;
+  let published = 0;
+  fs.copyFileSync = (...args) => {
+    if (args[1].startsWith(info.dist + path.sep) && ++published === 4) {
+      throw new Error('injected fourth-copy failure');
+    }
+    return copy(...args);
+  };
+  try {
+    assert.throws(() => prepare(info), /injected fourth-copy failure/);
+  } finally {
+    fs.copyFileSync = copy;
+  }
+  assert.ok(published >= 4, 'the failure must occur after prior copies');
+  noOutputs(info);
+  assert.equal(fs.readdirSync(info.dist).some((n) => n.startsWith('.companions-')), false);
+  assert.equal(prepare(info).prepared, true, 'retry reuses unchanged verified inputs');
+});
+
+test('publication failure after several links rolls back only its own outputs', (t) => {
+  const info = fixture(t);
+  makeAssets(info);
+  const link = fs.linkSync;
+  let installed = 0;
+  fs.linkSync = (...args) => {
+    if (args[1].startsWith(info.dist + path.sep) && ++installed === 4) {
+      throw new Error('injected fourth-link failure');
+    }
+    return link(...args);
+  };
+  try {
+    assert.throws(() => prepare(info), /injected fourth-link failure/);
+  } finally {
+    fs.linkSync = link;
+  }
+  assert.equal(installed, 4);
+  noOutputs(info);
+  assert.equal(fs.readdirSync(info.dist).some((n) => n.startsWith('.companions-')), false);
+  assert.equal(prepare(info).prepared, true);
+});
+
 test('existing output and dangling symlink are never overwritten', (t) => {
   const info = fixture(t);
   makeAssets(info);

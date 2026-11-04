@@ -338,6 +338,48 @@ function nativeIdentity(stage, identity, sha, target) {
     read(path.join(stage, name));
 }
 
+// Stage on the destination filesystem, verify the complete set, then install
+// with no-clobber hardlinks. A failed install removes only links created here,
+// leaving the verified inputs untouched so the same release can be retried.
+function publishCompanions(dist, prepared, outputs) {
+  const stage = fs.mkdtempSync(path.join(dist, '.companions-'));
+  const names = outputs.flatMap((name) => [name, name + '.sha256']);
+  const installed = [];
+  try {
+    for (const name of names) {
+      fs.copyFileSync(
+        path.join(prepared, name),
+        path.join(stage, name),
+        fs.constants.COPYFILE_EXCL
+      );
+    }
+    for (const name of outputs) verifiedBytes(path.join(stage, name));
+    for (const name of names) {
+      fs.linkSync(path.join(stage, name), path.join(dist, name));
+      installed.push(name);
+    }
+  } catch (error) {
+    const rollbackErrors = [];
+    for (const name of installed.reverse()) {
+      try {
+        const source = fs.statSync(path.join(stage, name));
+        const target = fs.lstatSync(path.join(dist, name));
+        if (source.dev === target.dev && source.ino === target.ino) {
+          fs.unlinkSync(path.join(dist, name));
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError);
+      }
+    }
+    if (rollbackErrors.length) {
+      throw new AggregateError([error, ...rollbackErrors], 'companion rollback incomplete');
+    }
+    throw error;
+  } finally {
+    fs.rmSync(stage, { recursive: true, force: true });
+  }
+}
+
 export function buildReleaseCompanions({ root = ROOT, dist, tag, sha } = {}) {
   const identity = sourceIdentity(root, tag, sha),
     { version, epoch } = identity;
@@ -468,8 +510,7 @@ export function buildReleaseCompanions({ root = ROOT, dist, tag, sha } = {}) {
       { flag: 'wx' }
     );
     tarStage(docsDir, path.join(temp, 'chefgroep-commander-docs-' + tag + '.tar.gz'), epoch);
-    for (const name of outputs.flatMap((name) => [name, name + '.sha256']))
-      fs.copyFileSync(path.join(temp, name), path.join(dist, name), fs.constants.COPYFILE_EXCL);
+    publishCompanions(dist, temp, outputs);
     return {
       prepared: true,
       version,

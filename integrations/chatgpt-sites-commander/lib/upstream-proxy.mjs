@@ -14,6 +14,8 @@ const RESPONSE_HEADERS = Object.freeze([
   'mcp-session-id',
 ]);
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'DELETE']);
+class RequestBodyTooLargeError extends Error {}
+class InvalidContentLengthError extends Error {}
 
 export class SitesBridgeConfigError extends Error {
   constructor(message) {
@@ -79,9 +81,13 @@ async function boundedBody(request) {
   const declared = request.headers.get('content-length');
   if (declared !== null) {
     const bytes = Number(declared);
-    if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_REQUEST_BYTES) {
+    if (!/^[0-9]+$/.test(declared) || !Number.isSafeInteger(bytes)) {
       await request.body?.cancel().catch(() => {});
-      throw new RangeError('request body too large');
+      throw new InvalidContentLengthError('invalid content-length');
+    }
+    if (bytes > MAX_REQUEST_BYTES) {
+      await request.body?.cancel().catch(() => {});
+      throw new RequestBodyTooLargeError('request body too large');
     }
   }
   if (!request.body) return undefined;
@@ -94,7 +100,7 @@ async function boundedBody(request) {
       if (done) break;
       if (value.byteLength > MAX_REQUEST_BYTES - size) {
         await reader.cancel().catch(() => {});
-        throw new RangeError('request body too large');
+        throw new RequestBodyTooLargeError('request body too large');
       }
       chunks.push(value);
       size += value.byteLength;
@@ -145,8 +151,9 @@ export async function forwardMcpRequest(request, options = {}) {
   try {
     body = await boundedBody(request);
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    return jsonError(413, 'request_too_large');
+    if (error instanceof RequestBodyTooLargeError) return jsonError(413, 'request_too_large');
+    if (error instanceof InvalidContentLengthError) return jsonError(400, 'invalid_content_length');
+    throw error;
   }
 
   const headers = new Headers();

@@ -200,7 +200,12 @@ test('Sites bridge authenticates GET and DELETE as well as POST', async () => {
 });
 
 test('Sites bridge cancels declared oversized bodies before reading or contacting upstream', async () => {
-  for (const length of ['1048577', '-1', 'not-a-number']) {
+  for (const [length, status, code] of [
+    ['1048577', 413, 'request_too_large'],
+    ['-1', 400, 'invalid_content_length'],
+    ['not-a-number', 400, 'invalid_content_length'],
+    ['1.5', 400, 'invalid_content_length'],
+  ]) {
     let reads = 0;
     let cancelled = false;
     let calls = 0;
@@ -230,7 +235,8 @@ test('Sites bridge cancels declared oversized bodies before reading or contactin
         throw new Error('unexpected upstream call');
       },
     });
-    assert.equal(response.status, 413);
+    assert.equal(response.status, status);
+    assert.deepEqual(await response.json(), { error: code });
     assert.equal(reads, 0);
     assert.equal(cancelled, true);
     assert.equal(calls, 0);
@@ -310,6 +316,34 @@ test('Sites bridge rejects and cancels a single oversized streaming chunk', asyn
   );
   assert.equal(response.status, 413);
   assert.equal(cancelled, true);
+  assert.equal(calls, 0);
+});
+
+test('Sites bridge does not misclassify unrelated body-read RangeErrors as HTTP 413', async () => {
+  let calls = 0;
+  const request = new Request('https://private-site.example/mcp', {
+    method: 'POST',
+    headers: { authorization: env.COMMANDER_BRIDGE_AUTHORIZATION },
+    body: new ReadableStream(
+      {
+        pull() {
+          throw new RangeError('upstream body stream failed internally');
+        },
+      },
+      { highWaterMark: 0 }
+    ),
+    duplex: 'half',
+  });
+  await assert.rejects(
+    forwardMcpRequest(request, {
+      env,
+      fetchImpl: async () => {
+        calls += 1;
+        throw new Error('unexpected upstream call');
+      },
+    }),
+    { name: 'RangeError', message: 'upstream body stream failed internally' }
+  );
   assert.equal(calls, 0);
 });
 
