@@ -69,17 +69,45 @@ The output directory must not already exist. The package includes portable
 hooks or vendor endpoints. Its version follows the source package; generating
 it is not release publication, installation, authentication or submission.
 
+## ChatGPT Sites hosted path
+
+As of 2026-10-01, OpenAI supports hosting an MCP server on a ChatGPT Site and
+creating an associated plugin from that Site. Prefer this path for the private
+Commander ChatGPT alpha because it removes a ChatGPT-specific hosting dependency
+without moving Commander policy, device routing, leases, budgets or audit state
+into Sites.
+
+The repo includes `integrations/chatgpt-sites-commander`, generated from the
+official `@openai/create-sites` scaffold. Its `/mcp` route is a thin server-side
+proxy to the existing governed Commander gateway. Configure the Site runtime
+with `COMMANDER_UPSTREAM_MCP_URL` and the hosted secret
+`COMMANDER_UPSTREAM_AUTHORIZATION`; never put the bearer in source,
+`.openai/hosting.json`, the plugin package or browser-visible code.
+
+While that bridge uses one upstream service identity, keep both the Site and its
+plugin owner-only. Do not share it to a workspace or publicly: every recipient
+would otherwise act through the same Commander principal. Team/public rollout
+requires per-user authorization at the Commander boundary. Business and
+Enterprise can share Site-hosted plugins when workspace permissions and Site
+access are configured; personal/Pro Site-hosted plugins cannot currently be
+directly shared with other ChatGPT users.
+
+Sites is a gradual rollout. Build and local verification do not prove that the
+account can create/publish the Site. The Site owner must perform the first
+publish; save and inspect a version before deployment because every Sites
+deployment URL is a production deployment.
+
 ## Private ChatGPT connection and acceptance
 
-Use the current Developer Mode connection flow documented by OpenAI. A private
-Secure MCP Tunnel can be used where supported; it is not sufficient for public
-submission. Configure gateway bearer delivery at the trusted ingress. Do not
-label a protected service `noauth` or put bearer values in a plugin package.
-For public per-user access, implement and verify the documented OAuth 2.1 path
-before claiming public readiness. The gateway's optional OAuth introspection
-adapter is available; a static bearer deployment does not become OAuth by
-enabling the app view. See [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md)
-and [gateway configuration](../packages/gateway/README.md).
+The Sites path above is preferred for the private alpha. Developer Mode and a
+private Secure MCP Tunnel remain valid fallbacks where Sites is unavailable.
+Configure gateway bearer delivery at the trusted ingress. Do not label a
+protected service `noauth` or put bearer values in a plugin package. For direct
+public per-user access, implement and verify the documented OAuth 2.1 path before
+claiming public readiness. The gateway's optional OAuth introspection adapter is
+available; a static bearer deployment does not become OAuth by enabling the app
+view. See [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) and
+[gateway configuration](../packages/gateway/README.md).
 
 An OAuth deployment sets `COMMANDER_OAUTH_RESOURCE`,
 `COMMANDER_OAUTH_AUTHORIZATION_SERVER`, `COMMANDER_OAUTH_INTROSPECTION_URL`,
@@ -126,16 +154,21 @@ Issue #55 stays open until this real ChatGPT flow is evidenced. Protocol and
 widget tests cannot establish account feature availability or plugin selection.
 Issue #57's installed-agent HTTP/stdio canary remains separate.
 
-## Public submission
+## Direct external MCP submission
 
-OpenAI requires a stable publicly reachable HTTPS MCP endpoint, domain ownership
-verification, publisher verification, accurate tool annotations, privacy/support
-information and a dedicated UI origin/CSP. Submit through the portal's **With
-MCP** path, test the deployed endpoint, and publish only after approval. These
-operator prerequisites are not fabricated by the package generator.
+For the non-Sites path, OpenAI requires a stable publicly reachable HTTPS MCP
+endpoint, domain ownership verification, publisher verification, accurate tool
+annotations, privacy/support information and a dedicated UI origin/CSP. Submit
+through the portal's **With MCP** path, test the deployed endpoint, and publish
+only after approval. These operator prerequisites are not fabricated by the
+package generator. The private Sites bridge above is not a shortcut for sharing
+a single Commander service identity with multiple users.
 
-Current sources (retrieved 2026-09-11):
+Current sources (retrieved 2026-10-01):
 
+- https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites
+- https://learn.chatgpt.com/docs/sites
+- https://github.com/openai/sites
 - https://developers.openai.com/plugins/build/mcp-server
 - https://developers.openai.com/plugins/build/chatgpt-ui
 - https://developers.openai.com/plugins/build/app-quickstart
