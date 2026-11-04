@@ -166,10 +166,9 @@ test('OAuth discovery advertises conservative tool scopes and the ChatGPT compat
   const { result } = await res.json();
   assert.ok(result.tools.length > 1);
   for (const tool of result.tools) {
-    const scopes =
-      ['machine.workspace.inspect', 'machine.devices'].includes(tool.name)
-        ? ['commander:read']
-        : ['commander:read', 'commander:execute'];
+    const scopes = ['machine.workspace.inspect', 'machine.devices'].includes(tool.name)
+      ? ['commander:read']
+      : ['commander:read', 'commander:execute'];
     assert.deepEqual(tool.securitySchemes, [{ type: 'oauth2', scopes }], tool.name);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes, tool.name);
     assert.ok(!JSON.stringify(tool).includes('static-commander-secret'));
@@ -180,8 +179,12 @@ test('OAuth discovery advertises conservative tool scopes and the ChatGPT compat
   const discovered = await request(f.url, {
     token: 'alice',
     session,
-    body: { jsonrpc: '2.0', id: 22, method: 'tools/call',
-      params: { name: 'machine.devices', arguments: {} } },
+    body: {
+      jsonrpc: '2.0',
+      id: 22,
+      method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} },
+    },
   });
   assert.equal(discovered.status, 200);
   assert.equal((await discovered.json()).result.structuredContent.selection, 'explicit_device_id');
@@ -431,6 +434,121 @@ test('introspection transport failures fail closed without exposing credentials'
   assert.equal(called, false);
 });
 
+test('introspection revalidates every request by default', async () => {
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(active());
+      },
+    })
+  );
+  await auth.authenticate('Bearer sample');
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+});
+
+test('introspection cache bounds revalidation to the configured TTL', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      now: () => clock,
+      introspectionCacheTtlMs: 15000,
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(
+          active('alice', 'commander:read', {
+            exp: Math.floor(clock / 1000) + 600,
+          })
+        );
+      },
+    })
+  );
+  await auth.authenticate('Bearer sample');
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 1);
+  clock += 16000;
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+});
+
+test('token expiry bounds the introspection cache entry', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      now: () => clock,
+      introspectionCacheTtlMs: 15000,
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(
+          active('alice', 'commander:read', {
+            exp: Math.floor(clock / 1000) + 5,
+          })
+        );
+      },
+    })
+  );
+  await auth.authenticate('Bearer sample');
+  clock += 6000;
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+});
+
+test('negative introspection cache bounds denial and never caches 503', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  let result = { active: false };
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      now: () => clock,
+      introspectionNegativeCacheTtlMs: 5000,
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(result, { status: result === 'fail' ? 500 : 200 });
+      },
+    })
+  );
+  await assert.rejects(auth.authenticate('Bearer sample'), { status: 401 });
+  await assert.rejects(auth.authenticate('Bearer sample'), { status: 401 });
+  assert.equal(calls, 1);
+  clock += 6000;
+  await assert.rejects(auth.authenticate('Bearer sample'), { status: 401 });
+  assert.equal(calls, 2);
+  clock += 6000;
+  result = 'fail';
+  for (let i = 0; i < 2; i += 1) {
+    await assert.rejects(auth.authenticate('Bearer sample'), { status: 503 });
+  }
+  assert.equal(calls, 4);
+});
+
+test('concurrent introspection for one token shares a single request', async () => {
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      introspectionCacheTtlMs: 15000,
+      fetchImpl: async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return Response.json(active());
+      },
+    })
+  );
+  const identities = await Promise.all([
+    auth.authenticate('Bearer sample'),
+    auth.authenticate('Bearer sample'),
+    auth.authenticate('Bearer sample'),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(identities[0], identities[1]);
+  assert.equal(identities[1], identities[2]);
+});
+
 test('configured cross-origin HTTPS introspection is provider-neutral and explicit', async () => {
   const calls = [];
   const auth = createOAuthAuthenticator(
@@ -563,7 +681,10 @@ test('concurrent executions retain their own audit principal and idempotency nam
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-oauth-audit-'));
   t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const events = [];
-  const base = Policy.trusted({ allowedDirectories: [cwd], principal: { id: 'base', kind: 'mcp' } });
+  const base = Policy.trusted({
+    allowedDirectories: [cwd],
+    principal: { id: 'base', kind: 'mcp' },
+  });
   const supervisor = new JobSupervisor({
     device_id: 'oauth-device',
     policy: base,
