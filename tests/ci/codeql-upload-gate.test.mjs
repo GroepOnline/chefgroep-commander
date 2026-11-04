@@ -77,3 +77,45 @@ test('accepts opt-in-gated uploader whose step starts with an if key', () => {
   ].join('\n') + '\n';
   assert.deepEqual(validateWorkflow(analyzer + safe), []);
 });
+
+test('rejects an ungated uploader with four-space YAML steps', () => {
+  const unsafe = [
+    '    - name: Unsafe SARIF',
+    '      uses: github/codeql-action/upload-sarif@0123456789',
+  ].join('\n');
+  assert.match(validateWorkflow(unsafe).join('\n'), /CODEQL_SARIF_UPLOAD_ENABLED/);
+});
+
+test('rejects a continued YAML if condition that bypasses opt-in', () => {
+  const unsafe = [
+    '      - name: Unsafe SARIF',
+    "        if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'",
+    "          || github.event_name == 'schedule'",
+    '        uses: github/codeql-action/upload-sarif@0123456789',
+  ].join('\n');
+  assert.match(validateWorkflow(unsafe).join('\n'), /CODEQL_SARIF_UPLOAD_ENABLED/);
+});
+
+test('accepts a safe four-space step and a safe if-first step', () => {
+  const safe = [
+    '    - name: Analyze',
+    '      uses: github/codeql-action/analyze@abc',
+    '      with:',
+    '        upload: never',
+    "    - if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'",
+    '      uses: github/codeql-action/upload-sarif@abc',
+  ].join('\n');
+  assert.deepEqual(validateWorkflow(safe), []);
+});
+
+test('does not accept an unrelated env upload option for analyze', () => {
+  const unsafe = [
+    '      - name: Analyze',
+    '        uses: github/codeql-action/analyze@abc',
+    '        with:',
+    '          ram: 1024',
+    '        env:',
+    '          upload: never',
+  ].join('\n');
+  assert.match(validateWorkflow(unsafe).join('\n'), /with\.upload: never/);
+});
