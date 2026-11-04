@@ -6,7 +6,7 @@ const analyzer = [
   '      - name: Analyze',
   '        uses: github/codeql-action/analyze@0123456789',
   '        with:',
-  '          upload: false',
+  '          upload: never',
 ].join('\n') + '\n';
 const uploader = [
   '      - name: Upload SARIF',
@@ -21,8 +21,8 @@ test('permits local SARIF extraction and explicitly opted-in upload', () => {
 });
 
 test('rejects implicit upload from an analyzer even if another step has upload: false', () => {
-  const unsafe = analyzer.replace('          upload: false', '          ram: 1024');
-  assert.match(validateWorkflow(unsafe + analyzer).join('\n'), /with\.upload: false/);
+  const unsafe = analyzer.replace('          upload: never', '          ram: 1024');
+  assert.match(validateWorkflow(unsafe + analyzer).join('\n'), /with\.upload: never/);
 });
 
 test('rejects an unguarded upload-sarif even if another step is gated', () => {
@@ -51,4 +51,29 @@ test('rejects implicit upload regardless of an unrelated step disabling upload',
     '          upload: false',
   ].join('\n');
   assert.equal(validateWorkflow(unsafe).length, 1);
+});
+
+test('rejects failure-only upload even when the analyzer claims upload: false', () => {
+  const unsafe = analyzer.replace('          upload: never', '          upload: false');
+  assert.match(validateWorkflow(unsafe).join('\n'), /with\.upload: never/);
+});
+
+test('rejects unguarded uploader whose step starts with an if key', () => {
+  const unsafe = [
+    '      - if: always()',
+    '        uses: github/codeql-action/upload-sarif@0123456789',
+    '        with:',
+    '          sarif_file: sarif-js',
+  ].join('\n') + '\n';
+  assert.match(validateWorkflow(analyzer + unsafe).join('\n'), /CODEQL_SARIF_UPLOAD_ENABLED/);
+});
+
+test('accepts opt-in-gated uploader whose step starts with an if key', () => {
+  const safe = [
+    "      - if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'",
+    '        uses: github/codeql-action/upload-sarif@0123456789',
+    '        with:',
+    '          sarif_file: sarif-js',
+  ].join('\n') + '\n';
+  assert.deepEqual(validateWorkflow(analyzer + safe), []);
 });

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // CI-security preflight: a GHAS-free repository must not make implicit SARIF
 // uploads. Check each CodeQL action step independently so an unrelated
-// upload:false or conditional cannot conceal an unguarded upload step.
+// upload:never or conditional cannot conceal an unguarded upload step.
 // GitHub code-scanning entitlement is opt-in through the repository variable
 // CODEQL_SARIF_UPLOAD_ENABLED; absent/false means local SARIF artifacts only.
 import { readFileSync, readdirSync } from 'node:fs';
@@ -9,10 +9,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const workflowsDir = fileURLToPath(new URL('../../.github/workflows', import.meta.url));
-const stepStart = /^ {6}- (?:name|uses|id):/;
+const stepStart = /^ {6}- [A-Za-z_][\w-]*:/;
 const analyzeAction = /github\/codeql-action\/analyze@/;
 const uploadAction = /github\/codeql-action\/upload-sarif@/;
-const gatedUpload = /^ {8}if:\s*(?:\$\{\{\s*)?vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'(?:\s*\}\})?\s*(?:#.*)?$/m;
+const gatedUpload = /^(?: {6}- | {8})if:\s*(?:\$\{\{\s*)?vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'(?:\s*\}\})?\s*(?:#.*)?$/m;
 
 export function validateWorkflow(text, file = 'workflow.yml') {
   const lines = text.split(/\r?\n/);
@@ -27,8 +27,8 @@ export function validateWorkflow(text, file = 'workflow.yml') {
 
     if (analyzeAction.test(uses)) {
       const withBlock = body.match(/^ {8}with:\s*\n((?: {10}[^\n]*\n?)*)/m)?.[1] ?? '';
-      if (!/^ {10}upload:\s*false\s*(?:#.*)?$/m.test(withBlock)) {
-        problems.push(file + ': CodeQL analyze step must set its own with.upload: false');
+      if (!/^ {10}upload:\s*never\s*(?:#.*)?$/m.test(withBlock)) {
+        problems.push(file + ': CodeQL analyze step must set its own with.upload: never');
       }
     }
     if (uploadAction.test(uses) && !gatedUpload.test(body)) {

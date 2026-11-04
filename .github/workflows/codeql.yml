@@ -106,7 +106,7 @@ jobs:
           # requires GitHub Advanced Security, which is not enabled. Emit SARIF
           # locally; release administrators can explicitly enable upload after
           # GHAS or standalone Code Security entitlement is verified.
-          upload: false
+          upload: never
           output: sarif-${{ matrix.language }}
       # GITHUB_TOKEN cannot reliably read security_and_analysis on a private
       # repository. Opt in only after code-scanning entitlement is verified:
