@@ -387,7 +387,7 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(builder, /COMMANDER_RUNTIME_DEPS_CACHE=0 \\\nCOMMANDER_NATIVE_BINARY=/);
   assert.match(workflow, /rust:1\.98\.0-bookworm@sha256:[a-f0-9]{64}/);
   assert.match(workflow, /COMMANDER_NATIVE_GLIBC_MAX: '2\.36'/);
-  assert.match(workflow, /artifact-pr/);
+  assert.match(workflow, /commander-ci-oci/);
   assert.match(workflow, /artifact-builder/);
   assert.doesNotMatch(workflow, /heavy, artifact-builder/);
   assert.match(workflow, /--require-native/);

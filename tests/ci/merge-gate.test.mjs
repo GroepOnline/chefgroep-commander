@@ -194,7 +194,10 @@ test('isolated artifact smoke retains native installation and gateway assertions
 
 test('release artifacts retain isolated PR builds and trusted container publishing', () => {
   const build = jobBlock(artifactWorkflow, 'build');
-  assert.match(build, /github\.event_name == 'pull_request'.*artifact-pr.*artifact-builder/);
+  // OCI cutover (#143): PR artifact builds ride the commander-ci-oci pool;
+  // only tag builds keep the trusted artifact-builder lane.
+  assert.match(build, /github\.event_name == 'pull_request'.*commander-ci-oci.*artifact-builder/);
+  assert.doesNotMatch(build, /runs-on: .*artifact-pr/);
   assert.match(build, /COMMANDER_NATIVE_BUILD_IMAGE: \$\{\{ github\.event_name != 'pull_request'/);
   assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ \(github\.event_name == 'pull_request' \|\| matrix\.cross\)/);
   const publish = jobBlock(artifactWorkflow, 'publish');
