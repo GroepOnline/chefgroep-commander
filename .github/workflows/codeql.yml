@@ -102,3 +102,28 @@ jobs:
           # Two shared CI runners and other repositories compete for just 2 vCPUs.
           # One analysis thread avoids starving the mandatory Node suites.
           threads: 1
+          # This private repo sits in a free org: the code scanning upload API
+          # requires GitHub Advanced Security, which is not enabled. Emit SARIF
+          # locally; release administrators can explicitly enable upload after
+          # GHAS or standalone Code Security entitlement is verified.
+          upload: never
+          output: sarif-${{ matrix.language }}
+      # GITHUB_TOKEN cannot reliably read security_and_analysis on a private
+      # repository. Opt in only after code-scanning entitlement is verified:
+      # set repository variable CODEQL_SARIF_UPLOAD_ENABLED=true. By default,
+      # the SARIF is retained as an artifact without a failing upload request.
+      - name: Upload SARIF to code scanning
+        if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'
+        # github/codeql-action/upload-sarif@v4.37.3
+        uses: github/codeql-action/upload-sarif@e4fba868fa4b1b91e1fdab776edc8cfbe6e9fb81
+        with:
+          sarif_file: sarif-${{ matrix.language }}
+          category: '/language:${{ matrix.language }}'
+      - name: Archive SARIF artifact
+        if: vars.CODEQL_SARIF_UPLOAD_ENABLED != 'true'
+        # actions/upload-artifact@v4.6.2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: codeql-sarif-${{ matrix.language }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: sarif-${{ matrix.language }}
+          retention-days: 14

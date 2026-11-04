@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "f1bd0b7413868727ab1f8881b634abfbd3511c3b893d588d450ea0a3abd63b6d",
+  "input_sha256": "4107d0ee6a75ddf6fd3cf02db71e586b7e629d8d9ff91a75bcaa007d81f62abe",
   "source_files": 170,
-  "test_files": 193,
+  "test_files": 194,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -603,6 +603,14 @@
       "label": "ci/cloud-agent-environment.test.mjs",
       "kind": "test",
       "source": "tests/ci/cloud-agent-environment.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/codeql-upload-gate.test.mjs",
+      "label": "ci/codeql-upload-gate.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/codeql-upload-gate.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -5704,7 +5712,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 289
+          "line": 291
         }
       ]
     },
@@ -5716,7 +5724,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 347
+          "line": 349
         }
       ]
     },
@@ -5728,7 +5736,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 223
+          "line": 225
         }
       ]
     },
@@ -5740,7 +5748,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 171
+          "line": 173
         }
       ]
     },
@@ -5752,7 +5760,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 129
+          "line": 131
         }
       ]
     },
@@ -5788,7 +5796,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 258
+          "line": 260
         }
       ]
     },
