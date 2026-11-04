@@ -156,10 +156,12 @@
       </div>
     </div>
     <script>
-      for (const el of document.querySelectorAll("[data-svg]")) {
-        const r = await fetch(el.dataset.svg + ".svg");
-        el.innerHTML = await r.text();
-      }
+      Promise.all(
+        Array.from(document.querySelectorAll("[data-svg]"), async (el) => {
+          const r = await fetch(el.dataset.svg + ".svg");
+          el.innerHTML = await r.text();
+        }),
+      );
     </script>
   </body>
 </html>

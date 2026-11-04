@@ -312,9 +312,9 @@ for (const [name, entries] of Object.entries(attacks))
       bin,
       'tar',
       '#!/bin/sh\nfor arg do\n' +
-        '  if [ "$arg" = --extract ]; then : > "' +
+        '  case "$arg" in --extract|-*x*) : > "' +
         marker +
-        '"; fi\ndone\n' +
+        '";; esac\ndone\n' +
         'exec "' +
         realTar +
         '" "$@"\n',
