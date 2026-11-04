@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "4107d0ee6a75ddf6fd3cf02db71e586b7e629d8d9ff91a75bcaa007d81f62abe",
+  "input_sha256": "2a713f493c779f7de6aaab62c123720e6abb74f7f4e3f38418d9fca3712bf9a5",
   "source_files": 170,
-  "test_files": 194,
+  "test_files": 195,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1083,6 +1083,14 @@
       "label": "gateway/catalog-parity.test.mjs",
       "kind": "test",
       "source": "tests/gateway/catalog-parity.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/chatgpt-sites-bridge.test.mjs",
+      "label": "gateway/chatgpt-sites-bridge.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/chatgpt-sites-bridge.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
