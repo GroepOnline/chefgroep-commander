@@ -240,21 +240,28 @@ fn search_file_name(
 }
 
 fn search_content(path: &Path, regex: &Regex, max_file_bytes: u64, state: &mut SearchState) {
-    // Bounded read (e75d7fb4): re-check the entry on the current pathname and
-    // require a regular file within the clamped byte cap before buffering.
-    // A sparse file reports its full logical length here, so cheaply stored
-    // oversized files are skipped instead of read into memory.
-    let metadata = match fs::metadata(path) {
+    // Bounded read (e75d7fb4): open once, then stat and read through the same
+    // handle so a swapped file cannot bypass the clamped byte cap. A sparse
+    // file reports its full logical length here, so cheaply stored oversized
+    // files are skipped instead of read into memory.
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(_) => return,
+    };
+    let metadata = match file.metadata() {
         Ok(meta) => meta,
         Err(_) => return,
     };
     if !metadata.is_file() || metadata.len() > max_file_bytes {
         return;
     }
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(_) => return,
-    };
+    let mut bytes = Vec::new();
+    let mut limited = io::Read::take(&file, max_file_bytes.saturating_add(1));
+    if io::Read::read_to_end(&mut limited, &mut bytes).is_err()
+        || bytes.len() as u64 > max_file_bytes
+    {
+        return;
+    }
     let text = String::from_utf8_lossy(&bytes);
     for (index, line) in text.lines().enumerate() {
         if stop(state) {
@@ -615,10 +622,13 @@ mod tests {
     #[test]
     fn content_search_skips_files_over_the_byte_cap() {
         // e75d7fb4: a sparse file whose logical size exceeds the clamped
-        // per-file cap must be skipped, not buffered whole.
+        // per-file cap must be skipped, not buffered whole. A real match is
+        // written first so the skip is proven, not vacuous.
         let root = fixture("byte-cap");
         let sparse = root.join("src/sparse.log");
         let file = fs::File::create(&sparse).unwrap();
+        use std::io::Write;
+        (&file).write_all(b"needle\n").unwrap();
         file.set_len(MAX_FILE_BYTES + 1).unwrap();
         drop(file);
         let output =
@@ -639,6 +649,8 @@ mod tests {
         req.max_file_bytes = Some(u64::MAX);
         let sparse = root.join("src/sparse.log");
         let file = fs::File::create(&sparse).unwrap();
+        use std::io::Write;
+        (&file).write_all(b"needle\n").unwrap();
         file.set_len(MAX_FILE_BYTES + 1).unwrap();
         drop(file);
         let output = NativeSearchEngine::search(&req).unwrap();

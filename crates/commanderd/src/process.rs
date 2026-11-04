@@ -674,6 +674,22 @@ impl Drop for NativeProcessSupervisor {
 mod tests {
     use super::*;
     use crate::runtime::process_exists;
+
+    /// True once the pid is gone or a zombie: kill(pid, 0) keeps succeeding on
+    /// an unreaped zombie, so group-kill assertions must treat zombie state as
+    /// terminated.
+    fn process_terminated(pid: i32) -> bool {
+        if !process_exists(pid) {
+            return true;
+        }
+        fs::read_to_string(format!("/proc/{pid}/stat"))
+            .map(|stat| {
+                stat.rsplit(") ")
+                    .next()
+                    .is_some_and(|rest| rest.starts_with('Z'))
+            })
+            .unwrap_or(false)
+    }
     use std::env;
     use std::fs;
     use std::path::PathBuf;
@@ -876,7 +892,7 @@ mod tests {
         assert!(process_exists(child_pid));
         supervisor.cancel("job_group").unwrap();
         thread::sleep(Duration::from_millis(50));
-        assert!(!process_exists(child_pid));
+        assert!(process_terminated(child_pid));
         let ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
         let job = ledger
             .snapshot()
@@ -915,7 +931,7 @@ mod tests {
         assert_eq!(state, RuntimeState::Exited);
         thread::sleep(Duration::from_millis(50));
         assert!(
-            !process_exists(child_pid),
+            process_terminated(child_pid),
             "surviving group member must be killed before the job is archived"
         );
         let _ = fs::remove_file(path);
