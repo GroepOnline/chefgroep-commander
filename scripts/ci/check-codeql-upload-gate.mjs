@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const workflowsDir = fileURLToPath(new URL('../../.github/workflows', import.meta.url));
-const stepStart = /^ {6}- (?:name|uses|id):/;
+const stepStart = /^ {6}- /;
 const analyzeAction = /github\/codeql-action\/analyze@/;
 const uploadAction = /github\/codeql-action\/upload-sarif@/;
 const gatedUpload = /^ {8}if:\s*(?:\$\{\{\s*)?vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'(?:\s*\}\})?\s*(?:#.*)?$/m;
