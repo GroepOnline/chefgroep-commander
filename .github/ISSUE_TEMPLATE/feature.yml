@@ -1,0 +1,36 @@
+name: Feature or change
+description: Propose new behavior or a change to the execution substrate.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check docs/ARCHITECTURE.md and docs/ROADMAP.md first. A change to the architecture needs an ADR update.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: Who needs this, and what does the gap cost them today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: The smallest change that solves the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: The evidence that shows the change works (tests, CI jobs, live proof).
+    validations:
+      required: true
+  - type: textarea
+    id: security
+    attributes:
+      label: Security and egress impact
+      description: New network calls, secrets, capabilities or public interfaces. Write "none" when there is no impact.
+    validations:
+      required: true

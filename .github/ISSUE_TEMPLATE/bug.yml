@@ -1,0 +1,52 @@
+name: Bug
+description: Commander behaves differently from the documented contract.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste secrets, full environment dumps or large terminal output. Redact tokens and hostnames you do not want public.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What goes wrong, and who or what does it block?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Commands, MCP calls or workflow runs. Include the device_id/session_id/job_id when relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected and actual result
+    validations:
+      required: true
+  - type: input
+    id: sha
+    attributes:
+      label: Commit SHA or release
+      description: Evidence is SHA-scoped. Give the exact commit or release version.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - gateway
+        - commanderd
+        - mcp-compat
+        - runtime (jobs, files, policy, tasks, execution, audit, evidence)
+        - targets / ingress
+        - operator / mcp-cloudflare / plugin
+        - sites
+        - ci
+        - release / deploy
+        - other
+    validations:
+      required: true

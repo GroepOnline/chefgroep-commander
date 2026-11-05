@@ -3,16 +3,17 @@
 # and dependency output must not distort repository quality.
 ratings:
   paths:
-    - "packages/**"
-    - "src/**"
-    - "crates/**"
-    - "scripts/**"
+    - 'packages/**'
+    - 'src/**'
+    - 'crates/**'
+    - 'scripts/**'
+    - 'integrations/**'
 
 exclude:
-  - "**/node_modules/**"
-  - "**/target/**"
-  - "**/dist/**"
-  - "**/build/**"
-  - "**/coverage/**"
-  - "**/.tmp/**"
-  - "**/__pycache__/**"
+  - '**/node_modules/**'
+  - '**/target/**'
+  - '**/dist/**'
+  - '**/build/**'
+  - '**/coverage/**'
+  - '**/.tmp/**'
+  - '**/__pycache__/**'

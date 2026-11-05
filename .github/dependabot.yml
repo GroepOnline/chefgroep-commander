@@ -1,0 +1,60 @@
+# Version updates only. Security updates follow the repository setting.
+# vendor/upstream-desktop-commander is excluded on purpose: AGENTS.md forbids
+# automatic upstream Desktop Commander changes.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [chore, area:ci]
+    groups:
+      github-actions:
+        patterns: ['*']
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [chore]
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /packages/mcp-cloudflare
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [chore, area:operator]
+    groups:
+      mcp-cloudflare-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /integrations/chatgpt-sites-commander
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [chore, area:sites]
+    groups:
+      sites-minor-patch:
+        update-types: [minor, patch]
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [chore, area:commanderd]
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]

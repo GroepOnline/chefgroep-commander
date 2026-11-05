@@ -27,6 +27,13 @@ Start from its resolved root, inspect `git status` and current branch, compare
 against explicit `origin/main` and keep installed runtime ownership separate
 from source checkout and task branches.
 
+## Dev container
+
+`.devcontainer/devcontainer.json` pins Node 22.22.1 and Rust 1.98.0 (the
+`rust-toolchain.toml` channel) for Codespaces and fleet hosts with a container
+runtime. It is not for the laptop `joep` lane, which runs no Docker. The
+container forwards no ports: the gateway stays loopback-only.
+
 ## Runtime is separate from source
 
 | Surface                                          | Owning location                                          |
@@ -53,12 +60,12 @@ by a normal `git add`. Do not force-add them.
 
 Treat its contents by ownership, not by the directory name:
 
-| Path or category | Contents | Cleanup boundary |
-| --- | --- | --- |
-| `runtime/cache/` | Package downloads, compiled tool caches and browser binaries | Use the owning tool's supported cache maintenance; preserve caches in active use |
-| `runtime/tmp/` | Temporary test, browser and agent workspaces | Check the owning process and recoverability first; temporary Git workspaces may contain uncommitted work |
-| `runtime/state/` | State for tools started from that shell | Not a cache; do not delete or move as part of cache cleanup |
-| Canary, candidate and recovery directories | Release copies, workspaces and acceptance evidence | Preserve until the owning workflow confirms they are no longer needed |
+| Path or category                           | Contents                                                     | Cleanup boundary                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `runtime/cache/`                           | Package downloads, compiled tool caches and browser binaries | Use the owning tool's supported cache maintenance; preserve caches in active use                         |
+| `runtime/tmp/`                             | Temporary test, browser and agent workspaces                 | Check the owning process and recoverability first; temporary Git workspaces may contain uncommitted work |
+| `runtime/state/`                           | State for tools started from that shell                      | Not a cache; do not delete or move as part of cache cleanup                                              |
+| Canary, candidate and recovery directories | Release copies, workspaces and acceptance evidence           | Preserve until the owning workflow confirms they are no longer needed                                    |
 
 Inspect sizes before cleanup. For example, from the checkout root:
 
