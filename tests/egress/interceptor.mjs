@@ -51,6 +51,11 @@ function requestDestination(first, second, mod) {
   }
   // A URL's destination must not be made allowlisted by a separate "host"
   // option. Keep "hostname" as an explicit override, but inspect URLs first.
+  // Node's URL + options form allows an explicit `hostname: undefined` to
+  // clear the URL hostname, in which case `host` selects the destination.
+  if (Object.hasOwn(overrides, 'hostname')) {
+    return overrides.hostname || overrides.host || 'localhost';
+  }
   if (opts.hostname) return opts.hostname;
   if (typeof first === 'string') {
     try {
