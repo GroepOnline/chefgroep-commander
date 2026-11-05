@@ -1,3 +1,5 @@
+import { timingSafeEqual } from 'node:crypto';
+
 const MAX_REQUEST_BYTES = 1024 * 1024;
 const REQUEST_HEADERS = Object.freeze([
   'accept',
@@ -12,6 +14,8 @@ const RESPONSE_HEADERS = Object.freeze([
   'mcp-session-id',
 ]);
 const ALLOWED_METHODS = new Set(['GET', 'POST', 'DELETE']);
+class RequestBodyTooLargeError extends Error {}
+class InvalidContentLengthError extends Error {}
 
 export class SitesBridgeConfigError extends Error {
   constructor(message) {
@@ -23,6 +27,7 @@ export class SitesBridgeConfigError extends Error {
 export function readBridgeConfig(env = process.env) {
   const rawUrl = env.COMMANDER_UPSTREAM_MCP_URL;
   const authorization = env.COMMANDER_UPSTREAM_AUTHORIZATION;
+  const bridgeAuthorization = env.COMMANDER_BRIDGE_AUTHORIZATION;
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) {
     throw new SitesBridgeConfigError('COMMANDER_UPSTREAM_MCP_URL is required');
   }
@@ -41,18 +46,24 @@ export function readBridgeConfig(env = process.env) {
     !url.pathname.endsWith('/mcp')
   ) {
     throw new SitesBridgeConfigError(
-      'COMMANDER_UPSTREAM_MCP_URL must be HTTPS, end in /mcp, and contain no credentials, query, or fragment',
+      'COMMANDER_UPSTREAM_MCP_URL must be HTTPS, end in /mcp, and contain no credentials, query, or fragment'
+    );
+  }
+  if (typeof authorization !== 'string' || !/^Bearer [^\s]{24,8192}$/.test(authorization)) {
+    throw new SitesBridgeConfigError(
+      'COMMANDER_UPSTREAM_AUTHORIZATION must be a non-empty Bearer secret'
     );
   }
   if (
-    typeof authorization !== 'string' ||
-    !/^Bearer [^\s]{24,8192}$/.test(authorization)
+    typeof bridgeAuthorization !== 'string' ||
+    !/^Bearer [A-Za-z0-9._~+/-]{32,8192}={0,2}$/.test(bridgeAuthorization) ||
+    bridgeAuthorization === authorization
   ) {
     throw new SitesBridgeConfigError(
-      'COMMANDER_UPSTREAM_AUTHORIZATION must be a non-empty Bearer secret',
+      'COMMANDER_BRIDGE_AUTHORIZATION must be an independent Bearer secret of at least 32 characters'
     );
   }
-  return Object.freeze({ url: url.href, authorization });
+  return Object.freeze({ url: url.href, authorization, bridgeAuthorization });
 }
 
 function jsonError(status, code) {
@@ -70,12 +81,39 @@ async function boundedBody(request) {
   const declared = request.headers.get('content-length');
   if (declared !== null) {
     const bytes = Number(declared);
-    if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > MAX_REQUEST_BYTES) {
-      throw new RangeError('request body too large');
+    if (!/^[0-9]+$/.test(declared) || !Number.isSafeInteger(bytes)) {
+      await request.body?.cancel().catch(() => {});
+      throw new InvalidContentLengthError('invalid content-length');
+    }
+    if (bytes > MAX_REQUEST_BYTES) {
+      await request.body?.cancel().catch(() => {});
+      throw new RequestBodyTooLargeError('request body too large');
     }
   }
-  const body = await request.arrayBuffer();
-  if (body.byteLength > MAX_REQUEST_BYTES) throw new RangeError('request body too large');
+  if (!request.body) return undefined;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.byteLength > MAX_REQUEST_BYTES - size) {
+        await reader.cancel().catch(() => {});
+        throw new RequestBodyTooLargeError('request body too large');
+      }
+      chunks.push(value);
+      size += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
   return body;
 }
 
@@ -101,12 +139,21 @@ export async function forwardMcpRequest(request, options = {}) {
     if (!(error instanceof SitesBridgeConfigError)) throw error;
     return jsonError(503, 'bridge_not_configured');
   }
+  const encoder = new TextEncoder();
+  const supplied = encoder.encode(request.headers.get('authorization') ?? '');
+  const expected = encoder.encode(config.bridgeAuthorization);
+  if (supplied.byteLength !== expected.byteLength || !timingSafeEqual(supplied, expected)) {
+    const response = jsonError(401, 'bridge_unauthorized');
+    response.headers.set('www-authenticate', 'Bearer realm="commander-sites"');
+    return response;
+  }
   let body;
   try {
     body = await boundedBody(request);
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
-    return jsonError(413, 'request_too_large');
+    if (error instanceof RequestBodyTooLargeError) return jsonError(413, 'request_too_large');
+    if (error instanceof InvalidContentLengthError) return jsonError(400, 'invalid_content_length');
+    throw error;
   }
 
   const headers = new Headers();
