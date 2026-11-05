@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "8f9d4b328108cc0176e20b2700ba33622e4b1a2255b899df747b7dc850d261a6",
+  "input_sha256": "b06b041d5a6be584b914d4c3c166d387829c338afd2f66126fc2c899919e5ba8",
   "source_files": 170,
-  "test_files": 197,
+  "test_files": 198,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -715,6 +715,14 @@
       "label": "ci/release-readiness.test.mjs",
       "kind": "test",
       "source": "tests/ci/release-readiness.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/repo-process.test.mjs",
+      "label": "ci/repo-process.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/repo-process.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

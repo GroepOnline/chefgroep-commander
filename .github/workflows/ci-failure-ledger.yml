@@ -260,12 +260,14 @@ jobs:
           ISSUE_LABEL: ci-failure-class
         run: |
           set -euo pipefail
-          gh label create "$ISSUE_LABEL" --repo "$GH_REPO" --color B60205 \
-            --description "Recurring CI failure class filed by the CI failure ledger" --force
-          # List every issue through REST, never through issue search: search
-          # lags and parses parentheses in job names, which filed a duplicate
-          # issue on each reconcile. A failed list fails the step instead.
-          gh api "repos/${GH_REPO}/issues?state=all&per_page=100" --paginate --slurp > issues.json
+          # The label sync workflow may not have run yet; labels.json stays the source.
+          IFS=$'\t' read -r color description < <(jq -er --arg name "$ISSUE_LABEL" \
+            '.[] | select(.name == $name) | [.color, .description] | @tsv' .github/labels.json)
+          gh label create "$ISSUE_LABEL" --repo "$GH_REPO" --color "$color" --description "$description" --force
+          # Full REST list, never issue search (see planIssueActions).
+          gh api "repos/${GH_REPO}/issues?state=all&per_page=100" --paginate \
+            --jq '.[] | select(.pull_request == null) | {number, title, state, user: {login: .user.login}, labels: [.labels[] | {name}]}' \
+            | jq -s . > issues.json
           node scripts/ci/failure-classes.mjs issue-plan issues.json recurring.txt \
             --label "$ISSUE_LABEL" > issue-actions.jsonl
           if [ -n "$RUN_ID" ]; then

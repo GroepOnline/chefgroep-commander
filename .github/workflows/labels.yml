@@ -42,9 +42,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          jq -c '.[]' .github/labels.json | while IFS= read -r label; do
-            name="$(printf '%s' "$label" | jq -r '.name')"
-            color="$(printf '%s' "$label" | jq -r '.color')"
-            description="$(printf '%s' "$label" | jq -r '.description')"
+          jq -r '.[] | [.name, .color, .description] | @tsv' .github/labels.json \
+            | while IFS=$'\t' read -r name color description; do
             gh label create "$name" --repo "$GH_REPO" --color "$color" --description "$description" --force
           done
