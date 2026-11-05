@@ -27,6 +27,13 @@ Start from its resolved root, inspect `git status` and current branch, compare
 against explicit `origin/main` and keep installed runtime ownership separate
 from source checkout and task branches.
 
+## Dev container
+
+`.devcontainer/devcontainer.json` pins Node 22.22.1 and Rust 1.98.0 (the
+`rust-toolchain.toml` channel) for Codespaces and fleet hosts with a container
+runtime. It is not for the laptop `joep` lane, which runs no Docker. The
+container forwards no ports: the gateway stays loopback-only.
+
 ## Runtime is separate from source
 
 | Surface                                          | Owning location                                          |

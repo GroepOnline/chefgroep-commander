@@ -1,0 +1,18 @@
+[
+  { "name": "priority:P0", "color": "B60205", "description": "Production outage, data loss or security hole: drop other work" },
+  { "name": "priority:P1", "color": "D93F0B", "description": "Serious defect or blocker: fix in the current cycle" },
+  { "name": "priority:P2", "color": "FBCA04", "description": "Important: plan in the next cycles" },
+  { "name": "priority:P3", "color": "C2E0C6", "description": "Low urgency: process, tooling or polish" },
+  { "name": "chore", "color": "EDEDED", "description": "Maintenance, dependency or tooling work without a behavior change" },
+  { "name": "security", "color": "5319E7", "description": "Security finding or hardening work" },
+  { "name": "area:gateway", "color": "1D76DB", "description": "packages/gateway control plane and MCP/HTTP adapters" },
+  { "name": "area:commanderd", "color": "1D76DB", "description": "crates/commanderd and crates/protocol device daemon" },
+  { "name": "area:mcp-compat", "color": "1D76DB", "description": "packages/mcp-compat stdio adapter" },
+  { "name": "area:runtime", "color": "1D76DB", "description": "jobs, files, policy, tasks, execution, audit and evidence packages" },
+  { "name": "area:targets", "color": "1D76DB", "description": "packages/targets provider fabric and ingress adapters" },
+  { "name": "area:operator", "color": "1D76DB", "description": "operator-web, mcp-cloudflare and plugin surfaces" },
+  { "name": "area:sites", "color": "1D76DB", "description": "integrations/chatgpt-sites-commander" },
+  { "name": "area:ci", "color": "1D76DB", "description": "GitHub workflows, runners and local preflight" },
+  { "name": "area:release", "color": "1D76DB", "description": "Release artifacts, publication and deploy" },
+  { "name": "ci-failure-class", "color": "B60205", "description": "Recurring CI failure class filed by the CI failure ledger" }
+]

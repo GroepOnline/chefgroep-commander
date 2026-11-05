@@ -7,6 +7,8 @@ import {
   appendLedger,
   classifyRun,
   countClasses,
+  issueTitle,
+  planIssueActions,
   readLedger,
   recurringClasses,
   selectBackfillRuns,
@@ -145,4 +147,66 @@ test('countClasses aggregates per class and recurringClasses applies the second-
     ['a/b']
   );
   assert.deepEqual(recurringClasses(entries, 3), []);
+});
+
+const ledgerIssue = (number, cls, extra = {}) => ({
+  number,
+  title: issueTitle(cls),
+  state: 'open',
+  user: { login: 'github-actions[bot]' },
+  labels: [],
+  ...extra,
+});
+
+test('planIssueActions creates one labeled issue per class with no exact-title match', () => {
+  const cls = 'Analyze (actions)/Perform CodeQL Analysis';
+  const unrelated = { number: 1, title: issueTitle('other/step'), state: 'open', labels: [] };
+  assert.deepEqual(planIssueActions([cls, cls, ''], [unrelated]), [
+    { action: 'create', class: cls, title: issueTitle(cls) },
+  ]);
+});
+
+test('planIssueActions keeps the oldest open ledger issue and closes newer duplicates', () => {
+  const cls = 'Analyze (javascript-typescript)/Perform CodeQL Analysis';
+  const pages = [
+    [ledgerIssue(443, cls), ledgerIssue(276, cls)],
+    [ledgerIssue(300, cls), { ...ledgerIssue(310, cls), pull_request: {} }],
+  ];
+  assert.deepEqual(planIssueActions([cls], pages), [
+    { action: 'label', number: 276 },
+    { action: 'close', number: 300, canonical: 276 },
+    { action: 'close', number: 443, canonical: 276 },
+  ]);
+});
+
+test('planIssueActions is idempotent once the canonical issue is labeled', () => {
+  const cls = 'quality/Agent graph source freshness and generated files';
+  const issues = [
+    ledgerIssue(250, cls, { labels: [{ name: 'ci-failure-class' }] }),
+    ledgerIssue(260, cls, { state: 'closed' }),
+  ];
+  assert.deepEqual(planIssueActions([cls], issues), []);
+});
+
+test('planIssueActions never re-files a closed class or touches issues other authors opened', () => {
+  const closed = 'node-tests/Canonical Node test suite';
+  const human = 'security/Dependency vulnerability gate';
+  const issues = [
+    ledgerIssue(251, closed, { state: 'closed' }),
+    ledgerIssue(254, human, { user: { login: 'someone' } }),
+    ledgerIssue(255, human, { user: { login: 'someone' } }),
+  ];
+  assert.deepEqual(planIssueActions([closed, human], issues), []);
+});
+
+test('planIssueActions caps duplicate closes per run across classes', () => {
+  const a = 'Analyze (actions)/Archive SARIF artifact';
+  const b = 'Analyze (actions)/Perform CodeQL Analysis';
+  const issues = [1, 2, 3].map((n) => ledgerIssue(n, a)).concat([4, 5, 6].map((n) => ledgerIssue(n, b)));
+  const closes = planIssueActions([a, b], issues, { closeLimit: 3 }).filter((x) => x.action === 'close');
+  assert.deepEqual(
+    closes.map((x) => x.number),
+    [2, 3, 5]
+  );
+  assert.throws(() => planIssueActions([a], { items: [] }), /must be an array/);
 });
