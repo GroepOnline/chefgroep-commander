@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    # No labeled/unlabeled: no job reads PR labels, and CodeRabbit's review
-    # label fired a duplicate run per PR whose concurrency group cancelled
-    # the in-flight one ~2 min in (wasted runner spin-up and mid-suite kills).
-    types: [opened, synchronize, reopened, ready_for_review, edited]
+    # No labeled/unlabeled/edited: no job reads labels or edit payloads, and
+    # bot reviewers (CodeRabbit rewrites PR bodies on every review) fired
+    # duplicate runs whose concurrency group cancelled the in-flight one
+    # ~2 min in (observed on #336 and #344). Base-branch retargets are
+    # covered by the next synchronize push.
+    types: [opened, synchronize, reopened, ready_for_review]
   # Manual fallback: dispatch this exact branch on the admitted shared OCI
   # pool when the dedicated commander-ci-ephemeral queue is unavailable.
   # PR runs select the fallback only with an explicit repository variable;
