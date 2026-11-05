@@ -49,15 +49,18 @@ function requestDestination(first, second, mod) {
   ) {
     return 'custom-connection';
   }
-  if (opts.hostname || opts.host) return opts.hostname || opts.host;
+  // A URL's destination must not be made allowlisted by a separate "host"
+  // option. Keep "hostname" as an explicit override, but inspect URLs first.
+  if (opts.hostname) return opts.hostname;
   if (typeof first === 'string') {
     try {
       return new URL(first).hostname;
     } catch {
-      return first;
+      return opts.host || first;
     }
   }
   if (first instanceof URL) return first.hostname;
+  if (opts.host) return opts.host;
   return 'localhost';
 }
 
@@ -77,7 +80,7 @@ patch(https, 'get');
 
 for (const method of ['connect', 'createConnection']) {
   const orig = net[method];
-  net[method] = function (...args) {
+  net[method] = function patchedNetConnection(...args) {
     const opts = args[0];
     const host =
       typeof opts === 'string' ||
