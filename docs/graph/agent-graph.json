@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "d6e2b5049a0ebec3cd71c3433d80de26c04bc8dbd8635596f73cdecfa357632b",
+  "input_sha256": "063c194d461a20cecbe893463889ccb2f4931afa2455a6f0f92613372ae71ca8",
   "source_files": 170,
   "test_files": 195,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2368,7 +2368,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 64
+          "line": 69
         }
       ]
     },
@@ -2380,7 +2380,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 64
+          "line": 69
         }
       ]
     },
@@ -5720,7 +5720,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 291
+          "line": 300
         }
       ]
     },
@@ -5732,7 +5732,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 349
+          "line": 358
         }
       ]
     },
@@ -5744,7 +5744,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 225
+          "line": 234
         }
       ]
     },
@@ -5756,7 +5756,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 173
+          "line": 178
         }
       ]
     },
@@ -5768,7 +5768,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 131
+          "line": 136
         }
       ]
     },
@@ -5780,7 +5780,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 36
+          "line": 41
         }
       ]
     },
@@ -5792,7 +5792,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 64
+          "line": 69
         }
       ]
     },
@@ -5804,7 +5804,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 260
+          "line": 269
         }
       ]
     },
