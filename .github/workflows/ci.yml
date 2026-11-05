@@ -4,7 +4,10 @@ on:
   push:
     branches: [main]
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled, edited]
+    # No labeled/unlabeled: no job reads PR labels, and CodeRabbit's review
+    # label fired a duplicate run per PR whose concurrency group cancelled
+    # the in-flight one ~2 min in (wasted runner spin-up and mid-suite kills).
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   # Manual fallback: dispatch this exact branch on the admitted shared OCI
   # pool when the dedicated commander-ci-ephemeral queue is unavailable.
   # PR runs select the fallback only with an explicit repository variable;
@@ -184,6 +187,10 @@ jobs:
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
+      # The artifact-build/install tests exercise bash, npm, git and tar — not
+      # Node-version APIs. Skip their ~12 minutes of serial work here; the
+      # primary node-tests job on 22.23.2 keeps the full deploy contract.
+      COMMANDER_TEST_SKIP_EXPENSIVE_BUILDS: '1'
     steps:
       - name: Docs-only required compatibility receipt
         if: needs.pr-policy.outputs.lane == 'docs'
