@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "87c2b3892b0fa2dae4f3f43a315dd871734f42493d0781b044d41f1efa881fcf",
+  "input_sha256": "c7b1b6f04eaad7b71a553e69ab7f872609afdd5798cc2435c0f7d652f0001fb1",
   "source_files": 170,
-  "test_files": 195,
+  "test_files": 197,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -583,6 +583,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/chatgpt-sites-advisories.test.mjs",
+      "label": "ci/chatgpt-sites-advisories.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/chatgpt-sites-advisories.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/ci-failure-ledger-workflow.test.mjs",
       "label": "ci/ci-failure-ledger-workflow.test.mjs",
       "kind": "test",
@@ -667,6 +675,14 @@
       "label": "ci/otel-core-advisory.test.mjs",
       "kind": "test",
       "source": "tests/ci/otel-core-advisory.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/package-release-companions.test.mjs",
+      "label": "ci/package-release-companions.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/package-release-companions.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2368,7 +2384,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 64
+          "line": 69
         }
       ]
     },
@@ -2380,7 +2396,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 64
+          "line": 69
         }
       ]
     },
@@ -5720,7 +5736,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 291
+          "line": 300
         }
       ]
     },
@@ -5732,7 +5748,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 354
+          "line": 363
         }
       ]
     },
@@ -5744,7 +5760,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 225
+          "line": 234
         }
       ]
     },
@@ -5756,7 +5772,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 173
+          "line": 178
         }
       ]
     },
@@ -5768,7 +5784,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 131
+          "line": 136
         }
       ]
     },
@@ -5780,7 +5796,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 36
+          "line": 41
         }
       ]
     },
@@ -5792,7 +5808,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 64
+          "line": 69
         }
       ]
     },
@@ -5804,7 +5820,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 260
+          "line": 269
         }
       ]
     },

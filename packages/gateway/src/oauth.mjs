@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { GatewayAuthError, normalizeBearerToken } from './auth.mjs';
 import { parseJwt, publicKeyFromJwk, verifyEs256, verifyRs256 } from './jwt.mjs';
 
@@ -88,7 +90,9 @@ function identityFromClaims(result, plane) {
 }
 
 function audienceMatches(aud, resourceHref) {
-  return aud === resourceHref || (Array.isArray(aud) && aud.length === 1 && aud[0] === resourceHref);
+  return (
+    aud === resourceHref || (Array.isArray(aud) && aud.length === 1 && aud[0] === resourceHref)
+  );
 }
 
 async function loadJwks(options) {
@@ -135,9 +139,7 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
   let verified = false;
   try {
     const key = publicKeyFromJwk(jwk);
-    verified = parsed.header.alg === 'ES256'
-      ? verifyEs256(token, key)
-      : verifyRs256(token, key);
+    verified = parsed.header.alg === 'ES256' ? verifyEs256(token, key) : verifyRs256(token, key);
   } catch {
     throw new GatewayAuthenticationError('unauthorized');
   }
@@ -152,8 +154,7 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
     typeof payload.sub !== 'string' ||
     !Number.isSafeInteger(exp) ||
     exp <= nowSeconds ||
-    (payload.nbf !== undefined &&
-      (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
+    (payload.nbf !== undefined && (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
   ) {
     throw new GatewayAuthenticationError('unauthorized');
   }
@@ -167,7 +168,7 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
       aud: resourceHref,
       exp,
     },
-    plane,
+    plane
   );
 }
 
@@ -195,12 +196,120 @@ export function createOAuthAuthenticator(options) {
   if (hasIntrospection) {
     introspection = httpsUrl(options.introspectionUrl, 'OAuth introspection endpoint');
     serviceToken = normalizeBearerToken(options.serviceToken);
-    if (!serviceToken) throw new GatewayAuthError('OAuth introspection service credential is required');
+    if (!serviceToken)
+      throw new GatewayAuthError('OAuth introspection service credential is required');
   } else if (options.jwksUrl) {
     httpsUrl(options.jwksUrl, 'OAuth JWKS URL');
   }
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
+  const introspectionCacheTtlMs = options.introspectionCacheTtlMs ?? 0;
+  if (
+    !Number.isInteger(introspectionCacheTtlMs) ||
+    introspectionCacheTtlMs < 0 ||
+    introspectionCacheTtlMs > 60000
+  ) {
+    throw new GatewayAuthError('OAuth introspection cache TTL must be between 0 and 60000 ms');
+  }
+  const introspectionNegativeCacheTtlMs = options.introspectionNegativeCacheTtlMs ?? 0;
+  if (
+    !Number.isInteger(introspectionNegativeCacheTtlMs) ||
+    introspectionNegativeCacheTtlMs < 0 ||
+    introspectionNegativeCacheTtlMs > 60000
+  ) {
+    throw new GatewayAuthError('OAuth introspection negative cache TTL must be 0-60000 ms');
+  }
+  const jwksCacheTtlMs = options.jwksCacheTtlMs ?? 60000;
+  if (!Number.isInteger(jwksCacheTtlMs) || jwksCacheTtlMs < 0 || jwksCacheTtlMs > 3600000) {
+    throw new GatewayAuthError('OAuth JWKS cache TTL must be between 0 and 3600000 ms');
+  }
+  let jwksCache = null;
+  const introspectionCache = new Map();
+  const introspectionInflight = new Map();
+  const introspectRemote = async (token) => {
+    let result;
+    try {
+      const response = await fetchImpl(introspection.href, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          Authorization: `Bearer ${serviceToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ token, resource: resource.href }),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error('introspection unavailable');
+      }
+      result = await readBoundedOAuthJson(response);
+    } catch (error) {
+      if (error instanceof GatewayAuthenticationError) throw error;
+      throw new GatewayAuthenticationError(
+        'authentication service unavailable',
+        503,
+        'temporarily_unavailable'
+      );
+    }
+    if (
+      result?.aud !== resource.href ||
+      !Number.isSafeInteger(result.exp) ||
+      result.exp <= Math.floor(now() / 1000)
+    ) {
+      throw new GatewayAuthenticationError('unauthorized');
+    }
+    return { identity: identityFromClaims(result, options.plane), exp: result.exp };
+  };
+  const introspect = (token) => {
+    const key = createHash('sha256').update(token).digest('hex');
+    if (introspectionCacheTtlMs > 0 || introspectionNegativeCacheTtlMs > 0) {
+      const hit = introspectionCache.get(key);
+      if (hit && hit.expiresAt > now()) {
+        if (hit.unauthorized) throw new GatewayAuthenticationError('unauthorized');
+        return Promise.resolve(hit.identity);
+      }
+    }
+    let flight = introspectionInflight.get(key);
+    if (!flight) {
+      flight = (async () => {
+        try {
+          const { identity, exp } = await introspectRemote(token);
+          if (introspectionCacheTtlMs > 0) {
+            introspectionCache.set(key, {
+              identity,
+              expiresAt: Math.min(now() + introspectionCacheTtlMs, exp * 1000),
+            });
+          }
+          return identity;
+        } catch (error) {
+          if (
+            introspectionNegativeCacheTtlMs > 0 &&
+            error instanceof GatewayAuthenticationError &&
+            error.status === 401
+          ) {
+            introspectionCache.set(key, {
+              unauthorized: true,
+              expiresAt: now() + introspectionNegativeCacheTtlMs,
+            });
+          }
+          throw error;
+        } finally {
+          introspectionInflight.delete(key);
+          const t = now();
+          for (const [k, entry] of introspectionCache) {
+            if (entry.expiresAt <= t) introspectionCache.delete(k);
+          }
+          while (introspectionCache.size > 256) {
+            introspectionCache.delete(introspectionCache.keys().next().value);
+          }
+        }
+      })();
+      introspectionInflight.set(key, flight);
+    }
+    return flight;
+  };
   const metadataPaths = protectedResourceMetadataPaths(resource.href);
   const metadataPath = metadataPaths[metadataPaths.length - 1];
   const metadataUrl = `${resource.origin}${metadataPath}`;
@@ -227,44 +336,16 @@ export function createOAuthAuthenticator(options) {
         typeof header === 'string' ? /^Bearer ([^\s]{1,8192})$/.exec(header)?.[1] : null;
       if (!token) throw new GatewayAuthenticationError('unauthorized');
       if (hasIntrospection) {
-        let result;
-        try {
-          const response = await fetchImpl(introspection.href, {
-            method: 'POST',
-            redirect: 'error',
-            signal: AbortSignal.timeout(timeoutMs),
-            headers: {
-              Authorization: `Bearer ${serviceToken}`,
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
-            body: JSON.stringify({ token, resource: resource.href }),
-          });
-          if (!response.ok) {
-            await response.body?.cancel();
-            throw new Error('introspection unavailable');
-          }
-          result = await readBoundedOAuthJson(response);
-        } catch (error) {
-          if (error instanceof GatewayAuthenticationError) throw error;
-          throw new GatewayAuthenticationError(
-            'authentication service unavailable',
-            503,
-            'temporarily_unavailable'
-          );
-        }
-        if (
-          result?.aud !== resource.href ||
-          !Number.isSafeInteger(result.exp) ||
-          result.exp <= Math.floor(now() / 1000)
-        ) {
-          throw new GatewayAuthenticationError('unauthorized');
-        }
-        return identityFromClaims(result, options.plane);
+        return introspect(token);
       }
       try {
-        const jwks = await loadJwks({ ...options, timeoutMs, fetchImpl });
-        return claimsFromJwt(token, jwks, {
+        if (!jwksCache || jwksCache.expiresAt <= now()) {
+          jwksCache = {
+            jwks: await loadJwks({ ...options, timeoutMs, fetchImpl }),
+            expiresAt: now() + jwksCacheTtlMs,
+          };
+        }
+        return claimsFromJwt(token, jwksCache.jwks, {
           resourceHref: resource.href,
           issuer: options.authorizationServer,
           plane: options.plane,

@@ -21,7 +21,7 @@ This supersedes the JWKS-mode section of `2026-10-17-remote-mcp-oauth.md`.
 4. Gateway enforces machine bearer **or** OAuth resource tokens validated by
    online introspection against
    `https://chefgroep-auth-development.divine-salad-6a18.workers.dev/v1/introspect`.
-5. Auth registers the *exact* resource
+5. Auth registers the _exact_ resource
    `https://commander-dev.chefgroep.online/mcp` with `commander:read`
    (required) and `commander:execute` scopes, roles `owner`/`operator`,
    plane `internal`.
@@ -78,3 +78,27 @@ revoke -> denial. Suspected failure for pre-existing connections: grants
 consented before the resource-scope contract lack `commander:read`, yielding
 "authentication succeeded, action discovery failed". Remedy: revoke stale
 Commander connections, reconnect, re-consent.
+
+## Optional introspection cache (post-0.3.6, #336)
+
+Every authenticated request costs one remote introspection call
+(~40-230 ms against the dev Auth worker). The merged code adds opt-in
+caching, all disabled by default so instant revocation is unchanged:
+
+- `COMMANDER_OAUTH_INTROSPECTION_CACHE_MS` (0-60000, default 0): caches
+  positive results; each entry expires at min(TTL, token `exp`), keys are
+  sha256(token), map capped at 256. A revoked token stays accepted at most
+  TTL ms — pick the revocation window consciously (e.g. 5000).
+- `COMMANDER_OAUTH_INTROSPECTION_NEGATIVE_CACHE_MS` (0-60000, default 0):
+  caches **401 only**; 503/unavailable responses are never cached, so an
+  Auth outage does not extend denials.
+- `COMMANDER_OAUTH_JWKS_CACHE_MS` (0-3600000, default 60000): JWKS document
+  TTL — irrelevant while the canary uses introspection.
+- Concurrent same-token requests share one in-flight introspection call
+  (single-flight, always on).
+
+To enable on the canary: add a `60-oauth-cache.conf` drop-in under the
+service's `.d/` directory with `Environment=COMMANDER_OAUTH_INTROSPECTION_CACHE_MS=5000`,
+then `systemctl --user daemon-reload && systemctl --user restart
+chefgroep-commander-v033-canary`. Verify `/healthz` and one bearer call
+afterwards. Rollback: remove the drop-in and restart — code defaults to off.

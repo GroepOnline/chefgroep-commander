@@ -116,7 +116,7 @@
     "remark": "^15.0.1",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
-    "sharp": "^0.34.5",
+    "sharp": "0.35.5",
     "tiptap-markdown": "^0.9.0",
     "unified": "^11.0.5",
     "unpdf": "^1.4.0",
@@ -125,6 +125,9 @@
   },
   "optionalDependencies": {
     "caffeinate": "^1.0.1"
+  },
+  "overrides": {
+    "ws": "8.21.0"
   },
   "devDependencies": {
     "@anthropic-ai/mcpb": "^1.2.0",
