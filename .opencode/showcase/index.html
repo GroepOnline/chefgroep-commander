@@ -36,6 +36,12 @@
         opacity: 0.7;
         word-break: break-all;
       }
+      .notice {
+        margin: 12px;
+        padding: 12px;
+        background: #fff8e7;
+        color: #4b3820;
+      }
     </style>
   </head>
   <body>
@@ -158,10 +164,28 @@
     <script>
       Promise.all(
         Array.from(document.querySelectorAll("[data-svg]"), async (el) => {
-          const r = await fetch(el.dataset.svg + ".svg");
-          el.innerHTML = await r.text();
+          try {
+            const response = await fetch(el.dataset.svg + ".svg");
+            if (!response.ok) throw new Error("SVG fetch failed");
+            el.innerHTML = await response.text();
+            return true;
+          } catch {
+            el.textContent = "!";
+            el.title = "SVG preview unavailable";
+            return false;
+          }
         }),
-      );
+      ).then((results) => {
+        if (results.every(Boolean)) return;
+        const notice = document.createElement("p");
+        notice.className = "notice";
+        notice.setAttribute("role", "alert");
+        notice.textContent =
+          "SVG previews could not load. Serve this directory over HTTP " +
+          "(for example, python3 -m http.server from the repository root) " +
+          "instead of opening the file:// page directly.";
+        document.body.prepend(notice);
+      });
     </script>
   </body>
 </html>

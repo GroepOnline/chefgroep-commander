@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
 import test from 'node:test';
 import { seen } from './interceptor.mjs';
 
@@ -27,4 +29,44 @@ test('first-party telemetry does not grant tests live network access', async () 
   for (const host of ['k.chefgroep.online', 'ingest.sentry.io']) {
     await assert.rejects(() => fetch(`https://${host}/`), /unexpected egress/);
   }
+});
+
+test('hostless alternate transports are recorded and rejected before connecting', async (t) => {
+  const previous = process.env.COMMANDER_EGRESS_MODE;
+  process.env.COMMANDER_EGRESS_MODE = 'strict';
+  t.after(() => {
+    if (previous === undefined) delete process.env.COMMANDER_EGRESS_MODE;
+    else process.env.COMMANDER_EGRESS_MODE = previous;
+  });
+
+  const forbidden = [
+    [() => http.request({ socketPath: '/tmp/commander-egress.sock', path: '/' }), 'unix-socket'],
+    [() => http.request({ host: 'localhost', socketPath: '/tmp/commander-egress.sock' }), 'unix-socket'],
+    [() => http.request('http://localhost/', { socketPath: '/tmp/commander-egress.sock' }), 'unix-socket'],
+    [() => http.request({ createConnection: () => { throw new Error('must not connect'); } }), 'custom-connection'],
+    [() => http.request({ agent: new http.Agent(), host: 'localhost' }), 'custom-connection'],
+    [() => https.request({ createConnection: () => { throw new Error('must not connect'); } }), 'custom-connection'],
+    [() => net.connect({ path: '/tmp/commander-egress.sock' }), 'unix-socket'],
+    [() => net.connect('/tmp/commander-egress.sock'), 'unix-socket'],
+    [() => net.createConnection({ path: '/tmp/commander-egress.sock' }), 'unix-socket'],
+    [() => net.connect(443, 'example.net'), 'example.net'],
+    [() => http.request({ host: 'localhost', lookup: () => { throw new Error('must not resolve'); } }), 'custom-connection'],
+  ];
+  for (const [invoke, destination] of forbidden) {
+    const prior = seen.length;
+    assert.throws(invoke, /unexpected egress/, destination);
+    assert.equal(seen.length, prior + 1);
+    assert.equal(seen.at(-1).host, destination);
+  }
+  const prev = seen.length;
+  await assert.rejects(
+    () => fetch('http://localhost/', { dispatcher: { dispatch: () => { throw new Error('must not dispatch'); } } }),
+    /unexpected egress/,
+  );
+  assert.equal(seen.length, prev + 1);
+  assert.equal(seen.at(-1).host, 'custom-connection');
+  const ordinary = http.request({ path: '/', port: 1 });
+  ordinary.on('error', () => {});
+  ordinary.destroy();
+  assert.equal(seen.at(-1).host, 'localhost', 'hostless TCP defaults to localhost');
 });

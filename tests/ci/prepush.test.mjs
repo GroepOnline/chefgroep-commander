@@ -30,6 +30,7 @@ test('standalone script tests widen pre-push and run in canonical release gates'
   for (const command of ['test', 'test:release']) {
     assert.match(scripts[command], /scripts\/ci\/\*\.test\.mjs/);
   }
+  assert.match(scripts.test, /tests\/browser\/\*\.test\.mjs/, 'widened pre-push runs browser tests');
 });
 
 test('jqSatisfies requires jq >= 1.7', () => {
