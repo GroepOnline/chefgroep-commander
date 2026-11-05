@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "813bf4a01b871234754af6c7258ce896ac132f61fbbd5add1900e1000c212460",
+  "input_sha256": "102e50db06a2254cb51d58b872f11fd0f25da70d9d004774cdd2a90602939838",
   "source_files": 170,
-  "test_files": 195,
+  "test_files": 197,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -583,6 +583,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/chatgpt-sites-advisories.test.mjs",
+      "label": "ci/chatgpt-sites-advisories.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/chatgpt-sites-advisories.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/ci-failure-ledger-workflow.test.mjs",
       "label": "ci/ci-failure-ledger-workflow.test.mjs",
       "kind": "test",
@@ -667,6 +675,14 @@
       "label": "ci/otel-core-advisory.test.mjs",
       "kind": "test",
       "source": "tests/ci/otel-core-advisory.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/package-release-companions.test.mjs",
+      "label": "ci/package-release-companions.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/package-release-companions.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
