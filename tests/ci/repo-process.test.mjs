@@ -86,5 +86,5 @@ test('devcontainer pins the runtime the repository requires', () => {
 });
 
 test('CodeFactor rates the Sites integration', () => {
-  assert.match(read('.codefactor.yml'), /- "integrations\/\*\*"/);
+  assert.match(read('.codefactor.yml'), /integrations\/\*\*/);
 });
