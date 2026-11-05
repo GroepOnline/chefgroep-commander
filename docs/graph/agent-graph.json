@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "0cefd34221eeb098f6ed487ea365afd3e3ad2bc7c11afb30aecbde1e74cf19ce",
-  "source_files": 170,
-  "test_files": 198,
+  "input_sha256": "3f38a59b5b1c7f37fdb442661f51116cecc04d440c123f97cc80d97ff1b26a55",
+  "source_files": 172,
+  "test_files": 199,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1987,6 +1987,14 @@
       "label": "targets/runtime.test.mjs",
       "kind": "test",
       "source": "tests/targets/runtime.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/targets/sail.test.mjs",
+      "label": "targets/sail.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/sail.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -5600,6 +5608,18 @@
       "evidence": [
         {
           "path": "tests/targets/runtime.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/targets/sail.test.mjs",
+      "to": "module:packages/targets",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/sail.test.mjs",
           "line": 3
         }
       ]
