@@ -799,10 +799,12 @@ impl NativeSnapshotStore {
 
     fn bind_target(&self, path: &Path) -> io::Result<BoundTarget> {
         let resolved = self.resolve_confined(path)?;
+        // A valid ancestor must not authorize access through a displaced nested root's handle.
         let allowed = self
             .allowed_directories
             .iter()
             .filter(|allowed| resolved == allowed.path || resolved.starts_with(&allowed.path))
+            .filter(|allowed| root_identity_matches(allowed).unwrap_or(false))
             .max_by_key(|allowed| allowed.path.components().count())
             .ok_or_else(|| permission_denied("snapshot path has no allowed root"))?;
         BoundTarget::open(allowed, resolved)
@@ -1824,6 +1826,77 @@ mod tests {
             b"outside"
         );
         assert_eq!(fs::read(displaced.join("note.txt")).unwrap(), b"inside");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_nested_root_capture_uses_valid_ancestor() {
+        let fixture = Fixture::new("nested-root-capture");
+        let nested = fixture.work.join("nested");
+        fs::create_dir(&nested).unwrap();
+        let file = nested.join("note.txt");
+        fs::write(&file, b"displaced contents").unwrap();
+        let store = NativeSnapshotStore::new(
+            fixture.root.join("nested-store"),
+            [fixture.work.clone(), nested.clone()],
+        )
+        .unwrap();
+
+        let displaced = fixture.outside.join("displaced-nested");
+        fs::rename(&nested, &displaced).unwrap();
+        fs::create_dir(&nested).unwrap();
+        fs::write(&file, b"replacement contents").unwrap();
+
+        let snapshot = store
+            .create(&[fixture.target(&file, "write", Some(b"after"))])
+            .unwrap();
+
+        assert_eq!(snapshot.files[0].path, path_string(&file).unwrap());
+        assert_eq!(
+            snapshot.files[0].pre_hash,
+            Some(sha256(b"replacement contents"))
+        );
+        assert_eq!(
+            store.read_blob(&snapshot.files[0]).unwrap(),
+            b"replacement contents"
+        );
+        assert_eq!(
+            fs::read(displaced.join("note.txt")).unwrap(),
+            b"displaced contents"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replaced_nested_root_revert_uses_valid_ancestor() {
+        let fixture = Fixture::new("nested-root-revert");
+        let nested = fixture.work.join("nested");
+        fs::create_dir(&nested).unwrap();
+        let file = nested.join("note.txt");
+        fs::write(&file, b"before").unwrap();
+        let store = NativeSnapshotStore::new(
+            fixture.root.join("nested-store"),
+            [fixture.work.clone(), nested.clone()],
+        )
+        .unwrap();
+        let snapshot = store
+            .create(&[fixture.target(&file, "write", Some(b"after"))])
+            .unwrap();
+        fs::write(&file, b"after").unwrap();
+
+        let displaced = fixture.outside.join("displaced-nested");
+        fs::rename(&nested, &displaced).unwrap();
+        fs::create_dir(&nested).unwrap();
+        fs::write(&file, b"after").unwrap();
+
+        let reverted = store.revert_all(snapshot.snapshot_id.as_str()).unwrap();
+
+        assert_eq!(fs::read(&file).unwrap(), b"before");
+        assert_eq!(fs::read(displaced.join("note.txt")).unwrap(), b"after");
+        assert_eq!(reverted.files_changed.len(), 1);
+        assert_eq!(reverted.files_changed[0].path, path_string(&file).unwrap());
+        let recovery = store.load(reverted.snapshot_id.as_str()).unwrap();
+        assert_eq!(recovery.files[0].pre_hash, Some(sha256(b"after")));
     }
 
     #[cfg(unix)]
