@@ -82,4 +82,4 @@ jobs:
           name: commander-publication-probe-${{ github.run_id }}
           path: ${{ runner.temp }}/commander-publication.json
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7

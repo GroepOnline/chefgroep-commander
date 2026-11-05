@@ -126,4 +126,4 @@ jobs:
         with:
           name: codeql-sarif-${{ matrix.language }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: sarif-${{ matrix.language }}
-          retention-days: 14
+          retention-days: 7
