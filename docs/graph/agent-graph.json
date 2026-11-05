@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "063c194d461a20cecbe893463889ccb2f4931afa2455a6f0f92613372ae71ca8",
+  "input_sha256": "3b84bab4b79e63a427801f98837f0c66c02d40b1db641cf592ad72be8ea893a5",
   "source_files": 170,
-  "test_files": 195,
+  "test_files": 196,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -667,6 +667,14 @@
       "label": "ci/otel-core-advisory.test.mjs",
       "kind": "test",
       "source": "tests/ci/otel-core-advisory.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/package-release-companions.test.mjs",
+      "label": "ci/package-release-companions.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/package-release-companions.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
