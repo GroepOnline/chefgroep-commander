@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
 import { ISSUE_LABEL } from '../../scripts/ci/failure-classes.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -33,12 +34,17 @@ test('declared labels are unique, valid and never redefine the existing vocabula
   assert.ok(labels.some((l) => l.name.startsWith('area:')));
 });
 
-test('the ledger label matches the declared label', () => {
-  const declared = labels.find((l) => l.name === ISSUE_LABEL);
-  assert.ok(declared, 'ledger label must be declared');
+test('the ledger creates its label from the declared definition', () => {
+  assert.ok(
+    labels.some((l) => l.name === ISSUE_LABEL),
+    'ledger label must be declared'
+  );
   const ledger = read('.github/workflows/ci-failure-ledger.yml');
-  assert.match(ledger, new RegExp(`--color ${declared.color} `));
-  assert.ok(ledger.includes(`--description "${declared.description}"`));
+  assert.match(ledger, new RegExp(`ISSUE_LABEL: ${ISSUE_LABEL}\\n`));
+  assert.match(
+    ledger,
+    /select\(\.name == \$name\) \| \[\.color, \.description\] \| @tsv' \.github\/labels\.json/
+  );
 });
 
 test('label sync only creates or updates labels', () => {
@@ -48,29 +54,25 @@ test('label sync only creates or updates labels', () => {
   assert.match(workflow, /persist-credentials: false/);
 });
 
+const dependabot = parse(read('.github/dependabot.yml'));
+
 test('issue forms and Dependabot use only known labels', () => {
-  const used = [];
-  for (const form of ['bug.yml', 'feature.yml']) {
-    const match = read(`.github/ISSUE_TEMPLATE/${form}`).match(/^labels: \[(.*)\]$/m);
-    assert.ok(match, form);
-    used.push(...match[1].split(',').map((s) => s.trim()));
-  }
-  const dependabot = read('.github/dependabot.yml');
-  for (const m of dependabot.matchAll(/^\s+labels: \[(.*)\]$/gm))
-    used.push(...m[1].split(',').map((s) => s.trim()));
+  const used = ['bug.yml', 'feature.yml'].flatMap(
+    (form) => parse(read(`.github/ISSUE_TEMPLATE/${form}`)).labels
+  );
+  used.push(...dependabot.updates.flatMap((u) => u.labels ?? []));
   for (const name of used) assert.ok(known.has(name), `unknown label ${name}`);
 });
 
 test('Dependabot covers every lockfile root except the vendored upstream', () => {
-  const dependabot = read('.github/dependabot.yml');
-  const dirs = [...dependabot.matchAll(/directory: (\S+)/g)].map((m) => m[1]);
+  const dirs = dependabot.updates.map((u) => u.directory);
   for (const dir of ['/', '/packages/mcp-cloudflare', '/integrations/chatgpt-sites-commander']) {
     assert.ok(dirs.includes(dir), dir);
     assert.ok(existsSync(path.join(root, dir, 'package-lock.json')), dir);
   }
   assert.ok(!dirs.some((dir) => dir.includes('vendor')));
-  assert.match(dependabot, /package-ecosystem: cargo/);
-  assert.match(dependabot, /package-ecosystem: github-actions/);
+  const ecosystems = new Set(dependabot.updates.map((u) => u['package-ecosystem']));
+  for (const eco of ['npm', 'cargo', 'github-actions']) assert.ok(ecosystems.has(eco), eco);
 });
 
 test('devcontainer pins the runtime the repository requires', () => {

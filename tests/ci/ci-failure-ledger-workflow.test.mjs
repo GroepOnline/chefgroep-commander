@@ -19,7 +19,8 @@ test('failure ledger binds jobs to attempt and preserves large blobs', () => {
 
 test('recurring issues are reconciled after partial publication or retry', () => {
   assert.match(workflow, /jq -r '\.recurring\[\]' ledger\/classes\.json > recurring\.txt/);
-  assert.match(workflow, /issues\?state=all&per_page=100" --paginate --slurp > issues\.json/);
+  assert.match(workflow, /issues\?state=all&per_page=100" --paginate \\\n/);
+  assert.match(workflow, /\| jq -s \. > issues\.json/);
   assert.match(workflow, /failure-classes\.mjs issue-plan issues\.json recurring\.txt/);
   assert.match(workflow, /done < issue-actions\.jsonl/);
   assert.doesNotMatch(workflow, /steps\.record\.outputs\.newly_recurring/);
@@ -28,7 +29,7 @@ test('recurring issues are reconciled after partial publication or retry', () =>
 test('tracking issues never rely on issue search and carry the ledger label', () => {
   assert.doesNotMatch(workflow, /gh issue list[^\n]*--search/);
   assert.match(workflow, /ISSUE_LABEL: ci-failure-class/);
-  assert.match(workflow, /gh label create "\$ISSUE_LABEL"[^\n]*\\\n[^\n]*--force/);
+  assert.match(workflow, /gh label create "\$ISSUE_LABEL"[^\n]*--force/);
   assert.match(workflow, /gh issue create [^\n]*--label "\$ISSUE_LABEL"/);
   assert.match(workflow, /gh issue close "\$number"/);
 });

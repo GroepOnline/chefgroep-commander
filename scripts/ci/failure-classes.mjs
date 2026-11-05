@@ -203,7 +203,7 @@ export function issueTitle(cls) {
 }
 
 function hasLabel(issue, label) {
-  return (issue.labels || []).some((l) => (typeof l === 'string' ? l : l?.name) === label);
+  return (issue.labels || []).some((l) => l.name === label);
 }
 
 // issues: the complete REST issue list (one array, or the array of pages that
