@@ -39,6 +39,39 @@ test('direct supervisor command-string is denied without process.shell', async (
   });
 });
 
+test('argv-mode shell intent requires the dedicated process.shell grant', async () => {
+  // Trusted class grants process.exec by default but explicitly NOT
+  // process.shell; /bin/sh -c must not bypass the exec/shell split (CGC-2).
+  await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
+    assert.throws(
+      () => supervisor.prepareExec({
+        device_id,
+        session_id: session.session_id,
+        executable: '/bin/sh',
+        args: ['-c', 'printf bypass'],
+      }),
+      (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message),
+    );
+    assert.throws(
+      () => supervisor.prepareExec({
+        device_id,
+        session_id: session.session_id,
+        executable: '/usr/bin/env',
+        args: ['bash', '-lc', 'printf bypass'],
+      }),
+      (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message),
+    );
+    assert.equal(supervisor.jobs.size, 0, 'denied request must never spawn a job');
+    // Non-shell argv execution stays permitted under the same policy.
+    supervisor.prepareExec({
+      device_id,
+      session_id: session.session_id,
+      executable: process.execPath,
+      args: ['-p', '2 + 3'],
+    });
+  });
+});
+
 test('sandboxed exec is denied when the backend cannot enforce OS isolation', async () => {
   await withJob({ capabilities: ['process.shell'] }, async ({ supervisor, session, device_id }) => {
     assert.throws(

@@ -10,6 +10,18 @@ import { RuntimeLedgerAdapter } from './runtime-ledger.js';
 import { AuditStore, resolveAuditDbPath } from '../../audit/src/index.js';
 import { appendRunAudit } from './run-audit.js';
 
+const SHELL_BASENAMES = new Set(['sh', 'bash', 'dash', 'zsh', 'ksh', 'ash', 'csh', 'tcsh', 'fish']);
+const SHELL_DISPATCH_BASENAMES = new Set(['env', 'busybox']);
+
+export function invocationRequiresShellCapability(executable, args = []) {
+  const base = (name) => String(name).split(/[\\/]/).pop().replace(/\.exe$/i, '').toLowerCase();
+  if (SHELL_BASENAMES.has(base(executable))) return true;
+  return (
+    SHELL_DISPATCH_BASENAMES.has(base(executable)) &&
+    args.some((arg) => typeof arg === 'string' && SHELL_BASENAMES.has(base(arg)))
+  );
+}
+
 export function killProcessGroup(pgid, signal = 'SIGTERM') {
   if (pgid == null) return false;
   try {
@@ -163,6 +175,11 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     const activePolicy = requestPolicy ?? this.leasePolicy();
     activePolicy.assertExec();
+    // Shell intent expressed through argv mode must still hold the dedicated
+    // process.shell grant: /bin/sh -c <cmd> (directly or via env/busybox) is
+    // the same authority as command-string execution and would otherwise
+    // bypass the exec/shell capability split (audit CGC-2, 2026-11-06).
+    if (invocationRequiresShellCapability(executable, args)) activePolicy.assertShell();
     // commanderd does not transmit or enforce this declared confinement.
     // Never let a label 'os-sandbox' authorize an unrestricted native spawn.
     activePolicy.assertExecConfinement('none');
