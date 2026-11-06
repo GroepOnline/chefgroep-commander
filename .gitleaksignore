@@ -1,0 +1,13 @@
+# Geverifieerde false positives uit de repo-brede security-audit van 2026-11-06
+# (gitleaks git . --redact=0 ; 789 commits).
+# Hex-40 action-SHA-pins matchen de sourcegraph-tokenrule, en de twee overige
+# hits zijn comment-tekst respectievelijk UUID-testfixtures. Elke regel hier is
+# griefte-op-griefte bevestigd: geen echte secrets in de geschiedenis.
+# Nieuwe hits: alleen een regel toevoegen na handmatige verificatie van de
+# trefferregels, nooit rule-breed.
+14e4ae8d885e0e9d883a31c8fe4024ff1bd9fc1e:.github/workflows/mcp-origin-matrix-eval.yml:sourcegraph-access-token:14
+14e4ae8d885e0e9d883a31c8fe4024ff1bd9fc1e:.github/workflows/mcp-origin-matrix-eval.yml:sourcegraph-access-token:18
+4226c2eb5b0a36fde28225443edde8e7c7c3f088:.github/workflows/mcp-graph-recovery-198.yml:sourcegraph-access-token:18
+4226c2eb5b0a36fde28225443edde8e7c7c3f088:.github/workflows/mcp-graph-recovery-198.yml:sourcegraph-access-token:22
+4dc8ce01c88e3a463eb36516188d667b99d55c86:tests/gateway/screenshot.test.mjs:generic-api-key:625
+a12b08d821c6bd44b80cbeb879d29721d93478e3:deploy/linux/check-update.mjs:generic-api-key:8
