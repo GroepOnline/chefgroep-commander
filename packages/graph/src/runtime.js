@@ -58,33 +58,35 @@ function isCommandKey(key) {
 }
 
 function rejectNestedCommand(value, seen) {
-  if (!value || typeof value !== 'object') return;
-  if (seen.has(value)) {
-    throw new GraphDenied(
-      'graph input field is not part of the control graph',
-      'GRAPH_INPUT_REJECTED'
-    );
-  }
-  seen.add(value);
-  if (Array.isArray(value)) {
-    for (const item of value) rejectNestedCommand(item, seen);
-    return;
-  }
-  const proto = Object.getPrototypeOf(value);
-  if (proto !== Object.prototype && proto !== null) {
-    throw new GraphDenied(
-      'graph input field is not part of the control graph',
-      'GRAPH_INPUT_REJECTED'
-    );
-  }
-  for (const key of Reflect.ownKeys(value)) {
-    if (typeof key !== 'string' || isCommandKey(key)) {
+  const pending = [{ value, depth: 0 }];
+  while (pending.length) {
+    const { value: current, depth } = pending.pop();
+    if (!current || typeof current !== 'object') continue;
+    const proto = Object.getPrototypeOf(current);
+    if (
+      seen.has(current) ||
+      depth > 64 ||
+      seen.size >= 256 ||
+      (proto !== Object.prototype &&
+        proto !== null &&
+        !(Array.isArray(current) && proto === Array.prototype))
+    ) {
       throw new GraphDenied(
         'graph input field is not part of the control graph',
         'GRAPH_INPUT_REJECTED'
       );
     }
-    rejectNestedCommand(value[key], seen);
+    seen.add(current);
+    for (const key of Reflect.ownKeys(current)) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, key);
+      if (typeof key !== 'string' || isCommandKey(key) || !Object.hasOwn(descriptor, 'value')) {
+        throw new GraphDenied(
+          'graph input field is not part of the control graph',
+          'GRAPH_INPUT_REJECTED'
+        );
+      }
+      pending.push({ value: descriptor.value, depth: depth + 1 });
+    }
   }
 }
 
@@ -100,13 +102,19 @@ function rejectShape(input) {
     );
   }
   for (const key of Reflect.ownKeys(input)) {
-    if (typeof key !== 'string' || isCommandKey(key) || !ALLOWED_FIELDS.has(key)) {
+    const descriptor = Object.getOwnPropertyDescriptor(input, key);
+    if (
+      typeof key !== 'string' ||
+      isCommandKey(key) ||
+      !ALLOWED_FIELDS.has(key) ||
+      !Object.hasOwn(descriptor, 'value')
+    ) {
       throw new GraphDenied(
         'graph input field is not part of the control graph',
         'GRAPH_INPUT_REJECTED'
       );
     }
-    rejectNestedCommand(input[key], new Set([input]));
+    rejectNestedCommand(descriptor.value, new Set([input]));
   }
 }
 

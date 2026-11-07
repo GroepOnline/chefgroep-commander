@@ -1,4 +1,4 @@
-# ADR-0024: Serverless graph control spine, combo with the resident device leaf
+# ADR-0025: Serverless graph control spine, combo with the resident device leaf
 
 Status: Accepted for source. This does not admit a public Worker deployment and does not move device execution off `commanderd`.
 Date: 2026-11-07

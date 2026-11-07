@@ -10,3 +10,5 @@ Two hosts run the same spine:
 - `worker` is the serverless host (`./worker`). `GET /graph` describes the catalog. `POST /graph/plan` returns the walk, including a commanderd handoff, and does not invoke the device. The entry accepts only loopback URLs.
 
 The graph checks explicit addressing. It does not grant capabilities, read command text, or replace host policy. Fields outside the control input are rejected so command text, environment, and secrets never enter the walk. An allowlisted source-graph module id can be visited as a control step. Any other id from that document fails closed. Each step digest covers the previous digest, so a substituted middle step changes every later digest. The resident leaf is on the chain and is not invoked.
+
+The Worker reads at most 16 KiB of UTF-8 request bytes, including chunked or understated-length bodies, and cancels oversized streams. Invalid JSON, invalid UTF-8, and excessive input nesting fail closed. Method errors advertise the method accepted by that exact route.

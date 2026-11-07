@@ -2,7 +2,7 @@
 
 The five generated outputs live here (`agent-graph.json`, `.dot`, `.html`) and in `wiki/Agent-Graph.md` and `wiki/Code-Graph.md`. They are generated from first-party tracked source. The old manual code graph is preserved as `wiki/Code-Graph-2026-09-09-Archive.md` and is explicitly historical.
 
-This source graph is not the execution graph. `packages/graph` is the serverless control spine (ADR-0024). Projecting this document marks it non-executable. Do not route a device from a node in this file.
+This source graph is not the execution graph. `packages/graph` is the serverless control spine (ADR-0025). Projecting this document marks it non-executable. Do not route a device from a node in this file.
 
 ## Read and reproduce
 

@@ -20,9 +20,9 @@
 | Need                                                     | Document                                                   |
 | -------------------------------------------------------- | ---------------------------------------------------------- |
 | First-party gateway, daemon, protocol and provider seams | [Architecture](ARCHITECTURE.md)                            |
-| Serverless control graph and combo host                  | [ADR-0024](adr/ADR-0024-serverless-graph-control-plane.md) |
-| Allowlisted source-graph control steps                   | [ADR-0025](adr/ADR-0025-source-graph-control-allowlist.md) |
-| Hash-chained serverless graph walk                       | [ADR-0026](adr/ADR-0026-graph-walk-hash-chain.md)          |
+| Serverless control graph and combo host                  | [ADR-0025](adr/ADR-0025-serverless-graph-control-plane.md) |
+| Allowlisted source-graph control steps                   | [ADR-0026](adr/ADR-0026-source-graph-control-allowlist.md) |
+| Hash-chained serverless graph walk                       | [ADR-0027](adr/ADR-0027-graph-walk-hash-chain.md)          |
 | Identity, capabilities, egress and audit trust           | [Security](SECURITY.md)                                    |
 | Existing-device vs sandbox semantics                     | [Operating Model](OPERATING-MODEL.md)                      |
 | Versioned wire contract                                  | [Protocol v1](protocol/v1.md)                              |

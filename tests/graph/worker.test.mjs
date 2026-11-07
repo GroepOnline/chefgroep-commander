@@ -132,3 +132,137 @@ test('the worker rejects public hosts, smuggled fields, and PID-only plans', asy
   assert.equal(pid.status, 400);
   assert.equal((await pid.json()).code, 'PID_ONLY_ROUTING_FORBIDDEN');
 });
+
+test('worker method failures advertise only the method accepted by the route', async () => {
+  for (const [route, method, allowed] of [
+    ['/graph', 'POST', 'GET'],
+    ['/graph/plan', 'GET', 'POST'],
+    ['/graph/plan', 'DELETE', 'POST'],
+  ]) {
+    const response = await graphFetch(request(`http://localhost${route}`, { method }));
+    assert.equal(response.status, 405);
+    assert.equal(response.headers.get('allow'), allowed);
+  }
+});
+
+test('worker enforces the byte limit with absent or understated content-length', async () => {
+  const body = JSON.stringify({ operation: 'graph.plan', principal_id: 'é'.repeat(9000) });
+  assert.ok(body.length < 16 * 1024);
+  for (const length of [undefined, '1']) {
+    const response = await graphFetch(
+      new Request('http://localhost/graph/plan', {
+        method: 'POST',
+        body,
+        headers: length === undefined ? {} : { 'content-length': length },
+      })
+    );
+    assert.equal(response.status, 413);
+    assert.equal((await response.json()).code, 'GRAPH_INPUT_REJECTED');
+  }
+});
+
+test('worker accepts exactly the byte limit and rejects an invalid declaration', async () => {
+  const body = JSON.stringify({ operation: 'graph.plan' }).padEnd(16 * 1024, ' ');
+  assert.equal(
+    (
+      await graphFetch(
+        new Request('http://localhost/graph/plan', {
+          method: 'POST',
+          body,
+        })
+      )
+    ).status,
+    200
+  );
+  for (const length of ['-1', 'NaN', '1.5', '16385']) {
+    const response = await graphFetch(
+      new Request('http://localhost/graph/plan', {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-length': length },
+      })
+    );
+    assert.equal(response.status, length === '16385' ? 413 : 400);
+  }
+});
+
+test('worker cancels an oversized stream before consuming its remaining body', async () => {
+  let pulls = 0;
+  let cancelled = false;
+  const body = new ReadableStream(
+    {
+      pull(controller) {
+        pulls += 1;
+        controller.enqueue(new Uint8Array(8 * 1024));
+        if (pulls === 10) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      },
+    },
+    { highWaterMark: 0 }
+  );
+  const response = await graphFetch(
+    new Request('http://localhost/graph/plan', {
+      method: 'POST',
+      body,
+      duplex: 'half',
+    })
+  );
+  assert.equal(response.status, 413);
+  assert.equal(pulls, 3);
+  assert.equal(cancelled, true);
+});
+
+test('worker reads split UTF-8 and rejects malformed or failed body streams', async () => {
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({ operation: 'graph.plan', principal_id: 'é' })
+  );
+  let offset = 0;
+  const body = new ReadableStream({
+    pull(controller) {
+      if (offset === bytes.length) controller.close();
+      else controller.enqueue(bytes.slice(offset, ++offset));
+    },
+  });
+  assert.equal(
+    (
+      await graphFetch(
+        new Request('http://localhost/graph/plan', {
+          method: 'POST',
+          body,
+          duplex: 'half',
+        })
+      )
+    ).status,
+    200
+  );
+  for (const body of [
+    new Uint8Array([0xff]),
+    new ReadableStream({
+      start(controller) {
+        controller.error(new Error('test stream failed'));
+      },
+    }),
+  ]) {
+    const response = await graphFetch(
+      new Request('http://localhost/graph/plan', {
+        method: 'POST',
+        body,
+        duplex: 'half',
+      })
+    );
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).code, 'GRAPH_INPUT_REJECTED');
+  }
+});
+
+test('deeply nested rejected input does not overflow the runtime stack', async () => {
+  const body =
+    '{"operation":"graph.plan","capabilities":' + '['.repeat(6000) + '0' + ']'.repeat(6000) + '}';
+  const response = await graphFetch(
+    new Request('http://localhost/graph/plan', { method: 'POST', body })
+  );
+  assert.equal(response.status, 400);
+  assert.equal((await response.json()).code, 'GRAPH_INPUT_REJECTED');
+});

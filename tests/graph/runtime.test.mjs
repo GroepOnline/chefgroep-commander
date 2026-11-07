@@ -36,11 +36,23 @@ test('the catalog is mostly serverless and idle walks cost nothing', () => {
 
 test('the runtime refuses to own the resident leaf', () => {
   assert.throws(
-    () => createGraphRuntime({ host: 'worker', residentHandler() {} }),
+    () =>
+      createGraphRuntime({
+        host: 'worker',
+        residentHandler() {
+          throw new Error('must not run');
+        },
+      }),
     (err) => err instanceof GraphDenied && err.code === 'GRAPH_RESIDENT_REJECTED'
   );
   assert.throws(
-    () => createGraphRuntime({ host: 'gateway', residentHandler() {} }),
+    () =>
+      createGraphRuntime({
+        host: 'gateway',
+        residentHandler() {
+          throw new Error('must not run');
+        },
+      }),
     (err) => err instanceof GraphDenied && err.code === 'GRAPH_RESIDENT_REJECTED'
   );
   assert.throws(
@@ -235,6 +247,29 @@ test('command text is rejected before a walk can accept it', async () => {
   const plan = await runtime.walk({ operation: 'machine.run', device_id: 'dev-a' });
   assert.equal(JSON.stringify(plan).includes(marker), false);
   assert.equal(Object.hasOwn(plan, 'command'), false);
+});
+
+test('input validation rejects hidden array fields and never invokes accessors', async () => {
+  const runtime = createGraphRuntime({ host: 'worker' });
+  const capabilities = ['files.read'];
+  Object.defineProperty(capabilities, 'command', { value: 'never accept command text' });
+  await assert.rejects(
+    () => runtime.walk({ operation: 'graph.plan', capabilities }),
+    (err) => err.code === 'GRAPH_INPUT_REJECTED'
+  );
+  let calls = 0;
+  const input = { operation: 'graph.plan' };
+  Object.defineProperty(input, 'principal_id', {
+    get() {
+      calls += 1;
+      return 'operator';
+    },
+  });
+  await assert.rejects(
+    () => runtime.walk(input),
+    (err) => err.code === 'GRAPH_INPUT_REJECTED'
+  );
+  assert.equal(calls, 0);
 });
 
 test('device_id is never rewritten', async () => {

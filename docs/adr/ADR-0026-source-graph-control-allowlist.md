@@ -1,11 +1,11 @@
-# ADR-0025: Allowlisted source-graph control steps
+# ADR-0026: Allowlisted source-graph control steps
 
 Status: Proposed
 Date: 2026-11-07
 
 ## Context
 
-ADR-0024 makes `docs/graph/agent-graph.json` evidence. Projecting that document sets `authority: false` and `executable: false`, and a source-graph node is not an operation. The inventory is still the map of declared clients, modules, tools, jobs, and tests. A control walk needs a way to name a few of those nodes without turning the rest of the file into a route table.
+ADR-0025 makes `docs/graph/agent-graph.json` evidence. Projecting that document sets `authority: false` and `executable: false`, and a source-graph node is not an operation. The inventory is still the map of declared clients, modules, tools, jobs, and tests. A control walk needs a way to name a few of those nodes without turning the rest of the file into a route table.
 
 The generator's own evidence policy says imports and declarations are not live calls. Following source-graph edges, or treating every `module:*` and `tool:*` id as executable, would invent runtime that the document does not prove.
 
@@ -43,5 +43,5 @@ Source-graph edges are not walked. The allowlist is code, not a projection of ne
 - Control plans can name a declared serverless step from the source inventory without making that inventory an authority or a device route.
 - Adding a source node to the allowlist that is missing from `docs/graph/agent-graph.json` fails projection closed.
 - Renaming one of the four modules fails the projection test until the allowlist is updated on purpose.
-- This ADR is Proposed. ADR-0024 remains the accepted decision that the source document is not execution authority and that `commanderd` stays the resident leaf. Accepting this ADR is the review step that admits the allowlisted exception.
+- This ADR is Proposed. ADR-0025 remains the accepted decision that the source document is not execution authority and that `commanderd` stays the resident leaf. Accepting this ADR is the review step that admits the allowlisted exception.
 - No public bind and no egress are added. The Worker entry stays loopback-only.

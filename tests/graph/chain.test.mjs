@@ -9,6 +9,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const GENESIS = '0'.repeat(64);
 const CLOSED_KEYS = ['decision', 'device_id', 'id', 'operation', 'previous', 'residency'];
 
+test('the first control step matches the independently reproducible ADR vector', async () => {
+  const plan = await createGraphRuntime({ host: 'worker' }).walk({ operation: 'graph.plan' });
+  assert.equal(
+    plan.steps[0].digest,
+    '4caa21bfd8de2184dd826ff9dc19d5d5f42d2371d3a11d3f2a4811347ef52f50'
+  );
+});
+
 function canonical(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`;
