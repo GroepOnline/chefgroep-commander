@@ -109,6 +109,8 @@ function requireEffectDevice(input) {
   }
 }
 
+export const GRAPH_CHAIN_GENESIS = '0'.repeat(64);
+
 function canonical(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`;
@@ -130,6 +132,30 @@ function step(id, extra = {}) {
     invoked: node.residency === 'serverless',
     ...extra,
   };
+}
+
+// Preimage keys are exactly previous, id, residency, operation, device_id, decision.
+// Command text, env, stdin, secrets, principals, and capability lists stay out.
+async function chainWalk(steps, closed) {
+  let previous = GRAPH_CHAIN_GENESIS;
+  const chained = [];
+  for (const item of steps) {
+    const digest = await sha256hex(
+      canonical({
+        previous,
+        id: item.id,
+        residency: item.residency,
+        operation: closed.operation,
+        device_id: closed.device_id,
+        decision: closed.decision,
+      })
+    );
+    const next = { ...item, previous, digest };
+    if (item.id === 'audit') next.audit_sha256 = digest;
+    chained.push(next);
+    previous = digest;
+  }
+  return { steps: chained, chain_head: previous };
 }
 
 export function createGraphRuntime(options = {}) {
@@ -165,6 +191,7 @@ export function createGraphRuntime(options = {}) {
     }
     const principalId = readPrincipal(input);
     const capabilityCount = readCapabilities(input);
+    const decision = kind === 'effect' ? 'handoff' : 'settled';
     const steps = [
       step('ingress', { operation }),
       step('identity', { principal_id: principalId, authority: 'host' }),
@@ -185,19 +212,11 @@ export function createGraphRuntime(options = {}) {
         step('route', { device_id: deviceId, leaf: 'commanderd', rerouted: false })
       );
     }
-    const decision = kind === 'effect' ? 'handoff' : 'settled';
     const leaf = kind === 'effect' ? 'commanderd' : null;
-    const audit = {
-      schema: GRAPH_SCHEMA,
-      operation,
-      device_id: deviceId,
-      principal_id: principalId,
-      decision,
-      leaf,
-    };
-    steps.push(step('audit', { audit_sha256: await sha256hex(canonical(audit)) }));
+    steps.push(step('audit'));
     if (kind === 'effect') steps.push(step('commanderd', { device_id: deviceId }));
-    const invocationCost = steps.reduce((sum, item) => sum + item.invocation_cost, 0);
+    const chained = await chainWalk(steps, { operation, device_id: deviceId, decision });
+    const invocationCost = chained.steps.reduce((sum, item) => sum + item.invocation_cost, 0);
     return {
       schema: GRAPH_SCHEMA,
       host,
@@ -211,8 +230,9 @@ export function createGraphRuntime(options = {}) {
       resident_invoked: false,
       idle_invocation_cost: 0,
       invocation_cost: invocationCost,
-      steps,
-      audit_sha256: steps.find((item) => item.id === 'audit').audit_sha256,
+      steps: chained.steps,
+      chain_head: chained.chain_head,
+      audit_sha256: chained.steps.find((item) => item.id === 'audit').digest,
     };
   }
 

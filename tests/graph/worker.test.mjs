@@ -18,9 +18,15 @@ function request(url, { method = 'GET', body } = {}) {
   });
 }
 
-test('the worker entry has no outbound fetch', () => {
+test('the worker entry has no outbound fetch and does not load node:crypto', () => {
   assert.equal(workerSource.includes('fetch('), false);
   assert.equal(workerSource.includes('https://'), false);
+  assert.equal(workerSource.includes('node:crypto'), false);
+  const runtimeSource = fs.readFileSync(
+    path.join(path.dirname(fileURLToPath(import.meta.url)), '../../packages/graph/src/runtime.js'),
+    'utf8'
+  );
+  assert.equal(runtimeSource.includes('node:crypto'), false);
 });
 
 test('loopback describe is the serverless catalog', async () => {

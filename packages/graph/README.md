@@ -10,3 +10,5 @@ Two hosts run the same spine:
 - `worker` is the serverless host (`./worker`). `GET /graph` describes the catalog. `POST /graph/plan` returns the walk, including a commanderd handoff, and does not invoke the device. The entry accepts only loopback URLs.
 
 The graph checks explicit addressing. It does not grant capabilities, read command text, or replace host policy. Fields outside the control input are rejected so command text, environment, and secrets never enter the walk.
+
+Each walk step has a SHA-256 digest over the previous digest, the step id, the residency, and the closed audit fields `operation`, `device_id`, and `decision`. The first previous digest is 64 zero hex characters. Digests use Web Crypto so the Worker entry does not load `node:crypto`. The resident `commanderd` step is on the chain and is not invoked.

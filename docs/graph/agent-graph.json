@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7a6eafd65b8c7351be199f5d9aac8c3e2670868625db0480fdcd85206b976983",
+  "input_sha256": "25ab2d8db4eed584c724a5182a977f2efd642c88286e64df26ff695ead44284a",
   "source_files": 175,
-  "test_files": 200,
+  "test_files": 201,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1379,6 +1379,14 @@
       "label": "golden/session-env.test.mjs",
       "kind": "test",
       "source": "tests/golden/session-env.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/chain.test.mjs",
+      "label": "graph/chain.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/chain.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4477,6 +4485,18 @@
         {
           "path": "tests/gateway/webmcp.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/chain.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/chain.test.mjs",
+          "line": 6
         }
       ]
     },

@@ -8,4 +8,4 @@ export {
   GRAPH_SCHEMA,
 } from './catalog.js';
 export { projectSourceGraph } from './project.js';
-export { GraphDenied, createGraphRuntime } from './runtime.js';
+export { GRAPH_CHAIN_GENESIS, GraphDenied, createGraphRuntime } from './runtime.js';
