@@ -27,14 +27,15 @@ async function withJob({ trusted = false, capabilities = [], ...supervisorOpts }
 test('direct supervisor command-string is denied without process.shell', async () => {
   await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
     assert.throws(
-      () => supervisor.spawnSync({
-        device_id,
-        session_id: session.session_id,
-        command: 'printf denied',
-        shell: '/bin/sh',
-        timeoutMs: 5000,
-      }),
-      (error) => error instanceof PolicyDeniedError && /process.shell/.test(error.message),
+      () =>
+        supervisor.spawnSync({
+          device_id,
+          session_id: session.session_id,
+          command: 'printf denied',
+          shell: '/bin/sh',
+          timeoutMs: 5000,
+        }),
+      (error) => error instanceof PolicyDeniedError && /process.shell/.test(error.message)
     );
     assert.equal(supervisor.jobs.size, 0, 'denied request must never spawn a job');
   });
@@ -45,22 +46,24 @@ test('argv-mode shell intent requires the dedicated process.shell grant', async 
   // process.shell; /bin/sh -c must not bypass the exec/shell split (CGC-2).
   await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
     assert.throws(
-      () => supervisor.prepareExec({
-        device_id,
-        session_id: session.session_id,
-        executable: '/bin/sh',
-        args: ['-c', 'printf bypass'],
-      }),
-      (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message),
+      () =>
+        supervisor.prepareExec({
+          device_id,
+          session_id: session.session_id,
+          executable: '/bin/sh',
+          args: ['-c', 'printf bypass'],
+        }),
+      (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message)
     );
     assert.throws(
-      () => supervisor.prepareExec({
-        device_id,
-        session_id: session.session_id,
-        executable: '/usr/bin/env',
-        args: ['bash', '-lc', 'printf bypass'],
-      }),
-      (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message),
+      () =>
+        supervisor.prepareExec({
+          device_id,
+          session_id: session.session_id,
+          executable: '/usr/bin/env',
+          args: ['bash', '-lc', 'printf bypass'],
+        }),
+      (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message)
     );
     // prepareExec does not spawn; direct spawnSync is tested separately below.
     // Non-shell argv execution stays permitted under the same policy.
@@ -76,17 +79,18 @@ test('argv-mode shell intent requires the dedicated process.shell grant', async 
 test('sandboxed exec is denied when the backend cannot enforce OS isolation', async () => {
   await withJob({ capabilities: ['process.shell'] }, async ({ supervisor, session, device_id }) => {
     assert.throws(
-      () => supervisor.spawnSync({
-        device_id,
-        session_id: session.session_id,
-        executable: process.execPath,
-        args: ['-p', '2 + 3'],
-        timeoutMs: 5000,
-      }),
+      () =>
+        supervisor.spawnSync({
+          device_id,
+          session_id: session.session_id,
+          executable: process.execPath,
+          args: ['-p', '2 + 3'],
+          timeoutMs: 5000,
+        }),
       (error) =>
         error instanceof PolicyDeniedError &&
         /process\.exec:sandboxed/.test(error.message) &&
-        /restrictions/.test(error.message),
+        /restrictions/.test(error.message)
     );
     assert.equal(supervisor.jobs.size, 0, 'denied sandboxed request must never spawn a job');
     assert.throws(
@@ -97,8 +101,9 @@ test('sandboxed exec is denied when the backend cannot enforce OS isolation', as
           executable: process.execPath,
           args: ['-p', '1'],
         }),
-      (error) => error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
-      'prepareExec must deny before the native backend is invoked',
+      (error) =>
+        error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
+      'prepareExec must deny before the native backend is invoked'
     );
     assert.throws(
       () =>
@@ -108,7 +113,7 @@ test('sandboxed exec is denied when the backend cannot enforce OS isolation', as
           command: 'printf denied',
         }),
       (error) => error instanceof PolicyDeniedError,
-      'prepareRun must deny before the native backend is invoked',
+      'prepareRun must deny before the native backend is invoked'
     );
   });
 });
@@ -133,7 +138,7 @@ test('sandboxed denial reports the missing process.exec grant, not the backend g
         error instanceof PolicyDeniedError &&
         /denied process\.exec:sandboxed for principal/.test(error.message) &&
         !/restrictions/.test(error.message),
-      'a policy that never granted process.exec must fail on the capability check',
+      'a policy that never granted process.exec must fail on the capability check'
     );
     assert.equal(supervisor.jobs.size, 0);
   });
@@ -155,67 +160,77 @@ test('argv execution stays permitted under the ambient trusted class', async () 
 test('os-sandbox declaration is not enforcement for delegated commanderd', async () => {
   await withJob({ execConfinement: 'os-sandbox' }, async ({ supervisor, session, device_id }) => {
     assert.throws(
-      () => supervisor.prepareExec({
-        device_id,
-        session_id: session.session_id,
-        executable: process.execPath,
-        args: ['-p', '1'],
-      }),
-      (error) => error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
-      'the unimplemented native OS sandbox must deny before commanderd spawn',
+      () =>
+        supervisor.prepareExec({
+          device_id,
+          session_id: session.session_id,
+          executable: process.execPath,
+          args: ['-p', '1'],
+        }),
+      (error) =>
+        error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
+      'the unimplemented native OS sandbox must deny before commanderd spawn'
     );
     assert.throws(
-      () => supervisor.spawnSync({
-        device_id,
-        session_id: session.session_id,
-        executable: process.execPath,
-        args: ['-p', '2 + 3'],
-        timeoutMs: 5000,
-      }),
-      (error) => error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message),
+      () =>
+        supervisor.spawnSync({
+          device_id,
+          session_id: session.session_id,
+          executable: process.execPath,
+          args: ['-p', '2 + 3'],
+          timeoutMs: 5000,
+        }),
+      (error) => error instanceof PolicyDeniedError && /process\.exec:sandboxed/.test(error.message)
     );
     assert.equal(supervisor.jobs.size, 0);
   });
 });
 
 test('trusted execution can still prepare delegated argv', async () => {
-  await withJob({ trusted: true, execConfinement: 'os-sandbox' }, async ({ supervisor, session, device_id }) => {
-    const prepared = supervisor.prepareExec({
-      device_id,
-      session_id: session.session_id,
-      executable: process.execPath,
-      args: ['-p', '1'],
-    });
-    assert.equal(prepared.executable, process.execPath);
-    assert.deepEqual(prepared.args, ['-p', '1']);
-  });
+  await withJob(
+    { trusted: true, execConfinement: 'os-sandbox' },
+    async ({ supervisor, session, device_id }) => {
+      const prepared = supervisor.prepareExec({
+        device_id,
+        session_id: session.session_id,
+        executable: process.execPath,
+        args: ['-p', '1'],
+      });
+      assert.equal(prepared.executable, process.execPath);
+      assert.deepEqual(prepared.args, ['-p', '1']);
+    }
+  );
 });
 
 test('explicit process.shell capability permits a command-string under trusted class', async () => {
-  await withJob({ trusted: true, capabilities: ['process.shell'] }, async ({ supervisor, session, device_id }) => {
-    const { result } = await supervisor.run({
-      device_id,
-      session_id: session.session_id,
-      command: 'printf allowed',
-      shell: '/bin/sh',
-      timeoutMs: 5000,
-    });
-    assert.equal(result.stdout.trim(), 'allowed');
-  });
+  await withJob(
+    { trusted: true, capabilities: ['process.shell'] },
+    async ({ supervisor, session, device_id }) => {
+      const { result } = await supervisor.run({
+        device_id,
+        session_id: session.session_id,
+        command: 'printf allowed',
+        shell: '/bin/sh',
+        timeoutMs: 5000,
+      });
+      assert.equal(result.stdout.trim(), 'allowed');
+    }
+  );
 });
 
 test('malformed stdin never launches a process', async () => {
   await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
     assert.throws(
-      () => supervisor.run({
-        device_id,
-        session_id: session.session_id,
-        executable: process.execPath,
-        args: ['-e', 'process.exit(0)'],
-        stdin: { unexpected: true },
-        timeoutMs: 5000,
-      }),
-      /stdin must be a string/,
+      () =>
+        supervisor.run({
+          device_id,
+          session_id: session.session_id,
+          executable: process.execPath,
+          args: ['-e', 'process.exit(0)'],
+          stdin: { unexpected: true },
+          timeoutMs: 5000,
+        }),
+      /stdin must be a string/
     );
     assert.equal(supervisor.jobs.size, 0, 'invalid stdin must not spawn a child');
   });
@@ -230,11 +245,16 @@ test('direct spawnSync rejects shell argv before job registration', async () => 
       ['/usr/bin/timeout', ['5', 'sh', '-c', 'printf denied']],
     ]) {
       assert.throws(
-        () => supervisor.spawnSync({
-          device_id, session_id: session.session_id, executable, args, timeoutMs: 5000,
-        }),
-        (error) => error instanceof PolicyDeniedError && /process\\.shell/.test(error.message),
-        `direct spawnSync must deny ${executable} ${args.join(' ')}`,
+        () =>
+          supervisor.spawnSync({
+            device_id,
+            session_id: session.session_id,
+            executable,
+            args,
+            timeoutMs: 5000,
+          }),
+        (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message),
+        `direct spawnSync must deny ${executable} ${args.join(' ')}`
       );
       assert.equal(supervisor.jobs.size, 0, 'denied execution must not register a job');
     }
@@ -258,7 +278,11 @@ test('shell classification covers supported Windows shells and command wrappers'
     ['env', ['nohup', 'sh', '-c', 'echo denied']],
   ];
   for (const [command, args] of shellCases) {
-    assert.equal(invocationRequiresShellCapability(command, args), true, `${command}: ${args.join(' ')}`);
+    assert.equal(
+      invocationRequiresShellCapability(command, args),
+      true,
+      `${command}: ${args.join(' ')}`
+    );
   }
   const normalCases = [
     ['env', ['printf', 'sh']],
@@ -271,15 +295,22 @@ test('shell classification covers supported Windows shells and command wrappers'
     [process.execPath, ['-p', '2+3']],
   ];
   for (const [command, args] of normalCases) {
-    assert.equal(invocationRequiresShellCapability(command, args), false, `${command}: ${args.join(' ')}`);
+    assert.equal(
+      invocationRequiresShellCapability(command, args),
+      false,
+      `${command}: ${args.join(' ')}`
+    );
   }
 });
 
 test('trusted argv execution remains permitted by direct spawnSync', async () => {
   await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
     const job = supervisor.spawnSync({
-      device_id, session_id: session.session_id,
-      executable: process.execPath, args: ['-p', '2 + 3'], timeoutMs: 5000,
+      device_id,
+      session_id: session.session_id,
+      executable: process.execPath,
+      args: ['-p', '2 + 3'],
+      timeoutMs: 5000,
     });
     const result = await supervisor.waitFor(job);
     assert.equal(result.stdout.trim(), '5');
