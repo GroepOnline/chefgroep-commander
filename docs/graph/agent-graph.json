@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7a6eafd65b8c7351be199f5d9aac8c3e2670868625db0480fdcd85206b976983",
+  "input_sha256": "9bb5c8d63835c803082864593fa6764b20484fefb6dde58932517c2e82a486d8",
   "source_files": 175,
-  "test_files": 200,
+  "test_files": 201,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1383,6 +1383,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/graph/address-agreement.test.mjs",
+      "label": "graph/address-agreement.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/address-agreement.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/graph/gateway-combo.test.mjs",
       "label": "graph/gateway-combo.test.mjs",
       "kind": "test",
@@ -2619,6 +2627,10 @@
       "status": "source-verified",
       "evidence": [
         {
+          "path": "packages/gateway/src/address.mjs",
+          "line": 1
+        },
+        {
           "path": "packages/gateway/src/server.mjs",
           "line": 8
         }
@@ -2700,7 +2712,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/address.mjs",
-          "line": 1
+          "line": 2
         }
       ]
     },
@@ -4477,6 +4489,46 @@
         {
           "path": "tests/gateway/webmcp.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/address-agreement.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/address-agreement.test.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/address-agreement.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/address-agreement.test.mjs",
+          "line": 7
+        },
+        {
+          "path": "tests/graph/address-agreement.test.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/address-agreement.test.mjs",
+      "to": "module:packages/protocol",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/address-agreement.test.mjs",
+          "line": 9
         }
       ]
     },

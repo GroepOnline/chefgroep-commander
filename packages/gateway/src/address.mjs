@@ -1,41 +1,23 @@
-import {
-  AddressError,
-  formatAddress,
-  isPidOnlyRoute,
-  makeAddress,
-  newId,
-} from '../../protocol/src/index.js';
+import { gateEffectAddress } from '../../graph/src/index.js';
+import { newId } from '../../protocol/src/index.js';
 
-/** Tool-arg gate: device_id required; PID is never a route key. */
+/**
+ * Effect-tool address. Segment acceptance is the graph gate.
+ * Omitted session_id stays ses_default; omitted job_id stays a new job id.
+ */
 export function requireDeviceAddress(params = {}) {
-  const deviceId = typeof params.device_id === 'string' ? params.device_id.trim() : '';
-  const sessionId = typeof params.session_id === 'string' ? params.session_id.trim() : '';
-  const jobId = typeof params.job_id === 'string' ? params.job_id.trim() : '';
-  const pid = params.pid;
-
-  if (!deviceId) {
-    const err = new Error(
-      pid || isPidOnlyRoute(pid)
-        ? 'PID_ONLY_ROUTING_FORBIDDEN: pid is a local attribute; device_id is required'
-        : 'device_id is required',
-    );
-    err.code = pid ? 'PID_ONLY_ROUTING_FORBIDDEN' : 'MISSING_DEVICE_ID';
-    throw err;
-  }
-
-  try {
-    const address = makeAddress({
-      device_id: deviceId,
-      session_id: sessionId || 'ses_default',
-      job_id: jobId || newId('job'),
-    });
-    return { ...address, address: formatAddress(address) };
-  } catch (err) {
-    if (err instanceof AddressError) {
-      const wrapped = new Error(err.message);
-      wrapped.code = 'INVALID_ADDRESS';
-      throw wrapped;
-    }
-    throw err;
-  }
+  const accepted = gateEffectAddress({
+    device_id: params.device_id,
+    session_id: params.session_id,
+    job_id: params.job_id,
+    pid: params.pid,
+  });
+  const session_id = accepted.session_id || 'ses_default';
+  const job_id = accepted.job_id || newId('job');
+  return {
+    device_id: accepted.device_id,
+    session_id,
+    job_id,
+    address: `${accepted.device_id}/${session_id}/${job_id}`,
+  };
 }

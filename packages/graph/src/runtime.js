@@ -109,6 +109,18 @@ function requireEffectDevice(input) {
   }
 }
 
+/** Effect-tool segment gate. Session and job defaults stay with the caller. */
+export function gateEffectAddress(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new GraphDenied('graph input must be an object', 'GRAPH_INPUT_REJECTED');
+  }
+  return {
+    device_id: requireEffectDevice(input),
+    session_id: optionalSegment('session_id', input.session_id),
+    job_id: optionalSegment('job_id', input.job_id),
+  };
+}
+
 function canonical(value) {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(',')}]`;
@@ -177,9 +189,10 @@ export function createGraphRuntime(options = {}) {
     let sessionId = null;
     let jobId = null;
     if (kind === 'effect') {
-      deviceId = requireEffectDevice(input);
-      sessionId = optionalSegment('session_id', input.session_id);
-      jobId = optionalSegment('job_id', input.job_id);
+      const accepted = gateEffectAddress(input);
+      deviceId = accepted.device_id;
+      sessionId = accepted.session_id;
+      jobId = accepted.job_id;
       steps.push(
         step('address', { device_id: deviceId }),
         step('route', { device_id: deviceId, leaf: 'commanderd', rerouted: false })
