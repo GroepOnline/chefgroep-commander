@@ -18,4 +18,4 @@ The writer is not a catalog node, has no idle cost, and is not required to produ
 - Gateway and Worker hosts that do not pass `receiptDir` keep today's behavior.
 - A configured directory that cannot be appended fails the walk after the plan is computed, so a requested receipt is not silently dropped.
 - Command text never becomes a receipt field because it is rejected before a plan exists and is not copied onto the line.
-- `packages/graph/src/receipt.js` is outside the root `lint` `node --check` list until the coordinator adds it.
+- The writer lives in `packages/graph/src/runtime.js`, which is already on the root `lint` list. It is not a separate module and not a catalog node.

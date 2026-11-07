@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { AddressError, assertSegment, isPidOnlyRoute } from '../../protocol/src/address.js';
 import {
   CONTROL_OPERATIONS,
@@ -8,7 +10,6 @@ import {
   GRAPH_NODES,
   GRAPH_SCHEMA,
 } from './catalog.js';
-import { appendPlanReceipt } from './receipt.js';
 
 const EFFECT = new Set(EFFECT_OPERATIONS);
 const CONTROL = new Set(CONTROL_OPERATIONS);
@@ -22,6 +23,20 @@ const ALLOWED_FIELDS = new Set([
   'capabilities',
 ]);
 const CAPABILITY_RE = /^[a-z][a-z0-9._:-]{0,63}$/;
+export const PLAN_RECEIPT_FILE = 'plan-receipts.jsonl';
+const RECEIPT_KEYS = Object.freeze(['operation', 'device_id', 'decision', 'audit_sha256']);
+
+export function planReceiptLine(record) {
+  const line = {};
+  for (const key of RECEIPT_KEYS) line[key] = record[key] ?? null;
+  return `${JSON.stringify(line)}\n`;
+}
+
+export function appendPlanReceipt(dir, record) {
+  const line = planReceiptLine(record);
+  fs.appendFileSync(path.join(dir, PLAN_RECEIPT_FILE), line, { encoding: 'utf8', flag: 'a' });
+  return line;
+}
 
 export class GraphDenied extends Error {
   constructor(message, code) {

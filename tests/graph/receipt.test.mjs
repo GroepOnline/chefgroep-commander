@@ -4,8 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { GRAPH_NODES } from '../../packages/graph/src/catalog.js';
-import { PLAN_RECEIPT_FILE } from '../../packages/graph/src/receipt.js';
-import { GraphDenied, createGraphRuntime } from '../../packages/graph/src/runtime.js';
+import {
+  GraphDenied,
+  PLAN_RECEIPT_FILE,
+  createGraphRuntime,
+} from '../../packages/graph/src/runtime.js';
 
 const COMMAND = 'echo receipt-must-not-store-this-command';
 

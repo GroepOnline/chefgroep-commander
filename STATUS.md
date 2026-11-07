@@ -6,7 +6,6 @@
 
 ## Owned paths
 
-- `packages/graph/src/receipt.js`
 - `packages/graph/src/runtime.js`
 - `packages/graph/src/index.js`
 - `packages/graph/README.md`
@@ -22,7 +21,8 @@
 
 ## Lint gaps
 
-- `packages/graph/src/receipt.js` is not in the root `package.json` `lint` `node --check` list. `node --check packages/graph/src/receipt.js` passes locally. Coordinator needs to add that path. Baker did not edit `package.json` scripts or `.husky/`.
+- None for this slice. The receipt writer is in `packages/graph/src/runtime.js`, which is already on the root `lint` `node --check` list. `tests/graph/receipt.test.mjs` is already covered by the `tests/graph/*.test.mjs` entry in `npm test`. Root `package.json` scripts and `.husky/` were not edited.
+- A separate `packages/graph/src/receipt.js` was rejected because `tests/ci/lint-coverage.test.mjs` fails the pre-push suite until the coordinator adds the path, and this baker cannot edit the lint script.
 
 ## Alternatives rejected
 
