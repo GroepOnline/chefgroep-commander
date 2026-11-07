@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
+import { createGraphRuntime } from '../../graph/src/index.js';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp-version.mjs';
 import {
@@ -497,10 +498,13 @@ function spaceCallerIdentity(identity) {
  * idempotency keys keep working.
  */
 function spaceOwnerPrincipal(principalId) {
-  return 'oauth:' + crypto
-    .createHash('sha256')
-    .update('commander-space-owner-v1\0' + principalId)
-    .digest('hex');
+  return (
+    'oauth:' +
+    crypto
+      .createHash('sha256')
+      .update('commander-space-owner-v1\0' + principalId)
+      .digest('hex')
+  );
 }
 
 function toolsList({ targetFabric = null, targetExecutionEnabled = false } = {}) {
@@ -757,6 +761,7 @@ function toolsList({ targetFabric = null, targetExecutionEnabled = false } = {})
 export function createGateway(options) {
   const deviceId = options.deviceId;
   if (!deviceId) throw new Error('createGateway requires deviceId');
+  const graphRuntime = createGraphRuntime({ host: 'gateway' });
   const cwd = options.cwd;
   const { host, fleetHost } = resolveGatewayBind(options, options.env);
   const authorizationServer = resolveAuthorizationServer(options, options.env);
@@ -777,9 +782,13 @@ export function createGateway(options) {
   const targetExecutionEnabled = options.targetExecutionEnabled === true;
   // SPACE command admission needs a per-caller identity. A shared bearer is one
   // secret for every holder, so it cannot carry sandbox ownership.
-  if (targetExecutionEnabled && (!options.targetFabric || typeof options.targetFabric.executeCommand !== 'function' ||
-      !oauth)) {
-    throw new Error('target.execute requires an OAuth-authenticated gateway and an admitted target executor');
+  if (
+    targetExecutionEnabled &&
+    (!options.targetFabric || typeof options.targetFabric.executeCommand !== 'function' || !oauth)
+  ) {
+    throw new Error(
+      'target.execute requires an OAuth-authenticated gateway and an admitted target executor'
+    );
   }
   const staticIdentity = Object.freeze({
     kind: 'static',
@@ -1180,15 +1189,22 @@ export function createGateway(options) {
         const spaceTarget = typeof args.provider === 'string' && args.provider.trim() === 'space';
         const spaceCaller = spaceTarget ? spaceCallerIdentity(identity) : null;
         if (spaceTarget && !spaceCaller) {
-          return jsonRpcError(id, -32007,
+          return jsonRpcError(
+            id,
+            -32007,
             'SPACE targets require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
-            { code: 'SPACE_AUTH_REQUIRED' });
+            { code: 'SPACE_AUTH_REQUIRED' }
+          );
         }
-        if (spaceTarget &&
-          [args.owner_principal, args.principal_id].some((principal) =>
-            principal != null && principal !== spaceCaller.principalId)) {
-          return jsonRpcError(id, -32003, 'SPACE ownership is bound to the authenticated caller',
-            { code: 'POLICY_DENIED' });
+        if (
+          spaceTarget &&
+          [args.owner_principal, args.principal_id].some(
+            (principal) => principal != null && principal !== spaceCaller.principalId
+          )
+        ) {
+          return jsonRpcError(id, -32003, 'SPACE ownership is bound to the authenticated caller', {
+            code: 'POLICY_DENIED',
+          });
         }
         try {
           const input = spaceTarget
@@ -1208,7 +1224,13 @@ export function createGateway(options) {
             policyDenied
               ? 'SPACE target rejected by target policy'
               : 'SPACE target preparation failed; inspect target before retrying',
-            { code: policyDenied ? 'POLICY_DENIED' : (typeof err?.code === 'string' ? err.code : 'SPACE_TARGET_FAILED') }
+            {
+              code: policyDenied
+                ? 'POLICY_DENIED'
+                : typeof err?.code === 'string'
+                  ? err.code
+                  : 'SPACE_TARGET_FAILED',
+            }
           );
         }
       }
@@ -1216,16 +1238,26 @@ export function createGateway(options) {
         if (!targetExecutionEnabled) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
         const spaceCaller = spaceCallerIdentity(identity);
         if (!spaceCaller) {
-          return jsonRpcError(id, -32007,
+          return jsonRpcError(
+            id,
+            -32007,
             'SPACE commands require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
-            { code: 'SPACE_AUTH_REQUIRED' });
+            { code: 'SPACE_AUTH_REQUIRED' }
+          );
         }
-        if (!args || typeof args !== 'object' || Array.isArray(args) ||
-          Object.keys(args).some((key) => !['target', 'request_id', 'command', 'cwd', 'timeout_ms'].includes(key)) ||
+        if (
+          !args ||
+          typeof args !== 'object' ||
+          Array.isArray(args) ||
+          Object.keys(args).some(
+            (key) => !['target', 'request_id', 'command', 'cwd', 'timeout_ms'].includes(key)
+          ) ||
           args.target?.provider !== 'space' ||
-          args.target?.evidence?.owner_principal !== spaceCaller.owner) {
-          return jsonRpcError(id, -32003, 'SPACE target identity or owner does not match caller',
-            { code: 'POLICY_DENIED' });
+          args.target?.evidence?.owner_principal !== spaceCaller.owner
+        ) {
+          return jsonRpcError(id, -32003, 'SPACE target identity or owner does not match caller', {
+            code: 'POLICY_DENIED',
+          });
         }
         try {
           const result = await targetFabric.executeCommand(args.target, {
@@ -1236,8 +1268,9 @@ export function createGateway(options) {
             owner_principal: spaceCaller.owner,
           });
           if (result?.verified !== true || result.exit_code !== 0) {
-            return jsonRpcError(id, -32002, 'SPACE command completion could not be verified',
-              { code: 'SPACE_EXECUTION_UNVERIFIED' });
+            return jsonRpcError(id, -32002, 'SPACE command completion could not be verified', {
+              code: 'SPACE_EXECUTION_UNVERIFIED',
+            });
           }
           return jsonRpcResult(id, {
             content: [{ type: 'text', text: JSON.stringify(result) }],
@@ -1245,12 +1278,17 @@ export function createGateway(options) {
             isError: false,
           });
         } catch (err) {
-          return jsonRpcError(id, err?.name === 'TargetPolicyError' ? -32003 : -32002,
+          return jsonRpcError(
+            id,
+            err?.name === 'TargetPolicyError' ? -32003 : -32002,
             err?.name === 'TargetPolicyError'
               ? 'SPACE command rejected by target policy'
               : 'SPACE command failed; inspect session before retrying',
-            { code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED',
-              ...(Number.isInteger(err?.exitCode) ? { exit_code: err.exitCode } : {}) });
+            {
+              code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED',
+              ...(Number.isInteger(err?.exitCode) ? { exit_code: err.exitCode } : {}),
+            }
+          );
         }
       }
       if (name === 'machine.devices') {
@@ -1278,19 +1316,24 @@ export function createGateway(options) {
             try {
               routeEligibility = registry.check(device.device_id, {
                 adapter: remoteRouter.adapterName || 'commander-http',
-              }).eligible ? 'eligible' : 'ineligible';
+              }).eligible
+                ? 'eligible'
+                : 'ineligible';
             } catch {
               // Missing registry information is not evidence of an eligible host.
             }
           }
           return { ...device, route_eligibility: routeEligibility };
         });
-        return jsonRpcResult(id, jobToolResult({
-          schema_version: 1,
-          inventory: snapshot.availability.devices,
-          devices,
-          selection: 'explicit_device_id',
-        }));
+        return jsonRpcResult(
+          id,
+          jobToolResult({
+            schema_version: 1,
+            inventory: snapshot.availability.devices,
+            devices,
+            selection: 'explicit_device_id',
+          })
+        );
       }
       if (
         ![
@@ -1307,6 +1350,13 @@ export function createGateway(options) {
       }
       let addr;
       try {
+        await graphRuntime.assertEffectHandoff({
+          operation: name,
+          device_id: args.device_id,
+          session_id: args.session_id,
+          job_id: args.job_id,
+          pid: args.pid,
+        });
         addr = requireDeviceAddress(args);
       } catch (err) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
@@ -2007,6 +2057,25 @@ export function createGateway(options) {
       return;
     }
 
+    if (url.pathname === '/graph' && req.method === 'GET') {
+      res.writeHead(200, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(graphRuntime.describe()));
+      return;
+    }
+    if (url.pathname === '/graph') {
+      res.writeHead(405, {
+        ...headers,
+        'Content-Type': 'application/json',
+        Allow: 'GET',
+      });
+      res.end(JSON.stringify({ error: 'method not allowed' }));
+      return;
+    }
+
     const metadataPaths =
       oauth?.metadataPaths ??
       (authorizationServer
@@ -2242,10 +2311,12 @@ export function createGateway(options) {
 
     let body;
     try {
-      if (msg.method === 'tools/call' &&
-      (identity.kind === 'oauth' ||
-        msg.params?.name === 'target.prepare' ||
-        msg.params?.name === 'target.execute')) {
+      if (
+        msg.method === 'tools/call' &&
+        (identity.kind === 'oauth' ||
+          msg.params?.name === 'target.prepare' ||
+          msg.params?.name === 'target.execute')
+      ) {
         taskSupervisor.auditStore?.append({
           type: 'gateway.request',
           action: msg.params.name,

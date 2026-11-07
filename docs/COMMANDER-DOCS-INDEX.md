@@ -4,38 +4,41 @@
 
 ## For operators
 
-| Need | Document |
-| --- | --- |
-| Resolve host/source/worktree identity | [Workspace](WORKSPACE.md) |
+| Need                                                   | Document                                        |
+| ------------------------------------------------------ | ----------------------------------------------- |
+| Resolve host/source/worktree identity                  | [Workspace](WORKSPACE.md)                       |
 | Run tests and prove source / runtime / user acceptance | [Commander Operations](COMMANDER-OPERATIONS.md) |
-| Understand human alpha acceptance | [Operator Alpha](ALPHA-DELIVERY.md) |
-| Connect the real first-party ChatGPT App | [ChatGPT App](CHATGPT-APP.md) |
-| Inspect fleet releases and real run evidence | [Fleet Visibility](FLEET-VISIBILITY.md) |
-| Cut an exact artifact | [Release](RELEASE.md) |
-| Prove vendor-off canary and rollback | [Canary](CANARY.md) |
-| Migrate installed fleet | [Migration](MIGRATION.md) |
+| Understand human alpha acceptance                      | [Operator Alpha](ALPHA-DELIVERY.md)             |
+| Connect the real first-party ChatGPT App               | [ChatGPT App](CHATGPT-APP.md)                   |
+| Inspect fleet releases and real run evidence           | [Fleet Visibility](FLEET-VISIBILITY.md)         |
+| Cut an exact artifact                                  | [Release](RELEASE.md)                           |
+| Prove vendor-off canary and rollback                   | [Canary](CANARY.md)                             |
+| Migrate installed fleet                                | [Migration](MIGRATION.md)                       |
 
 ## For engineering
 
-| Need | Document |
-| --- | --- |
-| First-party gateway, daemon, protocol and provider seams | [Architecture](ARCHITECTURE.md) |
-| Identity, capabilities, egress and audit trust | [Security](SECURITY.md) |
-| Existing-device vs sandbox semantics | [Operating Model](OPERATING-MODEL.md) |
-| Versioned wire contract | [Protocol v1](protocol/v1.md) |
-| Accepted design decisions | [ADRs](adr/) |
-| Historical M0–M5 engineering sequence | [Roadmap](ROADMAP.md) |
-| Third-party license inventory | [Third Party](../THIRD_PARTY.md) |
+| Need                                                     | Document                                                   |
+| -------------------------------------------------------- | ---------------------------------------------------------- |
+| First-party gateway, daemon, protocol and provider seams | [Architecture](ARCHITECTURE.md)                            |
+| Serverless control graph and combo host                  | [ADR-0025](adr/ADR-0025-serverless-graph-control-plane.md) |
+| Allowlisted source-graph control steps                   | [ADR-0026](adr/ADR-0026-source-graph-control-allowlist.md) |
+| Hash-chained serverless graph walk                       | [ADR-0027](adr/ADR-0027-graph-walk-hash-chain.md)          |
+| Identity, capabilities, egress and audit trust           | [Security](SECURITY.md)                                    |
+| Existing-device vs sandbox semantics                     | [Operating Model](OPERATING-MODEL.md)                      |
+| Versioned wire contract                                  | [Protocol v1](protocol/v1.md)                              |
+| Accepted design decisions                                | [ADRs](adr/)                                               |
+| Historical M0–M5 engineering sequence                    | [Roadmap](ROADMAP.md)                                      |
+| Third-party license inventory                            | [Third Party](../THIRD_PARTY.md)                           |
 
 ## For product builders
 
-| Need | Document |
-| --- | --- |
-| Complete product purpose, personas, business hypotheses | [Product Vision](PRODUCT-VISION.md) |
-| Control Center/mobile/GUI and ChatGPT user journeys | [Product Experience](PRODUCT-EXPERIENCE.md) |
-| Delivery sequencing and verifiable acceptance | [Product Delivery](PRODUCT-DELIVERY.md) |
-| Isolated, truly interactive public demo | [Public Product Demo](PUBLIC-PRODUCT-DEMO-GRANT.md) |
-| Implementation tracking | [Commander epic #217](https://github.com/GroepOnline/chefgroep-commander/issues/217) |
+| Need                                                    | Document                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Complete product purpose, personas, business hypotheses | [Product Vision](PRODUCT-VISION.md)                                                  |
+| Control Center/mobile/GUI and ChatGPT user journeys     | [Product Experience](PRODUCT-EXPERIENCE.md)                                          |
+| Delivery sequencing and verifiable acceptance           | [Product Delivery](PRODUCT-DELIVERY.md)                                              |
+| Isolated, truly interactive public demo                 | [Public Product Demo](PUBLIC-PRODUCT-DEMO-GRANT.md)                                  |
+| Implementation tracking                                 | [Commander epic #217](https://github.com/GroepOnline/chefgroep-commander/issues/217) |
 
 ## Ownership and trust reminder
 
