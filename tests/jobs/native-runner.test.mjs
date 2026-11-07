@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { runWithCommanderd } from '../../packages/jobs/src/native-runner.js';
+import {
+  runWithCommanderd,
+  runWithCommanderdClient,
+} from '../../packages/jobs/src/native-runner.js';
+import { CommanderdClient } from '../../packages/jobs/src/commanderd-client.js';
 
 async function fakeCommanderd(cwd) {
   const file = path.join(cwd, 'fake-commanderd');
-  await fs.writeFile(file, `#!/usr/bin/env node
+  await fs.writeFile(
+    file,
+    `#!/usr/bin/env node
 let raw = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => { raw += chunk; });
@@ -32,7 +40,9 @@ process.stdin.on('end', () => {
     duration_ms: 7
   }));
 });
-`, { mode: 0o700 });
+`,
+    { mode: 0o700 }
+  );
   return file;
 }
 
@@ -45,8 +55,12 @@ test('native runner maps commanderd output into protocol v1 without leaking pare
       commanderdPath: binary,
       statePath: path.join(cwd, 'runtime.json'),
       prepared: {
-        device_id: 'dev-native', session_id: 'ses-native', job_id: 'job-native',
-        command: 'printf native-seam', cwd, env: { PATH: process.env.PATH || '' },
+        device_id: 'dev-native',
+        session_id: 'ses-native',
+        job_id: 'job-native',
+        command: 'printf native-seam',
+        cwd,
+        env: { PATH: process.env.PATH || '' },
       },
       timeoutMs: 1000,
       host: 'dev-native',
@@ -67,71 +81,215 @@ test('native runner maps commanderd output into protocol v1 without leaking pare
 
 test('native runner refuses an unpersisted runtime boundary', () => {
   assert.throws(
-    () => runWithCommanderd({
-      commanderdPath: '/missing',
-      statePath: null,
-      prepared: { command: 'true' },
-    }),
-    /persistent runtime state/,
+    () =>
+      runWithCommanderd({
+        commanderdPath: '/missing',
+        statePath: null,
+        prepared: { command: 'true' },
+      }),
+    /persistent runtime state/
   );
 });
 
-test('native runner hard timeout kills the persisted target process group before commanderd', async () => {
-  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-overrun-'));
-  await fs.writeFile(path.join(cwd, 'package.json'), '{"type":"module"}');
-  const logFile = path.join(cwd, 'signals.log');
-  const targetFile = path.join(cwd, 'target.pid');
-  await fs.writeFile(logFile, '');
-  const binary = path.join(cwd, 'fake-hang.cjs');
-  await fs.writeFile(binary, `#!/usr/bin/env node
-const fs = require('node:fs');
-const { spawn } = require('node:child_process');
-const log = ${JSON.stringify(logFile)};
-const targetFile = ${JSON.stringify(targetFile)};
-let raw = '';
-process.on('SIGTERM', () => { fs.appendFileSync(log, 'SIGTERM\\n'); });
-process.stdin.setEncoding('utf8');
-process.stdin.on('data', (chunk) => { raw += chunk; });
-process.stdin.on('end', () => {
-  const input = JSON.parse(raw);
-  const target = spawn('/bin/sleep', ['30'], { detached: true, stdio: 'ignore' });
-  target.unref();
-  fs.writeFileSync(targetFile, String(target.pid));
-  fs.writeFileSync(input.state_path, JSON.stringify({
-    device_id: input.device_id,
-    jobs: [{ job_id: input.job_id, session_id: input.session_id, pgid: target.pid, state: 'running', runtime_owner: 'commanderd' }],
-    tasks: []
-  }));
-});
-setInterval(() => {}, 1e9);
-`, { mode: 0o700 });
+async function stopOwnedChild(child) {
+  if (!child || child.exitCode != null || child.signalCode != null) return;
+  const closed = once(child, 'close');
+  child.kill('SIGKILL');
+  await closed;
+}
+
+function preparedRun(cwd) {
+  return {
+    device_id: 'dev-overrun',
+    session_id: 'ses-overrun',
+    job_id: 'job-overrun',
+    command: 'must-not-run',
+    cwd,
+    env: { PATH: process.env.PATH || '' },
+  };
+}
+
+function processPresent(pid) {
   try {
-    await assert.rejects(
-      () => runWithCommanderd({
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    if (error.code === 'ESRCH') return false;
+    throw error;
+  }
+}
+
+test(
+  'hard timeout never signals an unverified ledger PGID and reports pending cleanup',
+  { timeout: 15_000 },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-ownership-'));
+    const foreign = spawn('/bin/sleep', ['30'], { detached: true, stdio: 'ignore' });
+    try {
+      await once(foreign, 'spawn');
+      const logFile = path.join(cwd, 'signals.log');
+      const pidFile = path.join(cwd, 'controller.pid');
+      const binary = path.join(cwd, 'fake-hang.cjs');
+      await fs.writeFile(
+        binary,
+        `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+process.on('SIGTERM', () => fs.appendFileSync(${JSON.stringify(logFile)}, 'SIGTERM\\n'));
+process.stdin.resume();
+setInterval(() => {}, 1000);
+setTimeout(() => process.exit(3), 10000).unref();
+`,
+        { mode: 0o700 }
+      );
+      const statePath = path.join(cwd, 'runtime.json');
+      await fs.writeFile(
+        statePath,
+        JSON.stringify({
+          schema_version: 1,
+          device_id: 'dev-overrun',
+          sessions: [],
+          tasks: [],
+          jobs: [
+            {
+              job_id: 'job-overrun',
+              session_id: 'ses-overrun',
+              pid: foreign.pid,
+              pgid: foreign.pid,
+              state: 'running',
+              runtime_owner: 'commanderd',
+              exit_code: null,
+              signal: null,
+              reason: null,
+              updated_at_ms: 1,
+            },
+          ],
+        })
+      );
+      let failure;
+      try {
+        await runWithCommanderd({
+          commanderdPath: binary,
+          statePath,
+          prepared: preparedRun(cwd),
+          timeoutMs: 10,
+          host: 'dev-overrun',
+        });
+      } catch (error) {
+        failure = error;
+      }
+      assert.equal(foreign.exitCode, null, 'the ledger does not own this live fixture');
+      assert.equal(foreign.signalCode, null, 'historical PGID must not authorize SIGKILL');
+      assert.equal(processPresent(foreign.pid), true);
+      assert.equal(failure?.code, 'NATIVE_CLEANUP_PENDING');
+      assert.equal(failure?.cleanup_pending, true);
+      assert.match(failure.message, /^native_cleanup_pending:/);
+      assert.match(await fs.readFile(logFile, 'utf8'), /SIGTERM/);
+      const controllerPid = Number(await fs.readFile(pidFile, 'utf8'));
+      const deadline = Date.now() + 1500;
+      while (processPresent(controllerPid) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      assert.equal(processPresent(controllerPid), false, 'the owned controller must be terminated');
+      // The bridge must not invent a completed-cleanup ledger write either.
+      assert.equal(JSON.parse(await fs.readFile(statePath, 'utf8')).jobs[0].state, 'running');
+    } finally {
+      await stopOwnedChild(foreign);
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'a success response after the watchdog deadline cannot hide uncertain cleanup',
+  { timeout: 15_000 },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-late-success-'));
+    try {
+      const binary = path.join(cwd, 'fake-late.cjs');
+      await fs.writeFile(
+        binary,
+        `#!${process.execPath}
+let raw = '', input;
+process.stdin.on('data', (chunk) => { raw += chunk; });
+process.stdin.on('end', () => { input = JSON.parse(raw); });
+process.on('SIGTERM', () => {
+  process.stdout.write(JSON.stringify({ snapshot: {
+    device_id: input.device_id, session_id: input.session_id, job_id: input.job_id,
+    pid: process.pid, pgid: process.pid, state: 'exited', exit_code: 0,
+    signal: null, stdout: 'late success', stderr: '',
+  }, wait_reason: 'exit', duration_ms: 2001 }), () => process.exit(0));
+});
+setInterval(() => {}, 1000);
+setTimeout(() => process.exit(3), 10000).unref();
+`,
+        { mode: 0o700 }
+      );
+      await assert.rejects(
+        () =>
+          runWithCommanderd({
+            commanderdPath: binary,
+            statePath: path.join(cwd, 'runtime.json'),
+            prepared: preparedRun(cwd),
+            timeoutMs: 10,
+          }),
+        (error) => error.code === 'NATIVE_CLEANUP_PENDING' && error.cleanup_pending === true
+      );
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  }
+);
+
+test(
+  'transport ready with pending cleanup rejects native work and keeps runtime readable',
+  { timeout: 10_000 },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-quarantine-'));
+    let client;
+    try {
+      const binary = path.join(cwd, 'fake-quarantine.cjs');
+      const calls = path.join(cwd, 'calls.jsonl');
+      await fs.writeFile(
+        binary,
+        `#!${process.execPath}
+const fs = require('node:fs');
+const readline = require('node:readline');
+process.stdout.write(JSON.stringify({ event: 'ready', reconcile: { cleanup_pending: 1 } }) + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const request = JSON.parse(line);
+  fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(request.action) + '\\n');
+  const response = request.action === 'runtime'
+    ? { id: request.id, ok: true, runtime: { jobs: [{ cleanup_pending: true, state: 'lost' }] } }
+    : { id: request.id, ok: false, error: 'native_cleanup_pending: operator cleanup is required' };
+  process.stdout.write(JSON.stringify(response) + '\\n');
+}).on('close', () => process.exit(0));
+`,
+        { mode: 0o700 }
+      );
+      client = new CommanderdClient({
         commanderdPath: binary,
         statePath: path.join(cwd, 'runtime.json'),
-        prepared: {
-          device_id: 'dev-overrun', session_id: 'ses-overrun', job_id: 'job-overrun',
-          command: 'sleep 30', cwd, env: { PATH: process.env.PATH || '' },
-        },
-        timeoutMs: 500,
-        host: 'dev-overrun',
-      }),
-      /commanderd run-json failed/,
-    );
-    const logged = await fs.readFile(logFile, 'utf8');
-    assert.match(logged, /SIGTERM/);
-    const targetPid = Number(await fs.readFile(targetFile, 'utf8'));
-    let alive = true;
-    for (let i = 0; i < 50 && alive; i += 1) {
-      try { process.kill(targetPid, 0); } catch (error) {
-        if (error?.code === 'ESRCH') alive = false;
-        else throw error;
-      }
-      if (alive) await new Promise((resolve) => setTimeout(resolve, 20));
+        deviceId: 'dev-overrun',
+      });
+      await assert.rejects(
+        () => runWithCommanderdClient({ client, prepared: preparedRun(cwd) }),
+        /^Error: native_cleanup_pending:/
+      );
+      assert.equal(client.readyInfo.reconcile.cleanup_pending, 1);
+      const runtime = await client.runtime();
+      assert.equal(runtime.jobs[0].cleanup_pending, true);
+      const actions = (await fs.readFile(calls, 'utf8')).trim().split('\n').map(JSON.parse);
+      assert.deepEqual(
+        actions,
+        ['spawn', 'runtime'],
+        'failed spawn must not enter execution or stdin fallback'
+      );
+    } finally {
+      const owned = client?.child;
+      await client?.close();
+      await stopOwnedChild(owned);
+      await fs.rm(cwd, { recursive: true, force: true });
     }
-    assert.equal(alive, false, 'hard timeout must not orphan the native target PGID');
-  } finally {
-    await fs.rm(cwd, { recursive: true, force: true });
   }
-});
+);
