@@ -38,7 +38,7 @@ Caller explicitly selects Commander-backed execution
                  result + evidence
 ```
 
-The gateway walk is the serverless control graph (ADR-0024). The same walk can run in a loopback Worker. Both hosts stop before `commanderd`; that daemon stays the resident leaf.
+The gateway walk is the serverless control graph (ADR-0024). The same walk can run in a loopback Worker. Both graph walks stop before invoking `commanderd`; after its walk, the gateway's device path may hand off to the daemon, which stays the resident leaf.
 
 For a Commander-backed request, the harness may decide _what it wants_. Commander owns the deterministic execution boundary: whether the request is allowed, whether the requested target is eligible, what capabilities and budgets apply, how execution is monitored, and what evidence is recorded.
 

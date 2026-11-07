@@ -5,7 +5,7 @@ Date: 2026-11-07
 
 ## Context
 
-The gateway is already stateless (ADR-0002) and the source agent graph is a generated inventory. That inventory is not a runtime. Keeping a hot control process for every hop still spends idle capacity on work that is pure: classify the operation, record who asked, defer capability grants to host policy, require an explicit device, and stop. Device effects stay local to `commanderd` and cannot move to an isolate.
+The gateway is already stateless (ADR-0002) and the source agent graph is a generated inventory. That inventory is not a runtime. Keeping a hot control process for every hop still spends idle capacity on work that is pure: classify the operation, accept optional caller identity input, defer capability grants to host policy, require an explicit device for effects, and stop. Caller identity and durable audit are the host's responsibility. Device effects stay local to `commanderd` and cannot move to an isolate.
 
 ## Decision
 
