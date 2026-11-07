@@ -30,9 +30,9 @@ One property, one harm. After `supervise::run_stdio` marks the ledger ready, a j
 | Contrast                         | `reconcile` in `crates/commanderd/src/main.rs` calls `RuntimeLedger::reconcile`                                                                                                                                      |
 | Job outcomes                     | `native_orphan_restart_matches_the_holding_rules` in the same `runtime.rs` test module. Four rows: native running becomes lost; native exited stays; a node-owned running job stays; an ownerless running job stays. |
 
-`sync_commit: 5aa81b2b7bdedc26d1c971742fca198bc557d209`
+`sync_commit: 04611ba6d320e9510eee1c1d632ee39bb5a5149f`
 
-That commit is the function body this model describes. Move `sync_commit` forward only after `node .cursor/skills/verify-commanderd-reconcile/helpers/check.mjs` has been run on the new commit and the model still names the same functions. A later commit that only changes this line is not a recheck.
+That commit holds `reconcile_native_orphans` and the four-row test this model describes. Move `sync_commit` forward only after `node .cursor/skills/verify-commanderd-reconcile/helpers/check.mjs` has been run against the new tree and the model still names the same functions. A later commit that only changes this line is not a recheck.
 
 ## Run
 
