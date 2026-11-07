@@ -2,7 +2,7 @@
 
 Serverless control spine for Commander. A request is a walk on this graph. The source agent graph in `docs/graph/` stays evidence and is not executable.
 
-Most catalog nodes are serverless: they have no standing process and cost nothing while idle. The only resident node is `commanderd`. The runtime never starts it and never accepts a handler for it. An effect walk ends in a handoff that names the caller's `device_id` unchanged.
+Most catalog nodes are serverless: they have no standing process and cost nothing while idle. Idle invocation cost is the invocation cost of every non-serverless node, and that sum is zero. Resident nodes stay a strict minority. The only resident node is `commanderd`. The runtime never starts it and never accepts a handler for it, including a non-enumerable `residentHandler`. An effect walk ends in a handoff that echoes the caller's `device_id` unchanged. A value that matches only after trimming is rejected, so the route cannot rewrite the id. Command text is rejected from own keys, non-enumerable keys, nested values, and foreign prototypes.
 
 Two hosts run the same spine:
 

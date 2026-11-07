@@ -29,6 +29,12 @@ test('the gateway hosts the serverless graph and still fails closed without devi
     assert.equal(graph.majority_serverless, true);
     assert.equal(graph.idle_invocation_cost, 0);
     assert.equal(graph.standing_cost_units, 1);
+    const resident = graph.nodes.filter((node) => node.residency === 'resident');
+    assert.ok(resident.length * 2 < graph.nodes.length);
+    assert.deepEqual(
+      resident.map((node) => node.id),
+      ['commanderd']
+    );
     assert.equal(graph.resident_leaf, 'commanderd');
     assert.equal(graph.source_graph_authority, false);
 
@@ -68,6 +74,16 @@ test('the gateway hosts the serverless graph and still fails closed without devi
       },
     });
     assert.equal(pidOnly.json.error.data.code, 'PID_ONLY_ROUTING_FORBIDDEN');
+    const pidZero = await mcp(url, {
+      sessionId: init.res.headers.get('mcp-session-id'),
+      body: {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'machine.run', arguments: { command: 'true', pid: 0 } },
+      },
+    });
+    assert.equal(pidZero.json.error.data.code, 'PID_ONLY_ROUTING_FORBIDDEN');
   } finally {
     await gw.close();
     await fs.rm(cwd, { recursive: true, force: true });

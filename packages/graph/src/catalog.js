@@ -53,13 +53,33 @@ export const GRAPH_EDGES = Object.freeze([
   Object.freeze({ from: 'audit', to: 'commanderd', kind: 'handoff' }),
 ]);
 
-const serverlessCount = GRAPH_NODES.filter((node) => node.residency === 'serverless').length;
-const residentCount = GRAPH_NODES.filter((node) => node.residency === 'resident').length;
+// Idle invocation cost is what non-serverless nodes bill with no walk in flight.
+// Serverless invocation_cost is per walk, so it stays out of the idle total.
+export function evaluateSpine(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  let serverless = 0;
+  let resident = 0;
+  let idle = 0;
+  let standing = 0;
+  for (const node of list) {
+    if (node?.residency === 'serverless') {
+      serverless += 1;
+    } else {
+      resident += 1;
+      const invocation = node?.invocation_cost;
+      idle += typeof invocation === 'number' && Number.isFinite(invocation) ? invocation : 0;
+    }
+    const standingCost = node?.standing_cost;
+    standing +=
+      typeof standingCost === 'number' && Number.isFinite(standingCost) ? standingCost : 0;
+  }
+  return Object.freeze({
+    serverless_nodes: serverless,
+    resident_nodes: resident,
+    majority_serverless: list.length > 0 && resident * 2 < list.length && serverless > resident,
+    idle_invocation_cost: idle,
+    standing_cost_units: standing,
+  });
+}
 
-export const GRAPH_COST = Object.freeze({
-  serverless_nodes: serverlessCount,
-  resident_nodes: residentCount,
-  majority_serverless: serverlessCount > residentCount,
-  idle_invocation_cost: 0,
-  standing_cost_units: GRAPH_NODES.reduce((sum, node) => sum + node.standing_cost, 0),
-});
+export const GRAPH_COST = evaluateSpine(GRAPH_NODES);

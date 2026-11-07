@@ -50,6 +50,30 @@ test('loopback plan stops at the resident handoff', async () => {
   assert.equal(Object.hasOwn(body, 'command'), false);
 });
 
+test('the worker echoes device_id and rejects a trimmed rewrite', async () => {
+  const exact = await graphFetch(
+    request('http://127.0.0.1/graph/plan', {
+      method: 'POST',
+      body: { operation: 'machine.task', device_id: 'Dev-Exact' },
+    })
+  );
+  assert.equal(exact.status, 200);
+  const body = await exact.json();
+  assert.equal(body.device_id, 'Dev-Exact');
+  assert.equal(body.idle_invocation_cost, 0);
+  assert.equal(body.resident_invoked, false);
+  const resident = body.steps.filter((item) => item.residency === 'resident');
+  assert.ok(resident.length * 2 < body.steps.length);
+  const padded = await graphFetch(
+    request('http://127.0.0.1/graph/plan', {
+      method: 'POST',
+      body: { operation: 'machine.task', device_id: ' dev-a' },
+    })
+  );
+  assert.equal(padded.status, 400);
+  assert.equal((await padded.json()).code, 'GRAPH_REROUTE_FORBIDDEN');
+});
+
 test('the worker rejects public hosts, smuggled fields, and PID-only plans', async () => {
   const remote = await graphFetch(request('http://example.com/graph'));
   assert.equal(remote.status, 403);

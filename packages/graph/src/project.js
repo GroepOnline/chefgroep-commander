@@ -12,5 +12,6 @@ export function projectSourceGraph(document) {
     executable: false,
     input_sha256: typeof document.input_sha256 === 'string' ? document.input_sha256 : null,
     node_count: document.nodes.length,
+    operations: [],
   };
 }

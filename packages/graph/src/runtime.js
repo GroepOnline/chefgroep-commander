@@ -7,6 +7,7 @@ import {
   GRAPH_HOSTS,
   GRAPH_NODES,
   GRAPH_SCHEMA,
+  evaluateSpine,
 } from './catalog.js';
 
 const EFFECT = new Set(EFFECT_OPERATIONS);
@@ -34,17 +35,75 @@ function textField(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function rejectShape(input) {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
-    throw new GraphDenied('graph input must be an object', 'GRAPH_INPUT_REJECTED');
+const COMMAND_KEY_NAMES = new Set([
+  'command',
+  'cmd',
+  'argv',
+  'args',
+  'stdin',
+  'env',
+  'shell',
+  'script',
+  'cmdline',
+  'commandtext',
+]);
+
+function isCommandKey(key) {
+  if (typeof key !== 'string') return false;
+  const name = key.trim().toLowerCase().replace(/-/g, '_').replace(/_/g, '');
+  return COMMAND_KEY_NAMES.has(name);
+}
+
+function rejectNestedCommand(value, seen) {
+  if (!value || typeof value !== 'object') return;
+  if (seen.has(value)) {
+    throw new GraphDenied(
+      'graph input field is not part of the control graph',
+      'GRAPH_INPUT_REJECTED'
+    );
   }
-  for (const key of Object.keys(input)) {
-    if (!ALLOWED_FIELDS.has(key)) {
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (const item of value) rejectNestedCommand(item, seen);
+    return;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new GraphDenied(
+      'graph input field is not part of the control graph',
+      'GRAPH_INPUT_REJECTED'
+    );
+  }
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || isCommandKey(key)) {
       throw new GraphDenied(
         'graph input field is not part of the control graph',
         'GRAPH_INPUT_REJECTED'
       );
     }
+    rejectNestedCommand(value[key], seen);
+  }
+}
+
+function rejectShape(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new GraphDenied('graph input must be an object', 'GRAPH_INPUT_REJECTED');
+  }
+  const proto = Object.getPrototypeOf(input);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new GraphDenied(
+      'graph input field is not part of the control graph',
+      'GRAPH_INPUT_REJECTED'
+    );
+  }
+  for (const key of Reflect.ownKeys(input)) {
+    if (typeof key !== 'string' || isCommandKey(key) || !ALLOWED_FIELDS.has(key)) {
+      throw new GraphDenied(
+        'graph input field is not part of the control graph',
+        'GRAPH_INPUT_REJECTED'
+      );
+    }
+    rejectNestedCommand(input[key], new Set([input]));
   }
 }
 
@@ -78,12 +137,10 @@ function readCapabilities(input) {
 }
 
 function optionalSegment(name, value) {
-  if (value == null) return null;
+  if (value == null || value === '') return null;
   if (typeof value !== 'string') return null;
-  const text = value.trim();
-  if (!text) return null;
   try {
-    return assertSegment(name, text);
+    return assertSegment(name, value);
   } catch (err) {
     if (err instanceof AddressError) throw new GraphDenied(err.message, 'INVALID_ADDRESS');
     throw err;
@@ -91,22 +148,69 @@ function optionalSegment(name, value) {
 }
 
 function requireEffectDevice(input) {
-  const deviceId = textField(input.device_id);
-  const pid = input.pid;
-  if (!deviceId) {
+  const raw = Object.hasOwn(input, 'device_id') ? input.device_id : undefined;
+  const pid = Object.hasOwn(input, 'pid') ? input.pid : undefined;
+  const pidOnly = isPidOnlyRoute(pid);
+  if (typeof raw !== 'string' || raw.trim() === '') {
     throw new GraphDenied(
-      pid || isPidOnlyRoute(pid)
+      pidOnly
         ? 'PID_ONLY_ROUTING_FORBIDDEN: pid is a local attribute; device_id is required'
         : 'device_id is required',
-      pid ? 'PID_ONLY_ROUTING_FORBIDDEN' : 'MISSING_DEVICE_ID'
+      pidOnly ? 'PID_ONLY_ROUTING_FORBIDDEN' : 'MISSING_DEVICE_ID'
     );
   }
+  if (raw !== raw.trim()) {
+    throw new GraphDenied('graph route changed the requested device_id', 'GRAPH_REROUTE_FORBIDDEN');
+  }
   try {
-    return assertSegment('device_id', deviceId);
+    const deviceId = assertSegment('device_id', raw);
+    if (deviceId !== raw) {
+      throw new GraphDenied(
+        'graph route changed the requested device_id',
+        'GRAPH_REROUTE_FORBIDDEN'
+      );
+    }
+    return deviceId;
   } catch (err) {
+    if (err instanceof GraphDenied) throw err;
     if (err instanceof AddressError) throw new GraphDenied(err.message, 'INVALID_ADDRESS');
     throw err;
   }
+}
+
+export function assertDeviceUnchanged(plan, requested) {
+  if (typeof requested !== 'string' || plan?.device_id !== requested) {
+    throw new GraphDenied('graph route changed the requested device_id', 'GRAPH_REROUTE_FORBIDDEN');
+  }
+  const steps = Array.isArray(plan.steps) ? plan.steps : [];
+  for (const item of steps) {
+    if (!item || typeof item !== 'object') continue;
+    if (Object.hasOwn(item, 'device_id') && item.device_id !== requested) {
+      throw new GraphDenied(
+        'graph route changed the requested device_id',
+        'GRAPH_REROUTE_FORBIDDEN'
+      );
+    }
+    if (item.rerouted === true) {
+      throw new GraphDenied(
+        'graph route changed the requested device_id',
+        'GRAPH_REROUTE_FORBIDDEN'
+      );
+    }
+  }
+  return plan;
+}
+
+export function assertAcceptedSpine(nodes) {
+  const spine = evaluateSpine(nodes);
+  const total = Array.isArray(nodes) ? nodes.length : 0;
+  if (!(spine.resident_nodes * 2 < total) || !(spine.serverless_nodes > spine.resident_nodes)) {
+    throw new GraphDenied('resident nodes must be the minority', 'GRAPH_SPINE_REJECTED');
+  }
+  if (spine.idle_invocation_cost !== 0) {
+    throw new GraphDenied('idle invocation cost must be 0', 'GRAPH_SPINE_REJECTED');
+  }
+  return spine;
 }
 
 function canonical(value) {
@@ -133,23 +237,33 @@ function step(id, extra = {}) {
 }
 
 export function createGraphRuntime(options = {}) {
+  if (options == null || typeof options !== 'object' || Array.isArray(options)) {
+    throw new GraphDenied('graph host must be gateway or worker', 'GRAPH_HOST_REJECTED');
+  }
+  for (const key of Reflect.ownKeys(options)) {
+    if (key === 'residentHandler' || typeof options[key] === 'function') {
+      throw new GraphDenied('the graph never invokes the resident leaf', 'GRAPH_RESIDENT_REJECTED');
+    }
+    if (key !== 'host') {
+      throw new GraphDenied('graph host must be gateway or worker', 'GRAPH_HOST_REJECTED');
+    }
+  }
   const host = options.host ?? 'gateway';
   if (!GRAPH_HOSTS.includes(host)) {
     throw new GraphDenied('graph host must be gateway or worker', 'GRAPH_HOST_REJECTED');
   }
-  if (options.residentHandler != null) {
-    throw new GraphDenied('the graph never invokes the resident leaf', 'GRAPH_RESIDENT_REJECTED');
-  }
+  assertAcceptedSpine(GRAPH_NODES);
   const role = host === 'worker' ? 'serverless' : 'combo';
 
   function describe() {
+    const spine = assertAcceptedSpine(GRAPH_NODES);
     return {
       schema: GRAPH_SCHEMA,
       host,
       role,
       authority: 'runtime-graph',
       source_graph_authority: false,
-      ...GRAPH_COST,
+      ...spine,
       nodes: structuredClone(GRAPH_NODES),
       edges: structuredClone(GRAPH_EDGES),
       resident_leaf: 'commanderd',
@@ -198,7 +312,8 @@ export function createGraphRuntime(options = {}) {
     steps.push(step('audit', { audit_sha256: await sha256hex(canonical(audit)) }));
     if (kind === 'effect') steps.push(step('commanderd', { device_id: deviceId }));
     const invocationCost = steps.reduce((sum, item) => sum + item.invocation_cost, 0);
-    return {
+    const residentInvoked = steps.some((item) => item.residency === 'resident' && item.invoked);
+    const plan = {
       schema: GRAPH_SCHEMA,
       host,
       role,
@@ -208,17 +323,18 @@ export function createGraphRuntime(options = {}) {
       device_id: deviceId,
       session_id: sessionId,
       job_id: jobId,
-      resident_invoked: false,
-      idle_invocation_cost: 0,
+      resident_invoked: residentInvoked,
+      idle_invocation_cost: GRAPH_COST.idle_invocation_cost,
       invocation_cost: invocationCost,
       steps,
       audit_sha256: steps.find((item) => item.id === 'audit').audit_sha256,
     };
+    if (kind === 'effect') assertDeviceUnchanged(plan, input.device_id);
+    return plan;
   }
 
   async function assertEffectHandoff(input) {
     const plan = await walk(input);
-    const requested = textField(input.device_id);
     if (
       plan.status !== 'handoff' ||
       plan.leaf !== 'commanderd' ||
@@ -226,13 +342,7 @@ export function createGraphRuntime(options = {}) {
     ) {
       throw new GraphDenied('effect requires a commanderd handoff', 'GRAPH_HANDOFF_REQUIRED');
     }
-    if (!plan.device_id || plan.device_id !== requested) {
-      throw new GraphDenied(
-        'graph route changed the requested device_id',
-        'GRAPH_REROUTE_FORBIDDEN'
-      );
-    }
-    return plan;
+    return assertDeviceUnchanged(plan, input.device_id);
   }
 
   return { host, role, describe, walk, assertEffectHandoff };
