@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7a6eafd65b8c7351be199f5d9aac8c3e2670868625db0480fdcd85206b976983",
+  "input_sha256": "72b02480f2ada504786234011d79ddac64853206d4b5c470a675d528320d4c76",
   "source_files": 175,
   "test_files": 200,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2977,6 +2977,18 @@
         {
           "path": "packages/mcp-cloudflare/src/chef-auth.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "module:packages/mcp-cloudflare",
+      "to": "module:packages/graph",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/mcp-cloudflare/src/server.mjs",
+          "line": 23
         }
       ]
     },

@@ -20,7 +20,12 @@ import {
   surfaceIdentity,
 } from './contract.mjs';
 import { ChefAuthError, requireExecuteIdentity } from './chef-auth.mjs';
-import { LOCAL_ACTION_DISABLED, LocalActionRejection, executeLocalCommand } from './local-action.mjs';
+import { graphFetch } from '../../graph/src/worker.mjs';
+import {
+  LOCAL_ACTION_DISABLED,
+  LocalActionRejection,
+  executeLocalCommand,
+} from './local-action.mjs';
 
 const emptyInput = z.object({}).strict();
 const localActionInput = emptyInput;
@@ -53,7 +58,6 @@ export function pendoMcpAnalyticsReadiness(env = {}) {
     reason: 'sdk-v2-worker-compatibility-not-proven',
   };
 }
-
 
 function isLoopbackRequest(request) {
   try {
@@ -213,6 +217,9 @@ export async function workerFetch(request, env, ctx) {
     return Response.json(surfaceHealth(), {
       headers: { 'cache-control': 'no-store' },
     });
+  }
+  if (url.pathname === '/graph' || url.pathname === '/graph/plan') {
+    return graphFetch(request);
   }
   if (url.pathname === '/mcp') {
     if (request.method !== 'POST') {
