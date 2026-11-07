@@ -1,0 +1,47 @@
+# Isolated, disposable GitHub-hosted availability proof. No checkout or repository secrets.
+# Do not substitute this for the trusted release publisher or full CI.
+name: Hosted runner capacity probe
+on:
+  pull_request:
+    paths:
+      - .github/workflows/hosted-runner-capacity-probe.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-capacity-probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+            expected: x86_64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            expected: aarch64
+    name: hosted-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 3
+    steps:
+      - name: Confirm hosted architecture and ephemeral environment
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.expected }}
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Linux
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          test -d "$RUNNER_TEMP"
+          echo "RUNNER_NAME=$RUNNER_NAME"
+          echo "RUNNER_ENVIRONMENT=${RUNNER_ENVIRONMENT:-unknown}"
+          echo "ARCH=$(uname -m)"
+          echo "MEMORY=$(awk '/MemTotal:/{print $2 " kB"}' /proc/meminfo)"
+          echo "DISK_AVAILABLE_KB=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2{print $4}')"
