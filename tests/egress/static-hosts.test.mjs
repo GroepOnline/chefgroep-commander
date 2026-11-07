@@ -15,8 +15,10 @@ const KNOWN = JSON.parse(
 
 const RUNTIME_EXT = new Set(['.ts', '.js', '.mjs', '.cjs']);
 const SKIP_DIR = new Set(['node_modules', 'dist', '.git', 'test', 'testemonials']);
-// Preserve interpolation atoms without consuming surrounding JavaScript delimiters.
-const URL_RE = /https?:\/\/(?:\$\{[^}\r\n]*\}|[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-])+/g;
+// Prefer complete quoted literals, retaining apostrophes in double-quoted userinfo.
+// Escape and ordinary-character branches are disjoint; bare matches preserve interpolation atoms.
+const URL_RE =
+  /(['"`])(https?:\/\/(?:\\(?:\r\n|[\s\S])|(?!\1)[^\\\r\n])*)\1|https?:\/\/(?:\$\{[^}\r\n]*\}|[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-])+/g;
 
 function walk(dir, acc = []) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -28,12 +30,12 @@ function walk(dir, acc = []) {
   return acc;
 }
 
-function parseStaticUrl(raw) {
-  const url = raw.replace(/['"`)\].,;]+$/g, '');
+function parseStaticUrl(url) {
   try {
     const parsed = new URL(url);
     if (
       !parsed.hostname ||
+      /^\.+$/.test(parsed.hostname) ||
       parsed.hostname.includes('${') ||
       parsed.hostname.includes("'") ||
       parsed.hostname.includes(')')
@@ -68,7 +70,19 @@ function scanUnexpected(root, knownHosts) {
   for (const file of walk(root)) {
     const text = fs.readFileSync(file, 'utf8');
     for (const m of text.matchAll(URL_RE)) {
-      const url = m[0].replace(/[.,;]+$/, '');
+      const quoted = Boolean(m[1]);
+      const url = quoted ? m[2] : m[0].replace(/['"`)\].,;]+$/g, '');
+      // Do not execute source literals or accept an authority whose escapes could
+      // change its runtime hostname. Surface it before URL parsing can discard it.
+      if (quoted && /^https?:\/\/[^/?#]*\\/.test(url)) {
+        unexpected.push({
+          file: path.relative(root, file),
+          url,
+          host: null,
+          reason: 'quoted URL authority contains unevaluated escapes',
+        });
+        continue;
+      }
       const parsed = parseStaticUrl(url);
       if (!parsed) continue;
       const host = parsed.hostname;
@@ -121,6 +135,10 @@ test('static inventory reports fixed hosts hidden by documentation text or templ
     'https://www.google.com.attacker.invalid/chrome',
     'https://www.google.com@attacker.invalid/chrome',
     'https://www.google.com/chrome-shadow',
+    'https://www.google.com/chrome)',
+    'https://www.google.com/chrome;',
+    'https://www.google.com/chrome,',
+    'https://www.google.com/chrome.',
     'https://attacker.org/path/schemas.openxmlformats',
     'https://schemas.openxmlformats.org.attacker.org/package',
     'https://schemas.openxmlformats.org@attacker.org/package',
@@ -138,6 +156,24 @@ test('static inventory reports fixed hosts hidden by documentation text or templ
     ),
     ['attacker.invalid']
   );
+});
+
+test('static inventory respects source quotes without truncating userinfo', () => {
+  const sources = [
+    "fetch('https://attacker.invalid',options);",
+    "const urls=['https://attacker.invalid','https://www.w3.org'];",
+    `fetch("https://example.com'@attacker.invalid/",options);`,
+    String.raw`fetch('https://example.com\'@attacker.invalid/',options);`,
+    String.raw`fetch('https://bad%ZZ\x40attacker.invalid/',options);`,
+  ];
+  const findings = sources.map(scanSource);
+  assert.deepEqual(
+    findings.map((items) => items.length),
+    [1, 1, 1, 1, 1]
+  );
+  assert.equal(findings[2][0].host, 'attacker.invalid');
+  assert.match(findings[3][0].reason, /unevaluated escapes/);
+  assert.match(findings[4][0].reason, /unevaluated escapes/);
 });
 
 test('static inventory leaves dynamic and unparseable hostnames outside its scope', () => {
