@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "984adce33a07781f438f5bc99463e36847fb608388e7102c148eb72f2e53c972",
+  "input_sha256": "5c2bb360bed0f8096a727a1cacd078ea7a22fbf0126391aeca41af72030e91fb",
   "source_files": 175,
-  "test_files": 203,
+  "test_files": 204,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -447,6 +447,14 @@
       "status": "source-verified"
     },
     {
+      "id": "skill:verify-commanderd-reconcile",
+      "label": "verify-commanderd-reconcile",
+      "kind": "skill",
+      "source": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+      "detail": "Tracked Cursor agent skill. Its presence does not prove activation.",
+      "status": "source-verified"
+    },
+    {
       "id": "surface:cursor-config",
       "label": "Cursor MCP registration",
       "kind": "surface",
@@ -731,6 +739,14 @@
       "label": "ci/prepush.test.mjs",
       "kind": "test",
       "source": "tests/ci/prepush.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/reconcile-verification.test.mjs",
+      "label": "ci/reconcile-verification.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/reconcile-verification.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2278,6 +2294,18 @@
     },
     {
       "from": "agent:Cursor",
+      "to": "skill:verify-commanderd-reconcile",
+      "kind": "available-skill",
+      "status": "configured-only",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "from": "agent:Cursor",
       "to": "surface:cursor-config",
       "kind": "configured",
       "status": "source-verified",
@@ -3169,6 +3197,30 @@
         {
           "path": ".cursor/skills/verify-chefgroep-commander/SKILL.md",
           "line": 86
+        }
+      ]
+    },
+    {
+      "from": "skill:verify-commanderd-reconcile",
+      "to": "module:crates/commanderd",
+      "kind": "references",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 53
+        }
+      ]
+    },
+    {
+      "from": "skill:verify-commanderd-reconcile",
+      "to": "module:crates/protocol",
+      "kind": "references",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 54
         }
       ]
     },

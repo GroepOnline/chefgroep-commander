@@ -42,6 +42,8 @@ struct SupervisorResponse {
 
 #[derive(Debug, Serialize)]
 struct ReadyEvent {
+    // Transport readiness only: reconcile.cleanup_pending can still prohibit
+    // all new work while runtime inspection and terminal task updates remain.
     event: &'static str,
     device_id: String,
     reconcile: NativeOrphanSummary,

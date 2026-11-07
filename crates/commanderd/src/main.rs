@@ -100,7 +100,10 @@ fn run_json() -> Result<(), Box<dyn Error>> {
             return Err(format!("run-json currently supports wait=exit only, got {other}").into())
         }
     };
-    let ledger = RuntimeLedger::load_or_new(PathBuf::from(&input.state_path), &input.device_id)?;
+    let mut ledger =
+        RuntimeLedger::load_or_new(PathBuf::from(&input.state_path), &input.device_id)?;
+    ledger.reconcile_native_orphans();
+    ledger.persist()?;
     let mut supervisor = NativeProcessSupervisor::new(&input.device_id, ledger);
     let started = Instant::now();
     if input.executable.is_none() && input.command.is_empty() {
