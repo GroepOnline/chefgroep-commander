@@ -8,16 +8,30 @@ function element(document, tag, className, value) {
 }
 
 const STATUS = Object.freeze({
-  healthy: ['success', 'Bereikbaar'], ok: ['success', 'In orde'],
-  online: ['success', 'Online'], connected: ['success', 'Verbonden'],
-  running: ['neutral', 'Bezig'], pending: ['neutral', 'In afwachting'], queued: ['neutral', 'In wachtrij'],
-  exited: ['neutral', 'Beëindigd'], completed: ['neutral', 'Afgerond'], succeeded: ['success', 'Geslaagd'],
-  stopped: ['neutral', 'Gestopt'], cancelled: ['neutral', 'Geannuleerd'],
-  error: ['error', 'Fout'], failed: ['error', 'Mislukt'], unhealthy: ['error', 'Niet bereikbaar'],
-  offline: ['warning', 'Offline'], disconnected: ['warning', 'Verbroken'], lost: ['warning', 'Verbinding verloren'],
-  stale: ['warning', 'Verouderd'], degraded: ['warning', 'Verminderd'],
-  timeout: ['warning', 'Tijd verstreken'], timed_out: ['warning', 'Tijd verstreken'],
-  unknown: ['neutral', 'Onbekend'], unavailable: ['neutral', 'Niet beschikbaar'],
+  healthy: ['success', 'Bereikbaar'],
+  ok: ['success', 'In orde'],
+  online: ['success', 'Online'],
+  connected: ['success', 'Verbonden'],
+  running: ['neutral', 'Bezig'],
+  pending: ['neutral', 'In afwachting'],
+  queued: ['neutral', 'In wachtrij'],
+  exited: ['neutral', 'Beëindigd'],
+  completed: ['neutral', 'Afgerond'],
+  succeeded: ['success', 'Geslaagd'],
+  stopped: ['neutral', 'Gestopt'],
+  cancelled: ['neutral', 'Geannuleerd'],
+  error: ['error', 'Fout'],
+  failed: ['error', 'Mislukt'],
+  unhealthy: ['error', 'Niet bereikbaar'],
+  offline: ['warning', 'Offline'],
+  disconnected: ['warning', 'Verbroken'],
+  lost: ['warning', 'Verbinding verloren'],
+  stale: ['warning', 'Verouderd'],
+  degraded: ['warning', 'Verminderd'],
+  timeout: ['warning', 'Tijd verstreken'],
+  timed_out: ['warning', 'Tijd verstreken'],
+  unknown: ['neutral', 'Onbekend'],
+  unavailable: ['neutral', 'Niet beschikbaar'],
 });
 
 export function statusLabel(value) {
@@ -27,7 +41,9 @@ export function statusLabel(value) {
 export function formatTime(value) {
   if (!value || !Number.isFinite(Date.parse(value))) return 'Onbekend';
   return new Intl.DateTimeFormat('nl-NL', {
-    dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Amsterdam',
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'Europe/Amsterdam',
   }).format(new Date(value));
 }
 
@@ -52,51 +68,86 @@ export function StatusBadge(document, value) {
 
 export function EmptyState(document, title, detail) {
   const root = element(document, 'div', 'empty-state');
-  root.append(element(document, 'p', 'state-title', title), element(document, 'p', 'state-detail', detail));
+  root.append(
+    element(document, 'p', 'state-title', title),
+    element(document, 'p', 'state-detail', detail)
+  );
   return root;
 }
 
 export const TABLES = Object.freeze({
   devices: {
-    title: 'Apparaten', singular: 'Apparaat', identity: 'device_id', filter: 'health',
-    empty: 'Nog geen apparaten', detail: 'Vraag de beheerder een apparaat te registreren en toegang toe te wijzen.',
+    title: 'Apparaten',
+    singular: 'Apparaat',
+    identity: 'device_id',
+    filter: 'health',
+    empty: 'Nog geen apparaten',
+    detail: 'Vraag de beheerder een apparaat te registreren en toegang toe te wijzen.',
     columns: [
-      { key: 'device_id', label: 'Apparaat' }, { key: 'health', label: 'Bereikbaarheid', badge: true },
-      { key: 'lifecycle', label: 'Levenscyclus' }, { key: 'route', label: 'Route' },
+      { key: 'device_id', label: 'Apparaat' },
+      { key: 'health', label: 'Bereikbaarheid', badge: true },
+      { key: 'lifecycle', label: 'Levenscyclus' },
+      { key: 'route', label: 'Route' },
     ],
   },
   sessions: {
-    title: 'Sessies', singular: 'Sessie', identity: 'session_id', filter: 'kind',
-    empty: 'Geen actieve MCP-sessies', detail: 'Koppel een client. Nieuwe verbindingen verschijnen na vernieuwen.',
+    title: 'Sessies',
+    singular: 'Sessie',
+    identity: 'session_id',
+    filter: 'kind',
+    empty: 'Geen actieve MCP-sessies',
+    detail: 'Koppel een client. Nieuwe verbindingen verschijnen na vernieuwen.',
     columns: [
-      { key: 'session_id', label: 'Sessie' }, { key: 'kind', label: 'Authenticatie' },
-      { key: 'sub', label: 'Identiteit' }, { key: 'created', label: 'Aangemaakt', time: true },
+      { key: 'session_id', label: 'Sessie' },
+      { key: 'kind', label: 'Authenticatie' },
+      { key: 'sub', label: 'Identiteit' },
+      { key: 'created', label: 'Aangemaakt', time: true },
     ],
   },
   jobs: {
-    title: 'Taken', singular: 'Taak', identity: 'job_id', filter: 'state',
-    empty: 'Geen taken in deze waarneming', detail: 'Start werk vanuit je MCP-client. Deze console geeft je inzicht in de uitvoering.',
+    title: 'Taken',
+    singular: 'Taak',
+    identity: 'job_id',
+    filter: 'state',
+    empty: 'Geen taken in deze waarneming',
+    detail: 'Start werk vanuit je MCP-client. Deze console geeft je inzicht in de uitvoering.',
     columns: [
-      { key: 'job_id', label: 'Taak' }, { key: 'state', label: 'Status', badge: true },
-      { key: 'device_id', label: 'Apparaat' }, { key: 'session_id', label: 'Sessie' },
+      { key: 'job_id', label: 'Taak' },
+      { key: 'state', label: 'Status', badge: true },
+      { key: 'device_id', label: 'Apparaat' },
+      { key: 'session_id', label: 'Sessie' },
     ],
   },
   audit: {
-    title: 'Audit', singular: 'Gebeurtenis', identity: 'audit_id', filter: 'status',
-    empty: 'Geen recente auditgebeurtenissen', detail: 'Hier verschijnen geredigeerde gebeurtenissen zodra de bron ze beschikbaar stelt.',
+    title: 'Audit',
+    singular: 'Gebeurtenis',
+    identity: 'audit_id',
+    filter: 'status',
+    empty: 'Geen recente auditgebeurtenissen',
+    detail: 'Hier verschijnen geredigeerde gebeurtenissen zodra de bron ze beschikbaar stelt.',
     columns: [
-      { key: 'ts', label: 'Tijd', time: true }, { key: 'action', label: 'Actie' },
-      { key: 'status', label: 'Resultaat', badge: true }, { key: 'redacted_summary', label: 'Samenvatting', mono: false },
+      { key: 'ts', label: 'Tijd', time: true },
+      { key: 'action', label: 'Actie' },
+      { key: 'status', label: 'Resultaat', badge: true },
+      { key: 'redacted_summary', label: 'Samenvatting', mono: false },
     ],
   },
 });
 
 export function filterRows(name, rows, { query = '', status } = {}) {
-  const terms = String(query).slice(0, 256).toLocaleLowerCase('nl-NL').trim().split(/\s+/).filter(Boolean);
+  const terms = String(query)
+    .slice(0, 256)
+    .toLocaleLowerCase('nl-NL')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   const field = TABLES[name]?.filter;
   return rows.filter((row) => {
     if (status !== undefined && (row[field] ?? null) !== status) return false;
-    const searchable = Object.values(row).filter((value) => value != null).join(' ').toLocaleLowerCase('nl-NL');
+    const searchable = Object.values(row)
+      .filter((value) => value != null)
+      .join(' ')
+      .toLocaleLowerCase('nl-NL');
     return terms.every((term) => searchable.includes(term));
   });
 }
@@ -123,7 +174,11 @@ export function DataTable(document, columns, rows, label, onInspect = null) {
     const tr = element(document, 'tr');
     tr.setAttribute('role', 'row');
     for (const column of columns) {
-      const td = element(document, 'td', column.mono === false ? 'summary-cell' : column.time || column.badge ? '' : 'mono');
+      const td = element(
+        document,
+        'td',
+        column.mono === false ? 'summary-cell' : column.time || column.badge ? '' : 'mono'
+      );
       td.setAttribute('role', 'cell');
       td.dataset.label = column.label;
       const value = row[column.key];
@@ -138,7 +193,8 @@ export function DataTable(document, columns, rows, label, onInspect = null) {
       td.setAttribute('role', 'cell');
       const button = element(document, 'button', 'button quiet row-action', 'Bekijken');
       button.type = 'button';
-      const reference = row.device_id || row.job_id || row.session_id || row.audit_id || row.ts || '';
+      const reference =
+        row.device_id || row.job_id || row.session_id || row.audit_id || row.ts || '';
       button.setAttribute('aria-label', `Bekijk details ${reference}`.trim());
       button.addEventListener('click', () => onInspect(row));
       td.append(button);
@@ -166,8 +222,10 @@ function evidenceList(document, items, className = 'evidence-list') {
 
 export function SystemSummary(document, health) {
   return evidenceList(document, [
-    ['Gateway', health.service], ['Runtime', StatusBadge(document, health.status || 'unknown')],
-    ['Gatewaycontrole', health.ok ? 'Geslaagd' : 'Niet geslaagd'], ['Apparaat', health.device_id],
+    ['Gateway', health.service],
+    ['Runtime', StatusBadge(document, health.status || 'unknown')],
+    ['Gatewaycontrole', health.ok ? 'Geslaagd' : 'Niet geslaagd'],
+    ['Apparaat', health.device_id],
     ['Toegang', health.auth_required ? 'Authenticatie vereist' : 'Lokale toegang'],
   ]);
 }
@@ -190,16 +248,37 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
   function paint() {
     if (!current) return;
     let status;
-    try { if (filter?.value) status = JSON.parse(filter.value); } catch {}
+    try {
+      if (filter?.value) status = JSON.parse(filter.value);
+    } catch {}
     const rows = filterRows(name, current[name], { query: search?.value || '', status });
     const definition = TABLES[name];
     if (count) count.textContent = `${rows.length} van ${current[name].length} in deze waarneming`;
     if (reset) reset.hidden = !search?.value && !filter?.value;
-    host.replaceChildren(rows.length
-      ? DataTable(document, definition.columns, rows, definition.title, onInspect && ((row) => onInspect(name, row)))
-      : EmptyState(document, current[name].length ? 'Geen resultaten voor deze filters' : definition.empty,
-        current[name].length ? 'Pas je zoekterm aan of wis de filters om de hele waarneming te zien.' : definition.detail));
-    host.dataset.state = isStale ? 'stale' : rows.length ? 'ready' : current[name].length ? 'filtered' : 'empty';
+    host.replaceChildren(
+      rows.length
+        ? DataTable(
+            document,
+            definition.columns,
+            rows,
+            definition.title,
+            onInspect && ((row) => onInspect(name, row))
+          )
+        : EmptyState(
+            document,
+            current[name].length ? 'Geen resultaten voor deze filters' : definition.empty,
+            current[name].length
+              ? 'Pas je zoekterm aan of wis de filters om de hele waarneming te zien.'
+              : definition.detail
+          )
+    );
+    host.dataset.state = isStale
+      ? 'stale'
+      : rows.length
+        ? 'ready'
+        : current[name].length
+          ? 'filtered'
+          : 'empty';
   }
 
   function show(snapshot, { stale = false } = {}) {
@@ -209,7 +288,13 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
       current = null;
       controls(false, 'Bron niet beschikbaar');
       host.dataset.state = 'unavailable';
-      host.replaceChildren(EmptyState(document, 'Bron niet beschikbaar', 'Er is geen betrouwbare waarneming. Probeer opnieuw met Vernieuwen.'));
+      host.replaceChildren(
+        EmptyState(
+          document,
+          'Bron niet beschikbaar',
+          'Er is geen betrouwbare waarneming. Probeer opnieuw met Vernieuwen.'
+        )
+      );
       return;
     }
     host.dataset.state = stale ? 'stale' : 'ready';
@@ -221,15 +306,20 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
     controls(true);
     if (filter) {
       const selected = filter.value;
-      const values = [...new Set(snapshot[name].map((row) => JSON.stringify(row[TABLES[name].filter] ?? null)))];
+      const values = [
+        ...new Set(snapshot[name].map((row) => JSON.stringify(row[TABLES[name].filter] ?? null))),
+      ];
       if (selected && !values.includes(selected)) values.push(selected);
       const all = element(document, 'option', '', 'Alles');
       all.value = '';
-      filter.replaceChildren(all, ...values.sort().map((value) => {
-        const option = element(document, 'option', '', statusLabel(JSON.parse(value)));
-        option.value = value;
-        return option;
-      }));
+      filter.replaceChildren(
+        all,
+        ...values.sort().map((value) => {
+          const option = element(document, 'option', '', statusLabel(JSON.parse(value)));
+          option.value = value;
+          return option;
+        })
+      );
       filter.value = selected;
     }
     paint();
@@ -250,7 +340,9 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
       if (previous) show(previous, { stale: true });
       else {
         controls(false, 'Waarneming laden.');
-        host.replaceChildren(EmptyState(document, 'Waarneming laden', 'De gateway wordt uitgelezen.'));
+        host.replaceChildren(
+          EmptyState(document, 'Waarneming laden', 'De gateway wordt uitgelezen.')
+        );
       }
       host.setAttribute('aria-busy', 'true');
     },
@@ -261,7 +353,13 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
         controls(false, 'Geen waarneming');
         host.removeAttribute('aria-busy');
         host.dataset.state = 'error';
-        host.replaceChildren(EmptyState(document, 'Geen waarneming beschikbaar', 'Vernieuw om het opnieuw te proberen.'));
+        host.replaceChildren(
+          EmptyState(
+            document,
+            'Geen waarneming beschikbaar',
+            'Vernieuw om het opnieuw te proberen.'
+          )
+        );
       }
     },
     unauthorized() {
@@ -272,7 +370,9 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
       controls(false, 'Sessie verlopen');
       host.removeAttribute('aria-busy');
       host.dataset.state = 'unauthorized';
-      host.replaceChildren(EmptyState(document, 'Sessie verlopen', 'Log opnieuw in om deze informatie te bekijken.'));
+      host.replaceChildren(
+        EmptyState(document, 'Sessie verlopen', 'Log opnieuw in om deze informatie te bekijken.')
+      );
     },
     dispose() {
       current = null;
@@ -286,11 +386,20 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
 export function snapshotFacts(snapshot) {
   return ['devices', 'sessions', 'jobs', 'audit'].map((name) => {
     const ready = snapshot.availability[name] === 'ready';
-    return { name, label: TABLES[name].title, value: ready ? snapshot[name].length : null,
-      detail: !ready ? 'Bron niet beschikbaar' : name === 'devices'
-        ? `${snapshot.devices.filter((device) => device.health === 'healthy').length} met status bereikbaar`
-        : name === 'jobs' ? `${snapshot.jobs.filter((job) => job.state === 'running').length} met status bezig`
-          : name === 'audit' ? 'Recente gebeurtenissen' : 'MCP-verbindingen' };
+    return {
+      name,
+      label: TABLES[name].title,
+      value: ready ? snapshot[name].length : null,
+      detail: !ready
+        ? 'Bron niet beschikbaar'
+        : name === 'devices'
+          ? `${snapshot.devices.filter((device) => device.health === 'healthy').length} met status bereikbaar`
+          : name === 'jobs'
+            ? `${snapshot.jobs.filter((job) => job.state === 'running').length} met status bezig`
+            : name === 'audit'
+              ? 'Recente gebeurtenissen'
+              : 'MCP-verbindingen',
+    };
   });
 }
 
@@ -301,27 +410,48 @@ export function OverviewPanel(document, { onInspect = null } = {}) {
   function message(title, detail) {
     facts?.replaceChildren(element(document, 'p', 'state-detail', detail));
     activity?.replaceChildren(EmptyState(document, title, detail));
-    counts.forEach((node) => { node.textContent = '—'; });
+    counts.forEach((node) => {
+      node.textContent = '—';
+    });
   }
   function show(snapshot, { stale = false } = {}) {
     if (facts) {
       facts.dataset.state = stale ? 'stale' : 'ready';
-      facts.replaceChildren(...snapshotFacts(snapshot).map((fact) => {
-        const link = element(document, 'a', 'snapshot-fact');
-        link.href = `#${fact.name}`;
-        link.dataset.state = fact.value === null ? 'unavailable' : 'ready';
-        link.append(element(document, 'span', 'fact-label', fact.label), element(document, 'strong', 'fact-value', fact.value ?? '—'), element(document, 'span', 'fact-detail', fact.detail));
-        return link;
-      }));
+      facts.replaceChildren(
+        ...snapshotFacts(snapshot).map((fact) => {
+          const link = element(document, 'a', 'snapshot-fact');
+          link.href = `#${fact.name}`;
+          link.dataset.state = fact.value === null ? 'unavailable' : 'ready';
+          link.append(
+            element(document, 'span', 'fact-label', fact.label),
+            element(document, 'strong', 'fact-value', fact.value ?? '—'),
+            element(document, 'span', 'fact-detail', fact.detail)
+          );
+          return link;
+        })
+      );
     }
-    counts.forEach((node) => { node.textContent = snapshot.availability[node.dataset.navCount] === 'ready' ? String(snapshot[node.dataset.navCount].length) : '—'; });
+    counts.forEach((node) => {
+      node.textContent =
+        snapshot.availability[node.dataset.navCount] === 'ready'
+          ? String(snapshot[node.dataset.navCount].length)
+          : '—';
+    });
     if (!activity) return;
     activity.removeAttribute('aria-busy');
     activity.dataset.state = stale ? 'stale' : 'ready';
     if (snapshot.availability.audit !== 'ready') {
-      activity.replaceChildren(EmptyState(document, 'Auditbron niet beschikbaar', 'Vernieuw om het opnieuw te proberen.'));
+      activity.replaceChildren(
+        EmptyState(document, 'Auditbron niet beschikbaar', 'Vernieuw om het opnieuw te proberen.')
+      );
     } else if (!snapshot.audit.length) {
-      activity.replaceChildren(EmptyState(document, 'Nog geen recente activiteit', 'Nieuwe gebeurtenissen verschijnen na vernieuwen.'));
+      activity.replaceChildren(
+        EmptyState(
+          document,
+          'Nog geen recente activiteit',
+          'Nieuwe gebeurtenissen verschijnen na vernieuwen.'
+        )
+      );
     } else {
       const list = element(document, 'ol', 'activity-list');
       for (const row of snapshot.audit.slice(0, 5)) {
@@ -329,13 +459,25 @@ export function OverviewPanel(document, { onInspect = null } = {}) {
         const marker = element(document, 'span', 'activity-mark', '↳');
         marker.setAttribute('aria-hidden', 'true');
         const body = element(document, 'div', 'activity-content');
-        const title = element(document, 'button', 'activity-title', row.action || row.type || 'Gebeurtenis');
+        const title = element(
+          document,
+          'button',
+          'activity-title',
+          row.action || row.type || 'Gebeurtenis'
+        );
         title.type = 'button';
         title.addEventListener('click', () => onInspect?.('audit', row));
         const time = timeElement(document, row.ts);
         time.className = 'activity-time';
-        const summary = row.redacted_summary.length > 180 ? row.redacted_summary.slice(0, 180) + '…' : row.redacted_summary;
-        body.append(title, element(document, 'p', '', summary || 'Geen samenvatting beschikbaar.'), time);
+        const summary =
+          row.redacted_summary.length > 180
+            ? row.redacted_summary.slice(0, 180) + '…'
+            : row.redacted_summary;
+        body.append(
+          title,
+          element(document, 'p', '', summary || 'Geen samenvatting beschikbaar.'),
+          time
+        );
         item.append(marker, body);
         list.append(item);
       }
@@ -344,9 +486,21 @@ export function OverviewPanel(document, { onInspect = null } = {}) {
   }
   return {
     show,
-    loading(previous) { if (previous) show(previous, { stale: true }); else message('Activiteit laden', 'Waarneming laden.'); activity?.setAttribute('aria-busy', 'true'); },
-    error(previous) { if (previous) show(previous, { stale: true }); else message('Geen waarneming', 'Vernieuw om het opnieuw te proberen.'); activity?.removeAttribute('aria-busy'); },
-    unauthorized() { message('Sessie verlopen', 'Log opnieuw in om de waarneming te bekijken.'); facts?.removeAttribute('data-state'); activity?.removeAttribute('aria-busy'); },
+    loading(previous) {
+      if (previous) show(previous, { stale: true });
+      else message('Activiteit laden', 'Waarneming laden.');
+      activity?.setAttribute('aria-busy', 'true');
+    },
+    error(previous) {
+      if (previous) show(previous, { stale: true });
+      else message('Geen waarneming', 'Vernieuw om het opnieuw te proberen.');
+      activity?.removeAttribute('aria-busy');
+    },
+    unauthorized() {
+      message('Sessie verlopen', 'Log opnieuw in om de waarneming te bekijken.');
+      facts?.removeAttribute('data-state');
+      activity?.removeAttribute('aria-busy');
+    },
   };
 }
 
@@ -355,21 +509,38 @@ export function AccountPanel(document) {
   const links = document.querySelector('[data-account-links]');
   const status = document.querySelector('[data-account-status]');
   return {
-    loading() { if (status) status.textContent = 'Toegang controleren…'; fields?.setAttribute('aria-busy', 'true'); },
+    loading() {
+      if (status) status.textContent = 'Toegang controleren…';
+      fields?.setAttribute('aria-busy', 'true');
+    },
     show(account) {
       if (!fields || !account) return;
       const scopes = element(document, 'ul', 'scope-list');
       scopes.append(...account.scopes.map((scope) => element(document, 'li', '', scope)));
-      fields.replaceChildren(evidenceList(document, [
-        ['Identiteit', account.subject], ['Identityprovider', account.issuer], ['Commander-resource', account.resource],
-        ['Browserclient', account.clientId], ['Rechten in deze sessie', scopes], ['Toegang geldig tot', timeElement(document, account.expiresAt)],
-      ], 'account-details'));
+      fields.replaceChildren(
+        evidenceList(
+          document,
+          [
+            ['Identiteit', account.subject],
+            ['Identityprovider', account.issuer],
+            ['Commander-resource', account.resource],
+            ['Browserclient', account.clientId],
+            ['Rechten in deze sessie', scopes],
+            ['Toegang geldig tot', timeElement(document, account.expiresAt)],
+          ],
+          'account-details'
+        )
+      );
       fields.removeAttribute('aria-busy');
       if (status) status.textContent = 'Toegang gecontroleerd.';
-      for (const subject of document.querySelectorAll('[data-account-subject]')) subject.textContent = account.subject;
+      for (const subject of document.querySelectorAll('[data-account-subject]'))
+        subject.textContent = account.subject;
       if (links) {
         links.replaceChildren();
-        for (const [value, label] of [[account.accountUrl, 'Account beheren'], [account.connectionsUrl, 'Verbindingen beheren']]) {
+        for (const [value, label] of [
+          [account.accountUrl, 'Account beheren'],
+          [account.connectionsUrl, 'Verbindingen beheren'],
+        ]) {
           const href = trustedAccountUrl(value, account.issuer);
           if (!href) continue;
           const link = element(document, 'a', 'button', label);
@@ -380,7 +551,13 @@ export function AccountPanel(document) {
     },
     unavailable() {
       fields?.removeAttribute('aria-busy');
-      fields?.replaceChildren(EmptyState(document, 'Sessiegegevens niet beschikbaar', 'Kies Vernieuwen om je toegang opnieuw te controleren.'));
+      fields?.replaceChildren(
+        EmptyState(
+          document,
+          'Sessiegegevens niet beschikbaar',
+          'Kies Vernieuwen om je toegang opnieuw te controleren.'
+        )
+      );
       links?.replaceChildren();
       if (status) status.textContent = 'Toegangsgegevens konden niet worden opgehaald.';
     },
@@ -407,16 +584,65 @@ export function DetailPanel(document) {
       const definition = TABLES[name];
       title.textContent = row[definition.identity] || definition.singular;
       kind.textContent = definition.singular;
-      const labels = { audit_id: 'Auditreferentie', ts: 'Tijd', type: 'Gebeurtenis', action: 'Actie', status: 'Resultaat', device_id: 'Apparaat', session_id: 'Sessie', principal: 'Identiteit', redacted_summary: 'Geredigeerde samenvatting' };
-      const fields = name === 'audit' ? Object.entries(labels).map(([key, label]) => ({ key, label })) : definition.columns;
-      body.replaceChildren(element(document, 'p', 'detail-observation', `Waargenomen op ${formatTime(snapshot.observed_at)} (Amsterdam).`), evidenceList(document, fields.map(({ key, label, badge, time }) => [label, badge ? StatusBadge(document, row[key]) : time ? timeElement(document, row[key]) : row[key]])));
-      if (stale) body.prepend(EmptyState(document, 'Vorige waarneming', 'Deze gegevens konden niet opnieuw worden opgehaald en zijn niet actueel.'));
-      const detail = name === 'devices' ? 'Gebruik bij een actie altijd deze expliciete apparaatidentiteit. Een bereikbare route is geen uitvoeringsrecht.' : name === 'jobs' ? 'Dit is de waargenomen taakstatus. Beëindigd is geen zelfstandig bewijs dat alle effecten zijn geverifieerd.' : name === 'sessions' ? 'Een MCP-sessie en je browsersessie hebben ieder hun eigen toegang.' : 'Alleen de geredigeerde gebeurtenis is beschikbaar. Ruwe uitvoer en tokens horen niet in dit overzicht.';
+      const labels = {
+        audit_id: 'Auditreferentie',
+        ts: 'Tijd',
+        type: 'Gebeurtenis',
+        action: 'Actie',
+        status: 'Resultaat',
+        device_id: 'Apparaat',
+        session_id: 'Sessie',
+        principal: 'Identiteit',
+        redacted_summary: 'Geredigeerde samenvatting',
+      };
+      const fields =
+        name === 'audit'
+          ? Object.entries(labels).map(([key, label]) => ({ key, label }))
+          : definition.columns;
+      body.replaceChildren(
+        element(
+          document,
+          'p',
+          'detail-observation',
+          `Waargenomen op ${formatTime(snapshot.observed_at)} (Amsterdam).`
+        ),
+        evidenceList(
+          document,
+          fields.map(({ key, label, badge, time }) => [
+            label,
+            badge
+              ? StatusBadge(document, row[key])
+              : time
+                ? timeElement(document, row[key])
+                : row[key],
+          ])
+        )
+      );
+      if (stale)
+        body.prepend(
+          EmptyState(
+            document,
+            'Vorige waarneming',
+            'Deze gegevens konden niet opnieuw worden opgehaald en zijn niet actueel.'
+          )
+        );
+      const detail =
+        name === 'devices'
+          ? 'Gebruik bij een actie altijd deze expliciete apparaatidentiteit. Een bereikbare route is geen uitvoeringsrecht.'
+          : name === 'jobs'
+            ? 'Dit is de waargenomen taakstatus. Beëindigd is geen zelfstandig bewijs dat alle effecten zijn geverifieerd.'
+            : name === 'sessions'
+              ? 'Een MCP-sessie en je browsersessie hebben ieder hun eigen toegang.'
+              : 'Alleen de geredigeerde gebeurtenis is beschikbaar. Ruwe uitvoer en tokens horen niet in dit overzicht.';
       body.append(element(document, 'p', 'detail-note', detail));
       if (!dialog.open) dialog.showModal();
     },
     clear,
-    dispose() { clear(); close?.removeEventListener('click', clear); dialog?.removeEventListener('close', clear); },
+    dispose() {
+      clear();
+      close?.removeEventListener('click', clear);
+      dialog?.removeEventListener('close', clear);
+    },
   };
 }
 
@@ -448,12 +674,25 @@ export function mountViews(document) {
       if (link.dataset.viewLink === current) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
-    if (focus && heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); view.scrollTo({ top: 0, behavior: 'auto' }); }
+    if (focus && heading) {
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      view.scrollTo({ top: 0, behavior: 'auto' });
+    }
   }
   const onHash = () => activate(true);
+  // Native fragment scrolling happens after module initialization. Restore the
+  // shared heading after initial navigation/reload has applied that scroll.
+  const onShow = (event) => {
+    if (!event.persisted && view.location.hash) activate(true);
+  };
   activate();
   view.addEventListener('hashchange', onHash);
-  return () => view.removeEventListener('hashchange', onHash);
+  view.addEventListener('pageshow', onShow);
+  return () => {
+    view.removeEventListener('hashchange', onHash);
+    view.removeEventListener('pageshow', onShow);
+  };
 }
 
 export function mountNavigation(document) {
@@ -481,16 +720,31 @@ export function mountNavigation(document) {
   const onToggle = () => setOpen(!open, open);
   const onClose = () => setOpen(false, true);
   const onResize = () => setOpen(false);
-  const onLink = (event) => { if (event.target.closest('a[href]')) setOpen(false); };
+  const onLink = (event) => {
+    if (event.target.closest('a[href]')) setOpen(false);
+  };
   const onKey = (event) => {
     if (!open) return;
-    if (event.key === 'Escape') { event.preventDefault(); onClose(); }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      onClose();
+    }
     if (event.key !== 'Tab') return;
-    const focusable = [...rail.querySelectorAll('a[href], button:not([disabled])')].filter((node) => node.getClientRects().length);
+    const focusable = [...rail.querySelectorAll('a[href], button:not([disabled])')].filter(
+      (node) => node.getClientRects().length
+    );
     const first = focusable[0];
     const last = focusable.at(-1);
-    if (event.shiftKey && (document.activeElement === first || !rail.contains(document.activeElement))) { event.preventDefault(); last?.focus(); }
-    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    if (
+      event.shiftKey &&
+      (document.activeElement === first || !rail.contains(document.activeElement))
+    ) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
   };
   setOpen(false);
   toggle.addEventListener('click', onToggle);
@@ -550,17 +804,25 @@ export function mountTheme(document) {
   const apply = () => {
     const theme = selected || (preference.matches ? 'dark' : 'light');
     document.documentElement.dataset.theme = theme;
-    button.setAttribute('aria-label', `Schakel naar ${theme === 'dark' ? 'licht' : 'donker'} thema`);
+    button.setAttribute(
+      'aria-label',
+      `Schakel naar ${theme === 'dark' ? 'licht' : 'donker'} thema`
+    );
     button.setAttribute('aria-pressed', String(theme === 'dark'));
     label.textContent = theme === 'dark' ? 'Licht thema' : 'Donker thema';
   };
   const toggle = () => {
     selected = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    try { view.localStorage.setItem('commander-theme', selected); } catch {}
+    try {
+      view.localStorage.setItem('commander-theme', selected);
+    } catch {}
     apply();
   };
   apply();
   button.addEventListener('click', toggle);
   preference.addEventListener('change', apply);
-  return () => { button.removeEventListener('click', toggle); preference.removeEventListener('change', apply); };
+  return () => {
+    button.removeEventListener('click', toggle);
+    preference.removeEventListener('change', apply);
+  };
 }

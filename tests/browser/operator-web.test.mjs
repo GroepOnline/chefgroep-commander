@@ -25,7 +25,7 @@ for (const viewport of [
         !modulePath || !executablePath
           ? 'explicit installed browser and Playwright module required'
           : false,
-      timeout: 30000,
+      timeout: 90000,
     },
     async (t) => {
       const root = await mkdtemp(path.join(os.tmpdir(), 'commander-browser-'));
@@ -73,6 +73,7 @@ for (const viewport of [
       const context = await browser.newContext({ viewport });
       const page = await context.newPage();
       page.setDefaultTimeout(5000);
+      page.setDefaultNavigationTimeout(15000);
       const pageErrors = [];
       page.on('pageerror', (error) => pageErrors.push(error.message));
       await context.route('**/*', (route) =>
@@ -114,6 +115,30 @@ for (const viewport of [
         true
       );
       assert.equal(await page.locator('[data-refresh]').isVisible(), true);
+      // A direct fragment URL and a reload perform native anchor scrolling
+      // after module startup; the shared heading and refresh must stay visible.
+      await page.goto(`${origin}/connect`);
+      for (const step of ['direct link', 'reload']) {
+        if (step === 'direct link') await page.goto(`${origin}/app#access`);
+        else await page.reload();
+        await page.locator('[data-snapshot-status][data-state="ready"]').waitFor();
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        );
+        for (const selector of ['[data-view-heading]', '[data-refresh]']) {
+          assert.equal(
+            await page.locator(selector).evaluate((node) => {
+              const rect = node.getBoundingClientRect();
+              return rect.top >= 0 && rect.bottom <= window.innerHeight;
+            }),
+            true,
+            `${step} must retain ${selector} in the viewport`
+          );
+        }
+        assert.equal(await page.locator('[data-view="access"]').isVisible(), true);
+      }
+      await page.goto(`${origin}/app#overview`);
       async function navigate(view) {
         if (viewport.width <= 760) await page.locator('[data-menu-toggle]').click();
         await page.locator(`[data-view-link="${view}"]`).click();
@@ -291,7 +316,7 @@ test(
       !modulePath || !executablePath
         ? 'explicit installed browser and Playwright module required'
         : false,
-    timeout: 30000,
+    timeout: 90000,
   },
   async (t) => {
     const { chromium } = await import(pathToFileURL(modulePath).href);
@@ -368,6 +393,7 @@ test(
         t.after(() => context.close());
         const page = await context.newPage();
         page.setDefaultTimeout(5000);
+        page.setDefaultNavigationTimeout(15000);
         const errors = [];
         page.on('pageerror', (error) => errors.push(error.message));
         // Do not use page.route/context.route: Playwright disables HTTP caching
