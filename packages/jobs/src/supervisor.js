@@ -247,7 +247,15 @@ function dispatchedCommand(wrapper, args) {
   if (i === AMBIGUOUS_DISPATCH) return i;
   if (wrapper === 'env') {
     if (a[i] === '-') i++; // Legacy ignore-environment operand.
-    while (i < a.length && String(a[i]).includes('=')) i++;
+    while (i < a.length) {
+      const operand = String(a[i]);
+      // env implementations disagree about option parsing after legacy - or
+      // assignments: uutils still reparses -S here. An option-like operand
+      // cannot establish a fixed command, including --split-string=value.
+      if (operand.startsWith('-') && operand !== '--') return AMBIGUOUS_DISPATCH;
+      if (!operand.includes('=')) break;
+      i++;
+    }
   } else if (wrapper === 'timeout') {
     if (i >= a.length) return AMBIGUOUS_DISPATCH;
     i++; // DURATION

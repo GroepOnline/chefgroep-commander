@@ -12,6 +12,14 @@ import { newId } from '../../packages/protocol/src/index.js';
 // These operands either select a shell or leave a known wrapper's dispatch
 // dependent on reparsing/input. None may launch without process.shell.
 const wrapperShellCases = [
+  // uutils env reparses split-string options after legacy - and assignments.
+  ['env', ['-', '-S', 'sh -c true']],
+  ['env', ['-', '-Ssh -c true']],
+  ['env', ['-', '--split-string=sh -c true']],
+  ['env', ['-', '-vS', 'sh -c true']],
+  ['env', ['FOO=bar', '-S', 'sh -c true']],
+  ['env', ['FOO=bar', '--split-string=sh -c true']],
+  ['env', ['-', 'FOO=bar', '-S', 'sh -c true']],
   ['env', ['--split-string=sh -c true']],
   ['env', ['-S', '"sh" -c true']],
   ['env', ['-S', "'sh' -c true"]],
@@ -381,6 +389,9 @@ test('shell classification covers supported Windows shells and command wrappers'
     );
   }
   const normalCases = [
+    ['env', ['-', 'printf', 'sh']],
+    ['env', ['FOO=bar', 'printf', '-S', 'sh']],
+    ['env', ['--', 'printf', '--split-string=sh -c true']],
     ['env', ['printf', 'sh']],
     ['env', ['-u', 'sh', 'printf', 'sh']],
     ['env', ['-ush', 'printf', 'sh']],
