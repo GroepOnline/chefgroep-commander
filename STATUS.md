@@ -3,7 +3,7 @@
 - branch: `cursor/arena-graph-spine-841b`
 - base_sha: `5092ce549eb3b10f9c6f7cfd1340a0a664ea88cf`
 - implementation_sha: `9f235752fab0f261b9760bae54d8a0434f567c46`
-- head_sha: `9f235752fab0f261b9760bae54d8a0434f567c46`
+- head_sha: `0c7e45792d4e4bf6298b708c9a65b10b708f1516`
 
 ## Owned paths
 
@@ -34,7 +34,7 @@ Added and tightened in `tests/graph/` (already on the root `npm test` glob as `t
 - missing device stays `MISSING_DEVICE_ID`; PID-only, including pid `0` and `pid:9`, stays `PID_ONLY_ROUTING_FORBIDDEN`
 - projecting the source agent graph forces `executable: false` even when the document says `executable: true`
 
-Focused run: `node --test --test-reporter spec tests/graph/*.test.mjs` (19 passing). Full `npm test` was not run.
+Focused run: `node --test --test-reporter spec tests/graph/*.test.mjs` (19 passing). The pre-push hook then ran the root `npm test` because this branch differs from `origin/main` outside `tests/graph`. That run passed (`prepush: ok`) for `0c7e45792d4e4bf6298b708c9a65b10b708f1516`.
 
 ## Lint
 
@@ -55,4 +55,4 @@ No gap. No new module. `packages/graph/src/catalog.js`, `runtime.js`, `project.j
 - `requireDeviceAddress` still trims `device_id` and still treats pid `0` as missing when something calls it without the graph. `machine.*` on the combo host hits the graph first, so pid `0` returns `PID_ONLY_ROUTING_FORBIDDEN` there.
 - Padded `session_id` and `job_id` now fail `INVALID_ADDRESS` instead of being trimmed into a different segment.
 - Any residency other than `serverless` counts toward the resident minority and toward idle invocation cost.
-- `head_sha` is the implementation commit. The tip commit only records that SHA in this file, so `git rev-parse HEAD` is the child of `head_sha`.
+- `head_sha` names the already pushed tip that passed pre-push. This correction commit is its child, so `git rev-parse HEAD` after the correction is that child.
