@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { createOperatorWeb } from '../../packages/gateway/src/web-app.mjs';
 
 // Explicit opt-in: use an installed Playwright module/browser, never download one.
 const modulePath = process.env.COMMANDER_TEST_PLAYWRIGHT_MODULE;
@@ -92,10 +94,13 @@ for (const viewport of [
         callback.searchParams.set('state', auth.searchParams.get('state'));
         callback.searchParams.set('code', 'fixture-code');
         callback.searchParams.set('iss', issuer);
-        await route.fulfill({ status: 302, headers: {
-          location: callback.href,
-          'set-cookie': login.headers.get('set-cookie'),
-        } });
+        await route.fulfill({
+          status: 302,
+          headers: {
+            location: callback.href,
+            'set-cookie': login.headers.get('set-cookie'),
+          },
+        });
       });
       await page.goto(`${origin}/app/login`);
       await page.locator('[data-snapshot-status][data-state="ready"]').waitFor();
@@ -113,8 +118,15 @@ for (const viewport of [
         if (viewport.width <= 760) await page.locator('[data-menu-toggle]').click();
         await page.locator(`[data-view-link="${view}"]`).click();
         await page.locator(`[data-view="${view}"]:visible`).waitFor();
-        assert.equal(await page.locator(`[data-view-link="${view}"]`).getAttribute('aria-current'), 'page');
-        if (viewport.width <= 760) assert.equal(await page.locator('[data-menu-toggle]').getAttribute('aria-expanded'), 'false');
+        assert.equal(
+          await page.locator(`[data-view-link="${view}"]`).getAttribute('aria-current'),
+          'page'
+        );
+        if (viewport.width <= 760)
+          assert.equal(
+            await page.locator('[data-menu-toggle]').getAttribute('aria-expanded'),
+            'false'
+          );
       }
       await navigate('devices');
       const devices = page.locator('[data-view="devices"]');
@@ -128,10 +140,28 @@ for (const viewport of [
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('[data-detail-dialog]').isVisible(), false);
       for (const view of ['sessions', 'jobs', 'audit', 'access']) await navigate(view);
-      assert.equal(await page.locator('#access').getByRole('link', { name: /Account beheren/ }).getAttribute('href'), `${issuer}/account`);
-      assert.equal(await page.locator('#access').getByRole('link', { name: /Verbindingen beheren/ }).getAttribute('href'), `${issuer}/connections`);
+      assert.equal(
+        await page
+          .locator('#access')
+          .getByRole('link', { name: /Account beheren/ })
+          .getAttribute('href'),
+        `${issuer}/account`
+      );
+      assert.equal(
+        await page
+          .locator('#access')
+          .getByRole('link', { name: /Verbindingen beheren/ })
+          .getAttribute('href'),
+        `${issuer}/connections`
+      );
       assert.match(await page.locator('#access').innerText(), /commander:read/);
-      assert.equal(await page.locator('#access').getByRole('button', { name: /Uitloggen/ }).isVisible(), true);
+      assert.equal(
+        await page
+          .locator('#access')
+          .getByRole('button', { name: /Uitloggen/ })
+          .isVisible(),
+        true
+      );
       await navigate('overview');
 
       // Real DOM event, fetch and rendering: a failed refresh retains stale data.
@@ -150,10 +180,16 @@ for (const viewport of [
       const secondTab = await context.newPage();
       await secondTab.goto(`${origin}/app/login`);
       await secondTab.locator('[data-snapshot-status][data-state="ready"]').waitFor();
-      await page.route(`${origin}/app/api/session`, (route) => route.fulfill({ status: 503, body: '{}' }));
+      await page.route(`${origin}/app/api/session`, (route) =>
+        route.fulfill({ status: 503, body: '{}' })
+      );
       await page.locator('[data-refresh]').click();
       await page.locator('[data-snapshot-status][data-state="unauthorized"]').waitFor();
-      assert.ok((await page.locator('[data-authenticated-identity]').allTextContents()).every((text) => text === ''));
+      assert.ok(
+        (await page.locator('[data-authenticated-identity]').allTextContents()).every(
+          (text) => text === ''
+        )
+      );
       await page.unroute(`${origin}/app/api/session`);
       await page.goto(`${origin}/app`);
       await page.locator('[data-snapshot-status][data-state="ready"]').waitFor();
@@ -164,7 +200,11 @@ for (const viewport of [
       await page.locator('[data-refresh]').click();
       await page.locator('[data-snapshot-status][data-state="unauthorized"]').waitFor();
       assert.equal(await page.locator('[data-authenticated-identity]').first().isVisible(), false);
-      assert.ok((await page.locator('[data-authenticated-identity]').allTextContents()).every((text) => text === ''));
+      assert.ok(
+        (await page.locator('[data-authenticated-identity]').allTextContents()).every(
+          (text) => text === ''
+        )
+      );
       await page.locator('[data-login-again]').click();
       await page.locator('[data-snapshot-status][data-state="ready"]').waitFor();
       assert.match(
@@ -178,7 +218,10 @@ for (const viewport of [
       const logoutResponse = page.waitForResponse(
         (response) => response.url() === `${origin}/app/logout`
       );
-      await page.locator('#access').getByRole('button', { name: /Uitloggen/ }).click();
+      await page
+        .locator('#access')
+        .getByRole('button', { name: /Uitloggen/ })
+        .click();
       const logout = await logoutResponse;
       assert.equal(logout.request().headers().origin, origin);
       assert.equal(
@@ -198,9 +241,157 @@ for (const viewport of [
       await page.locator('[data-snapshot-status][data-state="unauthorized"]').waitFor();
       assert.equal(await page.locator('[data-login-again]').isVisible(), true);
       assert.equal(await page.locator('[data-authenticated-identity]').first().isVisible(), false);
-      assert.ok((await page.locator('[data-authenticated-identity]').allTextContents()).every((text) => text === ''));
+      assert.ok(
+        (await page.locator('[data-authenticated-identity]').allTextContents()).every(
+          (text) => text === ''
+        )
+      );
       assert.equal(loginCount, 4);
       assert.deepEqual(pageErrors, []);
     }
   );
 }
+
+test(
+  'fresh operator HTML bypasses cached legacy assets as one module graph',
+  {
+    skip:
+      !modulePath || !executablePath
+        ? 'explicit installed browser and Playwright module required'
+        : false,
+    timeout: 30000,
+  },
+  async (t) => {
+    const { chromium } = await import(pathToFileURL(modulePath).href);
+    const browser = await chromium.launch({
+      executablePath,
+      headless: true,
+      args: ['--disable-background-networking', '--disable-component-update'],
+    });
+    t.after(() => browser.close());
+    // Old module contracts intentionally lack the new named exports. Partial
+    // cache cases keep the entry fresh so a self-consistent old bundle cannot
+    // conceal the deployment failure.
+    const legacy = new Map([
+      [
+        '/ui/components.mjs',
+        'export function DataPanel() {}\nexport function mountCopyActions() {}\nexport function mountTheme() {}',
+      ],
+      [
+        '/ui/snapshot.mjs',
+        'export const SECTIONS = [];\nexport function createSnapshotController() {}',
+      ],
+      [
+        '/ui/connect.js',
+        "import './components.mjs'; import './snapshot.mjs'; window.legacyCommanderEntry = true;",
+      ],
+      ['/ui/connect.css', ':root { --commander-cache-generation: legacy; }'],
+    ]);
+    for (const cachedPaths of [['/ui/components.mjs'], ['/ui/snapshot.mjs'], [...legacy.keys()]]) {
+      await t.test(`cached ${cachedPaths.join(', ')}`, async (t) => {
+        const web = createOperatorWeb();
+        const hits = new Map();
+        const failures = [];
+        let priming = true;
+        const server = http.createServer(async (req, res) => {
+          try {
+            const url = new URL(req.url, `http://${req.headers.host}`);
+            hits.set(url.pathname, (hits.get(url.pathname) || 0) + 1);
+            if (url.pathname === '/prime') {
+              res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' });
+              res.end(
+                `<!doctype html><title>Cache fixture</title>${cachedPaths.includes('/ui/connect.css') ? '<link rel="stylesheet" href="/ui/connect.css">' : ''}<script type="module" src="/prime.mjs"></script>`
+              );
+            } else if (url.pathname === '/prime.mjs') {
+              res.writeHead(200, {
+                'Content-Type': 'text/javascript',
+                'Cache-Control': 'no-store',
+              });
+              res.end(
+                cachedPaths
+                  .filter((route) => !route.endsWith('.css'))
+                  .map((route) => `import '${route}';`)
+                  .join('\n') + '\ndocument.documentElement.dataset.primed = "true";'
+              );
+            } else if (priming && cachedPaths.includes(url.pathname)) {
+              res.writeHead(200, {
+                'Content-Type': url.pathname.endsWith('.css') ? 'text/css' : 'text/javascript',
+                'Cache-Control': 'public, max-age=300',
+              });
+              res.end(legacy.get(url.pathname));
+            } else if (!(await web.handle(req, res, url, { host: '127.0.0.1' }))) {
+              res.writeHead(404, { 'Cache-Control': 'no-store' });
+              res.end();
+            }
+          } catch (error) {
+            failures.push(error);
+            res.writeHead(500);
+            res.end();
+          }
+        });
+        await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+        t.after(() => new Promise((resolve) => server.close(resolve)));
+        const origin = `http://127.0.0.1:${server.address().port}`;
+        const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        t.after(() => context.close());
+        const page = await context.newPage();
+        page.setDefaultTimeout(5000);
+        const errors = [];
+        page.on('pageerror', (error) => errors.push(error.message));
+        // Do not use page.route/context.route: Playwright disables HTTP caching
+        // when interception is enabled. Verify real reuse before the rollout.
+        for (const visit of ['first', 'cached']) {
+          await page.goto(`${origin}/prime?visit=${visit}`);
+          await page.locator('html[data-primed="true"]').waitFor();
+          for (const route of cachedPaths)
+            assert.equal(hits.get(route), 1, `HTTP cache did not retain ${route}`);
+        }
+        priming = false;
+        const moduleError = page
+          .waitForEvent('pageerror')
+          .then((error) => ({ error: error.message }));
+        await page.goto(`${origin}/connect`);
+        const initialized = page
+          .locator('body[data-enhanced="true"]')
+          .waitFor()
+          .then(() => ({ ready: true }));
+        const outcome = await Promise.race([initialized, moduleError]);
+        assert.equal(outcome.error, undefined, `mixed cached modules: ${outcome.error}`);
+        assert.equal(outcome.ready, true);
+        const prefix = new URL(
+          await page.locator('script[type="module"][src]').getAttribute('src'),
+          origin
+        ).pathname.replace(/\/connect\.js$/, '');
+        assert.match(prefix, /^\/ui\/[a-f0-9]{64}$/);
+        assert.equal(
+          await page.locator('link[rel="stylesheet"]').getAttribute('href'),
+          `${prefix}/connect.css`
+        );
+        for (const name of ['connect.js', 'connect.css', 'components.mjs', 'snapshot.mjs']) {
+          assert.equal(
+            hits.get(`${prefix}/${name}`),
+            1,
+            `${name} must load from the same namespace`
+          );
+        }
+        for (const route of cachedPaths) assert.equal(hits.get(route), 1);
+        assert.equal(await page.evaluate(() => window.legacyCommanderEntry), undefined);
+        assert.notEqual(
+          await page.evaluate(() =>
+            getComputedStyle(document.documentElement)
+              .getPropertyValue('--commander-cache-generation')
+              .trim()
+          ),
+          'legacy'
+        );
+        await page.locator('[data-menu-toggle]').click();
+        assert.equal(
+          await page.locator('[data-menu-toggle]').getAttribute('aria-expanded'),
+          'true'
+        );
+        assert.deepEqual(errors, []);
+        assert.deepEqual(failures, []);
+      });
+    }
+  }
+);

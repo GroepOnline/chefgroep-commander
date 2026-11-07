@@ -22,15 +22,15 @@ discovery, and provider options in `src/server/config.ts`,
 `src/server/app.ts` difference is an unrelated browser-session timestamp read.
 These are source observations, not live deployment checks.
 
-| Contract | Authority |
-| --- | --- |
-| Owner registration shape and callback validation | [Auth directory schema](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/directory.ts) |
-| Client identity, resource and callback admission | [Auth client registration](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/client-registration.ts) |
-| OAuth metadata and token lifetime | [Discovery](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/oauth-contract.ts), [provider options](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/oauth.ts) |
-| Pinned provider refresh rotation and issuer response | [Cloudflare provider v0.10.3](https://github.com/cloudflare/workers-oauth-provider/blob/v0.10.3/src/oauth-provider.ts), blob `251f7145e10265241c50897ea8c70e7361724eac` |
-| Resource authentication and next-call revocation | [Resource authorization v1](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/docs/contracts/resource-authorization-v1.md) |
-| Human onboarding and owner admission | [MCP integration guide](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/docs/operations/mcp-onboarding.md) |
-| Central account and connection pages | [Auth web routes](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/web/App.tsx) |
+| Contract                                             | Authority                                                                                                                                                                                                                                                                  |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owner registration shape and callback validation     | [Auth directory schema](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/directory.ts)                                                                                                                               |
+| Client identity, resource and callback admission     | [Auth client registration](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/client-registration.ts)                                                                                                                  |
+| OAuth metadata and token lifetime                    | [Discovery](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/oauth-contract.ts), [provider options](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/src/server/oauth.ts) |
+| Pinned provider refresh rotation and issuer response | [Cloudflare provider v0.10.3](https://github.com/cloudflare/workers-oauth-provider/blob/v0.10.3/src/oauth-provider.ts), blob `251f7145e10265241c50897ea8c70e7361724eac`                                                                                                    |
+| Resource authentication and next-call revocation     | [Resource authorization v1](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/docs/contracts/resource-authorization-v1.md)                                                                                                       |
+| Human onboarding and owner admission                 | [MCP integration guide](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/docs/operations/mcp-onboarding.md)                                                                                                                     |
+| Central account and connection pages                 | [Auth web routes](https://github.com/GroepOnline/chefgroep-auth/blob/2fe7ec6c14f4e672f8052e2b27700434e3a7be08/web/App.tsx)                                                                                                                                                 |
 
 ## 1. Prepare the exact registration
 
@@ -131,19 +131,28 @@ reenable operation.
 
 The plan's `commander_env` contains only nonsecret values:
 
-| Setting | Required relationship |
-| --- | --- |
-| `COMMANDER_APP_DOMAIN` | Trusted external HTTPS browser origin |
-| `COMMANDER_WEB_CLIENT_ID` | Exact owner-admitted browser client identifier |
-| `COMMANDER_OAUTH_RESOURCE` | Exact Auth `COMMANDER_RESOURCE_URL`, including `/mcp` |
-| `COMMANDER_OAUTH_AUTHORIZATION_SERVER` | Exact Auth issuer origin |
-| `COMMANDER_OAUTH_TOKEN_URL` | `{issuer}/oauth/token` |
-| `COMMANDER_OAUTH_INTROSPECTION_URL` | `{issuer}/v1/introspect` |
-| `COMMANDER_OAUTH_PLANE` | `internal` for the Commander resource |
-| `COMMANDER_OAUTH_INTROSPECTION_CACHE_MS` | `0`, so a prior allow never masks revocation |
-| `COMMANDER_WEB_ACCOUNT_URL` | `{issuer}/account` |
-| `COMMANDER_WEB_CONNECTIONS_URL` | `{issuer}/connections` |
-| `COMMANDER_IDENTITY_PROVIDER_LABEL` | `ChefGroep Auth` for this deployment |
+| Setting                                  | Required relationship                                 |
+| ---------------------------------------- | ----------------------------------------------------- |
+| `COMMANDER_APP_DOMAIN`                   | Trusted external HTTPS browser origin                 |
+| `COMMANDER_WEB_CLIENT_ID`                | Exact owner-admitted browser client identifier        |
+| `COMMANDER_OAUTH_RESOURCE`               | Exact Auth `COMMANDER_RESOURCE_URL`, including `/mcp` |
+| `COMMANDER_OAUTH_AUTHORIZATION_SERVER`   | Exact Auth issuer origin                              |
+| `COMMANDER_OAUTH_TOKEN_URL`              | `{issuer}/oauth/token`                                |
+| `COMMANDER_OAUTH_INTROSPECTION_URL`      | `{issuer}/v1/introspect`                              |
+| `COMMANDER_OAUTH_PLANE`                  | `internal` for the Commander resource                 |
+| `COMMANDER_OAUTH_INTROSPECTION_CACHE_MS` | `0`, so a prior allow never masks revocation          |
+| `COMMANDER_WEB_ACCOUNT_URL`              | `{issuer}/account`                                    |
+| `COMMANDER_WEB_CONNECTIONS_URL`          | `{issuer}/connections`                                |
+| `COMMANDER_IDENTITY_PROVIDER_LABEL`      | `ChefGroep Auth` for this deployment                  |
+
+Set `COMMANDER_APP_DOMAIN` for every external browser deployment, including a
+gateway reached through a loopback reverse proxy. Its exact HTTPS origin is
+trusted independently of the proxy's HTTP transport; forwarded headers cannot
+select another browser origin. Without this setting, login and session routes
+accept only a loopback origin on a loopback gateway bind with a loopback socket
+peer when one is available. A tailnet address or a spoofed loopback Host is
+rejected with 421 before cookies, token exchange or private reads. This browser
+restriction does not change authenticated MCP transport over the tailnet.
 
 Provision the resource-service credential separately through the existing
 secret authority. Auth's `SERVICE_KEY_COMMANDER` binding takes precedence over
@@ -190,6 +199,10 @@ Keep access/refresh tokens in the gateway session, with only an opaque
 replace per-action authorization, enlarge scope, change identity or extend the
 gateway's absolute browser-session bound. A gateway restart discards the
 in-memory session and requires a new login; it does not recreate a grant.
+Only admitted HTTP loopback development omits `Secure`; public HTTPS cookies
+also use the `__Host-` prefix. `SameSite=Lax` permits the top-level OAuth return
+while browser-bound state and the logout CSRF check protect their respective
+session transitions.
 
 Commander logout removes the local gateway session and cookie. It does not
 claim to log the person out of Auth or revoke their other connections. Auth's

@@ -36,13 +36,15 @@ function oauth(fetchImpl) {
 
 async function listen(t, extra = {}) {
   const calls = [];
-  const fetchImpl = extra.fetchImpl ?? (async (url, init) => {
-    calls.push({ url: String(url), body: init?.body ? String(init.body) : null });
-    if (String(url) === `${ISSUER}/oauth/token`) {
-      return Response.json({ access_token: ACCESS });
-    }
-    return Response.json(active());
-  });
+  const fetchImpl =
+    extra.fetchImpl ??
+    (async (url, init) => {
+      calls.push({ url: String(url), body: init?.body ? String(init.body) : null });
+      if (String(url) === `${ISSUER}/oauth/token`) {
+        return Response.json({ access_token: ACCESS });
+      }
+      return Response.json(active());
+    });
   const gateway = createGateway({
     deviceId: 'connect-device',
     cwd: os.tmpdir(),
@@ -62,6 +64,15 @@ function cookie(response) {
   return raw?.split(';')[0] ?? null;
 }
 
+function assetBasePath(html) {
+  const entry = /<script type="module" src="(\/ui\/[a-f0-9]{64})\/connect\.js"><\/script>/.exec(
+    html
+  );
+  assert.ok(entry, 'HTML must name a content-versioned module graph');
+  assert.ok(html.includes(`<link rel="stylesheet" href="${entry[1]}/connect.css">`));
+  return entry[1];
+}
+
 test('landing and connect pages advertise the resource URL without secrets or inline script', async (t) => {
   const { origin } = await listen(t);
   const home = await fetch(origin + '/');
@@ -72,21 +83,22 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.match(html, new RegExp(RESOURCE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.doesNotMatch(html, new RegExp(SERVICE_TOKEN));
   assert.doesNotMatch(html, /<script[^>]*>[^<]+/i);
-  assert.match(html, /<script type="module" src="\/ui\/connect\.js"><\/script>/i);
+  const assetBase = assetBasePath(html);
   assert.equal(home.headers.get('referrer-policy'), 'same-origin');
   assert.match(home.headers.get('content-security-policy'), /script-src 'self'/);
   assert.doesNotMatch(home.headers.get('content-security-policy'), /unsafe-inline/);
   const connect = await fetch(origin + '/connect');
   const body = await connect.text();
+  assert.equal(assetBasePath(body), assetBase);
   assert.match(body, /Claude/);
   assert.match(body, /ChatGPT/);
   assert.match(body, /Cursor/);
   assert.match(body, /Codex/);
   assert.match(body, /Andere MCP-client/);
-  const css = await fetch(origin + '/ui/connect.css');
+  const css = await fetch(`${origin}${assetBase}/connect.css`);
   assert.equal(css.status, 200);
   assert.match(await css.text(), /#285dc0/i);
-  const js = await fetch(origin + '/ui/connect.js');
+  const js = await fetch(`${origin}${assetBase}/connect.js`);
   assert.equal(js.status, 200);
   assert.match(await js.text(), /from '.\/snapshot\.mjs'/);
   assert.equal((await fetch(origin + '/ui/snapshot.mjs')).status, 200);
@@ -99,22 +111,66 @@ test('landing and connect pages advertise the resource URL without secrets or in
   assert.deepEqual(metadata.redirect_uris, [`${origin}/app/callback`]);
 });
 
+test('operator asset namespaces bind every served body and reject unknown versions', async (t) => {
+  const { origin } = await listen(t);
+  const home = await fetch(origin + '/');
+  assert.equal(home.headers.get('cache-control'), 'no-store');
+  const assetBase = assetBasePath(await home.text());
+  const manifest = [];
+  for (const name of ['connect.css', 'connect.js', 'snapshot.mjs', 'components.mjs']) {
+    const versioned = await fetch(`${origin}${assetBase}/${name}`);
+    const legacy = await fetch(`${origin}/ui/${name}`);
+    assert.equal(versioned.status, 200);
+    assert.equal(legacy.status, 200);
+    assert.equal(versioned.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal(legacy.headers.get('cache-control'), 'no-store');
+    assert.equal(versioned.headers.get('content-type'), legacy.headers.get('content-type'));
+    const body = await versioned.text();
+    assert.equal(body, await legacy.text());
+    manifest.push([`/ui/${name}`, versioned.headers.get('content-type'), body]);
+  }
+  const digest = crypto.createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+  assert.equal(assetBase, `/ui/${digest}`, 'version must bind CSS and all three served modules');
+  for (const route of [
+    `/ui/${'0'.repeat(64)}/connect.js`,
+    '/ui/not-a-version/components.mjs',
+    `${assetBase}/unknown.mjs`,
+    `${assetBase}/connect.js/extra`,
+    `${assetBase}/%2e%2e%2fconnect.js`,
+  ]) {
+    const missing = await fetch(origin + route);
+    assert.equal(missing.status, 404, route);
+    assert.equal(missing.headers.get('cache-control'), 'no-store');
+  }
+  const callbackError = await fetch(origin + '/app/callback');
+  assert.equal(callbackError.status, 400);
+  assert.equal(callbackError.headers.get('cache-control'), 'no-store');
+  assert.equal(assetBasePath(await callbackError.text()), assetBase);
+  const unregistered = await listen(t, { webClientId: null });
+  const setupError = await fetch(unregistered.origin + '/app/login');
+  assert.equal(setupError.status, 503);
+  assert.equal(assetBasePath(await setupError.text()), assetBase);
+});
+
 test('public operator OAuth metadata uses configured HTTPS domain behind a loopback tunnel', async (t) => {
   const { origin } = await listen(t, { appUi: true, appDomain: 'https://commander.example' });
   const headers = { Host: 'commander.example', 'X-Forwarded-Proto': 'http' };
-  const request = (path) => new Promise((resolve, reject) => {
-    const req = http.get(origin + path, { headers }, (res) => {
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => resolve({
-        status: res.statusCode,
-        headers: res.headers,
-        body: Buffer.concat(chunks).toString('utf8'),
-      }));
-      res.on('error', reject);
+  const request = (path) =>
+    new Promise((resolve, reject) => {
+      const req = http.get(origin + path, { headers }, (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString('utf8'),
+          })
+        );
+        res.on('error', reject);
+      });
+      req.on('error', reject);
     });
-    req.on('error', reject);
-  });
   const metadataResponse = await request('/oauth/client.json');
   assert.equal(metadataResponse.status, 200);
   const metadata = JSON.parse(metadataResponse.body);
@@ -130,7 +186,12 @@ test('public operator OAuth metadata uses configured HTTPS domain behind a loopb
     'https://commander.example/oauth/client.json'
   );
   // Authority-embedded Host components must not be accepted as an origin.
-  for (const hostile of ['u@commander.example', 'commander.example/path', 'commander.example?q=1', 'commander.example#frag']) {
+  for (const hostile of [
+    'u@commander.example',
+    'commander.example/path',
+    'commander.example?q=1',
+    'commander.example#frag',
+  ]) {
     headers.Host = hostile;
     const res = await request('/oauth/client.json');
     assert.equal(res.status, 400, `Host "${hostile}" must be rejected`);
@@ -158,7 +219,7 @@ test('operator login uses PKCE, stores a cookie session, and keeps the token out
   assert.equal(authorize.searchParams.get('client_id'), CLIENT_ID);
   const callback = await fetch(
     `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
-    { redirect: 'manual', headers: { Cookie: cookie(login) } },
+    { redirect: 'manual', headers: { Cookie: cookie(login) } }
   );
   assert.equal(callback.status, 302);
   assert.equal(callback.headers.get('location'), '/app');
@@ -167,10 +228,13 @@ test('operator login uses PKCE, stores a cookie session, and keeps the token out
   const dashboard = await fetch(origin + '/app', { headers: { Cookie: sessionCookie } });
   assert.equal(dashboard.status, 200);
   const page = await dashboard.text();
+  assert.equal(assetBasePath(page), assetBasePath(await (await fetch(origin + '/')).text()));
   assert.match(page, /operator/);
   assert.doesNotMatch(page, new RegExp(ACCESS));
   assert.doesNotMatch(page, new RegExp(SERVICE_TOKEN));
-  const snapshot = await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } });
+  const snapshot = await fetch(origin + '/app/api/snapshot', {
+    headers: { Cookie: sessionCookie },
+  });
   assert.equal(snapshot.status, 200);
   const data = await snapshot.json();
   assert.equal(data.schema_version, 1);
@@ -179,49 +243,68 @@ test('operator login uses PKCE, stores a cookie session, and keeps the token out
   assert.equal(data.health.device_id, 'connect-device');
   assert.equal(data.devices[0].device_id, 'connect-device');
   assert.equal(JSON.stringify(data).includes(ACCESS), false);
-  assert.ok(calls.some((item) => item.url === `${ISSUER}/oauth/token` && item.body.includes('code_verifier=')));
+  assert.ok(
+    calls.some(
+      (item) => item.url === `${ISSUER}/oauth/token` && item.body.includes('code_verifier=')
+    )
+  );
 });
 
 test('existing operator session is deleted when refreshed identity loses read scope', async (t) => {
   let scope = 'commander:read';
   let clock = Date.now();
   const { origin } = await listen(t, {
-    fetchImpl: async (url) => String(url) === `${ISSUER}/oauth/token`
-      ? Response.json({ access_token: ACCESS })
-      : Response.json({
-        ...active(),
-        scope,
-        exp: Math.floor(clock / 1000) + 300,
-      }),
+    fetchImpl: async (url) =>
+      String(url) === `${ISSUER}/oauth/token`
+        ? Response.json({ access_token: ACCESS })
+        : Response.json({
+            ...active(),
+            scope,
+            exp: Math.floor(clock / 1000) + 300,
+          }),
   });
   const login = await fetch(origin + '/app/login', { redirect: 'manual' });
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
     `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
-    { redirect: 'manual', headers: { Cookie: cookie(login) } },
+    { redirect: 'manual', headers: { Cookie: cookie(login) } }
   );
   const sessionCookie = cookie(callback);
-  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 200);
+  assert.equal(
+    (await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status,
+    200
+  );
   clock += 60_000;
   scope = 'commander:execute';
-  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 403);
+  assert.equal(
+    (await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status,
+    403
+  );
   scope = 'commander:read';
-  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 401);
+  assert.equal(
+    (await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status,
+    401
+  );
 });
 
 for (const route of ['/app', '/app/api/snapshot']) {
   test(`operator ${route} invalidates a cookie when the authenticated subject changes`, async (t) => {
     let subject = 'operator';
     const { origin } = await listen(t, {
-      fetchImpl: async (url) => String(url) === `${ISSUER}/oauth/token`
-        ? Response.json({ access_token: ACCESS })
-        : Response.json({ ...active(), sub: subject }),
+      fetchImpl: async (url) =>
+        String(url) === `${ISSUER}/oauth/token`
+          ? Response.json({ access_token: ACCESS })
+          : Response.json({ ...active(), sub: subject }),
     });
     const login = await fetch(`${origin}/app/login`, { redirect: 'manual' });
     const state = new URL(login.headers.get('location')).searchParams.get('state');
-    const callback = await fetch(`${origin}/app/callback?code=test-code&state=${state}&iss=${encodeURIComponent(ISSUER)}`, {
-      redirect: 'manual', headers: { Cookie: cookie(login) },
-    });
+    const callback = await fetch(
+      `${origin}/app/callback?code=test-code&state=${state}&iss=${encodeURIComponent(ISSUER)}`,
+      {
+        redirect: 'manual',
+        headers: { Cookie: cookie(login) },
+      }
+    );
     const headers = { Cookie: cookie(callback) };
     subject = 'another-operator';
     const denied = await fetch(`${origin}${route}`, { headers, redirect: 'manual' });
@@ -238,7 +321,10 @@ test('operator pages use an injected provider label and malformed cookies fail c
   const page = await (await fetch(origin + '/')).text();
   assert.match(page, /Example Identity/);
   assert.doesNotMatch(page, /ChefGroep Auth/);
-  const response = await fetch(origin + '/app', { headers: { Cookie: 'other=value; commander-web=%E0%A4%A' }, redirect: 'manual' });
+  const response = await fetch(origin + '/app', {
+    headers: { Cookie: 'other=value; commander-web=%E0%A4%A' },
+    redirect: 'manual',
+  });
   assert.equal(response.status, 302);
   assert.equal(response.headers.get('location'), '/app/login');
 });
@@ -247,17 +333,32 @@ test('operator snapshot bounds rows and marks failed or missing sources unavaila
   const snapshot = operatorSnapshot({
     deviceId: 'device-1',
     health: { status: 'degraded', ok: true, service: 'gateway', auth_required: true },
-    mcpSessions: new Map(Array.from({ length: 205 }, (_, index) => [
-      `session-${index}`,
-      { created: index === 0 ? 'not-a-date' : '2026-09-24T10:00:00.000Z', identity: { kind: 'oauth', sub: `user-${index}` } },
-    ])),
+    mcpSessions: new Map(
+      Array.from({ length: 205 }, (_, index) => [
+        `session-${index}`,
+        {
+          created: index === 0 ? 'not-a-date' : '2026-09-24T10:00:00.000Z',
+          identity: { kind: 'oauth', sub: `user-${index}` },
+        },
+      ])
+    ),
     remoteRouter: {
-      deviceRegistry: { list() { throw new Error('registry down'); } },
+      deviceRegistry: {
+        list() {
+          throw new Error('registry down');
+        },
+      },
       routes: new Map([['remote-1', {}]]),
     },
     taskSupervisor: {
-      listJobs() { throw new Error('jobs down'); },
-      auditStore: { listRecent() { throw new Error('audit down'); } },
+      listJobs() {
+        throw new Error('jobs down');
+      },
+      auditStore: {
+        listRecent() {
+          throw new Error('audit down');
+        },
+      },
     },
     now: () => Date.parse('2026-09-24T12:00:00.000Z'),
   });
@@ -287,12 +388,14 @@ test('operator inventory distinguishes routed remote machines from unrouted regi
       },
     },
   });
-  assert.deepEqual(snapshot.devices.map(({ device_id, health, route }) =>
-    [device_id, health, route]), [
-    ['dev_gateway', 'healthy', 'local'],
-    ['dev_remote', 'offline', 'remote'],
-    ['dev_orphan', 'healthy', 'unrouted'],
-  ]);
+  assert.deepEqual(
+    snapshot.devices.map(({ device_id, health, route }) => [device_id, health, route]),
+    [
+      ['dev_gateway', 'healthy', 'local'],
+      ['dev_remote', 'offline', 'remote'],
+      ['dev_orphan', 'healthy', 'unrouted'],
+    ]
+  );
   assert.equal(snapshot.devices[1].lifecycle, 'maintenance');
 });
 
@@ -312,27 +415,31 @@ test('operator snapshot deterministically stays below the browser one MiB bounda
   const input = {
     deviceId: hostile.slice(0, 512),
     health: { status: 'healthy', service: hostile.slice(0, 512) },
-    mcpSessions: new Map(Array.from({ length: 200 }, (_, index) => [
-      `${index}-${hostile}`,
-      { created: '2026-09-24T10:00:00.000Z', identity: { kind: hostile, sub: hostile } },
-    ])),
+    mcpSessions: new Map(
+      Array.from({ length: 200 }, (_, index) => [
+        `${index}-${hostile}`,
+        { created: '2026-09-24T10:00:00.000Z', identity: { kind: hostile, sub: hostile } },
+      ])
+    ),
     remoteRouter: {
       deviceRegistry: {
-        list: () => Array.from({ length: 200 }, (_, index) => ({
-          device_id: `${index}-${hostile}`,
-          health: hostile,
-          lifecycle: hostile,
-          route: hostile,
-        })),
+        list: () =>
+          Array.from({ length: 200 }, (_, index) => ({
+            device_id: `${index}-${hostile}`,
+            health: hostile,
+            lifecycle: hostile,
+            route: hostile,
+          })),
       },
     },
     taskSupervisor: {
-      listJobs: () => Array.from({ length: 200 }, (_, index) => ({
-        job_id: `${index}-${hostile}`,
-        session_id: hostile,
-        device_id: hostile,
-        state: hostile,
-      })),
+      listJobs: () =>
+        Array.from({ length: 200 }, (_, index) => ({
+          job_id: `${index}-${hostile}`,
+          session_id: hostile,
+          device_id: hostile,
+          state: hostile,
+        })),
       auditStore: { listRecent: () => records },
     },
     now: () => Date.parse('2026-09-24T12:00:00.000Z'),
@@ -342,7 +449,11 @@ test('operator snapshot deterministically stays below the browser one MiB bounda
   assert.ok(Buffer.byteLength(serialized, 'utf8') < 1024 * 1024);
   assert.equal(snapshot.schema_version, 1);
   assert.deepEqual(snapshot.availability, {
-    health: 'ready', devices: 'ready', sessions: 'ready', jobs: 'ready', audit: 'ready',
+    health: 'ready',
+    devices: 'ready',
+    sessions: 'ready',
+    jobs: 'ready',
+    audit: 'ready',
   });
   assert.ok(snapshot.devices.length > 0);
   assert.ok(snapshot.sessions.length > 0);
@@ -379,12 +490,16 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
     `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
-    { redirect: 'manual', headers: { Cookie: cookie(login) } },
+    { redirect: 'manual', headers: { Cookie: cookie(login) } }
   );
   const sessionCookie = cookie(callback);
-  const snapshot = await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } });
+  const snapshot = await fetch(origin + '/app/api/snapshot', {
+    headers: { Cookie: sessionCookie },
+  });
   const data = await snapshot.json();
-  assert.deepEqual(data.jobs, [{ job_id: 'job_1', session_id: 'ses_1', device_id: null, state: 'exited' }]);
+  assert.deepEqual(data.jobs, [
+    { job_id: 'job_1', session_id: 'ses_1', device_id: null, state: 'exited' },
+  ]);
   assert.equal(data.audit[0].redacted_summary, 'Bearer [REDACTED] used');
   assert.equal(JSON.stringify(data).includes(ACCESS), false);
   const denied = await fetch(origin + '/app/logout', {
@@ -407,7 +522,10 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
     redirect: 'manual',
   });
   assert.equal(crossOrigin.status, 403);
-  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 200);
+  assert.equal(
+    (await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status,
+    200
+  );
   const loggedOut = await fetch(origin + '/app/logout', {
     method: 'POST',
     headers: {
@@ -419,7 +537,10 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
     redirect: 'manual',
   });
   assert.equal(loggedOut.status, 302);
-  assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 401);
+  assert.equal(
+    (await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status,
+    401
+  );
 });
 
 test('logout origin edge cases are pinned (null and sibling origins rejected, missing origin allowed)', async (t) => {
@@ -438,21 +559,22 @@ test('logout origin edge cases are pinned (null and sibling origins rejected, mi
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
     `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
-    { redirect: 'manual', headers: { Cookie: cookie(login) } },
+    { redirect: 'manual', headers: { Cookie: cookie(login) } }
   );
   const sessionCookie = cookie(callback);
   const page = await (await fetch(origin + '/app', { headers: { Cookie: sessionCookie } })).text();
   const csrf = /name="csrf" value="([^"]+)"/.exec(page)[1];
-  const post = (headers, body) => fetch(origin + '/app/logout', {
-    method: 'POST',
-    headers: {
-      Cookie: sessionCookie,
-      'Content-Type': 'application/x-www-form-urlencoded',
-      ...headers,
-    },
-    body: body ?? `csrf=${csrf}`,
-    redirect: 'manual',
-  });
+  const post = (headers, body) =>
+    fetch(origin + '/app/logout', {
+      method: 'POST',
+      headers: {
+        Cookie: sessionCookie,
+        'Content-Type': 'application/x-www-form-urlencoded',
+        ...headers,
+      },
+      body: body ?? `csrf=${csrf}`,
+      redirect: 'manual',
+    });
   const live = () => fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } });
   const nullOrigin = await post({ Origin: 'null' });
   assert.equal(nullOrigin.status, 403);
@@ -485,12 +607,14 @@ test('connect UI can be disabled and unauthenticated snapshots stay closed', asy
 });
 
 test('operator token exchange supports configured cross-origin HTTPS and rejects unsafe URLs', () => {
-  assert.doesNotThrow(() => createGateway({
-    deviceId: 'connect-token-origin',
-    cwd: os.tmpdir(),
-    oauth: oauth(async () => Response.json(active())),
-    webTokenEndpoint: 'https://tokens.example/oauth/token',
-  }));
+  assert.doesNotThrow(() =>
+    createGateway({
+      deviceId: 'connect-token-origin',
+      cwd: os.tmpdir(),
+      oauth: oauth(async () => Response.json(active())),
+      webTokenEndpoint: 'https://tokens.example/oauth/token',
+    })
+  );
   for (const webTokenEndpoint of [
     'http://tokens.example/oauth/token',
     'https://user:pass@tokens.example/oauth/token',
@@ -498,13 +622,14 @@ test('operator token exchange supports configured cross-origin HTTPS and rejects
     'https://tokens.example/oauth/token#fragment',
   ]) {
     assert.throws(
-      () => createGateway({
-        deviceId: 'connect-token-invalid',
-        cwd: os.tmpdir(),
-        oauth: oauth(async () => Response.json(active())),
-        webTokenEndpoint,
-      }),
-      /token endpoint must be HTTPS without credentials, query or fragment/,
+      () =>
+        createGateway({
+          deviceId: 'connect-token-invalid',
+          cwd: os.tmpdir(),
+          oauth: oauth(async () => Response.json(active())),
+          webTokenEndpoint,
+        }),
+      /token endpoint must be HTTPS without credentials, query or fragment/
     );
   }
 });
@@ -524,7 +649,7 @@ test('operator token exchange rejects oversized provider responses before authen
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
     `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
-    { redirect: 'manual', headers: { Cookie: cookie(login) } },
+    { redirect: 'manual', headers: { Cookie: cookie(login) } }
   );
   assert.equal(callback.status, 503);
   assert.equal(callback.headers.get('set-cookie'), null);
@@ -551,6 +676,6 @@ test('publicAuditEvent never copies raw stdout into the operator snapshot', () =
       session_id: null,
       principal: null,
       redacted_summary: '[REDACTED_ASSIGNMENT]',
-    },
+    }
   );
 });

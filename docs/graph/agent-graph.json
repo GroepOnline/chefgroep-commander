@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "1cde80de1a11321fe2bf9662538c1ba451db1e14caf5f301d7424708ef927824",
+  "input_sha256": "307c9a44af8e65f0de1d39c33a28efe7fdf4df777d954a034a2cfe222ab2959c",
   "source_files": 170,
-  "test_files": 200,
+  "test_files": 201,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1251,6 +1251,14 @@
       "label": "gateway/operator-auth-session.test.mjs",
       "kind": "test",
       "source": "tests/gateway/operator-auth-session.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/operator-web-origin.test.mjs",
+      "label": "gateway/operator-web-origin.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/operator-web-origin.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3460,7 +3468,11 @@
       "evidence": [
         {
           "path": "tests/browser/operator-web.test.mjs",
-          "line": 7
+          "line": 8
+        },
+        {
+          "path": "tests/browser/operator-web.test.mjs",
+          "line": 9
         }
       ]
     },
@@ -4173,6 +4185,18 @@
         {
           "path": "tests/gateway/operator-auth-session.test.mjs",
           "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/operator-web-origin.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/operator-web-origin.test.mjs",
+          "line": 3
         }
       ]
     },

@@ -39,6 +39,14 @@ after ten minutes; both stores have explicit capacity bounds. Restart ends these
 browser sessions. Multi-replica deployments need an explicitly designed session
 store or affinity before claiming transparent session continuity.
 
+Browser login, callback, logout and protected reads require the exact configured
+HTTPS `COMMANDER_APP_DOMAIN`. Without that setting, only actual loopback
+development is admitted: the origin hostname, gateway bind and any available
+socket peer must all be loopback. A spoofed `Host: localhost` on a tailnet bind
+or an untrusted forwarded scheme cannot opt into this exception. Rejection
+precedes token exchange and session side effects. Public pages and MCP transport
+retain their existing contracts.
+
 Every protected browser read revalidates the access token. A session serializes
 concurrent validation and refresh, so an old response cannot overwrite newer
 credentials. Near verified expiry it performs one resource-bound refresh with

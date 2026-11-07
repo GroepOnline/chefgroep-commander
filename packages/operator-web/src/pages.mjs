@@ -1,22 +1,33 @@
 function escape(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-  })[char]);
+  return String(value ?? '').replace(
+    /[&<>"']/g,
+    (char) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[char]
+  );
 }
 
 const ICONS = Object.freeze({
   command: '<path d="m6 7 5 5-5 5M13 17h5"/>',
-  overview: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  overview:
+    '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   devices: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 8h4"/>',
   sessions: '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m7 8 4 4-4 4m7 0h3"/>',
   jobs: '<path d="M9 4h6m-6 0a1 1 0 0 0-1 1v1h8V5a1 1 0 0 0-1-1M8 5H6a2 2 0 0 0-2 2v13h16V7a2 2 0 0 0-2-2h-2M8 11h8M8 15h5"/>',
   audit: '<path d="M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h5"/>',
   access: '<path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8.5 12l2.5 2.5 4.5-5"/>',
-  connect: '<path d="m10 13 4-4M8 15l-1 1a4.2 4.2 0 0 1-6-6l5-5a4.2 4.2 0 0 1 6 0m0 4 1-1a4.2 4.2 0 0 1 6 6l-5 5a4.2 4.2 0 0 1-6 0" transform="translate(2 0)"/>',
+  connect:
+    '<path d="m10 13 4-4M8 15l-1 1a4.2 4.2 0 0 1-6-6l5-5a4.2 4.2 0 0 1 6 0m0 4 1-1a4.2 4.2 0 0 1 6 6l-5 5a4.2 4.2 0 0 1-6 0" transform="translate(2 0)"/>',
   home: '<path d="m3 11 9-8 9 8M5 10v11h14V10M9 21v-7h6v7"/>',
   copy: '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 8V3H3v13h5"/>',
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>',
-  refresh: '<path d="M20 7v5h-5M4 17v-5h5M5.2 8a7 7 0 0 1 11.5-3L20 9M4 15l3.3 4A7 7 0 0 0 18.8 16"/>',
+  refresh:
+    '<path d="M20 7v5h-5M4 17v-5h5M5.2 8a7 7 0 0 1 11.5-3L20 9M4 15l3.3 4A7 7 0 0 0 18.8 16"/>',
   moon: '<path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -43,11 +54,14 @@ function PageHeading(title, description) {
 }
 
 function LoginNotice(config) {
-  if (config.loginEnabled) return `<p class="identity-note">${Icon('access')}<span>Aanmelden via ${escape(config.identityProviderLabel)}.</span></p>`;
+  if (config.loginEnabled)
+    return `<p class="identity-note">${Icon('access')}<span>Aanmelden via ${escape(config.identityProviderLabel)}.</span></p>`;
   return `<div class="setup-note" role="note">${Icon('access')}<div><strong>Webaanmelding nog niet ingesteld</strong>
-    <p>${config.authConfigured
-      ? 'De MCP-verbinding gebruikt de ingestelde autorisatie. De webconsole moet nog worden gekoppeld aan je identityprovider.'
-      : 'Vraag de beheerder om de toegang voor deze gateway in te stellen.'}</p></div></div>`;
+    <p>${
+      config.authConfigured
+        ? 'De MCP-verbinding gebruikt de ingestelde autorisatie. De webconsole moet nog worden gekoppeld aan je identityprovider.'
+        : 'Vraag de beheerder om de toegang voor deze gateway in te stellen.'
+    }</p></div></div>`;
 }
 
 function Endpoint(config, { compact = false } = {}) {
@@ -71,25 +85,57 @@ function ConnectPage(config) {
     : 'Gebruik de toegangsmethode die de beheerder voor deze gateway heeft ingesteld.';
   const clients = [
     {
-      id: 'chatgpt', title: 'ChatGPT', description: 'Commander in je gesprekken',
-      steps: ['Open de instellingen voor apps en voeg de Commander-connector toe, of maak een custom MCP-verbinding als je workspace dat toestaat.', 'Gebruik het bovenstaande MCP-adres.', authStep, 'Ververs de tools en vraag Commander welke apparaten voor jou beschikbaar zijn.'],
+      id: 'chatgpt',
+      title: 'ChatGPT',
+      description: 'Commander in je gesprekken',
+      steps: [
+        'Open de instellingen voor apps en voeg de Commander-connector toe, of maak een custom MCP-verbinding als je workspace dat toestaat.',
+        'Gebruik het bovenstaande MCP-adres.',
+        authStep,
+        'Ververs de tools en vraag Commander welke apparaten voor jou beschikbaar zijn.',
+      ],
     },
     {
-      id: 'claude', title: 'Claude', description: 'Een remote connector voor je assistent',
-      steps: ['Voeg in de connectorinstellingen een remote MCP-server toe.', 'Gebruik het bovenstaande MCP-adres met HTTP-transport.', authStep],
+      id: 'claude',
+      title: 'Claude',
+      description: 'Een remote connector voor je assistent',
+      steps: [
+        'Voeg in de connectorinstellingen een remote MCP-server toe.',
+        'Gebruik het bovenstaande MCP-adres met HTTP-transport.',
+        authStep,
+      ],
     },
     {
-      id: 'cursor', title: 'Cursor', description: 'Toegang vanuit je ontwikkelomgeving',
-      steps: ['Voeg deze MCP-configuratie toe aan je project- of gebruikersinstellingen.', 'Ververs de MCP-verbindingen.', authStep],
+      id: 'cursor',
+      title: 'Cursor',
+      description: 'Toegang vanuit je ontwikkelomgeving',
+      steps: [
+        'Voeg deze MCP-configuratie toe aan je project- of gebruikersinstellingen.',
+        'Ververs de MCP-verbindingen.',
+        authStep,
+      ],
       snippet: JSON.stringify({ mcpServers: { commander: { url: config.mcpUrl } } }, null, 2),
     },
     {
-      id: 'codex', title: 'Codex', description: 'Dezelfde apparaten en toegangsregels',
-      steps: ['Voeg Commander toe als remote MCP-server in de MCP-instellingen van Codex.', 'Gebruik het bovenstaande adres met Streamable HTTP.', authStep],
+      id: 'codex',
+      title: 'Codex',
+      description: 'Dezelfde apparaten en toegangsregels',
+      steps: [
+        'Voeg Commander toe als remote MCP-server in de MCP-instellingen van Codex.',
+        'Gebruik het bovenstaande adres met Streamable HTTP.',
+        authStep,
+      ],
     },
     {
-      id: 'generic', title: 'Andere MCP-client', description: 'Elke client met ondersteund HTTP-transport',
-      steps: ['Configureer een remote Streamable HTTP-verbinding met het MCP-adres.', 'Laat de client de autorisatieserver ontdekken via de OAuth-metadata van de gateway.', authStep, 'Kies bij elke actie expliciet het bedoelde apparaat.'],
+      id: 'generic',
+      title: 'Andere MCP-client',
+      description: 'Elke client met ondersteund HTTP-transport',
+      steps: [
+        'Configureer een remote Streamable HTTP-verbinding met het MCP-adres.',
+        'Laat de client de autorisatieserver ontdekken via de OAuth-metadata van de gateway.',
+        authStep,
+        'Kies bij elke actie expliciet het bedoelde apparaat.',
+      ],
     },
   ];
   return `${PageHeading('Verbind je client.', 'Gebruik Commander vanuit de assistent of ontwikkelomgeving waarmee je al werkt.')}
@@ -146,17 +192,31 @@ function trustedIdentityLink(value, issuer) {
   try {
     const target = new URL(value);
     const identity = new URL(issuer);
-    if (target.protocol !== 'https:' || identity.protocol !== 'https:' || target.origin !== identity.origin || target.username || target.password) return null;
+    if (
+      target.protocol !== 'https:' ||
+      identity.protocol !== 'https:' ||
+      target.origin !== identity.origin ||
+      target.username ||
+      target.password
+    )
+      return null;
     return target.href;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 function AccountView(config) {
   const account = config.account;
   const accountUrl = trustedIdentityLink(account?.accountUrl, account?.issuer);
   const connectionsUrl = trustedIdentityLink(account?.connectionsUrl, account?.issuer);
-  const expires = typeof account?.expiresAt === 'string' && Number.isFinite(Date.parse(account.expiresAt)) ? account.expiresAt : null;
-  const scopeList = Array.isArray(account?.scopes) ? account.scopes.filter((scope) => typeof scope === 'string') : [];
+  const expires =
+    typeof account?.expiresAt === 'string' && Number.isFinite(Date.parse(account.expiresAt))
+      ? account.expiresAt
+      : null;
+  const scopeList = Array.isArray(account?.scopes)
+    ? account.scopes.filter((scope) => typeof scope === 'string')
+    : [];
   return `<section id="access" class="workspace-view" data-view="access" data-view-title="Toegang" data-view-description="Je browsersessie, identityprovider en rechten." aria-labelledby="view-access">
     <h2 class="sr-only" id="view-access">Toegang</h2><div data-authenticated-identity>
       <div class="access-heading">${Icon('access')}<div><h2>Je Commander-sessie</h2><p>Aangemeld via ${escape(config.identityProviderLabel)}.</p></div><span class="read-only-label">Alleen lezen</span></div>
@@ -199,29 +259,83 @@ function OperatorPage(config) {
 function ErrorPage(config) {
   const error = config.error || {};
   let retry = '/connect';
-  if (typeof error.retryHref === 'string' && error.retryHref.startsWith('/') && !error.retryHref.startsWith('//') && !error.retryHref.includes('\\')) {
+  if (
+    typeof error.retryHref === 'string' &&
+    error.retryHref.startsWith('/') &&
+    !error.retryHref.startsWith('//') &&
+    !error.retryHref.includes('\\')
+  ) {
     try {
       const candidate = new URL(error.retryHref, config.origin);
-      if (candidate.origin === new URL(config.origin).origin) retry = candidate.pathname + candidate.search + candidate.hash;
+      if (candidate.origin === new URL(config.origin).origin)
+        retry = candidate.pathname + candidate.search + candidate.hash;
     } catch {}
   }
   return `<section class="error-page"><span class="error-symbol" aria-hidden="true">${Icon('alert')}</span><h1>${escape(error.title || 'Aanmelden niet voltooid')}</h1><p class="intro" role="alert">${escape(error.message || 'Je browsersessie is niet aangemaakt. Probeer opnieuw of controleer de verbindingsinstellingen.')}</p><div class="hero-actions"><a class="button primary" href="${escape(retry)}">${escape(error.retryLabel || 'Verbinding controleren')}</a><a class="button" href="/">Naar start</a></div></section>`;
 }
 
-export function renderPage({ page, origin, mcpUrl, loginEnabled = false, authConfigured = loginEnabled, user = null, csrf = null, account = null, error = null, identityProviderLabel = 'de ingestelde identityprovider' }) {
-  const config = { origin, mcpUrl: mcpUrl || `${origin}/mcp`, loginEnabled, authConfigured, user, csrf, account, error, identityProviderLabel };
+export function renderPage({
+  page,
+  origin,
+  mcpUrl,
+  loginEnabled = false,
+  authConfigured = loginEnabled,
+  user = null,
+  csrf = null,
+  account = null,
+  error = null,
+  identityProviderLabel = 'de ingestelde identityprovider',
+  assetBasePath = '/ui',
+}) {
+  const config = {
+    origin,
+    mcpUrl: mcpUrl || `${origin}/mcp`,
+    loginEnabled,
+    authConfigured,
+    user,
+    csrf,
+    account,
+    error,
+    identityProviderLabel,
+  };
   const app = page === 'app';
-  const title = app ? 'Control Center' : page === 'connect' ? 'Clients koppelen' : page === 'error' ? 'Aanmelden' : 'Commander';
-  const body = app ? OperatorPage(config) : page === 'connect' ? ConnectPage(config) : page === 'error' ? ErrorPage(config) : LandingPage(config);
+  const title = app
+    ? 'Control Center'
+    : page === 'connect'
+      ? 'Clients koppelen'
+      : page === 'error'
+        ? 'Aanmelden'
+        : 'Commander';
+  const body = app
+    ? OperatorPage(config)
+    : page === 'connect'
+      ? ConnectPage(config)
+      : page === 'error'
+        ? ErrorPage(config)
+        : LandingPage(config);
   const links = app
-    ? VIEWS.map(([id, label]) => `<a href="#${id}" data-view-link="${id}"${id === 'overview' ? ' aria-current="page"' : ''}>${Icon(id)}<span>${label}</span>${['devices', 'sessions', 'jobs', 'audit'].includes(id) ? `<span class="nav-count" data-nav-count="${id}" aria-hidden="true">—</span>` : ''}</a>`).join('')
-    : [['/', 'Start', 'home', page === 'home'], ['/connect', 'Clients koppelen', 'connect', page === 'connect'], ...(loginEnabled ? [['/app', 'Control Center', 'overview', false]] : [])].map(([href, label, icon, current]) => `<a href="${href}"${current ? ' aria-current="page"' : ''}>${Icon(icon)}<span>${label}</span></a>`).join('');
+    ? VIEWS.map(
+        ([id, label]) =>
+          `<a href="#${id}" data-view-link="${id}"${id === 'overview' ? ' aria-current="page"' : ''}>${Icon(id)}<span>${label}</span>${['devices', 'sessions', 'jobs', 'audit'].includes(id) ? `<span class="nav-count" data-nav-count="${id}" aria-hidden="true">—</span>` : ''}</a>`
+      ).join('')
+    : [
+        ['/', 'Start', 'home', page === 'home'],
+        ['/connect', 'Clients koppelen', 'connect', page === 'connect'],
+        ...(loginEnabled ? [['/app', 'Control Center', 'overview', false]] : []),
+      ]
+        .map(
+          ([href, label, icon, current]) =>
+            `<a href="${href}"${current ? ' aria-current="page"' : ''}>${Icon(icon)}<span>${label}</span></a>`
+        )
+        .join('');
   const subject = account?.subject || user?.sub;
   const identity = user
     ? `<div class="account-menu" data-authenticated-identity><a class="account-link" href="/app#access" aria-label="Bekijk toegang voor ${escape(subject)}"><span class="avatar" aria-hidden="true">${Icon('account')}</span><span class="account-label"><strong data-account-subject>${escape(subject)}</strong><span>Browsersessie</span></span></a><form method="post" action="/app/logout"><input type="hidden" name="csrf" value="${escape(csrf)}"><button class="button quiet logout-button" type="submit">Uitloggen bij Commander</button></form></div>`
-    : loginEnabled ? '<a class="button" href="/app/login">Inloggen</a>' : '<span class="access-label">Webaanmelding niet ingesteld</span>';
+    : loginEnabled
+      ? '<a class="button" href="/app/login">Inloggen</a>'
+      : '<span class="access-label">Webaanmelding niet ingesteld</span>';
   return `<!doctype html>
-<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#102b46"><title>${escape(title)} · Commander</title><link rel="stylesheet" href="/ui/connect.css"><script type="module" src="/ui/connect.js"></script></head>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#102b46"><title>${escape(title)} · Commander</title><link rel="stylesheet" href="${escape(assetBasePath)}/connect.css"><script type="module" src="${escape(assetBasePath)}/connect.js"></script></head>
 <body data-page="${app ? 'app' : 'public'}"><a class="skip-link" href="#main">Naar inhoud</a>
 <div class="app-shell"><aside class="rail" id="commander-navigation" aria-label="Commander navigatie"><a class="brand" href="/" aria-label="Commander start"><span class="brand-mark">${Icon('command')}</span><span>Commander<small>ChefGroep</small></span></a><button class="button icon-button rail-close" type="button" data-close-navigation aria-label="Navigatie sluiten">${Icon('close')}</button>
     <div class="rail-content"><nav class="primary-navigation" aria-label="${app ? 'Control Center' : 'Hoofdnavigatie'}">${links}</nav>
