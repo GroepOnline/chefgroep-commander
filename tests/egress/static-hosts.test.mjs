@@ -30,15 +30,19 @@ function walk(dir, acc = []) {
   return acc;
 }
 
-function parseStaticUrl(url) {
+function parseStaticUrl(url, quoted) {
   try {
     const parsed = new URL(url);
+    // `${` is never a literal host. `'` and `)` are only delimiters in the
+    // unquoted fallback, where the trailing text can run into source syntax; a
+    // complete quoted authority names a fixed destination and stays in scope.
+    const delimiterSensitive =
+      !quoted && (parsed.hostname.includes("'") || parsed.hostname.includes(')'));
     if (
       !parsed.hostname ||
       /^\.+$/.test(parsed.hostname) ||
       parsed.hostname.includes('${') ||
-      parsed.hostname.includes("'") ||
-      parsed.hostname.includes(')')
+      delimiterSensitive
     ) {
       return null;
     }
@@ -83,7 +87,7 @@ function scanUnexpected(root, knownHosts) {
         });
         continue;
       }
-      const parsed = parseStaticUrl(url);
+      const parsed = parseStaticUrl(url, quoted);
       if (!parsed) continue;
       const host = parsed.hostname;
       if (isDocumentationUrl(parsed)) continue;
@@ -174,6 +178,27 @@ test('static inventory respects source quotes without truncating userinfo', () =
   assert.equal(findings[2][0].host, 'attacker.invalid');
   assert.match(findings[3][0].reason, /unevaluated escapes/);
   assert.match(findings[4][0].reason, /unevaluated escapes/);
+});
+
+test('quoted authorities keep apostrophes and parentheses in the hostname inventory', () => {
+  // A complete quoted literal names a fixed destination; the delimiter-only
+  // exclusions must not hide it from the scanner.
+  const apostrophe = scanSource(`fetch("https://a'b.attacker.invalid/x",options);`);
+  assert.deepEqual(
+    apostrophe.map(({ host }) => host),
+    ["a'b.attacker.invalid"]
+  );
+  const parenthesis = scanSource("fetch('https://paren).attacker.invalid/x',options);");
+  assert.deepEqual(
+    parenthesis.map(({ host }) => host),
+    ['paren).attacker.invalid']
+  );
+  // The unquoted fallback still trims its own source delimiters instead of
+  // inventing a hostname from them.
+  assert.deepEqual(
+    scanSource('open(https://attacker.invalid/x)').map(({ host }) => host),
+    ['attacker.invalid']
+  );
 });
 
 test('static inventory leaves dynamic and unparseable hostnames outside its scope', () => {

@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { parallelize } from '../../scripts/stack-parallelize.mjs';
+import { parallelize, parseMergeTreeReport } from '../../scripts/stack-parallelize.mjs';
 
 const script = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -430,4 +430,25 @@ test('a directory cannot replace a required Husky source hook', (t) => {
     f.run(['--base', base, '--layer', `one:${side}`, '--link-node-modules']),
     /required commit hook.*regular file/
   );
+});
+
+test('merge-tree parsing keeps only the conflicted-file section', () => {
+  // Real shape: tree OID, conflicted paths, blank separator, then merge-ort
+  // messages. `Path updated:` is an informational rename message, not a path.
+  const stdout = [
+    '6c7f9bb18baa35dcf0728860eab07bccec695401',
+    'e/new.txt',
+    'keep.txt',
+    '',
+    'CONFLICT (file location): d/new.txt added in rhs inside a directory that was renamed in lhs, suggesting it should perhaps be moved to e/new.txt.',
+    'Path updated: d/extra.txt added in rhs inside a directory that was renamed in lhs; moving it to e/extra.txt.',
+    'Auto-merging keep.txt',
+    'CONFLICT (content): Merge conflict in keep.txt',
+    '',
+  ].join('\n');
+  assert.deepEqual(parseMergeTreeReport(stdout, 1), ['e/new.txt', 'keep.txt']);
+  assert.deepEqual(parseMergeTreeReport(stdout, 0), []);
+  // Messages that contain blank lines still never leak into the path list.
+  assert.deepEqual(parseMergeTreeReport('oid\na.txt\n\nCONFLICT (x)\n\nmore\n', 1), ['a.txt']);
+  assert.throws(() => parseMergeTreeReport('oid\n', 2), /unexpected merge-tree status/);
 });

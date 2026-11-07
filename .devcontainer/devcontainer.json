@@ -8,5 +8,5 @@
   "containerEnv": {
     "DESKTOP_COMMANDER_DISABLE_TELEMETRY": "1"
   },
-  "postCreateCommand": "npm ci --ignore-scripts --no-audit --no-fund"
+  "postCreateCommand": "npm ci --ignore-scripts --no-audit --no-fund && npm run prepare"
 }

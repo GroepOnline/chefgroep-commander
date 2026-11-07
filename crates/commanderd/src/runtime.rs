@@ -402,6 +402,12 @@ mod tests {
         ))
     }
 
+    // Explicit conversion instead of `as`: a PID that does not fit i32 would
+    // otherwise wrap silently and address an unrelated process.
+    fn current_pid() -> i32 {
+        i32::try_from(std::process::id()).expect("current PID must fit in i32")
+    }
+
     fn running_job(job_id: &str, pid: i32) -> JobRecord {
         JobRecord {
             job_id: job_id.to_string(),
@@ -567,7 +573,7 @@ mod tests {
         ledger
             .snapshot_mut()
             .jobs
-            .push(running_job("job_alive", std::process::id() as i32));
+            .push(running_job("job_alive", current_pid()));
         let summary = ledger.reconcile();
         assert_eq!(summary.jobs_alive, 1);
         assert_eq!(summary.jobs_lost, 0);
@@ -590,7 +596,7 @@ mod tests {
             RuntimeState::Lost,
         ];
         for owner in [Some("commanderd"), Some("node"), None] {
-            for pid in [i32::MAX, std::process::id() as i32] {
+            for pid in [i32::MAX, current_pid()] {
                 for before in &phases {
                     for task_before in &phases {
                         for link in [Some("job_model"), Some("missing_job"), None] {

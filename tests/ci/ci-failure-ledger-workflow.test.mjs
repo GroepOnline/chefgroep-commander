@@ -34,6 +34,24 @@ test('tracking issues never rely on issue search and carry the ledger label', ()
   assert.match(workflow, /gh issue close "\$number"/);
 });
 
+test('duplicate closes drain a backlog under an explicit cap and time budget', () => {
+  // A fixed 30-per-run cap left hundreds of pre-dedup duplicates open while
+  // every run reported success: the cap must be explicit and the remainder
+  // must stay visible.
+  assert.match(workflow, /CLOSE_LIMIT: '\d+'/);
+  assert.match(workflow, /CLOSE_BUDGET_SECONDS: '\d+'/);
+  assert.match(
+    workflow,
+    /failure-classes\.mjs issue-plan issues\.json recurring\.txt \\\n\s*--label "\$ISSUE_LABEL" --close-limit "\$CLOSE_LIMIT"/
+  );
+  assert.match(workflow, /deadline=\$\(\(SECONDS \+ CLOSE_BUDGET_SECONDS\)\)/);
+  assert.match(workflow, /deferred=\$\(\(deferred \+ 1\)\)/);
+  assert.match(workflow, /::warning::deferred \$\{deferred\} duplicate closes/);
+  assert.match(workflow, /for attempt in 1 2; do/);
+  assert.match(workflow, /failed=\$\(\(failed \+ 1\)\)/);
+  assert.match(workflow, /failed to close \$\{failed\} duplicate issues/);
+});
+
 test('cancelled runs are not classes and pending recorders queue instead of replacing each other', () => {
   assert.match(workflow, /queue: max/);
   assert.match(workflow, /cancel-in-progress: false/);

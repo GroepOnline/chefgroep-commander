@@ -93,8 +93,13 @@ function fakeSdk() {
   return sdk;
 }
 
-function setup(sdk = fakeSdk()) {
-  const provider = new SailSandboxProvider({ sdk, app: 'chef', apiKey: 'test-service-key' });
+function setup(sdk = fakeSdk(), options = {}) {
+  const provider = new SailSandboxProvider({
+    sdk,
+    app: 'chef',
+    apiKey: 'test-service-key',
+    ...options,
+  });
   return { sdk, provider, fabric: new TargetFabric({ providers: [provider] }) };
 }
 
@@ -184,6 +189,57 @@ test('Sail cleans up non-running and unbounded creations without advertising cap
       (error) => error.cleanup === 'succeeded'
     );
     assert.equal(sdk.calls.filter((call) => call[0] === 'terminate').length, 1);
+  }
+});
+
+test('Sail provisioning calls are bounded so a stalled API cannot hang prepare', async () => {
+  const lookup = fakeSdk();
+  lookup.Sailbox.listPage = () => new Promise(() => {});
+  await assert.rejects(
+    setup(lookup, { deadlineMs: 25 }).fabric.prepare(request),
+    /Sail name lookup deadline exceeded/
+  );
+  assert.equal(
+    lookup.calls.some((call) => call[0] === 'create'),
+    false,
+    'a stalled name lookup must not create a resource'
+  );
+
+  const create = fakeSdk();
+  create.Sailbox.create = () => new Promise(() => {});
+  const fabric = setup(create, { deadlineMs: 25 }).fabric;
+  await assert.rejects(
+    fabric.prepare(request),
+    (error) => error.cleanup === 'manual-reconciliation-required'
+  );
+  // A timed-out create is uncertain, not absent: the name stays reserved until
+  // an operator reconciles, and the retry fails closed.
+  await assert.rejects(fabric.prepare(request), /requires reconciliation/);
+});
+
+test('Sail lookup and lifecycle transitions share the provisioning deadline', async () => {
+  const sdk = fakeSdk();
+  const { fabric } = setup(sdk, { deadlineMs: 25 });
+  const target = await fabric.prepare(request);
+  const box = sdk.boxes.get(target.provider_ref.id);
+  box.pause = () => new Promise(() => {});
+  await assert.rejects(fabric.pause(target), /lifecycle transition deadline exceeded: pause/);
+  sdk.Sailbox.get = () => new Promise(() => {});
+  await assert.rejects(fabric.status(target), /Sail sandbox lookup deadline exceeded/);
+});
+
+test('Sail rejects an out-of-range provisioning deadline', () => {
+  for (const deadlineMs of [0, -1, 120_001, 1.5, 'soon']) {
+    assert.throws(
+      () =>
+        new SailSandboxProvider({
+          sdk: fakeSdk(),
+          app: 'chef',
+          apiKey: 'test-service-key',
+          deadlineMs,
+        }),
+      /provisioning deadline/
+    );
   }
 });
 

@@ -496,6 +496,35 @@ test('late session metadata cannot overwrite the newer refresh', async () => {
   controller.dispose();
 });
 
+test('the access view refreshes the account through the controller, not a fragment link', () => {
+  const html = renderPage({
+    page: 'app',
+    origin: 'https://commander.example',
+    loginEnabled: true,
+    user: { sub: 'operator' },
+    csrf: 'csrf-fixture',
+    account: account(),
+  });
+  // href="/app#access" inside the #access view is same-document navigation: no
+  // reload, no hashchange, no snapshot/session refetch. It promised a refresh
+  // that never happened.
+  assert.doesNotMatch(
+    html,
+    /<a class="button" href="\/app#access">Sessiegegevens vernieuwen<\/a>/
+  );
+  assert.match(
+    html,
+    /<button class="button" type="button" data-refresh-account>Sessiegegevens vernieuwen<\/button>/
+  );
+  // AccountPanel replaces [data-account-links] on every render, so the refresh
+  // control must live outside that container to survive a snapshot update.
+  const links = html.match(
+    /<div class="account-actions" data-account-links>[\s\S]*?<\/div>/
+  );
+  assert.ok(links);
+  assert.doesNotMatch(links[0], /data-refresh-account/);
+});
+
 test('public connection setup remains useful without browser admission and error messages stay inert', () => {
   const config = {
     origin: 'https://commander.example',

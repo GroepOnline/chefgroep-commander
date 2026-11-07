@@ -438,6 +438,46 @@ test('shell classification covers supported Windows shells and command wrappers'
   }
 });
 
+test('every installed shell basename needs process.shell, not only POSIX sh and bash', () => {
+  // An unlisted shell would let a trusted process.exec grant start an
+  // interpreter (`rbash -c ...`, `mksh -c ...`) without process.shell.
+  for (const shell of [
+    '/bin/sh',
+    '/bin/bash',
+    '/bin/rbash',
+    '/usr/bin/dash',
+    '/bin/zsh',
+    '/bin/ksh',
+    '/bin/ksh93',
+    '/bin/mksh',
+    '/bin/ash',
+    '/bin/hush',
+    '/bin/yash',
+    '/bin/posh',
+    '/bin/csh',
+    '/usr/bin/fish',
+    'C:\\Windows\\System32\\cmd.exe',
+    'powershell.exe',
+    'pwsh',
+  ]) {
+    assert.equal(
+      invocationRequiresShellCapability(shell, ['-c', 'echo denied']),
+      true,
+      `${shell} must require process.shell`
+    );
+  }
+  // A path-only basename match must not claim an unrelated executable.
+  for (const notShell of ['/usr/bin/ksh-wrapper', '/usr/bin/bashful', '/bin/sh.distrib']) {
+    assert.equal(
+      invocationRequiresShellCapability(notShell, ['-c', 'echo allowed']),
+      false,
+      `${notShell} is not a shell basename`
+    );
+  }
+  // busybox dispatch reaches the same list through the wrapper parser.
+  assert.equal(invocationRequiresShellCapability('busybox', ['hush', '-c', 'true']), true);
+});
+
 test('wrapper nesting stays bounded and shell grants still allow preparation', async () => {
   assert.equal(
     invocationRequiresShellCapability('env', [...Array(16).fill('env'), 'printf']),

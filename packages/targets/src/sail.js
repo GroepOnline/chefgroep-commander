@@ -83,7 +83,7 @@ export class SailSandboxProvider extends SandboxProvider {
   #pending = new Set();
   #uncertain = new Set();
 
-  constructor({ sdk, app, apiKey }) {
+  constructor({ sdk, app, apiKey, deadlineMs = 30_000 }) {
     super('sail');
     if (
       ![
@@ -102,8 +102,13 @@ export class SailSandboxProvider extends SandboxProvider {
       throw new TargetPolicyError('Sail service API key is required');
     if (typeof app !== 'string' || !NAME.test(app))
       throw new TargetPolicyError('Sail application name is required');
+    if (!Number.isInteger(deadlineMs) || deadlineMs < 1 || deadlineMs > 120_000)
+      throw new TargetPolicyError('Sail provisioning deadline must be 1..120000 ms');
     this.sdk = sdk;
     this.app = app;
+    // Every SDK call that can stall is bounded by this deadline; a stalled
+    // provisioning request must fail instead of hanging the caller.
+    this.deadlineMs = deadlineMs;
     // Explicit configuration; never use the SDK default client/environment resolver.
     this.client = sdk.Client.fromConfig({ apiKey });
   }
@@ -150,25 +155,35 @@ export class SailSandboxProvider extends SandboxProvider {
     let creating = false;
     try {
       const app = await this.#application();
-      const page = await this.sdk.Sailbox.listPage({
-        appId: app.id,
-        name: request.name,
-        limit: 1,
-        offset: 0,
-        client: this.client,
-      });
+      // Provisioning is the one unbounded step: a stalled Sail API would leave
+      // prepare pending forever, keep the name reserved, and hang the caller.
+      const page = await bounded(
+        this.sdk.Sailbox.listPage({
+          appId: app.id,
+          name: request.name,
+          limit: 1,
+          offset: 0,
+          client: this.client,
+        }),
+        this.deadlineMs,
+        'Sail name lookup deadline exceeded'
+      );
       if (!Array.isArray(page?.items))
         throw new TargetPolicyError('Sail name lookup could not be verified');
       if (page.items.length || page.hasMore || page.total > 0) {
         throw new TargetPolicyError('Sail target already exists; reconcile before retrying');
       }
       creating = true;
-      box = await this.sdk.Sailbox.create({
-        app,
-        name: request.name,
-        maxLifetimeSeconds: request.ttl_minutes * 60,
-        client: this.client,
-      });
+      box = await bounded(
+        this.sdk.Sailbox.create({
+          app,
+          name: request.name,
+          maxLifetimeSeconds: request.ttl_minutes * 60,
+          client: this.client,
+        }),
+        this.deadlineMs,
+        'Sail create deadline exceeded; reconciliation required'
+      );
       const id = box?.sailboxId;
       if (typeof id !== 'string' || !id.trim())
         throw new TargetPolicyError('Sail create returned no sandbox identifier');
@@ -231,7 +246,11 @@ export class SailSandboxProvider extends SandboxProvider {
   async #get(target) {
     const id = requireTarget(target);
     const app = await this.#application();
-    const box = await this.sdk.Sailbox.get(id, { client: this.client });
+    const box = await bounded(
+      this.sdk.Sailbox.get(id, { client: this.client }),
+      this.deadlineMs,
+      'Sail sandbox lookup deadline exceeded'
+    );
     if (
       box?.sailboxId !== id ||
       box.appId !== app.id ||
@@ -249,7 +268,11 @@ export class SailSandboxProvider extends SandboxProvider {
 
   async #transition(target, operation, expected) {
     const box = await this.#get(target);
-    await box[operation]();
+    await bounded(
+      Promise.resolve().then(() => box[operation]()),
+      this.deadlineMs,
+      'Sail lifecycle transition deadline exceeded: ' + operation
+    );
     const result = await this.status(target);
     if (result.state !== expected)
       throw new TargetPolicyError('Sail lifecycle transition was not verified: ' + operation);
