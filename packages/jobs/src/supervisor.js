@@ -66,9 +66,15 @@ function dispatchedCommand(wrapper, args) {
   } else if (wrapper === 'setsid') {
     skipOptions();
   } else if (wrapper === 'sudo') {
-    if (a.some(v => ['-s', '-i', '--shell', '--login'].includes(String(v)))) return ['sh', []];
-    skipOptions(new Set(['-u', '--user', '-g', '--group', '-h', '--host',
-      '-p', '--prompt', '-C', '--close-from', '-r', '--role', '-t', '--type']));
+    const valueOptions = new Set(['-u', '--user', '-g', '--group', '-h', '--host',
+      '-p', '--prompt', '-C', '--close-from', '-r', '--role', '-t', '--type']);
+    while (i < a.length) {
+      const token = String(a[i]);
+      if (token === '--') { i++; break; }
+      if (!token.startsWith('-') || token === '-') break;
+      if (['-s', '-i', '--shell', '--login'].includes(token)) return ['sh', []];
+      i += valueOptions.has(token) ? 2 : 1;
+    }
   } else if (wrapper === 'xargs') {
     skipOptions(new Set(['-I', '--replace', '-L', '--max-lines', '-n', '--max-args',
       '-P', '--max-procs', '-s', '--max-chars', '-d', '--delimiter', '-a', '--arg-file',
