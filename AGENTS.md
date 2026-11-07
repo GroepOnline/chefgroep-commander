@@ -31,7 +31,7 @@ Native Rust/container tasks run on the fleet/CI lane, not the laptop.
   Add new entrypoints to that list in `package.json`, or they are not linted.
 - Full Node gates: `COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test`.
 - One suite: `npm run test:gateway` (also `test:jobs`, `test:files`, `test:egress`,
-  `test:protocol`, `test:audit`, `test:policy`, `test:tasks`, `test:execution`,
+  `test:protocol`, `test:graph`, `test:audit`, `test:policy`, `test:tasks`, `test:execution`,
   `test:targets`, `test:deploy`, `test:ingress`, `test:release`, `test:evidence`,
   `test:provenance`, `test:golden`, `test:skills`, `test:app`).
 - One file: `node --test --test-reporter spec tests/gateway/<file>.test.mjs`, or the
@@ -70,6 +70,8 @@ and execute without ChefFactory, Brain, ChefShare, Kater or Herdr present.
 - `packages/execution`, `packages/execution-workspace`, `packages/audit`,
   `packages/evidence`, `packages/screen` — applied-vs-verified coordinator,
   hash-chained audit, evidence, trusted capture.
+- `packages/graph` — serverless control spine. The gateway hosts it in-process;
+  a loopback Worker can host the same walk and stop before `commanderd`.
 - `packages/targets`, `packages/ingress*`, `packages/operator-web`,
   `packages/mcp-cloudflare`, `packages/plugin` — provider fabric, optional ingress
   adapters, operator surface, Workers contract surface, shipped first-party skills.

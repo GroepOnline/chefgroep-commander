@@ -6,7 +6,15 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### commander-gateway
 
-Stateless control-plane service: authenticate, resolve capabilities and device routes, enforce request policy, expose MCP/HTTP. It never owns shell or process state.
+Stateless control-plane service: authenticate, resolve capabilities and device routes, enforce request policy, expose MCP/HTTP. It never owns shell or process state. It is the combo host of the serverless control graph.
+
+### serverless graph
+
+Runtime walk for a Commander request (`packages/graph`). Most nodes are serverless and idle at zero invocation cost. The only resident node is `commanderd`, and the walk hands off to it without starting it. The source agent graph is evidence, not this runtime.
+
+### combo host
+
+The gateway process runs the serverless spine and then performs the device handoff with its existing path. The Worker host runs only the spine.
 
 ### commanderd
 

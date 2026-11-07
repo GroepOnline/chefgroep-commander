@@ -38,7 +38,9 @@ Caller explicitly selects Commander-backed execution
                  result + evidence
 ```
 
-For a Commander-backed request, the harness may decide *what it wants*. Commander owns the deterministic execution boundary: whether the request is allowed, whether the requested target is eligible, what capabilities and budgets apply, how execution is monitored, and what evidence is recorded.
+The gateway walk is the serverless control graph (ADR-0024). The same walk can run in a loopback Worker. Both hosts stop before `commanderd`; that daemon stays the resident leaf.
+
+For a Commander-backed request, the harness may decide _what it wants_. Commander owns the deterministic execution boundary: whether the request is allowed, whether the requested target is eligible, what capabilities and budgets apply, how execution is monitored, and what evidence is recorded.
 
 ## Existing fleet versus Daytona
 
@@ -107,14 +109,14 @@ Therefore there is no architectural reason to require an Astra-class model for C
 
 ## Practical decision table
 
-| Situation | Where the decision belongs | Commander behavior |
-| --- | --- | --- |
-| "Run this on my laptop" | caller/orchestrator names the device | validate `device_id`, policy and adapter health; run there |
-| "Give me a clean isolated coding environment" | caller expresses sandbox intent | validate provisioning request; prepare an allowed sandbox target |
-| "Use Daytona" | caller expresses provider preference/requirement | allow only through `TargetFabric` and Daytona policy; never expose provider credentials |
-| "Pick any suitable isolated Linux target" | future placement/pool policy | deterministic eligibility/placement; no required LLM |
-| Natural-language request needs decomposition | chat app/harness/ChefFactory | model may plan; Commander receives structured bounded work |
-| Production host mutation | higher-level workflow + explicit target | never silently reroute to Daytona or another device |
+| Situation                                     | Where the decision belongs                       | Commander behavior                                                                      |
+| --------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| "Run this on my laptop"                       | caller/orchestrator names the device             | validate `device_id`, policy and adapter health; run there                              |
+| "Give me a clean isolated coding environment" | caller expresses sandbox intent                  | validate provisioning request; prepare an allowed sandbox target                        |
+| "Use Daytona"                                 | caller expresses provider preference/requirement | allow only through `TargetFabric` and Daytona policy; never expose provider credentials |
+| "Pick any suitable isolated Linux target"     | future placement/pool policy                     | deterministic eligibility/placement; no required LLM                                    |
+| Natural-language request needs decomposition  | chat app/harness/ChefFactory                     | model may plan; Commander receives structured bounded work                              |
+| Production host mutation                      | higher-level workflow + explicit target          | never silently reroute to Daytona or another device                                     |
 
 ## Architectural invariants
 

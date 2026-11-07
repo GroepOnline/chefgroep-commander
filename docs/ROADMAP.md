@@ -145,6 +145,8 @@ Exit: threat-model test matrix green on canary.
 
 Exit: first-party cloud-agent access + two-host remote execution with stable device routing and no Supabase/vendor dependency. At least one ingress adapter can reach the gateway; disabling OpenAI ingress must not fail the canary.
 
+ADR-0024 adds the serverless control spine without moving this exit. The gateway can host that graph in-process, and a loopback Worker can plan the same walk. `commanderd` stays the resident leaf.
+
 ## Phase 7 — One-call task execution
 
 - `machine.run` wait policies and progress streaming;

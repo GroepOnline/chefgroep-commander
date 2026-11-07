@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "102e50db06a2254cb51d58b872f11fd0f25da70d9d004774cdd2a90602939838",
-  "source_files": 170,
-  "test_files": 197,
+  "input_sha256": "7a6eafd65b8c7351be199f5d9aac8c3e2670868625db0480fdcd85206b976983",
+  "source_files": 175,
+  "test_files": 200,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -243,6 +243,14 @@
       "label": "packages/gateway",
       "kind": "module",
       "source": "packages/gateway/README.md",
+      "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
+      "status": "source-verified"
+    },
+    {
+      "id": "module:packages/graph",
+      "label": "packages/graph",
+      "kind": "module",
+      "source": "packages/graph/README.md",
       "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
       "status": "source-verified"
     },
@@ -1375,6 +1383,30 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/graph/gateway-combo.test.mjs",
+      "label": "graph/gateway-combo.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/gateway-combo.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/runtime.test.mjs",
+      "label": "graph/runtime.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/runtime.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/worker.test.mjs",
+      "label": "graph/worker.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/worker.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ingress/isolation.test.mjs",
       "label": "ingress/isolation.test.mjs",
       "kind": "test",
@@ -2312,7 +2344,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2324,7 +2356,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2336,7 +2368,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 231
+          "line": 233
         }
       ]
     },
@@ -2360,7 +2392,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2372,7 +2404,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2548,7 +2580,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 50
+          "line": 51
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2564,10 +2596,6 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 37
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 38
         },
         {
@@ -2577,6 +2605,22 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 40
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 41
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
+      "to": "module:packages/graph",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 8
         }
       ]
     },
@@ -2592,10 +2636,6 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 34
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 35
         },
         {
@@ -2604,15 +2644,19 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 45
+          "line": 37
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 47
+          "line": 46
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 48
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 49
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -2644,7 +2688,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 49
+          "line": 50
         }
       ]
     },
@@ -2680,7 +2724,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 33
+          "line": 34
         }
       ]
     },
@@ -2692,7 +2736,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 509
+          "line": 513
         }
       ]
     },
@@ -2704,7 +2748,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 563
+          "line": 567
         }
       ]
     },
@@ -2716,7 +2760,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 579
+          "line": 583
         }
       ]
     },
@@ -2728,7 +2772,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 515
+          "line": 519
         }
       ]
     },
@@ -2740,7 +2784,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 665
+          "line": 669
         }
       ]
     },
@@ -2752,7 +2796,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 645
+          "line": 649
         }
       ]
     },
@@ -2764,7 +2808,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 679
+          "line": 683
         }
       ]
     },
@@ -2776,11 +2820,23 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 597
+          "line": 601
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1138
+          "line": 1147
+        }
+      ]
+    },
+    {
+      "from": "module:packages/graph",
+      "to": "module:packages/protocol",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/graph/src/runtime.js",
+          "line": 1
         }
       ]
     },
@@ -4421,6 +4477,50 @@
         {
           "path": "tests/gateway/webmcp.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/gateway-combo.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/gateway-combo.test.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/runtime.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 6
+        },
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 7
+        },
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/worker.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/worker.test.mjs",
+          "line": 6
         }
       ]
     },

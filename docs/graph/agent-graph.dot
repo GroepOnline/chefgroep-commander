@@ -32,6 +32,7 @@ digraph ChefCommander {
   "module:packages/execution-workspace" [label="packages/execution-workspace",group="module"];
   "module:packages/files" [label="packages/files",group="module"];
   "module:packages/gateway" [label="packages/gateway",group="module"];
+  "module:packages/graph" [label="packages/graph",group="module"];
   "module:packages/ingress" [label="packages/ingress",group="module"];
   "module:packages/ingress-openai-tunnel" [label="packages/ingress-openai-tunnel",group="module"];
   "module:packages/jobs" [label="packages/jobs",group="module"];
@@ -106,6 +107,7 @@ digraph ChefCommander {
   "module:packages/files" -> "module:packages/protocol" [label="imports"];
   "module:packages/gateway" -> "module:packages/audit" [label="imports"];
   "module:packages/gateway" -> "module:packages/files" [label="imports"];
+  "module:packages/gateway" -> "module:packages/graph" [label="imports"];
   "module:packages/gateway" -> "module:packages/jobs" [label="imports"];
   "module:packages/gateway" -> "module:packages/operator-web" [label="imports"];
   "module:packages/gateway" -> "module:packages/policy" [label="imports"];
@@ -120,6 +122,7 @@ digraph ChefCommander {
   "module:packages/gateway" -> "tool:machine.service" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.task" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.workspace" [label="declares-tool"];
+  "module:packages/graph" -> "module:packages/protocol" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/ingress" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/jobs" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/policy" [label="imports"];
