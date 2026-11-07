@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { JobSupervisor } from '../../packages/jobs/src/index.js';
+import { invocationRequiresShellCapability } from '../../packages/jobs/src/supervisor.js';
 import { Policy, PolicyDeniedError } from '../../packages/policy/src/index.js';
 import { newId } from '../../packages/protocol/src/index.js';
 
@@ -61,7 +62,7 @@ test('argv-mode shell intent requires the dedicated process.shell grant', async 
       }),
       (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message),
     );
-    assert.equal(supervisor.jobs.size, 0, 'denied request must never spawn a job');
+    // prepareExec does not spawn; direct spawnSync is tested separately below.
     // Non-shell argv execution stays permitted under the same policy.
     supervisor.prepareExec({
       device_id,
@@ -217,5 +218,69 @@ test('malformed stdin never launches a process', async () => {
       /stdin must be a string/,
     );
     assert.equal(supervisor.jobs.size, 0, 'invalid stdin must not spawn a child');
+  });
+});
+
+test('direct spawnSync rejects shell argv before job registration', async () => {
+  await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
+    for (const [executable, args] of [
+      ['/bin/sh', ['-c', 'printf denied']],
+      ['/usr/bin/env', ['bash', '-lc', 'printf denied']],
+      ['/usr/bin/nohup', ['sh', '-c', 'printf denied']],
+      ['/usr/bin/timeout', ['5', 'sh', '-c', 'printf denied']],
+    ]) {
+      assert.throws(
+        () => supervisor.spawnSync({
+          device_id, session_id: session.session_id, executable, args, timeoutMs: 5000,
+        }),
+        (error) => error instanceof PolicyDeniedError && /process\\.shell/.test(error.message),
+        `direct spawnSync must deny ${executable} ${args.join(' ')}`,
+      );
+      assert.equal(supervisor.jobs.size, 0, 'denied execution must not register a job');
+    }
+  });
+});
+
+test('shell classification covers supported Windows shells and command wrappers', () => {
+  const shellCases = [
+    ['cmd.exe', ['/c', 'echo denied']],
+    ['powershell.exe', ['-Command', 'echo denied']],
+    ['pwsh', ['-Command', 'echo denied']],
+    ['env', ['FOO=bar', 'sh', '-c', 'echo denied']],
+    ['env', ['-S', 'bash -lc "echo denied"']],
+    ['busybox', ['sh', '-c', 'echo denied']],
+    ['nohup', ['sh', '-c', 'echo denied']],
+    ['timeout', ['-s', 'TERM', '5', 'sh', '-c', 'echo denied']],
+    ['nice', ['-n', '5', 'sh', '-c', 'echo denied']],
+    ['setsid', ['sh', '-c', 'echo denied']],
+    ['sudo', ['-u', 'root', 'sh', '-c', 'echo denied']],
+    ['xargs', ['-n', '1', 'sh', '-c', 'echo denied']],
+    ['env', ['nohup', 'sh', '-c', 'echo denied']],
+  ];
+  for (const [command, args] of shellCases) {
+    assert.equal(invocationRequiresShellCapability(command, args), true, `${command}: ${args.join(' ')}`);
+  }
+  const normalCases = [
+    ['env', ['printf', 'sh']],
+    ['busybox', ['echo', 'sh']],
+    ['nohup', ['node', '-p', '2+3']],
+    ['timeout', ['5', 'node', '-p', '2+3']],
+    ['nice', ['-n', '5', 'node', '-p', '2+3']],
+    ['xargs', ['-n', '1', 'echo', 'sh']],
+    [process.execPath, ['-p', '2+3']],
+  ];
+  for (const [command, args] of normalCases) {
+    assert.equal(invocationRequiresShellCapability(command, args), false, `${command}: ${args.join(' ')}`);
+  }
+});
+
+test('trusted argv execution remains permitted by direct spawnSync', async () => {
+  await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
+    const job = supervisor.spawnSync({
+      device_id, session_id: session.session_id,
+      executable: process.execPath, args: ['-p', '2 + 3'], timeoutMs: 5000,
+    });
+    const result = await supervisor.waitFor(job);
+    assert.equal(result.stdout.trim(), '5');
   });
 });
