@@ -10,6 +10,283 @@ import { RuntimeLedgerAdapter } from './runtime-ledger.js';
 import { AuditStore, resolveAuditDbPath } from '../../audit/src/index.js';
 import { appendRunAudit } from './run-audit.js';
 
+const SHELL_BASENAMES = new Set([
+  'sh',
+  'bash',
+  'dash',
+  'zsh',
+  'ksh',
+  'ash',
+  'csh',
+  'tcsh',
+  'fish',
+  'cmd',
+  'powershell',
+  'pwsh',
+]);
+const SHELL_WRAPPERS = new Set([
+  'env',
+  'busybox',
+  'nohup',
+  'timeout',
+  'nice',
+  'setsid',
+  'sudo',
+  'xargs',
+]);
+const AMBIGUOUS_DISPATCH = Symbol('ambiguous wrapper command');
+
+function wrapperOptions({ flags = [], values = [], optional = [], dynamic = [] }) {
+  return new Map([
+    ...flags.map((name) => [name, 'flag']),
+    ...values.map((name) => [name, 'value']),
+    ...optional.map((name) => [name, 'optional']),
+    ...dynamic.map((name) => [name, 'dynamic']),
+  ]);
+}
+
+// Explicit option arity prevents an unknown flag from hiding the command.
+// Unsupported platform extensions/abbreviations require process.shell.
+const WRAPPER_OPTIONS = {
+  env: wrapperOptions({
+    flags: [
+      '-i',
+      '-0',
+      '-v',
+      '--ignore-environment',
+      '--null',
+      '--debug',
+      '--list-signal-handling',
+      '--help',
+      '--version',
+    ],
+    values: ['-u', '--unset', '-C', '--chdir'],
+    optional: ['--block-signal', '--default-signal', '--ignore-signal'],
+    // Split strings support quoting, escapes and environment expansion;
+    // argv0 can select a different busybox applet. Neither has a static
+    // command boundary that this argv classifier can safely infer.
+    dynamic: ['-S', '--split-string', '-a', '--argv0'],
+  }),
+  busybox: wrapperOptions({ flags: ['--help', '--list', '--list-full'] }),
+  nohup: wrapperOptions({ flags: ['--help', '--version'] }),
+  timeout: wrapperOptions({
+    flags: ['-v', '--verbose', '--foreground', '--preserve-status', '--help', '--version'],
+    values: ['-s', '--signal', '-k', '--kill-after'],
+  }),
+  nice: wrapperOptions({
+    flags: ['--help', '--version'],
+    values: ['-n', '--adjustment'],
+  }),
+  setsid: wrapperOptions({
+    flags: ['-c', '--ctty', '-f', '--fork', '-w', '--wait', '-h', '--help', '-V', '--version'],
+  }),
+  sudo: wrapperOptions({
+    flags: [
+      '-A',
+      '--askpass',
+      '-B',
+      '--bell',
+      '-b',
+      '--background',
+      '-E',
+      '-H',
+      '--set-home',
+      '-K',
+      '--remove-timestamp',
+      '-k',
+      '--reset-timestamp',
+      '-l',
+      '--list',
+      '-N',
+      '--no-update',
+      '-n',
+      '--non-interactive',
+      '-P',
+      '--preserve-groups',
+      '-S',
+      '--stdin',
+      '-V',
+      '--version',
+      '-v',
+      '--validate',
+      '--help',
+    ],
+    values: [
+      '-a',
+      '--auth-type',
+      '-C',
+      '--close-from',
+      '-c',
+      '--login-class',
+      '-D',
+      '--chdir',
+      '-g',
+      '--group',
+      '-h',
+      '--host',
+      '-p',
+      '--prompt',
+      '-R',
+      '--chroot',
+      '-r',
+      '--role',
+      '-T',
+      '--command-timeout',
+      '-t',
+      '--type',
+      '-U',
+      '--other-user',
+      '-u',
+      '--user',
+    ],
+    optional: ['--preserve-env'],
+    // Edit mode selects a program from configuration/environment rather
+    // than the command operand, just as shell/login mode selects a shell.
+    dynamic: ['-s', '--shell', '-i', '--login', '-e', '--edit'],
+  }),
+  xargs: wrapperOptions({
+    flags: [
+      '-0',
+      '--null',
+      '-o',
+      '--open-tty',
+      '-p',
+      '--interactive',
+      '-r',
+      '--no-run-if-empty',
+      '-t',
+      '--verbose',
+      '-x',
+      '--exit',
+      '--show-limits',
+      '--help',
+      '--version',
+    ],
+    values: [
+      '-a',
+      '--arg-file',
+      '-d',
+      '--delimiter',
+      '-E',
+      '-L',
+      '-n',
+      '--max-args',
+      '-P',
+      '--max-procs',
+      '-s',
+      '--max-chars',
+      '--process-slot-var',
+    ],
+    // Optional values must be attached: `-l sh` dispatches sh, not -c.
+    optional: ['-e', '--eof', '-l', '--max-lines'],
+    // Replacement can change a nested launcher's command or options.
+    dynamic: ['-I', '-i', '--replace'],
+  }),
+};
+
+function commandBase(value) {
+  return String(value ?? '')
+    .split(/[\\/]/)
+    .pop()
+    .replace(/\.exe$/i, '')
+    .toLowerCase();
+}
+
+function skipWrapperOptions(wrapper, args) {
+  const options = WRAPPER_OPTIONS[wrapper];
+  let i = 0;
+  while (i < args.length) {
+    const token = String(args[i]);
+    if (token === '--') return i + 1;
+    // sudo accepts assignments interspersed with options, until -- or the
+    // command. env instead accepts assignments only after its options.
+    if (wrapper === 'sudo' && token[0] !== '/' && token[0] !== '=' && token.includes('=')) {
+      if (!token.startsWith('-')) {
+        i++;
+        continue;
+      }
+    }
+    if (!token.startsWith('-') || token === '-') break;
+    if (wrapper === 'nice' && /^-\d+$/.test(token)) {
+      i++;
+      continue;
+    }
+    if (token.startsWith('--')) {
+      const equals = token.indexOf('=');
+      const kind = options.get(equals < 0 ? token : token.slice(0, equals));
+      if (!kind || kind === 'dynamic' || (kind === 'flag' && equals >= 0))
+        return AMBIGUOUS_DISPATCH;
+      if (kind === 'value' && equals < 0 && ++i >= args.length) return AMBIGUOUS_DISPATCH;
+    } else {
+      for (let j = 1; j < token.length; j++) {
+        const kind = options.get(`-${token[j]}`);
+        if (!kind || kind === 'dynamic') return AMBIGUOUS_DISPATCH;
+        if (kind !== 'flag') {
+          // Required short values may be attached or occupy the next
+          // argument. Optional values consume only the attached suffix.
+          if (kind === 'value' && j === token.length - 1 && ++i >= args.length)
+            return AMBIGUOUS_DISPATCH;
+          break;
+        }
+      }
+    }
+    i++;
+  }
+  return i;
+}
+
+/**
+ * Locate only a known launcher's command operand; `env printf sh` passes sh
+ * as data. Ambiguous dispatch fails closed rather than guessing a boundary.
+ * This recognizes argv intent, not arbitrary program behavior: a trusted
+ * executable can itself run a shell. OS confinement remains a separate gate.
+ */
+function dispatchedCommand(wrapper, args) {
+  const a = Array.isArray(args) ? args : [];
+  let i = skipWrapperOptions(wrapper, a);
+  if (i === AMBIGUOUS_DISPATCH) return i;
+  if (wrapper === 'env') {
+    if (a[i] === '-') i++; // Legacy ignore-environment operand.
+    while (i < a.length) {
+      const operand = String(a[i]);
+      // env implementations disagree about option parsing after legacy - or
+      // assignments: uutils still reparses -S here. An option-like operand
+      // cannot establish a fixed command, including --split-string=value.
+      if (operand.startsWith('-') && operand !== '--') return AMBIGUOUS_DISPATCH;
+      if (!operand.includes('=')) break;
+      i++;
+    }
+  } else if (wrapper === 'timeout') {
+    if (i >= a.length) return AMBIGUOUS_DISPATCH;
+    i++; // DURATION
+  }
+  if (i < a.length) return [a[i], a.slice(i + 1)];
+  // Bare sudo implies a shell. The other three wrappers require a command;
+  // missing operands are ambiguous, especially beneath xargs.
+  if (['sudo', 'nohup', 'timeout', 'setsid'].includes(wrapper)) return AMBIGUOUS_DISPATCH;
+  return null;
+}
+
+export function invocationRequiresShellCapability(executable, args = []) {
+  let command = executable;
+  let argv = Array.isArray(args) ? args : [];
+  let inputCanAppendArgs = false;
+  for (let depth = 0; depth < 16; depth++) {
+    const base = commandBase(command);
+    if (SHELL_BASENAMES.has(base)) return true;
+    if (!SHELL_WRAPPERS.has(base)) return false;
+    const next = dispatchedCommand(base, argv);
+    if (next === AMBIGUOUS_DISPATCH) return true;
+    if (!next) return inputCanAppendArgs;
+    // `xargs env` can supply env's command from input. Conversely,
+    // `xargs env printf` has a fixed command and keeps its ordinary argv.
+    if (base === 'xargs') inputCanAppendArgs = true;
+    [command, argv] = next;
+  }
+  // Excessive wrapper nesting cannot be proven non-shell.
+  return true;
+}
+
 export function killProcessGroup(pgid, signal = 'SIGTERM') {
   if (pgid == null) return false;
   try {
@@ -163,6 +440,11 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     const activePolicy = requestPolicy ?? this.leasePolicy();
     activePolicy.assertExec();
+    // Shell intent expressed through argv mode must still hold the dedicated
+    // process.shell grant: /bin/sh -c <cmd> (directly or via env/busybox) is
+    // the same authority as command-string execution and would otherwise
+    // bypass the exec/shell capability split (audit CGC-2, 2026-11-06).
+    if (invocationRequiresShellCapability(executable, args)) activePolicy.assertShell();
     // commanderd does not transmit or enforce this declared confinement.
     // Never let a label 'os-sandbox' authorize an unrestricted native spawn.
     activePolicy.assertExecConfinement('none');
@@ -208,7 +490,8 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
 
     const activePolicy = requestPolicy ?? this.leasePolicy();
-    if (!executable) activePolicy.assertShell();
+    if (!executable || invocationRequiresShellCapability(executable, args))
+      activePolicy.assertShell();
     activePolicy.assertExec();
     activePolicy.assertExecConfinement('none');
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
@@ -559,7 +842,7 @@ export class JobSupervisor {
   listJobs({ device_id, session_id } = {}) {
     assertDeviceAffinity(device_id || this.device_id, this.device_id);
     if (!session_id) return Array.from(this.jobs.values());
-    return Array.from(this.jobs.values()).filter(job => job.session_id === session_id);
+    return Array.from(this.jobs.values()).filter((job) => job.session_id === session_id);
   }
 
   /**

@@ -86,7 +86,7 @@ test('devcontainer pins the runtime the repository requires', () => {
 });
 
 test('CodeFactor rates the Sites integration', () => {
-  assert.match(read('.codefactor.yml'), /integrations\/\*\*/);
+  assert.ok(parse(read('.codefactor.yml')).ratings.paths.includes('integrations/**'));
 });
 
 test('label sync retains private checkout read access alongside label writes', () => {

@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    # No labeled/unlabeled/edited: no job reads labels or edit payloads, and
-    # bot reviewers (CodeRabbit rewrites PR bodies on every review) fired
+    # No labeled/unlabeled/edited triggers: bot reviewers (CodeRabbit rewrites PR bodies on every review) fired
     # duplicate runs whose concurrency group cancelled the in-flight one
     # ~2 min in (observed on #336 and #344). Base-branch retargets are
     # covered by the next synchronize push. An oversize exception therefore
