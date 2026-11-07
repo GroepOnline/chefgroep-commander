@@ -22,7 +22,7 @@ Each walk step carries `previous` and `digest`.
 ## Consequences
 
 - Replacing any earlier digest changes every later digest.
-- A Worker plan can be checked from the step list alone. The check does not contact a device and does not fetch.
+- A Worker plan's chain digest can be reproduced from its step list and the plan fields `operation`, `device_id`, and `status` (used as `decision` in the preimage). The check does not contact a device and does not fetch.
 - This ADR does not admit public Cloudflare ingress and does not move device execution off `commanderd`.
 
 ## Alternatives rejected
