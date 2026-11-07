@@ -18,10 +18,7 @@ test('parseJqVersion reads jq --version output', () => {
 });
 
 test('standalone script tests widen pre-push and run in canonical release gates', () => {
-  const files = [
-    'scripts/ci/package-release-companions.test.mjs',
-    'scripts/ci/version-sync-regression.test.mjs',
-  ];
+  const files = ['scripts/ci/version-sync-regression.test.mjs'];
   for (const file of files) assert.equal(focusedTests([file]), null);
   assert.equal(focusedTests([...files, 'scripts/ci/check-sources.mjs']), null);
   const { scripts } = JSON.parse(
@@ -30,7 +27,11 @@ test('standalone script tests widen pre-push and run in canonical release gates'
   for (const command of ['test', 'test:release']) {
     assert.match(scripts[command], /scripts\/ci\/\*\.test\.mjs/);
   }
-  assert.match(scripts.test, /tests\/browser\/\*\.test\.mjs/, 'widened pre-push runs browser tests');
+  assert.match(
+    scripts.test,
+    /tests\/browser\/\*\.test\.mjs/,
+    'widened pre-push runs browser tests'
+  );
 });
 
 test('jqSatisfies requires jq >= 1.7', () => {

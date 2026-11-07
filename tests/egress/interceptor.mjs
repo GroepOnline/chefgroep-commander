@@ -103,6 +103,25 @@ for (const method of ['connect', 'createConnection']) {
   };
 }
 
+// Named ESM imports (`import { connect } from 'node:net'`) snapshot the
+// original exports and bypass the wrappers above. The Socket prototype is the
+// single convergence point for every construction path, so patching it keeps
+// the gate closed for named and namespace imports too.
+const origSocketConnect = net.Socket.prototype.connect;
+net.Socket.prototype.connect = function patchedSocketConnect(...args) {
+  const opts = args[0];
+  const host =
+    typeof opts === 'object' && opts
+      ? opts.path || opts.socketPath
+        ? 'unix-socket'
+        : opts.host || opts.hostname
+      : typeof args[1] === 'string'
+        ? args[1]
+        : undefined;
+  if (host) record('net.Socket.connect', host);
+  return origSocketConnect.apply(this, args);
+};
+
 if (globalThis.fetch) {
   const origFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
