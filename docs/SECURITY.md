@@ -100,6 +100,8 @@ Linux first:
 
 Trusted host-admin execution remains possible, but only through an explicit capability and separate policy class.
 
+The device host form is native `commanderd` under its own systemd service user. An unauthenticated bus that runs `sh -c`, a permissions graph, `User=root`, and a scratch image with `docker.sock` or the host root mounted are rejected. A later bus may only carry a signed protocol message out from the device (ADR-0024).
+
 Screen capture is also trusted-only. `screen.capture` must be granted explicitly and does not authorize bypassing Wayland/XDG Desktop Portal consent or desktop-session security. Wayland portal denial/cancellation/timeout never falls through to X11; X11 is eligible only for an explicitly reported X11 session. Enabling the capability requires gateway bearer authentication. The capture helper receives only an allowlisted desktop environment, outputs live under an owner-only directory as `0600` files, and managed screenshots expire on a bounded retention timer. Startup reconciliation deletes already-expired files and re-arms remaining TTL so a restart cannot leave live captures without a timer. Failed `metadataFor()` after a helper write unlinks the PNG. Enabled capture consumes a capture rate limit and a live file/byte budget. A typed MCP image is included only when its base64 `data` string is at most 8 MiB characters; larger captures succeed with `image_omit_reason: encoded_size_cap` and keep device-local `file_ref` plus sha256 `blob_ref`. Capture artifacts remain device-local unless another explicitly authorized evidence/export path moves them.
 
 ## Audit integrity
