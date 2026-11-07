@@ -7,6 +7,8 @@ import {
   appendLedger,
   classifyRun,
   countClasses,
+  issueTitle,
+  planIssueActions,
   readLedger,
   recurringClasses,
   selectBackfillRuns,
@@ -69,34 +71,110 @@ test('classifyRun records infra aborts and timeouts, not cancelled runs', () => 
 
 test('selectBackfillRuns keeps unknown failures and drops cancels, other workflows and known ids', () => {
   const runs = [
-    { id: 1, name: 'CI', conclusion: 'failure', updated_at: '2026-10-01T00:00:00Z', run_attempt: 1, head_sha: 'a' },
-    { id: 2, name: 'CI', conclusion: 'cancelled', updated_at: '2026-10-03T00:00:00Z', run_attempt: 1, head_sha: 'b' },
-    { id: 3, name: 'codeql', conclusion: 'timed_out', updated_at: '2026-10-04T00:00:00Z', run_attempt: 2, head_sha: 'c' },
-    { id: 4, name: 'CI', conclusion: 'failure', updated_at: '2026-10-02T00:00:00Z', run_attempt: 1, head_sha: 'd' },
-    { id: 5, name: 'Other', conclusion: 'failure', updated_at: '2026-10-05T00:00:00Z', run_attempt: 1, head_sha: 'e' },
+    {
+      id: 1,
+      name: 'CI',
+      conclusion: 'failure',
+      updated_at: '2026-10-01T00:00:00Z',
+      run_attempt: 1,
+      head_sha: 'a',
+    },
+    {
+      id: 2,
+      name: 'CI',
+      conclusion: 'cancelled',
+      updated_at: '2026-10-03T00:00:00Z',
+      run_attempt: 1,
+      head_sha: 'b',
+    },
+    {
+      id: 3,
+      name: 'codeql',
+      conclusion: 'timed_out',
+      updated_at: '2026-10-04T00:00:00Z',
+      run_attempt: 2,
+      head_sha: 'c',
+    },
+    {
+      id: 4,
+      name: 'CI',
+      conclusion: 'failure',
+      updated_at: '2026-10-02T00:00:00Z',
+      run_attempt: 1,
+      head_sha: 'd',
+    },
+    {
+      id: 5,
+      name: 'Other',
+      conclusion: 'failure',
+      updated_at: '2026-10-05T00:00:00Z',
+      run_attempt: 1,
+      head_sha: 'e',
+    },
   ];
   const selected = selectBackfillRuns(runs, [{ run_id: 1, class: 'q/s' }]);
   assert.deepEqual(
     selected.map((item) => [item.id, item.run_attempt]),
-    [[3, 1], [3, 2], [4, 1]]
+    [
+      [3, 1],
+      [3, 2],
+      [4, 1],
+    ]
   );
   assert.equal(selected[1].run_attempt, 2);
 });
 
 test('backfill covers 3+ missed runs and every missing attempt after a successful rerun', () => {
   const recent = [
-    { id: 10, name: 'CI', status: 'completed', conclusion: 'success', run_attempt: 2, updated_at: '2026-10-31T20:00:00Z' },
-    { id: 11, name: 'CI', status: 'completed', conclusion: 'failure', run_attempt: 2, updated_at: '2026-10-31T19:00:00Z' },
-    ...[12, 13, 14].map((id) => ({ id, name: 'CI', status: 'completed', conclusion: 'failure', run_attempt: 1, updated_at: '2026-10-31T18:00:00Z' })),
+    {
+      id: 10,
+      name: 'CI',
+      status: 'completed',
+      conclusion: 'success',
+      run_attempt: 2,
+      updated_at: '2026-10-31T20:00:00Z',
+    },
+    {
+      id: 11,
+      name: 'CI',
+      status: 'completed',
+      conclusion: 'failure',
+      run_attempt: 2,
+      updated_at: '2026-10-31T19:00:00Z',
+    },
+    ...[12, 13, 14].map((id) => ({
+      id,
+      name: 'CI',
+      status: 'completed',
+      conclusion: 'failure',
+      run_attempt: 1,
+      updated_at: '2026-10-31T18:00:00Z',
+    })),
   ];
   const known = [{ run_id: 11, run_attempt: 1, class: 'quality/npm test' }];
   const selected = selectBackfillRuns(recent, known);
-  assert.deepEqual(selected.map((r) => [r.id, r.run_attempt]), [
-    [10, 1], [10, 2], [11, 2], [12, 1], [13, 1], [14, 1],
-  ]);
-  assert.throws(() => selectBackfillRuns(Array.from({ length: 1000 }, (_, i) => ({
-    ...recent[2], id: 100 + i,
-  })), []), /cap/i);
+  assert.deepEqual(
+    selected.map((r) => [r.id, r.run_attempt]),
+    [
+      [10, 1],
+      [10, 2],
+      [11, 2],
+      [12, 1],
+      [13, 1],
+      [14, 1],
+    ]
+  );
+  assert.throws(
+    () =>
+      selectBackfillRuns(
+        Array.from({ length: 1000 }, (_, i) => ({
+          ...recent[2],
+          id: 100 + i,
+        })),
+        []
+      ),
+    /cap/i
+  );
 });
 
 function withLedger(fn) {
@@ -145,4 +223,70 @@ test('countClasses aggregates per class and recurringClasses applies the second-
     ['a/b']
   );
   assert.deepEqual(recurringClasses(entries, 3), []);
+});
+
+const ledgerIssue = (number, cls, extra = {}) => ({
+  number,
+  title: issueTitle(cls),
+  state: 'open',
+  user: { login: 'github-actions[bot]' },
+  labels: [],
+  ...extra,
+});
+
+test('planIssueActions creates one labeled issue per class with no exact-title match', () => {
+  const cls = 'Analyze (actions)/Perform CodeQL Analysis';
+  const unrelated = { number: 1, title: issueTitle('other/step'), state: 'open', labels: [] };
+  assert.deepEqual(planIssueActions([cls, cls, ''], [unrelated]), [
+    { action: 'create', class: cls, title: issueTitle(cls) },
+  ]);
+});
+
+test('planIssueActions keeps the oldest open ledger issue and closes newer duplicates', () => {
+  const cls = 'Analyze (javascript-typescript)/Perform CodeQL Analysis';
+  const pages = [
+    [ledgerIssue(443, cls), ledgerIssue(276, cls)],
+    [ledgerIssue(300, cls), { ...ledgerIssue(310, cls), pull_request: {} }],
+  ];
+  assert.deepEqual(planIssueActions([cls], pages), [
+    { action: 'label', number: 276 },
+    { action: 'close', number: 300, canonical: 276 },
+    { action: 'close', number: 443, canonical: 276 },
+  ]);
+});
+
+test('planIssueActions is idempotent once the canonical issue is labeled', () => {
+  const cls = 'quality/Agent graph source freshness and generated files';
+  const issues = [
+    ledgerIssue(250, cls, { labels: [{ name: 'ci-failure-class' }] }),
+    ledgerIssue(260, cls, { state: 'closed' }),
+  ];
+  assert.deepEqual(planIssueActions([cls], issues), []);
+});
+
+test('planIssueActions never re-files a closed class or touches issues other authors opened', () => {
+  const closed = 'node-tests/Canonical Node test suite';
+  const human = 'security/Dependency vulnerability gate';
+  const issues = [
+    ledgerIssue(251, closed, { state: 'closed' }),
+    ledgerIssue(254, human, { user: { login: 'someone' } }),
+    ledgerIssue(255, human, { user: { login: 'someone' } }),
+  ];
+  assert.deepEqual(planIssueActions([closed, human], issues), []);
+});
+
+test('planIssueActions caps duplicate closes per run across classes', () => {
+  const a = 'Analyze (actions)/Archive SARIF artifact';
+  const b = 'Analyze (actions)/Perform CodeQL Analysis';
+  const issues = [1, 2, 3]
+    .map((n) => ledgerIssue(n, a))
+    .concat([4, 5, 6].map((n) => ledgerIssue(n, b)));
+  const closes = planIssueActions([a, b], issues, { closeLimit: 3 }).filter(
+    (x) => x.action === 'close'
+  );
+  assert.deepEqual(
+    closes.map((x) => x.number),
+    [2, 3, 5]
+  );
+  assert.throws(() => planIssueActions([a], { items: [] }), /must be an array/);
 });

@@ -12,6 +12,17 @@ Run GitHub operations from this repository clone with `gh`; the configured Git r
 - A future repo-local triage capability may define a mapping from canonical triage roles to repository labels. Until such a `triage` skill exists in this repository, there is no `docs/agents/triage-labels.md` contract and agents must not assume labels such as `needs-triage` or `ready-for-agent` exist.
 - When a workflow needs a label that is not documented or present, inspect the live repository labels first instead of inventing one.
 
+## Label set
+
+`.github/labels.json` declares the triage labels. The `Sync repository labels` workflow creates or updates them on `main`; it never deletes or renames a label.
+
+- Priority: `priority:P0` to `priority:P3`. Give each triaged issue one priority.
+- Type: the existing `bug`, `enhancement`, `documentation` and `question`, plus `chore` and `security`.
+- Area: `area:*`, one per affected architecture area (see the label descriptions).
+- `ci-failure-class`: set by the CI failure ledger. The ledger keeps one open issue per failure class and closes newer duplicates.
+
+Issue forms in `.github/ISSUE_TEMPLATE/` apply the type label. `gh issue create --body` skips the forms, so set labels explicitly there.
+
 ## Repository resolution
 
 Use the current clone's Git remote as the authority for repository identity. Do not hard-code a fork or a different organization when running tracker operations from this checkout.

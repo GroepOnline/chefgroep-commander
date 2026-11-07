@@ -1,0 +1,12 @@
+{
+  "name": "ChefGroep Commander",
+  "image": "mcr.microsoft.com/devcontainers/base:bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": { "version": "22.22.1" },
+    "ghcr.io/devcontainers/features/rust:1": { "version": "1.98.0", "profile": "minimal" }
+  },
+  "containerEnv": {
+    "DESKTOP_COMMANDER_DISABLE_TELEMETRY": "1"
+  },
+  "postCreateCommand": "npm ci --ignore-scripts --no-audit --no-fund"
+}

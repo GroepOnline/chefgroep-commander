@@ -30,10 +30,16 @@ export const WATCHED_WORKFLOWS = [
 // when a rerun ultimately succeeded. Dedup is by (run_id, attempt), never just
 // run_id: two failing attempts contribute separate ledger occurrences.
 // Refuse partial API windows or a truncated selection rather than losing data.
-export function selectBackfillRuns(runs, ledgerEntries, { workflowNames = WATCHED_WORKFLOWS, limit = 1000 } = {}) {
+export function selectBackfillRuns(
+  runs,
+  ledgerEntries,
+  { workflowNames = WATCHED_WORKFLOWS, limit = 1000 } = {}
+) {
   if (runs.length >= 1000) throw new Error('backfill API cap reached: split time window');
   const names = new Set(workflowNames);
-  const known = new Set(ledgerEntries.map((entry) => String(entry.run_id) + '|' + String(entry.run_attempt ?? 1)));
+  const known = new Set(
+    ledgerEntries.map((entry) => String(entry.run_id) + '|' + String(entry.run_attempt ?? 1))
+  );
   const ranked = [...runs].sort((a, b) =>
     String(b.updated_at ?? '').localeCompare(String(a.updated_at ?? ''))
   );
@@ -41,7 +47,11 @@ export function selectBackfillRuns(runs, ledgerEntries, { workflowNames = WATCHE
   for (const run of ranked) {
     if (!names.has(run.name)) continue;
     if (run.status && run.status !== 'completed') continue;
-    if (!Number.isSafeInteger(run.id) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) {
+    if (
+      !Number.isSafeInteger(run.id) ||
+      !Number.isSafeInteger(run.run_attempt) ||
+      run.run_attempt < 1
+    ) {
       throw new Error('malformed run id/attempt in backfill');
     }
     // A success/cancellation after a rerun may conceal an earlier failure.
@@ -184,6 +194,57 @@ export function writeSummary(file, entries) {
   );
 }
 
+export const ISSUE_TITLE_PREFIX = 'Recurring CI failure class: ';
+export const ISSUE_LABEL = 'ci-failure-class';
+export const ISSUE_AUTHOR = 'github-actions[bot]';
+
+export function issueTitle(cls) {
+  return ISSUE_TITLE_PREFIX + cls;
+}
+
+function hasLabel(issue, label) {
+  return (issue.labels || []).some((l) => l.name === label);
+}
+
+// issues: the complete REST issue list (one array, or the array of pages that
+// `gh api --paginate --slurp` emits). Never use issue search here: the search
+// index lags new issues and reads the parentheses in job names as syntax, so a
+// search-based check missed existing issues and filed one per reconcile.
+// Result: one open issue per class. Create it when no issue has the exact
+// title, label the oldest open issue the ledger filed, and close newer open
+// ledger duplicates (at most closeLimit per run, to stay under GitHub's
+// secondary rate limit). A closed issue still suppresses a new one.
+export function planIssueActions(
+  recurring,
+  issues,
+  { label = ISSUE_LABEL, author = ISSUE_AUTHOR, closeLimit = 30 } = {}
+) {
+  if (!Array.isArray(issues)) throw new Error('issue list must be an array');
+  const list = issues.flat().filter((issue) => issue && !issue.pull_request);
+  const actions = [];
+  let closes = 0;
+  for (const cls of new Set(recurring.filter(Boolean))) {
+    const title = issueTitle(cls);
+    const matches = list.filter((issue) => issue.title === title);
+    if (matches.length === 0) {
+      actions.push({ action: 'create', class: cls, title });
+      continue;
+    }
+    const open = matches
+      .filter((issue) => issue.state === 'open' && issue.user?.login === author)
+      .sort((a, b) => a.number - b.number);
+    if (open.length === 0) continue;
+    const [canonical, ...duplicates] = open;
+    if (!hasLabel(canonical, label)) actions.push({ action: 'label', number: canonical.number });
+    for (const duplicate of duplicates) {
+      if (closes >= closeLimit) break;
+      closes += 1;
+      actions.push({ action: 'close', number: duplicate.number, canonical: canonical.number });
+    }
+  }
+  return actions;
+}
+
 function opt(argv, name) {
   const i = argv.indexOf(name);
   return i >= 0 ? argv[i + 1] : null;
@@ -216,6 +277,21 @@ export function main(argv = process.argv.slice(2)) {
     const runs = JSON.parse(readFileSync(file, 'utf8'));
     const selected = selectBackfillRuns(Array.isArray(runs) ? runs : [], readLedger(argv[2]));
     process.stdout.write(JSON.stringify(selected));
+    return 0;
+  }
+
+  if (cmd === 'issue-plan') {
+    // issue-plan <issues.json> <recurring.txt> [--label L] — JSONL issue actions.
+    const issues = JSON.parse(readFileSync(file, 'utf8'));
+    const recurring = readFileSync(argv[2], 'utf8')
+      .split('\n')
+      .map((line) => line.trim());
+    const actions = planIssueActions(recurring, issues, {
+      label: opt(argv, '--label') ?? ISSUE_LABEL,
+    });
+    process.stdout.write(
+      actions.map((a) => JSON.stringify(a)).join('\n') + (actions.length ? '\n' : '')
+    );
     return 0;
   }
 
@@ -258,7 +334,7 @@ export function main(argv = process.argv.slice(2)) {
     return recurring.length > 0 ? 2 : 0;
   }
   console.error(
-    'usage: failure-classes.mjs classify <jobs.json> [opts] | backfill-plan <runs.json> <ledger.jsonl> | append <ledger.jsonl> <entries.jsonl> | count <ledger.jsonl> | summary <ledger.jsonl> <out.json>'
+    'usage: failure-classes.mjs classify <jobs.json> [opts] | backfill-plan <runs.json> <ledger.jsonl> | issue-plan <issues.json> <recurring.txt> [--label L] | append <ledger.jsonl> <entries.jsonl> | count <ledger.jsonl> | summary <ledger.jsonl> <out.json>'
   );
   return 1;
 }
