@@ -267,6 +267,7 @@ test('shell classification covers supported Windows shells and command wrappers'
     ['timeout', ['5', 'node', '-p', '2+3']],
     ['nice', ['-n', '5', 'node', '-p', '2+3']],
     ['xargs', ['-n', '1', 'echo', 'sh']],
+    ['sudo', ['printf', '-s']],
     [process.execPath, ['-p', '2+3']],
   ];
   for (const [command, args] of normalCases) {
