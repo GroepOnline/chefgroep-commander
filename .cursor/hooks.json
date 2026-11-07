@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "hooks": {
+    "beforeShellExecution": [
+      {
+        "command": "python3 .cursor/hooks/pre-commit-bench.py",
+        "matcher": "git commit",
+        "failClosed": false
+      }
+    ],
+    "stop": [
+      {
+        "command": "python3 .cursor/hooks/stop-fanout.py",
+        "loop_limit": 1
+      }
+    ]
+  }
+}
