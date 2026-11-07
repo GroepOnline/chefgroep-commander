@@ -1,0 +1,759 @@
+{
+  "schema_version": 1,
+  "status": "all_20_findings_triaged_two_scoped_repairs_committed_new_integration_ci_pending",
+  "reviewed_at": "2026-11-07T16:57:13.304305+00:00",
+  "repository": "GroepOnline/chefgroep-commander",
+  "pull_request": 320,
+  "analysis_git_commit": "3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5",
+  "comparison_base_git_commit": "ec3e4cf627aabb4e9ca1a4f5372207ef5221d90c",
+  "analysis_run_id": 42390570790,
+  "analysis_run_url": "https://github.com/GroepOnline/chefgroep-commander/actions/runs/42390570790",
+  "evidence_contract": {
+    "sarif_version": "2.1.0",
+    "codeql_version": "2.27.4",
+    "artifacts_archived": true,
+    "code_scanning_dashboard_upload": false,
+    "head_binding": "Authenticated workflow/artifact metadata; SARIF versionControlProvenance is empty.",
+    "interpretation": "Successful analysis and artifact storage do not mean zero findings. Descriptor counts are not claims about queries executed. Prior green CI applies only to the analyzed commit; repairs need fresh checks on the consolidated published head.",
+    "no_alert_dismissal_or_rule_suppression": true
+  },
+  "counts": {
+    "actions_results": 0,
+    "javascript_typescript_results": 20,
+    "reported_warning": 17,
+    "reported_error": 3,
+    "dispositions": {
+      "contextual_non_vulnerability": 10,
+      "repaired_focused_verified_pending_integration_ci": 3,
+      "retained_explicit_contract_limitation": 2,
+      "retained_existing_hardening_gap": 2,
+      "retained_donor_runtime_debt": 3
+    },
+    "direct_extraction_errors": 6,
+    "derived_parse_notifications": 6,
+    "noninformational_notifications_total": 12
+  },
+  "artifacts": [
+    {
+      "id": 13581770128,
+      "name": "codeql-sarif-actions-42390570790-1",
+      "archive_sha256": "55ce144d11051d13207ef3c9f6157c1ea13096a65367ff2b00ac7503f6962021",
+      "archive_digest_verified": true,
+      "bytes": 19776,
+      "expires_at": "2026-11-14T16:17:47Z",
+      "sarif_member": "actions.sarif",
+      "sarif_sha256": "29bf65874bd45fce3e69dd4862d55f9057f8026416a0a68fcf1c710806101bf9",
+      "result_count": 0,
+      "rule_descriptor_count": 23,
+      "execution_successful": true,
+      "notification_levels": [
+        {
+          "level": "none",
+          "count": 16
+        }
+      ]
+    },
+    {
+      "id": 13581671186,
+      "name": "codeql-sarif-javascript-typescript-42390570790-1",
+      "archive_sha256": "51e688f999f9e7e85923485c852b04584214763b3b036fcd5790ceda97955dc4",
+      "archive_digest_verified": true,
+      "bytes": 100904,
+      "expires_at": "2026-11-14T16:17:47Z",
+      "sarif_member": "javascript.sarif",
+      "sarif_sha256": "f92d5f024254d3854bb40bb888e93cba41c94c0a369cb0daebe4772665941a46",
+      "result_count": 20,
+      "rule_descriptor_count": 103,
+      "execution_successful": true,
+      "notification_levels": [
+        {
+          "level": null,
+          "count": 6
+        },
+        {
+          "level": "error",
+          "count": 6
+        },
+        {
+          "level": "none",
+          "count": 503
+        }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "sarif_result_index": 0,
+      "rule_id": "js/identity-replacement",
+      "reported_level": "warning",
+      "security_severity": "5.0",
+      "path": "scripts/package-release-companions.mjs",
+      "line": 97,
+      "column": 54,
+      "source_git_blob": "9dad5e79f4911ce09009fd3206255a7550a4b10d",
+      "base_git_blob": "9dad5e79f4911ce09009fd3206255a7550a4b10d",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/scripts/package-release-companions.mjs#L97",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "The reported /$^/ branch intentionally leaves non-directory filenames unchanged. Separate preceding checks reject absolute/drive paths, backslashes and control bytes; the subsequent segment check rejects empty, dot and dot-dot components. This replacement does not perform the archive-path authorization.",
+      "remaining_limit": "No security change needed at this reported identity operation."
+    },
+    {
+      "sarif_result_index": 1,
+      "rule_id": "js/incomplete-url-substring-sanitization",
+      "reported_level": "warning",
+      "security_severity": "7.8",
+      "path": "tests/egress/static-hosts.test.mjs",
+      "line": 54,
+      "column": 33,
+      "source_git_blob": "f29505bebc68d574deed649a97a3213d900a7857",
+      "base_git_blob": "f29505bebc68d574deed649a97a3213d900a7857",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/egress/static-hosts.test.mjs#L54",
+      "disposition": "repaired_focused_verified_pending_integration_ci",
+      "reason": "The full-URL substring exception actually skipped unknown fixed hosts when documentation text occurred in a path, query, userinfo or suffix. Replaced it with parsed hostname/path decisions and complete quoted-literal tokenization; fixed-host interpolation in paths/query/userinfo remains inventoried.",
+      "remaining_limit": "Static inventory covers recognized literals, not evaluation of arbitrary JavaScript or dynamically constructed hostnames. Ambiguous quoted authority escapes are explicit findings; malformed/dynamic hostnames and dot-only placeholders have no fixed inventory destination.",
+      "remediation_id": "static-host-inventory"
+    },
+    {
+      "sarif_result_index": 2,
+      "rule_id": "js/incomplete-url-substring-sanitization",
+      "reported_level": "warning",
+      "security_severity": "7.8",
+      "path": "tests/egress/static-hosts.test.mjs",
+      "line": 54,
+      "column": 64,
+      "source_git_blob": "f29505bebc68d574deed649a97a3213d900a7857",
+      "base_git_blob": "f29505bebc68d574deed649a97a3213d900a7857",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/egress/static-hosts.test.mjs#L54",
+      "disposition": "repaired_focused_verified_pending_integration_ci",
+      "reason": "The www.w3.org full-URL substring exception had the same confirmed bypass as result 1. The same scoped fix permits the exact intended documentation destinations, including exact Google /chrome path semantics, without a new broad allowlist.",
+      "remaining_limit": "Same bounded static-inventory contract as result 1; negative fixture coverage is evidence of the reported cases, not completeness for all language syntax.",
+      "remediation_id": "static-host-inventory"
+    },
+    {
+      "sarif_result_index": 3,
+      "rule_id": "js/incomplete-url-substring-sanitization",
+      "reported_level": "warning",
+      "security_severity": "7.8",
+      "path": "tests/gateway/fleet-bind-auth.test.mjs",
+      "line": 350,
+      "column": 16,
+      "source_git_blob": "b5a45ac9b58fd70657e3fa31070fc3f49279783f",
+      "base_git_blob": "b5a45ac9b58fd70657e3fa31070fc3f49279783f",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/gateway/fleet-bind-auth.test.mjs#L350",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "This is a negative leak assertion: !JSON.stringify(body).includes(ISSUER). It does not authorize a URL or host. The test also checks unauthenticated MCP returns 401, zero sessions, missing authentication fields and exact authorization_servers arrays.",
+      "remaining_limit": "No production URL-policy bypass is established by the reported substring assertion."
+    },
+    {
+      "sarif_result_index": 4,
+      "rule_id": "js/bad-tag-filter",
+      "reported_level": "warning",
+      "security_severity": "7.8",
+      "path": "tests/ci/showcase-loader.test.mjs",
+      "line": 7,
+      "column": 30,
+      "source_git_blob": "dcd04a2e53f2543f08a71fd4e083e5b3ad916575",
+      "base_git_blob": null,
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/ci/showcase-loader.test.mjs#L7",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "The regex extracts a script from fixed tracked .opencode/showcase/index.html for a VM test fixture. It is not a sanitizer applied to attacker-controlled HTML. The new test exercises successful icon loading and visible failure instructions.",
+      "remaining_limit": "No claim is made that the regex is a general HTML parser or sanitizer."
+    },
+    {
+      "sarif_result_index": 5,
+      "rule_id": "js/bad-tag-filter",
+      "reported_level": "warning",
+      "security_severity": "7.8",
+      "path": "tests/gateway/app-widget.test.mjs",
+      "line": 10,
+      "column": 28,
+      "source_git_blob": "1073632bf743c2e85f5158a6fa5065e4b001b88f",
+      "base_git_blob": "1073632bf743c2e85f5158a6fa5065e4b001b88f",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/gateway/app-widget.test.mjs#L10",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "The regex extracts a script from fixed tracked packages/gateway/ui/workspace.html for a VM fixture. The same test checks that an untrusted root value is displayed through textContent.",
+      "remaining_limit": "No untrusted HTML-sanitization boundary is implemented by this fixture extractor."
+    },
+    {
+      "sarif_result_index": 6,
+      "rule_id": "js/redos",
+      "reported_level": "error",
+      "security_severity": "7.5",
+      "path": "tests/files/search-manager-runtime.test.mjs",
+      "line": 59,
+      "column": 18,
+      "source_git_blob": "a7d719c80f26178d1097aba07f27435fec9d5f7c",
+      "base_git_blob": "a7d719c80f26178d1097aba07f27435fec9d5f7c",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/files/search-manager-runtime.test.mjs#L59",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "The catastrophic expression (a+)+$ is deliberate regression input. A bounded 24-character a-prefix plus X is searched in a worker with timeout 20 ms and maxResults 10; assertions require timeout completion and zero active workers.",
+      "remaining_limit": "Removing the adversarial expression would weaken the worker-timeout regression. The test does not make that expression a production policy."
+    },
+    {
+      "sarif_result_index": 7,
+      "rule_id": "js/redos",
+      "reported_level": "error",
+      "security_severity": "7.5",
+      "path": "tests/files/search-manager-runtime.test.mjs",
+      "line": 80,
+      "column": 18,
+      "source_git_blob": "a7d719c80f26178d1097aba07f27435fec9d5f7c",
+      "base_git_blob": "a7d719c80f26178d1097aba07f27435fec9d5f7c",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/files/search-manager-runtime.test.mjs#L80",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "The same adversarial expression is deliberate worker-termination test input over a bounded 40-file corpus. The test explicitly terminates the observed worker, checks completion without error and verifies zero workers plus idempotent termination.",
+      "remaining_limit": "The 5000 ms fallback deadline and bounded fixture are part of the test; this is not a claim that the expression itself has safe worst-case complexity."
+    },
+    {
+      "sarif_result_index": 8,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "packages/files/src/guarded-revert.js",
+      "line": 28,
+      "column": 24,
+      "source_git_blob": "393acf8b1d554de37842b40c1147024679bdaff4",
+      "base_git_blob": "393acf8b1d554de37842b40c1147024679bdaff4",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/files/src/guarded-revert.js#L28",
+      "disposition": "retained_explicit_contract_limitation",
+      "reason": "The lstat-to-open window is real. The production caller uses a unique recovery directory, atomic displacement, durable recovery metadata and content hashes, and retains the displaced inode for already-open writers.",
+      "remaining_limit": "The documented operation requires stable trusted parent directories and promises loss prevention, not filesystem CAS or isolation. Hostile same-UID namespace replacement is not supported or proven safe."
+    },
+    {
+      "sarif_result_index": 9,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "packages/files/src/workspace-transaction.js",
+      "line": 212,
+      "column": 25,
+      "source_git_blob": "8db0e925ba78a96820d0f7d163d0778ee56d1fb4",
+      "base_git_blob": "8db0e925ba78a96820d0f7d163d0778ee56d1fb4",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/files/src/workspace-transaction.js#L212",
+      "disposition": "repaired_focused_verified_pending_integration_ci",
+      "reason": "Confirmed active gateway path machine.workspace/action=search checked size then used an unbounded pathname read. Capability/path authorization did not enforce the byte cap. The repair opens once, validates the descriptor, uses a cap-plus-one-byte bounded read and closes in finally; no-follow/nonblocking leaf flags reject symlink/FIFO substitution where available.",
+      "remaining_limit": "Root/parent directories must stay trusted and stable. This is not atomic traversal of hostile parents or a coherent content snapshot. Leaf symlink/FIFO evidence is Linux-specific; no Windows ACL guarantee.",
+      "remediation_id": "workspace-search"
+    },
+    {
+      "sarif_result_index": 10,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "packages/gateway/src/server.mjs",
+      "line": 1459,
+      "column": 35,
+      "source_git_blob": "2f31ea3e61b8a413b1caa37b148dca7bb61d752d",
+      "base_git_blob": "0d8fe434bc2a31db7dca930b9269bbe8da91f74c",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/gateway/src/server.mjs#L1459",
+      "disposition": "retained_existing_hardening_gap",
+      "reason": "The screenshot stat-to-readFile race is real. Before response, the bytes must match the capture SHA256. Operator configuration chooses output directory/helper; authentication, per-principal screen policy and serialization remain active. Default capture uses an owner-UID 0700 directory and random UUID names. The screenshot read block is unchanged, and changed gateway callers were reviewed for new exposure.",
+      "remaining_limit": "Hash verification does not bound a raced read or prevent FIFO blocking/oversized allocation. A same-UID writer, untrusted helper or unsafe ancestor can substitute the private path. This gap remains open; no race-free or live-permission claim."
+    },
+    {
+      "sarif_result_index": 11,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "packages/mcp-compat/src/config-manager.ts",
+      "line": 83,
+      "column": 34,
+      "source_git_blob": "2bcae26d1066554dcd72c1aff4d3a46883356e1c",
+      "base_git_blob": "2bcae26d1066554dcd72c1aff4d3a46883356e1c",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/src/config-manager.ts#L83",
+      "disposition": "retained_donor_runtime_debt",
+      "reason": "The legacy config access-check/read race and broad fallback can treat parse/permission/transient errors as missing data and save defaults. The current sole packaged binary imports the first-party loopback facade, not this donor TypeScript manager.",
+      "remaining_limit": "Per-instance write serialization is not cross-process initialization protection. Defaults remain deny-all allowedDirectories and disabled telemetry. Reactivating the donor runtime requires a new consistency review; unrelated installed legacy services were not assessed."
+    },
+    {
+      "sarif_result_index": 12,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "packages/mcp-compat/src/utils/toolHistory.ts",
+      "line": 152,
+      "column": 23,
+      "source_git_blob": "6c9d548812316eb4c32ef7f010c66100af902a34",
+      "base_git_blob": "6c9d548812316eb4c32ef7f010c66100af902a34",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/src/utils/toolHistory.ts#L152",
+      "disposition": "retained_donor_runtime_debt",
+      "reason": "The legacy shared home-history stat/read window can observe replacement or growth. The 5 MiB threshold triggers trimming after a full-file read and is not a hard allocation cap. Current packaged stdio does not load this TypeScript history module.",
+      "remaining_limit": "Synchronous operations do not supply cross-process locking. Retain boundedness and consistency debt; the file is an activity aid, not authoritative Commander audit state."
+    },
+    {
+      "sarif_result_index": 13,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "packages/mcp-compat/src/utils/toolHistory.ts",
+      "line": 173,
+      "column": 7,
+      "source_git_blob": "6c9d548812316eb4c32ef7f010c66100af902a34",
+      "base_git_blob": "6c9d548812316eb4c32ef7f010c66100af902a34",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/src/utils/toolHistory.ts#L173",
+      "disposition": "retained_donor_runtime_debt",
+      "reason": "History trimming can overwrite a concurrent append because it rewrites previously read content. Catching filesystem errors does not preserve an intervening write. The current packaged stdio facade does not load this donor module.",
+      "remaining_limit": "This is real existing cross-process consistency debt. No privilege-boundary bypass in the reviewed current entrypoint was demonstrated, and the code is not declared race-free."
+    },
+    {
+      "sarif_result_index": 14,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "packages/screen/src/index.js",
+      "line": 167,
+      "column": 24,
+      "source_git_blob": "7a261e16bb2cbcac81ba4aa5a0cb0650670fde2c",
+      "base_git_blob": "7a261e16bb2cbcac81ba4aa5a0cb0650670fde2c",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/screen/src/index.js#L167",
+      "disposition": "retained_existing_hardening_gap",
+      "reason": "Capture metadata uses separate lstat, open, chmod and hash operations without descriptor identity binding or O_NOFOLLOW. The default caller requires its own private directory and random UUID name; gateway does not forward request-supplied output paths. Changed callers do not broaden that namespace.",
+      "remaining_limit": "A local writer with access to the namespace, unsafe ancestor or untrusted helper can substitute/grow the file between checks. Size/type checks are not atomic. This remains open, and Unix mode/UID checks do not establish Windows ACL safety."
+    },
+    {
+      "sarif_result_index": 15,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "scripts/canary-runtime-collector.mjs",
+      "line": 198,
+      "column": 47,
+      "source_git_blob": "4ce9867ea6cee93a5de36eb171dc263c65e8ea73",
+      "base_git_blob": "4ce9867ea6cee93a5de36eb171dc263c65e8ea73",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/scripts/canary-runtime-collector.mjs#L198",
+      "disposition": "retained_explicit_contract_limitation",
+      "reason": "Canary preflight canonicalizes the operator-supplied launcher, requires the release-owned executable and hashes it, then later spawns the configured path. This is useful under the documented immutable release and stable activation contract.",
+      "remaining_limit": "Concurrent release/activation mutation invalidates exact-executed-byte inference. The operation is not descriptor-bound execution and this source review is not live-canary proof."
+    },
+    {
+      "sarif_result_index": 16,
+      "rule_id": "js/file-system-race",
+      "reported_level": "warning",
+      "security_severity": "7.7",
+      "path": "tests/files/guarded-revert.test.mjs",
+      "line": 94,
+      "column": 26,
+      "source_git_blob": "03435126a56a2a26ff67864b1fc2cdd5ad7754a9",
+      "base_git_blob": "03435126a56a2a26ff67864b1fc2cdd5ad7754a9",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/files/guarded-revert.test.mjs#L94",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "This read is an assertion in a private controlled rollback fixture. The test deliberately writes through an old file descriptor after replacement, then verifies the displaced inode contains the late write while the visible path still contains the restored bytes.",
+      "remaining_limit": "The assertion checks the retained-inode contract; it is not a path authorization precondition and does not claim general filesystem race freedom."
+    },
+    {
+      "sarif_result_index": 17,
+      "rule_id": "js/regex/missing-regexp-anchor",
+      "reported_level": "warning",
+      "security_severity": "7.8",
+      "path": "tests/gateway/streamable-http.test.mjs",
+      "line": 426,
+      "column": 71,
+      "source_git_blob": "095e0e1162c978d82a9f493ce3c42a165b587da5",
+      "base_git_blob": "095e0e1162c978d82a9f493ce3c42a165b587da5",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/tests/gateway/streamable-http.test.mjs#L426",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "This is a loose positive assertion on a response header after a request with fixed https://chatgpt.com Origin. Production corsHeaders uses exact CHATGPT_ORIGINS.includes(origin), not this regex.",
+      "remaining_limit": "An exact-equality assertion would be stricter test style, but the reported positive assertion does not demonstrate a production security bypass."
+    },
+    {
+      "sarif_result_index": 18,
+      "rule_id": "js/user-controlled-bypass",
+      "reported_level": "error",
+      "security_severity": "7.8",
+      "path": "packages/targets/src/provider.js",
+      "line": 57,
+      "column": 7,
+      "source_git_blob": "11e34d2788811a7b8a404a53c89c74b33545b76d",
+      "base_git_blob": "11e34d2788811a7b8a404a53c89c74b33545b76d",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/targets/src/provider.js#L57",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "Missing repo_url leaves normalized repository URL/identity null and omits the clone operation itself. Every supplied URL is authorized using the private constructor-injected repository policy. Daytona chooses repository preparation only for non-null URL and rejects secret references without a repository. Sail rejects workspace/bootstrap/secret requests.",
+      "remaining_limit": "Request JSON cannot replace the private repository policy. The reviewed changed Sail caller introduces no alternate materialization path; this is not a blanket dismissal based on unchanged source."
+    },
+    {
+      "sarif_result_index": 19,
+      "rule_id": "js/insecure-temporary-file",
+      "reported_level": "warning",
+      "security_severity": "7.0",
+      "path": "packages/files/src/atomic-write.js",
+      "line": 9,
+      "column": 30,
+      "source_git_blob": "32e4ebf73211abb0dce599bf4c8c3f931dc9aca2",
+      "base_git_blob": "32e4ebf73211abb0dce599bf4c8c3f931dc9aca2",
+      "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/files/src/atomic-write.js#L9",
+      "disposition": "contextual_non_vulnerability",
+      "reason": "The reported sink opens an existing parent directory read-only for fsync; it does not create a temporary file. Actual staging uses mkdtemp in the target parent, exclusive wx content creation, sync and rename, with owned-path cleanup in finally.",
+      "remaining_limit": "This disposition does not assert support for attacker-controlled parent directories."
+    }
+  ],
+  "remediations": [
+    {
+      "id": "static-host-inventory",
+      "status": "committed_and_focused_verified_integration_ci_pending",
+      "git_commits": [
+        "ffc9b325af417962cfbdc66f7ce50748f61f412b",
+        "179aaf882409383419df6fd1499d79dd73566c57"
+      ],
+      "tip_git_commit": "179aaf882409383419df6fd1499d79dd73566c57",
+      "git_tree": "51d8df21a269c70a4c48ea009016f6f1ecafa64c",
+      "source_git_blob": "016a574ff9880c87c4d134de32ffcb74d2ce994a",
+      "source_sha256": "f277ff979011438c4b91df8b1b841b7ee5a6944deba319c75a9742233aade95b",
+      "baseline_regression": {
+        "source_git_commit": "3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5",
+        "tests": 3,
+        "pass": 1,
+        "fail": 2,
+        "skipped": 0
+      },
+      "quote_boundary_regression": {
+        "source_git_commit": "ffc9b325af417962cfbdc66f7ce50748f61f412b",
+        "tests": 1,
+        "pass": 0,
+        "fail": 1,
+        "skipped": 0
+      },
+      "final_validation": {
+        "node": "22.23.2",
+        "command": "npm run test:egress",
+        "tests": 23,
+        "pass": 23,
+        "fail": 0,
+        "skipped": 0,
+        "duration_ms": 374.428067,
+        "log_sha256": "63c55714139bc59af428c9d4dd43554d81c0ffd1385a29188e588364d9086dfd"
+      },
+      "normal_hooks": {
+        "exit_code": 0,
+        "typecheck_checked_files": 411,
+        "graph_current": true,
+        "prettier": true
+      },
+      "independent_source_review": "auth_web_review: quote boundaries, opposing-quote userinfo, pre-parse escape finding, exact quoted punctuation, dynamic-host scope; final byte verification recorded separately."
+    },
+    {
+      "id": "workspace-search",
+      "status": "committed_and_focused_verified_integration_ci_pending",
+      "git_commits": ["68a42b77f7040f767bfbbb769bfd24baa22244e2"],
+      "git_tree": "ed74449408020149b338ae5b4983ae3767c86425",
+      "files": {
+        "packages/files/src/workspace-transaction.js": {
+          "git_blob": "e44955449b0f6dd5f34fe5b28cd9f37aa17d338e",
+          "sha256": "69d654222a53c81b4dc2fd1b2656cf0d86a37eecfb8e8c434ee2e52ed6fa5143"
+        },
+        "packages/files/README.md": {
+          "git_blob": "589453c8a4d0c323a04bbbfe0b811f0d4f0631be",
+          "sha256": "7a71200012537172bc214d33f4d04257cb9f6de1f7a2ebda35340d27ff68657b"
+        },
+        "tests/files/workspace-search-races.test.mjs": {
+          "git_blob": "33f1c2ea9bede8ae48f259bb9182144f96c7d507",
+          "sha256": "493d9de56d533ff6444b5cb0bc8924a341d17e11f8ee7f3e6366ea638c0c756e"
+        }
+      },
+      "baseline_regression": {
+        "source_git_commit": "3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5",
+        "tests": 5,
+        "pass": 0,
+        "fail": 5,
+        "skipped": 0
+      },
+      "final_validation": {
+        "node": "22.23.2",
+        "tests": 19,
+        "pass": 19,
+        "fail": 0,
+        "skipped": 0,
+        "log_sha256": "f5a25b3fc1f2a2b65dc69c9dfad974d74d9382c7fee8ee5a48850859f837a369"
+      },
+      "normal_hooks": {
+        "exit_code": 0,
+        "typecheck_checked_files": 412,
+        "graph_current": true
+      },
+      "independent_source_review": "no blocker in descriptor cap, file-type validation, leaf flags, closure, regression seams or documented limitations"
+    }
+  ],
+  "extraction_review": {
+    "notifications": [
+      {
+        "level": "error",
+        "descriptor": "js/diagnostics/extraction-errors",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 2,
+            "column": 9
+          }
+        ]
+      },
+      {
+        "level": "error",
+        "descriptor": "js/diagnostics/extraction-errors",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 5,
+            "column": 5
+          }
+        ]
+      },
+      {
+        "level": "error",
+        "descriptor": "js/diagnostics/extraction-errors",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 31,
+            "column": 3
+          }
+        ]
+      },
+      {
+        "level": "error",
+        "descriptor": "js/diagnostics/extraction-errors",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 31,
+            "column": 5
+          }
+        ]
+      },
+      {
+        "level": "error",
+        "descriptor": "js/diagnostics/extraction-errors",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 42,
+            "column": null
+          }
+        ]
+      },
+      {
+        "level": "error",
+        "descriptor": "js/diagnostics/extraction-errors",
+        "locations": [
+          {
+            "path": "scripts/graph-viewer.template.html",
+            "line": 28,
+            "column": 78
+          }
+        ]
+      },
+      {
+        "level": null,
+        "descriptor": "js/parse-error",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 2,
+            "column": 9
+          }
+        ]
+      },
+      {
+        "level": null,
+        "descriptor": "js/parse-error",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 5,
+            "column": 5
+          }
+        ]
+      },
+      {
+        "level": null,
+        "descriptor": "js/parse-error",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 31,
+            "column": 3
+          }
+        ]
+      },
+      {
+        "level": null,
+        "descriptor": "js/parse-error",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 31,
+            "column": 5
+          }
+        ]
+      },
+      {
+        "level": null,
+        "descriptor": "js/parse-error",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 42,
+            "column": null
+          }
+        ]
+      },
+      {
+        "level": null,
+        "descriptor": "js/parse-error",
+        "locations": [
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 2,
+            "column": 9
+          },
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 5,
+            "column": 5
+          },
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 31,
+            "column": 3
+          },
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 31,
+            "column": 5
+          },
+          {
+            "path": "packages/mcp-compat/src/tools/config.ts",
+            "line": 42,
+            "column": null
+          }
+        ]
+      }
+    ],
+    "groups": [
+      {
+        "path": "packages/mcp-compat/src/tools/config.ts",
+        "source_git_blob": "ebbf60b4cac374dd3573729098a75f736bd3cb03",
+        "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/src/tools/config.ts",
+        "direct_errors": 5,
+        "locations": [
+          {
+            "line": 2,
+            "column": 9
+          },
+          {
+            "line": 5,
+            "column": 5
+          },
+          {
+            "line": 31,
+            "column": 3
+          },
+          {
+            "line": 31,
+            "column": 5
+          },
+          {
+            "line": 42
+          }
+        ],
+        "disposition": "real_source_only_donor_parse_gap_remains",
+        "reason": "The tracked donor file begins mid-object and has incomplete declaration/try structure. It is invalid source; successful workflow status does not provide analysis coverage for it. It is identical to main, which supplies provenance only.",
+        "runtime_boundary": "The only package bin is commander-stdio.mjs; it imports loopback-client.mjs, has no package main/exports into the donor runtime, and explicitly does not execute the donor TypeScript entrypoint. server.ts imports this donor config, but that source-only entrypoint is not the active first-party facade. Component inventory marks these donor config modules REWRITE. No changed callsite was found that activates this file.",
+        "evidence_urls": [
+          "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/package.json",
+          "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/bin/commander-stdio.mjs#L5",
+          "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/README.md#L32",
+          "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/packages/mcp-compat/src/server.ts#L57",
+          "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/docs/audit/COMPONENT-INVENTORY.md#L63"
+        ],
+        "cause_limit": "A greedy featureFlagManager rewrite in scripts/strip-mcp-compat.mjs:308 is a source-supported likely cause, not a reproduced strip execution. No donor-runtime repair, exclusion or live-service change is claimed.",
+        "cause_source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/scripts/strip-mcp-compat.mjs#L308"
+      },
+      {
+        "path": "scripts/graph-viewer.template.html",
+        "source_git_blob": "7204d2d05414b2f9c6f19185c06d78d7852f5ade",
+        "line": 28,
+        "source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/scripts/graph-viewer.template.html#L28",
+        "direct_errors": 1,
+        "disposition": "expected_unexpanded_template_diagnostic_generated_output_covered",
+        "reason": "The template intentionally contains an empty generated data expression before the build substitutes escaped JSON. generate-agent-graph.mjs:389-391 and443 performs the substitution. The same SARIF explicitly records docs/graph/agent-graph.html as successfully extracted.",
+        "generated_output_evidence": {
+          "sarif_artifact_index": 56,
+          "descriptor": "js/diagnostics/successfully-extracted-files",
+          "level": "none",
+          "path": "docs/graph/agent-graph.html"
+        },
+        "generator_source_url": "https://github.com/GroepOnline/chefgroep-commander/blob/3d04cf63d30e4aed3d3897fb8b690b711d9ff6a5/scripts/generate-agent-graph.mjs#L389",
+        "remaining_limit": "Raw template parsing failed; coverage of generated output is not coverage of the unexpanded template as executable JavaScript."
+      }
+    ],
+    "counting_note": "Five donor extraction errors plus one template error are six actual extraction errors. Five donor parse notifications and one aggregate donor parse notification repeat those locations; they are not six additional extraction failures."
+  },
+  "remaining_limits": [
+    "Two screenshot filesystem races remain genuine existing filesystem hardening gaps; no read-bound, race-free or fixed claim is made.",
+    "Guarded revert and canary rely on explicit stable/trusted-parent or immutable/stable-release contracts.",
+    "Three donor config/history findings and the donor parse gap remain legacy debt outside the current packaged stdio runtime.",
+    "Only the two authorized defects were repaired. Source identity with main was never the sole reason for disposition.",
+    "No new CodeQL analysis has yet run on these repairs. This report preserves the historical scan and must be accompanied by fresh required checks and SARIF readback for the final integration head."
+  ],
+  "input_receipts": [
+    {
+      "name": "commander-codeql-sarif-review.json",
+      "sha256": "eafff3b4c2f8af3f057c88d47e58bd6313d21e58e5d8c15dac5974738c7734d6"
+    },
+    {
+      "name": "commander-codeql-source-context.json",
+      "sha256": "551ff644c2fa06d8d11d97eeaa58a6417dac90166c613160e6b5206eba96120a"
+    },
+    {
+      "name": "commander-codeql-related-locations.json",
+      "sha256": "a5662c292ec2e1d83079c880143880f7de42624b84c90403130396240b735f4d"
+    },
+    {
+      "name": "commander-codeql-auth-disposition.json",
+      "sha256": "9febd4dc7123282eba6eb95a136ffd0741e69fbd3423b459081f11fa16a3da57"
+    },
+    {
+      "name": "commander-codeql-production-disposition.json",
+      "sha256": "7fe55497ca376d6e2719081f29f1f563010c304b9c5c6f4023f23695c3be3d80"
+    },
+    {
+      "name": "commander-codeql-provider-disposition.json",
+      "sha256": "374c1068462119a260858d8c426233465bb7d5082541c690986b683fe5212af2"
+    },
+    {
+      "name": "commander-workspace-search-fix-final-receipt.json",
+      "sha256": "f0f20c929f26d75ce6b99da7975fd610a5797512b928d82184b22e1f404f3178"
+    },
+    {
+      "name": "commander-static-hosts-fix-final-receipt.json",
+      "sha256": "ded091fc451ab264116da12621f857feff2a818bd2a9aa2febdecca70d9ff96e"
+    }
+  ],
+  "integration_preparation": {
+    "git_commit": "776dba8de9fdee18e7d179c250419949bf29220d",
+    "git_tree": "7152d8ae543a2f87a595ef42e70206c5eb33d3a9",
+    "parent_git_commits": [
+      "68a42b77f7040f767bfbbb769bfd24baa22244e2",
+      "179aaf882409383419df6fd1499d79dd73566c57"
+    ],
+    "normal_commit_hooks_exit_code": 0,
+    "tracked_worktree_clean": true,
+    "generated_conflicts_regenerated": [
+      "docs/graph/agent-graph.html",
+      "docs/graph/agent-graph.json",
+      "wiki/Agent-Graph.md",
+      "wiki/Code-Graph.md"
+    ],
+    "merge_log_sha256": "b6eb20164496be3fa82c9e99e369f81c8352100bc6f10e66a8dd0394af219ad7",
+    "final_static_source_review": {
+      "reviewer": "root",
+      "git_commit": "179aaf882409383419df6fd1499d79dd73566c57",
+      "source_sha256": "f277ff979011438c4b91df8b1b841b7ee5a6944deba319c75a9742233aade95b",
+      "verdict": "no blocker in final quote-aware scanner including the strictly dot-only hostname placeholder filter; independent auth review preceded the final bounded placeholder adjustment"
+    },
+    "publication_status": "not yet published at this evidence snapshot; final exact-head checks and SARIF readback belong to the PR verification receipt",
+    "independent_disposition_review": {
+      "reviewer": "graph_bench_review",
+      "verdict": "all 20 result locations, levels and blobs, all eight input receipt hashes, workspace remediation and extraction counts independently matched; no blocker; final wording clarifies existing screenshot hardening gaps without a byte-bound claim"
+    }
+  }
+}

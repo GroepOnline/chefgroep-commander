@@ -11,6 +11,7 @@ const PREPUSH = path.join(ROOT, '.husky/pre-push');
 test('pre-commit clears repository-local Git environment before repo-mutating tests', () => {
   const hook = fs.readFileSync(HOOK, 'utf8');
   const lintStaged = hook.indexOf('npx lint-staged');
+  const nativeGuard = hook.indexOf('node scripts/check-commanderd-staging.mjs');
   const stagingGuard = hook.indexOf('node scripts/check-graph-staging.mjs');
   const generate = hook.indexOf('node scripts/generate-agent-graph.mjs\n');
   const stageOutputs = hook.indexOf('git add -- docs/graph/agent-graph.json');
@@ -19,6 +20,14 @@ test('pre-commit clears repository-local Git environment before repo-mutating te
   const tests = hook.indexOf('npm run test');
 
   assert.ok(lintStaged >= 0, 'lint-staged remains the first staged-file gate');
+  assert.ok(
+    nativeGuard > lintStaged && nativeGuard < stagingGuard,
+    'native evidence uses the formatted commit index'
+  );
+  assert.ok(
+    clearGitEnv > nativeGuard,
+    'native evidence keeps Git temporary-index environment until checked'
+  );
   assert.ok(stagingGuard > lintStaged, 'staging contract runs after formatting, before generation');
   assert.ok(generate > stagingGuard, 'outputs regenerate only on a consistent index/worktree pair');
   assert.ok(stageOutputs > generate, 'known generated paths are staged after regeneration');

@@ -21,6 +21,7 @@ const TARGET_PATTERNS = [
   /^packages\/[^/]+\/(?:src|bin)\/.*\.(?:js|mjs|cjs)$/,
   /^deploy\/.*\.mjs$/,
   /^scripts\/.*\.mjs$/,
+  /^integrations\/[^/]+\/lib\/.*\.mjs$/,
   /^\.cursor\/skills\/.*\/helpers\/.*\.mjs$/,
 ];
 
@@ -34,11 +35,17 @@ function lintTargets() {
 
 function lintCheckedFiles() {
   const { scripts } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const paths = [...scripts.lint.matchAll(/node --check ('[^']+'|[^\s&]+)/g)].map(
-    ([, token]) => (token.startsWith("'") ? token.slice(1, -1) : token)
+  const paths = [...scripts.lint.matchAll(/node --check ('[^']+'|[^\s&]+)/g)].map(([, token]) =>
+    token.startsWith("'") ? token.slice(1, -1) : token
   );
   return new Set(paths);
 }
+
+test('optional integration JavaScript survives canonical lint regeneration', () => {
+  const proxy = 'integrations/chatgpt-sites-commander/lib/upstream-proxy.mjs';
+  assert.ok(discoverAllSources(root).includes(proxy));
+  assert.ok(buildCanonicalLintScript(root).includes(`node --check '${proxy}'`));
+});
 
 test('lint enumerates every tracked first-party JavaScript source', () => {
   const checked = lintCheckedFiles();
@@ -71,7 +78,10 @@ test('typecheck script performs real source discovery, module contract, manifest
   assert.doesNotMatch(scripts.typecheck, /console\.log/);
 
   const discovered = discoverAllSources(root);
-  assert.ok(discovered.length >= 300, 'automatic source discovery must cover all first-party sources and tests');
+  assert.ok(
+    discovered.length >= 300,
+    'automatic source discovery must cover all first-party sources and tests'
+  );
   assert.ok(discovered.includes('packages/mcp-compat/bin/commander-stdio.mjs'));
   const report = await runSourceAndTypeCheck({ root });
   assert.equal(report.ok, true, report.errors.join('\n'));
@@ -86,21 +96,19 @@ test('contract and ADR checks fail closed on broken imports, missing exports, ba
 
   fs.writeFileSync(
     path.join(tmp, 'packages/demo/package.json'),
-    JSON.stringify({ name: '@chefgroep/demo', version: '0.3.3', exports: { '.': './src/missing.js' } })
+    JSON.stringify({
+      name: '@chefgroep/demo',
+      version: '0.3.3',
+      exports: { '.': './src/missing.js' },
+    })
   );
-  fs.writeFileSync(
-    path.join(tmp, 'packages/demo/src/a.js'),
-    "export const existingSymbol = 1;\n"
-  );
+  fs.writeFileSync(path.join(tmp, 'packages/demo/src/a.js'), 'export const existingSymbol = 1;\n');
   fs.writeFileSync(
     path.join(tmp, 'packages/demo/src/b.js'),
     "import { nonExistentSymbol } from './a.js';\nimport './does-not-exist.js';\nexport { nonExistentSymbol };\n"
   );
 
-  fs.writeFileSync(
-    path.join(tmp, 'docs/adr/ADR-0021-first.md'),
-    '# ADR-0021: First decision\n'
-  );
+  fs.writeFileSync(path.join(tmp, 'docs/adr/ADR-0021-first.md'), '# ADR-0021: First decision\n');
   fs.writeFileSync(
     path.join(tmp, 'docs/adr/ADR-0021-duplicate.md'),
     '# ADR-0021: Duplicate decision\n'
@@ -110,17 +118,30 @@ test('contract and ADR checks fail closed on broken imports, missing exports, ba
     '# ADR-0099: Heading number mismatch\n'
   );
 
-  const surface = extractModuleSurface(fs.readFileSync(path.join(tmp, 'packages/demo/src/a.js'), 'utf8'));
+  const surface = extractModuleSurface(
+    fs.readFileSync(path.join(tmp, 'packages/demo/src/a.js'), 'utf8')
+  );
   assert.equal(surface.exports.has('existingSymbol'), true);
 
   const manifestErrors = verifyPackageManifests(tmp);
-  assert.ok(manifestErrors.some((e) => e.includes('declared entrypoint "./src/missing.js" does not exist')));
+  assert.ok(
+    manifestErrors.some((e) => e.includes('declared entrypoint "./src/missing.js" does not exist'))
+  );
 
-  const contractErrors = verifyModuleContracts(tmp, ['packages/demo/src/a.js', 'packages/demo/src/b.js']);
-  assert.ok(contractErrors.some((e) => e.includes('imports undeclared symbol "nonExistentSymbol"')));
-  assert.ok(contractErrors.some((e) => e.includes('relative import "./does-not-exist.js" does not exist')));
+  const contractErrors = verifyModuleContracts(tmp, [
+    'packages/demo/src/a.js',
+    'packages/demo/src/b.js',
+  ]);
+  assert.ok(
+    contractErrors.some((e) => e.includes('imports undeclared symbol "nonExistentSymbol"'))
+  );
+  assert.ok(
+    contractErrors.some((e) => e.includes('relative import "./does-not-exist.js" does not exist'))
+  );
 
   const adrErrors = verifyAdrUniqueness(tmp);
   assert.ok(adrErrors.some((e) => e.includes('duplicate ADR-0021')));
-  assert.ok(adrErrors.some((e) => e.includes('title heading ADR-0099 does not match filename ADR-0022')));
+  assert.ok(
+    adrErrors.some((e) => e.includes('title heading ADR-0099 does not match filename ADR-0022'))
+  );
 });

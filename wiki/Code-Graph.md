@@ -1,8 +1,8 @@
 # Generated code graph
 
-> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `102e50db06a2254cb51d58b872f11fd0f25da70d9d004774cdd2a90602939838`. Inputs: 413 tracked files.
+> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `b90d0835a862e9553fe972fab8d37acbe1d43fc16b8a0fe2ca256caa9cfb1dac`. Inputs: 439 tracked files.
 
-Static dependencies: 20 modules and 32 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
+Static dependencies: 21 modules and 34 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
 
 ```mermaid
 flowchart LR
@@ -15,6 +15,7 @@ flowchart LR
   module_packages_execution_workspace["packages/execution-workspace"]
   module_packages_files["packages/files"]
   module_packages_gateway["packages/gateway"]
+  module_packages_graph["packages/graph"]
   module_packages_ingress["packages/ingress"]
   module_packages_ingress_openai_tunnel["packages/ingress-openai-tunnel"]
   module_packages_jobs["packages/jobs"]
@@ -37,12 +38,14 @@ flowchart LR
   module_packages_files --> module_packages_protocol
   module_packages_gateway --> module_packages_audit
   module_packages_gateway --> module_packages_files
+  module_packages_gateway --> module_packages_graph
   module_packages_gateway --> module_packages_jobs
   module_packages_gateway --> module_packages_operator_web
   module_packages_gateway --> module_packages_policy
   module_packages_gateway --> module_packages_protocol
   module_packages_gateway --> module_packages_screen
   module_packages_gateway --> module_packages_tasks
+  module_packages_graph --> module_packages_protocol
   module_packages_ingress_openai_tunnel --> module_packages_ingress
   module_packages_ingress_openai_tunnel --> module_packages_jobs
   module_packages_ingress_openai_tunnel --> module_packages_policy

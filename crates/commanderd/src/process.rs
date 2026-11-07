@@ -156,6 +156,7 @@ impl NativeProcessSupervisor {
     }
 
     pub fn spawn(&mut self, request: SpawnRequest) -> io::Result<ProcessSnapshot> {
+        self.ensure_fresh_work_allowed()?;
         if self.jobs.contains_key(&request.job_id)
             || self.terminal.contains_key(&request.job_id)
             || self
@@ -260,27 +261,30 @@ impl NativeProcessSupervisor {
                 .snapshot(job_id)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"));
         }
+        let exited = if self
+            .jobs
+            .get(job_id)
+            .is_some_and(|job| job.state.is_running())
+        {
+            self.observe_job_exit(job_id)?
+        } else {
+            false
+        };
         let mut changed = false;
         {
             let job = self
                 .jobs
                 .get_mut(job_id)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
-            if job.state == RuntimeState::Running {
-                if let Some(status) = job.child.try_wait()? {
-                    // The leader's exit does not end the job (cce85001): signal
-                    // any surviving group member first so cleanup never waits
-                    // on inherited pipes, and only archive once that signal is
-                    // sent. A failed kill keeps the job live so a later refresh
-                    // retains cleanup ownership and retries.
-                    let cleanup_pending =
-                        group_alive(job.pgid) && kill_group(job.pgid, libc::SIGKILL).is_err();
-                    if !cleanup_pending {
-                        job.drain_readers();
-                        apply_exit_status(job, status);
-                        changed = true;
-                    }
-                }
+            if job.state == RuntimeState::Running && exited {
+                // WNOWAIT leaves the leader unreaped, pinning its PID/PGID
+                // while all surviving descendants are signaled. Reap only
+                // after successful cleanup; a failure retains ownership.
+                kill_group(job.pgid, libc::SIGKILL)?;
+                let status = job.child.wait()?;
+                job.drain_readers();
+                apply_exit_status(job, status);
+                changed = true;
             }
         }
         if changed {
@@ -325,6 +329,7 @@ impl NativeProcessSupervisor {
         } else if let Some(snapshot) = self.terminal.get(job_id).cloned() {
             return Ok(snapshot);
         }
+        self.observe_job_exit(job_id)?;
         let pgid = self
             .jobs
             .get(job_id)
@@ -332,27 +337,15 @@ impl NativeProcessSupervisor {
             .pgid;
         kill_group(pgid, libc::SIGTERM)?;
         thread::sleep(Duration::from_millis(50));
-        // Escalate on the whole job group, not just the direct child
-        // (cce85001): a descendant can outlive the leader after SIGTERM, and
-        // skipping SIGKILL then would archive the job with live processes.
-        // The un-reaped leader pins the pgid during this probe, so the id
-        // cannot refer to an unrelated group.
-        let leader_running = self
-            .jobs
-            .get_mut(job_id)
-            .map(|job| job.child.try_wait())
-            .transpose()?
-            .flatten()
-            .is_none();
-        let running = leader_running || group_alive(pgid);
-        if running {
-            let _ = kill_group(pgid, libc::SIGKILL);
-        }
-        let status = self
-            .jobs
-            .get_mut(job_id)
-            .and_then(|job| job.child.wait().ok());
-        if let (Some(job), Some(exit)) = (self.jobs.get_mut(job_id), status) {
+        // A leader may exit during the grace period. Observe without reaping
+        // and kill the whole owned group before releasing its PID/PGID.
+        self.observe_job_exit(job_id)?;
+        kill_group(pgid, libc::SIGKILL)?;
+        if let Some(job) = self.jobs.get_mut(job_id) {
+            // The child could move groups after the binding probe. Its own
+            // unreaped PID is still ours, so ensure it was signaled as well.
+            job.child.kill()?;
+            let exit = job.child.wait()?;
             job.drain_readers();
             apply_exit_status(job, exit);
             job.state = RuntimeState::Cancelled;
@@ -462,30 +455,60 @@ impl NativeProcessSupervisor {
             .filter(|(_, job)| job.state == RuntimeState::Running)
             .map(|(job_id, _)| job_id.clone())
             .collect();
-        let linked: std::collections::HashSet<String> = ids.iter().cloned().collect();
+        let mut outcomes = HashMap::new();
+        let mut failed = std::collections::HashSet::new();
         let mut cancelled = 0;
         for job_id in &ids {
-            if self.cancel(job_id).is_ok() {
-                cancelled += 1;
+            match self.cancel(job_id) {
+                Ok(snapshot) => {
+                    cancelled += usize::from(snapshot.state == RuntimeState::Cancelled);
+                    outcomes.insert(job_id.clone(), snapshot.state);
+                }
+                Err(_) => {
+                    failed.insert(job_id.clone());
+                    if let Some(job) = self
+                        .ledger
+                        .snapshot_mut()
+                        .jobs
+                        .iter_mut()
+                        .find(|job| job.job_id == *job_id)
+                    {
+                        job.cleanup_pending = true;
+                        job.reason = Some("native_supervisor_shutdown_cleanup_unverified".into());
+                        job.updated_at_ms = now_ms();
+                    }
+                }
             }
         }
         let now = now_ms();
         let mut task_changed = false;
         for task in &mut self.ledger.snapshot_mut().tasks {
-            if task.state == RuntimeState::Running
-                && task
-                    .job_id
-                    .as_ref()
-                    .map(|id| linked.contains(id))
-                    .unwrap_or(false)
-            {
-                task.state = RuntimeState::Cancelled;
-                task.reason = Some("native_supervisor_shutdown".to_string());
+            if !task.state.is_running() {
+                continue;
+            }
+            let Some(job_id) = task.job_id.as_ref() else {
+                continue;
+            };
+            if let Some(state) = outcomes.get(job_id) {
+                task.state = state.clone();
+                task.reason = Some(
+                    if *state == RuntimeState::Cancelled {
+                        "native_supervisor_shutdown"
+                    } else {
+                        "native_supervisor_shutdown_job_terminal"
+                    }
+                    .to_string(),
+                );
+                task.updated_at_ms = now;
+                task_changed = true;
+            } else if failed.contains(job_id) {
+                task.state = RuntimeState::Lost;
+                task.reason = Some("native_supervisor_shutdown_cleanup_unverified".into());
                 task.updated_at_ms = now;
                 task_changed = true;
             }
         }
-        if task_changed {
+        if task_changed || !failed.is_empty() {
             let _ = self.ledger.persist();
         }
         cancelled
@@ -502,6 +525,9 @@ impl NativeProcessSupervisor {
         state: RuntimeState,
         reason: Option<&str>,
     ) -> io::Result<()> {
+        if state.is_running() {
+            self.ensure_fresh_work_allowed()?;
+        }
         let record = crate::runtime::TaskRecord {
             task_id: task_id.to_string(),
             session_id: session_id.to_string(),
@@ -523,6 +549,44 @@ impl NativeProcessSupervisor {
 
     pub fn runtime_snapshot(&self) -> &crate::runtime::RuntimeSnapshot {
         self.ledger.snapshot()
+    }
+
+    fn ensure_fresh_work_allowed(&self) -> io::Result<()> {
+        let unowned_running = self.ledger.snapshot().jobs.iter().any(|job| {
+            job.runtime_owner.as_deref() == Some("commanderd")
+                && job.state.is_running()
+                && !self.jobs.contains_key(&job.job_id)
+        });
+        if self.ledger.native_cleanup_pending_count() != 0 || unowned_running {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "native_cleanup_pending: new work blocked; inspect runtime and complete operator cleanup",
+            ));
+        }
+        Ok(())
+    }
+
+    fn observe_job_exit(&mut self, job_id: &str) -> io::Result<bool> {
+        let job = self
+            .jobs
+            .get(job_id)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+        let result = owned_child_exited(&job.child, job.pgid);
+        if result.is_err() {
+            if let Some(record) = self
+                .ledger
+                .snapshot_mut()
+                .jobs
+                .iter_mut()
+                .find(|record| record.job_id == job_id)
+            {
+                record.cleanup_pending = true;
+                record.reason = Some("native_child_ownership_unverified".to_string());
+                record.updated_at_ms = now_ms();
+            }
+            self.ledger.persist()?;
+        }
+        result
     }
 
     fn archive_terminal(&mut self, job_id: &str) {
@@ -561,6 +625,7 @@ impl NativeProcessSupervisor {
             exit_code: job.exit_code,
             signal: job.signal.clone(),
             runtime_owner: Some("commanderd".to_string()),
+            cleanup_pending: false,
             reason: reason.map(str::to_string),
             updated_at_ms: now_ms(),
         };
@@ -612,6 +677,12 @@ fn apply_exit_status(job: &mut NativeJob, status: ExitStatus) {
 }
 
 fn kill_group(pgid: i32, signal: i32) -> io::Result<()> {
+    if pgid <= 1 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid owned process group",
+        ));
+    }
     #[cfg(unix)]
     {
         let rc = unsafe { libc::kill(-pgid, signal) };
@@ -634,24 +705,56 @@ fn kill_group(pgid: i32, signal: i32) -> io::Result<()> {
     }
 }
 
-/// True when any process still belongs to the job's process group (cce85001):
-/// termination ownership must outlive the leader's exit. The un-reaped leader
-/// pins the pgid while we probe, so the id cannot have been reused yet. A
-/// signal-0 kill neither signals nor requires delivery permission to prove
-/// existence (EPERM still means the group is alive).
-#[cfg(unix)]
-fn group_alive(pgid: i32) -> bool {
-    let rc = unsafe { libc::kill(-pgid, 0) };
-    if rc == 0 {
-        return true;
+/// Prove this is still our unreaped child without releasing its process ID.
+/// Only this supervisor owns/waits these Child handles. WNOWAIT also keeps an
+/// exited leader waitable until group cleanup finishes. ECHILD (including an
+/// unexpectedly reaped child) is an error, never permission to signal a PGID.
+fn owned_child_exited(child: &Child, pgid: i32) -> io::Result<bool> {
+    if pgid <= 1 || child.id() != pgid as u32 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "child does not pin the process group",
+        ));
     }
-    let error = io::Error::last_os_error();
-    error.raw_os_error() != Some(libc::ESRCH)
-}
-
-#[cfg(not(unix))]
-fn group_alive(_pgid: i32) -> bool {
-    false
+    loop {
+        // POSIX WNOHANG may return without writing siginfo when no child exited.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let rc = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id() as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if rc == 0 {
+            let observed = unsafe { info.si_pid() };
+            let current_group = unsafe { libc::getpgid(child.id() as libc::pid_t) };
+            if current_group == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            if current_group != pgid {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "owned child moved outside its recorded process group",
+                ));
+            }
+            return if observed == 0 {
+                Ok(false)
+            } else if observed == pgid {
+                Ok(true)
+            } else {
+                Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "waitid returned an unexpected child",
+                ))
+            };
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
+        }
+    }
 }
 
 fn now_ms() -> u64 {
@@ -664,8 +767,11 @@ fn now_ms() -> u64 {
 impl Drop for NativeProcessSupervisor {
     fn drop(&mut self) {
         for job in self.jobs.values_mut() {
-            if job.state == RuntimeState::Running {
-                let _ = kill_group(job.pgid, libc::SIGKILL);
+            if job.state == RuntimeState::Running
+                && owned_child_exited(&job.child, job.pgid).is_ok()
+                && kill_group(job.pgid, libc::SIGKILL).is_ok()
+                && job.child.kill().is_ok()
+            {
                 let _ = job.child.wait();
             }
         }
@@ -720,6 +826,114 @@ mod tests {
             cwd: "/tmp".into(),
             env: HashMap::new(),
         }
+    }
+
+    #[test]
+    fn exit_observation_keeps_the_child_waitable_until_cleanup() {
+        let mut command = Command::new("/bin/true");
+        unsafe {
+            command.pre_exec(|| {
+                if libc::setpgid(0, 0) == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().unwrap();
+        let pgid = child.id() as i32;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !owned_child_exited(&child, pgid).unwrap() {
+            assert!(Instant::now() < deadline, "owned child did not exit");
+            thread::sleep(Duration::from_millis(5));
+        }
+        // Repeated observation must not reap: both probes still see the exit.
+        assert!(owned_child_exited(&child, pgid).unwrap());
+        assert!(owned_child_exited(&child, pgid).unwrap());
+        kill_group(pgid, libc::SIGKILL).unwrap();
+        assert!(child.wait().unwrap().success());
+        assert_eq!(
+            owned_child_exited(&child, pgid).unwrap_err().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+    }
+
+    #[test]
+    fn a_waitable_child_in_another_group_does_not_authorize_a_group_signal() {
+        struct Fixture(Child);
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        let spawn = |group: i32| {
+            let mut command = Command::new("/bin/sleep");
+            command.arg("30");
+            unsafe {
+                command.pre_exec(move || {
+                    if libc::setpgid(0, group) == -1 {
+                        return Err(io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            }
+            Fixture(command.spawn().unwrap())
+        };
+        // Both groups/children belong to this fixture, never the test runner.
+        let mut anchor = spawn(0);
+        let mut moved = spawn(anchor.0.id() as i32);
+        let error = owned_child_exited(&moved.0, moved.0.id() as i32).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(anchor.0.try_wait().unwrap().is_none());
+        assert!(moved.0.try_wait().unwrap().is_none());
+    }
+
+    #[test]
+    fn an_unexpectedly_reaped_child_blocks_new_work() {
+        let (mut supervisor, path) = supervisor("ownership-lost");
+        supervisor
+            .spawn(request("job_reaped", "/bin/sleep 30"))
+            .unwrap();
+        supervisor
+            .record_task(
+                "task_reaped",
+                "ses_native",
+                Some("job_reaped"),
+                None,
+                None,
+                RuntimeState::Running,
+                None,
+            )
+            .unwrap();
+        let job = supervisor.jobs.get_mut("job_reaped").unwrap();
+        // Simulate a foreign waiter without ever targeting another process.
+        kill_group(job.pgid, libc::SIGKILL).unwrap();
+        job.child.wait().unwrap();
+        assert_eq!(
+            supervisor.refresh("job_reaped").unwrap_err().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+        let snapshot = supervisor.runtime_snapshot();
+        assert!(snapshot.jobs[0].cleanup_pending);
+        assert_eq!(
+            snapshot.jobs[0].reason.as_deref(),
+            Some("native_child_ownership_unverified")
+        );
+        let error = supervisor.spawn(request("new_job", "true")).unwrap_err();
+        assert!(error.to_string().starts_with("native_cleanup_pending:"));
+        assert_eq!(supervisor.shutdown_all(), 0);
+        assert_eq!(
+            supervisor.runtime_snapshot().tasks[0].state,
+            RuntimeState::Lost
+        );
+        assert_eq!(
+            supervisor.runtime_snapshot().tasks[0].reason.as_deref(),
+            Some("native_supervisor_shutdown_cleanup_unverified")
+        );
+        let reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+        assert_eq!(reloaded.native_cleanup_pending_count(), 1);
+        drop(supervisor); // Drop must also refuse an unowned PGID.
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

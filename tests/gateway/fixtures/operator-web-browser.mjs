@@ -34,6 +34,15 @@ const snapshot = {
   }],
 };
 
+function account() {
+  return {
+    subject: 'fixture-operator', issuer: 'https://identity.example',
+    resource: 'https://commander.example/mcp', clientId: 'fixture-browser-client',
+    scopes: ['commander:read'], expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    accountUrl: 'https://identity.example/account', connectionsUrl: 'https://identity.example/connections',
+  };
+}
+
 let failNext = process.env.FIXTURE_FAIL_FIRST === '1';
 const server = http.createServer((request, response) => {
   const url = new URL(request.url, 'http://127.0.0.1');
@@ -53,8 +62,14 @@ const server = http.createServer((request, response) => {
       loginEnabled: true,
       user: url.pathname === '/app' ? { sub: 'fixture-operator' } : null,
       csrf: url.pathname === '/app' ? 'fixture-csrf' : null,
+      account: url.pathname === '/app' ? account() : null,
       identityProviderLabel: 'Fixture Identity',
     }));
+    return;
+  }
+  if (request.method === 'GET' && url.pathname === '/app/api/session') {
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    response.end(JSON.stringify(account()));
     return;
   }
   if (request.method === 'GET' && url.pathname === '/app/api/snapshot') {

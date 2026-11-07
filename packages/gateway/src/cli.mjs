@@ -324,6 +324,10 @@ try {
     appDomain: process.env.COMMANDER_APP_DOMAIN,
     connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
     webTokenEndpoint: process.env.COMMANDER_OAUTH_TOKEN_URL || null,
+    webClientId: process.env.COMMANDER_WEB_CLIENT_ID || null,
+    webAccountUrl: process.env.COMMANDER_WEB_ACCOUNT_URL || null,
+    webConnectionsUrl: process.env.COMMANDER_WEB_CONNECTIONS_URL || null,
+    identityProviderLabel: process.env.COMMANDER_IDENTITY_PROVIDER_LABEL || undefined,
   });
   listening = await gateway.listen();
   cliObservability?.capture('cli_command', {

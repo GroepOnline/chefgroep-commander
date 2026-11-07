@@ -13,7 +13,8 @@ vendor/upstream-desktop-commander/dist/
 
 .auto/log.jsonl
 .auto/*.out
-.opencode/
+.opencode/*
+!.opencode/showcase/
 
 # Compound Engineering checkout-local settings (tracked: config.yaml + example)
 .compound-engineering/*.local.yaml

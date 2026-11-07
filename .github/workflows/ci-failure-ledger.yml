@@ -11,6 +11,8 @@ name: CI failure ledger
 #   runs and steps stay out of the ledger: upstream workflows cancel superseded
 #   runs, and those are not a second-time-rule failure class;
 # - steps skipped after an earlier failure never become classes;
+# - tracking issues dedup on the exact class title over the full REST issue
+#   list: one open, labeled issue per class; newer duplicates are closed;
 # - concurrency serializes ledger writes. queue: max keeps up to 100 pending
 #   runs instead of replacing the single waiting run. An hourly reconcile
 #   backfills failure/timed_out runs dropped past that cap or lost in transit;
@@ -255,23 +257,47 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ISSUE_LABEL: ci-failure-class
         run: |
           set -euo pipefail
-          while IFS= read -r cls; do
-            [ -n "$cls" ] || continue
-            title="Recurring CI failure class: ${cls}"
-            # Query failures must fail the workflow rather than create
-            # duplicates. Match the full title, including closed issues.
-            existing="$(gh issue list --repo "$GH_REPO" --state all --search "$title" --limit 100 --json title)"
-            if printf '%s\n' "$existing" | jq -e --arg title "$title" 'any(.[]; .title == $title)' > /dev/null; then
-              echo "issue already tracks ${cls}; skipping"
-              continue
-            fi
-            if [ -n "$RUN_ID" ]; then
-              observed="run ${RUN_ID} @ ${HEAD_SHA} — ${RUN_URL}"
-            else
-              observed="scheduled ledger reconcile"
-            fi
-            body="$(printf 'Failure class %s (CI job + failing step) occurred at least twice.\n\nObserved again: %s\n\nPer AGENTS.md CI failure discipline, the fixing PR must include a solution artifact under .compound-engineering/artifacts/solutions/ (problem_type: ci-failure) and extend the local preflight.' "$cls" "$observed")"
-            gh issue create --repo "$GH_REPO" --title "$title" --body "$body"
-          done < recurring.txt
+          # The label sync workflow may not have run yet; labels.json stays the source.
+          IFS=$'\t' read -r color description < <(jq -er --arg name "$ISSUE_LABEL" \
+            '.[] | select(.name == $name) | [.color, .description] | @tsv' .github/labels.json)
+          gh label create "$ISSUE_LABEL" --repo "$GH_REPO" --color "$color" --description "$description" --force
+          # Full REST list, never issue search (see planIssueActions).
+          gh api "repos/${GH_REPO}/issues?state=all&per_page=100" --paginate \
+            --jq '.[] | select(.pull_request == null) | {number, title, state, user: {login: .user.login}, labels: [.labels[] | {name}]}' \
+            | jq -s . > issues.json
+          node scripts/ci/failure-classes.mjs issue-plan issues.json recurring.txt \
+            --label "$ISSUE_LABEL" > issue-actions.jsonl
+          if [ -n "$RUN_ID" ]; then
+            observed="run ${RUN_ID} @ ${HEAD_SHA} — ${RUN_URL}"
+          else
+            observed="scheduled ledger reconcile"
+          fi
+          while IFS= read -r row; do
+            action="$(printf '%s' "$row" | jq -r '.action')"
+            case "$action" in
+              create)
+                cls="$(printf '%s' "$row" | jq -r '.class')"
+                title="$(printf '%s' "$row" | jq -r '.title')"
+                body="$(printf 'Failure class %s (CI job + failing step) occurred at least twice.\n\nObserved again: %s\n\nPer AGENTS.md CI failure discipline, the fixing PR must include a solution artifact under .compound-engineering/artifacts/solutions/ (problem_type: ci-failure) and extend the local preflight.' "$cls" "$observed")"
+                gh issue create --repo "$GH_REPO" --title "$title" --body "$body" --label "$ISSUE_LABEL"
+                ;;
+              label)
+                number="$(printf '%s' "$row" | jq -r '.number')"
+                gh issue edit "$number" --repo "$GH_REPO" --add-label "$ISSUE_LABEL"
+                ;;
+              close)
+                number="$(printf '%s' "$row" | jq -r '.number')"
+                canonical="$(printf '%s' "$row" | jq -r '.canonical')"
+                gh issue close "$number" --repo "$GH_REPO" --reason "not planned" \
+                  --comment "Duplicate of #${canonical}. The CI failure ledger keeps one issue per failure class."
+                sleep 2
+                ;;
+              *)
+                echo "unknown issue action: ${action}" >&2
+                exit 1
+                ;;
+            esac
+          done < issue-actions.jsonl

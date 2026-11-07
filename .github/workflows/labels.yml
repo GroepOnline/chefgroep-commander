@@ -1,0 +1,49 @@
+name: Sync repository labels
+
+# Creates or updates the labels in .github/labels.json. It never deletes or
+# renames a label, so the existing vocabulary (docs/agents/issue-tracker.md)
+# stays intact.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/labels.json'
+      - '.github/workflows/labels.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commander-label-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    permissions:
+      contents: read
+      issues: write
+    # Trusted main/dispatch only; same ephemeral pool as other trusted CI.
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Install pinned GitHub CLI
+        run: bash scripts/ci/install-ci-tool.sh gh
+      - name: Create or update declared labels
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          jq -r '.[] | [.name, .color, .description] | @tsv' .github/labels.json \
+            | while IFS=$'\t' read -r name color description; do
+            gh label create "$name" --repo "$GH_REPO" --color "$color" --description "$description" --force
+          done

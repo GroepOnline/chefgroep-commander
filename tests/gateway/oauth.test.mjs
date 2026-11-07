@@ -9,6 +9,7 @@ import {
   bearerChallenge,
   createOAuthAuthenticator,
   requiredOAuthScopes,
+  sameGatewayIdentity,
 } from '../../packages/gateway/src/oauth.mjs';
 import { rsaJwkPair, signRs256 } from '../../packages/gateway/src/jwt.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
@@ -897,4 +898,156 @@ test('JWKS authentication enforces optional not-before NumericDate claims', asyn
   for (const nbf of [seconds, seconds - 1, undefined]) {
     assert.equal((await auth.authenticate(`Bearer ${tokenFor(nbf)}`)).sub, 'alice');
   }
+});
+
+test('OAuth accepts case-insensitive Bearer schemes without changing token bytes', async () => {
+  const seen = [];
+  const token = 'Opaque.Case-Sensitive_token~+/=';
+  const auth = createOAuthAuthenticator(oauthOptions({
+    fetchImpl: async (_url, init) => {
+      seen.push(JSON.parse(init.body).token);
+      return Response.json(active());
+    },
+  }));
+  for (const scheme of ['Bearer', 'bearer', 'BEARER', 'bEaReR  ']) {
+    assert.equal((await auth.authenticate(`${scheme} ${token}`)).sub, 'alice');
+  }
+  assert.deepEqual(seen, [token, token, token, token]);
+  for (const invalid of ['Bearer\tsample', 'Bearer a b', 'Bearer sample\n', 'Bearer a,b', 'Bearer a=b', 'Bearer é']) {
+    await assert.rejects(auth.authenticate(invalid), { status: 401 });
+  }
+  assert.equal(seen.length, 4, 'malformed credentials never reach introspection');
+});
+
+test('validated identities expose actual token expiry without changing session ownership', async () => {
+  const seconds = Math.floor(Date.now() / 1000);
+  const claims = active('alice', 'commander:read', { exp: seconds + 90, expiresAt: 1 });
+  const introspection = createOAuthAuthenticator(oauthOptions({
+    fetchImpl: async () => Response.json(claims),
+  }));
+  const introspected = await introspection.authenticate('Bearer sample');
+  assert.equal(introspected.expiresAt, claims.exp * 1000);
+
+  const pair = rsaJwkPair();
+  const jwt = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwks: { keys: [pair.jwk] },
+  });
+  const signed = await jwt.authenticate(`Bearer ${signRs256(
+    jwtClaims('alice', { exp: seconds + 120, expiresAt: 1 }),
+    pair.privateKey, { kid: pair.kid },
+  )}`);
+  assert.equal(signed.expiresAt, (seconds + 120) * 1000);
+  assert.equal(sameGatewayIdentity(introspected, signed), true);
+  assert.equal(sameGatewayIdentity(introspected, { ...signed, sub: 'bob' }), false);
+  assert.ok(Object.isFrozen(introspected));
+});
+
+test('JWT verification only admits a unique signing key with verification usage', async () => {
+  const pair = rsaJwkPair();
+  const token = signRs256(jwtClaims(), pair.privateKey, { kid: pair.kid });
+  for (const keys of [
+    [{ ...pair.jwk, use: 'enc' }],
+    [{ ...pair.jwk, key_ops: ['sign'] }],
+    [{ ...pair.jwk, key_ops: [] }],
+    [{ ...pair.jwk, key_ops: 'verify' }],
+    [pair.jwk, { ...pair.jwk }],
+  ]) {
+    const auth = createOAuthAuthenticator({
+      resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal', jwks: { keys },
+    });
+    await assert.rejects(auth.authenticate(`Bearer ${token}`), { status: 401 });
+  }
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwks: { keys: [null, { ...pair.jwk, use: 'enc' }, { ...pair.jwk, key_ops: ['verify'] }] },
+  });
+  assert.equal((await auth.authenticate(`Bearer ${token}`)).sub, 'alice');
+});
+
+test('JWT critical extensions and malformed tokens are rejected before JWKS egress', async () => {
+  const pair = rsaJwkPair();
+  let calls = 0;
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`,
+    fetchImpl: async () => { calls += 1; return Response.json({ keys: [pair.jwk] }); },
+  });
+  const headers = [
+    { crit: ['delegation'], delegation: 'unsupported' },
+    { crit: [] },
+    { crit: null },
+    { b64: false },
+    { kid: 42 },
+  ];
+  for (const header of headers) {
+    const token = signRs256(jwtClaims(), pair.privateKey, { kid: pair.kid, header });
+    await assert.rejects(auth.authenticate(`Bearer ${token}`), { status: 401 });
+  }
+  await assert.rejects(auth.authenticate('Bearer not-a-jwt'), { status: 401 });
+  assert.equal(calls, 0);
+  // Unmarked private headers do not select new egress or change authorization.
+  const ordinary = signRs256(jwtClaims(), pair.privateKey, {
+    kid: pair.kid, header: { unrelated: 'ignored', jku: 'https://untrusted.example/keys' },
+  });
+  assert.equal((await auth.authenticate(`Bearer ${ordinary}`)).sub, 'alice');
+  assert.equal(calls, 1);
+});
+
+test('JWKS cache shares initial fetch and refreshes once for a newly rotated signing key', async () => {
+  const oldKey = rsaJwkPair('old-key');
+  const newKey = rsaJwkPair('new-key');
+  const missingKey = rsaJwkPair('unknown-key');
+  let clock = Date.now();
+  let calls = 0;
+  let keys = [oldKey.jwk];
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`, now: () => clock,
+    fetchImpl: async (_url, init) => {
+      calls += 1;
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.headers.Authorization, undefined, 'no user credential is sent to JWKS');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return Response.json({ keys });
+    },
+  });
+  const oldToken = signRs256(jwtClaims(), oldKey.privateKey, { kid: oldKey.kid });
+  const newToken = signRs256(jwtClaims(), newKey.privateKey, { kid: newKey.kid });
+  const missingToken = signRs256(jwtClaims(), missingKey.privateKey, { kid: missingKey.kid });
+  await Promise.all(Array.from({ length: 3 }, () => auth.authenticate(`Bearer ${oldToken}`)));
+  assert.equal(calls, 1);
+  keys = [oldKey.jwk, newKey.jwk];
+  const rotated = await Promise.all(Array.from({ length: 3 }, () => auth.authenticate(`Bearer ${newToken}`)));
+  assert.ok(rotated.every((identity) => identity.sub === 'alice'));
+  assert.equal(calls, 2, 'one early refresh admits the rotated key');
+  for (let i = 0; i < 3; i += 1) {
+    await assert.rejects(auth.authenticate(`Bearer ${missingToken}`), { status: 401 });
+  }
+  assert.equal(calls, 2, 'unknown kids cannot force a fetch per request');
+  clock += 30_001;
+  await assert.rejects(auth.authenticate(`Bearer ${missingToken}`), { status: 401 });
+  assert.equal(calls, 3, 'the bounded refresh window can recover later rotations');
+});
+
+test('failed signing-key refresh never authorizes an unknown key or extends cached expiry', async () => {
+  const oldKey = rsaJwkPair('old-key');
+  const newKey = rsaJwkPair('new-key');
+  let clock = Date.now();
+  let failed = false;
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`, now: () => clock,
+    fetchImpl: async () => failed
+      ? new Response('unavailable', { status: 503 })
+      : Response.json({ keys: [oldKey.jwk] }),
+  });
+  const oldToken = signRs256(jwtClaims(), oldKey.privateKey, { kid: oldKey.kid });
+  const newToken = signRs256(jwtClaims(), newKey.privateKey, { kid: newKey.kid });
+  await auth.authenticate(`Bearer ${oldToken}`);
+  failed = true;
+  await assert.rejects(auth.authenticate(`Bearer ${newToken}`), { status: 503 });
+  assert.equal((await auth.authenticate(`Bearer ${oldToken}`)).sub, 'alice');
+  clock += 60_001;
+  await assert.rejects(auth.authenticate(`Bearer ${oldToken}`), { status: 503 });
 });

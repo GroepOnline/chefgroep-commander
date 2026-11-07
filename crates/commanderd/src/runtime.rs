@@ -45,6 +45,10 @@ pub struct JobRecord {
     pub signal: Option<String>,
     #[serde(default)]
     pub runtime_owner: Option<String>,
+    /// The old process identity is not enough to prove that cleanup is safe.
+    /// Kept across restarts until an operator independently completes cleanup.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cleanup_pending: bool,
     pub reason: Option<String>,
     pub updated_at_ms: u64,
 }
@@ -91,6 +95,8 @@ pub struct ReconcileSummary {
     pub jobs_alive: usize,
     pub tasks_checked: usize,
     pub tasks_lost: usize,
+    #[serde(default)]
+    pub cleanup_pending: usize,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -99,6 +105,12 @@ pub struct NativeOrphanSummary {
     pub process_groups_killed: usize,
     pub jobs_lost: usize,
     pub tasks_lost: usize,
+    #[serde(default)]
+    pub cleanup_pending: usize,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 #[derive(Debug)]
@@ -140,6 +152,14 @@ impl RuntimeLedger {
         &mut self.snapshot
     }
 
+    pub fn native_cleanup_pending_count(&self) -> usize {
+        self.snapshot
+            .jobs
+            .iter()
+            .filter(|job| job.cleanup_pending)
+            .count()
+    }
+
     pub fn persist(&self) -> io::Result<()> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent)?;
@@ -162,7 +182,23 @@ impl RuntimeLedger {
     }
 
     pub fn reconcile(&mut self) -> ReconcileSummary {
-        let mut summary = ReconcileSummary::default();
+        let tasks_checked = self
+            .snapshot
+            .tasks
+            .iter()
+            .filter(|task| task.state.is_running())
+            .count();
+        // The general CLI must not turn an unowned native job terminal without
+        // its persistent cleanup marker, which would bypass supervisor startup.
+        let native = self.reconcile_native_orphans();
+        let mut summary = ReconcileSummary {
+            jobs_checked: native.jobs_checked,
+            jobs_lost: native.jobs_lost,
+            tasks_checked,
+            tasks_lost: native.tasks_lost,
+            cleanup_pending: native.cleanup_pending,
+            ..ReconcileSummary::default()
+        };
         let now = now_ms();
         for job in &mut self.snapshot.jobs {
             if !job.state.is_running() {
@@ -193,7 +229,6 @@ impl RuntimeLedger {
             if !task.state.is_running() {
                 continue;
             }
-            summary.tasks_checked += 1;
             let job_alive = task
                 .job_id
                 .as_ref()
@@ -211,65 +246,81 @@ impl RuntimeLedger {
 
     /// A restarted commanderd cannot safely reattach stdio/child handles to a
     /// process it spawned before the crash. Native-owned RUNNING records are
-    /// therefore fail-closed: terminate their recorded process group and mark
-    /// the job/task lost. Node-owned/transitional jobs are never touched here.
+    /// therefore marked lost with a persistent cleanup quarantine. A stored
+    /// PGID may already belong to an unrelated process, so it is never signaled.
+    /// Node-owned/transitional jobs are never changed here.
+    /// A running task becomes lost when its linked job is terminal, missing,
+    /// or unassigned, even if this restart did not change that job's state.
     pub fn reconcile_native_orphans(&mut self) -> NativeOrphanSummary {
         let mut summary = NativeOrphanSummary::default();
         let now = now_ms();
         let mut lost_job_ids = std::collections::HashSet::new();
 
         for job in &mut self.snapshot.jobs {
-            if !job.state.is_running() || job.runtime_owner.as_deref() != Some("commanderd") {
+            if job.runtime_owner.as_deref() != Some("commanderd") {
+                continue;
+            }
+            // Older versions claimed cleanup after signaling an unverified
+            // PGID. Preserve that uncertainty when reading their lost records.
+            if job.state == RuntimeState::Lost
+                && matches!(
+                    job.reason.as_deref(),
+                    Some("native_owner_restart_not_reattachable" | "process_missing_after_restart")
+                )
+            {
+                job.cleanup_pending = true;
+                job.reason = Some("native_owner_restart_cleanup_unverified".to_string());
+                job.updated_at_ms = now;
+            }
+            if !job.state.is_running() {
                 continue;
             }
             summary.jobs_checked += 1;
-            if let Some(pgid) = job.pgid.filter(|value| *value > 1) {
-                if terminate_process_group(pgid) {
-                    summary.process_groups_killed += 1;
-                }
-            }
             job.state = RuntimeState::Lost;
-            job.reason = Some("native_owner_restart_not_reattachable".to_string());
+            job.cleanup_pending = true;
+            job.reason = Some("native_owner_restart_cleanup_unverified".to_string());
             job.updated_at_ms = now;
             lost_job_ids.insert(job.job_id.clone());
             summary.jobs_lost += 1;
         }
 
+        let running_job_ids: std::collections::HashSet<_> = self
+            .snapshot
+            .jobs
+            .iter()
+            .filter(|job| job.state.is_running())
+            .map(|job| job.job_id.as_str())
+            .collect();
         for task in &mut self.snapshot.tasks {
             if !task.state.is_running() {
                 continue;
             }
-            let linked_lost = task
+            let linked_running = task
                 .job_id
-                .as_ref()
-                .map(|job_id| lost_job_ids.contains(job_id))
+                .as_deref()
+                .map(|job_id| running_job_ids.contains(job_id))
                 .unwrap_or(false);
-            if linked_lost {
+            if !linked_running {
+                let newly_lost = task
+                    .job_id
+                    .as_ref()
+                    .is_some_and(|job_id| lost_job_ids.contains(job_id));
                 task.state = RuntimeState::Lost;
-                task.reason = Some("native_linked_job_lost_after_restart".to_string());
+                task.reason = Some(
+                    if newly_lost {
+                        "native_linked_job_lost_after_restart"
+                    } else {
+                        "linked_job_not_running_after_restart"
+                    }
+                    .to_string(),
+                );
                 task.updated_at_ms = now;
                 summary.tasks_lost += 1;
             }
         }
+        summary.cleanup_pending = self.native_cleanup_pending_count();
         summary
     }
-}
-
-#[cfg(unix)]
-fn terminate_process_group(pgid: i32) -> bool {
-    if pgid <= 1 {
-        return false;
-    }
-    let rc = unsafe { libc::kill(-pgid, libc::SIGKILL) };
-    if rc == 0 {
-        return true;
-    }
-    matches!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH))
-}
-
-#[cfg(not(unix))]
-fn terminate_process_group(_pgid: i32) -> bool {
-    false
 }
 
 fn now_ms() -> u64 {
@@ -361,6 +412,7 @@ mod tests {
             exit_code: None,
             signal: None,
             runtime_owner: None,
+            cleanup_pending: false,
             reason: None,
             updated_at_ms: now_ms(),
         }
@@ -402,24 +454,31 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn native_restart_kills_unreattachable_process_group_and_marks_linked_task_lost() {
+    fn native_restart_never_signals_a_historical_process_group() {
         use std::os::unix::process::CommandExt;
-        use std::process::Command;
-        use std::thread;
-        use std::time::Duration;
+        use std::process::{Child, Command};
 
-        let mut child = unsafe {
-            let mut command = Command::new("/bin/sh");
-            command.arg("-c").arg("/bin/sleep 30");
+        struct OwnedFixture(Child);
+        impl Drop for OwnedFixture {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+        // This separate group belongs to the test, not the restarted ledger.
+        // Never put this test process's own PID/PGID into a signaling fixture.
+        let mut command = Command::new("/bin/sleep");
+        command.arg("30");
+        unsafe {
             command.pre_exec(|| {
                 if libc::setpgid(0, 0) == -1 {
                     return Err(io::Error::last_os_error());
                 }
                 Ok(())
             });
-            command.spawn().unwrap()
-        };
-        let pid = child.id() as i32;
+        }
+        let mut child = OwnedFixture(command.spawn().unwrap());
+        let pid = child.0.id() as i32;
         let path = test_path("native-orphan");
         let mut ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
         let mut job = running_job("job_native_orphan", pid);
@@ -437,23 +496,68 @@ mod tests {
         });
         ledger.persist().unwrap();
 
+        for restart in 0..3 {
+            let mut reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+            let summary = reloaded.reconcile_native_orphans();
+            reloaded.persist().unwrap();
+            assert_eq!(summary.jobs_checked, usize::from(restart == 0));
+            assert_eq!(summary.process_groups_killed, 0);
+            assert_eq!(summary.jobs_lost, usize::from(restart == 0));
+            assert_eq!(summary.tasks_lost, usize::from(restart == 0));
+            assert_eq!(summary.cleanup_pending, 1);
+            assert_eq!(reloaded.snapshot().jobs[0].state, RuntimeState::Lost);
+            assert!(reloaded.snapshot().jobs[0].cleanup_pending);
+            assert_eq!(
+                reloaded.snapshot().jobs[0].reason.as_deref(),
+                Some("native_owner_restart_cleanup_unverified")
+            );
+            assert_eq!(reloaded.snapshot().tasks[0].state, RuntimeState::Lost);
+            assert!(
+                child.0.try_wait().unwrap().is_none(),
+                "historical PGID must never authorize a signal"
+            );
+        }
+        fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn cleanup_marker_is_backward_compatible_and_preserves_legacy_uncertainty() {
+        let mut job = running_job("legacy", i32::MAX);
+        let value = serde_json::to_value(&job).unwrap();
+        assert!(value.get("cleanup_pending").is_none());
+        let decoded: JobRecord = serde_json::from_value(value).unwrap();
+        assert!(!decoded.cleanup_pending);
+        job.runtime_owner = Some("commanderd".into());
+        job.state = RuntimeState::Lost;
+        job.reason = Some("native_owner_restart_not_reattachable".into());
+        let mut ledger =
+            RuntimeLedger::load_or_new(test_path("legacy-cleanup"), "dev_native").unwrap();
+        ledger.snapshot_mut().jobs.push(job);
         let summary = ledger.reconcile_native_orphans();
-        ledger.persist().unwrap();
+        assert_eq!(summary.jobs_lost, 0);
+        assert_eq!(summary.process_groups_killed, 0);
+        assert_eq!(summary.cleanup_pending, 1);
+        assert!(ledger.snapshot().jobs[0].cleanup_pending);
+        assert_eq!(ledger.reconcile_native_orphans().cleanup_pending, 1);
+    }
+
+    #[test]
+    fn general_reconcile_cannot_clear_native_cleanup_uncertainty() {
+        let path = test_path("general-native-cleanup");
+        let mut ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+        let mut job = running_job("old_native", i32::MAX);
+        job.runtime_owner = Some("commanderd".into());
+        ledger.snapshot_mut().jobs.push(job);
+        let summary = ledger.reconcile();
         assert_eq!(summary.jobs_checked, 1);
-        assert_eq!(summary.process_groups_killed, 1);
         assert_eq!(summary.jobs_lost, 1);
-        assert_eq!(summary.tasks_lost, 1);
-        assert_eq!(ledger.snapshot().jobs[0].state, RuntimeState::Lost);
-        assert_eq!(
-            ledger.snapshot().jobs[0].reason.as_deref(),
-            Some("native_owner_restart_not_reattachable")
-        );
-        assert_eq!(ledger.snapshot().tasks[0].state, RuntimeState::Lost);
-        thread::sleep(Duration::from_millis(50));
-        let _ = child.try_wait();
-        assert!(!process_exists(pid));
-        let _ = child.wait();
-        let _ = fs::remove_file(path);
+        assert_eq!(summary.cleanup_pending, 1);
+        ledger.persist().unwrap();
+        let mut reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+        let again = reloaded.reconcile_native_orphans();
+        assert_eq!(again.jobs_lost, 0);
+        assert_eq!(again.cleanup_pending, 1);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]
@@ -469,6 +573,97 @@ mod tests {
         assert_eq!(summary.jobs_lost, 0);
         assert_eq!(ledger.snapshot().jobs[0].state, RuntimeState::Running);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn native_orphan_restart_matches_the_holding_rules() {
+        let path = test_path("holding");
+        let mut ledger = RuntimeLedger::load_or_new(&path, "dev_model").unwrap();
+        let phases = [
+            RuntimeState::Open,
+            RuntimeState::Running,
+            RuntimeState::Exited,
+            RuntimeState::Signaled,
+            RuntimeState::Failed,
+            RuntimeState::Timeout,
+            RuntimeState::Cancelled,
+            RuntimeState::Lost,
+        ];
+        for owner in [Some("commanderd"), Some("node"), None] {
+            for pid in [i32::MAX, std::process::id() as i32] {
+                for before in &phases {
+                    for task_before in &phases {
+                        for link in [Some("job_model"), Some("missing_job"), None] {
+                            ledger.snapshot_mut().jobs = vec![JobRecord {
+                                job_id: "job_model".to_string(),
+                                session_id: "ses".to_string(),
+                                pid: Some(pid),
+                                // The separate process-group test owns a real child.
+                                // This exhaustive state table must never signal our PID.
+                                pgid: None,
+                                state: before.clone(),
+                                exit_code: None,
+                                signal: None,
+                                runtime_owner: owner.map(str::to_string),
+                                cleanup_pending: false,
+                                reason: None,
+                                updated_at_ms: 1,
+                            }];
+                            ledger.snapshot_mut().tasks = vec![TaskRecord {
+                                task_id: "task_model".to_string(),
+                                session_id: "ses".to_string(),
+                                job_id: link.map(str::to_string),
+                                agent_type: None,
+                                cwd: None,
+                                state: task_before.clone(),
+                                reason: None,
+                                updated_at_ms: 1,
+                            }];
+                            let native_lost = owner == Some("commanderd") && before.is_running();
+                            let after = if native_lost {
+                                RuntimeState::Lost
+                            } else {
+                                before.clone()
+                            };
+                            let task_lost = task_before.is_running()
+                                && !(link == Some("job_model") && after.is_running());
+                            let job_record_before = ledger.snapshot().jobs[0].clone();
+                            let task_record_before = ledger.snapshot().tasks[0].clone();
+                            let summary = ledger.reconcile_native_orphans();
+                            assert_eq!(ledger.snapshot().jobs[0].state, after);
+                            assert_eq!(
+                                ledger.snapshot().tasks[0].state,
+                                if task_lost {
+                                    RuntimeState::Lost
+                                } else {
+                                    task_before.clone()
+                                },
+                                "owner={owner:?} job={before:?} task={task_before:?} link={link:?}"
+                            );
+                            assert_eq!(summary.jobs_checked, usize::from(native_lost));
+                            assert_eq!(summary.jobs_lost, usize::from(native_lost));
+                            assert_eq!(summary.tasks_lost, usize::from(task_lost));
+                            assert_eq!(summary.process_groups_killed, 0);
+                            assert_eq!(summary.cleanup_pending, usize::from(native_lost));
+                            assert_eq!(ledger.snapshot().jobs[0].cleanup_pending, native_lost);
+                            if !native_lost {
+                                assert_eq!(ledger.snapshot().jobs[0], job_record_before);
+                            }
+                            if !task_lost {
+                                assert_eq!(ledger.snapshot().tasks[0], task_record_before);
+                            }
+                            // Repeated startup does not mutate terminal records.
+                            let snapshot = ledger.snapshot().clone();
+                            let again = ledger.reconcile_native_orphans();
+                            assert_eq!(again.jobs_lost, 0);
+                            assert_eq!(again.tasks_lost, 0);
+                            assert_eq!(again.cleanup_pending, usize::from(native_lost));
+                            assert_eq!(*ledger.snapshot(), snapshot);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

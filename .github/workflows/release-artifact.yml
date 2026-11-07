@@ -367,7 +367,7 @@ jobs:
           name: commander-publication-verification-${{ github.run_id }}
           path: dist/provenance-verification/*.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
       - name: Remove registry authentication
         if: always()
         shell: bash

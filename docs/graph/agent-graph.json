@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "102e50db06a2254cb51d58b872f11fd0f25da70d9d004774cdd2a90602939838",
-  "source_files": 170,
-  "test_files": 197,
+  "input_sha256": "b90d0835a862e9553fe972fab8d37acbe1d43fc16b8a0fe2ca256caa9cfb1dac",
+  "source_files": 177,
+  "test_files": 214,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -247,6 +247,14 @@
       "status": "source-verified"
     },
     {
+      "id": "module:packages/graph",
+      "label": "packages/graph",
+      "kind": "module",
+      "source": "packages/graph/README.md",
+      "detail": "First-party runtime module. Edges mean source imports, not proven live calls.",
+      "status": "source-verified"
+    },
+    {
       "id": "module:packages/ingress",
       "label": "packages/ingress",
       "kind": "module",
@@ -439,6 +447,14 @@
       "status": "source-verified"
     },
     {
+      "id": "skill:verify-commanderd-reconcile",
+      "label": "verify-commanderd-reconcile",
+      "kind": "skill",
+      "source": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+      "detail": "Tracked Cursor agent skill. Its presence does not prove activation.",
+      "status": "source-verified"
+    },
+    {
       "id": "surface:cursor-config",
       "label": "Cursor MCP registration",
       "kind": "surface",
@@ -583,6 +599,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/bench-commanderd.test.mjs",
+      "label": "ci/bench-commanderd.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/bench-commanderd.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/chatgpt-sites-advisories.test.mjs",
       "label": "ci/chatgpt-sites-advisories.test.mjs",
       "kind": "test",
@@ -619,6 +643,14 @@
       "label": "ci/codeql-upload-gate.test.mjs",
       "kind": "test",
       "source": "tests/ci/codeql-upload-gate.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/commanderd-staging.test.mjs",
+      "label": "ci/commanderd-staging.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/commanderd-staging.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -711,6 +743,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/reconcile-verification.test.mjs",
+      "label": "ci/reconcile-verification.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/reconcile-verification.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/release-readiness.test.mjs",
       "label": "ci/release-readiness.test.mjs",
       "kind": "test",
@@ -719,10 +759,42 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/repo-process.test.mjs",
+      "label": "ci/repo-process.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/repo-process.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/runner-fallback.test.mjs",
       "label": "ci/runner-fallback.test.mjs",
       "kind": "test",
       "source": "tests/ci/runner-fallback.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/showcase-icons.test.mjs",
+      "label": "ci/showcase-icons.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/showcase-icons.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/showcase-loader.test.mjs",
+      "label": "ci/showcase-loader.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/showcase-loader.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/stack-parallelize.test.mjs",
+      "label": "ci/stack-parallelize.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/stack-parallelize.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -1055,6 +1127,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/files/workspace-search-races.test.mjs",
+      "label": "files/workspace-search-races.test.mjs",
+      "kind": "test",
+      "source": "tests/files/workspace-search-races.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/files/workspace-transaction.test.mjs",
       "label": "files/workspace-transaction.test.mjs",
       "kind": "test",
@@ -1231,6 +1311,38 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/operator-auth-races.test.mjs",
+      "label": "gateway/operator-auth-races.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/operator-auth-races.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/operator-auth-registration.test.mjs",
+      "label": "gateway/operator-auth-registration.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/operator-auth-registration.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/operator-auth-session.test.mjs",
+      "label": "gateway/operator-auth-session.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/operator-auth-session.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/operator-web-origin.test.mjs",
+      "label": "gateway/operator-web-origin.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/operator-web-origin.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/operator-web.test.mjs",
       "label": "gateway/operator-web.test.mjs",
       "kind": "test",
@@ -1371,6 +1483,38 @@
       "label": "golden/session-env.test.mjs",
       "kind": "test",
       "source": "tests/golden/session-env.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/chain.test.mjs",
+      "label": "graph/chain.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/chain.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/gateway-combo.test.mjs",
+      "label": "graph/gateway-combo.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/gateway-combo.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/runtime.test.mjs",
+      "label": "graph/runtime.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/runtime.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/worker.test.mjs",
+      "label": "graph/worker.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/worker.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -1983,6 +2127,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/targets/sail.test.mjs",
+      "label": "targets/sail.test.mjs",
+      "kind": "test",
+      "source": "tests/targets/sail.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/targets/space-execution.test.mjs",
       "label": "targets/space-execution.test.mjs",
       "kind": "test",
@@ -2222,6 +2374,18 @@
     },
     {
       "from": "agent:Cursor",
+      "to": "skill:verify-commanderd-reconcile",
+      "kind": "available-skill",
+      "status": "configured-only",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "from": "agent:Cursor",
       "to": "surface:cursor-config",
       "kind": "configured",
       "status": "source-verified",
@@ -2312,7 +2476,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2324,7 +2488,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2336,7 +2500,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 231
+          "line": 233
         }
       ]
     },
@@ -2360,7 +2524,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2372,7 +2536,7 @@
       "evidence": [
         {
           "path": "AGENTS.md",
-          "line": 243
+          "line": 245
         }
       ]
     },
@@ -2384,7 +2548,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 69
+          "line": 70
         }
       ]
     },
@@ -2396,7 +2560,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 69
+          "line": 70
         }
       ]
     },
@@ -2548,7 +2712,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 50
+          "line": 51
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2564,10 +2728,6 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 37
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 38
         },
         {
@@ -2577,6 +2737,22 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 40
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 41
+        }
+      ]
+    },
+    {
+      "from": "module:packages/gateway",
+      "to": "module:packages/graph",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 8
         }
       ]
     },
@@ -2592,10 +2768,6 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 34
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 35
         },
         {
@@ -2604,15 +2776,19 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 45
+          "line": 37
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 47
+          "line": 46
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 48
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 49
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -2644,7 +2820,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 49
+          "line": 50
         }
       ]
     },
@@ -2680,7 +2856,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 33
+          "line": 34
         }
       ]
     },
@@ -2692,7 +2868,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 509
+          "line": 513
         }
       ]
     },
@@ -2704,7 +2880,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 563
+          "line": 567
         }
       ]
     },
@@ -2716,7 +2892,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 579
+          "line": 583
         }
       ]
     },
@@ -2728,7 +2904,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 515
+          "line": 519
         }
       ]
     },
@@ -2740,7 +2916,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 665
+          "line": 669
         }
       ]
     },
@@ -2752,7 +2928,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 645
+          "line": 649
         }
       ]
     },
@@ -2764,7 +2940,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 679
+          "line": 683
         }
       ]
     },
@@ -2776,11 +2952,23 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 597
+          "line": 601
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1138
+          "line": 1150
+        }
+      ]
+    },
+    {
+      "from": "module:packages/graph",
+      "to": "module:packages/protocol",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/graph/src/runtime.js",
+          "line": 1
         }
       ]
     },
@@ -2896,7 +3084,7 @@
         },
         {
           "path": "packages/jobs/src/native-runner.js",
-          "line": 3
+          "line": 2
         },
         {
           "path": "packages/jobs/src/ring.js",
@@ -3089,6 +3277,30 @@
         {
           "path": ".cursor/skills/verify-chefgroep-commander/SKILL.md",
           "line": 86
+        }
+      ]
+    },
+    {
+      "from": "skill:verify-commanderd-reconcile",
+      "to": "module:crates/commanderd",
+      "kind": "references",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 53
+        }
+      ]
+    },
+    {
+      "from": "skill:verify-commanderd-reconcile",
+      "to": "module:crates/protocol",
+      "kind": "references",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 54
         }
       ]
     },
@@ -3436,7 +3648,11 @@
       "evidence": [
         {
           "path": "tests/browser/operator-web.test.mjs",
-          "line": 7
+          "line": 8
+        },
+        {
+          "path": "tests/browser/operator-web.test.mjs",
+          "line": 9
         }
       ]
     },
@@ -3713,6 +3929,42 @@
         {
           "path": "tests/files/workspace-inspection-hooks.test.mjs",
           "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-search-races.test.mjs",
+      "to": "module:packages/files",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-search-races.test.mjs",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-search-races.test.mjs",
+      "to": "module:packages/jobs",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-search-races.test.mjs",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-search-races.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-search-races.test.mjs",
+          "line": 13
         }
       ]
     },
@@ -4060,7 +4312,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 16
+          "line": 17
         }
       ]
     },
@@ -4080,11 +4332,11 @@
         },
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 13
+          "line": 14
         },
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 17
+          "line": 18
         }
       ]
     },
@@ -4096,7 +4348,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 15
+          "line": 16
         }
       ]
     },
@@ -4108,7 +4360,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 14
+          "line": 15
         }
       ]
     },
@@ -4125,6 +4377,46 @@
       ]
     },
     {
+      "from": "test:tests/gateway/operator-auth-races.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/operator-auth-races.test.mjs",
+          "line": 3
+        },
+        {
+          "path": "tests/gateway/operator-auth-races.test.mjs",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/operator-auth-session.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/operator-auth-session.test.mjs",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/operator-web-origin.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/operator-web-origin.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/operator-web.test.mjs",
       "to": "module:packages/operator-web",
       "kind": "direct-test-import",
@@ -4136,11 +4428,15 @@
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 8
+          "line": 10
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 9
+          "line": 16
+        },
+        {
+          "path": "tests/gateway/operator-web.test.mjs",
+          "line": 17
         }
       ]
     },
@@ -4421,6 +4717,62 @@
         {
           "path": "tests/gateway/webmcp.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/chain.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/chain.test.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/gateway-combo.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/gateway-combo.test.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/runtime.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 6
+        },
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 12
+        },
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/worker.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/worker.test.mjs",
+          "line": 6
         }
       ]
     },
@@ -4916,7 +5268,11 @@
       "evidence": [
         {
           "path": "tests/jobs/native-runner.test.mjs",
-          "line": 6
+          "line": 8
+        },
+        {
+          "path": "tests/jobs/native-runner.test.mjs",
+          "line": 12
         }
       ]
     },
@@ -5097,6 +5453,10 @@
         {
           "path": "tests/jobs/shell-capability.test.mjs",
           "line": 7
+        },
+        {
+          "path": "tests/jobs/shell-capability.test.mjs",
+          "line": 8
         }
       ]
     },
@@ -5108,7 +5468,7 @@
       "evidence": [
         {
           "path": "tests/jobs/shell-capability.test.mjs",
-          "line": 8
+          "line": 9
         }
       ]
     },
@@ -5120,7 +5480,7 @@
       "evidence": [
         {
           "path": "tests/jobs/shell-capability.test.mjs",
-          "line": 9
+          "line": 10
         }
       ]
     },
@@ -5597,6 +5957,18 @@
       ]
     },
     {
+      "from": "test:tests/targets/sail.test.mjs",
+      "to": "module:packages/targets",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/targets/sail.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
       "from": "test:tests/targets/space-gateway-wiring.test.mjs",
       "to": "module:packages/targets",
       "kind": "direct-test-import",
@@ -5736,7 +6108,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 300
+          "line": 310
         }
       ]
     },
@@ -5748,7 +6120,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 358
+          "line": 373
         }
       ]
     },
@@ -5760,7 +6132,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 234
+          "line": 244
         }
       ]
     },
@@ -5772,7 +6144,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 178
+          "line": 183
         }
       ]
     },
@@ -5784,7 +6156,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 136
+          "line": 137
         }
       ]
     },
@@ -5796,7 +6168,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 41
+          "line": 42
         }
       ]
     },
@@ -5808,7 +6180,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 69
+          "line": 70
         }
       ]
     },
@@ -5820,7 +6192,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 269
+          "line": 279
         }
       ]
     },

@@ -4,11 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
-    # No labeled/unlabeled/edited: no job reads labels or edit payloads, and
-    # bot reviewers (CodeRabbit rewrites PR bodies on every review) fired
+    # No labeled/unlabeled/edited triggers: bot reviewers (CodeRabbit rewrites PR bodies on every review) fired
     # duplicate runs whose concurrency group cancelled the in-flight one
     # ~2 min in (observed on #336 and #344). Base-branch retargets are
-    # covered by the next synchronize push.
+    # covered by the next synchronize push. An oversize exception therefore
+    # needs a commit push once the label and OVERSIZE-JUSTIFICATION body line
+    # are in place. workflow_dispatch provides separate validation only.
     types: [opened, synchronize, reopened, ready_for_review]
   # Manual fallback: dispatch this exact branch on the admitted shared OCI
   # pool when the dedicated commander-ci-ephemeral queue is unavailable.
@@ -147,6 +148,10 @@ jobs:
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
+      # Fleet runner images inject a Datadog APM agent through ld.so.preload.
+      # Its host-less unix-socket polls trip the egress interceptor after the
+      # tests end; disable vendor tracing for the gate, never the assertion.
+      DD_TRACE_ENABLED: 'false'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -182,13 +187,18 @@ jobs:
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
-    # Same suite as node-tests, on the minimum Node patch. The old 30/45 minute
-    # caps papered over repeated production installs. 20 minutes matches
-    # node-tests: enough for spot-runner contention, still a hang bound.
+    # Minimum Node patch. The three expensive deploy/artifact builds are
+    # skipped here (see COMMANDER_TEST_SKIP_EXPENSIVE_BUILDS below); node-tests
+    # keeps the full suite on 22.23.2. 20 minutes matches node-tests: enough
+    # for spot-runner contention, still a hang bound.
     timeout-minutes: 20
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
+      # Fleet runner images inject a Datadog APM agent through ld.so.preload.
+      # Its host-less unix-socket polls trip the egress interceptor after the
+      # tests end; disable vendor tracing for the gate, never the assertion.
+      DD_TRACE_ENABLED: 'false'
       # The artifact-build/install tests exercise bash, npm, git and tar — not
       # Node-version APIs. Skip their ~12 minutes of serial work here; the
       # primary node-tests job on 22.23.2 keeps the full deploy contract.
@@ -322,6 +332,11 @@ jobs:
           "$HOME/.cargo/bin/rustup" toolchain list | grep -F '1.98.0-'
           printf '%s\n' "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # This lane must build the artifact from the exact head commit. Cache
+          # registries and toolchains only; a warm target/ tree would let the
+          # artifact be reconstructed from a previous head's objects.
+          cache-targets: false
       - name: Build one exact-head native artifact
         env:
           COMMANDER_NATIVE_BUILD_IMAGE: ''

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import {
   changedFiles,
   focusedTests,
@@ -7,12 +8,30 @@ import {
   jqSatisfies,
   nodeSatisfies,
   parseJqVersion,
+  testEnv,
 } from '../../scripts/prepush.mjs';
 
 test('parseJqVersion reads jq --version output', () => {
   assert.deepEqual(parseJqVersion('jq-1.6\n'), { major: 1, minor: 6 });
   assert.deepEqual(parseJqVersion('jq-1.7.1'), { major: 1, minor: 7 });
   assert.equal(parseJqVersion('not jq'), null);
+});
+
+test('standalone script tests widen pre-push and run in canonical release gates', () => {
+  const files = ['scripts/ci/version-sync-regression.test.mjs'];
+  for (const file of files) assert.equal(focusedTests([file]), null);
+  assert.equal(focusedTests([...files, 'scripts/ci/check-sources.mjs']), null);
+  const { scripts } = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8')
+  );
+  for (const command of ['test', 'test:release']) {
+    assert.match(scripts[command], /scripts\/ci\/\*\.test\.mjs/);
+  }
+  assert.match(
+    scripts.test,
+    /tests\/browser\/\*\.test\.mjs/,
+    'widened pre-push runs browser tests'
+  );
 });
 
 test('jqSatisfies requires jq >= 1.7', () => {
@@ -65,19 +84,30 @@ test('focusedTests covers packages with shared test directories and fails closed
   };
   const exists = (p) => p in dirs;
   const list = (p) => dirs[p];
-  assert.deepEqual(focusedTests(['packages/computer/src/cua-spaces-mcp.js'], exists, list),
-    ['tests/targets/cua-spaces-mcp.test.mjs']);
-  assert.deepEqual(focusedTests(['packages/mcp-cloudflare/src/server.mjs'], exists, list),
-    ['tests/ingress/pendo-mcp-analytics.test.mjs', 'tests/ingress/registry.test.mjs']);
-  assert.deepEqual(focusedTests(['packages/ingress-openai-tunnel/src/runtime.mjs'], exists, list),
-    ['tests/ingress/pendo-mcp-analytics.test.mjs', 'tests/ingress/registry.test.mjs']);
-  assert.deepEqual(focusedTests(['packages/operator-web/src/app.mjs'], exists, list),
-    ['tests/browser/operator.test.mjs', 'tests/gateway/connect-web.test.mjs']);
-  assert.deepEqual(focusedTests(['packages/execution-workspace/src/index.js'], exists, list),
-    ['tests/execution/runtime.test.mjs']);
+  assert.deepEqual(focusedTests(['packages/computer/src/cua-spaces-mcp.js'], exists, list), [
+    'tests/targets/cua-spaces-mcp.test.mjs',
+  ]);
+  assert.deepEqual(focusedTests(['packages/mcp-cloudflare/src/server.mjs'], exists, list), [
+    'tests/ingress/pendo-mcp-analytics.test.mjs',
+    'tests/ingress/registry.test.mjs',
+  ]);
+  assert.deepEqual(focusedTests(['packages/ingress-openai-tunnel/src/runtime.mjs'], exists, list), [
+    'tests/ingress/pendo-mcp-analytics.test.mjs',
+    'tests/ingress/registry.test.mjs',
+  ]);
+  assert.deepEqual(focusedTests(['packages/operator-web/src/app.mjs'], exists, list), [
+    'tests/browser/operator.test.mjs',
+    'tests/gateway/connect-web.test.mjs',
+  ]);
+  assert.deepEqual(focusedTests(['packages/execution-workspace/src/index.js'], exists, list), [
+    'tests/execution/runtime.test.mjs',
+  ]);
   assert.equal(focusedTests(['packages/unknown/src/app.js'], exists, list), null);
-  assert.equal(focusedTests(['packages/gateway/src/x.mjs'], () => false, list), null,
-    'missing test dir must widen the suite');
+  assert.equal(
+    focusedTests(['packages/gateway/src/x.mjs'], () => false, list),
+    null,
+    'missing test dir must widen the suite'
+  );
 });
 
 test('focusedTests treats manifest edits, missing test files and empty mapped suites as unscoped', () => {
@@ -88,8 +118,11 @@ test('focusedTests treats manifest edits, missing test files and empty mapped su
     assert.equal(focusedTests([file], exists, list), null, file);
   }
   assert.equal(focusedTests(['tests/ci/deleted.test.mjs'], exists, list), null);
-  assert.equal(focusedTests(['packages/mcp-cloudflare/src/server.mjs'], exists, list), null,
-    'existing directory without any tests must widen scope');
+  assert.equal(
+    focusedTests(['packages/mcp-cloudflare/src/server.mjs'], exists, list),
+    null,
+    'existing directory without any tests must widen scope'
+  );
 });
 
 test('focusedTests fails closed for workflow YAML, shell, Rust and unknown config changes', () => {
@@ -131,4 +164,17 @@ test('jq is required for --all, a widened scope, or a tests/ci selection', () =>
   assert.equal(jqRequired(false, ['tests/ci/x.test.mjs']), true);
   assert.equal(jqRequired(false, ['tests/deploy/x.test.mjs']), false);
   assert.equal(jqRequired(false, []), false);
+});
+
+test('testEnv isolates the suite from host telemetry and APM injection', () => {
+  const env = testEnv();
+  assert.equal(env.COMMANDER_TEST_ISOLATED, '1');
+  assert.equal(env.DESKTOP_COMMANDER_DISABLE_TELEMETRY, '1');
+  assert.equal(env.DD_TRACE_ENABLED, 'false');
+  assert.equal(
+    Object.keys(env).some(
+      (key) => key.startsWith('COMMANDER_') && key !== 'COMMANDER_TEST_ISOLATED'
+    ),
+    false
+  );
 });

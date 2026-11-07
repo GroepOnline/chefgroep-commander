@@ -130,6 +130,8 @@ Exit: mutation crash/revert tests green.
 - Linux service user/cgroups/namespaces/seccomp/Landlock exploration;
 - regex blocked commands retained only as UX guard.
 
+The isolation line is the security gain for the device daemon. A message bus, a graph database, a scratch image with the host root mounted, or `User=root` does not replace it (ADR-0028).
+
 Exit: threat-model test matrix green on canary.
 
 ## Phase 6 — Gateway and remote transport
@@ -144,6 +146,8 @@ Exit: threat-model test matrix green on canary.
 - OpenAI adapter pin: `third_party/openai-tunnel-client.lock.json` (exact release, never `latest`). OpenAI is not required for Commander health.
 
 Exit: first-party cloud-agent access + two-host remote execution with stable device routing and no Supabase/vendor dependency. At least one ingress adapter can reach the gateway; disabling OpenAI ingress must not fail the canary.
+
+ADR-0025 adds the serverless control spine without moving this exit. The gateway can host that graph in-process, and a loopback Worker can plan the same walk. `commanderd` stays the resident leaf.
 
 ## Phase 7 — One-call task execution
 

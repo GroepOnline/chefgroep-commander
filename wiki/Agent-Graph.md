@@ -1,6 +1,6 @@
 # Generated agent, tool and CI graph
 
-> Generated from source; do not edit manually. SHA-256 input fingerprint: `102e50db06a2254cb51d58b872f11fd0f25da70d9d004774cdd2a90602939838`. Source files: 170. Direct-import test files: 197.
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `b90d0835a862e9553fe972fab8d37acbe1d43fc16b8a0fe2ca256caa9cfb1dac`. Source files: 177. Direct-import test files: 214.
 
 ## Client and agent entrypoints
 
@@ -31,6 +31,7 @@ flowchart LR
   skill_chefgroep_arena["chefgroep-arena"]
   skill_chefgroep_commander_compound_engineering["chefgroep-commander-compound-engineering"]
   skill_verify_chefgroep_commander["verify-chefgroep-commander"]
+  skill_verify_commanderd_reconcile["verify-commanderd-reconcile"]
   surface_cursor_config["Cursor MCP registration"]
   surface_cursor_env["Cursor cloud environment"]
   surface_devin_mcp_example["Devin MCP project example (opt-in)"]
@@ -43,6 +44,7 @@ flowchart LR
   agent_Cursor --> skill_chefgroep_arena
   agent_Cursor --> skill_chefgroep_commander_compound_engineering
   agent_Cursor --> skill_verify_chefgroep_commander
+  agent_Cursor --> skill_verify_commanderd_reconcile
   agent_Cursor --> surface_cursor_config
   agent_Cursor --> surface_cursor_env
   agent_Devin_Desktop_Next --> surface_mcp
@@ -82,15 +84,15 @@ All 9 documented client entries originate from README.md and client documentatio
 - config: 2
 - generator: 1
 - job: 9
-- module: 18
+- module: 19
 - rust: 2
-- skill: 13
+- skill: 14
 - surface: 5
-- test: 197
+- test: 214
 - tool: 8
 - workflow: 2
 
-Graph edges: 283. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
+Graph edges: 299. Direct test imports are **not** test pass or coverage claims. Gateway tool nodes represent declared names, not observed live MCP discovery.
 
 ## Interactive exploration
 

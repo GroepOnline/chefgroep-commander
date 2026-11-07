@@ -1,0 +1,2656 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-07",
+  "repository": "GroepOnline/chefgroep-commander",
+  "integration_pr": 320,
+  "scope": "Consolidate the 17 inventoried open PRs into the existing integration PR, retaining dependency order and original source commits except the independently established duplicate #444.",
+  "source_prs": [
+    {
+      "number": 320,
+      "title": "integrate: consolidate Commander PR stack and remaining branch work",
+      "head": "integration/commander-stack-20261104",
+      "sha": "2b6513e4a5522f1ec747ab70cd5ba357ca149f91",
+      "base": "main"
+    },
+    {
+      "number": 359,
+      "title": "ci: cap Actions artifact retention at 7 days",
+      "head": "cursor/artifact-retention-days-7-cddf",
+      "sha": "4c8f970a9f2875a15448dc886fc10fa4c94c352c",
+      "base": "main"
+    },
+    {
+      "number": 444,
+      "title": "chore(repo): dedup CI ledger issues by class; add labels, templates, Dependabot, devcontainer",
+      "head": "posthog-self-driving/chorerepo-add-templates-codeowners-33d636",
+      "sha": "f938a44be02a8ebd4da189ec24a7893a594129b7",
+      "base": "main"
+    },
+    {
+      "number": 461,
+      "title": "feat(targets): opt-in Sailboxes provider",
+      "head": "cursor/stack-sailboxes-ea00",
+      "sha": "cd8bfd0bdcafc4e6e6f83a1c76bd92064f59444b",
+      "base": "integration/commander-stack-20261104"
+    },
+    {
+      "number": 462,
+      "title": "ci: prove hosted runner capacity without checkout",
+      "head": "cursor/stack-hosted-capacity-probe-ea00",
+      "sha": "46da12baee60b2607f573c9da3488f7a9e84b8df",
+      "base": "integration/commander-stack-20261104"
+    },
+    {
+      "number": 463,
+      "title": "chore(repo): dedup CI failure issues and add repo templates",
+      "head": "cursor/stack-repo-process-ea00",
+      "sha": "d26140f60c1e574d9bb8b784404abc21c62794d5",
+      "base": "integration/commander-stack-20261104"
+    },
+    {
+      "number": 472,
+      "title": "ci: replay stack layers onto one base in parallel",
+      "head": "cursor/stack-parallelize-ea00",
+      "sha": "a0e8a8c81ae97eb236051b27a8584b1b5fee4bb4",
+      "base": "integration/commander-stack-20261104"
+    },
+    {
+      "number": 473,
+      "title": "chore(security): record verified gitleaks false positives",
+      "head": "fix/security-audit-gitleaksignore-20261106",
+      "sha": "5da1a6c2dd19d4ed2c4f004f2baf46b4a52e2bd0",
+      "base": "main"
+    },
+    {
+      "number": 474,
+      "title": "fix(policy): require process.shell for argv-mode shell intent",
+      "head": "fix/security-argv-shell-capability-20261106",
+      "sha": "b2ace08e1b373c60899844e328dc4f8153c7ef04",
+      "base": "main"
+    },
+    {
+      "number": 475,
+      "title": "fix(auth): harden OAuth verification and expose token expiry",
+      "head": "fix/oauth-verification-20261107",
+      "sha": "b4be42c07acc29255045a676afd61bab8a1dddd7",
+      "base": "main"
+    },
+    {
+      "number": 476,
+      "title": "Host the control plane as a serverless graph combo",
+      "head": "cursor/serverless-graph-combo-841b",
+      "sha": "45ec54c7e7e719c767268407bc1e04029b5005a4",
+      "base": "main"
+    },
+    {
+      "number": 477,
+      "title": "feat(auth): register and secure Commander browser sessions",
+      "head": "feat/registered-web-auth-20261107",
+      "sha": "fc03cbb40870cc45954e34ea80490d3d255a9496",
+      "base": "fix/oauth-verification-20261107"
+    },
+    {
+      "number": 478,
+      "title": "feat(web): redesign Commander Control Center and connection pages",
+      "head": "feat/control-center-20261107",
+      "sha": "ff637957c74c7ee9aca6bfc9d5e0a6cd42a61d19",
+      "base": "feat/registered-web-auth-20261107"
+    },
+    {
+      "number": 479,
+      "title": "Record a commanderd idle and run-json baseline",
+      "head": "cursor/commanderd-bench-baseline-bca3",
+      "sha": "0e8488139cdc483ba4b0d7e6bc45355bb824db3b",
+      "base": "main"
+    },
+    {
+      "number": 480,
+      "title": "fix(web): version assets and require secure browser origins",
+      "head": "fix/web-asset-cache-20261107",
+      "sha": "7f0e1fb7fa142377620c25c44aa460b0f772bc19",
+      "base": "feat/control-center-20261107"
+    },
+    {
+      "number": 481,
+      "title": "fix(web): preserve snapshots and keyboard focus during refresh",
+      "head": "fix/web-account-deadline-20261107",
+      "sha": "5c5c7d4daa77e708bdfa5f5752932b0587dc6396",
+      "base": "fix/web-asset-cache-20261107"
+    },
+    {
+      "number": 482,
+      "title": "Record the native commanderd host form in ADR-0024",
+      "head": "cursor/adr-0024-native-daemon-host-bca3",
+      "sha": "60aa4ce04cd198a76e6058a1276dc3fdecd1efef",
+      "base": "main"
+    }
+  ],
+  "thread_coverage": {
+    "total": 99,
+    "open_at_inventory": 57,
+    "previously_resolved": 42,
+    "reviewed_unique_ids": 99
+  },
+  "review_threads": [
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM6zjc3H",
+      "currently_resolved": true,
+      "path": "integrations/chatgpt-sites-commander/package.json",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4466512615"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Source package and lockfile use patched React/RSC19.3.1. Sites build passed and npm audit returned0; exact lock fingerprint recorded under dependency_validation.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM6zjc3i",
+      "currently_resolved": true,
+      "path": "integrations/chatgpt-sites-commander/package.json",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4466512654"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Source package and lockfile use Vite8.3.5. Sites build passed and npm audit returned0; exact lock fingerprint recorded under dependency_validation.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM6zqhyg",
+      "currently_resolved": true,
+      "path": "integrations/chatgpt-sites-commander/lib/upstream-proxy.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4469526647"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Outdated class-style finding; current upstream proxy and its tests reviewed as part of all41 baseline changed files.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM6zqhyi",
+      "currently_resolved": true,
+      "path": "integrations/chatgpt-sites-commander/lib/upstream-proxy.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4469526654"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Duplicate outdated class-style finding; current upstream proxy and tests reviewed.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60LqX7",
+      "currently_resolved": true,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483636072",
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483732117"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Hostless attempts are recorded before forwarding and alternate transports are guarded; included in final egress regression scope.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60LrNf",
+      "currently_resolved": true,
+      "path": ".opencode/showcase/index.html",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483641710"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Showcase loader has a visible failure message including local HTTP serving guidance; source and two loader tests reviewed.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60LrNv",
+      "currently_resolved": true,
+      "path": "scripts/prepush.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483641729"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Pre-push includes repository discovery and browser/convergence contracts; final normal pre-push remains required.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60LrN5",
+      "currently_resolved": true,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483641744"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Alternate socketPath/createConnection/agent dispatches remain rejected in strict mode; source and regressions reviewed.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60L6Of",
+      "currently_resolved": true,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483742635",
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483919927"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Outdated anonymous-function finding; current guarded wrapper implementation reviewed.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60MJO-",
+      "currently_resolved": true,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483843270",
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483919353",
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4484153723"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Effective HTTPS request options derive from urlToHttpOptions plus enumerable overrides, matching supported Node semantics.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60McYf",
+      "currently_resolved": true,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4483972260",
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4484006374",
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4484019013"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Explicitly cleared hostname overrides are preserved in the merged effective options; covered in egress regressions.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM60Mt3E",
+      "currently_resolved": true,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4484087465"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Non-enumerable properties are ignored by spreading only enumerable request overrides; covered in egress regressions.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM602bXQ",
+      "currently_resolved": false,
+      "path": ".github/workflows/ci.yml",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4501888949"
+      ],
+      "disposition": "fixed",
+      "fix": "CI commentary distinguishes a manual workflow dispatch from PR admission and documents that label changes are consumed on the next synchronize event.",
+      "evidence": "42a8c8f4455d205981346a05d4501c135aa4fdbd; additional wording correction staged in root shell merge",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM602bXY",
+      "currently_resolved": false,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4501888961"
+      ],
+      "disposition": "fixed",
+      "fix": "Normalizes Node internal Socket.connect array arguments while conservatively retaining validation of outer custom input; captures pre-patch net.connect in a separate fixture and guards Socket.prototype.connect.",
+      "evidence": "42a8c8f4455d205981346a05d4501c135aa4fdbd; 9/9 egress regressions",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 320,
+      "thread_id": "PRRT_kwDOUBlZSM602bXa",
+      "currently_resolved": false,
+      "path": "tests/egress/interceptor.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/320#discussion_r4501888964"
+      ],
+      "disposition": "fixed",
+      "fix": "Strict egress guard rejects direct Socket custom DNS lookup before it can redirect an allowed destination.",
+      "evidence": "42a8c8f4455d205981346a05d4501c135aa4fdbd; 9/9 egress regressions",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 444,
+      "thread_id": "PRRT_kwDOUBlZSM60LDwH",
+      "currently_resolved": true,
+      "path": ".github/workflows/labels.yml",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/444#discussion_r4483378474"
+      ],
+      "disposition": "historical_resolution_reassessed",
+      "fix": "Current label workflow and sync job have explicit nonempty names; inherited through PR463.",
+      "evidence": "Complete current source/diff review; final integrated gate is not yet complete.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 444,
+      "thread_id": "PRRT_kwDOUBlZSM60LDwU",
+      "currently_resolved": false,
+      "path": ".github/workflows/labels.yml",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/444#discussion_r4483378494"
+      ],
+      "disposition": "contextually_not_applicable",
+      "fix": "The label workflow runs only on trusted main/manual events, checks out main with no persisted credentials and has no pull_request or pull_request_target trigger. Retain the existing fleet policy.",
+      "evidence": "Source review and repo-process regression; 27/27 related tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60Tp6U",
+      "currently_resolved": false,
+      "path": "tests/targets/sail.test.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487061911"
+      ],
+      "disposition": "fixed",
+      "fix": "All nine rewritten async generator fixtures now have meaningful names.",
+      "evidence": "Merged in d89224ce8f8ae3276ff6a1dd1a8235826cf97449; normal precommit passed. Existing15 behavioral regressions remain part of final suite.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60Tp6e",
+      "currently_resolved": false,
+      "path": "tests/targets/sail.test.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487061923"
+      ],
+      "disposition": "fixed",
+      "fix": "All nine rewritten async generator fixtures now have meaningful names.",
+      "evidence": "Merged in d89224ce8f8ae3276ff6a1dd1a8235826cf97449; normal precommit passed. Existing15 behavioral regressions remain part of final suite.",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60TrUk",
+      "currently_resolved": false,
+      "path": "packages/targets/src/sail.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487071494"
+      ],
+      "disposition": "fixed",
+      "fix": "Convert ttl_minutes into the documented maxLifetimeSeconds create option and verify fresh expiresAt readback before declaring the target ready.",
+      "evidence": "Sail fix68e87f44ecb36db421d94e0899e10dd75e7d89dc; exact SDK0.17.2 package inspected; independent 15/15 tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60Tvuh",
+      "currently_resolved": false,
+      "path": "packages/targets/src/sail.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487100896"
+      ],
+      "disposition": "fixed",
+      "fix": "Use public sailboxId/status/appId/expiresAt accessors; independently verify identity before state acceptance or cleanup.",
+      "evidence": "Sail fix68e87f44ecb36db421d94e0899e10dd75e7d89dc; exact SDK0.17.2 package inspected; independent 15/15 tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60Tvur",
+      "currently_resolved": false,
+      "path": "packages/targets/src/sail.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487100909"
+      ],
+      "disposition": "fixed",
+      "fix": "Resolve an existing App with App.find(name,{mintIfMissing:false}), validate its id/name, and supply the actual App to SDK methods.",
+      "evidence": "Sail fix68e87f44ecb36db421d94e0899e10dd75e7d89dc; exact SDK0.17.2 package inspected; independent 15/15 tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60Tvuu",
+      "currently_resolved": false,
+      "path": "packages/targets/src/sail.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487100913"
+      ],
+      "disposition": "fixed",
+      "fix": "Use bounded listPage with app id and exact name for existence checks, retain same-instance uncertain/pending reservations, and fail closed on ambiguity.",
+      "evidence": "Sail fix68e87f44ecb36db421d94e0899e10dd75e7d89dc; exact SDK0.17.2 package inspected; independent 15/15 tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60Tvux",
+      "currently_resolved": false,
+      "path": "packages/targets/src/sail.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487100917"
+      ],
+      "disposition": "fixed",
+      "fix": "Only return started after a fresh identity/state/expiry read confirms a running target. Failed create cleanup is ownership-checked, bounded, and verified.",
+      "evidence": "Sail fix68e87f44ecb36db421d94e0899e10dd75e7d89dc; independent 15/15 tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 461,
+      "thread_id": "PRRT_kwDOUBlZSM60TwIt",
+      "currently_resolved": false,
+      "path": "packages/targets/src/sail.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/461#discussion_r4487103697"
+      ],
+      "disposition": "fixed_duplicate_with_corrected_api",
+      "fix": "Duplicate failed-create finding; use documented public SDK state accessors rather than the suggested nonexistent box.info property.",
+      "evidence": "Sail fix68e87f44ecb36db421d94e0899e10dd75e7d89dc; independent 15/15 tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 463,
+      "thread_id": "PRRT_kwDOUBlZSM60TqBM",
+      "currently_resolved": false,
+      "path": ".github/workflows/labels.yml",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/463#discussion_r4487062616"
+      ],
+      "disposition": "contextually_not_applicable",
+      "fix": "The label workflow runs only on trusted main/manual events, checks out main with no persisted credentials and has no pull_request or pull_request_target trigger. Retain the existing fleet policy.",
+      "evidence": "Source review and repo-process regression; 27/27 related tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 463,
+      "thread_id": "PRRT_kwDOUBlZSM60TrVm",
+      "currently_resolved": false,
+      "path": ".github/workflows/labels.yml",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/463#discussion_r4487071589"
+      ],
+      "disposition": "fixed",
+      "fix": "Grant contents: read explicitly in the sync job alongside issues: write because job-level permissions replace workflow defaults.",
+      "evidence": "Root merge39acf72; regression parses YAML and checks effective job permissions and trust boundary; 27/27 tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 463,
+      "thread_id": "PRRT_kwDOUBlZSM60T4Qc",
+      "currently_resolved": false,
+      "path": ".github/workflows/labels.yml",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/463#discussion_r4487158504"
+      ],
+      "disposition": "fixed_duplicate",
+      "fix": "Same missing contents: read permission as PRRT_kwDOUBlZSM60TrVm.",
+      "evidence": "Root merge39acf72; 27/27 related tests",
+      "review_section": "integration_and_sail"
+    },
+    {
+      "pr": 359,
+      "thread_id": "PRRT_kwDOUBlZSM6z9UxL",
+      "currently_resolved": false,
+      "path": ".github/workflows/codeql.yml",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/359#discussion_r4477551023"
+      ],
+      "disposition": "fixed_in_existing_external_pr",
+      "finding": "Central ci-runners SARIF fallback retention still says 14 days.",
+      "evidence": "Commander workflow retention changes are structurally limited to 7 days. Central ci-runners docs/ACTIONS-BILLING.md now specifies Commander 7-day SARIF fallback while preserving other repository policies; remote blob 34db36e370ea41898c0f08d4e8a390b906752ad2.",
+      "action": "Minimal doc commit c5f87252153ef0b6864f2ecc84bc52c876d1f82e pushed and independently read back on existing ci-runners PR 44. PR remains open; no merge or full CI claim.",
+      "fix_url": "https://github.com/GroepOnline/ci-runners/commit/c5f87252153ef0b6864f2ecc84bc52c876d1f82e",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 472,
+      "thread_id": "PRRT_kwDOUBlZSM60ZvwE",
+      "currently_resolved": false,
+      "path": "scripts/stack-parallelize.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/472#discussion_r4489678276"
+      ],
+      "disposition": "fixed",
+      "fix": "Skipped paths are restored from the pinned base, including existing content and base deletions.",
+      "evidence": "skipped content conflict; skipped modify/delete conflict",
+      "fix_commit": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 472,
+      "thread_id": "PRRT_kwDOUBlZSM60ZvwJ",
+      "currently_resolved": false,
+      "path": "scripts/stack-parallelize.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/472#discussion_r4489678284"
+      ],
+      "disposition": "fixed",
+      "fix": "Child spawn errors reject explicitly; all layer replays settle before owned-worktree cleanup.",
+      "evidence": "waits for every replay before sibling-conflict cleanup",
+      "fix_commit": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 472,
+      "thread_id": "PRRT_kwDOUBlZSM60Z0zn",
+      "currently_resolved": false,
+      "path": "scripts/stack-parallelize.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/472#discussion_r4489711584"
+      ],
+      "disposition": "fixed_with_corrected_mechanism",
+      "fix": "Normal pre-commit is guaranteed by cherry-pick --no-commit followed by explicit git commit -C. Existing Husky dependencies/shims are initialized via opt-in; missing or removed hooks fail closed. Tests never disable Husky.",
+      "evidence": "real custom hook execution/rejection; installed Husky bootstrap; graph regeneration; hook deletion",
+      "additional_directory_guard": "Required hook source and shim must be regular files. Directory-replacement regression was reproduced before the fix and passes in the final 20-test suite.",
+      "fix_commit": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 472,
+      "thread_id": "PRRT_kwDOUBlZSM60Z0zu",
+      "currently_resolved": false,
+      "path": "scripts/stack-parallelize.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/472#discussion_r4489711594"
+      ],
+      "disposition": "fixed",
+      "fix": "Promise.allSettled completes all replays before cleanup.",
+      "evidence": "waits for every replay before sibling-conflict cleanup",
+      "fix_commit": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 472,
+      "thread_id": "PRRT_kwDOUBlZSM60Z0zx",
+      "currently_resolved": false,
+      "path": "scripts/stack-parallelize.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/472#discussion_r4489711600"
+      ],
+      "disposition": "fixed",
+      "fix": "Skip filtering applies to clean changes as well as conflicts, restoring base contents or deleting only paths absent on base.",
+      "evidence": "clean skipped modification/addition; existing and deleted base conflict",
+      "fix_commit": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 472,
+      "thread_id": "PRRT_kwDOUBlZSM60Z0z5",
+      "currently_resolved": false,
+      "path": "scripts/stack-parallelize.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/472#discussion_r4489711612"
+      ],
+      "disposition": "fixed",
+      "fix": "--no-commit and index emptiness recognize already-applied and filtered-only commits without a false failure.",
+      "evidence": "filtered-only and already-applied empty commits",
+      "fix_commit": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 473,
+      "thread_id": "PRRT_kwDOUBlZSM60tpDG",
+      "currently_resolved": false,
+      "path": ".gitleaksignore",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/473#discussion_r4498157439"
+      ],
+      "disposition": "not_reproduced_on_exact_ci_version",
+      "finding": "Claimed matching of the scanner's own ignore fingerprints.",
+      "evidence": "Pinned gitleaks8.24.2 dir full PRtree8.88MB exit0/0findings; isolated original ignore and renamed fingerprints.txt also0findings. Six historic fingerprints individually verified as pinned action SHAs, a synthetic test literal and a documentation comment.",
+      "action": "No path allowlist added; reject unsupported current-version finding with scan proof. gitleaks-before.json=[]",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM60ttYB",
+      "currently_resolved": true,
+      "path": "packages/jobs/src/supervisor.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4498187098"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM60ttYE",
+      "currently_resolved": true,
+      "path": "packages/jobs/src/supervisor.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4498187104"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM60tvVG",
+      "currently_resolved": true,
+      "path": "packages/jobs/src/supervisor.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4498200298"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM60tvVM",
+      "currently_resolved": true,
+      "path": "tests/jobs/shell-capability.test.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4498200307"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM60twng",
+      "currently_resolved": true,
+      "path": "packages/jobs/src/supervisor.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4498208972"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM60z94t",
+      "currently_resolved": true,
+      "path": "packages/jobs/src/supervisor.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4500870915"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM600B9M",
+      "currently_resolved": true,
+      "path": "packages/jobs/src/supervisor.js",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4500898815"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 474,
+      "thread_id": "PRRT_kwDOUBlZSM600B9Q",
+      "currently_resolved": true,
+      "path": "tests/jobs/shell-capability.test.mjs",
+      "comment_urls": [
+        "https://github.com/GroepOnline/chefgroep-commander/pull/474#discussion_r4500898820"
+      ],
+      "disposition": "existing_resolution_independently_validated",
+      "evidence": "Complete supervisor and shell tests reviewed; 105/105 jobs tests and15/15 shell tests pass, all0skipped. Both prepareExec and direct spawnSync enforce capability before registration.",
+      "additional_fix": "uutils0.10.0 still reparses split-string after legacy - and/or assignments:7 benign real-shell reproductions now denied; 7 negative and3 data-argument positive cases added in9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28.",
+      "review_section": "ci_shell_and_replay"
+    },
+    {
+      "pr": 475,
+      "path": "packages/gateway/src/oauth.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_semantic_error_type",
+      "independent_assessment": "UnknownSigningKeyError is an intentional instanceof discriminator for bounded JWKS refresh; not an unnecessary empty data class.",
+      "thread_id": "PRRT_kwDOUBlZSM601qnY",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 477,
+      "path": "tests/gateway/operator-auth-races.test.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "false_positive_verified",
+      "independent_assessment": "The reassigned test clock is declared with let; the affected race executes successfully in the final gateway suite.",
+      "thread_id": "PRRT_kwDOUBlZSM601zlR",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 477,
+      "path": "tests/gateway/operator-auth-races.test.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "false_positive_verified",
+      "independent_assessment": "The reassigned test clock is declared with let; the affected logout/refresh race executes successfully.",
+      "thread_id": "PRRT_kwDOUBlZSM601zlX",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 477,
+      "path": "packages/operator-web/src/pages.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_safe_fallback",
+      "independent_assessment": "Malformed retry URLs retain the fixed /connect fallback; empty catch does not suppress an authorization or execution failure.",
+      "thread_id": "PRRT_kwDOUBlZSM601zlc",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 477,
+      "path": "packages/gateway/src/web-app.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "validated_in_final_stack",
+      "independent_assessment": "Cookie builder always sets HttpOnly/SameSite/Path; configured HTTPS uses Secure __Host- cookies. HTTP is admitted only for actual loopback; origin regressions verify denial before side effects.",
+      "thread_id": "PRRT_kwDOUBlZSM601zlk",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 477,
+      "path": "packages/gateway/src/web-app.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "validated_in_final_stack",
+      "independent_assessment": "Session and login cookies share the secure cookie builder. #480 origin enforcement rejects remote/spoofed loopback browser routes; HTTPS proxy and host-prefix tests pass.",
+      "thread_id": "PRRT_kwDOUBlZSM601zln",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 477,
+      "path": "packages/gateway/src/web-app.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "rollout_condition_not_code_fixed",
+      "independent_assessment": "Global pending-login cap and TTL bound memory; session expiry and browser binding are verified. Public login admission can still be exhausted. Live ingress rate/abuse controls must be demonstrated before rollout; no proxy-header trust or per-IP limiter was invented.",
+      "thread_id": "PRRT_kwDOUBlZSM60110U",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 477,
+      "path": "packages/gateway/src/web-app.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "fixed_in_later_stack_layer",
+      "independent_assessment": "Snapshot and account reads send X-Commander-Session from the rendered CSRF binding. Replacement-cookie reads from old tabs fail closed, including account endpoint outages; unit and browser cases pass.",
+      "thread_id": "PRRT_kwDOUBlZSM6012z8",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/components.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_safe_fallback",
+      "independent_assessment": "Invalid filter JSON falls back to an unfiltered read-only view; values remain literal text and do not select execution authority.",
+      "thread_id": "PRRT_kwDOUBlZSM601zsw",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/components.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_intentional_noop",
+      "independent_assessment": "No-op disposer is required when navigation controls are absent; no listener was installed on this path.",
+      "thread_id": "PRRT_kwDOUBlZSM601ztb",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/app.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_intentional_noop",
+      "independent_assessment": "Public pages have no private snapshot controller. Placeholder clearPrivateView is replaced only when an authenticated controller exists.",
+      "thread_id": "PRRT_kwDOUBlZSM601zti",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/components.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_intentional_noop",
+      "independent_assessment": "No-op disposer for pages with no workspace views is intentional and matches the mount/unmount contract.",
+      "thread_id": "PRRT_kwDOUBlZSM601ztq",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/components.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_style_only",
+      "independent_assessment": "Internal table-cell helper has five explicit inputs. No correctness/security defect reproduced; unnecessary API refactor was avoided.",
+      "thread_id": "PRRT_kwDOUBlZSM601ztw",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/pages.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "false_positive_current_call_sites",
+      "independent_assessment": "Gateway supplies bounded static Dutch error messages instead of upstream exception text. Rendering escapes text and rejects foreign retry URLs; secret-marker/error-rendering tests pass.",
+      "thread_id": "PRRT_kwDOUBlZSM601zt1",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/snapshot.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "fixed_by_481_verified",
+      "independent_assessment": "Optional account timeout preserves the decoded fresh snapshot and clears stale account details. Unauthorized/changed identity, generation supersession and disposal remain fail-closed.",
+      "thread_id": "PRRT_kwDOUBlZSM6012fV",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/app.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "fixed_by_481_verified",
+      "independent_assessment": "Refresh uses aria-busy/aria-disabled without dropping native keyboard focus; repeated activation while busy is ignored. Real desktop/mobile browser assertions pass.",
+      "thread_id": "PRRT_kwDOUBlZSM6012fY",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/snapshot.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "fixed_by_481_verified",
+      "independent_assessment": "Duplicate account-deadline finding: final decoder/controller tests confirm fresh snapshot retention, no stale account metadata and no unauthorized revival.",
+      "thread_id": "PRRT_kwDOUBlZSM6012-i",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/snapshot.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "fixed_by_481_verified",
+      "independent_assessment": "Duplicate account-abort finding: optional account failure does not discard a validated observation; authorization failures still clear it.",
+      "thread_id": "PRRT_kwDOUBlZSM6013S0",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 478,
+      "path": "packages/operator-web/src/components.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "reopened_in_independent_audit_then_fixed",
+      "independent_assessment": "GitHub resolved=true/outdated=false was not evidence of a fix. Direct /app#access and reload still hid heading/refresh at #481. Reproduced in Chromium at both widths; fixed in d45120e with pageshow activation and browser regressions.",
+      "thread_id": "PRRT_kwDOUBlZSM6013S1",
+      "review_section": "auth_and_web"
+    },
+    {
+      "pr": 480,
+      "path": "tests/browser/operator-web.test.mjs",
+      "github_resolved": true,
+      "github_outdated": false,
+      "disposition": "accepted_synthetic_loopback_fixture",
+      "independent_assessment": "HTTP listener is a synthetic loopback browser test with no live credentials. Production remote browser routes require configured HTTPS and Secure host cookies; separate origin tests enforce that boundary.",
+      "thread_id": "PRRT_kwDOUBlZSM602MnZ",
+      "review_section": "auth_and_web"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM601uFh",
+      "pr": 476,
+      "path_at_review": "tests/graph/runtime.test.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "Unexpected resident-handler invocation throws instead of using empty test bodies.",
+      "tests": ["graph-node22-34", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM601uFk",
+      "pr": 476,
+      "path_at_review": "tests/graph/runtime.test.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "Unexpected resident-handler invocation throws instead of using empty test bodies.",
+      "tests": ["graph-node22-34", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM601vaP",
+      "pr": 476,
+      "path_at_review": "packages/graph/src/worker.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "405 Allow is GET for /graph and POST for /graph/plan.",
+      "tests": ["graph-node22-34", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM601wPQ",
+      "pr": 476,
+      "path_at_review": "packages/graph/src/worker.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "405 Allow is GET for /graph and POST for /graph/plan.",
+      "tests": ["graph-node22-34", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM601wPS",
+      "pr": 476,
+      "path_at_review": "packages/graph/src/worker.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "Count streamed UTF-8 bytes before JSON parsing, cancel oversized input, reject malformed UTF-8 and invalid Content-Length. Cover absent/lying lengths and split multibyte characters.",
+      "tests": ["graph-node22-34", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM601xSA",
+      "pr": 476,
+      "path_at_review": "docs/adr/ADR-0024-serverless-graph-control-plane.md",
+      "status": "fixed_and_verified",
+      "disposition": "already_fixed_at_source_head",
+      "fix": "45ec54c already assigns optional identity and durable audit to the host. Kept this wording and moved the graph ADR to 0025.",
+      "tests": ["source-review-476", "graph-node22-34", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM601xSG",
+      "pr": 476,
+      "path_at_review": "docs/OPERATING-MODEL.md",
+      "status": "fixed_and_verified",
+      "disposition": "already_fixed_at_source_head",
+      "fix": "45ec54c already distinguishes the non-executing graph walk from the existing gateway handoff to commanderd. Preserved that distinction.",
+      "tests": ["source-review-476", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM6025qd",
+      "pr": 476,
+      "path_at_review": "docs/adr/ADR-0026-graph-walk-hash-chain.md",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "ADR-0027 specifies the six sorted JSON fields, UTF-8, lowercase SHA-256, null control-device value, and a reproducible preimage/digest vector independently calculated with Python hashlib.",
+      "tests": ["graph-node22-34", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602C9p",
+      "pr": 479,
+      "path_at_review": "scripts/bench-commanderd.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "not_a_remote_path_traversal",
+      "fix": "--write is an explicit trusted local CLI output path, with no HTTP or untrusted remote input boundary. Preserve operator-selected paths; validate CLI arguments before measuring, reject failed/partial reports, and atomically replace successful baselines.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602DgZ",
+      "pr": 479,
+      "path_at_review": ".cursor/hooks/pre-commit-bench.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Normal Husky pre-commit checks the actual final/temporary Git index with NUL-delimited paths, rename expansion, finite Git timeouts, complete-report validation, and source fingerprints. -a, --include, --only, globs, wrappers, shell chains, and unusual filenames are tested with real commits.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602Dge",
+      "pr": 479,
+      "path_at_review": "scripts/bench-commanderd.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "End both cold-arm timings at close, before state cleanup. Failed/incomplete reports cannot overwrite a baseline; successful replacement is atomic.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602FBu",
+      "pr": 479,
+      "path_at_review": ".cursor/hooks/pre-commit-bench.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Normal Husky pre-commit checks the actual final/temporary Git index with NUL-delimited paths, rename expansion, finite Git timeouts, complete-report validation, and source fingerprints. -a, --include, --only, globs, wrappers, shell chains, and unusual filenames are tested with real commits.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602FBy",
+      "pr": 479,
+      "path_at_review": ".cursor/hooks/pre-commit-bench.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Normal Husky pre-commit checks the actual final/temporary Git index with NUL-delimited paths, rename expansion, finite Git timeouts, complete-report validation, and source fingerprints. -a, --include, --only, globs, wrappers, shell chains, and unusual filenames are tested with real commits.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602FB4",
+      "pr": 479,
+      "path_at_review": ".cursor/hooks/pre-commit-bench.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Normal Husky pre-commit checks the actual final/temporary Git index with NUL-delimited paths, rename expansion, finite Git timeouts, complete-report validation, and source fingerprints. -a, --include, --only, globs, wrappers, shell chains, and unusual filenames are tested with real commits.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602FB8",
+      "pr": 479,
+      "path_at_review": "scripts/bench-commanderd.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "Observe child close rather than exit before parsing stdout. Regression uses a real descendant retaining stdout after its parent exits.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602FB_",
+      "pr": 479,
+      "path_at_review": "scripts/bench-commanderd.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "Await owned process closure with bounded SIGTERM/SIGKILL handling before deleting state or beginning another sample. Ready failures clean up listeners; output capture is bounded.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602F1D",
+      "pr": 479,
+      "path_at_review": ".cursor/hooks/pre-commit-bench.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Normal Husky pre-commit checks the actual final/temporary Git index with NUL-delimited paths, rename expansion, finite Git timeouts, complete-report validation, and source fingerprints. -a, --include, --only, globs, wrappers, shell chains, and unusual filenames are tested with real commits.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602F1F",
+      "pr": 479,
+      "path_at_review": "scripts/bench-commanderd.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "Observe child close rather than exit before parsing stdout. Regression uses a real descendant retaining stdout after its parent exits.",
+      "tests": ["bench-git-node22-30", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602V_l",
+      "pr": 482,
+      "path_at_review": "docs/adr/ADR-0024-native-daemon-no-bus-graph.md",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "ADR-0028 now documents persistent native cleanup quarantine for every entry point (supervise-json, run-json and ordinary reconcile), while only Node-owned/ownerless jobs may remain running based on PID existence. It documents task consistency, ownership-safe live cleanup, readable runtime, blocked fresh work and the temporary explicit operator recovery procedure.",
+      "tests": ["native-holding-table", "native-full-suite", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjM",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjQ",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjW",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjf",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vji",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjl",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjn",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjo",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjr",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602vjv",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "cli_diagnostics_preserved_with_explicit_streams",
+      "fix": "Verification diagnostics are intentional CLI output. Use process.stdout/stderr instead of console while preserving failures; strict TLC and exact Rust-test checks prevent false success.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602yDE",
+      "pr": 482,
+      "path_at_review": ".cursor/hooks/reconcile-commit.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Husky inspects Git's real index and binds reconciliation sources/model/helpers to the verified skill fingerprint. The checks do not parse shell strings or rely on function-name diff context; Git calls fail closed with timeouts.",
+      "tests": ["bench-git-node22-30", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602yDL",
+      "pr": 482,
+      "path_at_review": ".cursor/hooks/reconcile-commit.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Husky inspects Git's real index and binds reconciliation sources/model/helpers to the verified skill fingerprint. The checks do not parse shell strings or rely on function-name diff context; Git calls fail closed with timeouts.",
+      "tests": ["bench-git-node22-30", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602yDX",
+      "pr": 482,
+      "path_at_review": ".cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+      "status": "fixed_and_verified",
+      "disposition": "fixed",
+      "fix": "Direct-statement latch isolates run_stdio, strips nested comments and Rust literals, requires direct reconcile and persistence of the same receiver before ReadyEvent, and rejects deferred closures/macros/conditional expressions. A real binary startup regression independently proves the startup/quarantine contract.",
+      "tests": ["reconcile-node-regressions", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602yHL",
+      "pr": 482,
+      "path_at_review": ".cursor/hooks/reconcile-commit.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Husky inspects Git's real index and binds reconciliation sources/model/helpers to the verified skill fingerprint. The checks do not parse shell strings or rely on function-name diff context; Git calls fail closed with timeouts.",
+      "tests": ["bench-git-node22-30", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602yHM",
+      "pr": 482,
+      "path_at_review": ".cursor/hooks/reconcile-commit.py",
+      "status": "fixed_and_verified",
+      "disposition": "replaced_with_actual_git_index_guard",
+      "fix": "Removed the new Cursor shell parser. Husky inspects Git's real index and binds reconciliation sources/model/helpers to the verified skill fingerprint. The checks do not parse shell strings or rely on function-name diff context; Git calls fail closed with timeouts.",
+      "tests": ["bench-git-node22-30", "reconcile-model", "node22-final-focused"],
+      "is_resolved_at_capture": false,
+      "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "review_section": "graph_benchmark_and_native"
+    },
+    {
+      "thread_id": "PRRT_kwDOUBlZSM602iUw",
+      "pr": 476,
+      "path_at_review": "docs/adr/ADR-0026-graph-walk-hash-chain.md",
+      "is_resolved_at_capture": true,
+      "is_outdated_at_capture": true,
+      "status": "independently_rechecked",
+      "disposition": "data_contract_confirmed_in_current_source",
+      "fix": "Current ADR-0027 explicitly requires the step list and plan.operation, plan.device_id, and plan.status (hashed as decision). runtime.chainWalk uses the same six closed preimage fields. The chain test reconstructs every step from those fields and verifies chain_head/audit_sha256; the added Python-derived control vector provides an independent fixed digest. The historical comment reports ec1c45c, while this assessment is based on the reviewed current files and passing tests.",
+      "evidence_files": [
+        "docs/adr/ADR-0027-graph-walk-hash-chain.md",
+        "packages/graph/src/runtime.js",
+        "tests/graph/chain.test.mjs"
+      ],
+      "candidate_sha": "18349ea2017182a8467bfc447527e0e15519c3e2",
+      "tests": ["source-review-476", "graph-node22-34", "node22-final-focused"],
+      "review_section": "graph_benchmark_and_native"
+    }
+  ],
+  "sections": {
+    "integration_and_sail": {
+      "repository": "GroepOnline/chefgroep-commander",
+      "review_date": "2026-11-07",
+      "integration_pr": 320,
+      "status": "prepared_not_pushed",
+      "source_heads": {
+        "320": "2b6513e4a5522f1ec747ab70cd5ba357ca149f91",
+        "444": "f938a44be02a8ebd4da189ec24a7893a594129b7",
+        "461": "cd8bfd0bdcafc4e6e6f83a1c76bd92064f59444b",
+        "463": "d26140f60c1e574d9bb8b784404abc21c62794d5"
+      },
+      "duplicate_assessment": {
+        "444": "All19 changed files inspected; 15 nongenerated files compared after normalization with the actual Prettier API. Fourteen identical; the remaining repo-process CodeFactor test is stronger on463 and is now made structural via parsed YAML. No unique behavior to lose; supersede444 through463 rather than creating a false ancestry merge."
+      },
+      "additional_findings": [
+        {
+          "area": "egress",
+          "finding": "Node normalized Socket arguments and inherited/nonenumerable request option semantics could evade guards.",
+          "fix": "Normalize only known internal shapes; merge URL and enumerable options; guard direct Socket methods and captured namespace functions.",
+          "evidence": "9/9 regressions on42a8c8f"
+        },
+        {
+          "area": "Sail",
+          "finding": "SDK contract drift and async cleanup/timeout races could misreport readiness, leak sessions, corrupt UTF8 output or erase error evidence.",
+          "fix": "SDK0.17.2 contract, ownership-checked cleanup, bounded full-operation deadline, combined64KiB output budget, deferred cancellation/close, UTF8 decode after byte collection, and final clock check.",
+          "evidence": "15/15 tests independently reviewed and executed; live paid API acceptance not performed."
+        }
+      ],
+      "remaining": [
+        "Verify final integrated tree with normal pre-push, exact supported Node versions and native/browser gates.",
+        "Publish existing PR320 and retire only proven preserved/duplicate source PRs.",
+        "Restore scoped Actions admission and verify actual exact-head required checks; billing may remain an external blocker.",
+        "Live Auth ingress/canary and opt-in Sail provider acceptance remain rollout gates."
+      ],
+      "review_scope": {
+        "320": {
+          "files": 41,
+          "commits_at_source": 29,
+          "scope": "All source changes, CI/prepush/source-discovery contracts, Sites integration, provenance, existing security fixes and current egress guard reviewed. Generated graph outputs are validated by regeneration. Final integrated Sites build/audit and broad gates remain pending."
+        },
+        "444": {
+          "files": 19,
+          "scope": "Complete duplicate comparison against463; 15 nongenerated files normalized using Prettier,14 identical, sole test difference strengthened during463 integration."
+        },
+        "461": {
+          "scope": "Complete adapter, SDK runtime, tests, configuration and runbook; exact SDK0.17.2 inspected. Independent semantic review and15/15 tests. No live paid sandbox created."
+        },
+        "463": {
+          "scope": "Complete source set including repository templates, label workflow, linter configuration and tests. Label permission fixed with real parsed-YAML regression."
+        }
+      },
+      "rollout_conditions": [
+        {
+          "area": "Auth ingress",
+          "status": "unproven_external_rollout_gate",
+          "known_contract": "Pending login cap512 and TTL600s bound memory and lifetime; they do not prove availability under unauthenticated admission pressure.",
+          "required_evidence": "Actual deployed ingress policy/version, no direct gateway bypass, trusted forwarded-header handling, and a controlled canary demonstrating continued legitimate operator login/logout/rotation while abusive login starts are rate-limited/challenged before gateway allocation. Never claim fixture browser tests or a per-IP threshold alone establish distributed-abuse resilience."
+        },
+        {
+          "area": "Sail",
+          "status": "unproven_live_provider_gate",
+          "known_contract": "Exact SDK0.17.2 and controlled mocked lifecycle/stream/cancellation contract proven.",
+          "required_evidence": "Actual configured app/network boundary and ownership/expiry/termination readback from the intended sandbox provider before using this opt-in fabric in production."
+        }
+      ],
+      "prepared_merges": {
+        "shell": "6f51ccaa06a0ebba7927e4f907518bdb3bd461e2",
+        "auth_web": {
+          "git_commit": "f09c4be679f99353a6042480834c0aa08d13ab53"
+        },
+        "sail": "d89224ce8f8ae3276ff6a1dd1a8235826cf97449",
+        "stack_replay": "db1e96a18287a3703d0edbeb1183c4172c53d8bb",
+        "graph_and_bench": "a1ce264a683b5221cbea4132f86d81913f10d6b4",
+        "native_ownership": "1009f697de2fd84cff50f5495d3c11a5fa97d408",
+        "native_js": "a4256e4b8b7af1404f011b709e9d6b307c1de346"
+      },
+      "independent_review": {
+        "reviewer": "ci_route",
+        "scope": [
+          "egress classification against actual Node22.23.2 net/HTTP source",
+          "captured pre-patch connect, normalized Socket arguments, custom lookup, enumerable URL overrides",
+          "integrated auth/SPACE code versus graph additions"
+        ],
+        "result": "No remaining blocker found; gateway auth/SPACE differences are formatting only beyond the explicit graph metadata/handoff additions; existing9egress regressions appropriate."
+      },
+      "dependency_validation": {
+        "runtime": "Node22.23.2",
+        "sites": {
+          "build": "passed",
+          "audit_total": 0,
+          "lock_sha256": "d10c07f2dc714fe358362b4ee2fdb7f1206fdaa86367e0aa7df0f10b0b37cf33",
+          "output": "dist/server/wrangler.json",
+          "log": "/home/ubuntu/work/20261107-commander-sites-validation.log",
+          "audit": "/home/ubuntu/work/20261107-commander-sites-audit.json"
+        },
+        "root": {
+          "audit_total": 0,
+          "lock_sha256": "f20f8a5737e00fb9cdf03771ea75a50413027ed7c6c8bec4a73ff17cced381d5",
+          "audit": "/home/ubuntu/work/20261107-commander-root-audit.json"
+        },
+        "worker": {
+          "audit_total": 0,
+          "lock_sha256": "f0d53049eaf172503088bfb407109467e1966c4132b9f9cf747f36ecfdff89e4",
+          "audit": "/home/ubuntu/work/20261107-commander-worker-audit.json"
+        }
+      },
+      "native_binary_readback": {
+        "head": "1009f697de2fd84cff50f5495d3c11a5fa97d408",
+        "runtime": "Node22.23.2",
+        "source_sha256": "057c2eea19b66edb77545d6ad8eedb3dc6dcdd5585e0941c56ccc92d529438b2",
+        "binary_sha256": "a7e76db5d2676873ea576ba7968794c3849ee68d1d48b136b0a58042e896314a",
+        "binary_bytes": 3469880,
+        "meaning": "Measured release binary copied into ignored root target only after content fingerprint and binary hash matched; enables real native integration checks in final suite."
+      },
+      "independent_native_js_review": {
+        "source": "ci-native-js-independent-review.json",
+        "head": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba",
+        "result": "accepted; 20/20 tests and independent real-child EPIPE/watchdog reproductions pass"
+      }
+    },
+    "ci_shell_and_replay": {
+      "repository": "GroepOnline/chefgroep-commander",
+      "review_date": "2026-11-07",
+      "shell_fix": "9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28",
+      "stack_fix": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+      "evidence_root": "/home/ubuntu/work/20261107-commander-review-ci-evidence",
+      "prs": [
+        {
+          "pr": 359,
+          "source_head": "4c8f970a9f2875a15448dc886fc10fa4c94c352c",
+          "scope": "Three workflow retention values changed to7days only; parsed YAML structural comparison passed.",
+          "status": "reviewed; central documentation fix pushed and verified on existing ci-runners PR 44",
+          "doc_commit_local": "c5f87252153ef0b6864f2ecc84bc52c876d1f82e",
+          "doc_current_remote_head": "c5f87252153ef0b6864f2ecc84bc52c876d1f82e",
+          "doc_remote_patch_present": true,
+          "doc_proof": "After preserving concurrent a95e618 changes, inventory and OCI source validators, 184 Python unittests and diff check passed again. Normal fast-forward push succeeded. Independent Composio PR/content readback and git ls-remote confirm exact head and doc blob. Immediate stale GraphQL readback was resolved by these independent checks.",
+          "doc_remote_blob": "34db36e370ea41898c0f08d4e8a390b906752ad2"
+        },
+        {
+          "pr": 462,
+          "source_head": "46da12baee60b2607f573c9da3488f7a9e84b8df",
+          "thread_count": 0,
+          "scope": "All47lines reviewed. pull_request path filter selects only its own probe workflow; workflow_dispatch remains explicit. Same-repository PR guard, contents:read, timeout3minutes, ubuntu24.04 x64 and ubuntu24.04-arm ARM64 matrix. No checkout or secrets.",
+          "validation": "YAML unique-key parse, exact permissions/matrix/timeout checks and bash -n passed.",
+          "execution": "NOT RUN; no runner capacity or1GR-710acceptance claimed.",
+          "status": "reviewed; source-only supplemental probe"
+        },
+        {
+          "pr": 473,
+          "source_head": "5da1a6c2dd19d4ed2c4f004f2baf46b4a52e2bd0",
+          "scope": "All13lines and six historic gitleaks fingerprints reviewed; exact CI gitleaks8.24.2 directory scan.",
+          "status": "reviewed; self-match finding not reproduced; no broader allowlist"
+        },
+        {
+          "pr": 474,
+          "source_head": "b2ace08e1b373c60899844e328dc4f8153c7ef04",
+          "scope": "Full supervisor and shell tests reviewed; eight resolved threads independently validated; added uutils env option-boundary fix.",
+          "fix_commit": "9f9c8897a8b1ed817c7f5845c247c85f5ed4fd28",
+          "validation": "105/105jobs tests,15/15shell tests; normal hooks and380-file typecheck passed.",
+          "status": "prepared; root integrating"
+        },
+        {
+          "pr": 472,
+          "source_head": "a0e8a8c81ae97eb236051b27a8584b1b5fee4bb4",
+          "scope": "All338original script lines and131test lines reviewed; six threads fixed: isolated owned worktrees, pinned inputs, clean/conflicted skips, empty commits, actual hooks, allSettled cleanup, atomic ref CAS with symbolic-kind guard under Git prepare locks.",
+          "validation": "Original baseline 3 pass / 13 fail; final 20/20 passed with 0 skips in 4.50 seconds on official Node 22.23.2. Normal commit hooks passed lint-staged, graph generation/current check and 385-file typecheck. Includes real Git, actual installed Husky, ref transaction locks, symbolic-ref conversion and hook deletion/directory regressions.",
+          "final_amend_status": "Completed with normal hooks; exact final SHA recorded.",
+          "directory_hook_variant": "Regular-file guard verified by test a directory cannot replace a required Husky source hook.",
+          "status": "prepared; root integrating",
+          "fix_commit": "6bc6531cb752393d569e02c0aced8b339d50a68b",
+          "test_log": "stack-final20-resumed.log",
+          "commit_log": "stack-final-commit-resumed.log"
+        }
+      ],
+      "stack_final_process": null,
+      "stack_fix_status": "Final local commit verified after reboot: 20/20 tests, no skips, normal Husky hooks and 385-file typecheck passed on Node 22.23.2."
+    },
+    "auth_and_web": {
+      "schema_version": 1,
+      "date": "2026-11-07",
+      "repository": "GroepOnline/chefgroep-commander",
+      "intended_integration_pr": 320,
+      "status": "Voorbereid; local commits verified, parent owns integration and required CI",
+      "review_scope": {
+        "ordered_prs": [
+          {
+            "number": 475,
+            "head_reviewed": "b4be42c07acc29255045a676afd61bab8a1dddd7",
+            "thread_count": 1,
+            "github_resolved_count": 1
+          },
+          {
+            "number": 477,
+            "head_reviewed": "fc03cbb40870cc45954e34ea80490d3d255a9496",
+            "thread_count": 7,
+            "github_resolved_count": 7
+          },
+          {
+            "number": 478,
+            "head_reviewed": "ff637957c74c7ee9aca6bfc9d5e0a6cd42a61d19",
+            "thread_count": 11,
+            "github_resolved_count": 11
+          },
+          {
+            "number": 480,
+            "head_reviewed": "7f0e1fb7fa142377620c25c44aa460b0f772bc19",
+            "thread_count": 1,
+            "github_resolved_count": 1
+          },
+          {
+            "number": 481,
+            "head_reviewed": "5c5c7d4daa77e708bdfa5f5752932b0587dc6396",
+            "thread_count": 0,
+            "github_resolved_count": 0
+          }
+        ],
+        "base_main": "ec3e4cf627aabb4e9ca1a4f5372207ef5221d90c",
+        "reviewed_chain_tip": "5c5c7d4daa77e708bdfa5f5752932b0587dc6396",
+        "fixed_tip": "d45120e0639139a8d7e5a62e8d721dca82289479",
+        "worktree": "bc-scan-2:/home/ubuntu/work/20261107-commander-review-auth",
+        "branch": "review/20261107-commander-auth",
+        "source_review": "Complete cumulative changed source/tests/docs and surrounding contracts at chain tip; intermediate obsolete implementations are assessed through the final dependent stack.",
+        "hand_reviewed_files": [
+          "docs/adr/ADR-0020-connect-ui-and-operator-dashboard.md",
+          "docs/adr/ADR-0024-registered-operator-auth-sessions.md",
+          "docs/ops/chefgroep-auth-commander-resource.md",
+          "docs/ops/commander-control-center-auth.md",
+          "package.json",
+          "packages/gateway/src/cli.mjs",
+          "packages/gateway/src/oauth.mjs",
+          "packages/gateway/src/server.mjs",
+          "packages/gateway/src/web-app.mjs",
+          "packages/operator-web/src/app.mjs",
+          "packages/operator-web/src/components.mjs",
+          "packages/operator-web/src/operator.css",
+          "packages/operator-web/src/pages.mjs",
+          "packages/operator-web/src/snapshot.mjs",
+          "scripts/operator-auth-registration.mjs",
+          "tests/browser/operator-web.test.mjs",
+          "tests/gateway/fixtures/operator-web-browser.mjs",
+          "tests/gateway/connect-web.test.mjs",
+          "tests/gateway/oauth.test.mjs",
+          "tests/gateway/operator-auth-races.test.mjs",
+          "tests/gateway/operator-auth-registration.test.mjs",
+          "tests/gateway/operator-auth-session.test.mjs",
+          "tests/gateway/operator-web-origin.test.mjs",
+          "tests/gateway/operator-web.test.mjs"
+        ],
+        "generated_outputs_verified": [
+          "docs/graph/agent-graph.json",
+          "docs/graph/agent-graph.html",
+          "wiki/Agent-Graph.md",
+          "wiki/Code-Graph.md"
+        ],
+        "generated_verification": "Normal pre-commit generation and --check; final fingerprint 7b7b3e7e88b93637814ebf95a94507e76d0dd58ea3faf36e7a6ec12485a29bb4"
+      },
+      "review_thread_summary": {
+        "github_resolved_observed": 20,
+        "github_unresolved_observed": 0,
+        "pr481_threads": 0,
+        "independently_reopened_in_audit": ["PRRT_kwDOUBlZSM6013S1"],
+        "github_thread_state_mutations_performed": false,
+        "runtime_condition_retained": ["PRRT_kwDOUBlZSM60110U"]
+      },
+      "fix_commits": [
+        {
+          "sha": "bc54d16b471732270b560b42f4d2c47183448978",
+          "subject": "fix(web): fence session expiry and stale logout responses",
+          "changes": [
+            "Recheck absolute session lifetime and map identity before and after awaited validation/rotation.",
+            "Reject stale logout after reading the body, preserving a replacement login cookie."
+          ],
+          "new_regression_tests": [
+            {
+              "name": "the absolute session deadline is enforced after a pending access validation",
+              "before": "200/private snapshot after absolute deadline",
+              "after": "401, zero snapshot reads"
+            },
+            {
+              "name": "the absolute session deadline is enforced after a pending refresh exchange",
+              "before": "200/private snapshot after absolute deadline",
+              "after": "401, zero snapshot reads, no expired-session token introspection"
+            },
+            {
+              "name": "a delayed logout body cannot clear a newer login cookie from another tab",
+              "before": "302 with cookie-clearing response from old logout",
+              "after": "403 without Set-Cookie; replacement session remains usable"
+            }
+          ]
+        },
+        {
+          "sha": "d45120e0639139a8d7e5a62e8d721dca82289479",
+          "subject": "fix(web): restore controls after fragment navigation and reload",
+          "thread": "PRRT_kwDOUBlZSM6013S1",
+          "changes": [
+            "Restore heading/focus/scroll on initial pageshow after native fragment scrolling; remove listener on disposal.",
+            "Extend real browser lifecycle tests with direct fragment entry and reload at 1280px and 390px.",
+            "Use a 90-second per-test browser deadline and 15-second navigation budget on approved fleet; interaction budget remains 5 seconds.",
+            "Normal repository formatter also reformatted pre-existing component code."
+          ],
+          "reproduction": {
+            "mobile_390": {
+              "scroll_y": 296,
+              "heading_top": -197,
+              "refresh_top": -106.25
+            },
+            "desktop_1280": {
+              "scroll_y": 212,
+              "heading_top": -93,
+              "refresh_top": -93
+            },
+            "same_failure_on_reload": true
+          },
+          "regression_before": "Direct-link heading viewport assertion failed on bc54d16; original #481 also reproduced with synthetic browser fixture."
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "baseline_gateway",
+          "sha": "5c5c7d4daa77e708bdfa5f5752932b0587dc6396",
+          "passed": 109,
+          "failed": 0,
+          "skipped": 0,
+          "log": "bc-scan-2:/tmp/commander-auth-review-baseline.log"
+        },
+        {
+          "kind": "new_races_red",
+          "baseline_sha": "5c5c7d4daa77e708bdfa5f5752932b0587dc6396",
+          "passed": 6,
+          "failed": 3,
+          "log": "bc-scan-2:/tmp/commander-auth-races-red.log"
+        },
+        {
+          "kind": "new_races_green",
+          "passed": 9,
+          "failed": 0,
+          "log": "bc-scan-2:/tmp/commander-auth-races-green.log"
+        },
+        {
+          "kind": "final_gateway_exact_head",
+          "sha": "d45120e0639139a8d7e5a62e8d721dca82289479",
+          "passed": 112,
+          "failed": 0,
+          "skipped": 0,
+          "duration_ms": 48257.341544,
+          "runtime": "Node 22 launcher; exact patch version was not emitted by this run",
+          "log": "bc-scan-2:/tmp/commander-auth-head-tests.log"
+        },
+        {
+          "kind": "final_browser_exact_head",
+          "sha": "d45120e0639139a8d7e5a62e8d721dca82289479",
+          "passed": 6,
+          "failed": 0,
+          "skipped": 0,
+          "duration_ms": 103418.165562,
+          "runtime": "Node v22.22.3; live launcher PID 2846329 executable verified",
+          "browser": "Chromium 155.0.8059.39 headless, 1280px/390px",
+          "playwright_core": "1.65.0",
+          "log": "bc-scan-2:/tmp/commander-auth-head-browser.log",
+          "scope": "Real Chromium against synthetic local issuer/gateway fixtures; not live ChefGroep Auth acceptance."
+        },
+        {
+          "kind": "minimum_node_gateway_exact_head",
+          "sha": "d45120e0639139a8d7e5a62e8d721dca82289479",
+          "runtime": "Explicit official Node v22.22.1 executable, --version emitted into log",
+          "status": "unavailable_after_host_restart",
+          "log": "bc-scan-2:/tmp/commander-auth-head-node22-minimum.log",
+          "note": "The additional exact-minimum run was not read before the host restarted. Its /tmp log was absent on the recovered host; no pass result is claimed. Parent owns new final-integrated-head Node 22.22.1 validation."
+        },
+        {
+          "kind": "normal_precommit",
+          "sha": "bc54d16b471732270b560b42f4d2c47183448978",
+          "status": "passed",
+          "source_files_checked": 385,
+          "runtime": "Node v26.10.0 chosen by npm ancestor bin; supplemental evidence, not Node22 certification",
+          "log": "bc-scan-2:/tmp/commander-auth-review-commit-final.log"
+        },
+        {
+          "kind": "normal_precommit",
+          "sha": "d45120e0639139a8d7e5a62e8d721dca82289479",
+          "status": "passed",
+          "source_files_checked": 385,
+          "runtime": "Node v22.22.3 via isolated node_modules/.bin/node pin",
+          "checks": [
+            "lint-staged/prettier",
+            "graph staging agreement",
+            "graph generation",
+            "graph --check",
+            "ESM exports/manifests/ADR uniqueness/source syntax"
+          ],
+          "log": "bc-scan-2:/tmp/commander-auth-browser-commit.log"
+        }
+      ],
+      "rollout_conditions": [
+        {
+          "thread": "PRRT_kwDOUBlZSM60110U",
+          "code_proves": [
+            "bounded pending login/session maps",
+            "login TTL and pruning",
+            "absolute session expiry after asynchronous boundaries",
+            "browser-bound login state and session isolation"
+          ],
+          "still_required": "Concrete configured and exercised public-ingress login rate/abuse admission control; show excessive unauthenticated starts are constrained while legitimate operator login remains possible. No live ingress evidence was produced by this review."
+        },
+        {
+          "still_required": "Required GitHub Actions checks on the final integrated #320 HEAD; local tests and third-party review checks are not substitutes."
+        },
+        {
+          "still_required": "Explicit owner-admitted browser client/callback/resource/scope, actual issuer/HTTPS configuration, real Auth rotation/logout acceptance and canary/runtime readback before deployment."
+        }
+      ],
+      "boundaries": {
+        "github_push_merge_or_review_mutations": 0,
+        "live_auth_client_registration_or_service_changes": 0,
+        "production_or_paid_provisioning": 0,
+        "browser_execution": "Headless approved bc-scan-2 only",
+        "udo_accessed": false,
+        "no_live_acceptance_claim": true
+      },
+      "parent_handoff": "Merge/replay #475 -> #477 -> #478 -> #480 -> #481, then bc54d16 -> d45120e. Parent owns #320 conflict resolution, final Node22 matrix and CI/rollout gates.",
+      "ingress_acceptance_contract": {
+        "status": "Proposed rollout criterion; not executed and no current ingress configuration verified",
+        "thread": "PRRT_kwDOUBlZSM60110U",
+        "reviewed_candidate_limits": {
+          "pending_login_capacity": 512,
+          "pending_login_ttl_seconds": 600,
+          "capacity_rate_per_second_without_completion": 0.8533333333333334
+        },
+        "local_source_boundary": "The runbook paths are recorded below, but their full contents are not in the local outage snapshot. No network or runtime tests were performed for this contract.",
+        "runbooks": [
+          "docs/ops/commander-control-center-auth.md",
+          "docs/ops/chefgroep-auth-commander-resource.md"
+        ],
+        "configuration_receipt": [
+          "Record final deployed SHA, ingress policy revision, public HTTPS origin, registered exact callback/client/resource/scopes, and backend routing/affinity.",
+          "Prove every public login-start route traverses the configured admission policy; the gateway must not be directly reachable around it.",
+          "Document the trusted ingress identity boundary and prove client-supplied forwarding headers cannot select or evade admission identity.",
+          "Read back effective operator permissions and exercise denial of a capability outside the agreed operator role; no blanket all-capabilities grant as a registration workaround."
+        ],
+        "admission_requirement": [
+          "Existing configured ingress controls reject or challenge excessive starts before they allocate pending gateway state.",
+          "Bound the worst-case admitted incomplete starts in every 600-second window, including bursts, parallel replicas and in-flight overshoot, below the effective per-instance 512 capacity with explicit legitimate-login headroom.",
+          "Preserve admission for legitimate operators while abuse is constrained. A global limiter that only moves the shared denial to ingress is insufficient.",
+          "Per-IP or browser-cookie controls alone do not establish the distributed bound: multiple sources and cookie resets must be covered by the actual configured policy."
+        ],
+        "canary_scenarios": [
+          "Use an isolated canary with the same ingress policy and routing as the proposed deployment. Send more than 512 attempted starts without following authorization redirects or completing callbacks; do not load the real issuer unnecessarily.",
+          "Exercise one source, multiple distinct sources, cookie resets, forged forwarding headers, and an ordinary operator behind shared NAT; measure which starts are blocked at ingress and which reach the gateway.",
+          "During each abuse scenario complete a legitimate operator login, protected read, token rotation, and logout from a separate browser. Require no capacity-related denial of legitimate traffic and completion within the existing agreed service SLO.",
+          "Exercise both a burst and sustained attempts over the full 600-second pending-login lifetime; verify expiry recovery and repeat against the actual backend-affinity/restart behavior."
+        ],
+        "required_evidence": [
+          "Redacted ingress/backend correlation with configuration revision and deployed SHA, response status and admission decision/reason, admitted-start count, bounded pending-state peak and expiry recovery.",
+          "Successful real Auth/browser canary receipts for login, rotation, protected operation and logout under the declared abuse workload.",
+          "Do not persist access/refresh tokens, authorization codes, session cookies, state values or unredacted authentication URLs in the evidence."
+        ],
+        "fail_conditions": [
+          "Direct ingress bypass or spoofable admission identity.",
+          "Pending-map saturation, capacity-related denial to a legitimate operator, or a bound that ignores replica/burst/window behavior.",
+          "Unverified registration/scopes, blanket capability grants, missing negative authorization case, or absent real Auth acceptance evidence."
+        ],
+        "claim_limit": "Passing this scoped canary validates the declared configuration and abuse workload only; the present cap/TTL tests establish memory bounds and expiry, not public-ingress abuse protection."
+      },
+      "related_native_ownership_fix_disposition": "native-js-ownership-disposition.json"
+    },
+    "graph_benchmark_and_native": {
+      "updated_at": "2026-11-07T15:13:57.658540+00:00",
+      "scope": "Review/fixes for Commander PRs 476, 479, 482; root consolidates into existing PR 320. No child push or remote merge.",
+      "source_heads": {
+        "476": "45ec54c7e7e719c767268407bc1e04029b5005a4",
+        "479": "0e8488139cdc483ba4b0d7e6bc45355bb824db3b",
+        "482": "60aa4ce04cd198a76e6058a1276dc3fdecd1efef"
+      },
+      "candidate_shas": {
+        "graph": "18349ea2017182a8467bfc447527e0e15519c3e2",
+        "benchmark": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+        "native": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7"
+      },
+      "adr_mapping": {
+        "registered_operator_auth": 24,
+        "serverless_graph_control_plane": 25,
+        "source_graph_allowlist": 26,
+        "graph_hash_chain": 27,
+        "native_daemon_host": 28
+      },
+      "validation": {
+        "source-review-476": {
+          "status": "passed",
+          "details": "Complete graph source/tests and related gateway additions/ADR context reviewed; generated graph regenerated."
+        },
+        "graph-node22-34": {
+          "status": "passed",
+          "command": "node --test --test-reporter=spec tests/graph/*.test.mjs",
+          "runtime": "Node 22.22.3",
+          "tests": 34,
+          "pass": 34,
+          "log": "/tmp/commander-review-graph-tests.log",
+          "evidence_note": "Historical pre-restart run read at execution time. The temporary log was lost during host restart; superseded by durable node22-final-focused 77/77 validation."
+        },
+        "bench-git-node22-30": {
+          "status": "passed",
+          "command": "node --test --test-reporter=spec tests/ci/bench-commanderd.test.mjs tests/ci/commanderd-staging.test.mjs tests/ci/precommit-hook.test.mjs",
+          "runtime": "Node 22.22.3",
+          "tests": 30,
+          "pass": 30,
+          "log": "/tmp/commander-review-bench-tests-final.log",
+          "evidence_note": "Historical pre-restart run read at execution time. The temporary log was lost during host restart; superseded by durable node22-final-focused 77/77 validation."
+        },
+        "reconcile-node-regressions": {
+          "status": "passed",
+          "details": "Included in final77/77 fleet Node22.23.2 tests: direct-statement latch rejects deferred closures/macros; git-index binding includes imported helper, build/config, native entry points and native tests.",
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/node-and-skill-validation.log"
+        },
+        "reconcile-model": {
+          "status": "passed",
+          "invariants": [
+            "NativeCleared",
+            "NodeUntouched",
+            "TaskFollows",
+            "TerminalTaskUntouched",
+            "StickyCleanup",
+            "FreshWorkBlocked"
+          ],
+          "states_generated": 9216,
+          "distinct_states": 6912,
+          "negative_controls": {
+            "ReconcileBroken.cfg": {
+              "invariant": "NativeCleared",
+              "exit": 12
+            },
+            "ReconcileTaskBroken.cfg": {
+              "invariant": "TaskFollows",
+              "exit": 12
+            },
+            "ReconcileCleanupBroken.cfg": {
+              "invariant": "StickyCleanup",
+              "exit": 12
+            }
+          },
+          "exact_rust_tests": 6,
+          "source_sha256": "cb15026e4d6056a8e66e7454e138be0ddf13ad9c32370cb84c432ae4c9100c28",
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/reconcile-validation.log",
+          "proof_limit": "TLC proves bounded ledger state transitions across two restarts; actual startup and ownership behavior are separately checked by the six named Rust tests. No OS isolation backend is claimed."
+        },
+        "native-holding-table": {
+          "status": "passed",
+          "combinations": 1152,
+          "details": "Owner/PID/job/task/link table, terminal/non-native record preservation, task consistency, persistent cleanup marker and repeated-start idempotence. Also selected and passed exactly once by the reconciliation helper.",
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/reconcile-validation.log"
+        },
+        "native-full-suite": {
+          "status": "passed",
+          "runtime": "Rust1.98.0 Linux arm64",
+          "unit_tests": 56,
+          "integration_tests": 1,
+          "failed": 0,
+          "ignored": 0,
+          "commands": [
+            "cargo fmt --all -- --check",
+            "cargo test --workspace --locked -- --test-threads=2",
+            "cargo clippy --workspace --all-targets --locked -- -D warnings"
+          ],
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/native-validation.log"
+        },
+        "baseline": {
+          "status": "passed",
+          "runtime": "v22.23.2",
+          "measured_at": "2026-11-07T15:10:37.913Z",
+          "source_sha256": "057c2eea19b66edb77545d6ad8eedb3dc6dcdd5585e0941c56ccc92d529438b2",
+          "binary_sha256": "a7e76db5d2676873ea576ba7968794c3849ee68d1d48b136b0a58042e896314a",
+          "binary_path": "/home/ubuntu/work/20261107-commander-review-graph-bench/target/release/commanderd",
+          "bytes": 3469880,
+          "complete_pairs": 5,
+          "errors": [],
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/final-baseline.log",
+          "interpretation": "Fresh measured baseline only. Both cold arms include startup; commanderd also parses a request and persists its ledger. This is not equivalent feature work, hot execution, or proof of an optimization speedup."
+        },
+        "node22-final-focused": {
+          "status": "passed",
+          "runtime": "Node22.23.2",
+          "pass": 77,
+          "tests": 77,
+          "skipped": 0,
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/node-and-skill-validation.log",
+          "coverage": "Graph, benchmark, actual Git index, reconcile helper/latch and precommit ordering"
+        },
+        "skill-validator": {
+          "status": "passed",
+          "details": "Official quick_validate.py run against actual owning repository .cursor/skills/verify-commanderd-reconcile, reported Skill is valid.",
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/node-and-skill-validation.log"
+        },
+        "independent-native-source-review": {
+          "status": "passed",
+          "reviewer": "auth_web_review",
+          "details": "Independent read-only review of new native/model/gate semantics. Source-latch/input binding, shutdown outcome and moved-group findings corrected. Native execution proof remains separate."
+        },
+        "normal-commit-gates": {
+          "status": "passed",
+          "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+          "checks": [
+            "normal lint-staged formatter",
+            "native evidence matches actual Git index",
+            "graph index/worktree agreement",
+            "generated graph current",
+            "version sync",
+            "diff --check",
+            "syntax checks397files",
+            "ESM exports/manifests",
+            "ADR uniqueness"
+          ],
+          "graph_sha256": "5c2bb360bed0f8096a727a1cacd078ea7a22fbf0126391aeca41af72030e91fb",
+          "source_pr_ancestry": {
+            "45ec54c7e7e719c767268407bc1e04029b5005a4": true,
+            "0e8488139cdc483ba4b0d7e6bc45355bb824db3b": true,
+            "60aa4ce04cd198a76e6058a1276dc3fdecd1efef": true
+          },
+          "working_tree_clean": true,
+          "log": "/home/ubuntu/work/20261107-commander-review-graph-proof/native-commit.log"
+        }
+      },
+      "additional_findings": [
+        {
+          "pr": 476,
+          "severity": "security",
+          "finding": "Unbounded recursive nested-command validation can exhaust the stack; array-owned/accessor properties can escape intended envelope checks.",
+          "fix": "Iterative traversal with depth/node bounds, cycle/prototype checks and descriptors; reject accessors without executing them.",
+          "tests": ["graph-node22-34"]
+        },
+        {
+          "pr": 479,
+          "severity": "correctness",
+          "finding": "Existing benchmark has no reliable source-to-binary link and can claim success with incomplete samples or wrong CPU language.",
+          "fix": "Rebuild release with --locked, bind source/harness and binary digests, require complete five-pair series, report each CPU arm independently, record runtime/build/host, reject active preload instrumentation and detect input changes during measurement.",
+          "tests": ["bench-git-node22-30", "baseline"]
+        },
+        {
+          "pr": 479,
+          "severity": "workflow",
+          "finding": "The new Cursor stop hook starts permanent ambient principle/arena fanout, contrary to the host playbook and benchmark scope.",
+          "fix": "Remove only the newly introduced stop hook and shell parser; preserve normal Husky pre-commit/pre-push. Parent explicitly agreed to this disposition.",
+          "tests": ["bench-git-node22-30"]
+        },
+        {
+          "pr": 482,
+          "severity": "correctness",
+          "finding": "Native restart leaves running tasks beside already terminal/missing/unassigned jobs; the skill intentionally accepted TaskFollows failures.",
+          "fix": "Keep running tasks only with running linked jobs; preserve terminal tasks/non-native records. Require six faithful invariants, three independent negative controls, six exact Rust tests, bounded subprocesses, and temporary-state cleanup.",
+          "tests": ["native-holding-table", "native-full-suite", "reconcile-model"]
+        },
+        {
+          "pr": 482,
+          "severity": "verification",
+          "finding": "Substring latches and a zero-selected-tests cargo invocation could produce misleading verification.",
+          "fix": "Direct-call startup latch plus real binary startup regression, six exact named-test output assertions, pinned TLC digest, and evidence fingerprint binding all native crates, manifests/config, model/config/helpers and imported verification/staging helper. No regex-only semantic proof claim.",
+          "tests": ["reconcile-node-regressions", "reconcile-model"]
+        },
+        {
+          "pr": [476, 482],
+          "severity": "integration",
+          "finding": "ADR-0024 collides with auth PR477 and graph/native documentation.",
+          "fix": "Agreed with auth/root: auth24, graph25, allowlist26, hashchain27, native28; update cross-references and run ADR uniqueness gate."
+        },
+        {
+          "pr": 482,
+          "severity": "security",
+          "status": "fixed_and_verified",
+          "finding": "Stored PGIDs may be reused; try_wait reaped live child leaders before group cleanup, defeating claimed ownership. General reconcile could also clear native running state without cleanup quarantine.",
+          "fix": "Never signal historical PGIDs; persist backward-compatible cleanup_pending across all startup entry points; block spawn/running task while allowing runtime inspection. waitid(WNOWAIT) plus getpgid validates owned, unreaped child before signals, direct owned child signal closes group-move race before wait. Ownership failure persists quarantine; shutdown claims cancellation only for confirmed outcomes.",
+          "tests": ["native-holding-table", "native-full-suite", "reconcile-model"],
+          "evidence_files": [
+            "crates/commanderd/src/runtime.rs",
+            "crates/commanderd/src/process.rs",
+            "crates/commanderd/src/main.rs",
+            "crates/commanderd/tests/startup_quarantine.rs"
+          ],
+          "limitation": "After a crash, safe cleanup requires independent operator verification and an offline ledger acknowledgement; no new ownership/isolation backend or API was added.",
+          "primary_reference": "https://man7.org/linux/man-pages/man2/waitid.2.html",
+          "candidate_sha": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7"
+        }
+      ],
+      "remaining": "Root integrates/pushes existing PR320 and verifies required remote CI. After an actual crash, historical native workloads require the documented independent operator cleanup and offline ledger acknowledgement; the safe fix blocks fresh work until that evidence exists. This is a temporary operational limitation, not an automatic cleanup claim. The native_js_followup section records the completed JS fixes at 40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba, with 20/20 tests and independent real-child checks.",
+      "coverage": {
+        "open_threads": 34,
+        "resolved_threads_independently_rechecked": 1,
+        "total_threads": 35
+      },
+      "recovery": {
+        "status": "complete; recovered through existing edge SSH after external host restart",
+        "last_proven_head": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+        "worktree": "/home/ubuntu/work/20261107-commander-review-graph-bench",
+        "pending_pid": null,
+        "pending_operation": null,
+        "pending_log": null,
+        "native_patch": "/workspace/scratch/90c1cee3525b/graph-bench-native-pending.patch",
+        "native_bundle": "/workspace/scratch/90c1cee3525b/graph-bench-native-pending.tar.gz",
+        "native_source_applied_on_fleet": true,
+        "native_patch_sha256": "d3cf9b3a2d62dcd9ab514592e822c0de3136fe2954d37319f99e558f4a9a8c0e",
+        "final_evidence": "/workspace/scratch/90c1cee3525b/graph-bench-final-evidence.json",
+        "final_remote_receipt": "/home/ubuntu/work/20261107-commander-review-graph-proof/final-slice-receipt.json"
+      },
+      "reviewed_source_scope": "Complete source PR476/479/482 diffs, review threads, and necessary native ownership/caller context. Generated graph/wiki outputs regenerated and checked. Original source PRs retained as ancestors.",
+      "reviewed_removed_paths": [
+        ".cursor/hooks/pre-commit-bench.py",
+        ".cursor/hooks/stop-fanout.py",
+        ".cursor/hooks/reconcile-commit.py",
+        ".cursor/hooks.json"
+      ]
+    },
+    "native_js_followup": {
+      "repository": "GroepOnline/chefgroep-commander",
+      "date": "2026-11-07",
+      "integration_pr": 320,
+      "status": "Voorbereid; three normal local commits complete, exact final HEAD passed 20/20 focused tests with zero skips and independent review accepted; parent integration/required CI pending",
+      "worktree": "bc-scan-2:/home/ubuntu/work/20261107-commander-review-native-js",
+      "branch": "review/20261107-commander-native-js",
+      "source_base": "60aa4ce04cd198a76e6058a1276dc3fdecd1efef",
+      "source_reference": {
+        "pr474": "b2ace08e1b373c60899844e328dc4f8153c7ef04",
+        "native_runner_blob": "54d8ed74a955a44a3a3dab6c6555b1456f68ce1d"
+      },
+      "commits": [
+        {
+          "sha": "701391e934f338d55790e8dbebd17938ba57857f",
+          "subject": "fix(jobs): preserve native watchdog cleanup ownership",
+          "normal_hooks": "passed on Node v22.23.2; graph generation/check and 381 source contracts",
+          "generated_graph": "ca8e540b012f3f5eecf81dcc653932eb84f55c03545120cff118e9c9e732f08f"
+        },
+        {
+          "sha": "708a358b98de5d00a755f9f783df8519a6a94d1f",
+          "subject": "fix(jobs): retain native cleanup markers across ledger updates",
+          "normal_hooks": "passed on Node v22.23.2; graph generation/check and 381 source contracts",
+          "generated_graph": "6419cf4336f4f7847f9bb998736b6b3d8241e6015f378503aa02eb278f9c1536"
+        },
+        {
+          "sha": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba",
+          "subject": "fix(jobs): handle native stdin failures without abandoning watchdog",
+          "normal_hooks": "passed on Node v22.23.2; normal Husky/lint-staged, graph index contract, generation/check, and 381 source contracts",
+          "generated_graph": "3eb8901db617a6fb160d70303431b1f10c43ccc8f281e4a5d323cb62ef96204b"
+        }
+      ],
+      "findings": [
+        {
+          "id": "native_js_historical_pgid",
+          "severity": "security",
+          "source": "packages/jobs/src/native-runner.js",
+          "reproduced": "The baseline hard watchdog SIGKILLed a separate test-owned process solely because a persisted record named its PGID.",
+          "fix": "Remove all ledger-PGID and raw controller-process-group signals. Terminate only the still-active owned Child handle; surface pending target cleanup explicitly."
+        },
+        {
+          "id": "native_js_late_success",
+          "severity": "correctness",
+          "source": "packages/jobs/src/native-runner.js",
+          "reproduced": "The baseline accepted a successful controller response after watchdog timeout had already begun.",
+          "fix": "After watchdog activation, reject with code NATIVE_CLEANUP_PENDING, cleanup_pending=true and native_cleanup_pending: prefix even if controller exit is zero; close owned pipes at the hard bound."
+        },
+        {
+          "id": "native_js_marker_preservation",
+          "severity": "security",
+          "source": [
+            "packages/jobs/src/runtime-ledger.js",
+            "packages/jobs/src/runtime-ledger-schema.js"
+          ],
+          "fix_status": "committed as 708a358b98de5d00a755f9f783df8519a6a94d1f; ordinary-writer regression tests passed",
+          "finding": "Cached Node metadata writers can overwrite a later native quarantine marker, and recordJob replaces the complete record without preserving the marker. Optional marker types were not validated.",
+          "fix": "Reload the validated persisted snapshot within each ordinary session/task/job write. Keep an existing true cleanup marker sticky when replacing a job, even when input supplies false; preserve the cleanup reason when no new reason is supplied. Validate the optional field as a boolean and reject newly corrupt persistence instead of overwriting it.",
+          "regressions": [
+            "stale recordSession preserves native marker and newly persisted records",
+            "stale recordTask preserves native marker and newly persisted records",
+            "recordJob cannot clear a true marker through ordinary replacement",
+            "legacy omission and both boolean values round-trip; malformed markers are rejected",
+            "stale writers cannot overwrite newly corrupt persistence"
+          ]
+        },
+        {
+          "id": "native_js_stdin_epipe",
+          "severity": "reliability",
+          "source": "packages/jobs/src/native-runner.js",
+          "found_by": "ci_route independent review",
+          "finding": "A large payload racing controller exit emits an unhandled stdin EPIPE, terminating the caller before it can observe cleanup status. A controller may also close stdin while remaining alive.",
+          "fix": "Record stdin stream errors without clearing the watchdog; reject after child close with cleanupPending taking priority. A live controller remains subject to owned SIGTERM/SIGKILL bounds.",
+          "fix_status": "committed as 40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba; all three cases passed on exact final HEAD",
+          "regressions": [
+            "controller exits before reading a 2 MiB payload",
+            "controller leaves stdin unread and exits on watchdog SIGTERM",
+            "controller closes fd 0 and remains alive until the watchdog terminates it"
+          ]
+        }
+      ],
+      "caller_review": {
+        "reviewed": [
+          "packages/jobs/src/native-runner.js",
+          "packages/jobs/src/commanderd-client.js",
+          "packages/jobs/src/runtime-ledger.js",
+          "packages/jobs/src/runtime-ledger-schema.js",
+          "packages/jobs/src/runtime-health.js",
+          "packages/tasks/src/native-runner.js",
+          "packages/gateway/src/server.mjs",
+          "packages/tasks/src/runner.js"
+        ],
+        "gateway": "Native execution and Node compatibility branches are chosen before invocation. A native spawn rejection is rethrown; it does not enter the Node branch.",
+        "task_runner": "A native spawn rejection yields a failed task; it does not start a Node job.",
+        "ready": "Native ready means transport readiness. The real-child JS fixture advertises cleanup_pending, rejects spawn, and continues to serve runtime inspection.",
+        "state_paths": "Gateway defaults use separate Node, native-run and native-task ledgers. Custom/shared state paths and sequential adapter use still require marker preservation; no claim of a new cross-process transaction protocol.",
+        "ordinary_task_events": "Reviewed actual start/run/error/cancel emitters: they carry an opened session ID directly or in evidence; synchronous reload does not introduce a null-session task in these callers."
+      },
+      "evidence_root": "bc-scan-2:/home/ubuntu/work/20261107-commander-review-native-js-evidence",
+      "evidence": [
+        {
+          "kind": "red",
+          "log": "native-ownership-red.log",
+          "runtime": "Node v22.23.2",
+          "source": "unmodified 60aa4ce native-runner with revised regressions",
+          "passed": 3,
+          "failed": 2,
+          "skipped": 0
+        },
+        {
+          "kind": "green_precommit",
+          "log": "native-ownership-green.log",
+          "runtime": "Node v22.23.2",
+          "source": "prepared JS patch before normal formatting/commit",
+          "passed": 7,
+          "failed": 0,
+          "skipped": 0,
+          "duration_ms": 6521.417555
+        },
+        {
+          "kind": "normal_commit",
+          "log": "native-ownership-commit.log",
+          "sha": "701391e934f338d55790e8dbebd17938ba57857f",
+          "status": "passed"
+        },
+        {
+          "kind": "marker_red",
+          "log": "native-marker-red.log",
+          "sha": "701391e934f338d55790e8dbebd17938ba57857f",
+          "source": "unmodified ledger implementation with revised tests",
+          "runtime": "Node v22.23.2",
+          "passed": 4,
+          "failed": 6,
+          "skipped": 0
+        },
+        {
+          "kind": "combined_green_precommit",
+          "log": "native-combined-green.log",
+          "source": "prepared marker follow-up on 701391e before normal formatting/commit",
+          "runtime": "Node v22.23.2",
+          "passed": 17,
+          "failed": 0,
+          "skipped": 0,
+          "duration_ms": 5950.354671
+        },
+        {
+          "kind": "normal_commit",
+          "log": "native-marker-commit.log",
+          "sha": "708a358b98de5d00a755f9f783df8519a6a94d1f",
+          "status": "passed"
+        },
+        {
+          "kind": "independent_epipe_red",
+          "log": "bc-scan-2:/home/ubuntu/work/20261107-commander-review-ci-evidence/native-stdin-review-7rw1xcfu/result.json",
+          "runtime": "Node v22.23.2",
+          "source": "708a358b98de5d00a755f9f783df8519a6a94d1f",
+          "outcome": "two independent driver processes crashed with rc1 and unhandled write EPIPE"
+        },
+        {
+          "kind": "epipe_red",
+          "log": "native-stdin-red-v2.log",
+          "runtime": "Node v22.23.2",
+          "source": "unmodified native-runner from 708a358 with three new real-child regressions",
+          "passed": 0,
+          "failed": 3,
+          "skipped": 0,
+          "duration_ms": 3213.313802
+        },
+        {
+          "kind": "epipe_green_precommit",
+          "log": "native-stdin-green.log",
+          "runtime": "Node v22.23.2",
+          "source": "prepared EPIPE patch on 708a358 before normal formatting/commit",
+          "passed": 20,
+          "failed": 0,
+          "skipped": 0,
+          "duration_ms": 11618.261069
+        },
+        {
+          "kind": "independent_epipe_green",
+          "log": "bc-scan-2:/home/ubuntu/work/20261107-commander-review-ci-evidence/native-stdin-review-hpw1wi2b/result.json",
+          "runtime": "Node v22.23.2",
+          "source": "prepared EPIPE patch before normal formatting/commit",
+          "outcome": "unchanged independent fixtures now catch EPIPE and NATIVE_CLEANUP_PENDING respectively; both driver processes exit 0, no unhandled stream event"
+        },
+        {
+          "kind": "normal_commit",
+          "log": "native-stdin-commit.log",
+          "sha": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba",
+          "status": "passed"
+        },
+        {
+          "kind": "exact_final_head",
+          "log": "native-final-head.log",
+          "runtime": "Node v22.23.2",
+          "exec_path": "/home/ubuntu/work/20261107-commander-node-runtimes/node-v22.23.2-linux-arm64/bin/node",
+          "sha": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba",
+          "command": "node --test tests/jobs/native-runner.test.mjs tests/jobs/commanderd-client.test.mjs tests/jobs/runtime-ledger.test.mjs",
+          "passed": 20,
+          "failed": 0,
+          "skipped": 0,
+          "duration_ms": 10400.818892,
+          "exit_code": 0,
+          "head_unchanged_after_tests": true,
+          "worktree_clean": true
+        }
+      ],
+      "limits": [
+        "No new runtime backend or process-group isolation was introduced.",
+        "A hard watchdog cannot prove target cleanup from historical IDs; operator reconciliation remains required.",
+        "No external branch push, merge, deployment or real production cleanup was performed by this slice.",
+        "Final integrated required CI and full native acceptance remain parent-owned.",
+        "Marker retention covers ordinary sequential writers after persisted updates; it does not introduce cross-process locking or claim transactional concurrency protection."
+      ],
+      "changed_sources": [
+        "packages/jobs/src/native-runner.js",
+        "packages/jobs/src/runtime-ledger.js",
+        "packages/jobs/src/runtime-ledger-schema.js",
+        "tests/jobs/native-runner.test.mjs",
+        "tests/jobs/runtime-ledger.test.mjs"
+      ],
+      "independent_review": {
+        "reviewer": "ci_route",
+        "marker_review": "no additional blocker; optional bool and sticky-marker semantics confirmed; sequential-writer scope explicit",
+        "watchdog_review": "no historical PGID signals; cleanup flag precedes controller signal and masks late success",
+        "epipe_review": "listener precedes payload write, records transport error without clearing watchdog; cleanupPending wins at close; two independent real-child reproductions now pass",
+        "status": "accepted; no remaining blocker in this JS slice"
+      },
+      "head": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba",
+      "integration_dependencies": [
+        "Graph-owned Rust native reconciliation and persistent cleanup quarantine fixes must be included in the same integration; this JS slice does not replace those changes.",
+        "Parent must verify the combined integration HEAD, minimum supported Node runtime, native tests and required hosted CI before merge or deployment."
+      ],
+      "temporary_recovery_boundary": "Historical target ownership cannot be proven by a persisted PID/PGID. The watchdog reports unverified cleanup; Rust startup converts native orphans to persistent cleanup_pending and rejects fresh work. Temporary recovery requires stopping the affected controller, backing up its ledger, independently verifying target cleanup, and only then deliberately clearing quarantine as documented by the native ADR. No automated cleanup claim or new acknowledgement API is introduced.",
+      "generated_files": [
+        "docs/graph/agent-graph.json",
+        "docs/graph/agent-graph.html",
+        "wiki/Agent-Graph.md",
+        "wiki/Code-Graph.md"
+      ],
+      "local_evidence_directory": "/workspace/scratch/90c1cee3525b/native-js-review-evidence",
+      "source_sha256": {
+        "packages/jobs/src/native-runner.js": "f8f8efb9cd9532355046899ba6b22e55ed38f36034f1bc33522637f18090b837",
+        "packages/jobs/src/runtime-ledger.js": "02b13ff80c1c5e62d1bb5f08d8f3944da54239adb5efcc4922398098b76c0d0a",
+        "packages/jobs/src/runtime-ledger-schema.js": "560fb1cd221ab1347153bf1efe838f2ba38292ca7d8b4d8673c0ad0350e34ae3",
+        "tests/jobs/native-runner.test.mjs": "c1e4bb7c58513dce9a736df6bb923f024658d049d01de7eed4422e4978d5fd30",
+        "tests/jobs/runtime-ledger.test.mjs": "786ec2d36b8467012a2356e972505f6d0ea19b197ec43ea81bb21a6540bf2af1"
+      }
+    }
+  },
+  "independent_integration_review": {
+    "reviewed_at": "2026-11-07",
+    "reviewer": "ci_route",
+    "repository": "GroepOnline/chefgroep-commander",
+    "root_head_at_readback": "a1ce264a683b5221cbea4132f86d81913f10d6b4",
+    "result": "No new blocker found in the reviewed egress fix or auth/graph server merge.",
+    "egress": {
+      "fix_commit": "42a8c8f4455d205981346a05d4501c135aa4fdbd",
+      "files": {
+        "tests/egress/interceptor.mjs": "7d872023dbc452b90b4c0d0cef5ec02f3e4d3da1",
+        "tests/egress/interceptor.test.mjs": "017013612d6bac5b0977a5dbeb49b331d5f4cb88",
+        "tests/egress/fixtures/captured-net-connect.mjs": "80ce070b171df7715c128adc9a18b63ae1941c9e"
+      },
+      "threads": {
+        "PRRT_kwDOUBlZSM602bXQ": "Workflow comment correctly distinguishes a synchronize push for PR policy checks from separate workflow_dispatch validation.",
+        "PRRT_kwDOUBlZSM602bXY": "Socket classification unwraps Node normalized [options, callback] arguments. A captured pre-interceptor net export fixture exercises the path that export synchronization alone cannot protect.",
+        "PRRT_kwDOUBlZSM602bXa": "Direct Socket and normalized captured-export paths classify a custom lookup as custom-connection before the lookup can execute.",
+        "PRRT_kwDOUBlZSM60Mt3E": "URL and enumerable overrides are merged as Node copies options; non-enumerable hostname overrides cannot conceal the URL destination. Explicitly cleared hostname and host fallback regressions remain present."
+      },
+      "contract_review": "Read the actual Node 22.23.2 built-in net normalizeArgs, Socket.connect and HTTP ClientRequest option-copy source. Numeric string port classification matches the TCP overload. Checked both caller-created arrays and normalized arrays, unknown transports, hostless localhost defaults and record-before-reject behavior.",
+      "tests_reviewed": "Read all nine regression tests and the captured original export fixture. Existing successful run was supplied by root; this independent pass did not repeat a full suite."
+    },
+    "auth_graph_merge": {
+      "files": {
+        "packages/gateway/src/server.mjs": "2f31ea3e61b8a413b1caa37b148dca7bb61d752d",
+        "packages/graph/src/runtime.js": "af8ce9a1231e6128c44d7a15cf33738de6014450",
+        "packages/graph/src/catalog.js": "43029fa6be88a2aee41b8c2dc128069c73054093",
+        "package.json": "7d2647a1802be3e2685144dd80d21a1cd2bd8fff"
+      },
+      "findings": [
+        "Before/after formatted server diff changes existing SPACE ownership/error blocks only in formatting. Per-caller OAuth identity, owner matching and explicit operator execution admission remain intact.",
+        "The graph handoff validates the same seven machine operation names already admitted by the server. It requires an unchanged device_id and does not execute the resident leaf or provide an authorization grant.",
+        "MCP origin checks, HTTP authentication, session ownership and existing local/remote policy paths remain in place. The graph does not replace those checks.",
+        "GET /graph returns only the static graph catalog and source control identifiers. It receives no caller input, session state, capabilities or live device inventory. Other non-OPTIONS methods return 405; existing global preflight handling remains unchanged.",
+        "The test script retains browser tests and scripts/ci tests while adding graph tests; test:graph and bench:commanderd are present."
+      ]
+    },
+    "ci_claim": "Source review and existing local evidence only; this is not proof of GitHub required checks or final-stack execution."
+  },
+  "independent_native_js_review": {
+    "review_at_utc": "2026-11-07T15:21:11.997989+00:00",
+    "reviewer": "ci_route",
+    "repository": "GroepOnline/chefgroep-commander",
+    "worktree": "/home/ubuntu/work/20261107-commander-review-native-js",
+    "head": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba",
+    "tracked_status": "",
+    "commits": {
+      "ownership_watchdog": "701391e934f338d55790e8dbebd17938ba57857f",
+      "sticky_marker": "708a358b98de5d00a755f9f783df8519a6a94d1f",
+      "stdin_error": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba"
+    },
+    "blobs": {
+      "packages/jobs/src/native-runner.js": "5875b0190f2ccd5233d916fbb54c6215e1a7c912",
+      "packages/jobs/src/runtime-ledger.js": "ee9b944ef42c50a6073996b9608e332dcdeb091e",
+      "packages/jobs/src/runtime-ledger-schema.js": "330ce3895c9cc5bca998a2b15b3cb9982be5d8ed",
+      "tests/jobs/native-runner.test.mjs": "a787eea5a18cdf879c20af2f6c7d2101358f3c04",
+      "tests/jobs/runtime-ledger.test.mjs": "d42dc037e4de785fcc59f50dd2bc9b63caed9417"
+    },
+    "result": "No remaining blocker found in the reviewed native JS ownership, watchdog, sticky marker or stdin transport patch.",
+    "source_review": [
+      "JS no longer signals a stored target PGID from the persistent ledger. The watchdog signals only the ChildProcess that this invocation spawned, while its exit/signal fields still indicate an active controller.",
+      "The watchdog sets NATIVE_CLEANUP_PENDING before signaling the controller. Late successful JSON cannot turn this branch into a successful execution result. The bounded grace path closes local pipes and preserves uncertainty about native target cleanup.",
+      "Ordinary session, job and task writers reload immediately before a synchronous update. An existing cleanup_pending:true is sticky even when the caller supplies false. The reason is retained when no new reason is given.",
+      "The schema accepts absent legacy flags and optional booleans; malformed marker values fail validation. This is sequential refresh-and-preserve behavior, not a transaction or cross-process locking guarantee. The normal JS/native paths use separate ledgers.",
+      "The stdin error listener is registered before writing. It stores the transport error without disarming the watchdog. On close cleanupPending takes precedence over stdinError, which takes precedence over a parsed success result.",
+      "Reviewed the third committed regression design: explicitly closed fd0 with a still-running controller must reach the bounded watchdog path and leave no owned controller alive."
+    ],
+    "discovered_and_fixed": {
+      "issue": "Unhandled stdin EPIPE crashed the caller when commanderd exited before reading a large request or exited at the watchdog boundary.",
+      "before_receipt": "/home/ubuntu/work/20261107-commander-review-ci-evidence/native-stdin-review-7rw1xcfu/result.json",
+      "after_receipt": "/home/ubuntu/work/20261107-commander-review-ci-evidence/native-stdin-review-hpw1wi2b/result.json",
+      "independent_reproduction": {
+        "runtime": "Node 22.23.2",
+        "payload_bytes": 2097152,
+        "cases": [
+          {
+            "case": "early-exit",
+            "before": {
+              "driver_exit": 1,
+              "unhandled_event": true
+            },
+            "after": {
+              "driver_exit": 0,
+              "outcome": {
+                "settled": "rejected",
+                "code": "EPIPE",
+                "message": "write EPIPE"
+              }
+            }
+          },
+          {
+            "case": "watchdog-exit",
+            "before": {
+              "driver_exit": 1,
+              "unhandled_event": true
+            },
+            "after": {
+              "driver_exit": 0,
+              "outcome": {
+                "settled": "rejected",
+                "code": "NATIVE_CLEANUP_PENDING",
+                "message": "native_cleanup_pending: commanderd run-json exceeded its watchdog; target cleanup is unverified and requires operator reconciliation",
+                "cleanup_pending": true
+              }
+            }
+          }
+        ]
+      },
+      "fix_commit": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba"
+    },
+    "author_test_receipt": {
+      "head": "40098cfd506c97fcb0b000f5cdf46bb6f4e7eaba",
+      "runtime": "Node 22.23.2",
+      "passed": 20,
+      "failed": 0,
+      "skipped": 0,
+      "duration_ms": 10400.818892,
+      "source": "native-js-review-disposition.json and native-js-review-evidence/native-final-head.log",
+      "remote_log": "/home/ubuntu/work/20261107-commander-review-native-js-evidence/native-final-head.log"
+    },
+    "validation_limit": "Independent focused reproduction and source review. GitHub required CI and final integrated stack execution remain root-owned gates."
+  },
+  "source_preservation": {
+    "verified_integration_head": "a4256e4b8b7af1404f011b709e9d6b307c1de346",
+    "tracked_and_untracked_worktree_clean": true,
+    "method": "git merge-base --is-ancestor for each original source ref; #444 independently compared across all 19 files.",
+    "sources": [
+      {
+        "pr": 320,
+        "sha": "2b6513e4a5522f1ec747ab70cd5ba357ca149f91",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 359,
+        "sha": "4c8f970a9f2875a15448dc886fc10fa4c94c352c",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 444,
+        "sha": "f938a44be02a8ebd4da189ec24a7893a594129b7",
+        "result": "semantic_duplicate_of_463"
+      },
+      {
+        "pr": 461,
+        "sha": "cd8bfd0bdcafc4e6e6f83a1c76bd92064f59444b",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 462,
+        "sha": "46da12baee60b2607f573c9da3488f7a9e84b8df",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 463,
+        "sha": "d26140f60c1e574d9bb8b784404abc21c62794d5",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 472,
+        "sha": "a0e8a8c81ae97eb236051b27a8584b1b5fee4bb4",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 473,
+        "sha": "5da1a6c2dd19d4ed2c4f004f2baf46b4a52e2bd0",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 474,
+        "sha": "b2ace08e1b373c60899844e328dc4f8153c7ef04",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 475,
+        "sha": "b4be42c07acc29255045a676afd61bab8a1dddd7",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 476,
+        "sha": "45ec54c7e7e719c767268407bc1e04029b5005a4",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 477,
+        "sha": "fc03cbb40870cc45954e34ea80490d3d255a9496",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 478,
+        "sha": "ff637957c74c7ee9aca6bfc9d5e0a6cd42a61d19",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 479,
+        "sha": "0e8488139cdc483ba4b0d7e6bc45355bb824db3b",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 480,
+        "sha": "7f0e1fb7fa142377620c25c44aa460b0f772bc19",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 481,
+        "sha": "5c5c7d4daa77e708bdfa5f5752932b0587dc6396",
+        "result": "original_commit_is_ancestor"
+      },
+      {
+        "pr": 482,
+        "sha": "60aa4ce04cd198a76e6058a1276dc3fdecd1efef",
+        "result": "original_commit_is_ancestor"
+      }
+    ]
+  },
+  "evidence_boundary": "Recorded local/source evidence is not GitHub required-check success, a main merge, a canary, or live provider acceptance. The integration PR carries exact final publication and required-CI receipts.",
+  "native_fleet_receipt": {
+    "receipt": {
+      "head": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7",
+      "status": "",
+      "source_ancestors": {
+        "45ec54c7e7e719c767268407bc1e04029b5005a4": true,
+        "0e8488139cdc483ba4b0d7e6bc45355bb824db3b": true,
+        "60aa4ce04cd198a76e6058a1276dc3fdecd1efef": true
+      },
+      "native_binary": "/home/ubuntu/work/20261107-commander-review-graph-bench/target/release/commanderd",
+      "baseline": {
+        "schema_version": 2,
+        "claim": "Measure release commanderd supervise-json idle RSS/CPU and cold run-json /bin/true. Compare with a fresh stock Node process. commanderd also persists a ledger; these cold timings do not measure equivalent feature work or hot execution.",
+        "measured_at": "2026-11-07T15:10:37.913Z",
+        "source": {
+          "git_head": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+          "sha256": "057c2eea19b66edb77545d6ad8eedb3dc6dcdd5585e0941c56ccc92d529438b2"
+        },
+        "host": {
+          "hostname": "bc-scan-2",
+          "nproc": 2,
+          "loadavg": [1.52, 1.48, 1.27],
+          "node": "v22.23.2",
+          "node_executable": "/home/ubuntu/work/20261107-commander-node-runtimes/node-v22.23.2-linux-arm64/bin/node",
+          "platform": "linux",
+          "arch": "arm64"
+        },
+        "binary": {
+          "path": "target/release/commanderd",
+          "bytes": 3469880,
+          "sha256": "a7e76db5d2676873ea576ba7968794c3849ee68d1d48b136b0a58042e896314a",
+          "profile": "release",
+          "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
+        },
+        "verdict": "Idle commanderd median 3344 KiB RSS, CPU below 1% of one core at this clock resolution. Idle Node median 49220 KiB RSS, CPU below 1% of one core at this clock resolution. Cold /bin/true: commanderd median 24.52 ms, Node median 33.82 ms. Five complete pairs; both runtimes include startup, and commanderd also writes its ledger.",
+        "idle": {
+          "sample_ms": 1000,
+          "stabilization_ms": 200,
+          "pairs": 5,
+          "clock_ticks": 100,
+          "cpu_resolution_pct_one_core": 1,
+          "commanderd": {
+            "rss_kib": {
+              "n": 5,
+              "median": 3344,
+              "min": 3332,
+              "max": 3344
+            },
+            "cpu_pct_one_core": {
+              "n": 5,
+              "median": 0,
+              "min": 0,
+              "max": 0
+            },
+            "wchan": ["unix_stream_data_wait"]
+          },
+          "node": {
+            "rss_kib": {
+              "n": 5,
+              "median": 49220,
+              "min": 47608,
+              "max": 49240
+            },
+            "cpu_pct_one_core": {
+              "n": 5,
+              "median": 0,
+              "min": 0,
+              "max": 0
+            }
+          }
+        },
+        "run_bin_true": {
+          "pairs": 5,
+          "commanderd_ms": {
+            "n": 5,
+            "median": 24.52173,
+            "min": 24.034529,
+            "max": 27.983957
+          },
+          "node_ms": {
+            "n": 5,
+            "median": 33.818293,
+            "min": 32.754765,
+            "max": 35.656226
+          }
+        },
+        "errors": [],
+        "limiter_probe": {
+          "note": "The no-args exit-2 usage path measures startup without spawning a job. Its gap to run-json also includes request parsing, fork/exec and ledger persistence; it does not isolate those costs.",
+          "no_args_ms": {
+            "n": 5,
+            "median": 1.998337,
+            "min": 1.912857,
+            "max": 2.474502
+          }
+        },
+        "checklist": {
+          "limiter": "RSS is VmRSS; CPU is process clock ticks over a monotonic interval. Zero ticks gives a resolution bound, not proof of zero CPU. Both cold arms end on close before ledger cleanup.",
+          "tuned": "cargo build --locked --release precedes every measurement. Node is process.execPath. Arms alternate order within pairs.",
+          "errors_counted": true,
+          "work_checked": "Both idle arms must emit ready and remain alive. run-json must exit 0 with snapshot.exit_code 0 and state exited; Node must complete /bin/true successfully. Owned processes must close before the next sample."
+        }
+      },
+      "commits": "87a43c7659e1d3a63815cfc9963cb21f5c4f8bb7 63593f0038de849c53dc144f913dc4ac68c4a00b 60aa4ce04cd198a76e6058a1276dc3fdecd1efef fix(native): quarantine unowned jobs and verify process cleanup\n63593f0038de849c53dc144f913dc4ac68c4a00b 18349ea2017182a8467bfc447527e0e15519c3e2 0e8488139cdc483ba4b0d7e6bc45355bb824db3b fix(bench): bind complete measurements to the actual commit index\n18349ea2017182a8467bfc447527e0e15519c3e2 45ec54c7e7e719c767268407bc1e04029b5005a4 fix(graph): bound request bytes and nested envelope validation\n"
+    },
+    "reconcile_source_sha256": "cb15026e4d6056a8e66e7454e138be0ddf13ad9c32370cb84c432ae4c9100c28",
+    "validation_logs": {
+      "native-validation.log": {
+        "sha256": "201a99c938c69d5b12acf103fe921c8b886dc242c70a86e604bbb9dd91f3a3ee",
+        "bytes": 9253
+      },
+      "node-and-skill-validation.log": {
+        "sha256": "17e815a07529f0987a21fa177f22055569b24e202e80e014273c3014aaef2736",
+        "bytes": 6633
+      },
+      "reconcile-validation.log": {
+        "sha256": "c751477dec0ec37311f1d87fb00d23017582edda631c8dff9be0f01fb2f80b23",
+        "bytes": 1218
+      },
+      "native-commit.log": {
+        "sha256": "49df9b438ad675f72bd2fce339b2365ec3b63a74b39cca1750297f063ab201ab",
+        "bytes": 1961
+      },
+      "final-baseline.log": {
+        "sha256": "5852a1b3a22c6745641a63418cee6be28c659d9e1d2cfaac6f487a5563497a59",
+        "bytes": 3303
+      },
+      "bench-commit-recovery.log": {
+        "sha256": "00b8322841dbad377629519ce0ff7c6b0109a09d4ebca8304b738081287b374c",
+        "bytes": 1709
+      },
+      "final-slice-receipt.json": {
+        "sha256": "59a49a7cfefa64fe725dd37301d3f32d8d337672be915cb9d61fc567dd0370b3",
+        "bytes": 4415
+      },
+      "tools/verified-tools.json": {
+        "sha256": "99234cb54b7579249d6567e928215ddc726cfbc5fa922a99c8d78e717a136c9e",
+        "bytes": 713
+      }
+    }
+  }
+}

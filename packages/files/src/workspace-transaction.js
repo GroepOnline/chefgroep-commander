@@ -1,4 +1,5 @@
 import fsp from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { hashBuffer } from './hash.js';
@@ -82,6 +83,34 @@ async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal 
     }
   }
   return target;
+}
+
+// Path policy is checked before opening. Parent directories must remain trusted
+// and stable: a no-follow leaf open is not atomic traversal of the whole path.
+async function readSearchFile(file) {
+  const flags =
+    fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
+  let handle;
+  try {
+    handle = await fsp.open(file, flags);
+  } catch (error) {
+    if (error?.code === 'ELOOP') return null;
+    throw error;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_SEARCH_FILE_BYTES) return null;
+    const buffer = Buffer.alloc(MAX_SEARCH_FILE_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    return length > MAX_SEARCH_FILE_BYTES ? null : buffer.subarray(0, length);
+  } finally {
+    await handle.close();
+  }
 }
 
 function trackedCandidates(root) {
@@ -207,10 +236,8 @@ export class WorkspaceTransactionEngine {
         throw err;
       }
       this.files.resolve(abs, 'read');
-      const stat = await fsp.stat(abs);
-      if (stat.size > MAX_SEARCH_FILE_BYTES) continue;
-      const buf = await fsp.readFile(abs);
-      if (buf.includes(0)) continue;
+      const buf = await readSearchFile(abs);
+      if (buf === null || buf.includes(0)) continue;
       const lines = buf.toString('utf8').split('\n');
       for (let i = 0; i < lines.length && matches.length <= maxResults; i += 1) {
         const haystack = ignore_case ? lines[i].toLowerCase() : lines[i];

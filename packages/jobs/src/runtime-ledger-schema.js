@@ -1,5 +1,12 @@
 export const LEDGER_STATES = [
-  'open', 'running', 'exited', 'signaled', 'failed', 'timeout', 'cancelled', 'lost',
+  'open',
+  'running',
+  'exited',
+  'signaled',
+  'failed',
+  'timeout',
+  'cancelled',
+  'lost',
 ];
 
 function isRecord(value) {
@@ -11,8 +18,11 @@ function isU64(value) {
 }
 
 function isI32OrNull(value) {
-  return value === undefined || value === null ||
-    (Number.isInteger(value) && value >= -2147483648 && value <= 2147483647);
+  return (
+    value === undefined ||
+    value === null ||
+    (Number.isInteger(value) && value >= -2147483648 && value <= 2147483647)
+  );
 }
 
 function isStringOrNull(value) {
@@ -20,32 +30,64 @@ function isStringOrNull(value) {
 }
 
 function validSession(item) {
-  return isRecord(item) && typeof item.session_id === 'string' && typeof item.cwd === 'string' &&
-    LEDGER_STATES.includes(item.state) && isU64(item.updated_at_ms);
+  return (
+    isRecord(item) &&
+    typeof item.session_id === 'string' &&
+    typeof item.cwd === 'string' &&
+    LEDGER_STATES.includes(item.state) &&
+    isU64(item.updated_at_ms)
+  );
 }
 
 function validJob(item) {
-  return isRecord(item) && typeof item.job_id === 'string' && typeof item.session_id === 'string' &&
-    isI32OrNull(item.pid) && isI32OrNull(item.pgid) && LEDGER_STATES.includes(item.state) &&
-    isI32OrNull(item.exit_code) && isStringOrNull(item.signal) &&
-    isStringOrNull(item.runtime_owner) && isStringOrNull(item.reason) && isU64(item.updated_at_ms);
+  return (
+    isRecord(item) &&
+    typeof item.job_id === 'string' &&
+    typeof item.session_id === 'string' &&
+    isI32OrNull(item.pid) &&
+    isI32OrNull(item.pgid) &&
+    LEDGER_STATES.includes(item.state) &&
+    isI32OrNull(item.exit_code) &&
+    isStringOrNull(item.signal) &&
+    (item.cleanup_pending === undefined || typeof item.cleanup_pending === 'boolean') &&
+    isStringOrNull(item.runtime_owner) &&
+    isStringOrNull(item.reason) &&
+    isU64(item.updated_at_ms)
+  );
 }
 
 function validTask(item) {
-  return isRecord(item) && typeof item.task_id === 'string' && typeof item.session_id === 'string' &&
-    isStringOrNull(item.job_id) && isStringOrNull(item.agent_type) && isStringOrNull(item.cwd) &&
-    LEDGER_STATES.includes(item.state) && isStringOrNull(item.reason) && isU64(item.updated_at_ms);
+  return (
+    isRecord(item) &&
+    typeof item.task_id === 'string' &&
+    typeof item.session_id === 'string' &&
+    isStringOrNull(item.job_id) &&
+    isStringOrNull(item.agent_type) &&
+    isStringOrNull(item.cwd) &&
+    LEDGER_STATES.includes(item.state) &&
+    isStringOrNull(item.reason) &&
+    isU64(item.updated_at_ms)
+  );
 }
 
 export function ledgerStructureError(value, deviceId) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'invalid';
-  if (value.schema_version !== 1 ||
-      typeof value.device_id !== 'string' || value.device_id.length === 0 ||
-      !Array.isArray(value.sessions) || !Array.isArray(value.jobs) || !Array.isArray(value.tasks)) {
+  if (
+    value.schema_version !== 1 ||
+    typeof value.device_id !== 'string' ||
+    value.device_id.length === 0 ||
+    !Array.isArray(value.sessions) ||
+    !Array.isArray(value.jobs) ||
+    !Array.isArray(value.tasks)
+  ) {
     return 'invalid';
   }
   if (value.device_id !== deviceId) return 'wrong_device';
-  if (!value.sessions.every(validSession) || !value.jobs.every(validJob) || !value.tasks.every(validTask)) {
+  if (
+    !value.sessions.every(validSession) ||
+    !value.jobs.every(validJob) ||
+    !value.tasks.every(validTask)
+  ) {
     return 'invalid';
   }
   return null;
