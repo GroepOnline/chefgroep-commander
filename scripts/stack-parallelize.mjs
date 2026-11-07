@@ -354,6 +354,19 @@ async function prepareRefs(options) {
   return previous;
 }
 
+// `git merge-tree --name-only --messages` prints the tree OID, the conflicted
+// paths, a blank line, and then informational merge messages. Split on that
+// separator first: filtering message prefixes is not enough, because other
+// merge-ort messages ("Path updated: ... moving it to ...") look like paths and
+// would be reported as conflicts.
+export function parseMergeTreeReport(stdout, status) {
+  if (status !== 0 && status !== 1)
+    throw new Error(`unexpected merge-tree status ${status}\n${stdout}`);
+  if (status === 0) return [];
+  const [fileSection = ''] = String(stdout).split('\n\n');
+  return fileSection.split('\n').filter(Boolean).slice(1);
+}
+
 async function mergePairs(repo, base, layers) {
   const pairs = [];
   for (let i = 0; i < layers.length; i += 1) {
@@ -372,19 +385,11 @@ async function mergePairs(repo, base, layers) {
       ]);
       if (merged.status !== 0 && merged.status !== 1)
         throw new Error(`git merge-tree failed\n${merged.stderr}${merged.stdout}`);
-      const lines = merged.stdout.split('\n').filter(Boolean);
       pairs.push({
         left: left.name,
         right: right.name,
         clean: merged.status === 0,
-        conflicts:
-          merged.status === 0
-            ? []
-            : lines
-                .slice(1)
-                .filter(
-                  (line) => !line.startsWith('Auto-merging ') && !line.startsWith('CONFLICT ')
-                ),
+        conflicts: parseMergeTreeReport(merged.stdout, merged.status),
       });
     }
   }

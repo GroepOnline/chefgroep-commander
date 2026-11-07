@@ -381,3 +381,40 @@ try {
     }
   );
 }
+
+test(
+  'a nonzero controller exit keeps its status and stderr over a racing stdin error',
+  { timeout: 15_000 },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-stdin-exit-'));
+    try {
+      const binary = path.join(cwd, 'fake-fail.cjs');
+      await fs.writeFile(
+        binary,
+        `#!${process.execPath}
+// Fail before consuming the payload so the parent write races this close.
+process.stderr.write('fatal: run-json payload rejected\\n');
+process.exit(9);
+`,
+        { mode: 0o700 }
+      );
+      await assert.rejects(
+        () =>
+          runWithCommanderd({
+            commanderdPath: binary,
+            statePath: path.join(cwd, 'runtime.json'),
+            prepared: { ...preparedRun(cwd), stdin: 'x'.repeat(2 * 1024 * 1024) },
+            timeoutMs: 5000,
+          }),
+        (error) => {
+          assert.notEqual(error.code, 'EPIPE', 'exit status must win over the payload write');
+          assert.match(error.message, /commanderd run-json failed \(9\)/);
+          assert.match(error.message, /fatal: run-json payload rejected/);
+          return true;
+        }
+      );
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  }
+);

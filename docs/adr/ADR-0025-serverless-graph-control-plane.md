@@ -15,7 +15,7 @@ Commander requests are walks on a first-party runtime graph, `packages/graph`.
 - One catalog node is resident: `commanderd`. It is the minority. The runtime never starts it and rejects any resident handler, on both hosts.
 - The gateway is a combo host. It walks the same spine inside the existing process, then its current device path performs the handoff. Tool results keep their present shape.
 - A Worker entry can host the same spine. It describes the catalog and returns a plan. It does not invoke the resident leaf, does not fetch outbound, and accepts only loopback URLs. Public Cloudflare ingress stays a separate ADR-0007 adapter.
-- The source agent graph remains evidence. Projecting it sets `authority: false` and `executable: false`. A source-graph node is not an operation.
+- The source agent graph remains evidence. Projecting it sets `authority: false` and `executable: false`. A source-graph node is denied as an operation by default; only the four descriptor-only module ids allowlisted by ADR-0026 (`module:packages/graph`, `module:packages/policy`, `module:packages/protocol`, `module:packages/audit`) may be visited as serverless control steps. The source inventory itself stays non-authoritative.
 - Graph input is a closed field set. Command text, environment, stdin, secrets, and alternate device fields are rejected before the walk. The route echoes the caller `device_id` and cannot substitute another device or provider.
 - The graph does not grant capabilities. Identity and policy steps record that authority stays with the host.
 

@@ -212,14 +212,17 @@ export function runWithCommanderd({
         reject(cleanupPending);
         return;
       }
-      if (stdinError) {
-        reject(stdinError);
-        return;
-      }
       if (code !== 0) {
         reject(
           new Error(`commanderd run-json failed (${code ?? signal ?? 'unknown'}): ${stderr.trim()}`)
         );
+        return;
+      }
+      // Only a controller that exited 0 leaves the payload unproven. When it
+      // failed, the exit status and stderr are the diagnosis, so a racing
+      // EPIPE from the payload write must not replace them.
+      if (stdinError) {
+        reject(stdinError);
         return;
       }
       try {

@@ -78,6 +78,9 @@ export function mountOperator(
   const status = document.querySelector('[data-snapshot-status]');
   const observed = document.querySelector('[data-observed]');
   const refresh = document.querySelector('[data-refresh]');
+  // The access view's account refresh is a same-view action: a plain link to
+  // /app#access is a no-op fragment navigation and never re-reads the session.
+  const accountRefresh = document.querySelector('[data-refresh-account]');
   const identities = [...document.querySelectorAll('[data-authenticated-identity]')];
   const expired = document.querySelector('[data-access-expired]');
   let controller = null;
@@ -123,6 +126,8 @@ export function mountOperator(
         refresh.setAttribute('aria-disabled', String(state.kind === 'loading'));
         refresh.querySelector('span').textContent =
           state.kind === 'loading' ? 'Vernieuwen…' : 'Vernieuwen';
+        accountRefresh?.setAttribute('aria-busy', String(state.kind === 'loading'));
+        accountRefresh?.setAttribute('aria-disabled', String(state.kind === 'loading'));
         if (login) login.hidden = state.kind !== 'unauthorized';
         status.dataset.state = state.kind;
         if (state.kind !== 'ready') detail.clear();
@@ -169,6 +174,8 @@ export function mountOperator(
     };
     refresh.addEventListener('click', onRefresh);
     cleanup.push(() => refresh.removeEventListener('click', onRefresh));
+    accountRefresh?.addEventListener('click', onRefresh);
+    cleanup.push(() => accountRefresh?.removeEventListener('click', onRefresh));
     cleanup.push(
       mountWebMcp(document, {
         refresh: controller.refresh,

@@ -165,6 +165,13 @@ export function main(argv = process.argv.slice(2)) {
     // ci-failure class guard: ungated CodeQL SARIF uploads fail on this
     // GHAS-free org (solutions/codeql-sarif-upload-needs-ghas).
     { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
+    // ci-failure class guard: the readiness job fails when product source
+    // changes after the version's own tag (solutions/release/
+    // version-bump-required-when-the-version-tag-exists.md).
+    {
+      cls: 'readiness/version-tag-ownership',
+      cmd: ['node', 'scripts/ci/release-tag-ownership.mjs'],
+    },
   ];
   if (tests === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });

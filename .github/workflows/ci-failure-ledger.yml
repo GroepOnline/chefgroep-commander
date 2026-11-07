@@ -12,7 +12,9 @@ name: CI failure ledger
 #   runs, and those are not a second-time-rule failure class;
 # - steps skipped after an earlier failure never become classes;
 # - tracking issues dedup on the exact class title over the full REST issue
-#   list: one open, labeled issue per class; newer duplicates are closed;
+#   list: one open, labeled issue per class; newer duplicates are closed. The
+#   pre-dedup backlog drains under a per-run close cap plus a wall-clock budget;
+#   anything deferred is reported and handled by the next run, never dropped;
 # - concurrency serializes ledger writes. queue: max keeps up to 100 pending
 #   runs instead of replacing the single waiting run. An hourly reconcile
 #   backfills failure/timed_out runs dropped past that cap or lost in transit;
@@ -258,6 +260,12 @@ jobs:
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           ISSUE_LABEL: ci-failure-class
+          # Closes are content-writing API calls. 1s spacing stays under
+          # GitHub's secondary limit, the wall-clock budget keeps the step
+          # inside its 20-minute job timeout, and the cap leaves the rest of a
+          # large backlog to the next run instead of silently stopping at 30.
+          CLOSE_LIMIT: '200'
+          CLOSE_BUDGET_SECONDS: '600'
         run: |
           set -euo pipefail
           # The label sync workflow may not have run yet; labels.json stays the source.
@@ -269,12 +277,17 @@ jobs:
             --jq '.[] | select(.pull_request == null) | {number, title, state, user: {login: .user.login}, labels: [.labels[] | {name}]}' \
             | jq -s . > issues.json
           node scripts/ci/failure-classes.mjs issue-plan issues.json recurring.txt \
-            --label "$ISSUE_LABEL" > issue-actions.jsonl
+            --label "$ISSUE_LABEL" --close-limit "$CLOSE_LIMIT" > issue-actions.jsonl
+          planned_closes="$(jq -r 'select(.action == "close") | .number' issue-actions.jsonl | wc -l | tr -d '[:space:]')"
+          echo "planned duplicate closes: ${planned_closes} (limit ${CLOSE_LIMIT}, budget ${CLOSE_BUDGET_SECONDS}s)"
           if [ -n "$RUN_ID" ]; then
             observed="run ${RUN_ID} @ ${HEAD_SHA} — ${RUN_URL}"
           else
             observed="scheduled ledger reconcile"
           fi
+          deadline=$((SECONDS + CLOSE_BUDGET_SECONDS))
+          deferred=0
+          failed=0
           while IFS= read -r row; do
             action="$(printf '%s' "$row" | jq -r '.action')"
             case "$action" in
@@ -291,9 +304,29 @@ jobs:
               close)
                 number="$(printf '%s' "$row" | jq -r '.number')"
                 canonical="$(printf '%s' "$row" | jq -r '.canonical')"
-                gh issue close "$number" --repo "$GH_REPO" --reason "not planned" \
-                  --comment "Duplicate of #${canonical}. The CI failure ledger keeps one issue per failure class."
-                sleep 2
+                if [ "$SECONDS" -ge "$deadline" ]; then
+                  # Leave the rest of the backlog to the next run instead of
+                  # being killed mid-step by the job timeout.
+                  deferred=$((deferred + 1))
+                  continue
+                fi
+                closed=0
+                for attempt in 1 2; do
+                  if gh issue close "$number" --repo "$GH_REPO" --reason "not planned" \
+                    --comment "Duplicate of #${canonical}. The CI failure ledger keeps one issue per failure class."; then
+                    closed=1
+                    break
+                  fi
+                  echo "close of #${number} failed (attempt ${attempt}); retrying" >&2
+                  sleep 2
+                done
+                if [ "$closed" != 1 ]; then
+                  # One transient failure must not abort the remaining closes.
+                  echo "could not close duplicate #${number}" >&2
+                  failed=$((failed + 1))
+                  continue
+                fi
+                sleep 1
                 ;;
               *)
                 echo "unknown issue action: ${action}" >&2
@@ -301,3 +334,10 @@ jobs:
                 ;;
             esac
           done < issue-actions.jsonl
+          if [ "$deferred" != 0 ]; then
+            echo "::warning::deferred ${deferred} duplicate closes to the next ledger run (budget ${CLOSE_BUDGET_SECONDS}s, limit ${CLOSE_LIMIT})"
+          fi
+          if [ "$failed" != 0 ]; then
+            echo "failed to close ${failed} duplicate issues" >&2
+            exit 1
+          fi

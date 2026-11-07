@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   appendLedger,
   classifyRun,
@@ -289,4 +291,50 @@ test('planIssueActions caps duplicate closes per run across classes', () => {
     [2, 3, 5]
   );
   assert.throws(() => planIssueActions([a], { items: [] }), /must be an array/);
+  assert.throws(() => planIssueActions([a], [], { closeLimit: -1 }), /closeLimit/);
+});
+
+test('planIssueActions drains a pre-dedup backlog in one run by default', () => {
+  // The old 30/run default needed days to converge on the ~150 duplicates that
+  // search-based dedup had filed; the default must drain a realistic backlog.
+  const cls = 'Analyze (actions)/Perform CodeQL Analysis';
+  const issues = Array.from({ length: 121 }, (_, index) => ledgerIssue(100 + index, cls));
+  const closes = planIssueActions([cls], issues).filter((action) => action.action === 'close');
+  assert.equal(closes.length, 120, 'every duplicate beyond the canonical issue closes');
+  assert.equal(closes[0].canonical, 100, 'the oldest open ledger issue stays canonical');
+  assert.equal(
+    issues.filter((issue) => !closes.some((close) => close.number === issue.number)).length,
+    1
+  );
+});
+
+test('issue-plan CLI honors --close-limit so the workflow cap is the real bound', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ci-ledger-cli-'));
+  try {
+    const cls = 'Analyze (actions)/Archive SARIF artifact';
+    const issuesFile = path.join(dir, 'issues.json');
+    const recurringFile = path.join(dir, 'recurring.txt');
+    writeFileSync(issuesFile, JSON.stringify([1, 2, 3].map((n) => ledgerIssue(n, cls))));
+    writeFileSync(recurringFile, `${cls}\n`);
+    const script = path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../scripts/ci/failure-classes.mjs'
+    );
+    const result = spawnSync(
+      process.execPath,
+      [script, 'issue-plan', issuesFile, recurringFile, '--close-limit', '1'],
+      { encoding: 'utf8' }
+    );
+    assert.equal(result.status, 0, result.stderr);
+    const actions = result.stdout
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(actions, [
+      { action: 'label', number: 1 },
+      { action: 'close', number: 2, canonical: 1 },
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

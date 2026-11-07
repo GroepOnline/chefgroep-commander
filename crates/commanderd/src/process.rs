@@ -271,6 +271,7 @@ impl NativeProcessSupervisor {
             false
         };
         let mut changed = false;
+        let mut cleanup_error = None;
         {
             let job = self
                 .jobs
@@ -280,12 +281,19 @@ impl NativeProcessSupervisor {
                 // WNOWAIT leaves the leader unreaped, pinning its PID/PGID
                 // while all surviving descendants are signaled. Reap only
                 // after successful cleanup; a failure retains ownership.
-                kill_group(job.pgid, libc::SIGKILL)?;
-                let status = job.child.wait()?;
-                job.drain_readers();
-                apply_exit_status(job, status);
-                changed = true;
+                match kill_group(job.pgid, libc::SIGKILL).and_then(|()| job.child.wait()) {
+                    Ok(status) => {
+                        job.drain_readers();
+                        apply_exit_status(job, status);
+                        changed = true;
+                    }
+                    Err(error) => cleanup_error = Some(error),
+                }
             }
+        }
+        if let Some(error) = cleanup_error {
+            self.mark_cleanup_unverified(job_id, "native_group_cleanup_failed")?;
+            return Err(error);
         }
         if changed {
             self.persist_job(job_id, None)?;
@@ -335,20 +343,34 @@ impl NativeProcessSupervisor {
             .get(job_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?
             .pgid;
-        kill_group(pgid, libc::SIGTERM)?;
+        if let Err(error) = kill_group(pgid, libc::SIGTERM) {
+            self.mark_cleanup_unverified(job_id, "native_group_cleanup_failed")?;
+            return Err(error);
+        }
         thread::sleep(Duration::from_millis(50));
         // A leader may exit during the grace period. Observe without reaping
         // and kill the whole owned group before releasing its PID/PGID.
         self.observe_job_exit(job_id)?;
-        kill_group(pgid, libc::SIGKILL)?;
+        if let Err(error) = kill_group(pgid, libc::SIGKILL) {
+            self.mark_cleanup_unverified(job_id, "native_group_cleanup_failed")?;
+            return Err(error);
+        }
+        let mut reap_error = None;
         if let Some(job) = self.jobs.get_mut(job_id) {
             // The child could move groups after the binding probe. Its own
             // unreaped PID is still ours, so ensure it was signaled as well.
-            job.child.kill()?;
-            let exit = job.child.wait()?;
-            job.drain_readers();
-            apply_exit_status(job, exit);
-            job.state = RuntimeState::Cancelled;
+            match job.child.kill().and_then(|()| job.child.wait()) {
+                Ok(exit) => {
+                    job.drain_readers();
+                    apply_exit_status(job, exit);
+                    job.state = RuntimeState::Cancelled;
+                }
+                Err(error) => reap_error = Some(error),
+            }
+        }
+        if let Some(error) = reap_error {
+            self.mark_cleanup_unverified(job_id, "native_job_reap_failed")?;
+            return Err(error);
         }
         self.persist_job(job_id, Some("cancelled"))?;
         self.archive_terminal(job_id);
@@ -573,20 +595,30 @@ impl NativeProcessSupervisor {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
         let result = owned_child_exited(&job.child, job.pgid);
         if result.is_err() {
-            if let Some(record) = self
-                .ledger
-                .snapshot_mut()
-                .jobs
-                .iter_mut()
-                .find(|record| record.job_id == job_id)
-            {
-                record.cleanup_pending = true;
-                record.reason = Some("native_child_ownership_unverified".to_string());
-                record.updated_at_ms = now_ms();
-            }
-            self.ledger.persist()?;
+            self.mark_cleanup_unverified(job_id, "native_child_ownership_unverified")?;
         }
         result
+    }
+
+    // Ownership was already verified for this job, but group cleanup or the
+    // reap failed (EPERM after a descendant changed credentials, or a failed
+    // wait). Survivors may still exist, so quarantine the record through the
+    // same marker path as observe_job_exit before the original error returns:
+    // a caller that only sees the error must not find the job still `running`
+    // with `cleanup_pending: false` and therefore treat new work as allowed.
+    fn mark_cleanup_unverified(&mut self, job_id: &str, reason: &str) -> io::Result<()> {
+        if let Some(record) = self
+            .ledger
+            .snapshot_mut()
+            .jobs
+            .iter_mut()
+            .find(|record| record.job_id == job_id)
+        {
+            record.cleanup_pending = true;
+            record.reason = Some(reason.to_string());
+            record.updated_at_ms = now_ms();
+        }
+        self.ledger.persist()
     }
 
     fn archive_terminal(&mut self, job_id: &str) {
@@ -616,6 +648,16 @@ impl NativeProcessSupervisor {
             .jobs
             .get(job_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+        // A quarantine is durable until an operator records an acknowledgement.
+        // observe_job_exit and the cleanup-failure paths set the marker while the
+        // job stays in `self.jobs` as Running; replacing the whole record here
+        // must not clear it (the Node writer keeps a prior `true` marker too).
+        let cleanup_pending = self
+            .ledger
+            .snapshot()
+            .jobs
+            .iter()
+            .any(|item| item.job_id == job.job_id && item.cleanup_pending);
         let record = JobRecord {
             job_id: job.job_id.clone(),
             session_id: job.session_id.clone(),
@@ -625,7 +667,7 @@ impl NativeProcessSupervisor {
             exit_code: job.exit_code,
             signal: job.signal.clone(),
             runtime_owner: Some("commanderd".to_string()),
-            cleanup_pending: false,
+            cleanup_pending,
             reason: reason.map(str::to_string),
             updated_at_ms: now_ms(),
         };
@@ -886,6 +928,37 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
         assert!(anchor.0.try_wait().unwrap().is_none());
         assert!(moved.0.try_wait().unwrap().is_none());
+    }
+
+    #[test]
+    fn a_cleanup_marker_survives_record_updates_and_blocks_new_work() {
+        let (mut supervisor, path) = supervisor("cleanup-marker");
+        supervisor
+            .spawn(request("job_marked", "/bin/sleep 30"))
+            .unwrap();
+        // observe_job_exit and the group-cleanup failure paths set this marker
+        // while the job is still `running` in self.jobs.
+        supervisor
+            .mark_cleanup_unverified("job_marked", "native_group_cleanup_failed")
+            .unwrap();
+        // A later refresh/cancel that rewrites the whole record must not clear
+        // the quarantine the marker represents.
+        supervisor
+            .persist_job("job_marked", Some("refreshed"))
+            .unwrap();
+        let record = &supervisor.runtime_snapshot().jobs[0];
+        assert_eq!(record.job_id, "job_marked");
+        assert_eq!(record.state, RuntimeState::Running);
+        assert!(record.cleanup_pending);
+        assert_eq!(record.reason.as_deref(), Some("refreshed"));
+        let error = supervisor
+            .spawn(request("job_blocked", "true"))
+            .unwrap_err();
+        assert!(error.to_string().starts_with("native_cleanup_pending:"));
+        let reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+        assert_eq!(reloaded.native_cleanup_pending_count(), 1);
+        drop(supervisor);
+        fs::remove_file(path).unwrap();
     }
 
     #[test]

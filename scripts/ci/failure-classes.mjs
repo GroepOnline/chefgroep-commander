@@ -197,6 +197,11 @@ export function writeSummary(file, entries) {
 export const ISSUE_TITLE_PREFIX = 'Recurring CI failure class: ';
 export const ISSUE_LABEL = 'ci-failure-class';
 export const ISSUE_AUTHOR = 'github-actions[bot]';
+// A pre-REST-dedup backlog is collapsed over several runs when this cap is too
+// low: each run closes at most closeLimit duplicates, so 30/run left ~150 open
+// duplicates for days while every hourly run reported success. The workflow
+// budgets wall-clock time separately; this number only bounds API writes.
+export const DEFAULT_CLOSE_LIMIT = 200;
 
 export function issueTitle(cls) {
   return ISSUE_TITLE_PREFIX + cls;
@@ -217,8 +222,10 @@ function hasLabel(issue, label) {
 export function planIssueActions(
   recurring,
   issues,
-  { label = ISSUE_LABEL, author = ISSUE_AUTHOR, closeLimit = 30 } = {}
+  { label = ISSUE_LABEL, author = ISSUE_AUTHOR, closeLimit = DEFAULT_CLOSE_LIMIT } = {}
 ) {
+  if (!Number.isInteger(closeLimit) || closeLimit < 0)
+    throw new Error('closeLimit must be a non-negative integer');
   if (!Array.isArray(issues)) throw new Error('issue list must be an array');
   const list = issues.flat().filter((issue) => issue && !issue.pull_request);
   const actions = [];
@@ -281,13 +288,15 @@ export function main(argv = process.argv.slice(2)) {
   }
 
   if (cmd === 'issue-plan') {
-    // issue-plan <issues.json> <recurring.txt> [--label L] — JSONL issue actions.
+    // issue-plan <issues.json> <recurring.txt> [--label L] [--close-limit N] — JSONL issue actions.
     const issues = JSON.parse(readFileSync(file, 'utf8'));
     const recurring = readFileSync(argv[2], 'utf8')
       .split('\n')
       .map((line) => line.trim());
+    const closeLimitArg = opt(argv, '--close-limit');
     const actions = planIssueActions(recurring, issues, {
       label: opt(argv, '--label') ?? ISSUE_LABEL,
+      ...(closeLimitArg == null ? {} : { closeLimit: Number(closeLimitArg) }),
     });
     process.stdout.write(
       actions.map((a) => JSON.stringify(a)).join('\n') + (actions.length ? '\n' : '')
@@ -334,7 +343,7 @@ export function main(argv = process.argv.slice(2)) {
     return recurring.length > 0 ? 2 : 0;
   }
   console.error(
-    'usage: failure-classes.mjs classify <jobs.json> [opts] | backfill-plan <runs.json> <ledger.jsonl> | issue-plan <issues.json> <recurring.txt> [--label L] | append <ledger.jsonl> <entries.jsonl> | count <ledger.jsonl> | summary <ledger.jsonl> <out.json>'
+    'usage: failure-classes.mjs classify <jobs.json> [opts] | backfill-plan <runs.json> <ledger.jsonl> | issue-plan <issues.json> <recurring.txt> [--label L] [--close-limit N] | append <ledger.jsonl> <entries.jsonl> | count <ledger.jsonl> | summary <ledger.jsonl> <out.json>'
   );
   return 1;
 }

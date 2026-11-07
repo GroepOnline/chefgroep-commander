@@ -14,3 +14,5 @@ Learnings:
 - `conventions/generated-graph-files-conflict-on-every-main-merge.md` — resolve generated-graph merge conflicts by regenerating on the merged tree, never by picking a side
 - `environment/github-workflow-push-blocked-for-oauth-apps.md` — workflow-file pushes need a GitHub App with `workflows` permission; OAuth tokens and git-data API are all blocked
 - `environment/npm-audit-high-blocks-on-transitive-vuln.md` — `npm audit --audit-level=high` fails on transitive advisories; fix is the `package.json` override plus regenerated lockfile in one commit
+- `release/version-bump-required-when-the-version-tag-exists.md` — `readiness` fails when product source changes after the version's own tag; bump every synced manifest, then verify with `scripts/ci/release-tag-ownership.mjs`
+- `ci/ci-failure-ledger-collapses-duplicates-by-rest-title.md` — ledger dedup must use the REST issue list (search misses `(...)` titles); the close cap is explicit and the deferred remainder is reported

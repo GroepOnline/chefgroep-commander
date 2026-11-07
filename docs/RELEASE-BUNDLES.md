@@ -7,7 +7,7 @@ image, publish a release, resolve dependencies, or register a ChatGPT app.
 
 ## Inputs and version authority
 
-`package.json` at the exact tagged commit is the version SSOT (currently `0.3.6`).
+`package.json` at the exact tagged commit is the version SSOT (currently `0.3.7`).
 The explicit `v<version>` tag must resolve to the supplied full commit SHA. A dirty
 working copy cannot replace immutable source documentation or its graph.
 

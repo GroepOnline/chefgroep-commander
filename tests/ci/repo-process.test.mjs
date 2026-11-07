@@ -83,6 +83,12 @@ test('devcontainer pins the runtime the repository requires', () => {
   assert.equal(features['ghcr.io/devcontainers/features/rust:1'].version, rust);
   assert.equal(features['ghcr.io/devcontainers/features/node:1'].version, node);
   assert.equal(devcontainer.forwardPorts, undefined);
+  // --ignore-scripts skips the root `prepare` script, which is what points
+  // core.hooksPath at .husky. Without it the container silently loses the
+  // evidence/graph pre-commit gates, so the same command must reinstall them.
+  assert.match(devcontainer.postCreateCommand, /npm ci --ignore-scripts\b/);
+  assert.match(devcontainer.postCreateCommand, /&& npm run prepare\b/);
+  assert.match(read('package.json'), /"prepare": "husky"/);
 });
 
 test('CodeFactor rates the Sites integration', () => {
