@@ -7,6 +7,9 @@ import { renderPage } from '../../operator-web/src/pages.mjs';
 const OPERATOR_ROOT = new URL('../../operator-web/src/', import.meta.url);
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const LOGIN_MS = 10 * 60 * 1000;
+const REFRESH_WINDOW_MS = 30 * 1000;
+const MAX_SESSIONS = 512;
+const MAX_LOGINS = 512;
 const SNAPSHOT_MAX_BYTES = 1024 * 1024 - 1;
 const ASSET_CACHE = 'public, max-age=300';
 const ASSETS = Object.freeze({
@@ -71,10 +74,32 @@ function requestOrigin(req, fallbackHost, configuredPublicOrigin = null) {
   }
   const proto = req.socket?.encrypted ? 'https:' : 'http:';
   try {
-    return new URL(`${proto}//${host}`).origin;
+    const incoming = new URL(`${proto}//${host}`);
+    if (incoming.username || incoming.password || incoming.pathname !== '/' || incoming.search || incoming.hash) return null;
+    return incoming.origin;
   } catch {
     return null;
   }
+}
+
+function issuerLink(raw, authorizationServer, name) {
+  if (raw == null || raw === '') return null;
+  let url;
+  try { url = new URL(raw); } catch { throw new Error(`${name} must be a same-issuer HTTPS URL`); }
+  if (!authorizationServer || url.protocol !== 'https:' || url.username || url.password ||
+      url.origin !== new URL(authorizationServer).origin || url.search || url.hash) {
+    throw new Error(`${name} must be a same-issuer HTTPS URL without credentials, query or fragment`);
+  }
+  return url.href;
+}
+
+function validToken(value) {
+  return typeof value === 'string' && /^[^\s]{1,8192}$/.test(value);
+}
+
+function browserBinding(value) {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{43}$/.test(value)
+    ? crypto.createHash('sha256').update(value).digest() : null;
 }
 
 function csp(authOrigin) {
@@ -148,7 +173,13 @@ export function createOperatorWeb({
   enabled = true,
   identityProviderLabel = 'de ingestelde identityprovider',
   appDomain = null,
+  clientId = null,
+  accountUrl = null,
+  connectionsUrl = null,
 } = {}) {
+  if (clientId != null && (typeof clientId !== 'string' || !/^[^\s\x00-\x1f\x7f]{1,512}$/.test(clientId))) {
+    throw new Error('Operator OAuth client ID must be an explicitly registered identifier');
+  }
   let publicOrigin = null;
   if (appDomain != null && appDomain !== '') {
     let url;
@@ -171,8 +202,13 @@ export function createOperatorWeb({
     route,
     { type, body: readFileSync(new URL(file, OPERATOR_ROOT), 'utf8') },
   ]));
-  const loginEnabled = Boolean(oauth && authorizationServer && resource);
-  const resolvedTokenEndpoint = tokenEndpoint || (loginEnabled ? new URL('/oauth/token', authorizationServer).href : null);
+  const authConfigured = Boolean(oauth && authorizationServer && resource);
+  const loginEnabled = Boolean(authConfigured && clientId);
+  // RFC 9207 issuer identifiers compare exactly, including a trailing slash.
+  const expectedIssuer = authorizationServer ? String(authorizationServer) : null;
+  const resolvedAccountUrl = issuerLink(accountUrl, authorizationServer, 'Operator account URL');
+  const resolvedConnectionsUrl = issuerLink(connectionsUrl, authorizationServer, 'Operator connections URL');
+  const resolvedTokenEndpoint = tokenEndpoint || (authConfigured ? new URL('/oauth/token', authorizationServer).href : null);
   if (resolvedTokenEndpoint) {
     const endpoint = new URL(resolvedTokenEndpoint);
     if (
@@ -195,13 +231,93 @@ export function createOperatorWeb({
 
   function clientMetadata(origin) {
     return {
-      client_id: `${origin}/oauth/client.json`,
+      client_id: clientId || `${origin}/oauth/client.json`,
       client_name: 'ChefGroep Commander',
       redirect_uris: [`${origin}/app/callback`],
-      grant_types: ['authorization_code'],
+      grant_types: ['authorization_code', 'refresh_token'],
       response_types: ['code'],
       token_endpoint_auth_method: 'none',
       application_type: 'web',
+    };
+  }
+
+  async function exchange(body) {
+    let response;
+    try {
+      response = await fetchImpl(resolvedTokenEndpoint, {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(3000),
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body,
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new GatewayAuthenticationError('token exchange failed', response.status >= 500 || response.status === 429 ? 503 : 401);
+      }
+      const token = await readBoundedOAuthJson(response);
+      if (!validToken(token?.access_token) ||
+          (token.token_type != null && String(token.token_type).toLowerCase() !== 'bearer') ||
+          (token.refresh_token != null && !validToken(token.refresh_token))) {
+        throw new GatewayAuthenticationError('invalid token response');
+      }
+      return token;
+    } catch (error) {
+      if (error instanceof GatewayAuthenticationError) throw error;
+      throw new GatewayAuthenticationError('authorization server unavailable', 503, 'temporarily_unavailable');
+    }
+  }
+
+  async function authenticateSession(session, sid) {
+    // One validation/refresh transaction per session prevents an older token's
+    // late response from overwriting, or invalidating, newly rotated credentials.
+    if (!session.authenticating) {
+      session.authenticating = (async () => {
+        if (!session.pendingToken && session.refreshToken && Number.isFinite(session.identity.expiresAt) &&
+            session.identity.expiresAt <= now() + REFRESH_WINDOW_MS) {
+          try {
+            session.pendingToken = await exchange(new URLSearchParams({
+              grant_type: 'refresh_token', refresh_token: session.refreshToken,
+              client_id: clientId, resource,
+            }));
+          } catch (error) {
+            // Auth consumes the refresh replay guard before completing grant
+            // rotation. Even an explicit 5xx can follow consumption, so no
+            // failed exchange is automatically retried with the old token.
+            throw new GatewayAuthenticationError('refresh could not complete; login required');
+          }
+        }
+        if (sessions.get(sid) !== session) throw new GatewayAuthenticationError('session ended');
+        // Keep a successfully rotated response while its introspection is
+        // temporarily unavailable. The old refresh token has been consumed.
+        const accessToken = session.pendingToken?.access_token ?? session.accessToken;
+        const identity = await oauth.authenticate(`Bearer ${accessToken}`);
+        if (!sameGatewayIdentity(session.identity, identity) || sessions.get(sid) !== session) {
+          throw new GatewayAuthenticationError('session identity mismatch');
+        }
+        if (!identity.scopes.includes('commander:read')) {
+          throw new GatewayAuthenticationError('insufficient scope', 403, 'insufficient_scope');
+        }
+        session.identity = identity;
+        if (session.pendingToken) {
+          session.accessToken = session.pendingToken.access_token;
+          session.refreshToken = session.pendingToken.refresh_token ?? session.refreshToken;
+          session.pendingToken = null;
+        }
+      })().finally(() => { session.authenticating = null; });
+    }
+    await session.authenticating;
+    if (sessions.get(sid) !== session) throw new GatewayAuthenticationError('session ended');
+  }
+
+  function publicAccount(session) {
+    return {
+      subject: session.identity.sub,
+      issuer: expectedIssuer,
+      resource,
+      scopes: [...session.identity.scopes],
+      expiresAt: new Date(Math.min(session.expires, session.identity.expiresAt ?? session.expires)).toISOString(),
+      accountUrl: resolvedAccountUrl,
+      connectionsUrl: resolvedConnectionsUrl,
+      clientId,
     };
   }
 
@@ -211,20 +327,33 @@ export function createOperatorWeb({
     async handle(req, res, url, ctx) {
       if (!enabled) return false;
       const origin = requestOrigin(req, ctx.host, publicOrigin);
-      if (!origin) return false;
+      if (!origin) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+        res.end('Invalid request host');
+        return true;
+      }
       const secure = origin.startsWith('https:');
       const mcpUrl = resource || `${origin}/mcp`;
       const authOrigin = authorizationServer ? new URL(authorizationServer).origin : null;
       const name = cookieName(secure);
+      const loginCookieName = `${name}-login`;
       const sid = cookieValue(req.headers.cookie, name);
       prune(sessions);
       prune(logins);
 
       const send = (status, headers, body) => {
-        res.writeHead(status, { ...securityHeaders({ origin, authOrigin, ...headers }), ...headers });
+        res.writeHead(status, {
+          ...securityHeaders({ origin, authOrigin, ...headers }),
+          ...(url.pathname === '/app/callback' ? { 'Referrer-Policy': 'no-referrer' } : {}),
+          ...headers,
+        });
         res.end(body);
         return true;
       };
+      const fail = (status, title, message) => send(status, { 'Content-Type': 'text/html; charset=utf-8' }, renderPage({
+        page: 'error', origin, mcpUrl, loginEnabled, authConfigured, identityProviderLabel,
+        error: { title, message, retryHref: loginEnabled ? '/app/login' : '/connect', retryLabel: loginEnabled ? 'Opnieuw inloggen' : 'Clients koppelen' },
+      }));
 
       if (req.method === 'GET' && assets.has(url.pathname)) {
         const asset = assets.get(url.pathname);
@@ -241,6 +370,7 @@ export function createOperatorWeb({
           mcpUrl,
           origin,
           loginEnabled: this.loginEnabled,
+          authConfigured,
           identityProviderLabel,
         });
         return send(200, { 'Content-Type': 'text/html; charset=utf-8' }, html);
@@ -250,12 +380,15 @@ export function createOperatorWeb({
 
       if (req.method === 'GET' && url.pathname === '/app/login') {
         if (!this.loginEnabled) {
-          return send(503, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Operator login requires OAuth resource-server configuration');
+          return fail(503, 'Webaanmelding nog niet ingesteld', 'De beheerder moet deze Commander-webapp eerst bij de identityprovider toelaten. Je MCP-client gebruikt zijn eigen verbinding.');
         }
+        if (publicOrigin && origin !== publicOrigin) return fail(421, 'Open de juiste Commander-omgeving', 'Gebruik het ingestelde webadres voor deze aanmelding.');
+        if (logins.size >= MAX_LOGINS) return fail(429, 'Aanmelden is tijdelijk druk', 'Probeer het over een paar minuten opnieuw.');
         const verifier = pkceVerifier();
         const state = crypto.randomBytes(24).toString('base64url');
         const csrf = crypto.randomBytes(24).toString('base64url');
-        logins.set(state, { verifier, csrf, expires: now() + LOGIN_MS, origin });
+        const browser = crypto.randomBytes(32).toString('base64url');
+        logins.set(state, { verifier, csrf, browser: browserBinding(browser), expires: now() + LOGIN_MS, origin });
         const authorize = new URL('/authorize', authorizationServer);
         authorize.searchParams.set('response_type', 'code');
         authorize.searchParams.set('client_id', clientMetadata(origin).client_id);
@@ -270,20 +403,33 @@ export function createOperatorWeb({
           'Cache-Control': 'no-store',
           // Preserve same-origin form Origin headers without leaking external referrers.
           'Referrer-Policy': 'same-origin',
+          'Set-Cookie': cookieHeader(loginCookieName, browser, { secure, maxAge: LOGIN_MS / 1000 }),
         });
         res.end();
         return true;
       }
 
       if (req.method === 'GET' && url.pathname === '/app/callback') {
-        if (!this.loginEnabled) return send(503, { 'Content-Type': 'text/plain; charset=utf-8' }, 'login disabled');
+        if (!this.loginEnabled) return fail(503, 'Webaanmelding nog niet ingesteld', 'Vraag de beheerder de webaanmelding te configureren.');
         const state = url.searchParams.get('state');
         const code = url.searchParams.get('code');
         const pending = state ? logins.get(state) : null;
-        logins.delete(state);
-        if (!pending || pending.origin !== origin || !code) {
-          return send(400, { 'Content-Type': 'text/plain; charset=utf-8' }, 'login failed');
+        const binding = browserBinding(cookieValue(req.headers.cookie, loginCookieName));
+        if (!pending || pending.origin !== origin || !binding || !crypto.timingSafeEqual(pending.browser, binding) ||
+            url.searchParams.getAll('state').length !== 1) {
+          return fail(400, 'Aanmelding kon niet worden bevestigd', 'Start de aanmelding opnieuw vanuit deze browser.');
         }
+        logins.delete(state);
+        if (url.searchParams.getAll('iss').length !== 1 || url.searchParams.get('iss') !== expectedIssuer) {
+          return fail(400, 'Aanmelding kon niet worden bevestigd', 'De aanmelding komt niet van de ingestelde identityprovider. Start opnieuw.');
+        }
+        if (url.searchParams.has('error')) {
+          return fail(400, 'Aanmelding niet afgerond', 'Er is geen toegang verleend. Je kunt de aanmelding opnieuw starten.');
+        }
+        if (url.searchParams.getAll('code').length !== 1 || !code || code.length > 4096) {
+          return fail(400, 'Aanmelding kon niet worden bevestigd', 'De aanmeldcode ontbreekt of is ongeldig. Start opnieuw.');
+        }
+        if (sessions.size >= MAX_SESSIONS) return fail(503, 'Aanmelden is tijdelijk druk', 'Probeer het over een paar minuten opnieuw.');
         let token;
         try {
           const body = new URLSearchParams({
@@ -294,45 +440,43 @@ export function createOperatorWeb({
             code_verifier: pending.verifier,
             resource,
           });
-          const response = await fetchImpl(resolvedTokenEndpoint, {
-            method: 'POST',
-            redirect: 'error',
-            signal: AbortSignal.timeout(3000),
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-            body,
-          });
-          if (!response.ok) {
-            await response.body?.cancel();
-            return send(401, { 'Content-Type': 'text/plain; charset=utf-8' }, 'token exchange failed');
-          }
-          token = await readBoundedOAuthJson(response);
-        } catch {
-          return send(503, { 'Content-Type': 'text/plain; charset=utf-8' }, 'authorization server unavailable');
-        }
-        if (typeof token?.access_token !== 'string' || !token.access_token) {
-          return send(401, { 'Content-Type': 'text/plain; charset=utf-8' }, 'token exchange failed');
+          token = await exchange(body);
+        } catch (error) {
+          return fail(error.status ?? 503, 'Aanmelden lukt nu niet', 'De identityprovider kon de aanmelding niet afronden. Probeer opnieuw.');
         }
         let identity;
         try {
           identity = await oauth.authenticate(`Bearer ${token.access_token}`);
         } catch (error) {
           const status = error instanceof GatewayAuthenticationError ? error.status : 401;
-          return send(status, { 'Content-Type': 'text/plain; charset=utf-8' }, 'unauthorized');
+          return fail(status, 'Toegang kon niet worden bevestigd', 'De identityprovider kon je Commander-toegang niet bevestigen. Probeer opnieuw.');
         }
         if (!identity.scopes.includes('commander:read')) {
-          return send(403, { 'Content-Type': 'text/plain; charset=utf-8' }, 'insufficient scope');
+          return fail(403, 'Leestoegang ontbreekt', 'Meld je opnieuw aan en geef deze webapp toestemming om Commander te bekijken.');
         }
-        const sid = crypto.randomBytes(24).toString('base64url');
-        sessions.set(sid, {
+        // Exchanges run concurrently; enforce capacity again at admission time.
+        if (sessions.size >= MAX_SESSIONS && !sessions.has(sid)) {
+          return fail(503, 'Aanmelden is tijdelijk druk', 'Probeer het over een paar minuten opnieuw.');
+        }
+        if (sid) sessions.delete(sid);
+        const sessionId = crypto.randomBytes(24).toString('base64url');
+        sessions.set(sessionId, {
           identity,
           accessToken: token.access_token,
+          refreshToken: token.refresh_token ?? null,
+          authenticating: null,
+          pendingToken: null,
           csrf: pending.csrf,
           expires: now() + SESSION_MS,
         });
         res.writeHead(302, {
           Location: '/app',
           'Cache-Control': 'no-store',
-          'Set-Cookie': cookieHeader(name, sid, { secure }),
+          'Referrer-Policy': 'no-referrer',
+          'Set-Cookie': [
+            cookieHeader(name, sessionId, { secure }),
+            cookieHeader(loginCookieName, '', { secure, clear: true }),
+          ],
         });
         res.end();
         return true;
@@ -358,37 +502,46 @@ export function createOperatorWeb({
         return true;
       }
 
-      if (req.method === 'GET' && (url.pathname === '/app' || url.pathname === '/app/api/snapshot')) {
+      if (req.method === 'GET' && ['/app', '/app/api/snapshot', '/app/api/session'].includes(url.pathname)) {
+        const api = url.pathname.startsWith('/app/api/');
         if (!this.loginEnabled) {
-          return send(503, { 'Content-Type': 'text/plain; charset=utf-8' }, 'Operator login requires OAuth resource-server configuration');
+          return api
+            ? send(503, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ error: 'login_not_configured' }))
+            : fail(503, 'Webaanmelding nog niet ingesteld', 'Vraag de beheerder de webaanmelding te configureren.');
         }
         if (!session) {
-          if (url.pathname === '/app/api/snapshot') {
+          if (api) {
             return send(401, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ error: 'unauthorized' }));
           }
           res.writeHead(302, { Location: '/app/login', 'Cache-Control': 'no-store' });
           res.end();
           return true;
+        }
+        // Browser reads are pinned to the session that rendered the page. A
+        // login in another tab must not replace its data beneath the old user
+        // and logout form. Direct API callers may omit this optional binding.
+        // Reject a stale page without clearing the newer shared cookie.
+        const binding = req.headers['x-commander-session'];
+        if (api && binding !== undefined && (typeof binding !== 'string' || binding !== session.csrf)) {
+          return send(401, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ error: 'session_changed' }));
         }
         try {
-          const refreshedIdentity = await oauth.authenticate(`Bearer ${session.accessToken}`);
-          if (!sameGatewayIdentity(session.identity, refreshedIdentity)) {
-            throw new GatewayAuthenticationError('session identity mismatch');
+          await authenticateSession(session, sid);
+        } catch (error) {
+          const status = error instanceof GatewayAuthenticationError ? error.status : 503;
+          if (status === 503) {
+            return api
+              ? send(503, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ error: 'authentication_unavailable' }))
+              : fail(503, 'Toegang tijdelijk niet te controleren', 'Je sessie is bewaard. Probeer het opnieuw wanneer de identityprovider bereikbaar is.');
           }
-          session.identity = refreshedIdentity;
-        } catch {
           sessions.delete(sid);
-          if (url.pathname === '/app/api/snapshot') {
-            return send(401, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ error: 'unauthorized' }));
-          }
-          res.writeHead(302, { Location: '/app/login', 'Cache-Control': 'no-store' });
-          res.end();
-          return true;
-        }
-        if (!session.identity.scopes.includes('commander:read')) {
-          sessions.delete(sid);
-          if (url.pathname === '/app/api/snapshot') {
-            return send(403, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify({ error: 'insufficient_scope' }));
+          // A login in another tab may already have installed a newer cookie
+          // while this request was awaiting validation. Invalidate only the
+          // captured server session; a late read must not erase the new cookie.
+          if (api) {
+            return send(status, {
+              'Content-Type': 'application/json; charset=utf-8',
+            }, JSON.stringify({ error: status === 403 ? 'insufficient_scope' : 'unauthorized' }));
           }
           res.writeHead(302, { Location: '/app/login', 'Cache-Control': 'no-store' });
           res.end();
@@ -405,9 +558,14 @@ export function createOperatorWeb({
               csrf: session.csrf,
               mcpUrl,
               loginEnabled: true,
+              authConfigured,
+              account: publicAccount(session),
               identityProviderLabel,
             }),
           );
+        }
+        if (url.pathname === '/app/api/session') {
+          return send(200, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify(publicAccount(session)));
         }
         const snapshot = ctx.snapshot();
         return send(200, { 'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify(snapshot));

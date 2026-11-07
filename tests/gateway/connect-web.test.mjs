@@ -8,6 +8,7 @@ import { operatorSnapshot, publicAuditEvent } from '../../packages/gateway/src/w
 
 const RESOURCE = 'https://commander.example/mcp';
 const ISSUER = 'https://identity.example';
+const CLIENT_ID = 'https://commander.example/oauth/client.json';
 const SERVICE_TOKEN = crypto.randomBytes(32).toString('base64url');
 const ACCESS = 'operator-access-token-not-for-html';
 
@@ -47,6 +48,7 @@ async function listen(t, extra = {}) {
     cwd: os.tmpdir(),
     oauth: oauth(fetchImpl),
     webTokenEndpoint: `${ISSUER}/oauth/token`,
+    webClientId: CLIENT_ID,
     ...extra,
   });
   const address = await gateway.listen();
@@ -93,7 +95,7 @@ test('landing and connect pages advertise the resource URL without secrets or in
   const client = await fetch(origin + '/oauth/client.json');
   assert.equal(client.status, 200);
   const metadata = await client.json();
-  assert.equal(metadata.client_id, `${origin}/oauth/client.json`);
+  assert.equal(metadata.client_id, CLIENT_ID);
   assert.deepEqual(metadata.redirect_uris, [`${origin}/app/callback`]);
 });
 
@@ -127,17 +129,11 @@ test('public operator OAuth metadata uses configured HTTPS domain behind a loopb
     JSON.parse(defaultPort.body).client_id,
     'https://commander.example/oauth/client.json'
   );
-  // Authority-embedded Host components must not be parsed into a configured-
-  // origin match: userinfo, path, query and fragment fall back to loopback.
+  // Authority-embedded Host components must not be accepted as an origin.
   for (const hostile of ['u@commander.example', 'commander.example/path', 'commander.example?q=1', 'commander.example#frag']) {
     headers.Host = hostile;
     const res = await request('/oauth/client.json');
-    assert.equal(res.status, 200);
-    assert.notEqual(
-      JSON.parse(res.body).client_id,
-      'https://commander.example/oauth/client.json',
-      `Host "${hostile}" must not match the configured public origin`
-    );
+    assert.equal(res.status, 400, `Host "${hostile}" must be rejected`);
   }
   headers.Host = 'commander.example';
   const login = await request('/app/login');
@@ -146,7 +142,7 @@ test('public operator OAuth metadata uses configured HTTPS domain behind a loopb
   assert.equal(authorize.searchParams.get('client_id'), metadata.client_id);
   assert.equal(authorize.searchParams.get('redirect_uri'), metadata.redirect_uris[0]);
   const local = await (await fetch(origin + '/oauth/client.json')).json();
-  assert.equal(local.client_id, origin + '/oauth/client.json');
+  assert.equal(local.client_id, CLIENT_ID);
 });
 
 test('operator login uses PKCE, stores a cookie session, and keeps the token out of HTML', async (t) => {
@@ -159,10 +155,10 @@ test('operator login uses PKCE, stores a cookie session, and keeps the token out
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(authorize.searchParams.get('resource'), RESOURCE);
   assert.equal(authorize.searchParams.get('scope'), 'commander:read');
-  assert.equal(authorize.searchParams.get('client_id'), `${origin}/oauth/client.json`);
+  assert.equal(authorize.searchParams.get('client_id'), CLIENT_ID);
   const callback = await fetch(
-    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
-    { redirect: 'manual' },
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
+    { redirect: 'manual', headers: { Cookie: cookie(login) } },
   );
   assert.equal(callback.status, 302);
   assert.equal(callback.headers.get('location'), '/app');
@@ -201,8 +197,8 @@ test('existing operator session is deleted when refreshed identity loses read sc
   const login = await fetch(origin + '/app/login', { redirect: 'manual' });
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
-    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
-    { redirect: 'manual' },
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
+    { redirect: 'manual', headers: { Cookie: cookie(login) } },
   );
   const sessionCookie = cookie(callback);
   assert.equal((await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } })).status, 200);
@@ -223,8 +219,8 @@ for (const route of ['/app', '/app/api/snapshot']) {
     });
     const login = await fetch(`${origin}/app/login`, { redirect: 'manual' });
     const state = new URL(login.headers.get('location')).searchParams.get('state');
-    const callback = await fetch(`${origin}/app/callback?code=test-code&state=${state}`, {
-      redirect: 'manual',
+    const callback = await fetch(`${origin}/app/callback?code=test-code&state=${state}&iss=${encodeURIComponent(ISSUER)}`, {
+      redirect: 'manual', headers: { Cookie: cookie(login) },
     });
     const headers = { Cookie: cookie(callback) };
     subject = 'another-operator';
@@ -382,8 +378,8 @@ test('dashboard snapshot reuses redacted audit fields and logout requires CSRF',
   const login = await fetch(origin + '/app/login', { redirect: 'manual' });
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
-    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
-    { redirect: 'manual' },
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
+    { redirect: 'manual', headers: { Cookie: cookie(login) } },
   );
   const sessionCookie = cookie(callback);
   const snapshot = await fetch(origin + '/app/api/snapshot', { headers: { Cookie: sessionCookie } });
@@ -441,8 +437,8 @@ test('logout origin edge cases are pinned (null and sibling origins rejected, mi
   const login = await fetch(origin + '/app/login', { redirect: 'manual' });
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
-    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
-    { redirect: 'manual' },
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
+    { redirect: 'manual', headers: { Cookie: cookie(login) } },
   );
   const sessionCookie = cookie(callback);
   const page = await (await fetch(origin + '/app', { headers: { Cookie: sessionCookie } })).text();
@@ -527,8 +523,8 @@ test('operator token exchange rejects oversized provider responses before authen
   const login = await fetch(`${origin}/app/login`, { redirect: 'manual' });
   const authorize = new URL(login.headers.get('location'));
   const callback = await fetch(
-    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}`,
-    { redirect: 'manual' },
+    `${origin}/app/callback?code=test-code&state=${authorize.searchParams.get('state')}&iss=${encodeURIComponent(ISSUER)}`,
+    { redirect: 'manual', headers: { Cookie: cookie(login) } },
   );
   assert.equal(callback.status, 503);
   assert.equal(callback.headers.get('set-cookie'), null);

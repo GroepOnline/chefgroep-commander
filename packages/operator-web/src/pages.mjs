@@ -35,8 +35,8 @@ function ClientGuide({ id, title, description, steps, snippet }) {
 }
 
 function ConnectOverview(config) {
-  const { mcpUrl, loginEnabled, identityProviderLabel } = config;
-  const authStep = loginEnabled
+  const { mcpUrl, authConfigured, identityProviderLabel } = config;
+  const authStep = authConfigured
     ? `Voltooi de autorisatie bij ${identityProviderLabel}. De client vraagt zelf toegang.`
     : 'Gebruik de toegangsmethode die voor deze gateway is ingesteld. OAuth is hier niet geconfigureerd.';
   const cursor = JSON.stringify({ mcpServers: { commander: { url: mcpUrl } } }, null, 2);
@@ -75,7 +75,7 @@ function ConnectOverview(config) {
 }
 
 function LandingPage(config) {
-  const identity = config.loginEnabled
+  const identity = config.authConfigured
     ? `Autorisatie verloopt via ${config.identityProviderLabel}. Client-toegang en je browsersessie blijven gescheiden.`
     : 'Toegang volgt de configuratie van deze gateway. De uitvoeringslaag vereist geen specifieke identityprovider.';
   return `${PageHeading('Commander / uitvoeringslaag', 'Van intentie naar controleerbaar werk.',
@@ -110,11 +110,23 @@ function OperatorOverview(config) {
     </div>`;
 }
 
-export function renderPage({ page, origin, mcpUrl, loginEnabled = false, user = null, csrf = null, identityProviderLabel = 'de ingestelde identityprovider' }) {
-  const config = { origin, mcpUrl: mcpUrl || `${origin}/mcp`, loginEnabled, user, csrf, identityProviderLabel };
+function ErrorPage(config) {
+  const error = config.error || {};
+  let retry = '/connect';
+  if (typeof error.retryHref === 'string' && error.retryHref.startsWith('/') && !error.retryHref.startsWith('//') && !error.retryHref.includes('\\')) {
+    try {
+      const candidate = new URL(error.retryHref, config.origin);
+      if (candidate.origin === new URL(config.origin).origin) retry = candidate.pathname + candidate.search + candidate.hash;
+    } catch {}
+  }
+  return `<section class="error-page"><span class="error-symbol" aria-hidden="true">!</span><h1>${escape(error.title || 'Aanmelden niet voltooid')}</h1><p class="intro" role="alert">${escape(error.message || 'Je browsersessie is niet aangemaakt. Probeer opnieuw of controleer de verbindingsinstellingen.')}</p><div class="hero-actions"><a class="button primary" href="${escape(retry)}">${escape(error.retryLabel || 'Verbinding controleren')}</a><a class="button" href="/">Naar start</a></div></section>`;
+}
+
+export function renderPage({ page, origin, mcpUrl, loginEnabled = false, authConfigured = loginEnabled, user = null, csrf = null, error = null, identityProviderLabel = 'de ingestelde identityprovider' }) {
+  const config = { origin, mcpUrl: mcpUrl || `${origin}/mcp`, loginEnabled, authConfigured, user, csrf, error, identityProviderLabel };
   const app = page === 'app';
   const title = app ? 'Operatorconsole' : page === 'connect' ? 'Clients koppelen' : 'Commander';
-  const body = app ? OperatorOverview(config) : page === 'connect' ? ConnectOverview(config) : LandingPage(config);
+  const body = page === 'error' ? ErrorPage(config) : app ? OperatorOverview(config) : page === 'connect' ? ConnectOverview(config) : LandingPage(config);
   const sections = [
     ['/', 'Start', page === 'home'],
     ['/connect', 'Clients koppelen', page === 'connect'],
