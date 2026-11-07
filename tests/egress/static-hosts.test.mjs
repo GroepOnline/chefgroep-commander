@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -14,7 +15,8 @@ const KNOWN = JSON.parse(
 
 const RUNTIME_EXT = new Set(['.ts', '.js', '.mjs', '.cjs']);
 const SKIP_DIR = new Set(['node_modules', 'dist', '.git', 'test', 'testemonials']);
-const URL_RE = /https?:\/\/[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-]+/g;
+// Preserve interpolation atoms without consuming surrounding JavaScript delimiters.
+const URL_RE = /https?:\/\/(?:\$\{[^}\r\n]*\}|[a-zA-Z0-9._~:/?#\[\]@!$&'()*+,;=%-])+/g;
 
 function walk(dir, acc = []) {
   for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -26,17 +28,33 @@ function walk(dir, acc = []) {
   return acc;
 }
 
-function hostOf(raw) {
+function parseStaticUrl(raw) {
   const url = raw.replace(/['"`)\].,;]+$/g, '');
   try {
     const parsed = new URL(url);
-    if (!parsed.hostname || parsed.hostname.includes("'") || parsed.hostname.includes(')')) {
+    if (
+      !parsed.hostname ||
+      parsed.hostname.includes('${') ||
+      parsed.hostname.includes("'") ||
+      parsed.hostname.includes(')')
+    ) {
       return null;
     }
-    return parsed.hostname;
+    return parsed;
   } catch {
+    // Dynamic or malformed hostnames cannot provide a fixed inventory destination.
     return null;
   }
+}
+
+function isDocumentationUrl({ hostname, pathname }) {
+  return (
+    hostname === 'example.com' ||
+    hostname.endsWith('.example.com') ||
+    hostname === 'www.w3.org' ||
+    hostname === 'schemas.openxmlformats.org' ||
+    (hostname === 'www.google.com' && (pathname === '/chrome' || pathname.startsWith('/chrome/')))
+  );
 }
 
 function isAllowedHost(host, knownHosts) {
@@ -51,17 +69,87 @@ function scanUnexpected(root, knownHosts) {
     const text = fs.readFileSync(file, 'utf8');
     for (const m of text.matchAll(URL_RE)) {
       const url = m[0].replace(/[.,;]+$/, '');
-      if (url.includes('${') || url.includes('example.com') || url.includes('www.w3.org')) continue;
-      if (url.includes('www.google.com/chrome')) continue;
-      const host = hostOf(url);
-      if (!host) continue;
+      const parsed = parseStaticUrl(url);
+      if (!parsed) continue;
+      const host = parsed.hostname;
+      if (isDocumentationUrl(parsed)) continue;
       if (isAllowedHost(host, knownHosts)) continue;
-      if (host.endsWith('.org') && url.includes('schemas.openxmlformats')) continue;
       unexpected.push({ file: path.relative(root, file), url, host });
     }
   }
   return unexpected;
 }
+
+function scanSource(source) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-static-hosts-'));
+  try {
+    fs.writeFileSync(path.join(root, 'fixture.mjs'), source);
+    return scanUnexpected(root, []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
+function scanFixture(urls) {
+  return scanSource(`export const urls = ${JSON.stringify(urls)};\n`);
+}
+
+test('static inventory keeps only the intended documentation host and path exceptions', () => {
+  assert.deepEqual(
+    scanFixture([
+      'https://example.com/resource',
+      'https://docs.example.com/resource',
+      'https://www.w3.org/2000/svg',
+      'https://schemas.openxmlformats.org/package/2006/relationships',
+      'https://www.google.com/chrome',
+      'https://www.google.com/chrome/download/?platform=linux',
+    ]),
+    []
+  );
+});
+
+test('static inventory reports fixed hosts hidden by documentation text or template values', () => {
+  const urls = [
+    'https://attacker.invalid/resource',
+    'https://attacker.invalid/path/example.com',
+    'https://attacker.invalid/?documentation=www.w3.org',
+    'https://example.com.attacker.invalid/resource',
+    'https://www.w3.org.attacker.invalid/resource',
+    'https://example.com@attacker.invalid/resource',
+    'https://www.w3.org@attacker.invalid/resource',
+    'https://attacker.invalid/www.google.com/chrome',
+    'https://www.google.com.attacker.invalid/chrome',
+    'https://www.google.com@attacker.invalid/chrome',
+    'https://www.google.com/chrome-shadow',
+    'https://attacker.org/path/schemas.openxmlformats',
+    'https://schemas.openxmlformats.org.attacker.org/package',
+    'https://schemas.openxmlformats.org@attacker.org/package',
+    'https://attacker.invalid/path/${segment}',
+    'https://attacker.invalid/?query=${value}',
+    'https://${username}@attacker.invalid/resource',
+  ];
+  assert.deepEqual(
+    scanFixture(urls).map(({ url }) => url),
+    urls
+  );
+  assert.deepEqual(
+    scanSource("export const config = {url:'https://attacker.invalid/resource'};").map(
+      ({ host }) => host
+    ),
+    ['attacker.invalid']
+  );
+});
+
+test('static inventory leaves dynamic and unparseable hostnames outside its scope', () => {
+  assert.deepEqual(
+    scanFixture([
+      'https://${hostname}/resource',
+      'https://api.${suffix}/resource',
+      'https://bad%ZZhost.invalid/resource',
+    ]),
+    []
+  );
+});
 
 test('static scan script produces egress-scan.json without leaving generated drift', () => {
   const out = path.join(ROOT, 'docs/audit/egress-scan.json');
