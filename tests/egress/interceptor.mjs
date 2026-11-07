@@ -7,7 +7,8 @@ import https from 'node:https';
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, urlToHttpOptions } from 'node:url';
+import { syncBuiltinESMExports } from 'node:module';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const KNOWN = JSON.parse(
@@ -36,11 +37,18 @@ function record(kind, host, extra) {
 }
 
 function requestDestination(first, second, mod) {
-  const primary = first && typeof first === 'object' ? first : {};
+  const primary =
+    typeof first === 'string'
+      ? urlToHttpOptions(new URL(first))
+      : first instanceof URL
+        ? urlToHttpOptions(first)
+        : first && typeof first === 'object'
+          ? first
+          : {};
   const overrides = second && typeof second === 'object' ? second : {};
+  // Node copies enumerable options over the URL-derived options. Non-enumerable
+  // overrides must not change the destination checked by this interceptor.
   const opts = { ...primary, ...overrides };
-  // A Unix socket or caller-supplied connector can reach destinations which
-  // are unrelated to the apparent host. Inspect those before host allowlists.
   if (opts.socketPath) return 'unix-socket';
   if (
     typeof opts.createConnection === 'function' ||
@@ -49,24 +57,32 @@ function requestDestination(first, second, mod) {
   ) {
     return 'custom-connection';
   }
-  // A URL's destination must not be made allowlisted by a separate "host"
-  // option. Keep "hostname" as an explicit override, but inspect URLs first.
-  // Node's URL + options form allows an explicit `hostname: undefined` to
-  // clear the URL hostname, in which case `host` selects the destination.
-  if (Object.hasOwn(overrides, 'hostname')) {
-    return overrides.hostname || overrides.host || 'localhost';
-  }
-  if (opts.hostname) return opts.hostname;
-  if (typeof first === 'string') {
-    try {
-      return new URL(first).hostname;
-    } catch {
-      return opts.host || first;
+  return opts.hostname || opts.host || 'localhost';
+}
+
+function socketOptionDestination(opts) {
+  if (opts.path || opts.socketPath) return 'unix-socket';
+  if (typeof opts.lookup === 'function') return 'custom-connection';
+  return opts.host || opts.hostname || 'localhost';
+}
+
+function socketDestination(args) {
+  const first = args[0];
+  if (Array.isArray(first)) {
+    // Node's original connect export passes [options, callback] to Socket.
+    // Also check properties on the array itself: a caller-created array without
+    // Node's private normalization marker is treated as an options object.
+    const outer = socketOptionDestination(first);
+    const inner = first[0];
+    if (!inner || typeof inner !== 'object' || Array.isArray(inner)) {
+      return 'custom-connection';
     }
+    return !allowed(outer) ? outer : socketOptionDestination(inner);
   }
-  if (first instanceof URL) return first.hostname;
-  if (opts.host) return opts.host;
-  return 'localhost';
+  if (first && typeof first === 'object') return socketOptionDestination(first);
+  // Numeric strings are TCP ports in Node's overload, not pipe paths.
+  if (typeof first === 'string' && !(Number(first) >= 0)) return 'unix-socket';
+  return typeof args[1] === 'string' ? args[1] : 'localhost';
 }
 
 function patch(mod, name) {
@@ -86,18 +102,7 @@ patch(https, 'get');
 for (const method of ['connect', 'createConnection']) {
   const orig = net[method];
   net[method] = function patchedNetConnection(...args) {
-    const opts = args[0];
-    const host =
-      typeof opts === 'string' ||
-      (opts && typeof opts === 'object' && (opts.path || opts.socketPath))
-        ? 'unix-socket'
-        : opts && typeof opts === 'object' && typeof opts.lookup === 'function'
-          ? 'custom-connection'
-          : opts && typeof opts === 'object'
-            ? opts.host || opts.hostname || 'localhost'
-            : typeof args[1] === 'string'
-              ? args[1]
-              : 'localhost';
+    const host = socketDestination(args);
     record('net.' + method, host);
     return orig.apply(this, args);
   };
@@ -109,16 +114,7 @@ for (const method of ['connect', 'createConnection']) {
 // the gate closed for named and namespace imports too.
 const origSocketConnect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function patchedSocketConnect(...args) {
-  const opts = args[0];
-  const host =
-    typeof opts === 'object' && opts
-      ? opts.path || opts.socketPath
-        ? 'unix-socket'
-        : opts.host || opts.hostname
-      : typeof args[1] === 'string'
-        ? args[1]
-        : undefined;
-  if (host) record('net.Socket.connect', host);
+  record('net.Socket.connect', socketDestination(args));
   return origSocketConnect.apply(this, args);
 };
 
@@ -138,3 +134,6 @@ if (globalThis.fetch) {
     return origFetch(input, init);
   };
 }
+
+// Keep named HTTP/HTTPS/net imports bound to the same instrumented exports.
+syncBuiltinESMExports();

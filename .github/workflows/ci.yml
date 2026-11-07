@@ -9,8 +9,8 @@ on:
     # duplicate runs whose concurrency group cancelled the in-flight one
     # ~2 min in (observed on #336 and #344). Base-branch retargets are
     # covered by the next synchronize push. An oversize exception therefore
-    # needs a commit push or a manual workflow_dispatch re-run once the label
-    # and OVERSIZE-JUSTIFICATION body line are in place.
+    # needs a commit push once the label and OVERSIZE-JUSTIFICATION body line
+    # are in place. workflow_dispatch provides separate validation only.
     types: [opened, synchronize, reopened, ready_for_review]
   # Manual fallback: dispatch this exact branch on the admitted shared OCI
   # pool when the dedicated commander-ci-ephemeral queue is unavailable.
