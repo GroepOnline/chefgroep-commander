@@ -8,6 +8,7 @@ import {
   GRAPH_NODES,
   GRAPH_SCHEMA,
 } from './catalog.js';
+import { inspectPolicyDecision } from './policy-adapter.js';
 
 const EFFECT = new Set(EFFECT_OPERATIONS);
 const CONTROL = new Set(CONTROL_OPERATIONS);
@@ -19,6 +20,7 @@ const ALLOWED_FIELDS = new Set([
   'pid',
   'principal_id',
   'capabilities',
+  'policy_decision',
 ]);
 const CAPABILITY_RE = /^[a-z][a-z0-9._:-]{0,63}$/;
 
@@ -168,10 +170,6 @@ export function createGraphRuntime(options = {}) {
     const steps = [
       step('ingress', { operation }),
       step('identity', { principal_id: principalId, authority: 'host' }),
-      step('policy', {
-        policy: capabilityCount == null ? 'deferred-to-host' : 'declared',
-        capability_count: capabilityCount,
-      }),
     ];
     let deviceId = null;
     let sessionId = null;
@@ -180,10 +178,17 @@ export function createGraphRuntime(options = {}) {
       deviceId = requireEffectDevice(input);
       sessionId = optionalSegment('session_id', input.session_id);
       jobId = optionalSegment('job_id', input.job_id);
+      const admission = inspectPolicyDecision(input.policy_decision, { requireAllow: true });
+      if (!admission.ok) throw new GraphDenied(admission.message, admission.code);
       steps.push(
+        step('policy', { policy: 'allow', capability_count: admission.capability_count }),
         step('address', { device_id: deviceId }),
         step('route', { device_id: deviceId, leaf: 'commanderd', rerouted: false })
       );
+    } else if (kind === 'control') {
+      const admission = inspectPolicyDecision(input.policy_decision, { requireAllow: false });
+      if (!admission.ok) throw new GraphDenied(admission.message, admission.code);
+      steps.push(step('policy', { policy: 'not-required', capability_count: capabilityCount }));
     }
     const decision = kind === 'effect' ? 'handoff' : 'settled';
     const leaf = kind === 'effect' ? 'commanderd' : null;

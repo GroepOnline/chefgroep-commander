@@ -1,8 +1,8 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7a6eafd65b8c7351be199f5d9aac8c3e2670868625db0480fdcd85206b976983",
-  "source_files": 175,
+  "input_sha256": "a7c59fbbd23c8963bc2d4c965acac67b642519dff8642e676145393a881eaf6d",
+  "source_files": 176,
   "test_files": 200,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
@@ -2830,6 +2830,18 @@
     },
     {
       "from": "module:packages/graph",
+      "to": "module:packages/policy",
+      "kind": "imports",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "packages/graph/src/policy-adapter.js",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "from": "module:packages/graph",
       "to": "module:packages/protocol",
       "kind": "imports",
       "status": "source-verified",
@@ -4508,7 +4520,23 @@
         },
         {
           "path": "tests/graph/runtime.test.mjs",
-          "line": 8
+          "line": 11
+        },
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/runtime.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/runtime.test.mjs",
+          "line": 13
         }
       ]
     },

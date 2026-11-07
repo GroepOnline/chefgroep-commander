@@ -4,8 +4,19 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GRAPH_COST } from '../../packages/graph/src/catalog.js';
+import {
+  hostHandoffDecision,
+  inspectPolicyDecision,
+} from '../../packages/graph/src/policy-adapter.js';
 import { projectSourceGraph } from '../../packages/graph/src/project.js';
 import { GraphDenied, createGraphRuntime } from '../../packages/graph/src/runtime.js';
+import { Policy } from '../../packages/policy/src/index.js';
+
+const ALLOW = Object.freeze({
+  decision: 'allow',
+  class: 'sandboxed',
+  capabilities: ['process.exec:sandboxed', 'network.egress:none'],
+});
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -45,6 +56,7 @@ test('an effect walk hands off to the requested device and does not invoke it', 
     device_id: 'dev-native-gw',
     session_id: 'native-chat',
     pid: 42,
+    policy_decision: ALLOW,
   });
   assert.equal(plan.status, 'handoff');
   assert.equal(plan.leaf, 'commanderd');
@@ -55,11 +67,17 @@ test('an effect walk hands off to the requested device and does not invoke it', 
   assert.equal(plan.invocation_cost, 6);
   assert.equal(plan.steps.at(-1).invoked, false);
   assert.equal(plan.steps.at(-1).residency, 'resident');
+  assert.equal(plan.steps.find((item) => item.id === 'policy').policy, 'allow');
+  assert.equal(plan.steps.find((item) => item.id === 'policy').capability_count, 2);
   assert.equal(
     plan.steps.filter((item) => item.residency === 'serverless').every((item) => item.invoked),
     true
   );
-  const other = await runtime.walk({ operation: 'machine.task', device_id: 'dev-other' });
+  const other = await runtime.walk({
+    operation: 'machine.task',
+    device_id: 'dev-other',
+    policy_decision: ALLOW,
+  });
   assert.equal(other.device_id, 'dev-other');
   assert.notEqual(other.audit_sha256, plan.audit_sha256);
 });
@@ -87,10 +105,18 @@ test('control walks settle on the serverless spine', async () => {
   assert.equal(plan.leaf, null);
   assert.equal(plan.device_id, null);
   assert.equal(plan.invocation_cost, 4);
+  assert.equal(plan.steps.find((item) => item.id === 'policy').policy, 'not-required');
   assert.equal(
     plan.steps.some((item) => item.id === 'commanderd'),
     false
   );
+  const described = createGraphRuntime().describe();
+  assert.equal(described.resident_leaf, 'commanderd');
+  const deniedControl = await createGraphRuntime().walk({
+    operation: 'graph.describe',
+    policy_decision: { decision: 'deny' },
+  });
+  assert.equal(deniedControl.status, 'settled');
 });
 
 test('command text and alternate routes never enter the walk', async () => {
@@ -101,6 +127,107 @@ test('command text and alternate routes never enter the walk', async () => {
       (err) => err.code === 'GRAPH_INPUT_REJECTED'
     );
   }
+});
+
+test('an effect without an explicit allow fails closed', async () => {
+  const runtime = createGraphRuntime({ host: 'worker' });
+  await assert.rejects(
+    () => runtime.assertEffectHandoff({ operation: 'machine.run', device_id: 'dev-a' }),
+    (err) =>
+      err instanceof GraphDenied &&
+      err.code === 'GRAPH_POLICY_REQUIRED' &&
+      err.message === 'effect handoff requires an explicit policy allow'
+  );
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.screenshot',
+        device_id: 'dev-a',
+        capabilities: ['process.exec:sandboxed'],
+      }),
+    (err) => err.code === 'GRAPH_POLICY_REQUIRED'
+  );
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.run',
+        device_id: 'dev-a',
+        policy_decision: { decision: 'deny', capabilities: ['process.exec:sandboxed'] },
+      }),
+    (err) => err.code === 'GRAPH_POLICY_REQUIRED'
+  );
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.run',
+        device_id: 'dev-a',
+        policy_decision: { decision: 'allow', blockedCommands: ['rm'], command: 'rm -rf /' },
+      }),
+    (err) => err.code === 'GRAPH_POLICY_REQUIRED' && !/blockedCommands|rm -rf/.test(err.message)
+  );
+});
+
+test('an explicit allow does not install a default grant or echo secrets', async () => {
+  const runtime = createGraphRuntime({ host: 'gateway' });
+  const sandboxed = Policy.sandboxed({ allowedDirectories: [] });
+  assert.equal(sandboxed.has('process.exec', 'sandboxed'), true);
+  const empty = await runtime.walk({
+    operation: 'machine.run',
+    device_id: 'dev-empty',
+    policy_decision: { decision: 'allow' },
+  });
+  assert.equal(empty.status, 'handoff');
+  assert.equal(empty.steps.find((item) => item.id === 'policy').capability_count, 0);
+  assert.equal(JSON.stringify(empty).includes('process.exec'), false);
+
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.service',
+        device_id: 'dev-secret',
+        policy_decision: {
+          decision: 'allow',
+          class: 'trusted',
+          capabilities: ['secrets.use:github-prod'],
+        },
+      }),
+    (err) => err.code === 'GRAPH_POLICY_DENIED' && !err.message.includes('github-prod')
+  );
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.run',
+        device_id: 'dev-class',
+        policy_decision: { decision: 'allow', class: 'root' },
+      }),
+    (err) => err.code === 'GRAPH_POLICY_DENIED'
+  );
+
+  const host = new Policy({
+    class: 'trusted',
+    principal: { id: 'host', kind: 'service' },
+    capabilities: ['process.exec:trusted', 'secrets.use:github-prod', 'network.egress:restricted'],
+    blockedCommands: ['rm'],
+  });
+  const decision = hostHandoffDecision(host);
+  assert.equal(decision.decision, 'allow');
+  assert.equal(decision.capabilities.includes('process.exec:trusted'), true);
+  assert.equal(decision.capabilities.includes('secrets.use:github-prod'), false);
+  assert.equal(Object.hasOwn(decision, 'blockedCommands'), false);
+  assert.equal(hostHandoffDecision(null), null);
+  const plan = await runtime.assertEffectHandoff({
+    operation: 'machine.run',
+    device_id: 'dev-host',
+    policy_decision: decision,
+  });
+  const encoded = JSON.stringify(plan);
+  assert.equal(encoded.includes('github-prod'), false);
+  assert.equal(encoded.includes('secrets.use'), false);
+  assert.equal(encoded.includes('blockedCommands'), false);
+  assert.equal(Object.hasOwn(plan, 'policy_decision'), false);
+  const missing = inspectPolicyDecision(undefined, { requireAllow: true });
+  assert.equal(missing.ok, false);
+  assert.equal(missing.code, 'GRAPH_POLICY_REQUIRED');
 });
 
 test('the source agent graph is projected as non-executable evidence', () => {

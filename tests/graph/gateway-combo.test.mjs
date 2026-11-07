@@ -68,6 +68,20 @@ test('the gateway hosts the serverless graph and still fails closed without devi
       },
     });
     assert.equal(pidOnly.json.error.data.code, 'PID_ONLY_ROUTING_FORBIDDEN');
+    const addressed = await mcp(url, {
+      sessionId: init.res.headers.get('mcp-session-id'),
+      body: {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'machine.run',
+          arguments: { command: 'true', device_id: 'dev-graph' },
+        },
+      },
+    });
+    assert.notEqual(addressed.json.error?.data?.code, 'GRAPH_POLICY_REQUIRED');
+    assert.equal(addressed.json.error.data.code, 'POLICY_DENIED');
   } finally {
     await gw.close();
     await fs.rm(cwd, { recursive: true, force: true });

@@ -122,6 +122,7 @@ digraph ChefCommander {
   "module:packages/gateway" -> "tool:machine.service" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.task" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.workspace" [label="declares-tool"];
+  "module:packages/graph" -> "module:packages/policy" [label="imports"];
   "module:packages/graph" -> "module:packages/protocol" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/ingress" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/jobs" [label="imports"];

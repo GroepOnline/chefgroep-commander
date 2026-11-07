@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
-import { createGraphRuntime } from '../../graph/src/index.js';
+import { createGraphRuntime, hostHandoffDecision } from '../../graph/src/index.js';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp-version.mjs';
 import {
@@ -1347,12 +1347,16 @@ export function createGateway(options) {
       }
       let addr;
       try {
+        // The graph refuses an effect handoff without an explicit allow.
+        // Copy the host policy the gateway already holds. This is not a new
+        // client grant, and host enforcement still runs after the handoff.
         await graphRuntime.assertEffectHandoff({
           operation: name,
           device_id: args.device_id,
           session_id: args.session_id,
           job_id: args.job_id,
           pid: args.pid,
+          policy_decision: hostHandoffDecision(requestPolicy),
         });
         addr = requireDeviceAddress(args);
       } catch (err) {
