@@ -9,6 +9,63 @@ import { invocationRequiresShellCapability } from '../../packages/jobs/src/super
 import { Policy, PolicyDeniedError } from '../../packages/policy/src/index.js';
 import { newId } from '../../packages/protocol/src/index.js';
 
+// These operands either select a shell or leave a known wrapper's dispatch
+// dependent on reparsing/input. None may launch without process.shell.
+const wrapperShellCases = [
+  ['env', ['--split-string=sh -c true']],
+  ['env', ['-S', '"sh" -c true']],
+  ['env', ['-S', "'sh' -c true"]],
+  ['env', ['-Ssh -c true']],
+  ['env', ['-iS', '${SHELL} -c true']],
+  ['env', ['--argv0=sh', 'busybox']],
+  ['env', ['-ash', 'busybox']],
+  ['env', ['-uFOO', 'sh', '-c', 'true']],
+  ['env', ['-vuFOO', 'sh', '-c', 'true']],
+  ['env', ['--unset=FOO', 'sh', '-c', 'true']],
+  ['env', ['--', 'FOO=bar', 'sh', '-c', 'true']],
+  ['env', ['-', 'sh', '-c', 'true']],
+  ['env', ['non-shell-name=value', 'sh', '-c', 'true']],
+  ['sudo', ['-ns', 'printf', 'denied']],
+  ['sudo', ['-iu', 'root', 'printf', 'denied']],
+  ['sudo', ['-si']], // Mutually invalid modes are still shell intent.
+  ['sudo', []], // A bare sudo implies the target user's shell.
+  ['sudo', ['-n']],
+  ['sudo', ['FOO=bar', '-ns', 'printf', 'denied']],
+  ['sudo', ['FOO=bar', '-uroot', 'sh', '-c', 'true']],
+  ['xargs', ['-l', 'sh', '-c', 'true']],
+  ['xargs', ['-l1', 'sh', '-c', 'true']],
+  ['xargs', ['--max-lines', 'sh']],
+  ['xargs', ['--max-lines=1', 'sh', '-c', 'true']],
+  ['xargs', ['-e', 'sh', '-c', 'true']],
+  ['xargs', ['--eof', 'sh', '-c', 'true']],
+  ['xargs', ['-i', 'sh', '-c', 'true']],
+  ['xargs', ['-I', '{}', '{}']],
+  ['xargs', ['--replace={}', 'env', '{}']],
+  ['xargs', ['env']],
+  ['xargs', ['env', 'FOO=bar']],
+  ['xargs', ['env', '-u', 'FOO']],
+  ['xargs', ['busybox']],
+  ['xargs', ['nice']],
+  ['xargs', ['timeout', '5']],
+  ['xargs', ['xargs']],
+  ['timeout', ['-k1', '-sTERM', '5', 'sh', '-c', 'true']],
+  ['nice', ['-n5', 'sh', '-c', 'true']],
+  ['setsid', ['-fw', 'sh', '-c', 'true']],
+  ['env', ['--future-option', 'printf', 'sh']],
+  ['nohup', ['--future-option', 'printf', 'sh']],
+  ['timeout', ['--future-option', '5', 'printf', 'sh']],
+  ['nice', ['--future-option', 'printf', 'sh']],
+  ['setsid', ['--future-option', 'printf', 'sh']],
+  ['sudo', ['--future-option', 'printf', 'sh']],
+  ['xargs', ['--future-option', 'printf', 'sh']],
+  ['busybox', ['--future-option', 'printf', 'sh']],
+  ['env', ['-u']],
+  ['timeout', ['-s']],
+  ['nice', ['-n']],
+  ['sudo', ['-u']],
+  ['xargs', ['-n']],
+];
+
 async function withJob({ trusted = false, capabilities = [], ...supervisorOpts } = {}, fn) {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-shell-policy-'));
   const device_id = newId('dev');
@@ -261,6 +318,45 @@ test('direct spawnSync rejects shell argv before job registration', async () => 
   });
 });
 
+test('known wrapper dispatch cannot bypass either supervisor entry point', async () => {
+  await withJob({ trusted: true }, async ({ supervisor, session, device_id }) => {
+    for (const [executable, args] of wrapperShellCases) {
+      // prepareExec performs no spawning. Check it first so a failing
+      // regression never runs an ambiguous wrapper in the test process.
+      for (const method of ['prepareExec', 'spawnSync']) {
+        assert.throws(
+          () =>
+            supervisor[method]({
+              device_id,
+              session_id: session.session_id,
+              executable,
+              args,
+              timeoutMs: 5000,
+            }),
+          (error) => error instanceof PolicyDeniedError && /process\.shell/.test(error.message),
+          `${method} must deny ${executable} ${JSON.stringify(args)}`
+        );
+        assert.equal(supervisor.jobs.size, 0, 'denied wrapper must not register a job');
+      }
+    }
+  });
+});
+
+test('ambiguous wrapper argv requires an explicit process.shell grant', () => {
+  for (const [executable, args] of wrapperShellCases) {
+    assert.equal(
+      invocationRequiresShellCapability(executable, args),
+      true,
+      `${executable} ${JSON.stringify(args)}`
+    );
+  }
+  assert.equal(
+    invocationRequiresShellCapability('env', ['-S', 'printf safe']),
+    true,
+    'split-string reparsing requires the capability even for a benign example'
+  );
+});
+
 test('shell classification covers supported Windows shells and command wrappers', () => {
   const shellCases = [
     ['cmd.exe', ['/c', 'echo denied']],
@@ -286,12 +382,40 @@ test('shell classification covers supported Windows shells and command wrappers'
   }
   const normalCases = [
     ['env', ['printf', 'sh']],
+    ['env', ['-u', 'sh', 'printf', 'sh']],
+    ['env', ['-ush', 'printf', 'sh']],
+    ['env', ['--unset=sh', 'printf', 'sh']],
+    ['env', ['-vuFOO', 'printf', 'sh']],
+    ['env', ['--ignore-signal', 'printf', 'sh']],
+    ['env', ['--ignore-signal=INT', 'printf', 'sh']],
+    ['env', ['--', 'FOO=bar', 'printf', 'sh']],
+    ['env', ['FOO=bar', '--', 'sh']],
     ['busybox', ['echo', 'sh']],
     ['nohup', ['node', '-p', '2+3']],
     ['timeout', ['5', 'node', '-p', '2+3']],
+    ['timeout', ['-k1', '--signal=TERM', '5', 'printf', 'sh']],
     ['nice', ['-n', '5', 'node', '-p', '2+3']],
+    ['nice', ['-n5', 'printf', 'sh']],
+    ['setsid', ['-fw', 'printf', 'sh']],
     ['xargs', ['-n', '1', 'echo', 'sh']],
+    ['xargs', ['-l', 'printf', 'sh']],
+    ['xargs', ['-l1', 'printf', 'sh']],
+    ['xargs', ['--max-lines', 'printf', 'sh']],
+    ['xargs', ['--max-lines=1', 'printf', 'sh']],
+    ['xargs', ['-e', 'printf', 'sh']],
+    ['xargs', ['--eof', 'printf', 'sh']],
+    ['xargs', ['-E', 'sh', 'printf', 'sh']],
+    ['xargs', ['-n1', 'env', 'printf', 'sh']],
     ['sudo', ['printf', '-s']],
+    ['sudo', ['-u', 'sh', 'printf', 'sh']],
+    ['sudo', ['-ush', 'printf', 'sh']],
+    ['sudo', ['--user=sh', 'printf', 'sh']],
+    ['sudo', ['FOO=bar', '-n', 'printf', '-s']],
+    ['sudo', ['--', 'FOO=bar', 'sh']],
+    ['env', []],
+    ['nice', []],
+    ['busybox', []],
+    ['xargs', []],
     [process.execPath, ['-p', '2+3']],
   ];
   for (const [command, args] of normalCases) {
@@ -301,6 +425,28 @@ test('shell classification covers supported Windows shells and command wrappers'
       `${command}: ${args.join(' ')}`
     );
   }
+});
+
+test('wrapper nesting stays bounded and shell grants still allow preparation', async () => {
+  assert.equal(
+    invocationRequiresShellCapability('env', [...Array(16).fill('env'), 'printf']),
+    true
+  );
+  await withJob(
+    { trusted: true, capabilities: ['process.shell'] },
+    async ({ supervisor, session, device_id }) => {
+      for (const [executable, args] of wrapperShellCases) {
+        const prepared = supervisor.prepareExec({
+          device_id,
+          session_id: session.session_id,
+          executable,
+          args,
+        });
+        assert.equal(prepared.executable, executable);
+        assert.deepEqual(prepared.args, args);
+      }
+    }
+  );
 });
 
 test('trusted argv execution remains permitted by direct spawnSync', async () => {
