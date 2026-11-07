@@ -5,6 +5,7 @@ import {
   GRAPH_COST,
   GRAPH_EDGES,
   GRAPH_HOSTS,
+  GRAPH_INGRESS_KINDS,
   GRAPH_NODES,
   GRAPH_SCHEMA,
 } from './catalog.js';
@@ -13,6 +14,7 @@ const EFFECT = new Set(EFFECT_OPERATIONS);
 const CONTROL = new Set(CONTROL_OPERATIONS);
 const ALLOWED_FIELDS = new Set([
   'operation',
+  'ingress',
   'device_id',
   'session_id',
   'job_id',
@@ -121,8 +123,30 @@ async function sha256hex(text) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+function ingressNodeId(kind) {
+  return `ingress_${kind}`;
+}
+
+function defaultIngressForHost(host) {
+  return host === 'worker' ? 'worker' : 'http';
+}
+
+function readIngress(input, host) {
+  const chosen =
+    input.ingress == null || input.ingress === ''
+      ? defaultIngressForHost(host)
+      : textField(input.ingress);
+  if (!chosen || !GRAPH_INGRESS_KINDS.includes(chosen)) {
+    throw new GraphDenied('unknown graph ingress', 'GRAPH_UNKNOWN_INGRESS');
+  }
+  return chosen;
+}
+
 function step(id, extra = {}) {
   const node = GRAPH_NODES.find((item) => item.id === id);
+  if (!node) {
+    throw new GraphDenied(`unknown graph node: ${id}`, 'GRAPH_NODE_REJECTED');
+  }
   return {
     id,
     residency: node.residency,
@@ -165,8 +189,9 @@ export function createGraphRuntime(options = {}) {
     }
     const principalId = readPrincipal(input);
     const capabilityCount = readCapabilities(input);
+    const ingressKind = readIngress(input, host);
     const steps = [
-      step('ingress', { operation }),
+      step(ingressNodeId(ingressKind), { operation, ingress: ingressKind }),
       step('identity', { principal_id: principalId, authority: 'host' }),
       step('policy', {
         policy: capabilityCount == null ? 'deferred-to-host' : 'declared',
@@ -190,6 +215,7 @@ export function createGraphRuntime(options = {}) {
     const audit = {
       schema: GRAPH_SCHEMA,
       operation,
+      ingress: ingressKind,
       device_id: deviceId,
       principal_id: principalId,
       decision,
@@ -203,6 +229,7 @@ export function createGraphRuntime(options = {}) {
       host,
       role,
       operation,
+      ingress: ingressKind,
       status: decision,
       leaf,
       device_id: deviceId,

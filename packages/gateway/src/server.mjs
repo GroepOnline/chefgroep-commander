@@ -1349,6 +1349,7 @@ export function createGateway(options) {
       try {
         await graphRuntime.assertEffectHandoff({
           operation: name,
+          ingress: 'http',
           device_id: args.device_id,
           session_id: args.session_id,
           job_id: args.job_id,

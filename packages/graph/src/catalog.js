@@ -18,6 +18,9 @@ export const CONTROL_OPERATIONS = Object.freeze([
   'machine.devices',
 ]);
 
+/** Catalog ingress kinds; walks name exactly one. These nodes do not open sockets. */
+export const GRAPH_INGRESS_KINDS = Object.freeze(['stdio', 'http', 'worker']);
+
 const serverless = (id) =>
   Object.freeze({
     id,
@@ -28,7 +31,9 @@ const serverless = (id) =>
   });
 
 export const GRAPH_NODES = Object.freeze([
-  serverless('ingress'),
+  serverless('ingress_stdio'),
+  serverless('ingress_http'),
+  serverless('ingress_worker'),
   serverless('identity'),
   serverless('policy'),
   serverless('address'),
@@ -44,7 +49,9 @@ export const GRAPH_NODES = Object.freeze([
 ]);
 
 export const GRAPH_EDGES = Object.freeze([
-  Object.freeze({ from: 'ingress', to: 'identity', kind: 'spine' }),
+  Object.freeze({ from: 'ingress_stdio', to: 'identity', kind: 'spine' }),
+  Object.freeze({ from: 'ingress_http', to: 'identity', kind: 'spine' }),
+  Object.freeze({ from: 'ingress_worker', to: 'identity', kind: 'spine' }),
   Object.freeze({ from: 'identity', to: 'policy', kind: 'spine' }),
   Object.freeze({ from: 'policy', to: 'address', kind: 'effect' }),
   Object.freeze({ from: 'address', to: 'route', kind: 'effect' }),

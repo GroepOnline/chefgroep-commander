@@ -44,6 +44,8 @@ test('loopback plan stops at the resident handoff', async () => {
   assert.equal(response.status, 200);
   const body = await response.json();
   assert.equal(body.host, 'worker');
+  assert.equal(body.ingress, 'worker');
+  assert.equal(body.steps[0].id, 'ingress_worker');
   assert.equal(body.status, 'handoff');
   assert.equal(body.device_id, 'dev-worker');
   assert.equal(body.resident_invoked, false);

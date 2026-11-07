@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { GRAPH_COST } from '../../packages/graph/src/catalog.js';
+import { GRAPH_COST, GRAPH_INGRESS_KINDS } from '../../packages/graph/src/catalog.js';
 import { projectSourceGraph } from '../../packages/graph/src/project.js';
 import { GraphDenied, createGraphRuntime } from '../../packages/graph/src/runtime.js';
 
@@ -11,7 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 
 test('the catalog is mostly serverless and idle walks cost nothing', () => {
   assert.equal(GRAPH_COST.majority_serverless, true);
-  assert.equal(GRAPH_COST.serverless_nodes, 6);
+  assert.equal(GRAPH_COST.serverless_nodes, 8);
   assert.equal(GRAPH_COST.resident_nodes, 1);
   assert.equal(GRAPH_COST.idle_invocation_cost, 0);
   assert.equal(GRAPH_COST.standing_cost_units, 1);
@@ -78,6 +78,32 @@ test('missing and PID-only routes fail with the gateway address codes', async ()
   await assert.rejects(
     () => runtime.walk({ operation: 'machine.run', device_id: '1234' }),
     (err) => err.code === 'INVALID_ADDRESS'
+  );
+});
+
+test('each walk names one serverless ingress then continues on the spine', async () => {
+  const gateway = createGraphRuntime({ host: 'gateway' });
+  const httpPlan = await gateway.walk({ operation: 'machine.devices' });
+  assert.equal(httpPlan.ingress, 'http');
+  assert.equal(httpPlan.steps[0].id, 'ingress_http');
+  const stdioPlan = await gateway.walk({ operation: 'machine.devices', ingress: 'stdio' });
+  assert.equal(stdioPlan.ingress, 'stdio');
+  assert.equal(stdioPlan.steps[0].id, 'ingress_stdio');
+  const worker = createGraphRuntime({ host: 'worker' });
+  const workerPlan = await worker.walk({
+    operation: 'machine.run',
+    device_id: 'dev-ingress',
+  });
+  assert.equal(workerPlan.ingress, 'worker');
+  assert.equal(workerPlan.steps[0].id, 'ingress_worker');
+  assert.deepEqual([...GRAPH_INGRESS_KINDS], ['stdio', 'http', 'worker']);
+});
+
+test('unknown ingress fails before the spine', async () => {
+  const runtime = createGraphRuntime({ host: 'gateway' });
+  await assert.rejects(
+    () => runtime.walk({ operation: 'machine.devices', ingress: 'tunnel' }),
+    (err) => err.code === 'GRAPH_UNKNOWN_INGRESS'
   );
 });
 
