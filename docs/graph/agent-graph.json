@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "afa7fe71945b28d6d99fbfc903ddabf82c33ff9afa21ea66bb719b5484b8272a",
+  "input_sha256": "984adce33a07781f438f5bc99463e36847fb608388e7102c148eb72f2e53c972",
   "source_files": 175,
-  "test_files": 201,
+  "test_files": 203,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -591,6 +591,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/bench-commanderd.test.mjs",
+      "label": "ci/bench-commanderd.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/bench-commanderd.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/chatgpt-sites-advisories.test.mjs",
       "label": "ci/chatgpt-sites-advisories.test.mjs",
       "kind": "test",
@@ -627,6 +635,14 @@
       "label": "ci/codeql-upload-gate.test.mjs",
       "kind": "test",
       "source": "tests/ci/codeql-upload-gate.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/commanderd-staging.test.mjs",
+      "label": "ci/commanderd-staging.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/commanderd-staging.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
