@@ -3,8 +3,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { GRAPH_COST, GRAPH_NODES, evaluateSpine } from '../../packages/graph/src/catalog.js';
-import { projectSourceGraph } from '../../packages/graph/src/project.js';
+import {
+  GRAPH_COST,
+  GRAPH_NODES,
+  SOURCE_CONTROL_STEP_IDS,
+  evaluateSpine,
+} from '../../packages/graph/src/catalog.js';
+import { projectSourceGraph, useSourceNode } from '../../packages/graph/src/project.js';
 import {
   GraphDenied,
   assertAcceptedSpine,
@@ -116,7 +121,14 @@ test('the source agent graph is projected as non-executable evidence', () => {
   const projected = projectSourceGraph({ ...document, executable: true, authority: true });
   assert.equal(projected.authority, false);
   assert.equal(projected.executable, false);
-  assert.deepEqual(projected.operations, []);
+  assert.equal(projected.control.authority, false);
+  assert.equal(projected.control.executable, true);
+  assert.equal(projected.remainder.executable, false);
+  assert.equal(projected.remainder.authority, false);
+  assert.deepEqual(
+    projected.control.steps.map((step) => step.id),
+    [...SOURCE_CONTROL_STEP_IDS]
+  );
   assert.equal(projected.node_count, document.nodes.length);
   assert.throws(
     () => projectSourceGraph({ schema: 'chefgroep.serverless-graph/v1', nodes: [] }),
@@ -290,5 +302,88 @@ test('missing device and PID-only routes keep their address codes', async () => 
   await assert.rejects(
     () => runtime.walk({ operation: 'machine.job', pid: 'pid:9' }),
     (err) => err.code === 'PID_ONLY_ROUTING_FORBIDDEN'
+  );
+});
+
+test('an unknown source-graph node cannot be a route or an operation', async () => {
+  const document = JSON.parse(
+    fs.readFileSync(path.join(root, 'docs/graph/agent-graph.json'), 'utf8')
+  );
+  const projected = projectSourceGraph(document);
+  const allowed = new Set(projected.control.steps.map((step) => step.id));
+  const runtime = createGraphRuntime({ host: 'worker' });
+  for (const node of document.nodes) {
+    if (allowed.has(node.id)) {
+      const asOperation = await runtime.walk({ operation: node.id });
+      assert.equal(asOperation.status, 'settled');
+      assert.equal(asOperation.leaf, null);
+      assert.equal(asOperation.device_id, null);
+      assert.equal(asOperation.resident_invoked, false);
+      assert.equal(asOperation.source_graph_authority, false);
+      assert.equal(asOperation.invocation_cost, 5);
+      assert.equal(
+        asOperation.steps.some((item) => item.id === 'commanderd'),
+        false
+      );
+      const visited = asOperation.steps.find((item) => item.id === node.id);
+      assert.equal(visited.residency, 'serverless');
+      assert.equal(visited.invoked, true);
+      assert.equal(visited.effect, 'none');
+      assert.equal(visited.authority, false);
+      assert.equal(visited.use, 'operation');
+      const asRoute = await runtime.walk({ operation: 'graph.plan', source_route: node.id });
+      assert.equal(asRoute.status, 'settled');
+      assert.equal(asRoute.source_route, node.id);
+      assert.equal(asRoute.resident_invoked, false);
+      assert.equal(asRoute.steps.find((item) => item.id === node.id).use, 'route');
+      const routed = useSourceNode(projected, node.id, 'route');
+      const operated = useSourceNode(projected, node.id, 'operation');
+      assert.equal(routed.authority, false);
+      assert.equal(operated.effect, 'none');
+      continue;
+    }
+    await assert.rejects(
+      () => runtime.walk({ operation: node.id }),
+      (err) => err instanceof GraphDenied && err.code === 'GRAPH_SOURCE_NODE_REJECTED'
+    );
+    await assert.rejects(
+      () => runtime.walk({ operation: 'machine.devices', source_route: node.id }),
+      (err) => err instanceof GraphDenied && err.code === 'GRAPH_SOURCE_NODE_REJECTED'
+    );
+    assert.throws(
+      () => useSourceNode(projected, node.id, 'route'),
+      (err) => err instanceof GraphDenied && err.code === 'GRAPH_SOURCE_NODE_REJECTED'
+    );
+  }
+  assert.throws(
+    () => useSourceNode(projected, 'module:packages/policy', 'device'),
+    (err) => err.code === 'GRAPH_SOURCE_REJECTED'
+  );
+});
+
+test('an allowlisted source route still hands off the explicit device', async () => {
+  const runtime = createGraphRuntime({ host: 'gateway' });
+  const plan = await runtime.assertEffectHandoff({
+    operation: 'machine.run',
+    device_id: 'dev-native-gw',
+    session_id: 'native-chat',
+    source_route: 'module:packages/protocol',
+  });
+  assert.equal(plan.device_id, 'dev-native-gw');
+  assert.equal(plan.source_route, 'module:packages/protocol');
+  assert.equal(plan.source_graph_authority, false);
+  assert.equal(plan.resident_invoked, false);
+  assert.equal(plan.invocation_cost, 7);
+  assert.equal(plan.steps.at(-1).id, 'commanderd');
+  assert.equal(plan.steps.at(-1).invoked, false);
+  const other = await runtime.walk({
+    operation: 'machine.run',
+    device_id: 'dev-native-gw',
+    source_route: 'module:packages/audit',
+  });
+  assert.notEqual(other.audit_sha256, plan.audit_sha256);
+  await assert.rejects(
+    () => runtime.walk({ operation: 'module:crates/commanderd', device_id: 'dev-native-gw' }),
+    (err) => err.code === 'GRAPH_SOURCE_NODE_REJECTED'
   );
 });

@@ -9,4 +9,4 @@ Two hosts run the same spine:
 - `gateway` is the combo host. The existing gateway process walks the spine, then its current device path performs the handoff.
 - `worker` is the serverless host (`./worker`). `GET /graph` describes the catalog. `POST /graph/plan` returns the walk, including a commanderd handoff, and does not invoke the device. The entry accepts only loopback URLs.
 
-The graph checks explicit addressing. It does not grant capabilities, read command text, or replace host policy. Fields outside the control input are rejected so command text, environment, and secrets never enter the walk.
+The graph checks explicit addressing. It does not grant capabilities, read command text, or replace host policy. Fields outside the control input are rejected so command text, environment, and secrets never enter the walk. An allowlisted source-graph module id can be visited as a control step. Any other id from that document fails closed. Each step digest covers the previous digest, so a substituted middle step changes every later digest. The resident leaf is on the chain and is not invoked.

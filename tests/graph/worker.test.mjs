@@ -74,6 +74,44 @@ test('the worker echoes device_id and rejects a trimmed rewrite', async () => {
   assert.equal((await padded.json()).code, 'GRAPH_REROUTE_FORBIDDEN');
 });
 
+test('the worker visits an allowlisted source step and rejects the rest', async () => {
+  const allowed = await graphFetch(
+    request('http://127.0.0.1/graph/plan', {
+      method: 'POST',
+      body: { operation: 'module:packages/audit' },
+    })
+  );
+  assert.equal(allowed.status, 200);
+  const body = await allowed.json();
+  assert.equal(body.status, 'settled');
+  assert.equal(body.resident_invoked, false);
+  assert.equal(body.source_graph_authority, false);
+  assert.equal(
+    body.steps.some((step) => step.id === 'module:packages/audit' && step.invoked),
+    true
+  );
+  const unknown = await graphFetch(
+    request('http://127.0.0.1/graph/plan', {
+      method: 'POST',
+      body: { operation: 'agent:Cursor' },
+    })
+  );
+  assert.equal(unknown.status, 400);
+  assert.equal((await unknown.json()).code, 'GRAPH_SOURCE_NODE_REJECTED');
+  const resident = await graphFetch(
+    request('http://localhost/graph/plan', {
+      method: 'POST',
+      body: {
+        operation: 'machine.run',
+        device_id: 'dev-worker',
+        source_route: 'module:crates/commanderd',
+      },
+    })
+  );
+  assert.equal(resident.status, 400);
+  assert.equal((await resident.json()).code, 'GRAPH_SOURCE_NODE_REJECTED');
+});
+
 test('the worker rejects public hosts, smuggled fields, and PID-only plans', async () => {
   const remote = await graphFetch(request('http://example.com/graph'));
   assert.equal(remote.status, 403);

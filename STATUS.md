@@ -1,3 +1,10 @@
+# Synthesis
+
+Parent spine tip: `f18a5cde724405fcf0a4154a87ad6ab92641268c`.
+Grafted source projection from `6742fe20ccad23a981f658592fb26dcb414ba5a5`.
+Grafted walk hash chain from `0b666318001a0335d87799083637feacfe66df40`.
+The baker record below still names the spine branch. This synthesis commit is the child of that tip.
+
 # Arena spine status
 
 - branch: `cursor/arena-graph-spine-841b`

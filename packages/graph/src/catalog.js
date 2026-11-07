@@ -18,6 +18,31 @@ export const CONTROL_OPERATIONS = Object.freeze([
   'machine.devices',
 ]);
 
+// Node ids from docs/graph/agent-graph.json that may be visited. They are
+// serverless control steps: no resident process, no device effect, no network.
+// Every other id in that document stays non-authoritative and non-executable.
+export const SOURCE_CONTROL_STEP_IDS = Object.freeze([
+  'module:packages/graph',
+  'module:packages/policy',
+  'module:packages/protocol',
+  'module:packages/audit',
+]);
+
+const SOURCE_CONTROL_STEPS = new Set(SOURCE_CONTROL_STEP_IDS);
+
+export function sourceControlStep(id) {
+  if (!SOURCE_CONTROL_STEPS.has(id)) return null;
+  return Object.freeze({
+    id,
+    residency: 'serverless',
+    invocation_cost: 1,
+    standing_cost: 0,
+    effect: 'none',
+    executable: true,
+    authority: false,
+  });
+}
+
 const serverless = (id) =>
   Object.freeze({
     id,

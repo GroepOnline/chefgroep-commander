@@ -7,7 +7,9 @@ import {
   GRAPH_HOSTS,
   GRAPH_NODES,
   GRAPH_SCHEMA,
+  SOURCE_CONTROL_STEP_IDS,
   evaluateSpine,
+  sourceControlStep,
 } from './catalog.js';
 
 const EFFECT = new Set(EFFECT_OPERATIONS);
@@ -20,6 +22,7 @@ const ALLOWED_FIELDS = new Set([
   'pid',
   'principal_id',
   'capabilities',
+  'source_route',
 ]);
 const CAPABILITY_RE = /^[a-z][a-z0-9._:-]{0,63}$/;
 
@@ -111,7 +114,55 @@ function operationClass(operation) {
   if (typeof operation !== 'string' || !operation) return 'unknown';
   if (EFFECT.has(operation)) return 'effect';
   if (CONTROL.has(operation)) return 'control';
+  if (operation.includes(':')) return sourceControlStep(operation) ? 'source' : 'source-rejected';
   return 'unknown';
+}
+
+function readSourceRoute(input) {
+  if (input.source_route == null) return null;
+  if (typeof input.source_route !== 'string') {
+    throw new GraphDenied(
+      'source-graph node is not an allowlisted control step',
+      'GRAPH_SOURCE_NODE_REJECTED'
+    );
+  }
+  const id = input.source_route.trim();
+  const step = id ? sourceControlStep(id) : null;
+  if (!step) {
+    throw new GraphDenied(
+      'source-graph node is not an allowlisted control step',
+      'GRAPH_SOURCE_NODE_REJECTED'
+    );
+  }
+  return step;
+}
+
+function rejectSourceDevice(input) {
+  if (
+    input.device_id != null ||
+    input.session_id != null ||
+    input.job_id != null ||
+    input.pid != null ||
+    input.source_route != null
+  ) {
+    throw new GraphDenied(
+      'a source control step cannot carry a device route',
+      'GRAPH_SOURCE_NODE_REJECTED'
+    );
+  }
+}
+
+function visitedSource(sourceStep, use) {
+  return {
+    id: sourceStep.id,
+    residency: 'serverless',
+    invocation_cost: 1,
+    invoked: true,
+    effect: 'none',
+    executable: true,
+    authority: false,
+    use,
+  };
 }
 
 function readPrincipal(input) {
@@ -225,6 +276,32 @@ async function sha256hex(text) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
+export const GRAPH_CHAIN_GENESIS = '0'.repeat(64);
+
+// Preimage keys are exactly previous, id, residency, operation, device_id, decision.
+// Command text, env, stdin, secrets, principals, and capability lists stay out.
+async function chainWalk(steps, closed) {
+  let previous = GRAPH_CHAIN_GENESIS;
+  const chained = [];
+  for (const item of steps) {
+    const digest = await sha256hex(
+      canonical({
+        previous,
+        id: item.id,
+        residency: item.residency,
+        operation: closed.operation,
+        device_id: closed.device_id,
+        decision: closed.decision,
+      })
+    );
+    const next = { ...item, previous, digest };
+    if (item.id === 'audit') next.audit_sha256 = digest;
+    chained.push(next);
+    previous = digest;
+  }
+  return { steps: chained, chain_head: previous };
+}
+
 function step(id, extra = {}) {
   const node = GRAPH_NODES.find((item) => item.id === id);
   return {
@@ -267,6 +344,7 @@ export function createGraphRuntime(options = {}) {
       nodes: structuredClone(GRAPH_NODES),
       edges: structuredClone(GRAPH_EDGES),
       resident_leaf: 'commanderd',
+      source_control_steps: [...SOURCE_CONTROL_STEP_IDS],
     };
   }
 
@@ -277,6 +355,14 @@ export function createGraphRuntime(options = {}) {
     if (kind === 'unknown') {
       throw new GraphDenied('unknown graph operation', 'GRAPH_UNKNOWN_OPERATION');
     }
+    if (kind === 'source-rejected') {
+      throw new GraphDenied(
+        'source-graph node is not an allowlisted control step',
+        'GRAPH_SOURCE_NODE_REJECTED'
+      );
+    }
+    if (kind === 'source') rejectSourceDevice(input);
+    const sourceRoute = kind === 'source' ? null : readSourceRoute(input);
     const principalId = readPrincipal(input);
     const capabilityCount = readCapabilities(input);
     const steps = [
@@ -298,21 +384,31 @@ export function createGraphRuntime(options = {}) {
         step('address', { device_id: deviceId }),
         step('route', { device_id: deviceId, leaf: 'commanderd', rerouted: false })
       );
+    } else if (kind === 'source') {
+      const sourceStep = sourceControlStep(operation);
+      if (!sourceStep) {
+        throw new GraphDenied(
+          'source-graph node is not an allowlisted control step',
+          'GRAPH_SOURCE_NODE_REJECTED'
+        );
+      }
+      steps.push(visitedSource(sourceStep, 'operation'));
+    } else if (kind !== 'control') {
+      throw new GraphDenied(
+        `unhandled graph operation class: ${String(kind)}`,
+        'GRAPH_UNKNOWN_OPERATION'
+      );
     }
+    if (sourceRoute) steps.push(visitedSource(sourceRoute, 'route'));
     const decision = kind === 'effect' ? 'handoff' : 'settled';
     const leaf = kind === 'effect' ? 'commanderd' : null;
-    const audit = {
-      schema: GRAPH_SCHEMA,
-      operation,
-      device_id: deviceId,
-      principal_id: principalId,
-      decision,
-      leaf,
-    };
-    steps.push(step('audit', { audit_sha256: await sha256hex(canonical(audit)) }));
+    steps.push(step('audit'));
     if (kind === 'effect') steps.push(step('commanderd', { device_id: deviceId }));
-    const invocationCost = steps.reduce((sum, item) => sum + item.invocation_cost, 0);
-    const residentInvoked = steps.some((item) => item.residency === 'resident' && item.invoked);
+    const chained = await chainWalk(steps, { operation, device_id: deviceId, decision });
+    const invocationCost = chained.steps.reduce((sum, item) => sum + item.invocation_cost, 0);
+    const residentInvoked = chained.steps.some(
+      (item) => item.residency === 'resident' && item.invoked
+    );
     const plan = {
       schema: GRAPH_SCHEMA,
       host,
@@ -323,11 +419,14 @@ export function createGraphRuntime(options = {}) {
       device_id: deviceId,
       session_id: sessionId,
       job_id: jobId,
+      source_route: sourceRoute ? sourceRoute.id : null,
+      source_graph_authority: false,
       resident_invoked: residentInvoked,
       idle_invocation_cost: GRAPH_COST.idle_invocation_cost,
       invocation_cost: invocationCost,
-      steps,
-      audit_sha256: steps.find((item) => item.id === 'audit').audit_sha256,
+      steps: chained.steps,
+      chain_head: chained.chain_head,
+      audit_sha256: chained.steps.find((item) => item.id === 'audit').digest,
     };
     if (kind === 'effect') assertDeviceUnchanged(plan, input.device_id);
     return plan;
