@@ -611,7 +611,7 @@
         "https://github.com/GroepOnline/chefgroep-commander/pull/473#discussion_r4498157439"
       ],
       "disposition": "not_reproduced_on_exact_ci_version",
-      "finding": "Claimed sourcegraph self-match in .gitleaksignore.",
+      "finding": "Claimed matching of the scanner's own ignore fingerprints.",
       "evidence": "Pinned gitleaks8.24.2 dir full PRtree8.88MB exit0/0findings; isolated original ignore and renamed fingerprints.txt also0findings. Six historic fingerprints individually verified as pinned action SHAs, a synthetic test literal and a documentation comment.",
       "action": "No path allowlist added; reject unsupported current-version finding with scan proof. gitleaks-before.json=[]",
       "review_section": "ci_shell_and_replay"
@@ -1407,7 +1407,9 @@
       ],
       "prepared_merges": {
         "shell": "6f51ccaa06a0ebba7927e4f907518bdb3bd461e2",
-        "auth_web": "f09c4be679f99353a6042480834c0aa08d13ab53",
+        "auth_web": {
+          "git_commit": "f09c4be679f99353a6042480834c0aa08d13ab53"
+        },
         "sail": "d89224ce8f8ae3276ff6a1dd1a8235826cf97449",
         "stack_replay": "db1e96a18287a3703d0edbeb1183c4172c53d8bb",
         "graph_and_bench": "a1ce264a683b5221cbea4132f86d81913f10d6b4",
