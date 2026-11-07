@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "59e621d6a4707f77de865042993065d09738831b98c0438f4209cc47e0fbf247",
+  "input_sha256": "d0d6d68026452670a9db52f4901a408fadd153e83220c5194f42603233166f1a",
   "source_files": 177,
-  "test_files": 212,
+  "test_files": 213,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1115,6 +1115,14 @@
       "label": "files/workspace-inspection-hooks.test.mjs",
       "kind": "test",
       "source": "tests/files/workspace-inspection-hooks.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/files/workspace-search-races.test.mjs",
+      "label": "files/workspace-search-races.test.mjs",
+      "kind": "test",
+      "source": "tests/files/workspace-search-races.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3913,6 +3921,42 @@
         {
           "path": "tests/files/workspace-inspection-hooks.test.mjs",
           "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-search-races.test.mjs",
+      "to": "module:packages/files",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-search-races.test.mjs",
+          "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-search-races.test.mjs",
+      "to": "module:packages/jobs",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-search-races.test.mjs",
+          "line": 12
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-search-races.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-search-races.test.mjs",
+          "line": 13
         }
       ]
     },
