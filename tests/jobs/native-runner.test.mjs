@@ -293,3 +293,91 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     }
   }
 );
+
+for (const mode of ['early-exit', 'watchdog-exit', 'closed-stdin-live']) {
+  test(
+    `native stdin ${mode} is a bounded rejection instead of an unhandled EPIPE`,
+    { timeout: 15_000 },
+    async () => {
+      const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-stdin-'));
+      let driver;
+      try {
+        const binary = path.join(cwd, 'fake-stdin.cjs');
+        const pidFile = path.join(cwd, 'controller.pid');
+        const signalFile = path.join(cwd, 'signals.log');
+        await fs.writeFile(
+          binary,
+          `#!${process.execPath}
+const fs = require('node:fs');
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+const mode = ${JSON.stringify(mode)};
+if (mode === 'early-exit') process.exit(0);
+process.on('SIGTERM', () => {
+  fs.appendFileSync(${JSON.stringify(signalFile)}, 'SIGTERM\\n');
+  if (mode === 'watchdog-exit') process.exit(0);
+});
+if (mode === 'closed-stdin-live') fs.closeSync(0);
+// The fixture can retire itself after a failing driver without signalling a PID.
+setInterval(() => { if (!fs.existsSync(${JSON.stringify(cwd)})) process.exit(0); }, 50);
+setTimeout(() => process.exit(3), 10000).unref();
+`,
+          { mode: 0o700 }
+        );
+        const sourceUrl = new URL('../../packages/jobs/src/native-runner.js', import.meta.url).href;
+        const program = `
+import { runWithCommanderd } from ${JSON.stringify(sourceUrl)};
+try {
+  await runWithCommanderd({
+    commanderdPath: ${JSON.stringify(binary)},
+    statePath: ${JSON.stringify(path.join(cwd, 'runtime.json'))},
+    prepared: { ...${JSON.stringify(preparedRun(cwd))}, stdin: 'x'.repeat(2 * 1024 * 1024) },
+    timeoutMs: 10,
+  });
+  console.log(JSON.stringify({ outcome: 'resolved' }));
+} catch (error) {
+  console.log(JSON.stringify({ outcome: 'rejected', code: error.code,
+    cleanup_pending: error.cleanup_pending === true, message: error.message }));
+}
+`;
+        driver = spawn(process.execPath, ['--input-type=module', '--eval', program], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stdout = '';
+        let stderr = '';
+        driver.stdout.on('data', (data) => {
+          stdout += data.toString();
+        });
+        driver.stderr.on('data', (data) => {
+          stderr += data.toString();
+        });
+        const [code, signal] = await once(driver, 'close');
+        assert.equal(code, 0, `driver must catch the rejection: ${stderr}`);
+        assert.equal(signal, null);
+        const outcome = JSON.parse(stdout);
+        assert.equal(outcome.outcome, 'rejected');
+        if (mode === 'early-exit') {
+          assert.equal(outcome.code, 'EPIPE');
+          assert.equal(outcome.cleanup_pending, false);
+        } else {
+          assert.equal(outcome.code, 'NATIVE_CLEANUP_PENDING');
+          assert.equal(outcome.cleanup_pending, true);
+          assert.match(outcome.message, /^native_cleanup_pending:/);
+          assert.match(await fs.readFile(signalFile, 'utf8'), /SIGTERM/);
+        }
+        const controllerPid = Number(await fs.readFile(pidFile, 'utf8'));
+        const deadline = Date.now() + 1500;
+        while (processPresent(controllerPid) && Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        assert.equal(
+          processPresent(controllerPid),
+          false,
+          'the owned controller must not be left alive'
+        );
+      } finally {
+        await stopOwnedChild(driver);
+        await fs.rm(cwd, { recursive: true, force: true });
+      }
+    }
+  );
+}

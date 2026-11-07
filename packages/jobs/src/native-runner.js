@@ -149,6 +149,7 @@ export function runWithCommanderd({
     let stderr = '';
     let settled = false;
     let cleanupPending = null;
+    let stdinError = null;
     let killGraceTimer = null;
     const clearKillTimers = () => {
       clearTimeout(killTimer);
@@ -192,6 +193,11 @@ export function runWithCommanderd({
     child.stderr.on('data', (buf) => {
       stderr += buf.toString();
     });
+    child.stdin.on('error', (error) => {
+      // An early exit or a closed input pipe can race the payload write. Keep
+      // the watchdog active until this owned controller closes or is stopped.
+      stdinError ||= error;
+    });
     child.on('error', (error) => {
       if (settled) return;
       settled = true;
@@ -204,6 +210,10 @@ export function runWithCommanderd({
       clearKillTimers();
       if (cleanupPending) {
         reject(cleanupPending);
+        return;
+      }
+      if (stdinError) {
+        reject(stdinError);
         return;
       }
       if (code !== 0) {
