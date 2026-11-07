@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7a6eafd65b8c7351be199f5d9aac8c3e2670868625db0480fdcd85206b976983",
-  "source_files": 175,
-  "test_files": 200,
+  "input_sha256": "a03f171181bbf0a1c6850c6d7b81188f3b4fb5f68acb288960d907d97e9a5424",
+  "source_files": 176,
+  "test_files": 201,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1387,6 +1387,14 @@
       "label": "graph/gateway-combo.test.mjs",
       "kind": "test",
       "source": "tests/graph/gateway-combo.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/graph/receipt.test.mjs",
+      "label": "graph/receipt.test.mjs",
+      "kind": "test",
+      "source": "tests/graph/receipt.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4489,6 +4497,26 @@
         {
           "path": "tests/graph/gateway-combo.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/graph/receipt.test.mjs",
+      "to": "module:packages/graph",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/graph/receipt.test.mjs",
+          "line": 6
+        },
+        {
+          "path": "tests/graph/receipt.test.mjs",
+          "line": 7
+        },
+        {
+          "path": "tests/graph/receipt.test.mjs",
+          "line": 8
         }
       ]
     },

@@ -8,6 +8,7 @@ import {
   GRAPH_NODES,
   GRAPH_SCHEMA,
 } from './catalog.js';
+import { appendPlanReceipt } from './receipt.js';
 
 const EFFECT = new Set(EFFECT_OPERATIONS);
 const CONTROL = new Set(CONTROL_OPERATIONS);
@@ -132,6 +133,24 @@ function step(id, extra = {}) {
   };
 }
 
+function receiptDirectory(options) {
+  if (
+    !Object.hasOwn(options, 'receiptDir') ||
+    options.receiptDir == null ||
+    options.receiptDir === ''
+  ) {
+    return null;
+  }
+  if (typeof options.receiptDir !== 'string') {
+    throw new GraphDenied('plan receipt directory must be a local path', 'GRAPH_RECEIPT_REJECTED');
+  }
+  const dir = options.receiptDir.trim();
+  if (!dir || dir.includes('\0')) {
+    throw new GraphDenied('plan receipt directory must be a local path', 'GRAPH_RECEIPT_REJECTED');
+  }
+  return dir;
+}
+
 export function createGraphRuntime(options = {}) {
   const host = options.host ?? 'gateway';
   if (!GRAPH_HOSTS.includes(host)) {
@@ -140,6 +159,7 @@ export function createGraphRuntime(options = {}) {
   if (options.residentHandler != null) {
     throw new GraphDenied('the graph never invokes the resident leaf', 'GRAPH_RESIDENT_REJECTED');
   }
+  const receiptDir = receiptDirectory(options);
   const role = host === 'worker' ? 'serverless' : 'combo';
 
   function describe() {
@@ -198,7 +218,8 @@ export function createGraphRuntime(options = {}) {
     steps.push(step('audit', { audit_sha256: await sha256hex(canonical(audit)) }));
     if (kind === 'effect') steps.push(step('commanderd', { device_id: deviceId }));
     const invocationCost = steps.reduce((sum, item) => sum + item.invocation_cost, 0);
-    return {
+    const auditSha = steps.find((item) => item.id === 'audit').audit_sha256;
+    const plan = {
       schema: GRAPH_SCHEMA,
       host,
       role,
@@ -212,8 +233,17 @@ export function createGraphRuntime(options = {}) {
       idle_invocation_cost: 0,
       invocation_cost: invocationCost,
       steps,
-      audit_sha256: steps.find((item) => item.id === 'audit').audit_sha256,
+      audit_sha256: auditSha,
     };
+    if (receiptDir) {
+      appendPlanReceipt(receiptDir, {
+        operation: plan.operation,
+        device_id: plan.device_id,
+        decision: plan.status,
+        audit_sha256: plan.audit_sha256,
+      });
+    }
+    return plan;
   }
 
   async function assertEffectHandoff(input) {

@@ -8,4 +8,5 @@ export {
   GRAPH_SCHEMA,
 } from './catalog.js';
 export { projectSourceGraph } from './project.js';
+export { PLAN_RECEIPT_FILE, appendPlanReceipt, planReceiptLine } from './receipt.js';
 export { GraphDenied, createGraphRuntime } from './runtime.js';
