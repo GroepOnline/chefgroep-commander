@@ -2,11 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createSnapshotController,
+  decodeAccount,
   decodeSnapshot,
   SnapshotError,
+  trustedAccountUrl,
 } from '../../packages/operator-web/src/snapshot.mjs';
-import { mountCopyActions } from '../../packages/operator-web/src/components.mjs';
+import { filterRows, mountCopyActions, operatorView, snapshotFacts } from '../../packages/operator-web/src/components.mjs';
 import { clearAuthenticatedState } from '../../packages/operator-web/src/app.mjs';
+import { renderPage } from '../../packages/operator-web/src/pages.mjs';
 
 function snapshot(overrides = {}) {
   return {
@@ -145,4 +148,160 @@ test('unauthorized state clears authenticated identity, CSRF controls, and obser
   assert.equal(identity.dataset.state, 'unauthorized');
   assert.equal(observed.attributes.has('datetime'), false);
   assert.equal(observed.textContent, 'Geen actuele waarneming');
+});
+
+function account(overrides = {}) {
+  return {
+    subject: 'operator', issuer: 'https://identity.example', resource: 'https://commander.example/mcp',
+    scopes: ['commander:read'], clientId: 'registered-browser', expiresAt: '2026-11-07T12:05:00.000Z',
+    accountUrl: 'https://identity.example/account', connectionsUrl: 'https://identity.example/connections',
+    ...overrides,
+  };
+}
+
+test('table filters combine literal, case-insensitive search with exact source statuses', () => {
+  const rows = [
+    { device_id: 'Linux-[prod]', health: 'healthy', lifecycle: 'active', route: 'remote' },
+    { device_id: 'linux-[prod]-old', health: 'stale', lifecycle: 'active', route: 'remote' },
+    { device_id: 'local-test', health: null, lifecycle: 'active', route: 'local' },
+  ];
+  assert.deepEqual(filterRows('devices', rows, { query: '[PROD] remote', status: 'healthy' }), [rows[0]]);
+  assert.deepEqual(filterRows('devices', rows, { query: '.*' }), []);
+  assert.deepEqual(filterRows('devices', rows, { status: null }), [rows[2]]);
+  assert.equal(rows.length, 3);
+});
+
+test('overview counts unknown sources as unavailable, including fallback rows', () => {
+  const data = snapshot({ devices: [{ device_id: 'fallback', health: 'healthy' }], availability: { ...snapshot().availability, devices: 'unavailable' } });
+  const facts = snapshotFacts(data);
+  assert.equal(facts.find((fact) => fact.name === 'devices').value, null);
+  assert.equal(facts.find((fact) => fact.name === 'jobs').value, 0);
+  assert.match(facts[0].detail, /niet beschikbaar/);
+});
+
+test('navigation accepts known views and keeps old or hostile hashes on overview', () => {
+  assert.equal(operatorView('#devices'), 'devices');
+  assert.equal(operatorView('#access'), 'access');
+  for (const hash of ['', '#health', '#constructor', '#<script>', '#jobs?execute=true']) {
+    assert.equal(operatorView(hash), 'overview');
+  }
+});
+
+test('account decoder rejects credentials, unknown fields and foreign identity links', () => {
+  assert.deepEqual(decodeAccount(account()), account());
+  for (const patch of [
+    { access_token: 'must-never-reach-html' }, { scopes: 'commander:read' },
+    { issuer: 'http://identity.example' }, { resource: 'https://user:secret@commander.example/mcp' },
+    { accountUrl: 'javascript:alert(1)' }, { connectionsUrl: 'https://other.example/connections' },
+    { expiresAt: 'tomorrow' },
+  ]) assert.throws(() => decodeAccount(account(patch)), SnapshotError);
+  assert.equal(trustedAccountUrl('https://identity.example:443/account', 'https://identity.example'), 'https://identity.example/account');
+  assert.equal(trustedAccountUrl('https://user:secret@identity.example/account', 'https://identity.example'), null);
+});
+
+test('session metadata follows each snapshot refresh without exposing tokens or accepting redirects', async () => {
+  const calls = [];
+  let metadataRead = 0;
+  const states = [];
+  const controller = createSnapshotController({
+    includeAccount: true, expectedSubject: 'operator', sessionBinding: 'page-session-fixture', render: (state) => states.push(state),
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/app/api/snapshot') return Response.json(snapshot());
+      metadataRead++;
+      return Response.json(account({ expiresAt: `2026-11-07T12:0${metadataRead}:00.000Z` }));
+    },
+  });
+  await controller.refresh();
+  await controller.refresh();
+  assert.deepEqual(calls.map((call) => call.url), ['/app/api/snapshot', '/app/api/session', '/app/api/snapshot', '/app/api/session']);
+  assert.equal(states.at(-1).account.expiresAt, '2026-11-07T12:02:00.000Z');
+  for (const { options } of calls) {
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(options.headers, { Accept: 'application/json', 'X-Commander-Session': 'page-session-fixture' });
+  }
+  controller.dispose();
+});
+
+test('revoked or changed account identity clears the snapshot and requires a new page', async () => {
+  for (const denied of [new Response(null, { status: 403 }), Response.json(account({ subject: 'other-operator' }))]) {
+    let reads = 0;
+    const states = [];
+    const controller = createSnapshotController({
+      includeAccount: true, expectedSubject: 'operator', render: (state) => states.push(state),
+      fetch: async (url) => { reads++; return url.endsWith('/snapshot') ? Response.json(snapshot()) : denied; },
+    });
+    await controller.refresh();
+    assert.equal(states.at(-1).kind, 'unauthorized');
+    assert.equal(states.at(-1).previous, undefined);
+    assert.equal(states.at(-1).snapshot, undefined);
+    await controller.refresh();
+    assert.equal(reads, 2, 'new cookie cannot revive stale identity/CSRF controls in this page');
+    controller.dispose();
+  }
+});
+
+test('account metadata failures preserve the authenticated snapshot without old account details', async () => {
+  for (const response of [new Response(null, { status: 503 }), Response.json(account({ subject: 'x'.repeat(70_000) }))]) {
+    const states = [];
+    const controller = createSnapshotController({
+      includeAccount: true, render: (state) => states.push(state),
+      fetch: async (url) => url.endsWith('/snapshot') ? Response.json(snapshot()) : response,
+    });
+    await controller.refresh();
+    assert.equal(states.at(-1).kind, 'ready');
+    assert.equal(states.at(-1).snapshot.health.device_id, 'device-1');
+    assert.equal(states.at(-1).account, null);
+    assert.equal(states.at(-1).accountUnavailable, true);
+    controller.dispose();
+  }
+});
+
+test('late session metadata cannot overwrite the newer refresh', async () => {
+  const pending = [];
+  const states = [];
+  const controller = createSnapshotController({
+    includeAccount: true, render: (state) => states.push(state),
+    fetch: async (url) => url.endsWith('/snapshot') ? Response.json(snapshot()) : new Promise((resolve) => pending.push(resolve)),
+  });
+  const first = controller.refresh();
+  await new Promise(setImmediate);
+  const second = controller.refresh();
+  await new Promise(setImmediate);
+  pending[1](Response.json(account({ expiresAt: '2026-11-07T13:00:00.000Z' })));
+  await second;
+  pending[0](Response.json(account()));
+  await first;
+  const ready = states.filter((state) => state.kind === 'ready');
+  assert.equal(ready.length, 1);
+  assert.equal(ready[0].account.expiresAt, '2026-11-07T13:00:00.000Z');
+  controller.dispose();
+});
+
+test('public connection setup remains useful without browser admission and error messages stay inert', () => {
+  const config = { origin: 'https://commander.example', mcpUrl: 'https://commander.example/mcp', authConfigured: true, loginEnabled: false };
+  const home = renderPage({ ...config, page: 'home' });
+  assert.match(home, /Webaanmelding nog niet ingesteld/);
+  assert.match(home, /href="\/connect"/);
+  assert.doesNotMatch(home, /href="\/app\/login"/);
+  const error = renderPage({ ...config, page: 'error', error: { title: '<script>bad</script>', message: '" onmouseover="bad', retryHref: '//untrusted.example', retryLabel: 'Opnieuw' } });
+  assert.match(error, /&lt;script&gt;bad&lt;\/script&gt;/);
+  assert.doesNotMatch(error, /href="\/\/untrusted/);
+  assert.doesNotMatch(error, /<script>bad/);
+});
+
+test('account rendering escapes identity and only offers same-issuer HTTPS management links', () => {
+  const html = renderPage({
+    page: 'app', origin: 'https://commander.example', loginEnabled: true,
+    user: { sub: '<img src=x onerror=bad>' }, csrf: 'csrf-fixture',
+    account: account({ subject: '<img src=x onerror=bad>', accountUrl: 'https://untrusted.example/account' }),
+  });
+  assert.match(html, /&lt;img src=x onerror=bad&gt;/);
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.doesNotMatch(html, /href="https:\/\/untrusted/);
+  assert.match(html, /href="https:\/\/identity\.example\/connections"/);
+  assert.match(html, /Uitloggen bij Commander/);
+  assert.match(html, /data-authenticated-identity/);
 });
