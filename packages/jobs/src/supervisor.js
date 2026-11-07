@@ -10,16 +10,86 @@ import { RuntimeLedgerAdapter } from './runtime-ledger.js';
 import { AuditStore, resolveAuditDbPath } from '../../audit/src/index.js';
 import { appendRunAudit } from './run-audit.js';
 
-const SHELL_BASENAMES = new Set(['sh', 'bash', 'dash', 'zsh', 'ksh', 'ash', 'csh', 'tcsh', 'fish']);
-const SHELL_DISPATCH_BASENAMES = new Set(['env', 'busybox']);
+const SHELL_BASENAMES = new Set([
+  'sh', 'bash', 'dash', 'zsh', 'ksh', 'ash', 'csh', 'tcsh', 'fish',
+  'cmd', 'powershell', 'pwsh',
+]);
+const SHELL_WRAPPERS = new Set(['env', 'busybox', 'nohup', 'timeout', 'nice', 'setsid', 'sudo', 'xargs']);
+
+function commandBase(value) {
+  return String(value ?? '').split(/[\\/]/).pop().replace(/\.exe$/i, '').toLowerCase();
+}
+
+/**
+ * Locate only the command operand of a known launcher. Looking through every
+ * argv element would incorrectly classify "env printf sh" as shell execution.
+ * Unrecognized wrapper options are denied conservatively rather than guessing
+ * at the command boundary.
+ */
+function dispatchedCommand(wrapper, args) {
+  const a = Array.isArray(args) ? args : [];
+  let i = 0;
+  const skipOptions = (valueOptions = new Set()) => {
+    while (i < a.length) {
+      const token = String(a[i]);
+      if (token === '--') { i++; break; }
+      if (!token.startsWith('-') || token === '-') break;
+      if (valueOptions.has(token)) i += 2;
+      else i++;
+    }
+  };
+  if (wrapper === 'env') {
+    while (i < a.length) {
+      const token = String(a[i]);
+      if (token === '--') { i++; break; }
+      if (token === '-S' || token === '--split-string') {
+        // env -S accepts a command line in a single argument. Refuse to
+        // mistake a shell in that command for ordinary argument data.
+        const split = a.slice(i + 1).join(' ').trim().match(/[^\s"'\\]+|"(?:\\.|[^"])*"|'[^']*'/g) || [];
+        return split.length ? [split[0], split.slice(1)] : null;
+      }
+      if (token === '-u' || token === '--unset' || token === '-C' || token === '--chdir') { i += 2; continue; }
+      if (/^(?:-i|-0|--ignore-environment|--null|--unset=|--chdir=)/.test(token)) { i++; continue; }
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) { i++; continue; }
+      break;
+    }
+  } else if (wrapper === 'busybox') {
+    skipOptions();
+  } else if (wrapper === 'nohup') {
+    skipOptions();
+  } else if (wrapper === 'timeout') {
+    skipOptions(new Set(['-s', '--signal', '-k', '--kill-after']));
+    if (i >= a.length) return null;
+    i++; // DURATION
+  } else if (wrapper === 'nice') {
+    skipOptions(new Set(['-n', '--adjustment']));
+  } else if (wrapper === 'setsid') {
+    skipOptions();
+  } else if (wrapper === 'sudo') {
+    if (a.some(v => ['-s', '-i', '--shell', '--login'].includes(String(v)))) return ['sh', []];
+    skipOptions(new Set(['-u', '--user', '-g', '--group', '-h', '--host',
+      '-p', '--prompt', '-C', '--close-from', '-r', '--role', '-t', '--type']));
+  } else if (wrapper === 'xargs') {
+    skipOptions(new Set(['-I', '--replace', '-L', '--max-lines', '-n', '--max-args',
+      '-P', '--max-procs', '-s', '--max-chars', '-d', '--delimiter', '-a', '--arg-file',
+      '-E', '--eof', '-i', '-l']));
+  }
+  return i < a.length ? [a[i], a.slice(i + 1)] : null;
+}
 
 export function invocationRequiresShellCapability(executable, args = []) {
-  const base = (name) => String(name).split(/[\\/]/).pop().replace(/\.exe$/i, '').toLowerCase();
-  if (SHELL_BASENAMES.has(base(executable))) return true;
-  return (
-    SHELL_DISPATCH_BASENAMES.has(base(executable)) &&
-    args.some((arg) => typeof arg === 'string' && SHELL_BASENAMES.has(base(arg)))
-  );
+  let command = executable;
+  let argv = Array.isArray(args) ? args : [];
+  for (let depth = 0; depth < 16; depth++) {
+    const base = commandBase(command);
+    if (SHELL_BASENAMES.has(base)) return true;
+    if (!SHELL_WRAPPERS.has(base)) return false;
+    const next = dispatchedCommand(base, argv);
+    if (!next) return false;
+    [command, argv] = next;
+  }
+  // Excessive wrapper nesting cannot be proven non-shell.
+  return true;
 }
 
 export function killProcessGroup(pgid, signal = 'SIGTERM') {
@@ -225,7 +295,7 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
 
     const activePolicy = requestPolicy ?? this.leasePolicy();
-    if (!executable) activePolicy.assertShell();
+    if (!executable || invocationRequiresShellCapability(executable, args)) activePolicy.assertShell();
     activePolicy.assertExec();
     activePolicy.assertExecConfinement('none');
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
