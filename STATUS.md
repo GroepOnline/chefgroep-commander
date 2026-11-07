@@ -1,7 +1,7 @@
 # Arena status: route eligibility
 
 - Branch: `cursor/arena-graph-eligibility-841b`
-- HEAD SHA: recorded after the eligibility commit is created
+- HEAD SHA: `3176b8b9db96b5d82c47ffb9ee54589ca3dafb24` (eligibility commit; a later STATUS-only commit may move the tip)
 - Owned paths:
   - `packages/graph/src/runtime.js`
   - `packages/graph/src/index.js`
