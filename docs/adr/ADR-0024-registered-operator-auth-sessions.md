@@ -34,8 +34,10 @@ never reflected, and callback responses suppress referrers.
 
 Access and refresh tokens stay in bounded process memory. A browser receives an
 opaque HttpOnly session cookie, with the `__Host-` prefix and Secure on HTTPS.
-The twelve-hour absolute browser-session limit remains. Pending logins expire
-after ten minutes; both stores have explicit capacity bounds. Restart ends these
+The twelve-hour absolute browser-session limit remains. Each process admits at
+most 512 pending logins, which expire after ten minutes; both stores have explicit
+capacity bounds. This is resource admission, with deployment-specific abuse
+controls still required at the trusted ingress. Restart ends these
 browser sessions. Multi-replica deployments need an explicitly designed session
 store or affinity before claiming transparent session continuity.
 

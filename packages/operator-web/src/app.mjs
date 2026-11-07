@@ -1,7 +1,14 @@
 import { createSnapshotController, SECTIONS } from './snapshot.mjs';
 import {
-  AccountPanel, DataPanel, DetailPanel, OverviewPanel, formatTime,
-  mountCopyActions, mountNavigation, mountTheme, mountViews,
+  AccountPanel,
+  DataPanel,
+  DetailPanel,
+  OverviewPanel,
+  formatTime,
+  mountCopyActions,
+  mountNavigation,
+  mountTheme,
+  mountViews,
 } from './components.mjs';
 
 export function mountWebMcp(document, { refresh, readSnapshot }) {
@@ -62,7 +69,12 @@ export function mountOperator(
   document,
   { fetch: fetchImpl = document.defaultView.fetch.bind(document.defaultView) } = {}
 ) {
-  const cleanup = [mountCopyActions(document), mountTheme(document), mountNavigation(document), mountViews(document)];
+  const cleanup = [
+    mountCopyActions(document),
+    mountTheme(document),
+    mountNavigation(document),
+    mountViews(document),
+  ];
   const status = document.querySelector('[data-snapshot-status]');
   const observed = document.querySelector('[data-observed]');
   const refresh = document.querySelector('[data-refresh]');
@@ -71,12 +83,14 @@ export function mountOperator(
   let controller = null;
   let snapshotState = null;
   let clearPrivateView = () => {};
-  for (const time of document.querySelectorAll('[data-format-time]')) time.textContent = formatTime(time.dateTime);
+  for (const time of document.querySelectorAll('[data-format-time]'))
+    time.textContent = formatTime(time.dateTime);
   if (status && refresh) {
     const detail = DetailPanel(document);
     const account = AccountPanel(document);
     const inspect = (name, row) => {
-      const snapshot = snapshotState?.kind === 'ready' ? snapshotState.snapshot : snapshotState?.previous;
+      const snapshot =
+        snapshotState?.kind === 'ready' ? snapshotState.snapshot : snapshotState?.previous;
       detail.open(name, row, snapshot, { stale: snapshotState?.kind !== 'ready' });
     };
     const panels = SECTIONS.map((name) => {
@@ -93,16 +107,22 @@ export function mountOperator(
       detail.clear();
       if (expired) expired.hidden = false;
     };
-    cleanup.push(() => panels.forEach((panel) => panel.dispose()), () => detail.dispose());
+    cleanup.push(
+      () => panels.forEach((panel) => panel.dispose()),
+      () => detail.dispose()
+    );
     controller = createSnapshotController({
       fetch: fetchImpl,
       includeAccount: true,
       expectedSubject: document.querySelector('[data-account-subject]')?.textContent ?? null,
-      sessionBinding: document.querySelector('form[action="/app/logout"] input[name="csrf"]')?.value ?? null,
+      sessionBinding:
+        document.querySelector('form[action="/app/logout"] input[name="csrf"]')?.value ?? null,
       render(state) {
         snapshotState = state;
         refresh.setAttribute('aria-busy', String(state.kind === 'loading'));
-        refresh.disabled = state.kind === 'loading';
+        refresh.setAttribute('aria-disabled', String(state.kind === 'loading'));
+        refresh.querySelector('span').textContent =
+          state.kind === 'loading' ? 'Vernieuwen…' : 'Vernieuwen';
         if (login) login.hidden = state.kind !== 'unauthorized';
         status.dataset.state = state.kind;
         if (state.kind !== 'ready') detail.clear();
@@ -111,7 +131,9 @@ export function mountOperator(
           const partial = Object.values(snapshot.availability).includes('unavailable');
           status.textContent = partial
             ? 'Waarneming geladen; niet alle bronnen beschikbaar.'
-            : state.accountUnavailable ? 'Waarneming geladen; toegangsgegevens niet beschikbaar.' : 'Waarneming geladen.';
+            : state.accountUnavailable
+              ? 'Waarneming geladen; toegangsgegevens niet beschikbaar.'
+              : 'Waarneming geladen.';
           if (observed) {
             const date = new Date(snapshot.observed_at);
             observed.dateTime = snapshot.observed_at;
@@ -142,8 +164,11 @@ export function mountOperator(
         }
       },
     });
-    refresh.addEventListener('click', controller.refresh);
-    cleanup.push(() => refresh.removeEventListener('click', controller.refresh));
+    const onRefresh = () => {
+      if (snapshotState?.kind !== 'loading') void controller.refresh();
+    };
+    refresh.addEventListener('click', onRefresh);
+    cleanup.push(() => refresh.removeEventListener('click', onRefresh));
     cleanup.push(
       mountWebMcp(document, {
         refresh: controller.refresh,
@@ -170,5 +195,7 @@ if (typeof document !== 'undefined') {
   window.addEventListener('pagehide', () => app.dispose());
   // A cached page must acquire a newly validated session and CSRF form before
   // displaying private data again, including after logging out in another tab.
-  window.addEventListener('pageshow', (event) => { if (event.persisted) window.location.reload(); });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) window.location.reload();
+  });
 }

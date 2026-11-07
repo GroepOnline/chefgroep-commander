@@ -164,6 +164,38 @@ for (const viewport of [
       );
       await navigate('overview');
 
+      // A temporary native disabled state drops keyboard focus. Keep the
+      // refresh control focused and ignore repeated UI activation while busy.
+      const refreshStarted = Promise.withResolvers();
+      const releaseRefresh = Promise.withResolvers();
+      let refreshReads = 0;
+      await page.route(`${origin}/app/api/snapshot`, async (route) => {
+        refreshReads++;
+        refreshStarted.resolve();
+        await releaseRefresh.promise;
+        await route.continue();
+      });
+      await page.locator('[data-refresh]').focus();
+      await page.keyboard.press('Enter');
+      await refreshStarted.promise;
+      await page.keyboard.press('Enter');
+      assert.equal(await page.locator('[data-refresh]').getAttribute('aria-busy'), 'true');
+      assert.equal(await page.locator('[data-refresh]').getAttribute('aria-disabled'), 'true');
+      assert.equal(await page.locator('[data-refresh]').innerText(), 'Vernieuwen…');
+      releaseRefresh.resolve();
+      await page.locator('[data-snapshot-status][data-state="ready"]').waitFor();
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      assert.equal(
+        await page
+          .locator('[data-refresh]')
+          .evaluate((button) => document.activeElement === button),
+        true
+      );
+      assert.equal(await page.locator('[data-refresh]').getAttribute('aria-disabled'), 'false');
+      assert.equal(await page.locator('[data-refresh]').innerText(), 'Vernieuwen');
+      assert.equal(refreshReads, 1);
+      await page.unroute(`${origin}/app/api/snapshot`);
+
       // Real DOM event, fetch and rendering: a failed refresh retains stale data.
       await page.route(`${origin}/app/api/snapshot`, (route) =>
         route.fulfill({ status: 503, body: '{}' })

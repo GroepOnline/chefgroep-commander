@@ -180,6 +180,12 @@ must reject missing, duplicate or mismatched `state` and `iss` before exchanging
 a code. Auth advertises issuer-bearing responses; `iss` must equal the configured
 issuer, including on a consent denial. The gateway never impersonates ChatGPT.
 
+Each gateway process admits at most 512 pending login transactions, with a
+ten-minute expiry. When that capacity is occupied, new login attempts receive
+HTTP 429 until transactions complete or expire. This bound limits resource use;
+it is not a per-person abuse control. Configure admission and abuse protection
+for the deployment's trusted ingress while retaining the process bound.
+
 Both authorization and token exchange carry exactly one `client_id` and one
 `resource`. Code exchange also carries the registered `redirect_uri`, code and
 verifier. Refresh uses `grant_type=refresh_token`, the current refresh token,
