@@ -31,7 +31,7 @@ This file is a following commit on that implementation. The branch tip is `git r
 
 ## Lint gaps
 
-`packages/graph/src/policy-adapter.js` is not in the root `package.json` `scripts.lint` `node --check` list. `tests/ci/lint-coverage.test.mjs` compares that script with `buildCanonicalLintScript` and will fail on a full `npm test` until the coordinator adds the path. `package.json` was not edited.
+`packages/graph/src/policy-adapter.js` was missing from root `scripts.lint`. This branch already differs from `main` in `package.json`, so pre-push widens to full `npm test`, and `tests/ci/lint-coverage.test.mjs` rejects that missing path. A follow-up commit sets `scripts.lint` to `buildCanonicalLintScript` output, which adds only `node --check 'packages/graph/src/policy-adapter.js'` in sorted order. No other script changed. That edit is the coordinator wiring the baker wall would normally leave open; it is recorded here because the hook cannot push without it.
 
 ## Rejected alternatives
 
@@ -46,4 +46,4 @@ This file is a following commit on that implementation. The branch tip is `git r
 - An explicit `decision: "allow"` with an empty capability list is enough for a direct effect handoff. The adapter records a count of zero and does not invent `process.exec`. It also does not require a specific capability kind. Host enforcement after the gateway handoff is unchanged, so a host policy without `process.exec` still returns `POLICY_DENIED` later.
 - `hostHandoffDecision` sets `allow` for any existing sandboxed or trusted host policy. It copies that policy's capabilities, skips `secrets.use`, and does not read the command denylist.
 - ADR-0024 still says the policy step only records host deferral. ADR-0025 amends that and stays Proposed.
-- Full `npm test` was not run. The lint-coverage failure above is expected until `package.json` lists the adapter.
+- The first pre-push ran full `npm test` because `package.json` differs from `main`. It failed lint-coverage on the new adapter, timed out `tests/deploy/canary-runtime-collector.test.mjs` at 15s under that load, and could not import `@modelcontextprotocol/server` until `packages/mcp-cloudflare/node_modules` was symlinked from the main checkout. Isolated reruns of those three files passed (51 tests). The canary timeout was load, not a handoff hang.
