@@ -472,6 +472,35 @@ mod tests {
     }
 
     #[test]
+    fn native_orphan_restart_matches_the_holding_rules() {
+        let path = test_path("holding");
+        let mut ledger = RuntimeLedger::load_or_new(&path, "dev_model").unwrap();
+        let cases = [
+            (Some("commanderd"), RuntimeState::Running, RuntimeState::Lost),
+            (Some("commanderd"), RuntimeState::Exited, RuntimeState::Exited),
+            (Some("node"), RuntimeState::Running, RuntimeState::Running),
+            (None, RuntimeState::Running, RuntimeState::Running),
+        ];
+        for (owner, before, after) in cases {
+            ledger.snapshot_mut().jobs.clear();
+            ledger.snapshot_mut().jobs.push(JobRecord {
+                job_id: "job_model".to_string(),
+                session_id: "ses".to_string(),
+                pid: Some(i32::MAX),
+                pgid: None,
+                state: before,
+                exit_code: None,
+                signal: None,
+                runtime_owner: owner.map(str::to_string),
+                reason: None,
+                updated_at_ms: 1,
+            });
+            ledger.reconcile_native_orphans();
+            assert_eq!(ledger.snapshot().jobs[0].state, after);
+        }
+    }
+
+    #[test]
     fn device_affinity_is_enforced_on_reload() {
         let path = test_path("affinity");
         let ledger = RuntimeLedger::load_or_new(&path, "dev_one").unwrap();

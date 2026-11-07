@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "102e50db06a2254cb51d58b872f11fd0f25da70d9d004774cdd2a90602939838",
+  "input_sha256": "67e87645b1d246b6da069e05f50c5693443925c203a748201088e232d9aecdf6",
   "source_files": 170,
   "test_files": 197,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -435,6 +435,14 @@
       "label": "verify-chefgroep-commander",
       "kind": "skill",
       "source": ".cursor/skills/verify-chefgroep-commander/SKILL.md",
+      "detail": "Tracked Cursor agent skill. Its presence does not prove activation.",
+      "status": "source-verified"
+    },
+    {
+      "id": "skill:verify-commanderd-reconcile",
+      "label": "verify-commanderd-reconcile",
+      "kind": "skill",
+      "source": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
       "detail": "Tracked Cursor agent skill. Its presence does not prove activation.",
       "status": "source-verified"
     },
@@ -2222,6 +2230,18 @@
     },
     {
       "from": "agent:Cursor",
+      "to": "skill:verify-commanderd-reconcile",
+      "kind": "available-skill",
+      "status": "configured-only",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 1
+        }
+      ]
+    },
+    {
+      "from": "agent:Cursor",
       "to": "surface:cursor-config",
       "kind": "configured",
       "status": "source-verified",
@@ -3089,6 +3109,18 @@
         {
           "path": ".cursor/skills/verify-chefgroep-commander/SKILL.md",
           "line": 86
+        }
+      ]
+    },
+    {
+      "from": "skill:verify-commanderd-reconcile",
+      "to": "module:crates/commanderd",
+      "kind": "references",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".cursor/skills/verify-commanderd-reconcile/SKILL.md",
+          "line": 28
         }
       ]
     },
