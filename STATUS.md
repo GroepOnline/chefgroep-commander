@@ -3,7 +3,7 @@
 ## Branch and SHA
 
 - Branch: `cursor/arena-graph-worker-841b`
-- HEAD: `ed1dfd7747897c2ecb935f0900c3abc8aec3e254`
+- HEAD: `99cc8863b3e776b31570120822b79a936c21cb4e`
 
 ## Owned paths touched
 
