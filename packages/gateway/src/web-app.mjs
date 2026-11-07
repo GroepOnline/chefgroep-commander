@@ -352,7 +352,12 @@ export function createOperatorWeb({
     }
   }
 
+  function sessionIsActive(session, sid) {
+    return Boolean(session && sessions.get(sid) === session && session.expires > now());
+  }
+
   async function authenticateSession(session, sid) {
+    if (!sessionIsActive(session, sid)) throw new GatewayAuthenticationError('session ended');
     // One validation/refresh transaction per session prevents an older token's
     // late response from overwriting, or invalidating, newly rotated credentials.
     if (!session.authenticating) {
@@ -379,12 +384,12 @@ export function createOperatorWeb({
             throw new GatewayAuthenticationError('refresh could not complete; login required');
           }
         }
-        if (sessions.get(sid) !== session) throw new GatewayAuthenticationError('session ended');
+        if (!sessionIsActive(session, sid)) throw new GatewayAuthenticationError('session ended');
         // Keep a successfully rotated response while its introspection is
         // temporarily unavailable. The old refresh token has been consumed.
         const accessToken = session.pendingToken?.access_token ?? session.accessToken;
         const identity = await oauth.authenticate(`Bearer ${accessToken}`);
-        if (!sameGatewayIdentity(session.identity, identity) || sessions.get(sid) !== session) {
+        if (!sameGatewayIdentity(session.identity, identity) || !sessionIsActive(session, sid)) {
           throw new GatewayAuthenticationError('session identity mismatch');
         }
         if (!identity.scopes.includes('commander:read')) {
@@ -401,7 +406,7 @@ export function createOperatorWeb({
       });
     }
     await session.authenticating;
-    if (sessions.get(sid) !== session) throw new GatewayAuthenticationError('session ended');
+    if (!sessionIsActive(session, sid)) throw new GatewayAuthenticationError('session ended');
   }
 
   function publicAccount(session) {
@@ -707,7 +712,9 @@ export function createOperatorWeb({
         }
         const raw = await ctx.readBody(req).catch(() => '');
         const params = new URLSearchParams(raw);
-        if (!session || params.get('csrf') !== session.csrf) {
+        // The body can arrive after a new login replaced this session. A stale
+        // logout must never clear that newer browser cookie.
+        if (!sessionIsActive(session, sid) || params.get('csrf') !== session.csrf) {
           return send(403, { 'Content-Type': 'text/plain; charset=utf-8' }, 'forbidden');
         }
         sessions.delete(sid);
