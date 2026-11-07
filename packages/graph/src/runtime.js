@@ -19,6 +19,7 @@ const ALLOWED_FIELDS = new Set([
   'pid',
   'principal_id',
   'capabilities',
+  'invocation_budget',
 ]);
 const CAPABILITY_RE = /^[a-z][a-z0-9._:-]{0,63}$/;
 
@@ -62,6 +63,18 @@ function readPrincipal(input) {
     throw new GraphDenied('principal_id is not a graph identity', 'GRAPH_INPUT_REJECTED');
   }
   return principal;
+}
+
+function readInvocationBudget(input) {
+  if (!Object.hasOwn(input, 'invocation_budget') || input.invocation_budget == null) return null;
+  const budget = input.invocation_budget;
+  if (typeof budget !== 'number' || !Number.isSafeInteger(budget) || budget < 0) {
+    throw new GraphDenied(
+      'invocation_budget must be a non-negative integer',
+      'GRAPH_INPUT_REJECTED'
+    );
+  }
+  return budget;
 }
 
 function readCapabilities(input) {
@@ -127,9 +140,20 @@ function step(id, extra = {}) {
     id,
     residency: node.residency,
     invocation_cost: node.invocation_cost,
+    standing_cost: node.standing_cost,
     invoked: node.residency === 'serverless',
     ...extra,
   };
+}
+
+function account(steps) {
+  return steps.reduce(
+    (sum, item) => ({
+      invocationCost: sum.invocationCost + item.invocation_cost,
+      standingCost: sum.standingCost + item.standing_cost,
+    }),
+    { invocationCost: 0, standingCost: 0 }
+  );
 }
 
 export function createGraphRuntime(options = {}) {
@@ -158,6 +182,7 @@ export function createGraphRuntime(options = {}) {
 
   async function walk(input) {
     rejectShape(input);
+    const invocationBudget = readInvocationBudget(input);
     const operation = input.operation;
     const kind = operationClass(operation);
     if (kind === 'unknown') {
@@ -196,8 +221,15 @@ export function createGraphRuntime(options = {}) {
       leaf,
     };
     steps.push(step('audit', { audit_sha256: await sha256hex(canonical(audit)) }));
-    if (kind === 'effect') steps.push(step('commanderd', { device_id: deviceId }));
-    const invocationCost = steps.reduce((sum, item) => sum + item.invocation_cost, 0);
+    const handoff = kind === 'effect' ? step('commanderd', { device_id: deviceId }) : null;
+    const billed = account(handoff ? [...steps, handoff] : steps);
+    if (invocationBudget != null && billed.invocationCost > invocationBudget) {
+      throw new GraphDenied(
+        `serverless invocation cost ${billed.invocationCost} exceeds invocation_budget ${invocationBudget}; standing resident cost ${billed.standingCost} is not charged`,
+        'GRAPH_BUDGET_EXCEEDED'
+      );
+    }
+    if (handoff) steps.push(handoff);
     return {
       schema: GRAPH_SCHEMA,
       host,
@@ -210,7 +242,9 @@ export function createGraphRuntime(options = {}) {
       job_id: jobId,
       resident_invoked: false,
       idle_invocation_cost: 0,
-      invocation_cost: invocationCost,
+      invocation_cost: billed.invocationCost,
+      standing_cost: billed.standingCost,
+      invocation_budget: invocationBudget,
       steps,
       audit_sha256: steps.find((item) => item.id === 'audit').audit_sha256,
     };

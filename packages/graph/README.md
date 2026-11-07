@@ -10,3 +10,5 @@ Two hosts run the same spine:
 - `worker` is the serverless host (`./worker`). `GET /graph` describes the catalog. `POST /graph/plan` returns the walk, including a commanderd handoff, and does not invoke the device. The entry accepts only loopback URLs.
 
 The graph checks explicit addressing. It does not grant capabilities, read command text, or replace host policy. Fields outside the control input are rejected so command text, environment, and secrets never enter the walk.
+
+`invocation_budget` is optional. When it is present, the walk fails closed with `GRAPH_BUDGET_EXCEEDED` before a handoff if the serverless `invocation_cost` is greater than that integer. Omitting it leaves the current walk, including the gateway `assertEffectHandoff`, unchanged. Idle invocation cost stays 0. `standing_cost` is the resident leaf's standing cost: it is reported on the plan and is not charged against `invocation_budget`.

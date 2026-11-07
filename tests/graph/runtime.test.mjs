@@ -53,6 +53,10 @@ test('an effect walk hands off to the requested device and does not invoke it', 
   assert.equal(plan.resident_invoked, false);
   assert.equal(plan.idle_invocation_cost, 0);
   assert.equal(plan.invocation_cost, 6);
+  assert.equal(plan.standing_cost, 1);
+  assert.equal(plan.invocation_budget, null);
+  assert.equal(plan.steps.at(-1).invocation_cost, 0);
+  assert.equal(plan.steps.at(-1).standing_cost, 1);
   assert.equal(plan.steps.at(-1).invoked, false);
   assert.equal(plan.steps.at(-1).residency, 'resident');
   assert.equal(
@@ -87,10 +91,100 @@ test('control walks settle on the serverless spine', async () => {
   assert.equal(plan.leaf, null);
   assert.equal(plan.device_id, null);
   assert.equal(plan.invocation_cost, 4);
+  assert.equal(plan.standing_cost, 0);
+  assert.equal(plan.invocation_budget, null);
+  assert.equal(plan.idle_invocation_cost, 0);
   assert.equal(
     plan.steps.some((item) => item.id === 'commanderd'),
     false
   );
+});
+
+test('a budget of 1 does not accept a full effect walk', async () => {
+  const runtime = createGraphRuntime({ host: 'gateway' });
+  const input = {
+    operation: 'machine.run',
+    device_id: 'dev-native-gw',
+    session_id: 'native-chat',
+    invocation_budget: 1,
+  };
+  await assert.rejects(
+    () => runtime.walk(input),
+    (err) => {
+      assert.equal(err instanceof GraphDenied, true);
+      assert.equal(err.code, 'GRAPH_BUDGET_EXCEEDED');
+      assert.equal(err.status, undefined);
+      return true;
+    }
+  );
+  await assert.rejects(
+    () => runtime.assertEffectHandoff(input),
+    (err) => err instanceof GraphDenied && err.code === 'GRAPH_BUDGET_EXCEEDED'
+  );
+});
+
+test('standing resident cost is reported and is not charged against the invocation budget', async () => {
+  const runtime = createGraphRuntime({ host: 'worker' });
+  const open = await runtime.walk({ operation: 'machine.run', device_id: 'dev-budget' });
+  assert.equal(open.invocation_cost, 6);
+  assert.equal(open.standing_cost, 1);
+  assert.equal(open.idle_invocation_cost, 0);
+  const within = await runtime.assertEffectHandoff({
+    operation: 'machine.run',
+    device_id: 'dev-budget',
+    invocation_budget: open.invocation_cost,
+  });
+  assert.equal(within.status, 'handoff');
+  assert.equal(within.device_id, 'dev-budget');
+  assert.equal(within.invocation_cost, 6);
+  assert.equal(within.standing_cost, 1);
+  assert.equal(within.invocation_budget, 6);
+  assert.equal(within.resident_invoked, false);
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.run',
+        device_id: 'dev-budget',
+        invocation_budget: open.invocation_cost - 1,
+      }),
+    (err) => err.code === 'GRAPH_BUDGET_EXCEEDED' && err.status !== 'handoff'
+  );
+  const control = await runtime.walk({ operation: 'machine.devices', invocation_budget: 4 });
+  assert.equal(control.status, 'settled');
+  assert.equal(control.invocation_cost, 4);
+  assert.equal(control.standing_cost, 0);
+  await assert.rejects(
+    () => runtime.walk({ operation: 'graph.describe', invocation_budget: 3 }),
+    (err) => err.code === 'GRAPH_BUDGET_EXCEEDED'
+  );
+});
+
+test('budget denial keeps device, PID, and command-field refusals', async () => {
+  const runtime = createGraphRuntime({ host: 'gateway' });
+  await assert.rejects(
+    () => runtime.walk({ operation: 'machine.run', invocation_budget: 100 }),
+    (err) => err.code === 'MISSING_DEVICE_ID'
+  );
+  await assert.rejects(
+    () => runtime.walk({ operation: 'machine.run', pid: 9, invocation_budget: 1 }),
+    (err) => err.code === 'PID_ONLY_ROUTING_FORBIDDEN'
+  );
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.run',
+        device_id: 'dev-a',
+        command: 'true',
+        invocation_budget: 100,
+      }),
+    (err) => err.code === 'GRAPH_INPUT_REJECTED'
+  );
+  for (const invocation_budget of [-1, 1.5, '6', Number.NaN, true]) {
+    await assert.rejects(
+      () => runtime.walk({ operation: 'machine.run', device_id: 'dev-a', invocation_budget }),
+      (err) => err.code === 'GRAPH_INPUT_REJECTED' && err.code !== 'GRAPH_BUDGET_EXCEEDED'
+    );
+  }
 });
 
 test('command text and alternate routes never enter the walk', async () => {

@@ -21,6 +21,7 @@
 | -------------------------------------------------------- | ---------------------------------------------------------- |
 | First-party gateway, daemon, protocol and provider seams | [Architecture](ARCHITECTURE.md)                            |
 | Serverless control graph and combo host                  | [ADR-0024](adr/ADR-0024-serverless-graph-control-plane.md) |
+| Invocation budget on a graph walk                        | [ADR-0025](adr/ADR-0025-graph-invocation-budget.md)        |
 | Identity, capabilities, egress and audit trust           | [Security](SECURITY.md)                                    |
 | Existing-device vs sandbox semantics                     | [Operating Model](OPERATING-MODEL.md)                      |
 | Versioned wire contract                                  | [Protocol v1](protocol/v1.md)                              |

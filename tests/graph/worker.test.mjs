@@ -47,7 +47,37 @@ test('loopback plan stops at the resident handoff', async () => {
   assert.equal(body.status, 'handoff');
   assert.equal(body.device_id, 'dev-worker');
   assert.equal(body.resident_invoked, false);
+  assert.equal(body.invocation_cost, 6);
+  assert.equal(body.standing_cost, 1);
+  assert.equal(body.idle_invocation_cost, 0);
+  assert.equal(body.invocation_budget, null);
   assert.equal(Object.hasOwn(body, 'command'), false);
+});
+
+test('a worker plan budget of 1 does not hand off', async () => {
+  const denied = await graphFetch(
+    request('http://127.0.0.1/graph/plan', {
+      method: 'POST',
+      body: { operation: 'machine.run', device_id: 'dev-worker', invocation_budget: 1 },
+    })
+  );
+  assert.equal(denied.status, 400);
+  const body = await denied.json();
+  assert.equal(body.code, 'GRAPH_BUDGET_EXCEEDED');
+  assert.equal(body.status, undefined);
+  const priced = await graphFetch(
+    request('http://127.0.0.1/graph/plan', {
+      method: 'POST',
+      body: { operation: 'machine.run', device_id: 'dev-worker', invocation_budget: 6 },
+    })
+  );
+  assert.equal(priced.status, 200);
+  const plan = await priced.json();
+  assert.equal(plan.status, 'handoff');
+  assert.equal(plan.invocation_cost, 6);
+  assert.equal(plan.standing_cost, 1);
+  assert.equal(plan.invocation_budget, 6);
+  assert.equal(plan.resident_invoked, false);
 });
 
 test('the worker rejects public hosts, smuggled fields, and PID-only plans', async () => {
