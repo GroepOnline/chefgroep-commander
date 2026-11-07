@@ -23,6 +23,7 @@
 | Serverless control graph and combo host                  | [ADR-0025](adr/ADR-0025-serverless-graph-control-plane.md) |
 | Allowlisted source-graph control steps                   | [ADR-0026](adr/ADR-0026-source-graph-control-allowlist.md) |
 | Hash-chained serverless graph walk                       | [ADR-0027](adr/ADR-0027-graph-walk-hash-chain.md)          |
+| Native daemon ownership and restart quarantine           | [ADR-0028](adr/ADR-0028-native-daemon-no-bus-graph.md)     |
 | Identity, capabilities, egress and audit trust           | [Security](SECURITY.md)                                    |
 | Existing-device vs sandbox semantics                     | [Operating Model](OPERATING-MODEL.md)                      |
 | Versioned wire contract                                  | [Protocol v1](protocol/v1.md)                              |

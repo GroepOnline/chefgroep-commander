@@ -8,6 +8,13 @@ export const RECONCILE_SKILL = '.cursor/skills/verify-commanderd-reconcile/SKILL
 export const RECONCILE_INPUTS = [
   'crates/commanderd/src/runtime.rs',
   'crates/commanderd/src/supervise.rs',
+  '.cursor/skills/verify-commanderd-reconcile/Reconcile.tla',
+  '.cursor/skills/verify-commanderd-reconcile/Reconcile.cfg',
+  '.cursor/skills/verify-commanderd-reconcile/ReconcileBroken.cfg',
+  '.cursor/skills/verify-commanderd-reconcile/ReconcileTaskBroken.cfg',
+  '.cursor/skills/verify-commanderd-reconcile/ReconcileCleanupBroken.cfg',
+  '.cursor/skills/verify-commanderd-reconcile/helpers/check.mjs',
+  '.cursor/skills/verify-commanderd-reconcile/helpers/source-latch.mjs',
 ];
 export const SAMPLE_PAIRS = 5;
 
@@ -24,7 +31,7 @@ export function gitOutput(root, args, { binary = false } = {}) {
   return result.stdout;
 }
 
-export function isBenchmarkInput(name) {
+export function isNativeInput(name) {
   return (
     name.startsWith('crates/commanderd/') ||
     name.startsWith('crates/protocol/') ||
@@ -34,8 +41,25 @@ export function isBenchmarkInput(name) {
       'rust-toolchain.toml',
       '.cargo/config.toml',
       '.cargo/config',
-      'scripts/bench-commanderd.mjs',
+    ].includes(name)
+  );
+}
+
+export function isBenchmarkInput(name) {
+  return (
+    isNativeInput(name) ||
+    ['scripts/bench-commanderd.mjs', 'scripts/commanderd-evidence.mjs'].includes(name)
+  );
+}
+
+export function isReconcileInput(name) {
+  return (
+    isNativeInput(name) ||
+    (name.startsWith('.cursor/skills/verify-commanderd-reconcile/') && name !== RECONCILE_SKILL) ||
+    [
       'scripts/commanderd-evidence.mjs',
+      'scripts/check-commanderd-staging.mjs',
+      'tests/ci/reconcile-verification.test.mjs',
     ].includes(name)
   );
 }
@@ -57,14 +81,22 @@ export function fingerprintPaths(root, names, index = false) {
   return hash.digest('hex');
 }
 
-export function benchmarkFingerprint(root, index = false) {
+function sourceFingerprint(root, index, includes) {
   const args = ['ls-files', '-z', '--cached'];
   if (!index) args.push('--others', '--exclude-standard');
   const names = [...new Set(gitOutput(root, args).split('\0').filter(Boolean))]
-    .filter(isBenchmarkInput)
+    .filter(includes)
     .filter((name) => index || fs.existsSync(path.join(root, name)));
-  if (!names.length) throw new Error('no native benchmark inputs found');
+  if (!names.length) throw new Error('no native verification inputs found');
   return fingerprintPaths(root, names, index);
+}
+
+export function benchmarkFingerprint(root, index = false) {
+  return sourceFingerprint(root, index, isBenchmarkInput);
+}
+
+export function reconcileFingerprint(root, index = false) {
+  return sourceFingerprint(root, index, isReconcileInput);
 }
 
 export function assertCompleteBaseline(report) {

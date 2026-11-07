@@ -9,7 +9,7 @@ import {
   RECONCILE_INPUTS,
   RECONCILE_SKILL,
   benchmarkFingerprint,
-  fingerprintPaths,
+  reconcileFingerprint,
 } from '../../scripts/commanderd-evidence.mjs';
 
 const localVars = execFileSync('git', ['rev-parse', '--local-env-vars'], { encoding: 'utf8' })
@@ -52,7 +52,7 @@ function evidence(dir, { skill = true } = {}) {
     put(
       dir,
       RECONCILE_SKILL,
-      `Test fixture evidence\n\`source_sha256: ${fingerprintPaths(dir, RECONCILE_INPUTS)}\`\n`
+      `Test fixture evidence\n\`source_sha256: ${reconcileFingerprint(dir)}\`\n`
     );
 }
 
@@ -155,6 +155,31 @@ test('a fresh baseline alone does not excuse stale reconcile evidence', (t) => {
   const result = commit(dir, ['commit', '-m', 'stale reconcile']);
   denied(result);
   assert.match(result.stderr, /reconcile verification is stale/);
+});
+
+test('reconcile evidence binds imported helpers, build inputs and every native entry point', async (t) => {
+  for (const name of [
+    'scripts/commanderd-evidence.mjs',
+    'scripts/check-commanderd-staging.mjs',
+    'Cargo.toml',
+    '.cargo/config.toml',
+    'crates/commanderd/src/main.rs',
+    'crates/commanderd/src/process.rs',
+    'crates/commanderd/tests/startup_quarantine.rs',
+  ]) {
+    await t.test(name, (sub) => {
+      const dir = fixture(sub);
+      const previous = fs.existsSync(path.join(dir, name))
+        ? fs.readFileSync(path.join(dir, name), 'utf8')
+        : '';
+      put(dir, name, `${previous}\n// changed verification input\n`);
+      evidence(dir, { skill: false });
+      run(dir, ['add', '.']);
+      const result = commit(dir, ['commit', '-m', 'stale imported verification input']);
+      denied(result);
+      assert.match(result.stderr, /reconcile verification is stale/);
+    });
+  }
 });
 
 test('native commit succeeds only with complete evidence for the same index', (t) => {

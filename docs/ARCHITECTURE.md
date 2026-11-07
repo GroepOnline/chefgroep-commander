@@ -66,7 +66,7 @@ Responsibilities:
 - audit event persistence;
 - health/metrics endpoint.
 
-Idle mode must be cheap. No Electron/browser runtime and no document-processing stack in the daemon. `commanderd` has no OpenAI dependency.
+Idle mode must be cheap. No Electron/browser runtime and no document-processing stack in the daemon. `commanderd` has no OpenAI dependency. On a host it is a native binary under a systemd service user. NATS, a permissions graph and a root scratch image are outside this process (ADR-0028).
 
 ### 3. Execution primitives
 

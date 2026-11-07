@@ -130,6 +130,8 @@ Exit: mutation crash/revert tests green.
 - Linux service user/cgroups/namespaces/seccomp/Landlock exploration;
 - regex blocked commands retained only as UX guard.
 
+The isolation line is the security gain for the device daemon. A message bus, a graph database, a scratch image with the host root mounted, or `User=root` does not replace it (ADR-0028).
+
 Exit: threat-model test matrix green on canary.
 
 ## Phase 6 — Gateway and remote transport

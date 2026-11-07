@@ -1,28 +1,28 @@
 {
   "schema_version": 2,
   "claim": "Measure release commanderd supervise-json idle RSS/CPU and cold run-json /bin/true. Compare with a fresh stock Node process. commanderd also persists a ledger; these cold timings do not measure equivalent feature work or hot execution.",
-  "measured_at": "2026-11-07T14:46:07.798Z",
+  "measured_at": "2026-11-07T15:10:37.913Z",
   "source": {
-    "git_head": "18349ea2017182a8467bfc447527e0e15519c3e2",
-    "sha256": "84fe39d99de03d82c1abd13ccf09594b1a6a5b28d42923b54ae2ad11c63ffcc4"
+    "git_head": "63593f0038de849c53dc144f913dc4ac68c4a00b",
+    "sha256": "057c2eea19b66edb77545d6ad8eedb3dc6dcdd5585e0941c56ccc92d529438b2"
   },
   "host": {
     "hostname": "bc-scan-2",
-    "nproc": 1,
-    "loadavg": [13, 12.3, 11.11],
-    "node": "v22.22.3",
-    "node_executable": "/home/ubuntu/.local/share/pi-node/node-v22.22.3-linux-arm64/bin/node",
+    "nproc": 2,
+    "loadavg": [1.52, 1.48, 1.27],
+    "node": "v22.23.2",
+    "node_executable": "/home/ubuntu/work/20261107-commander-node-runtimes/node-v22.23.2-linux-arm64/bin/node",
     "platform": "linux",
     "arch": "arm64"
   },
   "binary": {
     "path": "target/release/commanderd",
-    "bytes": 3467064,
-    "sha256": "23a1f4f86fb6323586e3d3e2feaf788ac67fd9cf03f16a18d1e04289dec291b9",
+    "bytes": 3469880,
+    "sha256": "a7e76db5d2676873ea576ba7968794c3849ee68d1d48b136b0a58042e896314a",
     "profile": "release",
     "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
   },
-  "verdict": "Idle commanderd median 3408 KiB RSS, CPU below 1% of one core at this clock resolution. Idle Node median 45836 KiB RSS, CPU below 1% of one core at this clock resolution. Cold /bin/true: commanderd median 63.62 ms, Node median 531.06 ms. Five complete pairs; both runtimes include startup, and commanderd also writes its ledger.",
+  "verdict": "Idle commanderd median 3344 KiB RSS, CPU below 1% of one core at this clock resolution. Idle Node median 49220 KiB RSS, CPU below 1% of one core at this clock resolution. Cold /bin/true: commanderd median 24.52 ms, Node median 33.82 ms. Five complete pairs; both runtimes include startup, and commanderd also writes its ledger.",
   "idle": {
     "sample_ms": 1000,
     "stabilization_ms": 200,
@@ -32,9 +32,9 @@
     "commanderd": {
       "rss_kib": {
         "n": 5,
-        "median": 3408,
-        "min": 3388,
-        "max": 3408
+        "median": 3344,
+        "min": 3332,
+        "max": 3344
       },
       "cpu_pct_one_core": {
         "n": 5,
@@ -47,9 +47,9 @@
     "node": {
       "rss_kib": {
         "n": 5,
-        "median": 45836,
-        "min": 45320,
-        "max": 46796
+        "median": 49220,
+        "min": 47608,
+        "max": 49240
       },
       "cpu_pct_one_core": {
         "n": 5,
@@ -63,15 +63,15 @@
     "pairs": 5,
     "commanderd_ms": {
       "n": 5,
-      "median": 63.615719,
-      "min": 57.507277,
-      "max": 107.535941
+      "median": 24.52173,
+      "min": 24.034529,
+      "max": 27.983957
     },
     "node_ms": {
       "n": 5,
-      "median": 531.055861,
-      "min": 362.797141,
-      "max": 871.610808
+      "median": 33.818293,
+      "min": 32.754765,
+      "max": 35.656226
     }
   },
   "errors": [],
@@ -79,9 +79,9 @@
     "note": "The no-args exit-2 usage path measures startup without spawning a job. Its gap to run-json also includes request parsing, fork/exec and ledger persistence; it does not isolate those costs.",
     "no_args_ms": {
       "n": 5,
-      "median": 44.638708,
-      "min": 38.765107,
-      "max": 54.047373
+      "median": 1.998337,
+      "min": 1.912857,
+      "max": 2.474502
     }
   },
   "checklist": {
