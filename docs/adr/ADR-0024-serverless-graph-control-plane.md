@@ -25,3 +25,7 @@ Commander requests are walks on a first-party runtime graph, `packages/graph`.
 - Standing cost stays the device daemon the operator already runs, not a per-hop control process owned by the graph.
 - Effectful MCP calls fail closed on the graph before `requireDeviceAddress`, with the same missing-device and PID-only codes.
 - A Worker plan is not execution, not a device inventory, and not proof that a device is eligible.
+
+## Related
+
+ADR-0025 (Proposed) would allow an explicit subset of source-graph node ids to be visited as serverless control steps. This ADR remains the accepted decision that the source document itself is not execution authority and that `commanderd` stays the resident leaf.

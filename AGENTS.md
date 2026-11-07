@@ -72,6 +72,8 @@ and execute without ChefFactory, Brain, ChefShare, Kater or Herdr present.
   hash-chained audit, evidence, trusted capture.
 - `packages/graph` — serverless control spine. The gateway hosts it in-process;
   a loopback Worker can host the same walk and stop before `commanderd`.
+  An allowlist of source-graph node ids may be visited as control steps;
+  the rest of `docs/graph/agent-graph.json` stays non-authoritative.
 - `packages/targets`, `packages/ingress*`, `packages/operator-web`,
   `packages/mcp-cloudflare`, `packages/plugin` — provider fabric, optional ingress
   adapters, operator surface, Workers contract surface, shipped first-party skills.

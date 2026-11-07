@@ -10,7 +10,7 @@ Stateless control-plane service: authenticate, resolve capabilities and device r
 
 ### serverless graph
 
-Runtime walk for a Commander request (`packages/graph`). Most nodes are serverless and idle at zero invocation cost. The only resident node is `commanderd`, and the walk hands off to it without starting it. The source agent graph is evidence, not this runtime.
+Runtime walk for a Commander request (`packages/graph`). Most nodes are serverless and idle at zero invocation cost. The only resident node is `commanderd`, and the walk hands off to it without starting it. The source agent graph is not execution authority. An explicit allowlist of its node ids may be visited as serverless control steps; the rest of that document stays `authority: false`.
 
 ### combo host
 

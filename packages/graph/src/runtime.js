@@ -7,6 +7,8 @@ import {
   GRAPH_HOSTS,
   GRAPH_NODES,
   GRAPH_SCHEMA,
+  SOURCE_CONTROL_STEP_IDS,
+  sourceControlStep,
 } from './catalog.js';
 
 const EFFECT = new Set(EFFECT_OPERATIONS);
@@ -19,6 +21,7 @@ const ALLOWED_FIELDS = new Set([
   'pid',
   'principal_id',
   'capabilities',
+  'source_route',
 ]);
 const CAPABILITY_RE = /^[a-z][a-z0-9._:-]{0,63}$/;
 
@@ -52,7 +55,57 @@ function operationClass(operation) {
   if (typeof operation !== 'string' || !operation) return 'unknown';
   if (EFFECT.has(operation)) return 'effect';
   if (CONTROL.has(operation)) return 'control';
+  if (operation.includes(':')) {
+    return sourceControlStep(operation) ? 'source' : 'source-rejected';
+  }
   return 'unknown';
+}
+
+function readSourceRoute(input) {
+  if (input.source_route == null) return null;
+  if (typeof input.source_route !== 'string') {
+    throw new GraphDenied(
+      'source-graph node is not an allowlisted control step',
+      'GRAPH_SOURCE_NODE_REJECTED'
+    );
+  }
+  const id = input.source_route.trim();
+  const step = id ? sourceControlStep(id) : null;
+  if (!step) {
+    throw new GraphDenied(
+      'source-graph node is not an allowlisted control step',
+      'GRAPH_SOURCE_NODE_REJECTED'
+    );
+  }
+  return step;
+}
+
+function rejectSourceDevice(input) {
+  if (
+    input.device_id != null ||
+    input.session_id != null ||
+    input.job_id != null ||
+    input.pid != null ||
+    input.source_route != null
+  ) {
+    throw new GraphDenied(
+      'a source control step cannot carry a device route',
+      'GRAPH_SOURCE_NODE_REJECTED'
+    );
+  }
+}
+
+function visitedSource(step, use) {
+  return {
+    id: step.id,
+    residency: 'serverless',
+    invocation_cost: 1,
+    invoked: true,
+    effect: 'none',
+    executable: true,
+    authority: false,
+    use,
+  };
 }
 
 function readPrincipal(input) {
@@ -153,6 +206,7 @@ export function createGraphRuntime(options = {}) {
       nodes: structuredClone(GRAPH_NODES),
       edges: structuredClone(GRAPH_EDGES),
       resident_leaf: 'commanderd',
+      source_control_steps: [...SOURCE_CONTROL_STEP_IDS],
     };
   }
 
@@ -163,6 +217,14 @@ export function createGraphRuntime(options = {}) {
     if (kind === 'unknown') {
       throw new GraphDenied('unknown graph operation', 'GRAPH_UNKNOWN_OPERATION');
     }
+    if (kind === 'source-rejected') {
+      throw new GraphDenied(
+        'source-graph node is not an allowlisted control step',
+        'GRAPH_SOURCE_NODE_REJECTED'
+      );
+    }
+    if (kind === 'source') rejectSourceDevice(input);
+    const sourceRoute = kind === 'source' ? null : readSourceRoute(input);
     const principalId = readPrincipal(input);
     const capabilityCount = readCapabilities(input);
     const steps = [
@@ -176,15 +238,38 @@ export function createGraphRuntime(options = {}) {
     let deviceId = null;
     let sessionId = null;
     let jobId = null;
-    if (kind === 'effect') {
-      deviceId = requireEffectDevice(input);
-      sessionId = optionalSegment('session_id', input.session_id);
-      jobId = optionalSegment('job_id', input.job_id);
-      steps.push(
-        step('address', { device_id: deviceId }),
-        step('route', { device_id: deviceId, leaf: 'commanderd', rerouted: false })
-      );
+    switch (kind) {
+      case 'effect':
+        deviceId = requireEffectDevice(input);
+        sessionId = optionalSegment('session_id', input.session_id);
+        jobId = optionalSegment('job_id', input.job_id);
+        steps.push(
+          step('address', { device_id: deviceId }),
+          step('route', { device_id: deviceId, leaf: 'commanderd', rerouted: false })
+        );
+        break;
+      case 'control':
+        break;
+      case 'source': {
+        const sourceStep = sourceControlStep(operation);
+        if (!sourceStep) {
+          throw new GraphDenied(
+            'source-graph node is not an allowlisted control step',
+            'GRAPH_SOURCE_NODE_REJECTED'
+          );
+        }
+        steps.push(visitedSource(sourceStep, 'operation'));
+        break;
+      }
+      default: {
+        const unexpected = kind;
+        throw new GraphDenied(
+          `unhandled graph operation class: ${String(unexpected)}`,
+          'GRAPH_UNKNOWN_OPERATION'
+        );
+      }
     }
+    if (sourceRoute) steps.push(visitedSource(sourceRoute, 'route'));
     const decision = kind === 'effect' ? 'handoff' : 'settled';
     const leaf = kind === 'effect' ? 'commanderd' : null;
     const audit = {
@@ -195,6 +280,7 @@ export function createGraphRuntime(options = {}) {
       decision,
       leaf,
     };
+    if (sourceRoute) audit.source_route = sourceRoute.id;
     steps.push(step('audit', { audit_sha256: await sha256hex(canonical(audit)) }));
     if (kind === 'effect') steps.push(step('commanderd', { device_id: deviceId }));
     const invocationCost = steps.reduce((sum, item) => sum + item.invocation_cost, 0);
@@ -208,6 +294,8 @@ export function createGraphRuntime(options = {}) {
       device_id: deviceId,
       session_id: sessionId,
       job_id: jobId,
+      source_route: sourceRoute ? sourceRoute.id : null,
+      source_graph_authority: false,
       resident_invoked: false,
       idle_invocation_cost: 0,
       invocation_cost: invocationCost,

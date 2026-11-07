@@ -2,7 +2,7 @@
 
 The five generated outputs live here (`agent-graph.json`, `.dot`, `.html`) and in `wiki/Agent-Graph.md` and `wiki/Code-Graph.md`. They are generated from first-party tracked source. The old manual code graph is preserved as `wiki/Code-Graph-2026-09-09-Archive.md` and is explicitly historical.
 
-This source graph is not the execution graph. `packages/graph` is the serverless control spine (ADR-0024). Projecting this document marks it non-executable. Do not route a device from a node in this file.
+This source graph is not the execution graph. `packages/graph` is the serverless control spine (ADR-0024). Projecting this document keeps `authority: false` and `executable: false`. ADR-0025 (Proposed) allowlists four node ids as serverless control steps (`module:packages/graph`, `module:packages/policy`, `module:packages/protocol`, `module:packages/audit`). Only those ids may be visited. Any other node used as a route or an operation is rejected. Do not route a device from a node in this file.
 
 ## Read and reproduce
 

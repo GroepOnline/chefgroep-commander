@@ -31,6 +31,13 @@ test('the gateway hosts the serverless graph and still fails closed without devi
     assert.equal(graph.standing_cost_units, 1);
     assert.equal(graph.resident_leaf, 'commanderd');
     assert.equal(graph.source_graph_authority, false);
+    assert.deepEqual(graph.source_control_steps, [
+      'module:packages/graph',
+      'module:packages/policy',
+      'module:packages/protocol',
+      'module:packages/audit',
+    ]);
+    assert.equal(graph.source_control_steps.includes('module:crates/commanderd'), false);
 
     const posted = await fetch(url.replace(/\/mcp$/, '/graph'), { method: 'POST' });
     assert.equal(posted.status, 405);
