@@ -17,8 +17,14 @@ function nowMs() {
 
 function cleanState(value, fallback = 'failed') {
   const allowed = new Set([
-    'open', 'running', 'exited', 'signaled', 'failed',
-    'timeout', 'cancelled', 'lost',
+    'open',
+    'running',
+    'exited',
+    'signaled',
+    'failed',
+    'timeout',
+    'cancelled',
+    'lost',
   ]);
   return allowed.has(value) ? value : fallback;
 }
@@ -59,6 +65,9 @@ export class RuntimeLedgerAdapter {
 
   recordSession(session) {
     if (!this.file || !session) return;
+    // Another runtime may have persisted quarantine since this adapter loaded.
+    // Ordinary metadata updates must start from the latest validated snapshot.
+    this.reload();
     this._upsert(this.state.sessions, 'session_id', {
       session_id: session.session_id,
       cwd: session.cwd,
@@ -70,6 +79,9 @@ export class RuntimeLedgerAdapter {
 
   recordJob(job, reason = null) {
     if (!this.file || !job) return;
+    this.reload();
+    const previous = this.state.jobs.find((entry) => entry.job_id === job.job_id);
+    const cleanupPending = previous?.cleanup_pending === true || job.cleanup_pending === true;
     this._upsert(this.state.jobs, 'job_id', {
       job_id: job.job_id,
       session_id: job.session_id,
@@ -79,7 +91,8 @@ export class RuntimeLedgerAdapter {
       exit_code: Number.isInteger(job.exitCode) ? job.exitCode : null,
       signal: job.signal || null,
       runtime_owner: job.runtime_owner || 'node',
-      reason,
+      ...(cleanupPending ? { cleanup_pending: true } : {}),
+      reason: reason ?? (cleanupPending ? (previous?.reason ?? null) : null),
       updated_at_ms: nowMs(),
     });
     this._save();
@@ -87,6 +100,7 @@ export class RuntimeLedgerAdapter {
 
   recordTask(task) {
     if (!this.file || !task?.task_id) return;
+    this.reload();
     const status = TASK_STATE[task.status] || cleanState(task.status);
     this._upsert(this.state.tasks, 'task_id', {
       task_id: task.task_id,
