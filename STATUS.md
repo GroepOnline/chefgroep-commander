@@ -1,0 +1,23 @@
+# Arena status: route eligibility
+
+- Branch: `cursor/arena-graph-eligibility-841b`
+- HEAD SHA: recorded after the eligibility commit is created
+- Owned paths:
+  - `packages/graph/src/runtime.js`
+  - `packages/graph/src/index.js`
+  - `packages/graph/README.md`
+  - `tests/graph/runtime.test.mjs`
+  - `docs/adr/ADR-0025-route-eligibility.md`
+  - generated graph outputs (`docs/graph/agent-graph.json`, `docs/graph/agent-graph.html`, `wiki/Agent-Graph.md`, `wiki/Code-Graph.md`)
+- Tests: `node --test --test-reporter spec tests/graph/*.test.mjs` — 15 pass, 0 fail. `tests/graph/*.test.mjs` is already on the root `npm test` glob. Full `npm test` was not run.
+- Lint gaps: none for this slice. `packages/graph/src/runtime.js` and `packages/graph/src/index.js` are already on the root `node --check` list. No new module file. Root `package.json` scripts were not edited.
+- Alternatives rejected:
+  - Eligibility as an input field (a second device id or a verdict on the request). Closed input stays closed; a second device field is `GRAPH_INPUT_REJECTED`.
+  - Default that picks a host, reads a registry, or calls the network when `device_id` is omitted. Omitted `device_id` stays `MISSING_DEVICE_ID` and the function is not called.
+  - Returning a substitute `device_id` from the function as the route. That verdict is `GRAPH_REROUTE_FORBIDDEN`.
+  - Invoking `commanderd` to ask the device whether it is eligible.
+- Risks:
+  - `DEVICE_INELIGIBLE` is new. Callers that only match `MISSING_DEVICE_ID` will not treat an ineligible device as a missing address.
+  - The default is eligible for every explicit non-PID `device_id`. Real inventory is still host policy, outside this function.
+  - ADR-0025 is Proposed.
+  - Agent-graph outputs moved because the runtime source hash changed. They are source projection, not live session evidence.

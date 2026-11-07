@@ -22,6 +22,45 @@ const ALLOWED_FIELDS = new Set([
 ]);
 const CAPABILITY_RE = /^[a-z][a-z0-9._:-]{0,63}$/;
 
+/**
+ * Default route eligibility. Eligible for any explicit non-PID device id the
+ * address step already accepted. It does not read the network and does not
+ * invent a host when device_id is missing.
+ */
+export function defaultRouteEligibility(deviceId) {
+  if (typeof deviceId !== 'string' || deviceId.length === 0) return 'ineligible';
+  return 'eligible';
+}
+
+function eligibilityVerdict(deviceId, result) {
+  if (result instanceof Promise) {
+    throw new GraphDenied('eligibility must be synchronous', 'GRAPH_ELIGIBILITY_REJECTED');
+  }
+  if (result === 'eligible') return 'eligible';
+  if (result === 'ineligible') return 'ineligible';
+  if (result && typeof result === 'object' && !Array.isArray(result)) {
+    if (result.device_id != null && result.device_id !== deviceId) {
+      throw new GraphDenied('eligibility cannot choose a device', 'GRAPH_REROUTE_FORBIDDEN');
+    }
+    if (result.eligible === true || result.result === 'eligible') return 'eligible';
+    if (result.eligible === false || result.result === 'ineligible') return 'ineligible';
+  }
+  throw new GraphDenied('eligibility result is not a closed verdict', 'GRAPH_ELIGIBILITY_REJECTED');
+}
+
+function assertRouteEligible(deviceId, evaluate) {
+  let result;
+  try {
+    result = evaluate(deviceId);
+  } catch (err) {
+    if (err instanceof GraphDenied) throw err;
+    throw new GraphDenied('device eligibility failed closed', 'DEVICE_INELIGIBLE');
+  }
+  if (eligibilityVerdict(deviceId, result) === 'ineligible') {
+    throw new GraphDenied('device is not eligible', 'DEVICE_INELIGIBLE');
+  }
+}
+
 export class GraphDenied extends Error {
   constructor(message, code) {
     super(message);
@@ -140,6 +179,10 @@ export function createGraphRuntime(options = {}) {
   if (options.residentHandler != null) {
     throw new GraphDenied('the graph never invokes the resident leaf', 'GRAPH_RESIDENT_REJECTED');
   }
+  const eligibility = options.eligibility ?? defaultRouteEligibility;
+  if (typeof eligibility !== 'function') {
+    throw new GraphDenied('eligibility must be a pure function', 'GRAPH_ELIGIBILITY_REJECTED');
+  }
   const role = host === 'worker' ? 'serverless' : 'combo';
 
   function describe() {
@@ -180,9 +223,15 @@ export function createGraphRuntime(options = {}) {
       deviceId = requireEffectDevice(input);
       sessionId = optionalSegment('session_id', input.session_id);
       jobId = optionalSegment('job_id', input.job_id);
+      steps.push(step('address', { device_id: deviceId }));
+      assertRouteEligible(deviceId, eligibility);
       steps.push(
-        step('address', { device_id: deviceId }),
-        step('route', { device_id: deviceId, leaf: 'commanderd', rerouted: false })
+        step('route', {
+          device_id: deviceId,
+          leaf: 'commanderd',
+          rerouted: false,
+          eligible: true,
+        })
       );
     }
     const decision = kind === 'effect' ? 'handoff' : 'settled';

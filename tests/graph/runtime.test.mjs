@@ -5,7 +5,11 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { GRAPH_COST } from '../../packages/graph/src/catalog.js';
 import { projectSourceGraph } from '../../packages/graph/src/project.js';
-import { GraphDenied, createGraphRuntime } from '../../packages/graph/src/runtime.js';
+import {
+  GraphDenied,
+  createGraphRuntime,
+  defaultRouteEligibility,
+} from '../../packages/graph/src/runtime.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -101,6 +105,73 @@ test('command text and alternate routes never enter the walk', async () => {
       (err) => err.code === 'GRAPH_INPUT_REJECTED'
     );
   }
+});
+
+test('an ineligible explicit device fails closed and does not hand off', async () => {
+  let seen = null;
+  const runtime = createGraphRuntime({
+    host: 'gateway',
+    eligibility(deviceId) {
+      seen = deviceId;
+      return 'ineligible';
+    },
+  });
+  await assert.rejects(
+    () => runtime.walk({ operation: 'machine.run', device_id: 'dev-blocked' }),
+    (err) => err instanceof GraphDenied && err.code === 'DEVICE_INELIGIBLE'
+  );
+  assert.equal(seen, 'dev-blocked');
+  await assert.rejects(
+    () => runtime.assertEffectHandoff({ operation: 'machine.run', device_id: 'dev-blocked' }),
+    (err) => err.code === 'DEVICE_INELIGIBLE'
+  );
+});
+
+test('omitted device_id stays MISSING_DEVICE_ID and does not ask eligibility to pick a host', async () => {
+  let calls = 0;
+  const runtime = createGraphRuntime({
+    host: 'worker',
+    eligibility() {
+      calls += 1;
+      return { eligible: true, device_id: 'dev-picked' };
+    },
+  });
+  await assert.rejects(
+    () => runtime.walk({ operation: 'machine.run' }),
+    (err) => err.code === 'MISSING_DEVICE_ID' && err.message === 'device_id is required'
+  );
+  assert.equal(calls, 0);
+  assert.equal(defaultRouteEligibility(''), 'ineligible');
+  assert.equal(defaultRouteEligibility('dev-native-gw'), 'eligible');
+});
+
+test('a second device id is an unknown field and a substitute verdict cannot reroute', async () => {
+  const runtime = createGraphRuntime({
+    host: 'gateway',
+    eligibility(deviceId) {
+      return { eligible: true, device_id: 'dev-other', requested: deviceId };
+    },
+  });
+  await assert.rejects(
+    () =>
+      runtime.walk({
+        operation: 'machine.run',
+        device_id: 'dev-a',
+        device_id_2: 'dev-b',
+      }),
+    (err) => err.code === 'GRAPH_INPUT_REJECTED'
+  );
+  await assert.rejects(
+    () => runtime.walk({ operation: 'machine.run', device_id: 'dev-a' }),
+    (err) => err.code === 'GRAPH_REROUTE_FORBIDDEN'
+  );
+  const eligible = createGraphRuntime({ host: 'worker' });
+  const plan = await eligible.walk({ operation: 'machine.task', device_id: 'dev-a' });
+  assert.equal(plan.status, 'handoff');
+  assert.equal(plan.device_id, 'dev-a');
+  assert.equal(plan.resident_invoked, false);
+  assert.equal(plan.steps.find((item) => item.id === 'route').eligible, true);
+  assert.equal(plan.steps.find((item) => item.id === 'commanderd').invoked, false);
 });
 
 test('the source agent graph is projected as non-executable evidence', () => {
