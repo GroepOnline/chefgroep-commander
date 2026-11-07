@@ -2,7 +2,8 @@
 
 - branch: `cursor/arena-graph-spine-841b`
 - base_sha: `5092ce549eb3b10f9c6f7cfd1340a0a664ea88cf`
-- head_sha: recorded in the follow-up commit that names the implementation commit. A commit cannot embed its own id.
+- implementation_sha: `9f235752fab0f261b9760bae54d8a0434f567c46`
+- head_sha: `9f235752fab0f261b9760bae54d8a0434f567c46`
 
 ## Owned paths
 
@@ -54,4 +55,4 @@ No gap. No new module. `packages/graph/src/catalog.js`, `runtime.js`, `project.j
 - `requireDeviceAddress` still trims `device_id` and still treats pid `0` as missing when something calls it without the graph. `machine.*` on the combo host hits the graph first, so pid `0` returns `PID_ONLY_ROUTING_FORBIDDEN` there.
 - Padded `session_id` and `job_id` now fail `INVALID_ADDRESS` instead of being trimmed into a different segment.
 - Any residency other than `serverless` counts toward the resident minority and toward idle invocation cost.
-- This file cannot contain the SHA of the commit that adds the final SHA line. The pushed tip is `git rev-parse HEAD` on this branch.
+- `head_sha` is the implementation commit. The tip commit only records that SHA in this file, so `git rev-parse HEAD` is the child of `head_sha`.
