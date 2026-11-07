@@ -18,8 +18,10 @@ connector URL, and the `aud` of every Commander access token.
 | Commander gateway | `COMMANDER_OAUTH_RESOURCE` | identical to `COMMANDER_RESOURCE_URL` |
 | Commander gateway | `COMMANDER_OAUTH_AUTHORIZATION_SERVER` | Auth origin, currently `https://auth.chefgroep.online` for the internal plane |
 | Commander gateway | `COMMANDER_OAUTH_INTROSPECTION_URL` | `{issuer}/v1/introspect` |
-| Commander gateway | `COMMANDER_OAUTH_SERVICE_TOKEN_FILE` | file mode `0600` containing the Auth `SERVICE_KEYS.commander` value |
+| Commander gateway | `COMMANDER_OAUTH_SERVICE_TOKEN_FILE` | private file mode `0600` matching Auth `SERVICE_KEY_COMMANDER` (or the legacy `SERVICE_KEYS.commander` entry) |
 | Commander gateway | `COMMANDER_OAUTH_PLANE` | `internal` |
+| Commander browser | `COMMANDER_WEB_CLIENT_ID` | the exact owner-admitted interactive client id |
+| Commander browser | `COMMANDER_APP_DOMAIN` | the exact public HTTPS browser origin registered in the callback |
 
 Do not put credentials, query strings or fragments on the resource URL. The
 development value historically used with Auth is
@@ -28,26 +30,34 @@ set both sides to that exact URL.
 
 ## Introspection credential
 
-Auth `SERVICE_KEYS` is a JSON object keyed by resource id. Commander sends that
+Auth's dedicated `SERVICE_KEY_COMMANDER` binding takes precedence over the
+legacy `SERVICE_KEYS` JSON object keyed by resource id. Commander sends the matching
 value as `Authorization: Bearer` on `POST /v1/introspect` with JSON
 `{token, resource}`. The `resource` field must be the same public MCP URL.
 
-Create or replace only the `commander` entry. Do not paste the object into
+Provision only the Commander resource credential. Do not paste the object into
 Commander env files; point `COMMANDER_OAUTH_SERVICE_TOKEN_FILE` at a private
 file.
 
 ## Clients Auth must allow
 
-As of 2026-09-24 Auth `/authorize` and `/oauth/token` accept only
-`https://chatgpt.com/oauth/client.json`. That is enough for ChatGPT Developer
-Mode. It is not enough for:
+Auth uses an explicit owner-managed client registry. The verified 2026-11-07
+source has built-in ChatGPT, development Codex CLI and ChefStatus clients, but
+no built-in Commander browser client. Auth advertises
+`client_id_metadata_document_supported: false`: publishing
+`{gateway-origin}/oauth/client.json` does **not** admit a client.
 
-- Claude, Cursor, Codex or a generic MCP client with its own CIMD URL;
-- the Commander operator pages, which publish `{gateway-origin}/oauth/client.json`.
+Register the exact browser client, callback, resource and `commander:read` scope
+using Auth's existing owner-protected `/v1/admin/clients` API. Then configure
+`COMMANDER_WEB_CLIENT_ID`. Until that setting exists, the web interface honestly
+reports that browser login is not configured; the MCP resource remains available.
+Other MCP clients require their own admitted client identities. Commander never
+impersonates ChatGPT or uses browser cookies as MCP bearer credentials.
 
-Before a first non-ChatGPT connection or the dashboard login can succeed against
-live Auth, Auth needs an allowlist (or CIMD fetch) for those client ids. Do that
-in the Auth repository. Commander will not impersonate the ChatGPT client id.
+The [Control Center Auth runbook](commander-control-center-auth.md) pins the
+current Auth contract and generates a concrete, non-mutating registration plan.
+It also records the observed development issuer mismatch; do not switch from the
+advertised Workers issuer to an unavailable canonical hostname automatically.
 
 Optional later: Auth can publish site-root OIDC discovery and a JWKS for
 Commander access tokens. Until then Commander uses introspection. If Auth later
@@ -62,7 +72,7 @@ Commander endpoint with protected-resource metadata and ChefGroep Auth as its
 issuer, generate an explicitly scoped CIMD package:
 
 ```sh
-node scripts/package-chatgpt-plugin.mjs --mcp-url https://commander-dev.chefgroep.online/mcp --out /tmp/new-commander-oauth-plugin --oauth-cimd
+node scripts/package-chatgpt-plugin.mjs --mcp-url https://commander-dev.chefgroep.online/mcp --out ./dist/new-commander-oauth-plugin --oauth-cimd
 ```
 
 `--oauth-cimd` adds OpenAI OAuth metadata to portable `mcp.json` with
@@ -90,7 +100,9 @@ Route to the same gateway process:
 - `POST/GET/DELETE /mcp`
 - `GET /.well-known/oauth-protected-resource`
 - `GET /.well-known/oauth-protected-resource/mcp`
-- `GET /`, `/connect`, `/app`, `/ui/*`, `/oauth/client.json`
+- `GET /`, `/connect`, `/app`, `/app/login`, `/app/callback`, `/ui/*`, `/oauth/client.json`
+- `GET /app/api/snapshot`, `/app/api/session`
+- `POST /app/logout`
 - `GET /healthz` (unauthenticated)
 
 Do not put Access in front of `/mcp` or the protected-resource documents if MCP

@@ -807,6 +807,9 @@ export function createGateway(options) {
           tokenEndpoint: options.webTokenEndpoint ?? options.oauth?.tokenEndpoint ?? null,
           identityProviderLabel: options.identityProviderLabel,
           appDomain: options.appDomain,
+          clientId: options.webClientId,
+          accountUrl: options.webAccountUrl,
+          connectionsUrl: options.webConnectionsUrl,
         });
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
 
