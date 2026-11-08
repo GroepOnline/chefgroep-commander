@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -15,12 +16,24 @@ test('PR workflows never mount docker socket or request elevated host permission
   for (const file of prWorkflows) {
     const content = readWorkflow(file);
     // Docker daemon socket must never be mounted or bound
-    assert.doesNotMatch(content, /(?:volumes:|-v).*docker\.sock/, `${file} must not mount docker.sock`);
+    assert.doesNotMatch(
+      content,
+      /(?:volumes:|-v).*docker\.sock/,
+      `${file} must not mount docker.sock`
+    );
     // Sudo execution is forbidden in disposable PR jobs
     assert.doesNotMatch(content, /sudo\s+/, `${file} must not run sudo`);
     // Publisher secrets / write tokens are forbidden in PR jobs
-    assert.doesNotMatch(content, /commander-release-publisher/, `${file} must not route to release publisher`);
-    assert.doesNotMatch(content, /COMMANDER_PUBLISHER/, `${file} must not reference publisher credentials`);
+    assert.doesNotMatch(
+      content,
+      /commander-release-publisher/,
+      `${file} must not route to release publisher`
+    );
+    assert.doesNotMatch(
+      content,
+      /COMMANDER_PUBLISHER/,
+      `${file} must not reference publisher credentials`
+    );
   }
 });
 
@@ -31,6 +44,41 @@ test('release artifact workflow strictly separates build from trusted publish', 
   assert.doesNotMatch(buildBlock, /sudo\s+/);
   assert.doesNotMatch(buildBlock, /commander-release-publisher/);
   assert.doesNotMatch(buildBlock, /COMMANDER_PUBLISHER/);
+});
+
+test('publication probe admits only ready same-repository PRs at their exact head', () => {
+  const content = readWorkflow('release-publication-probe.yml');
+  const unit = content.slice(content.indexOf('  unit:'), content.indexOf('  publication:'));
+  const condition = unit.match(/^    if: (.+)$/m)?.[1];
+  assert.ok(condition, 'the standalone OCI unit lane must have an admission condition');
+  for (const eventName of ['pull_request', 'workflow_dispatch', 'schedule']) {
+    for (const sameRepository of [true, false]) {
+      for (const draft of [true, false]) {
+        const github = {
+          event_name: eventName,
+          repository: 'GroepOnline/chefgroep-commander',
+          event: {
+            pull_request: {
+              draft,
+              head: {
+                repo: {
+                  full_name: sameRepository ? 'GroepOnline/chefgroep-commander' : 'untrusted/fork',
+                },
+              },
+            },
+          },
+        };
+        const admitted = runInNewContext(`(${condition})`, { github }, { timeout: 100 });
+        assert.equal(
+          admitted,
+          eventName === 'pull_request' && sameRepository && !draft,
+          `${eventName}, sameRepository=${sameRepository}, draft=${draft}`
+        );
+      }
+    }
+  }
+  assert.match(unit, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
+  assert.match(unit, /persist-credentials: false/);
 });
 
 test('OCI ARC admission smoke and probe enforce ephemeral runner isolation invariants', () => {
