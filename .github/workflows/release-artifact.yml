@@ -323,6 +323,26 @@ jobs:
           done
           # END publisher storage contract
 
+      - name: Check cold dual-image publication capacity
+        shell: bash
+        run: |
+          # BEGIN publisher cold capacity contract
+          set -euo pipefail
+          fail() { echo "::error::publisher cold capacity: $*" >&2; exit 1; }
+          docker_root="$(docker --host "$DOCKER_HOST" info --format '{{.DockerRootDir}}')" || fail 'Docker root unreadable'
+          [[ "$docker_root" = "$HOME/.local/share/docker" && -d "$docker_root" ]] || fail 'unexpected Docker root'
+          # The 4 GiB smoke baseline cannot admit two cold full-Bookworm images.
+          # One architecture consumed about 3 GiB; validate this conservative
+          # 8 GiB admission budget with the per-stage observations below.
+          for path in "$docker_root" "$RUNNER_TEMP"; do
+            report="$(LC_ALL=C df -Pk -- "$path")" || fail "df failed for $path"
+            free="$(awk 'NR == 2 { print $4 }' <<< "$report")"
+            [[ "$free" =~ ^(0|[1-9][0-9]{0,14})$ ]] || fail "free space unreadable for $path"
+            printf 'Publisher cold capacity: %s KiB (%s)\n' "$free" "$path"
+            [[ "$free" -ge 8388608 ]] || fail 'less than 8 GiB cold publication capacity; no publication attempted'
+          done
+          # END publisher cold capacity contract
+
       - name: Prepare isolated registry authentication
         shell: bash
         run: |

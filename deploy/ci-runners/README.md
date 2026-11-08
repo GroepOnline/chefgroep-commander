@@ -146,9 +146,18 @@ The trusted publisher runs as `ghr-commander-publisher` on ARM64 `bc-edge-1`,
 using its own rootless Docker socket, private home and bounded user slice.
 The admission smoke can reclaim only unused private builder cache older than
 one hour, retaining 256 MB. The previous 24-hour/2-GB policy reclaimed nothing
-from the measured 806.6-MB cache and left the 4-GiB publication guard blocked.
+from the measured 806.6-MB cache and left the 4-GiB baseline guard blocked.
 Identity, socket, no-active-container and free-space checks remain mandatory;
 normal publication does not prune images, containers or volumes.
+The 4-GiB smoke baseline does not admit a cold dual-image release. Publication
+requires at least 8 GiB on the actual Docker-root and runner-temp filesystems
+before registry authentication, then rechecks at least 4 GiB before each image
+build and 1 GiB before the first registry write on Docker-root, artifact and
+build-context filesystems. One cold architecture consumed about 3 GiB; 8 GiB is
+a conservative admission budget for both images plus headroom, still requiring
+complete cold-run validation. Prewarming the pinned Node tool cache avoids its
+temporary download/extraction overhead; it is not image-capacity evidence. See
+[release capacity checks](../../docs/RELEASE.md) for the measured failure and gates.
 PR jobs and native builds stay on the disposable OCI pool. This shares the
 edge host kernel and administrator trust; see [ADR-0022](../../docs/adr/ADR-0022-bc-edge-rootless-publisher.md).
 Existing company and vendor services must retain their configuration and state.
