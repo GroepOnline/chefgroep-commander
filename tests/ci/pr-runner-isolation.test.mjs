@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { parse } from 'yaml';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -79,6 +80,34 @@ test('publication probe admits only ready same-repository PRs at their exact hea
   }
   assert.match(unit, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \}\}/);
   assert.match(unit, /persist-credentials: false/);
+});
+
+test('publication probe runs when a same-repository draft becomes ready without a new commit', () => {
+  const workflow = parse(readWorkflow('release-publication-probe.yml'));
+  const activityTypes = workflow.on.pull_request.types ?? ['opened', 'synchronize', 'reopened'];
+  const github = {
+    event_name: 'pull_request',
+    repository: 'GroepOnline/chefgroep-commander',
+    event: {
+      action: 'opened',
+      pull_request: {
+        draft: true,
+        head: { repo: { full_name: 'GroepOnline/chefgroep-commander' } },
+      },
+    },
+  };
+  const runsUnit = () =>
+    activityTypes.includes(github.event.action) &&
+    runInNewContext(`(${workflow.jobs.unit.if})`, { github }, { timeout: 100 });
+
+  assert.equal(runsUnit(), false, 'opening a draft must not schedule the OCI unit job');
+  github.event.action = 'ready_for_review';
+  github.event.pull_request.draft = false;
+  assert.equal(
+    runsUnit(),
+    true,
+    'marking the unchanged draft ready must schedule the OCI unit job'
+  );
 });
 
 test('OCI ARC admission smoke and probe enforce ephemeral runner isolation invariants', () => {

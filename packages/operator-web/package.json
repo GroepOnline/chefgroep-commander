@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-operator-web",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "private": true,
   "type": "module",
   "description": "Optional same-origin Commander operator components. No runtime dependencies."
