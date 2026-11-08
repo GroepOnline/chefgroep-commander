@@ -16,6 +16,18 @@ esac
 DIST="$(realpath "$DIST")"
 CONTEXT="$(mktemp -d)"
 trap 'rm -rf "$CONTEXT"' EXIT
+capacity_fail() { echo "image publication capacity: $*" >&2; exit 1; }
+require_headroom() {
+  local minimum="$1" phase="$2" path report free
+  for path in "$DOCKER_ROOT" "$DIST" "$CONTEXT"; do
+    report="$(LC_ALL=C df -Pk -- "$path")" || capacity_fail "df failed for $path ($phase)"
+    free="$(awk 'NR == 2 { print $4 }' <<< "$report")"
+    # Canonical decimal KiB only, bounded below signed-integer overflow.
+    [[ "$free" =~ ^(0|[1-9][0-9]{0,14})$ ]] || capacity_fail "free space unreadable for $path ($phase)"
+    printf 'Image publication free space: %s KiB (%s; %s)\n' "$free" "$path" "$phase"
+    [[ "$free" -ge "$minimum" ]] || capacity_fail "less than $minimum KiB for $path ($phase)"
+  done
+}
 cp "$ROOT/deploy/container/Dockerfile" "$CONTEXT/Dockerfile"
 cp "$ROOT/scripts/ci/native-gateway-smoke.mjs" "$CONTEXT/native-gateway-smoke.mjs"
 refs=()
@@ -38,10 +50,13 @@ for suffix in '' -amd64 -arm64; do
     echo 'registry absence could not be verified; refusing publication' >&2; exit 1;
   }
 done
+DOCKER_ROOT="$(docker info --format '{{.DockerRootDir}}')" || capacity_fail 'Docker root unreadable'
+[[ "$DOCKER_ROOT" = /* && -d "$DOCKER_ROOT" ]] || capacity_fail 'Docker root is not an existing absolute directory'
 arches=(amd64 arm64)
 targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu)
 for index in 0 1; do
   arch="${arches[$index]}"
+  require_headroom 4194304 "before $arch image build"
   cp "${artifacts[$index]}" "$CONTEXT/runtime.tar.gz"
   ref="$IMAGE:$TAG-$arch"
   # No RUN, npm install, compilation, host paths or credentials in the context.
@@ -68,6 +83,7 @@ for index in 0 1; do
 done
 # Both images must pass before the first registry write. A later push failure
 # remains an explicit partial-publication recovery, never permission to retag.
+require_headroom 1048576 'before registry writes'
 for arch in "${arches[@]}"; do
   ref="$IMAGE:$TAG-$arch"
   docker push "$ref"
