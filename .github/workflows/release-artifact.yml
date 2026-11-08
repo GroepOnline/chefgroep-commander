@@ -115,8 +115,9 @@ jobs:
         run: node scripts/check-version-sync.mjs
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # Each reproducibility leg still uses a fresh native target tree.
+          # Keep compiled targets and preinstalled build tools out of caches.
           cache-targets: false
+          cache-bin: false
       # The OCI commander pool image ships zig/cargo-zigbuild but not every
       # cross-compile tool; ephemeral runners are disposable so add per-job.
       # The runner container is non-root with no-new-privileges (no apt/sudo);

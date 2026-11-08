@@ -24,9 +24,9 @@ determinism leg performs its own locked `npm ci`; two copies of one mutable
 `node_modules` cache are not independent evidence. The reusable dependency
 tree is a trusted build-user optimization for non-authoritative work, not an
 integrity-checked source for release provenance.
-The release workflow caches verified npm downloads and Cargo registry downloads;
-it never restores compiled targets or installed `node_modules` between the two
-reproducibility legs.
+The release workflow caches verified npm downloads and Cargo dependency data
+(registry/git); it never restores compiled targets, Cargo binaries or installed
+`node_modules` between the two reproducibility legs.
 
 Gates that fail closed:
 

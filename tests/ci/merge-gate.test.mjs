@@ -316,6 +316,10 @@ test('release artifacts build isolated after admission and publish only from the
   assert.doesNotMatch(artifactWorkflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(artifactWorkflow, /^  push:\s*$/m);
   assert.match(build, /^    needs: \[preflight\]\s*$/m);
+  assert.match(
+    build,
+    /uses: Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0[^\n]*\n        with:\n(?:[^\n]*\n)*?          cache-targets: false\n          cache-bin: false/
+  );
   assert.doesNotMatch(build, /runs-on: .*artifact-(pr|builder)/);
   assert.match(build, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
   assert.match(
