@@ -112,6 +112,13 @@ this agent's. See `docs/reviews/40-REVIEW.md`. Feature remotes prune only after
 `scripts/classify-unique-refs.mjs` reports class B versus named `origin/main`.
 Recovery refs stay until hunk-by-hunk review.
 
+`ci-failure-ledger` is an operational data branch owned by
+`.github/workflows/ci-failure-ledger.yml`. The census preserves it as class C
+before comparing product history. Never stack it into a product PR, delete it
+as a stale feature branch, or interpret its ahead count as missing source work.
+The live evaluation checks special branch policies only for refs that still
+exist; a retired historical feature is not itself a failed guard.
+
 ## Consolidation record — 2026-09-06
 
 The old wrapper tracked only `.gitignore` and `AGENTS.md` and had no remote.
