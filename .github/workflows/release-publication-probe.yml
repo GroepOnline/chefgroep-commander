@@ -35,16 +35,14 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
-      - name: Install pinned GitHub CLI
-        run: bash scripts/ci/install-ci-tool.sh gh
-      - name: Prove read-only publication CLI prerequisites on OCI ARC
+      - name: Verify unprivileged OCI unit runner
         shell: bash
         run: |
           set -euo pipefail
           test "$RUNNER_OS" = Linux
           test "$RUNNER_ARCH" = X64
           test ! -e /var/run/docker.sock
-          for tool in gh docker git tar curl; do command -v "$tool" >/dev/null; done
+          command -v node >/dev/null
       - name: Verify collector syntax and negative evidence handling
         run: |
           node --check .github/scripts/probe-release-publication.mjs

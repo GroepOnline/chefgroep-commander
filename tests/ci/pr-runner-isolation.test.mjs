@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runInNewContext } from 'node:vm';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { parse } from 'yaml';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -109,6 +111,55 @@ test('publication probe runs when a same-repository draft becomes ready without 
     'marking the unchanged draft ready must schedule the OCI unit job'
   );
 });
+
+test(
+  'publication unit checks need only Node while live publication retains pinned CLI checks',
+  {
+    skip: process.platform !== 'linux',
+  },
+  () => {
+    const workflow = parse(readWorkflow('release-publication-probe.yml'));
+    const unit = workflow.jobs.unit.steps;
+    const publication = workflow.jobs.publication.steps;
+    assert.equal(
+      unit.some((step) => /install-ci-tool\.sh/.test(step.run ?? '')),
+      false
+    );
+    const guard = unit.find((step) => /RUNNER_OS/.test(step.run ?? ''));
+    assert.ok(guard);
+    assert.match(guard.run, /test "\$RUNNER_OS" = Linux/);
+    assert.match(guard.run, /test "\$RUNNER_ARCH" = X64/);
+    assert.match(guard.run, /test ! -e \/var\/run\/docker\.sock/);
+    assert.ok(publication.some((step) => step.run === 'bash scripts/ci/install-ci-tool.sh gh'));
+    assert.ok(
+      publication.some((step) => /for tool in gh docker git tar curl/.test(step.run ?? ''))
+    );
+    const checks = unit.find((step) =>
+      /node --test tests\/release\/publication-probe\.test\.mjs/.test(step.run ?? '')
+    );
+    assert.ok(checks);
+    const bin = fs.mkdtempSync(path.join(tmpdir(), 'commander-node-only-'));
+    try {
+      fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+      const env = { ...process.env, PATH: bin };
+      // The child is a separate test runner, not a recursive test-file import.
+      delete env.NODE_TEST_CONTEXT;
+      const output = execFileSync('/bin/bash', ['-euc', checks.run], {
+        cwd: ROOT,
+        env,
+        encoding: 'utf8',
+        timeout: 15000,
+      });
+      const tests = Number(output.match(/(?:#|ℹ) tests (\d+)\b/)?.[1]);
+      const passed = Number(output.match(/(?:#|ℹ) pass (\d+)\b/)?.[1]);
+      assert.ok(tests > 0, 'the isolated runner must execute the standalone tests');
+      assert.equal(passed, tests);
+      assert.match(output, /(?:#|ℹ) fail 0\b/);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+    }
+  }
+);
 
 test('OCI ARC admission smoke and probe enforce ephemeral runner isolation invariants', () => {
   const smoke = readWorkflow('oci-arc-admission-smoke.yml');
