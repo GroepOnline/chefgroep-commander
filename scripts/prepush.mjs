@@ -158,6 +158,7 @@ export function main(argv = process.argv.slice(2)) {
     return 1;
   }
   const checks = [
+    { cls: 'quality/merge-integrity', cmd: ['node', 'scripts/check-merge-integrity.mjs'] },
     { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
