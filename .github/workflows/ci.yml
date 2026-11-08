@@ -312,8 +312,15 @@ jobs:
         run: |
           test "$(gitleaks version)" = "8.24.2"
           test "$(zizmor --version)" = "zizmor 0.10.0"
+      - name: Install pinned bulk-only dependency auditor
+        # Node 22 bundles npm 10, whose Quick Audit fallback sends the whole
+        # project tree. npm 11.9 removes that fallback; keep runtime versions
+        # unchanged and isolate this scanner from their npm installations.
+        run: npm install --prefix "$RUNNER_TEMP/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11.9.0
       - name: Dependency vulnerability gate
         run: |
+          export PATH="$RUNNER_TEMP/commander-audit-npm/node_modules/.bin:$PATH"
+          test "$(npm --version)" = "11.9.0"
           # Refuse private/file dependency metadata before contacting npm.
           node --test tests/ci/dependency-audit-provenance.test.mjs
           npm audit --audit-level=high

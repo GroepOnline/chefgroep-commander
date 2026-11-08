@@ -162,6 +162,15 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /npm audit --audit-level=high/);
   assert.match(workflow, /npm audit --prefix packages\/mcp-cloudflare --audit-level=high/);
   assert.match(workflow, /node --test tests\/ci\/dependency-audit-provenance.test.mjs/);
+  assert.match(
+    workflow,
+    /--prefix "\$RUNNER_TEMP\/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11\.9\.0/
+  );
+  assert.match(
+    workflow,
+    /export PATH="\$RUNNER_TEMP\/commander-audit-npm\/node_modules\/\.bin:\$PATH"/
+  );
+  assert.match(workflow, /test "\$\(npm --version\)" = "11\.9\.0"/);
   assert.ok(
     workflow.indexOf('node --test tests/ci/dependency-audit-provenance.test.mjs') <
       workflow.indexOf('npm audit --audit-level=high'),
