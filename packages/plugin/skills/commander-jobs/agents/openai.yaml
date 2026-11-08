@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Jobs'
+  short_description: 'Inspect jobs, owner leases and service lifecycle'
+  default_prompt: 'Use $commander-jobs to inspect the selected job or service before changing its lifecycle.'

@@ -1,7 +1,7 @@
 {
   "name": "chefgroep-commander",
   "private": true,
-  "version": "0.3.8",
+  "version": "0.3.9",
   "description": "ChefGroep first-party execution substrate. Desktop Commander is a pinned donor, not the architecture.",
   "type": "module",
   "engines": {

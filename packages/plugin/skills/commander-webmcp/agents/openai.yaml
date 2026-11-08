@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander WebMCP'
+  short_description: 'Read the authenticated browser operator snapshot'
+  default_prompt: 'Use $commander-webmcp to read the fresh operator snapshot from the active authenticated browser.'

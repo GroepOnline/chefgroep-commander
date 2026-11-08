@@ -24,18 +24,35 @@ function fixture(t) {
     fs.chmodSync(target, 0o755);
   };
   write('uname', 'printf \'%s\\n\' "$TEST_UNAME"');
-  write('curl', `printf '%s\\n' "$*" >> "$CURL_LOG"
+  write(
+    'curl',
+    `printf '%s\\n' "$*" >> "$CURL_LOG"
 out=''
+via_api=0
+case "$*" in *https://api.github.com/repos/*/releases/assets/*) via_api=1 ;; esac
 while [ "$#" -gt 0 ]; do
   if [ "$1" = -o ]; then shift; out="$1"; fi
   shift
 done
 [ -n "$out" ] || exit 4
-printf fixture > "$out"`);
-  write('sha256sum', `line=$(cat)
+if [ "\${FAIL_PRIMARY:-0}" = 1 ] && [ "$via_api" = 0 ]; then
+  printf partial > "$out"
+  exit 22
+fi
+if [ "\${FAIL_FALLBACK:-0}" = 1 ] && [ "$via_api" = 1 ]; then exit 22; fi
+printf fixture > "$out"`
+  );
+  write(
+    'sha256sum',
+    `line=$(cat)
 printf '%s\\n' "$line" > "$CHECKSUM_LOG"
-case "$line" in "$EXPECTED_CHECKSUM  "*) exit 0 ;; *) exit 1 ;; esac`);
-  write('tar', `dest=''
+if [ "\${FAIL_CHECKSUM:-0}" = 1 ]; then exit 1; fi
+case "$line" in "$EXPECTED_CHECKSUM  "*) exit 0 ;; *) exit 1 ;; esac`
+  );
+  write(
+    'tar',
+    `printf 'extract\\n' >> "$TAR_LOG"
+dest=''
 while [ "$#" -gt 0 ]; do
   if [ "$1" = -C ]; then shift; dest="$1"; fi
   shift
@@ -45,8 +62,14 @@ cat > "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh" <<'GH'
 #!/bin/sh
 echo 'gh version 2.100.0 (test fixture)'
 GH
-chmod 755 "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh"`);
-  write('install', 'mode="$2"; source="$3"; target="$4"; cp "$source" "$target"; chmod "$mode" "$target"');
+chmod 755 "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh"
+printf '#!/bin/sh\\necho 1.7.11\\n' > "$dest/actionlint"
+printf '#!/bin/sh\\necho 8.24.2\\n' > "$dest/gitleaks"`
+  );
+  write(
+    'install',
+    'mode="$2"; source="$3"; target="$4"; cp "$source" "$target"; chmod "$mode" "$target"'
+  );
   const env = {
     ...process.env,
     // The stdout assertion needs the shell path, not GitHub Actions' file command.
@@ -55,12 +78,16 @@ chmod 755 "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh"`);
     COMMANDER_CI_BIN_DIR: path.join(dir, 'installed'),
     CURL_LOG: path.join(dir, 'curl.log'),
     CHECKSUM_LOG: path.join(dir, 'checksum.log'),
+    TAR_LOG: path.join(dir, 'tar.log'),
   };
   return { dir, env };
 }
 
 test('gh tool installer selects and verifies matching x64 and ARM64 release archives', (t) => {
-  for (const [hostArch, releaseArch] of [['x86_64', 'amd64'], ['aarch64', 'arm64']]) {
+  for (const [hostArch, releaseArch] of [
+    ['x86_64', 'amd64'],
+    ['aarch64', 'arm64'],
+  ]) {
     const { dir, env } = fixture(t);
     env.TEST_UNAME = hostArch;
     env.TEST_GH_ARCH = releaseArch;
@@ -68,13 +95,96 @@ test('gh tool installer selects and verifies matching x64 and ARM64 release arch
     const result = spawnSync('bash', [installer, 'gh'], { encoding: 'utf8', env, timeout: 5000 });
     assert.equal(result.status, 0, result.stderr);
     const fetch = fs.readFileSync(env.CURL_LOG, 'utf8');
+    assert.equal(fetch.trim().split('\n').length, 1, 'a successful download needs no fallback');
     assert.match(fetch, new RegExp(`gh_2\\.100\\.0_linux_${releaseArch}\\.tar\\.gz`));
-    const [checkedDigest, checkedArchive] = fs.readFileSync(env.CHECKSUM_LOG, 'utf8').trim().split(/\s+/);
+    const [checkedDigest, checkedArchive] = fs
+      .readFileSync(env.CHECKSUM_LOG, 'utf8')
+      .trim()
+      .split(/\s+/);
     assert.equal(checkedDigest, checksums[hostArch]);
     assert.equal(path.basename(checkedArchive), `gh_2.100.0_linux_${releaseArch}.tar.gz`);
     assert.equal(fs.statSync(path.join(dir, 'installed/gh')).mode & 0o777, 0o755);
     assert.match(result.stdout, /export PATH=/);
   }
+});
+
+test('pinned GitHub assets use their official API fallback after a transport failure', (t) => {
+  const cases = [
+    ['gh', 'x86_64', 'amd64', checksums.x86_64, 'cli/cli', '542974264'],
+    ['gh', 'aarch64', 'arm64', checksums.aarch64, 'cli/cli', '542974279'],
+    [
+      'actionlint',
+      'x86_64',
+      'amd64',
+      '900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a',
+      'rhysd/actionlint',
+      '355827683',
+    ],
+    [
+      'gitleaks',
+      'x86_64',
+      'amd64',
+      'fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e',
+      'gitleaks/gitleaks',
+      '239806983',
+    ],
+  ];
+  for (const [tool, hostArch, releaseArch, checksum, repo, asset] of cases) {
+    const { dir, env } = fixture(t);
+    Object.assign(env, {
+      TEST_UNAME: hostArch,
+      TEST_GH_ARCH: releaseArch,
+      EXPECTED_CHECKSUM: checksum,
+      FAIL_PRIMARY: '1',
+    });
+    const result = spawnSync('bash', [installer, tool], { encoding: 'utf8', env, timeout: 5000 });
+    assert.equal(result.status, 0, result.stderr);
+    const calls = fs.readFileSync(env.CURL_LOG, 'utf8').trim().split('\n');
+    assert.equal(calls.length, 2);
+    assert.ok(calls[0].includes(`https://github.com/${repo}/releases/download/`));
+    assert.ok(calls[1].includes(`https://api.github.com/repos/${repo}/releases/assets/${asset}`));
+    assert.ok(calls[1].includes('Accept: application/octet-stream'));
+    for (const call of calls) assert.match(call, /--retry-max-time 180/);
+    assert.equal(fs.readFileSync(env.CHECKSUM_LOG, 'utf8').split('  ')[0], checksum);
+    assert.equal(fs.statSync(path.join(dir, 'installed', tool)).mode & 0o777, 0o755);
+  }
+});
+
+test('checksum failure on either download route cannot trigger another route or extraction', (t) => {
+  for (const failPrimary of ['0', '1']) {
+    const { dir, env } = fixture(t);
+    Object.assign(env, {
+      TEST_UNAME: 'x86_64',
+      TEST_GH_ARCH: 'amd64',
+      EXPECTED_CHECKSUM: checksums.x86_64,
+      FAIL_PRIMARY: failPrimary,
+      FAIL_CHECKSUM: '1',
+    });
+    const result = spawnSync('bash', [installer, 'gh'], { encoding: 'utf8', env, timeout: 5000 });
+    assert.notEqual(result.status, 0);
+    const calls = fs.readFileSync(env.CURL_LOG, 'utf8').trim().split('\n');
+    assert.equal(calls.length, failPrimary === '1' ? 2 : 1);
+    assert.equal(fs.existsSync(env.CHECKSUM_LOG), true);
+    assert.equal(fs.existsSync(env.TAR_LOG), false);
+    assert.equal(fs.existsSync(path.join(dir, 'installed/gh')), false);
+  }
+});
+
+test('failure of both download routes stops before checksum verification or extraction', (t) => {
+  const { dir, env } = fixture(t);
+  Object.assign(env, {
+    TEST_UNAME: 'x86_64',
+    TEST_GH_ARCH: 'amd64',
+    EXPECTED_CHECKSUM: checksums.x86_64,
+    FAIL_PRIMARY: '1',
+    FAIL_FALLBACK: '1',
+  });
+  const result = spawnSync('bash', [installer, 'gh'], { encoding: 'utf8', env, timeout: 5000 });
+  assert.notEqual(result.status, 0);
+  assert.equal(fs.readFileSync(env.CURL_LOG, 'utf8').trim().split('\n').length, 2);
+  assert.equal(fs.existsSync(env.CHECKSUM_LOG), false);
+  assert.equal(fs.existsSync(env.TAR_LOG), false);
+  assert.equal(fs.existsSync(path.join(dir, 'installed/gh')), false);
 });
 
 test('gh installer appends its directory to GITHUB_PATH when running in Actions', (t) => {

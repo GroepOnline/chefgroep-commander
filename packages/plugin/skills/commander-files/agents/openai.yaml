@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Files'
+  short_description: 'Read and patch files with conflict-aware rollback'
+  default_prompt: 'Use $commander-files to read or patch the selected workspace files with bounded output.'

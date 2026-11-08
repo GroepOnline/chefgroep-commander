@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Execution'
+  short_description: 'Run bounded commands with literal arguments'
+  default_prompt: 'Use $commander-execution to run the authorized bounded command on the selected device.'

@@ -133,6 +133,6 @@ test('nightly publication and PR unit jobs use isolated OCI ARC instead of paid 
     '    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci';
   assert.equal(workflow.split(selector).length - 1, 2);
   assert.doesNotMatch(workflow, /runs-on: ubuntu-(?:latest|24\.04)/);
-  assert.match(workflow, /Prove read-only publication CLI prerequisites on OCI ARC/);
+  assert.match(workflow, /Verify unprivileged OCI unit runner/);
   assert.match(workflow, /Refuse privileged runner and missing publication CLI/);
 });
