@@ -88,6 +88,24 @@ test('product source after the version tag requires a bump', (t) => {
   assert.match(cli.stderr, /version bump/);
 });
 
+test('release metadata cannot hide changed runtime, build scripts or unknown paths', (t) => {
+  for (const file of [
+    'packages/gateway/src/server.mjs',
+    'scripts/build-native-release-artifact.sh',
+    'unclassified.txt',
+  ]) {
+    const dir = fixture(t);
+    git(dir, ['tag', 'v0.3.7']);
+    write(dir, '.github/workflows/release.yml', 'name: updated release readiness\n');
+    write(dir, file, 'changed product input\n');
+    git(dir, ['add', '-A']);
+    git(dir, ['commit', '-qm', 'CI plus product']);
+    const result = evaluate({ root: dir });
+    assert.equal(result.status, 1, file);
+    assert.deepEqual(result.product, [file]);
+  }
+});
+
 test('a tag that is not an ancestor of the head fails closed', (t) => {
   const dir = fixture(t);
   git(dir, ['checkout', '-q', '-b', 'side']);

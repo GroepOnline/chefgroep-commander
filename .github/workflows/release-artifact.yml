@@ -1,9 +1,9 @@
 name: Immutable runtime artifact
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
+  # CI already builds/installs/probes the exact-head native artifact. Building
+  # both targets twice on every main/tag push only repeated that work without
+  # publishing. One explicit dispatch owns the full release build and publish.
   workflow_dispatch:
     inputs:
       release_tag:
@@ -15,11 +15,51 @@ permissions:
   contents: read
 
 concurrency:
-  group: commander-artifact-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: commander-artifact-${{ inputs.release_tag || github.ref }}
+  # Supersede preview builds; never interrupt an immutable publication.
+  cancel-in-progress: ${{ inputs.release_tag == '' }}
 
 jobs:
+  preflight:
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
+    timeout-minutes: 3
+    outputs:
+      source_sha: ${{ steps.identity.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Resolve and admit immutable source before both builds
+        id: identity
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse 'HEAD^{commit}')" = "$GITHUB_SHA"
+          node scripts/check-version-sync.mjs
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+              echo 'release_tag must be an existing stable semver tag' >&2
+              exit 1
+            }
+            # Enforces main, version, ancestry and unchanged runtime source.
+            bash scripts/check-release-readiness.sh
+            SOURCE_SHA="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          else
+            SOURCE_SHA="$GITHUB_SHA"
+          fi
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: [preflight]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
@@ -34,7 +74,7 @@ jobs:
           - arch: X64
             target: aarch64-unknown-linux-gnu
             cross: true
-    # All artifact builds (PR, main, tag) ride the repo-scoped OCI commander
+    # All artifact builds ride the repo-scoped OCI commander
     # pool with the pinned Zig backend; the trusted publisher host no longer
     # builds (it has no rustup and its container bind-mount build fails), and
     # untrusted code must never reach it anyway. Keep this job on the Commander
@@ -54,37 +94,30 @@ jobs:
       # skips credentials when runner _work is a symlink (actions/checkout#2393).
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Resolve commit identity
         env:
-          EVENT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RELEASE_TAG: ${{ inputs.release_tag || '' }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "$RELEASE_TAG" ]]; then
-            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-              echo "tag is not v<semver>: $RELEASE_TAG" >&2
-              exit 1
-            }
-            SOURCE_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
-            git checkout --detach "$SOURCE_SHA"
-          else
-            if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-              [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-                echo "tag is not v<semver>: $GITHUB_REF_NAME" >&2
-                exit 1
-              }
-            fi
-            SOURCE_SHA="$(git rev-parse "${EVENT_SOURCE_SHA}^{commit}")"
-          fi
+          test "$(git rev-parse 'HEAD^{commit}')" = "$SOURCE_SHA"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22'
+          node-version: '22.23.2'
+          # Cache verified npm downloads, never installed runtime bytes.
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
       - name: Reject product version drift before expensive build
         run: node scripts/check-version-sync.mjs
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Keep compiled targets and preinstalled build tools out of caches.
+          cache-targets: false
+          cache-bin: false
       # The OCI commander pool image ships zig/cargo-zigbuild but not every
       # cross-compile tool; ephemeral runners are disposable so add per-job.
       # The runner container is non-root with no-new-privileges (no apt/sudo);
@@ -233,7 +266,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22'
+          node-version: '22.23.2'
       - name: Verify publication tag against protected main before tag checkout
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -280,7 +313,7 @@ jobs:
           docker_cmd system df
           if [[ "$RECLAIM_BUILD_CACHE" = true ]]; then
             # Reproducible unused build cache only; never images, containers or volumes.
-            timeout 120 docker --host "$DOCKER_HOST" builder prune --force --filter until=24h --keep-storage=2GB
+            timeout 120 docker --host "$DOCKER_HOST" builder prune --force --filter until=1h --keep-storage=256MB
           fi
           for path in "$docker_root" "$RUNNER_TEMP"; do
             free="$(free_kib "$path")"

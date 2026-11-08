@@ -55,5 +55,18 @@ v0.3.6 belongs to 4941ec5b94dbdedf69976af9fa12925b511d5faf; changed product sour
    `tests/ci/release-tag-ownership.test.mjs` also parses the `case` block in
    `scripts/check-release-readiness.sh` so the local allowlist cannot drift from
    the CI one.
-3. `readiness` is a main-only workflow (`if: github.ref == 'refs/heads/main'`).
-   A green PR gate does not prove it; check the main run after merge.
+3. `readiness` remains a main-only workflow (`if: github.ref == 'refs/heads/main'`).
+   The `pr-policy` admission job now also runs version sync and tag ownership on
+   the exact checked-out source with complete tags before expensive jobs are
+   scheduled. Check the separate main readiness run after merge as well.
+
+## 2026-11-08: pipeline changes after v0.3.7
+
+Run [42452165512](https://github.com/GroepOnline/chefgroep-commander/actions/runs/42452165512)
+failed on main `ebed86915c76c236c9d910511953908eef765a02`. The immutable v0.3.7
+tag points to `f38c9de22584cbd56c841065e92ff6f91e6143ce`. CI and publisher
+admission changes are outside the deliberately narrow publication-repair list.
+The lane optimization therefore advances the synchronized candidate to 0.3.8;
+it does not widen the allowlist or move v0.3.7. Admission regression tests keep
+unrelated workflows, native build scripts and runtime changes fail-closed.
+Tracking: [1GR-740](https://linear.app/1groeponline/issue/1GR-740).

@@ -7,11 +7,15 @@ on:
       - package.json
       - package-lock.json
       - Cargo.toml
+      - Cargo.lock
       - 'packages/**/package.json'
+      - .github/workflows/ci.yml
+      - .github/workflows/release-publisher-smoke.yml
       - .github/workflows/release.yml
       - .github/workflows/release-artifact.yml
       - scripts/check-release-readiness.sh
       - scripts/check-version-sync.mjs
+      - scripts/ci/release-tag-ownership.mjs
   workflow_dispatch:
 
 # Publication remains exclusive to release-artifact.yml on an explicitly cut tag.
@@ -37,7 +41,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22'
+          node-version: '22.23.2'
       - name: Verify version synchronization and tag ownership
         run: bash scripts/check-release-readiness.sh
       - name: Explain publication boundary

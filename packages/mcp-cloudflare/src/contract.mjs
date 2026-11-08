@@ -4,7 +4,7 @@
  */
 
 export const SERVER_NAME = 'chefgroep-commander-mcp-cloudflare';
-export const SERVER_VERSION = '0.3.7';
+export const SERVER_VERSION = '0.3.8';
 export const SURFACE_ROLE = 'authless-remote-tools';
 
 export const GATEWAY_CONTRACT = Object.freeze({
