@@ -143,8 +143,11 @@ jobs:
     # Repeated npm ci inside deploy/release tests, and a per-file stat walk
     # that stalled behind cmp(1), cancelled this job at 15m and again at 30m
     # on the shared 2-vCPU spot runner. Installs now reuse one locked
-    # production tree. 20 minutes is headroom for other repos on that VM.
-    timeout-minutes: 20
+    # production tree. The suite has since grown to 1748 tests and measured
+    # 18m50s (1130s) plus checkout/setup on this runner, so a 20 minute cap
+    # cancelled a fully green run. 30 minutes keeps a hang bound while giving
+    # the measured suite real headroom.
+    timeout-minutes: 30
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
