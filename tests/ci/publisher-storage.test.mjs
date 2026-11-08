@@ -28,7 +28,7 @@ else if(cmd==='docker') {
  if(args[0]!=='--host'||args[1]!==e.DOCKER_HOST)process.exit(91);
  const a=args.slice(2);
  if(a[0]==='info')console.log(a[2].includes('SecurityOptions')?e.FAKE_SECURITY:e.FAKE_ROOT);
- else if(a[0]==='ps')console.log(e.FAKE_ACTIVE);
+ else if(a[0]==='ps'){if(e.FAKE_PS_FAIL)process.exit(92);console.log(e.FAKE_ACTIVE);}
  else if(a[0]==='system'&&a[1]==='df')console.log('Build cache measured');
  else if(a.join(' ')==='builder prune --force --filter until=24h --keep-storage=2GB')console.log('reclaimed bounded cache');
  else process.exit(92);
@@ -62,6 +62,10 @@ test('low space fails closed both without and after cleanup',(t)=>{
 test('untrusted context endpoint account root and active containers cannot prune',(t)=>{
  const cases=[{GITHUB_REF:'refs/pull/1/merge'},{GITHUB_EVENT_NAME:'pull_request'},{GITHUB_REPOSITORY:'attacker/repo'},{DOCKER_HOST:'unix:///var/run/docker.sock'},{DOCKER_CONTEXT:'elsewhere'},{FAKE_USER:'root'},{FAKE_ROOT:'/var/lib/docker'},{FAKE_SECURITY:'["name=seccomp"]'},{FAKE_ACTIVE:'production-container'},{RECLAIM_BUILD_CACHE:'yes'}];
  for(const override of cases){const r=fixture(t,{RECLAIM_BUILD_CACHE:'true',...override});assert.equal(r.status,1,JSON.stringify(override)+r.stderr);assert.doesNotMatch(r.calls,/prune/);}
+});
+test('an unreadable container state cannot be read as no containers',(t)=>{
+ const r=fixture(t,{FAKE_PS_FAIL:'1',RECLAIM_BUILD_CACHE:'true'});
+ assert.equal(r.status,1);assert.match(r.stderr,/container state unreadable/);assert.doesNotMatch(r.calls,/prune/);
 });
 test('missing free-space observation is not treated as capacity',(t)=>{
  const r=fixture(t,{FAKE_FREE:'unknown',RECLAIM_BUILD_CACHE:'true'});assert.equal(r.status,1);assert.match(r.stderr,/unreadable/);assert.doesNotMatch(r.calls,/prune/);

@@ -64,7 +64,8 @@ jobs:
           docker_cmd info --format '{{json .SecurityOptions}}' | grep -q rootless || fail 'rootful Docker refused'
           docker_root="$(docker_cmd info --format '{{.DockerRootDir}}')"
           [[ "$docker_root" = "$HOME/.local/share/docker" && "$(realpath "$docker_root")" = "$docker_root" ]] || fail 'unexpected Docker root'
-          [[ -z "$(docker_cmd ps --quiet)" ]] || fail 'active containers; maintenance refused'
+          running="$(docker_cmd ps --quiet)" || fail 'container state unreadable'
+          [[ -z "$running" ]] || fail 'active containers; maintenance refused'
           free_kib() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
           before="$(free_kib "$docker_root")"
           [[ "$before" =~ ^[0-9]+$ ]] || fail 'free space unreadable'
