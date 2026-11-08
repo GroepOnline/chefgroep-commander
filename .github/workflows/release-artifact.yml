@@ -251,6 +251,44 @@ jobs:
           pattern: chefgroep-commander-${{ github.sha }}-*
           merge-multiple: true
           path: dist
+      - name: Check private publisher storage headroom
+        shell: bash
+        env:
+          RECLAIM_BUILD_CACHE: 'false'
+        run: |
+          # BEGIN publisher storage contract
+          set -euo pipefail
+          fail() { echo "::error::publisher storage: $*" >&2; exit 1; }
+          [[ "$GITHUB_EVENT_NAME" = workflow_dispatch && "$GITHUB_REF" = refs/heads/main && "$GITHUB_REPOSITORY" = GroepOnline/chefgroep-commander ]] || fail 'untrusted workflow context'
+          [[ "$RUNNER_NAME" = bc-edge-1-commander-publisher && "$RUNNER_OS" = Linux && "$RUNNER_ARCH" = ARM64 ]] || fail 'unexpected runner'
+          [[ "$(hostname)" = bc-edge-1 && "$(id -un)" = ghr-commander-publisher && "$(id -nG)" = ghr-commander-publisher ]] || fail 'unexpected account'
+          [[ "$HOME" = /home/ghr-commander-publisher && "$(stat -c %a "$HOME")" = 700 ]] || fail 'unexpected private home'
+          uid="$(id -u)"
+          [[ "$uid" =~ ^[0-9]+$ && "$uid" -ge 1000 ]] || fail 'unexpected account uid'
+          [[ "${DOCKER_CONTEXT:-}" = '' && "$DOCKER_HOST" = "unix:///run/user/$uid/docker.sock" ]] || fail 'unexpected Docker endpoint'
+          [[ "$RECLAIM_BUILD_CACHE" = true || "$RECLAIM_BUILD_CACHE" = false ]] || fail 'invalid maintenance mode'
+          docker_cmd() { docker --host "$DOCKER_HOST" "$@"; }
+          docker_cmd info --format '{{json .SecurityOptions}}' | grep -q rootless || fail 'rootful Docker refused'
+          docker_root="$(docker_cmd info --format '{{.DockerRootDir}}')"
+          [[ "$docker_root" = "$HOME/.local/share/docker" && "$(realpath "$docker_root")" = "$docker_root" ]] || fail 'unexpected Docker root'
+          [[ -z "$(docker_cmd ps --quiet)" ]] || fail 'active containers; maintenance refused'
+          free_kib() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
+          before="$(free_kib "$docker_root")"
+          [[ "$before" =~ ^[0-9]+$ ]] || fail 'free space unreadable'
+          printf 'Publisher free space before: %s KiB\n' "$before"
+          docker_cmd system df
+          if [[ "$RECLAIM_BUILD_CACHE" = true ]]; then
+            # Reproducible unused build cache only; never images, containers or volumes.
+            timeout 120 docker --host "$DOCKER_HOST" builder prune --force --filter until=24h --keep-storage=2GB
+          fi
+          for path in "$docker_root" "$RUNNER_TEMP"; do
+            free="$(free_kib "$path")"
+            [[ "$free" =~ ^[0-9]+$ ]] || fail 'free space unreadable'
+            printf 'Publisher free space after: %s KiB (%s)\n' "$free" "$path"
+            [[ "$free" -ge 4194304 ]] || fail 'less than 4 GiB headroom; no publication attempted'
+          done
+          # END publisher storage contract
+
       - name: Prepare isolated registry authentication
         shell: bash
         run: |
