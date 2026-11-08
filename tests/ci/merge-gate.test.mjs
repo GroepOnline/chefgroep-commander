@@ -88,15 +88,27 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
     /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
   );
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
-  const script = gate.match(/^        run: \|\n([\s\S]*)$/m)?.[1]
-    .split('\n').map((line) => line.replace(/^          /, '')).join('\n');
+  const script = gate
+    .match(/^        run: \|\n([\s\S]*)$/m)?.[1]
+    .split('\n')
+    .map((line) => line.replace(/^          /, ''))
+    .join('\n');
   assert.ok(script, 'merge-gate result validation must exist');
-  const names = ['POLICY_RESULT', 'QUALITY_RESULT', 'NODE_RESULT', 'NODE_COMPAT_RESULT', 'NATIVE_RESULT', 'SECURITY_RESULT', 'ARTIFACT_RESULT'];
+  const names = [
+    'POLICY_RESULT',
+    'QUALITY_RESULT',
+    'NODE_RESULT',
+    'NODE_COMPAT_RESULT',
+    'NATIVE_RESULT',
+    'SECURITY_RESULT',
+    'ARTIFACT_RESULT',
+  ];
   const successful = {
     ...Object.fromEntries(names.map((name) => [name, 'success'])),
     POLICY_LANE: 'code',
   };
-  const run = (env) => spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const run = (env) =>
+    spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
   assert.equal(run(successful).status, 0);
   for (const name of names) {
     for (const result of ['failure', 'skipped', 'cancelled', '']) {
@@ -119,8 +131,14 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   });
   assert.equal(docs.status, 0);
   assert.match(docs.stdout, /documentation-only/);
-  assert.equal(run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'skipped' }).status, 1);
-  assert.equal(run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'failure' }).status, 1);
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'skipped' }).status,
+    1
+  );
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'failure' }).status,
+    1
+  );
   // An unknown lane fails closed instead of skipping the matrix silently.
   assert.equal(run({ ...successful, POLICY_LANE: 'mystery' }).status, 1);
 });
@@ -143,6 +161,12 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /zizmor --no-online-audits/);
   assert.match(workflow, /npm audit --audit-level=high/);
   assert.match(workflow, /npm audit --prefix packages\/mcp-cloudflare --audit-level=high/);
+  assert.match(workflow, /node --test tests\/ci\/dependency-audit-provenance.test.mjs/);
+  assert.ok(
+    workflow.indexOf('node --test tests/ci/dependency-audit-provenance.test.mjs') <
+      workflow.indexOf('npm audit --audit-level=high'),
+    'public dependency provenance must be checked before audit egress'
+  );
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /node-compat:/);
@@ -193,7 +217,7 @@ test('full Node suites serialize and a skipped compatibility suite still blocks 
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'docs'/);
   assert.match(compat, /Docs-only required compatibility receipt/);
   // Every expensive node-compat step is conditional: docs must never install or test Node.
-  assert.equal((compat.match(/if: needs\.pr-policy\.outputs\.lane == 'code'/g)||[]).length,5);
+  assert.equal((compat.match(/if: needs\.pr-policy\.outputs\.lane == 'code'/g) || []).length, 5);
   assert.match(compat, /github\.event\.pull_request\.draft != true/);
   assert.match(compat, /github\.event_name != 'pull_request'/);
   assert.doesNotMatch(compat, /continue-on-error/);
@@ -271,23 +295,29 @@ test('isolated artifact smoke retains native installation and gateway assertions
   assert.match(smoke, /node scripts\/ci\/native-gateway-smoke\.mjs "\$COMMANDERD"/);
 });
 
-test('release artifacts build isolated everywhere and publish only from the trusted group', () => {
+test('release artifacts build isolated after admission and publish only from the trusted group', () => {
   const build = jobBlock(artifactWorkflow, 'build');
-  // Every build event (PR, main push, tag) rides the Commander OCI pool with
-  // the pinned Zig backend; the shared generic image lacks that toolchain and
-  // the trusted publisher host no longer builds.
+  // The explicit release dispatch rides the Commander OCI pool with the
+  // pinned Zig backend; the trusted publisher host never builds.
   assert.match(
     build,
     /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
   );
-  // Artifact builds are reserved for main and tags: pull-request payloads
-  // never reach the builder at all.
+  // Full release builds are explicit; PR/main source verification remains CI.
   assert.doesNotMatch(artifactWorkflow, /^  pull_request:\s*$/m);
+  assert.doesNotMatch(artifactWorkflow, /^  push:\s*$/m);
+  assert.match(build, /^    needs: \[preflight\]\s*$/m);
   assert.doesNotMatch(build, /runs-on: .*artifact-(pr|builder)/);
   assert.match(build, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
-  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/);
+  assert.match(
+    build,
+    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/
+  );
   const publish = jobBlock(artifactWorkflow, 'publish');
-  assert.match(publish, /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/);
+  assert.match(
+    publish,
+    /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/
+  );
   assert.match(publish, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(publish, /RELEASE_TAG: \$\{\{ inputs\.release_tag \}\}/);
   assert.match(publish, /release_tag is not v<semver>/);
@@ -297,6 +327,55 @@ test('release artifacts build isolated everywhere and publish only from the trus
     /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless\]\s*$/m
   );
   assert.doesNotMatch(publish, /commander-ci-ephemeral/);
+});
+
+test('version ownership and cheap gates run before expensive CI work', () => {
+  const policy = jobBlock(workflow, 'pr-policy');
+  assert.match(policy, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  assert.match(policy, /fetch-depth: 0/);
+  assert.match(policy, /BASE_SHA: \$\{\{ github\.event\.before \}\}/);
+  assert.match(
+    policy,
+    /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/
+  );
+  assert.match(policy, /if: steps\.scope\.outputs\.lane == 'code'/);
+  assert.match(policy, /node scripts\/check-version-sync\.mjs/);
+  assert.match(policy, /node scripts\/ci\/release-tag-ownership\.mjs/);
+  for (const job of ['node-tests', 'native', 'artifact-smoke']) {
+    assert.match(jobBlock(workflow, job), /^    needs: \[pr-policy, quality, security\]\s*$/m, job);
+  }
+});
+
+test('source scans ignore metadata-only events while screenshot corrections remain valid', () => {
+  const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
+  const ui = fs.readFileSync(path.join(ROOT, '.github/workflows/ui-showcase.yml'), 'utf8');
+  assert.match(codeql, /types: \[opened, synchronize, reopened, ready_for_review\]/);
+  assert.doesNotMatch(codeql, /types:.*(?:edited|labeled|unlabeled)/);
+  const pushPaths = codeql
+    .split('  push:\n')[1]
+    ?.split('  pull_request:\n')[0]
+    ?.split('    paths:\n')[1];
+  const prPaths = codeql
+    .split('  pull_request:\n')[1]
+    ?.split('  schedule:\n')[0]
+    ?.split('    paths:\n')[1];
+  assert.ok(pushPaths);
+  assert.equal(pushPaths, prPaths, 'main and PR scans cover the same source paths');
+  assert.match(ui, /types:.*edited/);
+  assert.match(ui, /github\.event\.changes\.body != null/);
+  assert.match(ui, /cancel-in-progress: true/);
+  assert.match(ui, /group: commander-ui-showcase-\$\{\{ github\.event\.pull_request\.number \}\}/);
+});
+
+test('ignored PR title edits cannot replace a pending or running UI evidence check', () => {
+  const ui = fs.readFileSync(path.join(ROOT, '.github/workflows/ui-showcase.yml'), 'utf8');
+  const group = ui.match(/^  group: (.+)$/m)?.[1];
+  assert.match(
+    group,
+    /-\$\{\{ github\.event\.action == 'edited' && github\.event\.changes\.body == null && github\.run_id \|\| 'evidence' \}\}$/
+  );
+  assert.match(ui, /^  cancel-in-progress: true$/m);
+  assert.match(ui, /github\.event\.action != 'edited' \|\| github\.event\.changes\.body != null/);
 });
 
 test('trusted publisher accepts tag code only after binding it to the exact main dispatch history', () => {
@@ -320,7 +399,10 @@ test('trusted publisher accepts tag code only after binding it to the exact main
 });
 
 test('trusted publisher smoke never checks out code or carries release credentials', () => {
-  const smoke = fs.readFileSync(path.join(ROOT, '.github/workflows/release-publisher-smoke.yml'), 'utf8');
+  const smoke = fs.readFileSync(
+    path.join(ROOT, '.github/workflows/release-publisher-smoke.yml'),
+    'utf8'
+  );
   assert.match(smoke, /permissions:\n  contents: read/);
   assert.match(smoke, /group: commander-release-publisher/);
   assert.doesNotMatch(smoke, /actions\/checkout|contents: write|GH_TOKEN|secrets\./);

@@ -15,15 +15,18 @@ The read-only readiness check accepts an existing same-version tag on an ancesto
 ## Cut sequence
 
 1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
-2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. The tag push performs the isolated OCI build/verification only; it does not enter the trusted publisher lane.
-3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. The workflow builds the immutable tag twice on the OCI pool. The trusted publisher first checks out the exact protected-main dispatch SHA and proves the requested tag is its ancestor using inline workflow code; only then may it check out or execute tag-owned repository scripts. It downloads that same dispatch run's artifacts and does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
-4. A blank manual dispatch and a successful push to `main` remain build-only preview/smoke runs. They cannot publish. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
+2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. A tag push does not start another build; the required source/native gates and exact-head artifact install/MCP smoke already ran in `CI`.
+3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. A lightweight preflight verifies main, version, tag ownership and ancestry before either architecture is queued. Both builds receive the resolved immutable source SHA and independently build it twice on OCI. The trusted publisher separately checks out the exact protected-main dispatch SHA and proves the requested tag is its ancestor using inline workflow code; only then may it check out or execute tag-owned repository scripts. It downloads that same dispatch run's artifacts and does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
+4. A blank manual dispatch remains a build-only preview. Main pushes run normal CI without an additional four native release builds. Same-ref previews supersede older previews; publication is serialized by release tag and is never canceled by a newer preview. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
 
 Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
 determinism leg performs its own locked `npm ci`; two copies of one mutable
 `node_modules` cache are not independent evidence. The reusable dependency
 tree is a trusted build-user optimization for non-authoritative work, not an
 integrity-checked source for release provenance.
+The release workflow caches verified npm downloads and Cargo registry downloads;
+it never restores compiled targets or installed `node_modules` between the two
+reproducibility legs.
 
 Gates that fail closed:
 

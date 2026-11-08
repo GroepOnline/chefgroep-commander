@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "f1a62b1d30cae7672d419e3eec7b6d9436677ef8f7c71998256bf1cd9c83eb21",
+  "input_sha256": "a32d367ae1bca06008c617dcd85199932bcdb9773570ab2ab2d6d407b5fbccc8",
   "source_files": 177,
-  "test_files": 216,
+  "test_files": 217,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -651,6 +651,14 @@
       "label": "ci/commanderd-staging.test.mjs",
       "kind": "test",
       "source": "tests/ci/commanderd-staging.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/dependency-audit-provenance.test.mjs",
+      "label": "ci/dependency-audit-provenance.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/dependency-audit-provenance.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2564,7 +2572,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 70
+          "line": 80
         }
       ]
     },
@@ -2576,7 +2584,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 70
+          "line": 80
         }
       ]
     },
@@ -6124,7 +6132,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 313
+          "line": 326
         }
       ]
     },
@@ -6136,7 +6144,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 376
+          "line": 389
         }
       ]
     },
@@ -6148,7 +6156,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 247
+          "line": 258
         }
       ]
     },
@@ -6160,7 +6168,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 186
+          "line": 197
         }
       ]
     },
@@ -6172,7 +6180,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 137
+          "line": 147
         }
       ]
     },
@@ -6196,7 +6204,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 70
+          "line": 80
         }
       ]
     },
@@ -6208,7 +6216,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 282
+          "line": 293
         }
       ]
     },

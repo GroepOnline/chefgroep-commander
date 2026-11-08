@@ -55,7 +55,10 @@ jobs:
           false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          # Admission needs the complete push range and immutable version tags.
+          fetch-depth: 0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
@@ -64,9 +67,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node .github/scripts/pr-policy.mjs
       - name: Admission policy tests
         run: node --test .github/scripts/pr-policy.test.mjs
+      - name: Reject version drift before expensive jobs
+        if: steps.scope.outputs.lane == 'code'
+        run: |
+          node scripts/check-version-sync.mjs
+          node scripts/ci/release-tag-ownership.mjs
   quality:
     needs: [pr-policy]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -135,7 +145,8 @@ jobs:
         run: find scripts deploy -type f -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning -x
 
   node-tests:
-    needs: [pr-policy]
+    # Cheap quality/security failures should stop the long suites and builds.
+    needs: [pr-policy, quality, security]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
@@ -245,7 +256,7 @@ jobs:
           npm test
 
   native:
-    needs: [pr-policy]
+    needs: [pr-policy, quality, security]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
@@ -303,6 +314,8 @@ jobs:
           test "$(zizmor --version)" = "zizmor 0.10.0"
       - name: Dependency vulnerability gate
         run: |
+          # Refuse private/file dependency metadata before contacting npm.
+          node --test tests/ci/dependency-audit-provenance.test.mjs
           npm audit --audit-level=high
           npm audit --prefix packages/mcp-cloudflare --audit-level=high
       - name: Working-tree secret scan
@@ -311,7 +324,7 @@ jobs:
         run: zizmor --no-online-audits .github/workflows/*.yml
 
   artifact-smoke:
-    needs: [pr-policy]
+    needs: [pr-policy, quality, security]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}

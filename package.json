@@ -1,7 +1,7 @@
 {
   "name": "chefgroep-commander",
   "private": true,
-  "version": "0.3.7",
+  "version": "0.3.8",
   "description": "ChefGroep first-party execution substrate. Desktop Commander is a pinned donor, not the architecture.",
   "type": "module",
   "engines": {
@@ -54,7 +54,7 @@
   "dependencies": {
     "@daytona/sdk": "0.207.0",
     "@sentry/node": "10.76.2",
-    "braces": "file:patched-deps/braces-3.0.4-chef.0.tgz",
+    "braces": "3.0.3",
     "posthog-node": "5.38.0"
   },
   "overrides": {
