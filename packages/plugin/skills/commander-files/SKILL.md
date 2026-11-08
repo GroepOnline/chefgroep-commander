@@ -15,12 +15,13 @@ Do not use for arbitrary host paths or as a shell workaround after a workspace p
 
 ## Inputs
 
-Require device_id, workspace root, repo-relative paths and output limits. A change additionally needs its exact intent, owner lease and expected_fingerprint.
+Require device_id, workspace root and output limits. Read/list use a repo-relative path; search uses query and max_results, with optional ignore_case, and searches across the repository without a path filter. A change additionally needs its exact paths and intent, owner lease and expected_fingerprint.
 
 ## Procedure
 
-1. Use machine.workspace with explicit device_id, root and repo-relative path.
-   Discover the active schema; start with inspect, then read, list or search.
+1. Use machine.workspace with explicit device_id and root.
+   Discover the active schema; start with inspect, then read/list with a repo-relative path,
+   or search with query across the repository. A search does not accept a path filter.
    Set bounded max_bytes, max_entries or max_results rather than dumping the repository.
    Do not escape the workspace, follow an arbitrary host path, or use shell execution
    to bypass a policy-denied file operation.

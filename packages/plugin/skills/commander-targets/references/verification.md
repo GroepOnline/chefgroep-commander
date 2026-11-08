@@ -12,6 +12,6 @@ Read the source revision of [`docs/OPTIONAL-EXECUTION-ROUTES.md`](https://github
 
 ## Runtime evidence
 
-Record the returned target identity, readiness, lease and provider result. Preparation success does not establish that the user task ran or that cleanup completed.
+Record the returned target_id, state, capabilities, provider_ref and evidence; record lease or expiry only when actually returned. Preparation success does not establish that the user task ran or that cleanup completed.
 
 Use tool names and required fields discovered from the authenticated connection. Keep credentials, full terminal dumps and private file contents out of the evidence. When live access is unavailable, report only source verification and the concrete missing connection or capability.

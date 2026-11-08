@@ -15,7 +15,7 @@ Do not use if the deployment has no approved target fabric, or to borrow another
 
 ## Inputs
 
-Require advertised provider/profile, request identity, finite ttl_minutes, disposable choice, workspace requirements and budget. Use only deployment-allowed opaque secret_refs.
+Require advertised provider/profile, request_id, name, finite ttl_minutes, disposable choice, workspace requirements and an approved budget. Use only deployment-allowed opaque secret_refs and pass only fields advertised by the selected tool.
 
 ## Procedure
 
@@ -23,11 +23,12 @@ Require advertised provider/profile, request identity, finite ttl_minutes, dispo
    optional and absent without an approved target fabric. Do not fabricate provider
    availability, profiles, snapshots or browser/desktop permissions.
 
-2. Confirm provider, supported profile, explicit request identity, finite ttl_minutes,
+2. Confirm provider, supported profile, request_id, name, finite ttl_minutes,
    disposable flag and workspace/budget requirements before target.prepare. Pass only
    opaque secret_refs allowed by the deployment; never put provider credentials in
-   arguments, plugin files or child environments. Read the returned target identity,
-   readiness and lease before routing work. Discover subsequent target tool schemas
+   arguments, plugin files or child environments. Read the returned target_id, state,
+   capabilities, provider_ref and evidence before routing work. Record a lease or expiry
+   only if the deployment actually returns it. Discover subsequent target tool schemas
    rather than inventing lifecycle actions. Clean up only the owned disposable target.
 
 ## Pitfalls
@@ -38,6 +39,6 @@ and quota failures without borrowing a different product's trust boundary.
 
 ## Evidence gate
 
-Record the returned target identity, readiness, lease and provider result. Preparation success does not establish that the user task ran or that cleanup completed.
+Record the returned target_id, state, capabilities, provider_ref and evidence; record lease or expiry only when actually returned. Preparation success does not establish that the user task ran or that cleanup completed.
 
 Use [verification references](references/verification.md) for source checks and the required runtime evidence.

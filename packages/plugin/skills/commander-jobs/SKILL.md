@@ -15,16 +15,20 @@ Do not use a PID as a routing identity, replace a job of unknown status or resta
 
 ## Inputs
 
-Require device_id and returned session_id/job_id for jobs; an explicit unit and scope for services. Lease operations need the matching owner and finite duration.
+- Jobs require device_id. Listing needs no job_id; session_id may narrow the list when known. For get/input/cancel, use the returned job_id and retain its returned session_id when available.
+- Leases require device_id, resource_type and resource_id. Inspection with get needs no owner or duration. Acquire/renew/release require the matching owner_id; renew/release also require the returned lease_id. Use a finite ttl_ms for acquire/renew.
+- Services require device_id, an explicit unit and scope.
 
 ## Procedure
 
-1. Use machine.job action list/get with explicit device_id and returned session_id/job_id.
+1. Use machine.job action list with explicit device_id to discover jobs; no job_id is required.
+   Select a returned job_id before get/input/cancel, retaining its returned session_id when available.
    Check the existing owner and live status before starting any replacement. Do not
    route by PID, blindly retry a start, or interpret a transport timeout as cancellation.
    Use input or cancel only for the user's selected job and granted capability.
 
-2. Use machine.lease to inspect, acquire, renew or release finite session/job ownership;
+2. Use machine.lease get with the device and resource identity to inspect existing ownership before a mutation.
+   Use the action-specific owner, lease and duration fields to acquire, renew or release finite session/job ownership;
    never take or release another operator's lease. After reconnect, distinguish a
    persisted ledger from a surviving process: supervisor restart can mark jobs lost.
 
