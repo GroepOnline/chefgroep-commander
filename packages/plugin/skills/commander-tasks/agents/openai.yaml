@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Tasks'
+  short_description: 'Run bounded coding tasks on an explicit device'
+  default_prompt: 'Use $commander-tasks to start the authorized coding task and verify its returned changes.'

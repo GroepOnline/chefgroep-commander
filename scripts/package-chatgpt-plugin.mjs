@@ -16,6 +16,39 @@ export const PLUGIN_SKILLS = Object.freeze([
   'commander-connect',
 ]);
 
+export function readSkillFiles(directory) {
+  const files = [];
+  const visit = (current, relative = '') => {
+    if (!fs.lstatSync(current).isDirectory()) {
+      throw new Error(`Skill directory must be a real directory: ${current}`);
+    }
+    for (const entry of fs.readdirSync(current).sort()) {
+      const source = path.join(current, entry);
+      const name = path.join(relative, entry);
+      const stat = fs.lstatSync(source);
+      if (stat.isDirectory()) {
+        visit(source, name);
+      } else {
+        if (!stat.isFile()) throw new Error(`Skill entry must be a regular file: ${name}`);
+        const fd = fs.openSync(
+          source,
+          fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+        );
+        try {
+          if (!fs.fstatSync(fd).isFile()) {
+            throw new Error(`Skill entry must be a regular file: ${name}`);
+          }
+          files.push({ name, content: fs.readFileSync(fd) });
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
+    }
+  };
+  visit(directory);
+  return files;
+}
+
 export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) {
   const url = new URL(mcpUrl);
   if (
@@ -54,19 +87,15 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     throw new Error('Plugin source SHA must be a full commit identity');
   }
   const skills = PLUGIN_SKILLS.map((name) => {
-    const source = new URL(`../packages/plugin/skills/${name}/SKILL.md`, import.meta.url);
-    const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    let text;
-    try {
-      if (!fs.fstatSync(fd).isFile()) throw new Error(`Skill must be a regular file: ${name}`);
-      text = fs.readFileSync(fd, 'utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
-    if (!text.startsWith(`---\nname: ${name}\n`) || !/^description: .+/m.test(text)) {
+    const source = fileURLToPath(new URL(`../packages/plugin/skills/${name}/`, import.meta.url));
+    // Read the complete skill before creating output: references, agent metadata
+    // and assets are part of the skill contract, not optional packaging debris.
+    const files = readSkillFiles(source);
+    const text = files.find((file) => file.name === 'SKILL.md')?.content.toString('utf8');
+    if (!text?.startsWith(`---\nname: ${name}\n`) || !/^description: .+/m.test(text)) {
       throw new Error(`Skill metadata missing: ${name}`);
     }
-    return { name, text };
+    return { name, files };
   });
   const root = path.resolve(output);
   // A new directory is the transaction boundary: never overwrite an existing package.
@@ -101,12 +130,14 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     interface: interfaceMetadata,
     ...(registeredAppId ? { apps: './.app.json' } : {}),
     ...(oauth === 'cimd'
-      ? { auth: {
-          type: 'oauth',
-          client: { mode: 'cimd' },
-          baseScopes: ['commander:read'],
-          defaultScopes: ['commander:read', 'commander:execute'],
-        } }
+      ? {
+          auth: {
+            type: 'oauth',
+            client: { mode: 'cimd' },
+            baseScopes: ['commander:read'],
+            defaultScopes: ['commander:read', 'commander:execute'],
+          },
+        }
       : {}),
   };
   write('plugin.json', {
@@ -129,12 +160,12 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
       submitted: false,
     });
   fs.mkdirSync(path.join(root, 'skills'), { mode: 0o700 });
-  for (const { name, text } of skills) {
-    fs.mkdirSync(path.join(root, 'skills', name), { mode: 0o700 });
-    fs.writeFileSync(path.join(root, 'skills', name, 'SKILL.md'), text, {
-      flag: 'wx',
-      mode: 0o600,
-    });
+  for (const { name, files } of skills) {
+    for (const file of files) {
+      const destination = path.join(root, 'skills', name, file.name);
+      fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(destination, file.content, { flag: 'wx', mode: 0o600 });
+    }
   }
   // Closed schema: streamable-http entries allow only type, url and headers.
   const server = { type: 'streamable-http', url: url.href };
@@ -164,7 +195,9 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     '- `plugin.json` — portable plugin manifest',
     '- `mcp.json` — Streamable HTTP MCP wiring',
     '- `.codex-plugin/plugin.json` — Codex compatibility manifest',
-    ...(registeredAppId ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${registeredAppId})`] : []),
+    ...(registeredAppId
+      ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${registeredAppId})`]
+      : []),
     ...(sourceSha ? ['- `release-manifest.json` — source SHA provenance (not a release)'] : []),
     `- \`skills/\` — ${PLUGIN_SKILLS.length} curated first-party skills`,
     '',
@@ -210,8 +243,12 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    if ((args.length !== 4 && args.length !== 5) || args[0] !== '--mcp-url' ||
-      args[2] !== '--out' || (args.length === 5 && args[4] !== '--oauth-cimd')) {
+    if (
+      (args.length !== 4 && args.length !== 5) ||
+      args[0] !== '--mcp-url' ||
+      args[2] !== '--out' ||
+      (args.length === 5 && args[4] !== '--oauth-cimd')
+    ) {
       throw new Error(
         'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY [--oauth-cimd]'
       );
