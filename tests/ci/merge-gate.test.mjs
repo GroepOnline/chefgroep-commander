@@ -374,6 +374,17 @@ test('source scans ignore metadata-only events while screenshot corrections rema
     ?.split('    paths:\n')[1];
   assert.ok(pushPaths);
   assert.equal(pushPaths, prPaths, 'main and PR scans cover the same source paths');
+  for (const extension of ['js', 'jsx', 'cjs', 'mjs', 'ts', 'tsx', 'cts', 'mts', 'html']) {
+    assert.ok(pushPaths.includes(`'**/*.${extension}'`), `CodeQL must cover .${extension} sources`);
+  }
+  assert.ok(
+    pushPaths.includes("'**/tsconfig*.json'"),
+    'TypeScript extraction config must trigger scans'
+  );
+  assert.ok(
+    pushPaths.includes("'!docs/graph/agent-graph.html'"),
+    'generated graph data needs no duplicate scan'
+  );
   assert.match(ui, /types:.*edited/);
   assert.match(ui, /github\.event\.changes\.body != null/);
   assert.match(ui, /cancel-in-progress: true/);

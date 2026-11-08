@@ -12,12 +12,18 @@ on:
       - '.github/workflows/**'
       - '.github/actions/**'
       - '**/*.js'
+      - '**/*.jsx'
       - '**/*.cjs'
       - '**/*.mjs'
       - '**/*.ts'
       - '**/*.tsx'
+      - '**/*.cts'
+      - '**/*.mts'
+      - '**/*.html'
+      - '**/tsconfig*.json'
       - '**/package.json'
       - '**/package-lock.json'
+      - '!docs/graph/agent-graph.html'
   pull_request:
     # Labels/body edits do not change the analyzed source. Oversize approval
     # takes effect with the next push, matching the primary admission gate.
@@ -26,12 +32,18 @@ on:
       - '.github/workflows/**'
       - '.github/actions/**'
       - '**/*.js'
+      - '**/*.jsx'
       - '**/*.cjs'
       - '**/*.mjs'
       - '**/*.ts'
       - '**/*.tsx'
+      - '**/*.cts'
+      - '**/*.mts'
+      - '**/*.html'
+      - '**/tsconfig*.json'
       - '**/package.json'
       - '**/package-lock.json'
+      - '!docs/graph/agent-graph.html'
   schedule:
     - cron: '47 5 * * 1'
   workflow_dispatch:
