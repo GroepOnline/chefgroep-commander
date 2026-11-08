@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  main,
+  overBudget,
+  parseArgs,
+  parseJunit,
+  renderMarkdown,
+  summarize,
+} from '../../scripts/ci/test-timing-report.mjs';
+
+const script = fileURLToPath(new URL('../../scripts/ci/test-timing-report.mjs', import.meta.url));
+const root = '/work/repo';
+const xml = (cases) =>
+  `<?xml version="1.0" encoding="utf-8"?>\n<testsuites>\n${cases.join('\n')}\n\t<!-- tests ${cases.length} -->\n</testsuites>\n`;
+const fixture = xml([
+  '\t<testcase name="fast" time="0.250000" classname="test" file="/work/repo/tests/a/one.test.mjs"/>',
+  '\t<testcase name="slow &amp; &quot;quoted&quot; a &gt; b" time="12.500000" classname="test" file="/work/repo/tests/a/one.test.mjs"/>',
+  '\t<testsuite name="suite" time="40" tests="2">',
+  '\t\t<testcase name="nested" time="30.000000" classname="test" file="/work/repo/tests/b/two.test.mjs">',
+  '\t\t\t<failure type="testCodeFailure" message="boom"/>',
+  '\t\t</testcase>',
+  '\t\t<testcase name="sibling" time="1.000000" classname="test" file="/work/repo/tests/b/two.test.mjs"/>',
+  '\t</testsuite>',
+]);
+
+test('parseJunit reads leaf testcases, decodes entities and ignores suite totals', () => {
+  const cases = parseJunit(fixture);
+  assert.equal(cases.length, 4);
+  assert.equal(cases[1].name, 'slow & "quoted" a > b');
+  assert.equal(cases[2].seconds, 30);
+  assert.equal(cases[2].file, '/work/repo/tests/b/two.test.mjs');
+});
+
+test('parseJunit keeps a test name containing a literal > inside the attribute', () => {
+  const cases = parseJunit(
+    xml(['<testcase name="a > b" time="1" file="/work/repo/tests/x.test.mjs"/>'])
+  );
+  assert.deepEqual(cases, [{ name: 'a > b', file: '/work/repo/tests/x.test.mjs', seconds: 1 }]);
+});
+
+test('parseJunit rejects reports that are not node:test JUnit or lack a valid time', () => {
+  assert.throws(() => parseJunit('<html></html>'), /missing <testsuites>/);
+  assert.throws(() => parseJunit(xml(['<testcase name="x" file="/f"/>'])), /invalid testcase time/);
+  assert.throws(() => parseJunit(xml(['<testcase name="x" time="-1"/>'])), /invalid testcase time/);
+});
+
+test('summarize sums serial time per file, sorts slowest first and records the slowest test', () => {
+  const summary = summarize(parseJunit(fixture), { root });
+  assert.equal(summary.tests, 4);
+  assert.equal(summary.files, 2);
+  assert.equal(summary.serial_seconds, 43.8);
+  assert.deepEqual(
+    summary.by_file.map((entry) => [entry.file, entry.tests, entry.seconds]),
+    [
+      ['tests/b/two.test.mjs', 2, 31],
+      ['tests/a/one.test.mjs', 2, 12.8],
+    ]
+  );
+  assert.deepEqual(summary.by_file[0].slowest, { name: 'nested', seconds: 30 });
+});
+
+test('summarize keeps paths outside the root absolute and labels a missing file attribute', () => {
+  const summary = summarize(
+    [
+      { name: 'a', file: '/elsewhere/x.test.mjs', seconds: 1 },
+      { name: 'b', file: null, seconds: 2 },
+    ],
+    { root }
+  );
+  assert.deepEqual(
+    summary.by_file.map((entry) => entry.file),
+    ['(unknown file)', '/elsewhere/x.test.mjs']
+  );
+});
+
+test('overBudget flags only files above a positive budget', () => {
+  const summary = summarize(parseJunit(fixture), { root });
+  assert.deepEqual(
+    overBudget(summary, 20).map((entry) => entry.file),
+    ['tests/b/two.test.mjs']
+  );
+  assert.deepEqual(overBudget(summary, undefined), []);
+  assert.deepEqual(overBudget(summary, 0), []);
+});
+
+test('renderMarkdown escapes table cells and states the budget outcome', () => {
+  const summary = summarize(
+    [{ name: 'pipe | name', file: '/work/repo/tests/x.test.mjs', seconds: 5 }],
+    { root }
+  );
+  const within = renderMarkdown(summary, { budgetSeconds: 10 });
+  assert.match(within, /Every file is within the 10s per-file budget/);
+  assert.match(within, /pipe \\\| name/);
+  assert.match(renderMarkdown(summary, { budgetSeconds: 1 }), /1 file\(s\) exceed the 1s/);
+  assert.doesNotMatch(renderMarkdown(summary), /budget/);
+});
+
+test('parseArgs validates options', () => {
+  assert.deepEqual(parseArgs(['a.xml', '--top', '3', '--file-budget-seconds', '150']), {
+    inputs: ['a.xml'],
+    top: 3,
+    budgetSeconds: 150,
+    summary: null,
+    json: null,
+    title: undefined,
+  });
+  assert.throws(() => parseArgs([]), /at least one JUnit report/);
+  assert.throws(() => parseArgs(['a.xml', '--top', '0']), /--top/);
+  assert.throws(() => parseArgs(['a.xml', '--file-budget-seconds', 'x']), /--file-budget-seconds/);
+  assert.throws(() => parseArgs(['a.xml', '--bogus']), /unknown option/);
+  assert.throws(() => parseArgs(['a.xml', '--json']), /requires a value/);
+});
+
+test('main writes the step summary, JSON and budget warnings, and tolerates a missing report', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'timing-report-'));
+  try {
+    const report = path.join(dir, 'junit.xml');
+    const summaryFile = path.join(dir, 'summary.md');
+    const jsonFile = path.join(dir, 'timing.json');
+    writeFileSync(report, fixture);
+    writeFileSync(summaryFile, 'existing\n');
+    const logs = [];
+    const status = main(
+      [
+        report,
+        path.join(dir, 'absent.xml'),
+        '--file-budget-seconds',
+        '20',
+        '--summary',
+        summaryFile,
+        '--json',
+        jsonFile,
+      ],
+      { root, log: (line) => logs.push(line) }
+    );
+    assert.equal(status, 0);
+    assert.ok(logs.some((line) => line.startsWith('::notice title=Test timing::no JUnit report')));
+    assert.ok(
+      logs.includes(
+        '::warning title=Test file over budget::tests/b/two.test.mjs took 31s serially (budget 20s)'
+      )
+    );
+    assert.match(readFileSync(summaryFile, 'utf8'), /^existing\n### Node test timing/);
+    const json = JSON.parse(readFileSync(jsonFile, 'utf8'));
+    assert.equal(json.schema_version, 1);
+    assert.equal(json.budget_seconds, 20);
+    assert.equal(json.by_file[0].file, 'tests/b/two.test.mjs');
+
+    const none = [];
+    assert.equal(main([path.join(dir, 'absent.xml')], { root, log: (line) => none.push(line) }), 0);
+    assert.equal(none.length, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('CLI exits 2 on a malformed report instead of hiding a broken reporter', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'timing-report-'));
+  try {
+    const report = path.join(dir, 'junit.xml');
+    writeFileSync(report, '<nope/>');
+    const result = spawnSync(process.execPath, [script, report], { encoding: 'utf8' });
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /missing <testsuites>/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

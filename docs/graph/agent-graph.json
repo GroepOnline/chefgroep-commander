@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7c5a8b7b14b6973ce5207af0745951816953ebf88c637cfb3398921af2fe3fe4",
+  "input_sha256": "cbf074b7f33cdeb25f71e9e1dd215a76db5ecbeebb99f342a4eedf928b3b302e",
   "source_files": 177,
-  "test_files": 217,
+  "test_files": 222,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -831,6 +831,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/test-timing-report.test.mjs",
+      "label": "ci/test-timing-report.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/test-timing-report.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/verify-public-mcp.test.mjs",
       "label": "ci/verify-public-mcp.test.mjs",
       "kind": "test",
@@ -923,6 +931,30 @@
       "label": "deploy/linux-service.test.mjs",
       "kind": "test",
       "source": "tests/deploy/linux-service.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/native-artifact-build.test.mjs",
+      "label": "deploy/native-artifact-build.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/native-artifact-build.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/native-artifact-install.test.mjs",
+      "label": "deploy/native-artifact-install.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/native-artifact-install.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/native-artifact-reuse.test.mjs",
+      "label": "deploy/native-artifact-reuse.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/native-artifact-reuse.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -6132,7 +6164,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 333
+          "line": 364
         }
       ]
     },
@@ -6144,7 +6176,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 396
+          "line": 427
         }
       ]
     },
@@ -6156,7 +6188,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 258
+          "line": 289
         }
       ]
     },
@@ -6168,7 +6200,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 197
+          "line": 219
         }
       ]
     },
@@ -6216,7 +6248,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 293
+          "line": 324
         }
       ]
     },
