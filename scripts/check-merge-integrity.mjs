@@ -67,6 +67,8 @@ function branch() {
 
 if (!pre) {
   const name = branch();
+  // Prefer the remote-tracking ref: a `push -u HEAD:refs/heads/x` can leave
+  // `@{upstream}` pointing at a local ref, which would silently skip the check.
   if (name && resolve(`refs/remotes/origin/${name}`)) pre = `refs/remotes/origin/${name}`;
   else if (resolve('@{upstream}')) pre = '@{upstream}';
 }

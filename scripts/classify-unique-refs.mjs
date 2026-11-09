@@ -60,6 +60,10 @@ export const MERGED_PR_LEFTOVER_REFS = Object.freeze([
 
 export const HOLD_WITHOUT_PR_REFS = Object.freeze(['fix/daytona-computer-use-readiness']);
 
+// The CI failure workflow writes this branch as an independent data store.
+// Its ahead count is operational history, never a product integration backlog.
+export const OPERATIONAL_REFS = Object.freeze(['ci-failure-ledger']);
+
 export const PARKED_M5_REFS = Object.freeze([
   'cursor/che-191-workload-identity-b40f',
   'cursor/che-192-placement-lease-b40f',
@@ -90,6 +94,10 @@ export function normalizeRef(name) {
 
 export function isRecoveryRef(name) {
   return normalizeRef(name).startsWith('recovery/');
+}
+
+export function isOperationalRef(name) {
+  return OPERATIONAL_REFS.includes(normalizeRef(name));
 }
 
 function leftoverPr(ref) {
@@ -132,7 +140,7 @@ export function resolveGitRef(repoDir, rawRef) {
 function parseNumstatZ(text) {
   const rows = [];
   const fields = text.split('\0');
-  for (let index = 0; index < fields.length; ) {
+  for (let index = 0; index < fields.length;) {
     const header = fields[index++];
     if (!header) continue;
     const [addedRaw, deletedRaw, ...pathParts] = header.split('\t');
@@ -290,7 +298,7 @@ export function classifyUniqueRefs(options) {
 
 function classifyOne(rawRef, ctx) {
   const ref = normalizeRef(rawRef);
-  if (isRecoveryRef(ref)) {
+  if (isRecoveryRef(ref) || isOperationalRef(ref)) {
     return {
       ref,
       class: 'C',
@@ -299,7 +307,9 @@ function classifyOne(rawRef, ctx) {
       landCandidate: false,
       missingPr: false,
       prs: attachedPrs(ref, ctx.pullRequests, null),
-      reason: 'recovery-by-name before any diff',
+      reason: isOperationalRef(ref)
+        ? 'operational data ref owned by CI; preserve before any product diff'
+        : 'recovery-by-name before any diff',
       stats: null,
     };
   }

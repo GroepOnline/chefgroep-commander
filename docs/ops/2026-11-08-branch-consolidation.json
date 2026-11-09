@@ -1,0 +1,389 @@
+{
+  "schema_version": 1,
+  "repository": "GroepOnline/chefgroep-commander",
+  "status": "heads_archived_and_removed",
+  "completed_at": "2026-11-08T08:27:10.671363+00:00",
+  "main_sha": "1b53ef27558059236b4697b4a3c8a6cf12db250f",
+  "heads_before": 33,
+  "heads_after": 2,
+  "open_pull_requests_before": 0,
+  "pull_requests_inventoried": 293,
+  "archive_prefix": "refs/tags/archive/commander-20261108/",
+  "archive_rule": "Append the original branch name to archive_prefix; every archive points directly to head_sha.",
+  "verification": "Per branch: verified archive, zero open PRs and unchanged head immediately before API deletion; verified archive again and complete branch-list absence after deletion. Independently re-read all 31 tags and both surviving heads.",
+  "transport": "Composio GitHub REST on the ChefGroep account; no runner or protection changes.",
+  "integration": {
+    "pull_request": 320,
+    "head_sha": "a98995bae503e5672ff9c333f5b62e21a956c26b",
+    "merge_commit_sha": "3af1d47b1703317a3024697fe96acb50b0435be2",
+    "head_tree_sha": "58f161c112375b96f91395574377e9dcabba6761",
+    "merge_tree_sha": "58f161c112375b96f91395574377e9dcabba6761",
+    "trees_identical": true,
+    "merge_is_current_main_ancestor": true
+  },
+  "preserved": [
+    {
+      "branch": "main",
+      "head_sha": "1b53ef27558059236b4697b4a3c8a6cf12db250f",
+      "reason": "Canonical product source"
+    },
+    {
+      "branch": "ci-failure-ledger",
+      "head_sha": "17c3002a8bdda3729dbe8d902c53f18849f0add2",
+      "reason": "Live operational data branch owned by .github/workflows/ci-failure-ledger.yml; never merge or prune as product work"
+    }
+  ],
+  "disposition_counts": {
+    "historical-artifacts": 2,
+    "integrated-evolved": 2,
+    "integrated-exact-head": 12,
+    "integrated-selectively": 2,
+    "integrated-synthesized": 2,
+    "rejected-experiment": 7,
+    "superseded": 4
+  },
+  "exact_head_proof": "All integrated-exact-head entries are ancestors of integration.head_sha. Its tree equals the #320 squash tree, and the squash is an ancestor of main_sha.",
+  "archived_heads": [
+    {
+      "branch": "cursor/adr-0024-native-daemon-host-bca3",
+      "head_sha": "60aa4ce04cd198a76e6058a1276dc3fdecd1efef",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor 60aa4ce04cd198a76e6058a1276dc3fdecd1efef a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [482]
+    },
+    {
+      "branch": "cursor/arena-graph-address-841b",
+      "head_sha": "ee92b554f47b4884705ab88bfd431f35b0ee6f3f",
+      "disposition": "rejected-experiment",
+      "reason": "Unselected Proposed effect-address gate experiment. Replacing the accepted graph runtime with this pre-synthesis implementation would restore weaker padded-device/PID-zero behavior. Production gateway already passes its calls through the stricter graph handoff before its address helper.",
+      "evidence": [
+        "STATUS.md",
+        "packages/graph/src/runtime.js",
+        "packages/gateway/src/server.mjs",
+        "packages/gateway/src/address.mjs"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-audit-841b",
+      "head_sha": "0b666318001a0335d87799083637feacfe66df40",
+      "disposition": "integrated-synthesized",
+      "reason": "Hash-chain behavior was selected and grafted into the combo branch, then reviewed and corrected in #320. The exact original arena head is explicitly named in STATUS.md; current runtime uses chainWalk and current tests cover the chain.",
+      "evidence": [
+        "STATUS.md",
+        "packages/graph/src/runtime.js",
+        "tests/graph/chain.test.mjs",
+        "docs/adr/ADR-0027-graph-walk-hash-chain.md"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-budget-841b",
+      "head_sha": "76e3b63de794581dc9817f3af5a8236e241268c8",
+      "disposition": "rejected-experiment",
+      "reason": "Unselected Proposed optional invocation-budget experiment. Its own source record states gateway tool calls never pass the budget, and counted units do not represent CPU/provider cost. Preserve the experiment in its archive tag; do not import its pre-synthesis runtime.",
+      "evidence": [
+        "source:STATUS.md",
+        "source:docs/adr/ADR-0025-graph-invocation-budget.md",
+        "packages/graph/src/runtime.js"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-eligibility-841b",
+      "head_sha": "4ba9fae32a793329a9f5f25307e3222b7ef5e6f0",
+      "disposition": "rejected-experiment",
+      "reason": "Unselected Proposed injected route-eligibility callback; default declares every explicit device eligible. It conflicts with the accepted graph's no-function runtime options and does not replace the gateway's actual inventory/route checks.",
+      "evidence": [
+        "source:STATUS.md",
+        "source:docs/adr/ADR-0025-route-eligibility.md",
+        "packages/graph/src/runtime.js",
+        "packages/gateway/src/server.mjs"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-ingress-841b",
+      "head_sha": "fd5a0bfdc2a2a41ff9990d4b0b3f6c3693913b76",
+      "disposition": "rejected-experiment",
+      "reason": "Unselected Proposed transport-kind catalog expansion; the branch records that stdio is still not wired. This is additional graph architecture, not missing content from the accepted combo. Preserve the alternative under its archive tag.",
+      "evidence": [
+        "source:STATUS.md",
+        "source:docs/adr/ADR-0025-serverless-graph-ingress-kinds.md",
+        "packages/graph/src/catalog.js"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-policy-841b",
+      "head_sha": "8b394cfaea0e3f1a0da3913414000f93ffb0e9ef",
+      "disposition": "rejected-experiment",
+      "reason": "Unselected Proposed injected-policy adapter. Its own risk record allows an explicit allow with zero capabilities and synthesizes host allow independently of per-operation authority. Actual authorization remains in the host; do not replace the accepted non-authoritative graph plan with this extra decision surface.",
+      "evidence": [
+        "source:STATUS.md",
+        "source:docs/adr/ADR-0025-graph-injected-policy-decision.md",
+        "packages/graph/src/runtime.js",
+        "packages/gateway/src/server.mjs"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-receipt-841b",
+      "head_sha": "1476c05ab34f0dcb4d6e3ec58d9bc04d06e199f4",
+      "disposition": "rejected-experiment",
+      "reason": "Unselected Proposed filesystem receipt writer. Its source record explicitly follows a planted receipt-file symlink and adds filesystem behavior to the serverless planning module. Retain the exact experiment in its archive tag, not production source.",
+      "evidence": [
+        "source:STATUS.md",
+        "source:docs/adr/ADR-0025-local-plan-receipt.md",
+        "packages/graph/src/runtime.js"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-source-841b",
+      "head_sha": "6742fe20ccad23a981f658592fb26dcb414ba5a5",
+      "disposition": "integrated-synthesized",
+      "reason": "Source-control allowlist behavior was selected and grafted into the combo branch, then reviewed in #320. STATUS.md names the exact original arena head; current sourceControlStep/SOURCE_CONTROL_STEP_IDS and graph tests preserve the chosen behavior.",
+      "evidence": [
+        "STATUS.md",
+        "packages/graph/src/runtime.js",
+        "packages/graph/src/catalog.js",
+        "tests/graph/runtime.test.mjs",
+        "docs/adr/ADR-0026-source-graph-control-allowlist.md"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-spine-841b",
+      "head_sha": "f18a5cde724405fcf0a4154a87ad6ab92641268c",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor f18a5cde724405fcf0a4154a87ad6ab92641268c a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ]
+    },
+    {
+      "branch": "cursor/arena-graph-worker-841b",
+      "head_sha": "d0a98c23567ea96bab0b27357a2b82b79c6af9e9",
+      "disposition": "rejected-experiment",
+      "reason": "Unselected optional Cloudflare-worker graph routing experiment. It adds a cross-package bundle dependency, has no new route-specific tests and explicitly leaves deployment bundling to a coordinator. Current loopback graph entry remains separate; do not silently activate the unaccepted route.",
+      "evidence": [
+        "source:STATUS.md",
+        "source:packages/mcp-cloudflare/src/server.mjs",
+        "packages/mcp-cloudflare/src/server.mjs",
+        "packages/graph/src/worker.mjs"
+      ]
+    },
+    {
+      "branch": "cursor/artifact-retention-days-7-cddf",
+      "head_sha": "4c8f970a9f2875a15448dc886fc10fa4c94c352c",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor 4c8f970a9f2875a15448dc886fc10fa4c94c352c a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [359]
+    },
+    {
+      "branch": "cursor/commanderd-bench-baseline-bca3",
+      "head_sha": "0e8488139cdc483ba4b0d7e6bc45355bb824db3b",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor 0e8488139cdc483ba4b0d7e6bc45355bb824db3b a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [479]
+    },
+    {
+      "branch": "cursor/serverless-graph-combo-841b",
+      "head_sha": "45ec54c7e7e719c767268407bc1e04029b5005a4",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor 45ec54c7e7e719c767268407bc1e04029b5005a4 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [476]
+    },
+    {
+      "branch": "feat/complete-commander-release-bundles-20261020",
+      "head_sha": "3df779f603c73549db72d76182cd4449b8e88bb2",
+      "disposition": "integrated-evolved",
+      "reason": "Companion packager recovered and hardened in #350/#320. Current scripts/package-release-companions.mjs and tests/ci/package-release-companions.test.mjs supersede the branch's older helper/test location; original branch provenance is retained in the 4 November consolidation record.",
+      "evidence": [
+        "docs/plans/2026-11-04-commander-stack.md",
+        "docs/RELEASE-BUNDLES.md",
+        "scripts/package-release-companions.mjs",
+        "tests/ci/package-release-companions.test.mjs"
+      ]
+    },
+    {
+      "branch": "feat/control-center-20261107",
+      "head_sha": "ff637957c74c7ee9aca6bfc9d5e0a6cd42a61d19",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor ff637957c74c7ee9aca6bfc9d5e0a6cd42a61d19 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [478]
+    },
+    {
+      "branch": "feat/registered-web-auth-20261107",
+      "head_sha": "fc03cbb40870cc45954e34ea80490d3d255a9496",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor fc03cbb40870cc45954e34ea80490d3d255a9496 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [477]
+    },
+    {
+      "branch": "feat/sailboxes-target-provider-20261105",
+      "head_sha": "e0accf46150846ad9ba1cb297de6317a5c544fc8",
+      "disposition": "integrated-evolved",
+      "reason": "Sailboxes provider integrated via #461/#320 and corrected against SDK 0.17.2, including ownership, expiry, bounded retries and output. Do not restore the original weaker provider.",
+      "evidence": [
+        "docs/plans/2026-11-07-commander-pr-stack-review.md",
+        "packages/targets/src/sail.js",
+        "packages/targets/src/sail-runtime.js",
+        "tests/targets/sail.test.mjs"
+      ]
+    },
+    {
+      "branch": "fix/oauth-verification-20261107",
+      "head_sha": "b4be42c07acc29255045a676afd61bab8a1dddd7",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor b4be42c07acc29255045a676afd61bab8a1dddd7 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [475]
+    },
+    {
+      "branch": "fix/security-argv-shell-capability-20261106",
+      "head_sha": "b2ace08e1b373c60899844e328dc4f8153c7ef04",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor b2ace08e1b373c60899844e328dc4f8153c7ef04 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [474]
+    },
+    {
+      "branch": "fix/security-audit-gitleaksignore-20261106",
+      "head_sha": "5da1a6c2dd19d4ed2c4f004f2baf46b4a52e2bd0",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor 5da1a6c2dd19d4ed2c4f004f2baf46b4a52e2bd0 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [473]
+    },
+    {
+      "branch": "fix/web-account-deadline-20261107",
+      "head_sha": "5c5c7d4daa77e708bdfa5f5752932b0587dc6396",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor 5c5c7d4daa77e708bdfa5f5752932b0587dc6396 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [481]
+    },
+    {
+      "branch": "fix/web-asset-cache-20261107",
+      "head_sha": "7f0e1fb7fa142377620c25c44aa460b0f772bc19",
+      "disposition": "integrated-exact-head",
+      "evidence": [
+        "git merge-base --is-ancestor 7f0e1fb7fa142377620c25c44aa460b0f772bc19 a98995bae503e5672ff9c333f5b62e21a956c26b",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md"
+      ],
+      "source_prs": [480]
+    },
+    {
+      "branch": "posthog-self-driving/chorerepo-add-templates-codeowners-33d636",
+      "head_sha": "f938a44be02a8ebd4da189ec24a7893a594129b7",
+      "disposition": "superseded",
+      "reason": "#444 was explicitly compared across all 19 files and superseded by #463 plus label permission and later ledger fixes in #320/#495. Current YAML assertion is stronger than the branch's text matcher.",
+      "evidence": ["docs/plans/2026-11-07-commander-pr-stack-review.md"],
+      "source_prs": [444]
+    },
+    {
+      "branch": "release/0.3.1",
+      "head_sha": "066e2f649513a5663161b2d31d0905619a099bdd",
+      "disposition": "superseded",
+      "reason": "Historical v0.3.1 preparation; #203 and subsequent releases already landed. Restoring this tree would regress current source versions and lockfile checks. Preserve its exact historical head only.",
+      "evidence": [
+        "docs/plans/2026-11-04-commander-stack.md",
+        "package.json",
+        "Cargo.toml",
+        "scripts/check-version-sync.mjs"
+      ],
+      "source_prs": [203]
+    },
+    {
+      "branch": "research/commander-autoresearch-buffer-20260927",
+      "head_sha": "f2eb5bd37460fc030cc80def5096d4031437a0f9",
+      "disposition": "superseded",
+      "reason": "Historical dynamic-allocation experiment #300 explicitly superseded by #320. Current implementation already sizes its initial buffer from observed file size and rejects post-stat growth, while preserving finite-input validation. Do not restore the old growth-tolerating allocation variant or generated graphs.",
+      "evidence": [
+        "docs/plans/2026-11-04-commander-stack.md",
+        "packages/mcp-compat/src/search-core.js",
+        "tests/files/search-core.test.mjs"
+      ],
+      "source_prs": [300]
+    },
+    {
+      "branch": "salvage/chefgroep-commander-20261104",
+      "head_sha": "445fb385d3dbde5acb43fa6ddd48e03d76e44df3",
+      "disposition": "integrated-selectively",
+      "reason": "The 15 .opencode/showcase assets were recovered and subsequently redesigned in #320. The unrelated claude-code dependency and bun.lock were explicitly excluded. Preserve the source snapshot, not those dependencies.",
+      "evidence": [
+        "docs/plans/2026-11-04-commander-stack.md",
+        "docs/plans/2026-11-07-commander-pr-stack-review.md",
+        ".opencode/showcase"
+      ],
+      "source_prs": [301]
+    },
+    {
+      "branch": "salvage/cmdr-lane-bearer-scheme-20261104",
+      "head_sha": "83ec9cf47ab95f7d42ac4cca7da1d4f670f5e7fe",
+      "disposition": "historical-artifacts",
+      "reason": "Exact merge-base diff changes only node_modules, a symlink to a machine-local /home/jan path. No product source change. Keep only archival provenance.",
+      "evidence": [
+        "git diff c3bc8dbf862234c37f50e4cd04f1c8b997e1158c 83ec9cf47ab95f7d42ac4cca7da1d4f670f5e7fe --name-only",
+        "docs/plans/2026-11-04-commander-stack.md"
+      ],
+      "source_prs": [302]
+    },
+    {
+      "branch": "salvage/cmdr-lane-target-labels-20261104",
+      "head_sha": "0870f9eb66cc4bfa8f2a031f1318e66adc00df50",
+      "disposition": "superseded",
+      "reason": "Label shape validation and regression test landed via #179 and remain in current main. Other branch differences are stale generated graph data and a machine-local node_modules symlink.",
+      "evidence": [
+        "docs/plans/2026-11-04-commander-stack.md",
+        "packages/targets/src/provider.js",
+        "tests/targets/provider.test.mjs"
+      ],
+      "source_prs": [305]
+    },
+    {
+      "branch": "salvage/cmdr-pr25-verify-20261104",
+      "head_sha": "535156adf9ce0ca585101919f3d7dded89077715",
+      "disposition": "historical-artifacts",
+      "reason": "Full-history git comparison verified 637 changed files, all under target/, with zero non-target paths. GitHub Compare's 300-file cap was not used as complete coverage. Preserve binary/build artifacts under archive tag; import none to main.",
+      "evidence": [
+        "git diff 7b60b9bf4c3cee5746cae0c3675bb35fe1f1259b 535156adf9ce0ca585101919f3d7dded89077715 --name-only",
+        "docs/plans/2026-11-04-commander-stack.md"
+      ],
+      "source_prs": [306]
+    },
+    {
+      "branch": "security/agent-findings-20261028",
+      "head_sha": "379702783b8adb652f15029424745ec25b9f91a4",
+      "disposition": "integrated-selectively",
+      "reason": "Native process cleanup and search bounds recovered in #286; root identity hardening recovered in #320. The weaker acknowledgment-based sandbox proposal and unused assertCanonicalAllowed helper were explicitly excluded. Preserve later enforced sandbox and snapshot semantics.",
+      "evidence": [
+        "docs/ops/2026-11-04-remote-branch-audit.md",
+        "docs/plans/2026-11-04-commander-stack.md",
+        "crates/commanderd/src/search.rs",
+        "crates/commanderd/src/process.rs",
+        "crates/commanderd/src/snapshot.rs"
+      ]
+    }
+  ]
+}

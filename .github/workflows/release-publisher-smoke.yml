@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       reclaim_build_cache:
-        description: Reclaim only unused publisher build cache older than 24h
+        description: Reclaim only unused publisher build cache older than 1h
         required: false
         type: boolean
         default: false
@@ -73,7 +73,7 @@ jobs:
           docker_cmd system df
           if [[ "$RECLAIM_BUILD_CACHE" = true ]]; then
             # Reproducible unused build cache only; never images, containers or volumes.
-            timeout 120 docker --host "$DOCKER_HOST" builder prune --force --filter until=24h --keep-storage=2GB
+            timeout 120 docker --host "$DOCKER_HOST" builder prune --force --filter until=1h --keep-storage=256MB
           fi
           for path in "$docker_root" "$RUNNER_TEMP"; do
             free="$(free_kib "$path")"

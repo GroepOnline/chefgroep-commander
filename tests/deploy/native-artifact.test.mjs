@@ -636,16 +636,23 @@ test('artifact workflow is locked to exact-head native build and strict installe
   const tagCheckout = trustedPublisher.indexOf('git checkout --detach "$SOURCE_SHA"');
   assert.ok(mainCheckout >= 0 && mainCheckout < ancestryLatch && ancestryLatch < tagCheckout);
   assert.match(workflow, /check-release-publish-gates\.mjs/);
-  assert.match(workflow, /tags: \['v\*'\]/);
+  // Main and tag pushes have no duplicate release build. The explicit
+  // dispatch validates the immutable source before either target is queued.
+  assert.doesNotMatch(workflow, /^  push:/m);
+  const preflight = workflow.split('\n  preflight:\n')[1]?.split('\n  build:\n')[0];
+  assert.ok(preflight);
+  assert.match(preflight, /bash scripts\/check-release-readiness\.sh/);
+  assert.match(preflight, /rev-parse --verify "refs\/tags\/\$\{RELEASE_TAG\}\^\{commit\}"/);
+  assert.match(preflight, /echo "source_sha=\$SOURCE_SHA" >> "\$GITHUB_OUTPUT"/);
+  const build = workflow.split('\n  build:\n')[1]?.split('\n  publish:\n')[0];
+  assert.match(build, /needs: \[preflight\]/);
+  assert.match(build, /ref: \$\{\{ needs\.preflight\.outputs\.source_sha \}\}/);
+  assert.match(build, /test "\$\(git rev-parse 'HEAD\^\{commit\}'\)" = "\$SOURCE_SHA"/);
   assert.match(workflow, /Resolve commit identity/);
   assert.match(workflow, /github\.event\.pull_request\.head\.sha \|\| github\.sha/);
   assert.match(workflow, /\^v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\$/);
   assert.match(workflow, /tag is not v<semver>/);
-  assert.match(
-    workflow,
-    /EVENT_SOURCE_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/
-  );
-  assert.match(workflow, /rev-parse "\$\{EVENT_SOURCE_SHA\}\^\{commit\}"/);
+  assert.match(workflow, /SOURCE_SHA: \$\{\{ needs\.preflight\.outputs\.source_sha \}\}/);
   assert.doesNotMatch(workflow, /rev-parse "[^"\n]*\$\{\{/);
   assert.match(workflow, /rev-parse "refs\/tags\/\$\{RELEASE_TAG\}\^\{commit\}"/);
   assert.match(workflow, /--commit="\$SOURCE_SHA"/);
@@ -656,7 +663,7 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.equal(workflow.includes('SOURCE_REF'), false);
   assert.equal(workflow.includes('COMMIT='), false);
   assert.equal(workflow.includes('Reject non-semver tags before native build'), false);
-  assert.ok(workflow.indexOf('Resolve commit identity') < workflow.indexOf('actions/setup-node'));
+  assert.ok(build.indexOf('Resolve commit identity') < build.indexOf('actions/setup-node'));
   assert.ok(
     workflow.indexOf('Resolve commit identity') <
       workflow.indexOf('build-native-release-artifact.sh')

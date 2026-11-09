@@ -11,9 +11,9 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  HOLD_WITHOUT_PR_REFS,
   classifyUniqueRefs,
   isCursorPluginRemote,
+  isOperationalRef,
   isRecoveryRef,
   listOriginRefs,
 } from './classify-unique-refs.mjs';
@@ -66,7 +66,7 @@ function emptyBaseFailClosed() {
   return flag(result.status !== 0 && /base|fail closed|empty/i.test(combined));
 }
 
-function collectLiveMismatches(classified) {
+export function collectLiveMismatches(classified) {
   const mismatches = [];
   const rows = classified?.refs ?? [];
   const byRef = new Map(rows.map((row) => [row.ref, row]));
@@ -78,21 +78,29 @@ function collectLiveMismatches(classified) {
     if (isRecoveryRef(row.ref) && (row.class !== 'C' || row.disposition !== 'preserve')) {
       mismatches.push(`recovery-not-C:${row.ref}:${row.class}`);
     }
+    if (
+      isOperationalRef(row.ref) &&
+      (row.class !== 'C' ||
+        row.disposition !== 'preserve' ||
+        row.pruneEligible !== false ||
+        row.landCandidate !== false)
+    ) {
+      mismatches.push(`operational-not-preserved:${row.ref}`);
+    }
     if (isCursorPluginRemote(row.ref) && row.landCandidate) {
       mismatches.push(`plugin-8400-land:${row.ref}`);
     }
   }
 
   const daytona = byRef.get(DAYTONA);
-  if (!daytona) {
-    if (HOLD_WITHOUT_PR_REFS.includes(DAYTONA)) {
-      mismatches.push('daytona-missing');
-    }
-  } else if (
-    daytona.class !== 'A' ||
-    daytona.disposition !== 'hold-without-pr' ||
-    daytona.landCandidate ||
-    daytona.missingPr
+  // A retired branch is not a failed guard. Check the disposition only when
+  // the ref is present, just like recovery and operational refs above.
+  if (
+    daytona &&
+    (daytona.class !== 'A' ||
+      daytona.disposition !== 'hold-without-pr' ||
+      daytona.landCandidate ||
+      daytona.missingPr)
   ) {
     mismatches.push(
       `daytona-not-hold:${daytona.class}/${daytona.disposition}/land=${daytona.landCandidate}`
@@ -125,6 +133,9 @@ function measureLiveCensus() {
           .filter((row) => isRecoveryRef(row.ref))
           .every((row) => row.class === 'C' && row.disposition === 'preserve')
       ),
+      operational_refs_preserved: flag(
+        !mismatches.some((name) => name.startsWith('operational-not-preserved:'))
+      ),
       daytona_hold: flag(!mismatches.some((name) => name.startsWith('daytona-'))),
       plugin_8400_not_land: flag(!mismatches.some((name) => name.startsWith('plugin-8400-land:'))),
     };
@@ -137,6 +148,7 @@ function measureLiveCensus() {
       live_mismatch_names: [`live-classify-error:${error.message}`],
       origin_head_skipped: 0,
       recovery_class_c: 0,
+      operational_refs_preserved: 0,
       daytona_hold: 0,
       plugin_8400_not_land: 0,
     };
@@ -150,6 +162,7 @@ export function evaluationExitCode(payload) {
     payload.live_class_mismatches === 0 &&
     payload.origin_head_skipped === 1 &&
     payload.recovery_class_c === 1 &&
+    payload.operational_refs_preserved === 1 &&
     payload.daytona_hold === 1 &&
     payload.plugin_8400_not_land === 1
     ? 0
@@ -171,6 +184,7 @@ function main() {
     live_class_mismatches: live.live_class_mismatches,
     origin_head_skipped: live.origin_head_skipped,
     recovery_class_c: live.recovery_class_c,
+    operational_refs_preserved: live.operational_refs_preserved,
     daytona_hold: live.daytona_hold,
     plugin_8400_not_land: live.plugin_8400_not_land,
   };

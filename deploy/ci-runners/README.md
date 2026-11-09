@@ -27,18 +27,39 @@ add another coordinator, or silently borrow a different product's runner group.
 The only admitted exception is the explicit shared OCI fallback below; it is
 selected for pull requests only when COMMANDER_CI_RUNNER_GROUP is explicitly set.
 
-| Jobs / workflow                                 | Runner group / label                                                                                        | Trust and output boundary                                                                                                                                             |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`, `codeql.yml`, OCI admission smoke     | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Disposable verification; PR heads must belong to this repository. No release publication authority.                                                                   |
-| `release-artifact.yml` build, both targets      | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | PR/main/tag builds; exact-source checksums and repeat-build checks. Build success is not publisher admission or provenance acceptance.                                |
-| `release.yml` readiness                         | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Readiness checks, not a deployment or publication.                                                                                                                    |
-| `graph-refresh.yml`                             | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                                                         |
-| `release-publication-probe.yml`                 | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Read-only publication evidence and focused collector tests on disposable OCI worker; no build, fleet or publisher authority.                                           |
-| `release-artifact.yml` publish, publisher smoke | `commander-release-publisher` / `self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless` | Trusted rootless account on BC edge. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
+| Jobs / workflow                                      | Runner group / label                                                                                        | Trust and output boundary                                                                                                                                             |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`, `codeql.yml`, OCI admission smoke          | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Disposable verification; PR heads must belong to this repository. No release publication authority.                                                                   |
+| `release-artifact.yml` preflight/build, both targets | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Explicit dispatch; tag/source admission before both repeat-build checks. Build success is not publisher admission or provenance acceptance.                           |
+| `release.yml` readiness                              | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Readiness checks, not a deployment or publication.                                                                                                                    |
+| `graph-refresh.yml`                                  | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                                                         |
+| `release-publication-probe.yml`                      | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Read-only publication evidence and focused collector tests on disposable OCI worker; no build, fleet or publisher authority.                                          |
+| `release-artifact.yml` publish, publisher smoke      | `commander-release-publisher` / `self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless` | Trusted rootless account on BC edge. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
 
 `ci.yml` and `codeql.yml` default to the dedicated group but honor
 `vars.COMMANDER_CI_RUNNER_GROUP`; the fallback section below is the merge-gate
 path when the dedicated queue is unavailable.
+
+Admission checks the exact PR head or complete push range. Docs-only PRs and
+main pushes produce the required `merge-gate` and `node-compat` receipts without
+the heavy matrix; missing history and source-to-docs renames retain the code
+lane. Code admission checks synchronized versions and existing tag ownership
+before quality/security. Those cheap gates precede full Node, Rust and native
+artifact work. Both supported Node versions remain required.
+
+Security admission validates public registry provenance before either npm audit,
+so a future private/file dependency cannot silently disclose its name or version.
+Its isolated npm 11.9.0 auditor has no whole-project Quick Audit fallback; the
+Node 22 runtime and minimum-version compatibility installations remain unchanged.
+Both dependency trees retain the high/critical advisory gate. The obsolete private
+braces patch was retired after its upstream advisory was withdrawn; the official
+registry version and integrity stay pinned in the lockfile.
+
+CodeQL runs on source events, with the same path filter on PRs and main; label
+and body edits do not rerun unchanged analysis. UI screenshot evidence still
+reacts to body corrections, but excludes trees its reusable classifier ignores
+and cancels superseded runs. Release builds run only on explicit dispatch,
+preserving independent dual-architecture reproducibility and publisher isolation.
 
 Canonical source/native/build gates do not select GitHub-hosted, Blacksmith, or
 the retired Azure Spot CI labels. The publication evidence probe runs isolated on the OCI pool.
@@ -86,6 +107,7 @@ ephemeral Linux/X64 OCI compute; it is not a release or publisher lane.
 ## Legacy runner boundaries and decommissioned hosts
 
 In accordance with issues [#108](https://github.com/GroepOnline/chefgroep-commander/issues/108) and [#192](https://github.com/GroepOnline/chefgroep-commander/issues/192):
+
 - **`weg54` (operator workstation)**: Permanently decommissioned from CI runner duties. 0 GitHub Actions runner registrations exist on `weg54`. All PR execution runs on disposable OCI ARC compute.
 - **`bc-scan-2` (legacy runner)**: Runner registrations decommissioned and barred from Commander PR execution. PR code never runs under privileged root/docker/sudo contexts.
 - **`tailscale-gitops` (edge runner)**: Kept strictly out of PR execution; restricted solely to internal operations.
@@ -122,6 +144,20 @@ and no Azure Spot slot names.
 
 The trusted publisher runs as `ghr-commander-publisher` on ARM64 `bc-edge-1`,
 using its own rootless Docker socket, private home and bounded user slice.
+The admission smoke can reclaim only unused private builder cache older than
+one hour, retaining 256 MB. The previous 24-hour/2-GB policy reclaimed nothing
+from the measured 806.6-MB cache and left the 4-GiB baseline guard blocked.
+Identity, socket, no-active-container and free-space checks remain mandatory;
+normal publication does not prune images, containers or volumes.
+The 4-GiB smoke baseline does not admit a cold dual-image release. Publication
+requires at least 8 GiB on the actual Docker-root and runner-temp filesystems
+before registry authentication, then rechecks at least 4 GiB before each image
+build and 1 GiB before the first registry write on Docker-root, artifact and
+build-context filesystems. One cold architecture consumed about 3 GiB; 8 GiB is
+a conservative admission budget for both images plus headroom, still requiring
+complete cold-run validation. Prewarming the pinned Node tool cache avoids its
+temporary download/extraction overhead; it is not image-capacity evidence. See
+[release capacity checks](../../docs/RELEASE.md) for the measured failure and gates.
 PR jobs and native builds stay on the disposable OCI pool. This shares the
 edge host kernel and administrator trust; see [ADR-0022](../../docs/adr/ADR-0022-bc-edge-rootless-publisher.md).
 Existing company and vendor services must retain their configuration and state.
