@@ -17,6 +17,24 @@ test('lease acquire is retry-safe for one owner and conflicts for another', () =
   );
 });
 
+test('re-acquire by the same owner refreshes the lease expiry', () => {
+  let now = 1_000;
+  const leases = new LeaseRegistry({ now: () => now, defaultTtlMs: 100 });
+  const first = leases.acquire({ resource_id: 'job:job_b', owner_id: 'agent:a' });
+  now += 90;
+  const again = leases.acquire({ resource_id: 'job:job_b', owner_id: 'agent:a' });
+  assert.equal(again.lease_id, first.lease_id);
+  assert.equal(again.expires_at_ms, 1_190);
+  // Past the original deadline the lease is still owned, not reaped.
+  now = 1_150;
+  assert.equal(leases.reap().length, 0);
+  assert.equal(leases.get('job:job_b').lease_id, first.lease_id);
+  assert.throws(
+    () => leases.acquire({ resource_id: 'job:job_b', owner_id: 'agent:b' }),
+    (err) => err instanceof LeaseError && err.code === 'LEASE_CONFLICT',
+  );
+});
+
 test('renew extends a finite lease and reap makes expiry fail closed', () => {
   let now = 5_000;
   const leases = new LeaseRegistry({ now: () => now, defaultTtlMs: 100 });
