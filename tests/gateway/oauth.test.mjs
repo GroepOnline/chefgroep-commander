@@ -297,12 +297,14 @@ test('OAuth MCP sessions fail closed during introspection outages and recover wi
 
   state = 'execute';
   assert.equal((await request(f.url, { token, session, body: listTools })).status, 200);
+  assert.equal((await request(f.url, { token, session, body: callTool('machine.run') })).status, 200);
   const reconnected = await request(f.url, { token, body: initialize });
   assert.equal(reconnected.status, 200);
   const newSession = reconnected.headers.get('mcp-session-id');
   assert.ok(newSession);
   assert.notEqual(newSession, session);
   assert.equal((await request(f.url, { token, session: newSession, body: listTools })).status, 200);
+  assert.equal((await request(f.url, { token, session: newSession, body: callTool('machine.run') })).status, 200);
 });
 
 test('session ownership is enforced for POST, GET, DELETE and static credentials', async (t) => {
