@@ -76,6 +76,27 @@ test('withAllowedDirectories keeps extra trusted grants across clone', () => {
   assert.equal(next.allowedDirectories[0], '/tmp/b');
 });
 
+test('withAllowedDirectories never re-adds exec or egress grants the parent lacks', () => {
+  const bare = new Policy({
+    class: 'trusted',
+    principal: { id: 'scoped', kind: 'human' },
+    allowedDirectories: ['/tmp/a'],
+    capabilities: ['secrets.use:demo'],
+  });
+  const next = bare.withAllowedDirectories(['/tmp/b']);
+  assert.throws(() => next.assertExec(), PolicyDeniedError);
+  assert.throws(() => next.assertNetwork('restricted'), PolicyDeniedError);
+  next.assertSecret('demo');
+  const exec = new Policy({
+    class: 'trusted',
+    principal: { id: 'ops', kind: 'human' },
+    capabilities: ['process.exec:trusted', 'network.egress:none'],
+  });
+  const execNext = exec.withAllowedDirectories(['/tmp/c']);
+  execNext.assertExec();
+  assert.throws(() => execNext.assertNetwork('restricted'), PolicyDeniedError);
+});
+
 test('screen.capture is trusted-only and must be explicitly granted', () => {
   assert.throws(
     () => Policy.sandboxed({ capabilities: ['screen.capture'] }),

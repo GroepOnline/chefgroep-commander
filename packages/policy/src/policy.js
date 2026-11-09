@@ -131,28 +131,26 @@ export class Policy {
   }
 
   withAllowedDirectories(dirs) {
+    // fs caps are rebuilt from `dirs`; every other grant (including
+    // process.exec and network.egress) carries over verbatim — the class
+    // factories must not silently re-add grants the parent lacks.
     const extras = this.capabilities.filter((raw) => {
       const parsed = parseCapability(raw);
-      return (
-        parsed.kind !== 'process.exec' &&
-        parsed.kind !== 'network.egress' &&
-        parsed.kind !== 'fs.read' &&
-        parsed.kind !== 'fs.write'
-      );
+      return parsed.kind !== 'fs.read' && parsed.kind !== 'fs.write';
     });
-    const cloneOpts = {
+    const next = new Policy({
       principal: this.principal,
       workload: this.workload,
+      class: this.class,
       allowedDirectories: dirs,
-      capabilities: extras,
+      capabilities: [...capabilitiesFromAllowlist(dirs), ...extras],
       rateLimits: this.rateLimits,
       budgets: this.budgets,
       blockedCommands: this.blockedCommands,
       broker: this.broker,
       ledger: this._ledger,
       now: this.now,
-    };
-    const next = this.class === 'trusted' ? Policy.trusted(cloneOpts) : Policy.sandboxed(cloneOpts);
+    });
     next._limiter = this._limiter;
     next._steps = this._steps;
     next._startedAt = this._startedAt;
