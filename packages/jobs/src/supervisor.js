@@ -29,18 +29,254 @@ const SHELL_BASENAMES = new Set([
   'cmd',
   'powershell',
   'pwsh',
+  'yash',
+  'osh',
+  'oil',
+  'nu',
+  'elvish',
+  'ion',
+  'xonsh',
+  'rc',
+]);
+// Commands whose every successful invocation reaches a shell (or a
+// shell-capable REPL): su-style identity shells, terminal multiplexers and
+// emulators whose default target is a shell, tools that run their operand
+// through `sh -c` (watch, script, parallel), and debuggers whose operand is
+// either a launched program or an interactive session with a shell command.
+// Their operand cannot downgrade an invocation to ordinary argv exec.
+const SHELL_MEDIATED = new Set([
+  'su',
+  'sudoedit',
+  'newgrp',
+  'sg',
+  'login',
+  'newrole',
+  'script',
+  'watch',
+  'parallel',
+  'tmux',
+  'screen',
+  'zellij',
+  'gdb',
+  'lldb',
+  'wezterm',
 ]);
 const SHELL_WRAPPERS = new Set([
   'env',
   'busybox',
+  'toybox',
   'nohup',
   'timeout',
   'nice',
+  'time',
   'setsid',
   'sudo',
+  'doas',
+  'pkexec',
+  'run0',
+  'runuser',
+  'chroot',
   'xargs',
+  'taskset',
+  'chrt',
+  'ionice',
+  'flock',
+  'prlimit',
+  'setpriv',
+  'capsh',
+  'setarch',
+  'strace',
+  'ltrace',
+  'nsenter',
+  'unshare',
+  'start-stop-daemon',
+  'ssh-agent',
+  'sshpass',
+  'dbus-run-session',
+  'dbus-launch',
+  'envdir',
+  'envuidgid',
+  'setuidgid',
+  'setlock',
+  'softlimit',
+  'chpst',
+  'pgrphack',
+  'dtach',
+  'abduco',
+  'numactl',
+  'cpulimit',
+  'trickle',
+  'schedtool',
+  'stdbuf',
+  'eatmydata',
+  'fakeroot',
+  'runcon',
+  'catchsegv',
+  'xterm',
+  'urxvt',
+  'rxvt',
+  'st',
+  'alacritty',
+  'kitty',
+  'konsole',
+  'gnome-terminal',
+  'foot',
+  'ghostty',
+  'systemd-run',
+  'systemd-nspawn',
+  'bwrap',
+  'firejail',
+  'nsjail',
+  'valgrind',
+  'proot',
+  'fakechroot',
+  'qemu-x86_64',
+  'qemu-i386',
+  'qemu-aarch64',
+  'qemu-arm',
+  'qemu-riscv64',
+  'qemu-mips',
+  'qemu-ppc',
+  'qemu-s390x',
+  'qemu-sparc',
+  's6-envdir',
+  's6-envuidgid',
+  's6-setuidgid',
+  's6-setlock',
+  's6-softlimit',
+  's6-applyuidgid',
+  's6-setsid',
+  'ldso',
 ]);
 const AMBIGUOUS_DISPATCH = Symbol('ambiguous wrapper command');
+
+// Arch names double as setarch's optional leading operand and as its alias
+// executables (linux32, uname26, i386, ...). 'sh' is a real arch name.
+const SETARCH_ARCHES = new Set([
+  'uname26',
+  'linux32',
+  'linux64',
+  'i386',
+  'i486',
+  'i586',
+  'i686',
+  'athlon',
+  'x86_64',
+  'amd64',
+  'ia32',
+  'ia64',
+  'alpha',
+  'arc',
+  'arm',
+  'armeb',
+  'armv7l',
+  'aarch64',
+  'arm64',
+  'avr32',
+  'bfin',
+  'c6x',
+  'cris',
+  'frv',
+  'h8300',
+  'hexagon',
+  'loongarch64',
+  'm32r',
+  'm68k',
+  'metag',
+  'microblaze',
+  'mips',
+  'mips32',
+  'mips64',
+  'mn10300',
+  'nios2',
+  'openrisc',
+  'parisc',
+  'parisc64',
+  'ppc',
+  'ppc32',
+  'ppc64',
+  'ppc64le',
+  'riscv',
+  'riscv32',
+  'riscv64',
+  's390',
+  's390x',
+  'score',
+  'sh',
+  'sh64',
+  'sparc',
+  'sparc32',
+  'sparc32bash',
+  'sparc64',
+  'tile',
+  'tilegx',
+  'unicore32',
+  'x32',
+  'xtensa',
+]);
+// Executable basenames that resolve to a wrapper in the table. Dynamic
+// loaders (ld.so, ld-linux, ld-musl, ld64, dyld) match by pattern instead.
+const WRAPPER_ALIASES = new Map([
+  ['bubblewrap', 'bwrap'],
+  ...[...SETARCH_ARCHES].map((arch) => [arch, 'setarch']),
+]);
+const LOADER_BASENAME = /^(?:ld\.so|ld-|ld64\.so|dyld)/;
+// Tools that reach a shell through an argv token rather than a leading
+// command operand: find's -exec family, tar's exec actions, ip's netns exec
+// and man's pager selection. Exact tokens and attached-value prefixes.
+const ARGV_SHELL_TOKENS = new Map([
+  ['find', { tokens: new Set(['-exec', '-execdir', '-ok', '-okdir']) }],
+  ['tar', { tokens: new Set(['--to-command']), prefixes: ['--to-command=', '--checkpoint-action=exec'] }],
+  ['ip', { tokens: new Set(['exec']) }],
+  ['man', { tokens: new Set(['-P', '--pager', '-H', '--html']), prefixes: ['-P', '--pager=', '-H', '--html='] }],
+]);
+// Wrappers whose operands are consumed before the command operand.
+const WRAPPER_POSITIONALS = {
+  taskset: 1, // MASK|PID
+  chrt: 1, // PRIO|PID
+  flock: 1, // FILE|FD
+  chroot: 1, // NEWROOT
+  envdir: 1, // DIR
+  envuidgid: 1, // ACCOUNT
+  setuidgid: 1, // ACCOUNT
+  setlock: 1, // FILE
+  dtach: 1, // SOCKET
+  abduco: 1, // NAME
+  's6-envdir': 1, // DIR
+  's6-envuidgid': 1, // ACCOUNT
+  's6-setuidgid': 1, // ACCOUNT
+  's6-setlock': 1, // FILE
+};
+// Wrappers that default to a shell when no command operand survives parsing.
+const WRAPPER_MISSING_AMBIGUOUS = new Set([
+  'sudo',
+  'nohup',
+  'timeout',
+  'setsid',
+  'doas',
+  'capsh',
+  'chroot',
+  'runuser',
+  'nsenter',
+  'unshare',
+  'proot',
+  'run0',
+  'fakeroot',
+  'dtach',
+  'abduco',
+  'xterm',
+  'urxvt',
+  'rxvt',
+  'st',
+  'alacritty',
+  'kitty',
+  'konsole',
+  'gnome-terminal',
+  'foot',
+  'ghostty',
+  'systemd-nspawn',
+  'firejail',
+]);
 
 function wrapperOptions({ flags = [], values = [], optional = [], dynamic = [] }) {
   return new Map([
@@ -188,6 +424,320 @@ const WRAPPER_OPTIONS = {
     // Replacement can change a nested launcher's command or options.
     dynamic: ['-I', '-i', '--replace'],
   }),
+  toybox: wrapperOptions({ flags: ['-h', '--help', '--version', '--list'] }),
+  time: wrapperOptions({
+    flags: ['-v', '--verbose', '-q', '--quiet', '-p', '--portability', '-a', '--append', '-V', '--version', '--help'],
+    values: ['-f', '--format', '-o', '--output'],
+  }),
+  taskset: wrapperOptions({
+    flags: ['-a', '--all-tasks', '-p', '--pid', '-c', '--cpu-list', '-h', '--help', '-V', '--version'],
+  }),
+  chrt: wrapperOptions({
+    flags: [
+      '-b', '--batch', '-d', '--deadline', '-f', '--fifo', '-i', '--idle',
+      '-o', '--other', '-r', '--rr', '-R', '--reset-on-fork', '-a', '--all-tasks',
+      '-m', '--max', '-p', '--pid', '-v', '--verbose', '-h', '--help', '-V', '--version',
+    ],
+    values: ['-T', '--sched-runtime', '-P', '--sched-period', '-D', '--sched-deadline'],
+  }),
+  ionice: wrapperOptions({
+    flags: ['-t', '--ignore', '-h', '--help', '-V', '--version'],
+    values: ['-c', '--class', '-n', '--classdata', '-p', '--pid', '-P', '--pgid', '-u', '--uid'],
+  }),
+  flock: wrapperOptions({
+    flags: [
+      '-s', '--shared', '-x', '-e', '--exclusive', '-u', '--unlock', '-n',
+      '--nonblock', '-o', '--close', '-F', '--no-fork', '--verbose', '-h', '--help', '-V', '--version',
+    ],
+    values: ['-w', '--timeout', '-E', '--conflict-exit-code'],
+    // -c runs its value as a `sh -c` command string, not an operand.
+    dynamic: ['-c', '--command'],
+  }),
+  prlimit: wrapperOptions({
+    flags: ['--noheadings', '--raw', '-v', '--verbose', '-h', '--help', '-V', '--version'],
+    values: [
+      '-p', '--pid', '-o', '--output', '--as', '--core', '--cpu', '--data',
+      '--fsize', '--locks', '--memlock', '--msgqueue', '--nice', '--nofile',
+      '--nproc', '--rss', '--rtprio', '--rttime', '--sigpending', '--stack',
+    ],
+  }),
+  setpriv: wrapperOptions({
+    flags: [
+      '-d', '--dump', '--nnp', '--no-new-privs', '--clear-groups', '--keep-groups',
+      '--init-groups', '--reset-env', '-h', '--help', '-V', '--version',
+    ],
+    values: [
+      '--ambient-caps', '--inh-caps', '--bounding-set', '--ruid', '--euid',
+      '--rgid', '--egid', '--reuid', '--regid', '--groups', '--securebits',
+      '--pdeathsig', '--selinux-label', '--apparmor-profile', '--env',
+    ],
+  }),
+  capsh: wrapperOptions({
+    flags: [
+      '--current', '--has-ambient', '--has-no-new-privs', '--license', '--modes',
+      '--no-new-privs', '--noamb', '--noenv', '--print', '--quiet', '--strict',
+      '--dropall', '-h', '--help', '-v', '--verbose',
+    ],
+    values: [
+      '--addamb', '--cap-uid', '--caps', '--chroot', '--decode', '--delamb',
+      '--drop', '--explain', '--forkfor', '--gid', '--groups', '--has-a',
+      '--has-b', '--has-i', '--has-p', '--iab', '--inh', '--inmode', '--is-uid',
+      '--is-gid', '--keep', '--killit', '--secbits', '--suggest', '--supports',
+      '--uid', '--user', '--raise', '--lower',
+    ],
+    optional: ['--mode'],
+    // --shell selects the interpreter used by `--` command execution.
+    dynamic: ['--shell', '-s'],
+  }),
+  chroot: wrapperOptions({
+    flags: ['--skip-chdir', '--help', '--version'],
+    values: ['--groups', '--userspec'],
+  }),
+  runuser: wrapperOptions({
+    flags: ['-m', '-p', '--preserve-environment', '-h', '--help', '-V', '--version'],
+    values: ['-u', '--user', '-w', '--whitelist-environment', '-g', '--group', '-G', '--supp-group'],
+    // The su-compatible options only exist without -u; each lands in a shell.
+    dynamic: ['-c', '--command', '--session-command', '-s', '--shell', '-f', '--fast', '-l', '--login'],
+  }),
+  doas: wrapperOptions({
+    flags: ['-n', '-S', '-v', '-k', '-L', '-N', '-d', '-h', '--help'],
+    values: ['-u', '-C', '-a', '-D', '-t', '-T', '-g', '-p'],
+    dynamic: ['-s', '-e', '-i'],
+  }),
+  pkexec: wrapperOptions({
+    flags: ['--disable-internal-agent', '--help', '--version'],
+    values: ['-u', '--user'],
+  }),
+  run0: wrapperOptions({
+    flags: [
+      '--user', '--system', '-h', '--help', '--version', '-q', '--quiet',
+      '-v', '--verbose', '-t', '--pty', '-P', '--pipe', '-G', '--collect',
+      '-l', '--lightweight', '--same-dir', '-d', '-r', '--remain-after-exit',
+      '--no-ask-password', '--no-block',
+    ],
+    values: [
+      '--uid', '--gid', '--nice', '-E', '--setenv', '-D', '--chdir',
+      '--description', '-u', '--unit', '-p', '--property', '-M', '--machine',
+      '-H', '--host', '--slice', '--background', '--shell-prompt-prefix',
+      '--set-credential', '--load-credential', '--import-credential', '--json',
+    ],
+  }),
+  setarch: wrapperOptions({
+    flags: [
+      '-B', '--32bit', '-F', '--fdpic-funcptrs', '-I', '--short-inode',
+      '-L', '--addr-compat-layout', '-R', '--addr-no-randomize', '-S',
+      '--whole-seconds', '-T', '--sticky-timeouts', '-X', '--read-implies-exec',
+      '-Z', '--mmap-page-zero', '-3', '--3gb', '--4gb', '--uname-2.6',
+      '-v', '--verbose', '-h', '--help', '-V', '--version',
+    ],
+  }),
+  strace: wrapperOptions({
+    flags: [
+      '-a', '-A', '-c', '-C', '-d', '-D', '-f', '-h', '-i', '-k', '-q', '-r',
+      '-t', '-T', '-v', '-V', '-w', '-x', '-y', '-z', '-Z', '--seccomp-bpf',
+      '--daemonize', '--follow-forks', '--failed-only', '--raw', '--quiet',
+      '--absolute-timestamps', '--relative-timestamps', '--stack-traces',
+      '--no-abbrev', '--output-separately', '--debug', '--help', '--version',
+    ],
+    values: [
+      '-e', '-E', '-o', '-O', '-p', '-P', '-s', '-S', '-u', '-U', '-I', '-b',
+      '-n', '-X', '--trace', '--env', '--output', '--attach', '--trace-path',
+      '--overhead', '--sort-by', '--interruptible', '--detach-on',
+      '--syscall-number', '--const-print-style', '--inject', '--fault',
+      '--signal', '--read', '--columns', '--output-append-mode', '--user',
+      '--string-limit', '--kvm',
+    ],
+    optional: ['--status', '--decode-fds', '--decode-pids'],
+  }),
+  ltrace: wrapperOptions({
+    flags: ['-c', '-C', '-d', '-f', '-h', '-i', '-L', '-r', '-R', '-S', '-t', '-T', '-V'],
+    values: ['-a', '-D', '-e', '-E', '-F', '-l', '-n', '-o', '-p', '-s', '-u', '-w', '-x'],
+  }),
+  nsenter: wrapperOptions({
+    flags: [
+      '-a', '--all', '-F', '--no-fork', '-Z', '--follow-context',
+      '--preserve-credentials', '-h', '--help', '-V', '--version',
+    ],
+    values: ['-t', '--target', '-S', '--setuid', '-G', '--setgid', '--wdns'],
+    optional: ['-m', '--mount', '-u', '--uts', '-i', '--ipc', '-n', '--net', '-p', '--pid', '-C', '--cgroup', '-U', '--user', '-T', '--time', '-r', '--root', '-w', '--wd'],
+  }),
+  unshare: wrapperOptions({
+    flags: [
+      '-f', '--fork', '-r', '--map-root-user', '-c', '--map-current-user',
+      '--map-auto', '--keep-caps', '-h', '--help', '-V', '--version',
+    ],
+    values: [
+      '-R', '--root', '-w', '--wd', '-S', '--setuid', '-G', '--setgid',
+      '--monotonic', '--boottime', '--map-user', '--map-group', '--map-users',
+      '--map-groups', '--propagation', '--setgroups',
+    ],
+    optional: [
+      '-m', '--mount', '-u', '--uts', '-i', '--ipc', '-n', '--net', '-p',
+      '--pid', '-U', '--user', '-C', '--cgroup', '-T', '--time', '--kill-child',
+      '--mount-proc',
+    ],
+  }),
+  'start-stop-daemon': wrapperOptions({
+    flags: [
+      '-b', '--background', '-m', '--make-pidfile', '-o', '--oknodo', '-q',
+      '--quiet', '-R', '--remove-pidfile', '-S', '--start', '-K', '--stop',
+      '-T', '--test', '-t', '--no-close', '--status', '-v', '--verbose',
+      '--notify-await', '-H', '--help', '-V', '--version',
+    ],
+    values: [
+      '-p', '--pidfile', '-u', '--user', '-n', '--name', '-s', '--signal',
+      '-r', '--retry', '-c', '--chuid', '-g', '--group', '-d', '--chdir',
+      '-C', '--chroot', '-N', '--nicelevel', '-I', '--iosched', '-k', '--umask',
+      '-O', '--output', '-P', '--pid', '--ppid', '--procsched', '--notify-timeout',
+    ],
+    // --exec/--startas name the program instead of a command operand.
+    dynamic: ['-x', '--exec', '-a', '--startas'],
+  }),
+  'ssh-agent': wrapperOptions({
+    flags: ['-c', '-s', '-D', '-d', '-k'],
+    values: ['-a', '-E', '-O', '-P', '-t'],
+  }),
+  sshpass: wrapperOptions({
+    flags: ['-e', '-v', '-h', '-V'],
+    values: ['-f', '-d', '-p', '-P'],
+  }),
+  'dbus-run-session': wrapperOptions({
+    flags: ['--help', '--version'],
+    values: ['--dbus-daemon', '--config-file'],
+  }),
+  'dbus-launch': wrapperOptions({
+    flags: [
+      '--sh-syntax', '--csh-syntax', '--auto-syntax', '--exit-with-session',
+      '--close-stderr', '--binary-syntax', '-h', '--help', '--version',
+    ],
+    values: ['--autolaunch', '--config-file'],
+  }),
+  envdir: wrapperOptions({}),
+  envuidgid: wrapperOptions({ flags: ['-d', '-s', '-e'] }),
+  setuidgid: wrapperOptions({ flags: ['-s'] }),
+  setlock: wrapperOptions({ flags: ['-n', '-N', '-x', '-X'] }),
+  softlimit: wrapperOptions({
+    values: ['-m', '-d', '-s', '-a', '-f', '-c', '-r', '-l', '-p', '-o', '-t'],
+  }),
+  chpst: wrapperOptions({
+    flags: ['-v', '-P', '-0', '-1', '-2'],
+    values: ['-u', '-U', '-e', '-/', '-n', '-l', '-L', '-m', '-d', '-o', '-p', '-f', '-c'],
+  }),
+  pgrphack: wrapperOptions({}),
+  dtach: wrapperOptions({
+    flags: ['-n', '-a', '-A', '-c', '-E', '-p', '-z', '-N', '-v'],
+    values: ['-e', '-r'],
+  }),
+  abduco: wrapperOptions({
+    flags: ['-r', '-f', '-l', '-p', '-n', '-c', '-A', '-a', '-v'],
+    values: ['-e'],
+  }),
+  numactl: wrapperOptions({
+    flags: [
+      '-l', '--localalloc', '-s', '--show', '-H', '--hardware', '-a', '--all',
+      '-v', '--verbose', '-V', '--version', '-h', '--dump', '--dump-nodes',
+    ],
+    values: [
+      '-i', '--interleave', '-m', '--membind', '-N', '--cpunodebind', '-C',
+      '--physcpubind', '-p', '--preferred', '-L', '--length', '-o', '--offset',
+      '-f', '--file', '--shmmode', '--shm',
+    ],
+  }),
+  cpulimit: wrapperOptions({
+    flags: ['-b', '-f', '-s', '-z', '-i', '-q', '-v', '-V', '-h', '-k', '--lazy'],
+    values: ['-l', '--limit', '-c', '--cpu', '-p', '--pid', '-e', '--exe', '-P', '--path'],
+  }),
+  trickle: wrapperOptions({
+    flags: ['-v', '-V', '-s', '-h'],
+    values: ['-d', '-u', '-w', '-l', '-t', '-n', '-I', '-P', '-c', '-L'],
+  }),
+  schedtool: wrapperOptions({
+    flags: ['-F', '-R', '-O', '-B', '-I', '-D', '-M', '-v', '-h', '-N', '-Q', '-m', '-T', '-E'],
+    values: ['-p', '-a', '-n', '-t', '-d'],
+    // -e marks the exec target rather than an option value.
+    dynamic: ['-e'],
+  }),
+  stdbuf: wrapperOptions({
+    flags: ['--help', '--version'],
+    values: ['-i', '--input', '-o', '--output', '-e', '--error'],
+  }),
+  eatmydata: wrapperOptions({ flags: ['--help', '--version'] }),
+  fakeroot: wrapperOptions({
+    flags: ['-u', '--unknown-is-real', '-h', '--help', '-v', '--version'],
+    values: ['-l', '--lib', '-f', '--faked', '-i', '-s', '-b', '--fd-base'],
+  }),
+  runcon: wrapperOptions({
+    flags: ['-c', '--compute', '-h', '--help', '-V', '--version'],
+    values: ['-u', '--user', '-r', '--role', '-t', '--type', '-l', '--range'],
+  }),
+  catchsegv: wrapperOptions({ flags: ['--help'] }),
+  xterm: wrapperOptions({ dynamic: ['-e'] }),
+  urxvt: wrapperOptions({ dynamic: ['-e'] }),
+  rxvt: wrapperOptions({ dynamic: ['-e'] }),
+  st: wrapperOptions({ dynamic: ['-e'] }),
+  alacritty: wrapperOptions({ dynamic: ['-e', '--command'] }),
+  kitty: wrapperOptions({}),
+  konsole: wrapperOptions({ dynamic: ['-e'] }),
+  'gnome-terminal': wrapperOptions({ dynamic: ['-e', '-x'] }),
+  foot: wrapperOptions({}),
+  ghostty: wrapperOptions({ dynamic: ['-e', '--command'] }),
+  'systemd-run': wrapperOptions({
+    flags: [
+      '--scope', '--user', '--system', '--wait', '--collect', '-G', '--pipe',
+      '-P', '--pty', '-t', '--quiet', '-q', '--no-ask-password', '--no-block',
+      '--remain-after-exit', '-r', '--same-dir', '-d', '--send-sighup',
+      '--slice-inherit', '-v', '--verbose', '-h', '--help', '--version',
+    ],
+    values: [
+      '-u', '--unit', '-p', '--property', '-E', '--setenv', '-M', '--machine',
+      '-H', '--host', '--uid', '--gid', '--nice', '--description', '--slice',
+      '--service-type', '--working-directory', '--on-active', '--on-boot',
+      '--on-calendar', '--on-clock-change', '--on-startup',
+      '--on-timezone-change', '--on-unit-active', '--on-unit-inactive',
+      '--path-property', '--socket-property', '--timer-property',
+      '--shell-prompt-prefix', '--json',
+    ],
+    // -S/--shell invokes an interactive shell, not a command operand.
+    dynamic: ['-S', '--shell'],
+  }),
+  'systemd-nspawn': wrapperOptions({ flags: ['--help', '--version'] }),
+  bwrap: wrapperOptions({ flags: ['--help', '--version'] }),
+  firejail: wrapperOptions({ flags: ['--help', '--version'] }),
+  nsjail: wrapperOptions({}),
+  valgrind: wrapperOptions({ flags: ['--help', '--version'] }),
+  proot: wrapperOptions({ flags: ['--help', '--version'] }),
+  fakechroot: wrapperOptions({ flags: ['--help', '--version'] }),
+  'qemu-x86_64': wrapperOptions({}),
+  'qemu-i386': wrapperOptions({}),
+  'qemu-aarch64': wrapperOptions({}),
+  'qemu-arm': wrapperOptions({}),
+  'qemu-riscv64': wrapperOptions({}),
+  'qemu-mips': wrapperOptions({}),
+  'qemu-ppc': wrapperOptions({}),
+  'qemu-s390x': wrapperOptions({}),
+  'qemu-sparc': wrapperOptions({}),
+  's6-envdir': wrapperOptions({}),
+  's6-envuidgid': wrapperOptions({ flags: ['-i', '-D', '-B', '-d', '-s', '-e'] }),
+  's6-setuidgid': wrapperOptions({}),
+  's6-setlock': wrapperOptions({ flags: ['-n', '-N', '-x', '-X'] }),
+  's6-softlimit': wrapperOptions({
+    values: ['-m', '-d', '-s', '-a', '-f', '-c', '-r', '-l', '-p', '-o', '-t'],
+  }),
+  's6-applyuidgid': wrapperOptions({
+    flags: ['-z', '-L', '-l', '-U'],
+    values: ['-u', '-g', '-G', '-d', '-D'],
+  }),
+  's6-setsid': wrapperOptions({ flags: ['-i', '-s', '-g', '-q', '-w', '-f', '-d', '-D'] }),
+  ldso: wrapperOptions({
+    flags: [
+      '--list', '--verify', '--inhibit-cache', '--help', '--version', '--usage',
+      '--list-diagnostics',
+    ],
+    values: [
+      '--library-path', '--inhibit-rpath', '--audit', '--preload', '--argv0',
+      '--glibc-hwcaps-prepend', '--glibc-hwcaps-mask',
+    ],
+  }),
 };
 
 function commandBase(value) {
@@ -212,6 +762,8 @@ function skipWrapperOptions(wrapper, args) {
         continue;
       }
     }
+    // capsh's `==`/`=+` re-exec forms hide another complete capsh argv.
+    if (wrapper === 'capsh' && (token === '==' || token === '=+')) return AMBIGUOUS_DISPATCH;
     if (!token.startsWith('-') || token === '-') break;
     if (wrapper === 'nice' && /^-\d+$/.test(token)) {
       i++;
@@ -247,7 +799,7 @@ function skipWrapperOptions(wrapper, args) {
  * This recognizes argv intent, not arbitrary program behavior: a trusted
  * executable can itself run a shell. OS confinement remains a separate gate.
  */
-function dispatchedCommand(wrapper, args) {
+function dispatchedCommand(wrapper, args, { aliased = false } = {}) {
   const a = Array.isArray(args) ? args : [];
   let i = skipWrapperOptions(wrapper, a);
   if (i === AMBIGUOUS_DISPATCH) return i;
@@ -265,11 +817,44 @@ function dispatchedCommand(wrapper, args) {
   } else if (wrapper === 'timeout') {
     if (i >= a.length) return AMBIGUOUS_DISPATCH;
     i++; // DURATION
+  } else if (wrapper === 'runuser') {
+    // A literal '-' operand selects su-compatible login shell semantics.
+    if (a[i] === '-') return AMBIGUOUS_DISPATCH;
+    // Only -u/--user mode dispatches a command operand; the su-compatible
+    // form runs a shell and hands it the remaining arguments.
+    const hasUser = a
+      .slice(0, i)
+      .some((t) => /^-u($|\S)|^--user($|=)/.test(String(t)));
+    if (!hasUser) return AMBIGUOUS_DISPATCH;
+  } else if (wrapper === 'runcon') {
+    // A leading context operand only exists without -c/-u/-r/-t/-l.
+    const hasContextOptions = a
+      .slice(0, i)
+      .some((t) => /^-[curtl]($|\S)|^--(compute|user|role|type|range)($|=)/.test(String(t)));
+    if (!hasContextOptions) i++;
+  } else if (wrapper === 'setarch' && !aliased) {
+    // An arch operand may precede options, which reparse after it.
+    if (i < a.length && SETARCH_ARCHES.has(commandBase(a[i]))) {
+      i++;
+      const resumed = skipWrapperOptions(wrapper, a.slice(i));
+      if (resumed === AMBIGUOUS_DISPATCH) return resumed;
+      i += resumed;
+    }
   }
+  const positionals = WRAPPER_POSITIONALS[wrapper] ?? 0;
+  for (let n = 0; n < positionals && i < a.length; n++) i++;
+  // flock uniquely honors -c/--command after the file operand, running the
+  // rest as a shell command string; other post-operand tokens are the command.
+  if (
+    wrapper === 'flock' &&
+    i < a.length &&
+    (a[i] === '-c' || a[i] === '--command')
+  )
+    return AMBIGUOUS_DISPATCH;
   if (i < a.length) return [a[i], a.slice(i + 1)];
-  // Bare sudo implies a shell. The other three wrappers require a command;
-  // missing operands are ambiguous, especially beneath xargs.
-  if (['sudo', 'nohup', 'timeout', 'setsid'].includes(wrapper)) return AMBIGUOUS_DISPATCH;
+  // Bare sudo implies a shell, as do the launchers whose missing operand
+  // defaults to one. Other missing operands are ambiguous beneath xargs.
+  if (WRAPPER_MISSING_AMBIGUOUS.has(wrapper)) return AMBIGUOUS_DISPATCH;
   return null;
 }
 
@@ -280,13 +865,25 @@ export function invocationRequiresShellCapability(executable, args = []) {
   for (let depth = 0; depth < 16; depth++) {
     const base = commandBase(command);
     if (SHELL_BASENAMES.has(base)) return true;
-    if (!SHELL_WRAPPERS.has(base)) return false;
-    const next = dispatchedCommand(base, argv);
+    if (SHELL_MEDIATED.has(base)) return true;
+    const canonical = WRAPPER_ALIASES.get(base) ?? (LOADER_BASENAME.test(base) ? 'ldso' : base);
+    const shellTokens = ARGV_SHELL_TOKENS.get(canonical);
+    if (shellTokens) {
+      const hit = argv.some((arg) => {
+        const s = String(arg);
+        return (
+          shellTokens.tokens?.has(s) || shellTokens.prefixes?.some((p) => s.startsWith(p))
+        );
+      });
+      return hit || inputCanAppendArgs;
+    }
+    if (!SHELL_WRAPPERS.has(canonical)) return false;
+    const next = dispatchedCommand(canonical, argv, { aliased: canonical !== base });
     if (next === AMBIGUOUS_DISPATCH) return true;
     if (!next) return inputCanAppendArgs;
     // `xargs env` can supply env's command from input. Conversely,
     // `xargs env printf` has a fixed command and keeps its ordinary argv.
-    if (base === 'xargs') inputCanAppendArgs = true;
+    if (canonical === 'xargs') inputCanAppendArgs = true;
     [command, argv] = next;
   }
   // Excessive wrapper nesting cannot be proven non-shell.
