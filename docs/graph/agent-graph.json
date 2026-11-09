@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "db4a3077ea735de70b6f4ba00f205b722687d0ea149ef15768ac42d25905f17d",
+  "input_sha256": "e72bc9bf56eb7e9534984ff929652051a75ff459022f218b422c84ad0108ed93",
   "source_files": 177,
   "test_files": 224,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2388,7 +2388,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 46
+          "line": 48
         }
       ]
     },
@@ -2400,7 +2400,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 129
+          "line": 131
         }
       ]
     },
@@ -2412,7 +2412,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 46
+          "line": 48
         }
       ]
     },
@@ -2532,7 +2532,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 46
+          "line": 48
         }
       ]
     },
@@ -2544,7 +2544,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 46
+          "line": 48
         }
       ]
     },
