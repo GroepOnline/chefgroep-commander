@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "f455f08581c2f2a930e93f82dc68a8798859a7b28e573b46ae95d651848d20fc",
+  "input_sha256": "4c5a0d2bb00f9f8fdc0b259f5e7909caa85926e04a1c41927710ed9e096dbda7",
   "source_files": 177,
-  "test_files": 223,
+  "test_files": 224,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1515,6 +1515,14 @@
       "label": "gateway/webmcp.test.mjs",
       "kind": "test",
       "source": "tests/gateway/webmcp.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/golden/config-tool-boundary.test.mjs",
+      "label": "golden/config-tool-boundary.test.mjs",
+      "kind": "test",
+      "source": "tests/golden/config-tool-boundary.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4788,6 +4796,18 @@
       "evidence": [
         {
           "path": "tests/gateway/webmcp.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/golden/config-tool-boundary.test.mjs",
+      "to": "module:packages/mcp-compat",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/golden/config-tool-boundary.test.mjs",
           "line": 3
         }
       ]
