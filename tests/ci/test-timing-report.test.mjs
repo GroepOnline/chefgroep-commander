@@ -228,7 +228,9 @@ test('canonical reporter defaults to a regular file and preserves custom paths a
   try {
     const packageFile = new URL('../../package.json', import.meta.url);
     const command = JSON.parse(readFileSync(packageFile, 'utf8')).scripts.test;
-    const prefix = command.split(' tests/golden/')[0];
+    const prefix = command.split(' tests/golden/')[0]
+      .replace('./scripts/ci/test-timing-events.mjs',
+        fileURLToPath(new URL('../../scripts/ci/test-timing-events.mjs', import.meta.url)));
     assert.notEqual(prefix, command, 'exercise the canonical reporter command prefix');
     writeFileSync(
       path.join(dir, 'package.json'),
@@ -251,6 +253,9 @@ test('canonical reporter defaults to a regular file and preserves custom paths a
       const report = readFileSync(destination || path.join(dir, 'node-tests-junit.xml'), 'utf8');
       assert.match(report, /<testsuites\b/);
       assert.match(report, /name="fixture passes"/);
+      const events = readFileSync(`${destination || path.join(dir, 'node-tests-junit.xml')}.events.jsonl`, 'utf8');
+      assert.match(events, /"type":"complete"/);
+      assert.match(events, /"type":"summary"/);
     }
     delete env.COMMANDER_TEST_JUNIT;
     writeFileSync(

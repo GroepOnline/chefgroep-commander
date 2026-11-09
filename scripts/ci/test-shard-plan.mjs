@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Offline inventory reconciliation only. This module never executes test inputs.
+// Offline inventory reconciliation and native-summary validation; never executes tests.
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { validateSummaryTiming } from './test-timing-events.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 // Deliberately recognize the current canonical command, not arbitrary shell syntax.
-const PREFIX = 'DD_TRACE_ENABLED=false node --test --test-reporter spec --test-reporter-destination stdout --test-reporter junit --test-reporter-destination "${COMMANDER_TEST_JUNIT:-node-tests-junit.xml}" ';
+const PREFIX = 'DD_TRACE_ENABLED=false node --test --test-reporter spec --test-reporter-destination stdout --test-reporter junit --test-reporter-destination "${COMMANDER_TEST_JUNIT:-node-tests-junit.xml}" --test-reporter ./scripts/ci/test-timing-events.mjs --test-reporter-destination "${COMMANDER_TEST_JUNIT:-node-tests-junit.xml}.events.jsonl" ';
 const SUFFIX = ' && npm run check:convergence';
 
 function safePath(file) {
@@ -59,8 +60,10 @@ export function planShards(timing, inventory, count) {
   if (!Number.isSafeInteger(count) || count < 1 || count > inventory.length) {
     throw new Error('shard count must be a positive integer no greater than file count');
   }
-  if (!timing || timing.schema_version !== 1 || !Array.isArray(timing.by_file)) {
-    throw new Error('expected schema_version 1 timing JSON with by_file array');
+  const native = timing?.schema_version === 2;
+  if (native) validateSummaryTiming(timing);
+  if (!timing || ![1, 2].includes(timing.schema_version) || !Array.isArray(timing.by_file)) {
+    throw new Error('expected schema_version 1 or 2 timing JSON with by_file array');
   }
   const expected = new Set(inventory);
   const seen = new Set();
@@ -72,7 +75,7 @@ export function planShards(timing, inventory, count) {
     if (!row || row.file === undefined || row.file === null || row.file === '') {
       throw new Error(
         'timing rows carry no file identity: the JUnit testcases had no file attribute, ' +
-          'which requires a Node.js runtime whose junit reporter emits it'
+          'use native test:summary evidence or a JUnit reporter that emits file attributes'
       );
     }
     if (!safePath(row.file)) throw new Error(`unsafe timing path ${JSON.stringify(row.file)}`);
@@ -91,28 +94,32 @@ export function planShards(timing, inventory, count) {
     total += row.seconds;
     if (!Number.isFinite(total)) throw new Error('aggregate timing overflow');
   }
+  const load = native ? 'summed_file_harness_seconds' : 'summed_testcase_seconds';
   const shards = Array.from({ length: count }, (_, index) => ({
-    index, summed_testcase_seconds: 0, files: [],
+    index, [load]: 0, files: [],
   }));
   for (const row of rows) {
     const shard = shards.reduce((best, candidate) =>
-      candidate.summed_testcase_seconds < best.summed_testcase_seconds ? candidate : best);
-    shard.summed_testcase_seconds += row.seconds;
-    if (!Number.isFinite(shard.summed_testcase_seconds)) throw new Error('shard timing overflow');
+      candidate[load] < best[load] ? candidate : best);
+    shard[load] += row.seconds;
+    if (!Number.isFinite(shard[load])) throw new Error('shard timing overflow');
     shard.files.push(row);
   }
   return {
-    schema_version: 1,
+    schema_version: native ? 2 : 1,
+    ...(native ? { metric: timing.metric } : {}),
     status: 'advisory offline/local-only dry-run; never routing or test selection',
-    validation_scope: 'per-file inventory reconciliation only',
+    validation_scope: native ? 'native summary structure and per-file inventory reconciliation' : 'per-file inventory reconciliation only',
     limitations: [
       'No certified CI evidence, successful complete CI run, provenance or source fingerprint match is certified.',
-      'Summed testcase times may overlap for nested tests; these are not wall-clock estimates or speedup claims.',
+      native
+        ? 'Native child-harness durations omit process startup and pre-harness work; not full process wall times or speedup claims.'
+        : 'Summed testcase times may overlap for nested tests; these are not wall-clock estimates or speedup claims.',
       'No tests or input commands are executed; this is not an execute-ready manifest.',
     ],
     algorithm: 'LPT; descending seconds, code-unit path ties, lowest shard index ties',
     file_count: inventory.length,
-    summed_testcase_seconds: total,
+    [load]: total,
     shards,
   };
 }

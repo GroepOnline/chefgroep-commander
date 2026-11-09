@@ -3,6 +3,7 @@ target/
 dist/
 coverage/
 /node-tests-junit.xml
+/node-tests-junit.xml.events.jsonl
 *.log
 .DS_Store
 .tmp/

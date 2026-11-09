@@ -201,6 +201,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-tests-junit.xml" \
+            --events "$RUNNER_TEMP/node-tests-junit.xml.events.jsonl" \
             --title 'node-tests timing' --file-budget-seconds 150 \
             --summary "$GITHUB_STEP_SUMMARY" --json "$RUNNER_TEMP/node-tests-timing.json" \
             || echo '::warning title=Test timing::timing report failed; see this step log'
@@ -212,6 +213,7 @@ jobs:
           name: node-tests-timing-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/node-tests-junit.xml
+            ${{ runner.temp }}/node-tests-junit.xml.events.jsonl
             ${{ runner.temp }}/node-tests-timing.json
           if-no-files-found: ignore
           retention-days: 30
@@ -282,6 +284,7 @@ jobs:
         if: ${{ !cancelled() && needs.pr-policy.outputs.lane == 'code' }}
         run: |
           node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-compat-junit.xml" \
+            --events "$RUNNER_TEMP/node-compat-junit.xml.events.jsonl" \
             --title 'node-compat timing' --file-budget-seconds 150 \
             --summary "$GITHUB_STEP_SUMMARY" \
             || echo '::warning title=Test timing::timing report failed; see this step log'

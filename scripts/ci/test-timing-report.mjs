@@ -1,10 +1,12 @@
 #!/usr/bin/env node
-// Summarise node:test JUnit output per test file. Nested testcase timings may
-// overlap: their sum is neither a wall-clock estimate nor a shard lower bound.
+// Summarise native file summaries or legacy JUnit testcase sums.
+// Neither metric is full process wall time or a shard speedup prediction.
 // The report is observability only: budgets warn, they never fail the job.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { summaryFromEvents } from './test-timing-events.mjs';
+import { inventoryFromTree } from './test-shard-plan.mjs';
 
 const NAMED_ENTITIES = { quot: '"', amp: '&', lt: '<', gt: '>', apos: "'" };
 
@@ -109,6 +111,22 @@ export function renderMarkdown(
   summary,
   { title = 'Node test timing', top = 15, budgetSeconds } = {}
 ) {
+  if (summary.schema_version === 2) {
+    const lines = [
+      `### ${title}`, '',
+      `${summary.tests} tests in ${summary.files} files. Metric: ${summary.metric} (${summary.node_version}).`,
+      'Native child-harness durations, not summed testcase time or full process wall time.',
+      '', '| File | Tests | Harness s |', '| --- | ---: | ---: |',
+    ];
+    for (const entry of [...summary.by_file]
+      .sort((a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+      .slice(0, top)) {
+      lines.push(`| ${cell(entry.file)} | ${entry.counts.tests} | ${entry.seconds.toFixed(1)} |`);
+    }
+    const over = overBudget(summary, budgetSeconds);
+    if (budgetSeconds !== undefined) lines.push('', `${over.length} file(s) exceed the ${budgetSeconds}s per-file budget.`);
+    return `${lines.join('\n')}\n`;
+  }
   const lines = [
     `### ${title}`,
     '',
@@ -158,10 +176,11 @@ export function parseArgs(argv) {
     else if (arg === '--summary') options.summary = value();
     else if (arg === '--json') options.json = value();
     else if (arg === '--title') options.title = value();
+    else if (arg === '--events') options.events = value();
     else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
     else options.inputs.push(arg);
   }
-  if (!options.inputs.length) throw new Error('at least one JUnit report path is required');
+  if (!options.inputs.length && !options.events) throw new Error('at least one JUnit report path is required');
   if (!Number.isInteger(options.top) || options.top < 1)
     throw new Error('--top must be a positive integer');
   if (
@@ -173,20 +192,40 @@ export function parseArgs(argv) {
   return options;
 }
 
+function refuseAliases(inputs, outputs) {
+  const identity = (file) => {
+    const absolute = path.resolve(file);
+    return existsSync(absolute) ? realpathSync(absolute)
+      : path.join(realpathSync(path.dirname(absolute)), path.basename(absolute));
+  };
+  const aliases = (a, b) => identity(a) === identity(b) ||
+    (existsSync(a) && existsSync(b) && statSync(a).dev === statSync(b).dev &&
+      statSync(a).ino === statSync(b).ino);
+  for (let i = 0; i < outputs.length; i++) {
+    if ([...inputs, ...outputs.slice(0, i)].some((input) => aliases(input, outputs[i]))) {
+      throw new Error('timing input/output collision');
+    }
+  }
+}
+
 export function main(
   argv = process.argv.slice(2),
   { root = process.cwd(), log = console.log } = {}
 ) {
   const options = parseArgs(argv);
+  refuseAliases([...options.inputs, ...(options.events ? [options.events] : [])],
+    [options.summary, options.json].filter(Boolean));
   const present = options.inputs.filter((file) => existsSync(file));
   for (const missing of options.inputs.filter((file) => !present.includes(file))) {
     log(
       `::notice title=Test timing::no JUnit report at ${missing}; the test step did not produce one`
     );
   }
-  if (!present.length) return 0;
-  const cases = present.flatMap((file) => parseJunit(readFileSync(file, 'utf8')));
-  const summary = summarize(cases, { root });
+  if (!present.length && !options.events) return 0;
+  // Explicit event input never falls back to JUnit on incomplete/broken evidence.
+  const summary = options.events
+    ? summaryFromEvents(readFileSync(options.events, 'utf8'), inventoryFromTree(root))
+    : summarize(present.flatMap((file) => parseJunit(readFileSync(file, 'utf8'))), { root });
   const markdown = renderMarkdown(summary, {
     title: options.title,
     top: options.top,
@@ -195,7 +234,7 @@ export function main(
   log(markdown);
   for (const entry of overBudget(summary, options.budgetSeconds)) {
     log(
-      `::warning title=Test file over budget::${entry.file} took ${entry.seconds}s serially (budget ${options.budgetSeconds}s)`
+      `::warning title=Test file over budget::${entry.file} took ${entry.seconds}s ${summary.schema_version === 2 ? 'in its native test harness' : 'serially'} (budget ${options.budgetSeconds}s)`
     );
   }
   if (options.summary) appendFileSync(options.summary, markdown);
