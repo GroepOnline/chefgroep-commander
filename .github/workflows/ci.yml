@@ -62,6 +62,8 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
+      - name: Pin admission policy to the base copy
+        run: git checkout "${{ github.event.pull_request.base.sha || github.sha }}" -- .github/scripts/pr-policy.mjs
       - name: Classify PR scope and size
         id: scope
         env:
