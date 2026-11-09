@@ -11,6 +11,18 @@ import { spawnSync } from 'node:child_process';
 // re-verified the same tree layout at a large wall-clock cost.
 export const COMMANDERD_STUB = '#!/bin/sh\necho "usage: commanderd <command>" >&2\nexit 2\n';
 
+// Default COMMANDER_SERVICE_SCOPE_FIXTURE for tests that spawn deploy scripts
+// under COMMANDER_TEST_ISOLATED=1: an idle host with no commander unit. The
+// isolated scope probe refuses to fabricate facts, so spawn helpers inject
+// this once; tests exercising a specific scope override it via their own env.
+export const ALL_INACTIVE_SERVICE_SCOPE_FIXTURE = JSON.stringify({
+  systemFragment: '',
+  systemActive: 'inactive',
+  systemEnabled: 'disabled',
+  userActive: 'inactive',
+  userEnabled: 'disabled',
+});
+
 // Files the installer consumes from the release tree (unit install, runtime
 // env, and the mode-sensitive executable/service pair used by reuse checks).
 const DEPLOY_FILES = [
