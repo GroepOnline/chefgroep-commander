@@ -55,8 +55,9 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   // otherwise a PR could rewrite its own admission classifier (self-certifying).
   assert.match(
     policy,
-    /git checkout.*pull_request\.base\.sha.*-- \.github\/scripts\/pr-policy\.mjs/
+    /POLICY_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/
   );
+  assert.match(policy, /git checkout "\$POLICY_BASE_SHA" -- \.github\/scripts\/pr-policy\.mjs/);
   assert.match(policy, /node \.github\/scripts\/pr-policy\.mjs/);
 
   const gate = jobBlock(workflow, 'merge-gate');
