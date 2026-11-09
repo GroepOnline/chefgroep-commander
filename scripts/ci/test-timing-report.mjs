@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-// Summarise node:test JUnit output per test file. node --test schedules whole
-// files concurrently but runs the tests inside one file serially, so a file's
-// summed test time is the lower bound for any shard that contains it. The
-// report is observability only: budgets warn, they never fail the job.
+// Summarise node:test JUnit output per test file. Nested testcase timings may
+// overlap: their sum is neither a wall-clock estimate nor a shard lower bound.
+// The report is observability only: budgets warn, they never fail the job.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -38,7 +37,7 @@ export function parseJunit(xml) {
     const attrs = {};
     for (const attr of tag[1].matchAll(ATTRIBUTE)) attrs[attr[1]] = decodeXml(attr[2]);
     const seconds = Number(attrs.time);
-    if (attrs.time === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    if (!attrs.time?.trim() || !Number.isFinite(seconds) || seconds < 0) {
       throw new Error(`invalid testcase time for ${JSON.stringify(attrs.name ?? '')}`);
     }
     cases.push({ name: attrs.name ?? '', file: attrs.file ?? null, seconds });
@@ -52,11 +51,19 @@ function displayPath(file, root) {
   return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : file;
 }
 
-const round = (seconds) => Math.round(seconds * 10) / 10;
+const round = (seconds) => {
+  if (!Number.isFinite(seconds) || seconds < 0 || !Number.isFinite(seconds * 10)) {
+    throw new Error('timing total is outside the supported finite range');
+  }
+  return Math.round(seconds * 10) / 10;
+};
 
 export function summarize(cases, { root = process.cwd() } = {}) {
   const files = new Map();
   for (const testCase of cases) {
+    if (!Number.isFinite(testCase.seconds) || testCase.seconds < 0) {
+      throw new Error('invalid testcase seconds');
+    }
     const file = displayPath(testCase.file, root);
     const entry = files.get(file) ?? { file, tests: 0, seconds: 0, slowest: null };
     entry.tests += 1;
@@ -67,7 +74,8 @@ export function summarize(cases, { root = process.cwd() } = {}) {
     files.set(file, entry);
   }
   const byFile = [...files.values()]
-    .sort((a, b) => b.seconds - a.seconds || a.file.localeCompare(b.file))
+    // Code-unit ordering is stable across runner locales/ICU versions.
+    .sort((a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
     .map((entry) => ({
       ...entry,
       seconds: round(entry.seconds),
@@ -147,7 +155,10 @@ export function parseArgs(argv) {
   if (!options.inputs.length) throw new Error('at least one JUnit report path is required');
   if (!Number.isInteger(options.top) || options.top < 1)
     throw new Error('--top must be a positive integer');
-  if (options.budgetSeconds !== undefined && !(options.budgetSeconds > 0)) {
+  if (
+    options.budgetSeconds !== undefined &&
+    (!Number.isFinite(options.budgetSeconds) || options.budgetSeconds <= 0)
+  ) {
     throw new Error('--file-budget-seconds must be a positive number');
   }
   return options;

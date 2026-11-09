@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "cbf074b7f33cdeb25f71e9e1dd215a76db5ecbeebb99f342a4eedf928b3b302e",
+  "input_sha256": "b9d1a3cc1f4f76fed33cf77acd19a3b436d0fd6cb34a182f0d814bf344ca40a8",
   "source_files": 177,
-  "test_files": 222,
+  "test_files": 221,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -831,6 +831,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/test-shard-plan.test.mjs",
+      "label": "ci/test-shard-plan.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/test-shard-plan.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/test-timing-report.test.mjs",
       "label": "ci/test-timing-report.test.mjs",
       "kind": "test",
@@ -955,14 +963,6 @@
       "label": "deploy/native-artifact-reuse.test.mjs",
       "kind": "test",
       "source": "tests/deploy/native-artifact-reuse.test.mjs",
-      "detail": "Direct-source imports only; no inferred coverage from filename.",
-      "status": "source-verified"
-    },
-    {
-      "id": "test:tests/deploy/native-artifact.test.mjs",
-      "label": "deploy/native-artifact.test.mjs",
-      "kind": "test",
-      "source": "tests/deploy/native-artifact.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

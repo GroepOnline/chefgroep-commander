@@ -2,6 +2,7 @@ node_modules/
 target/
 dist/
 coverage/
+/node-tests-junit.xml
 *.log
 .DS_Store
 .tmp/
