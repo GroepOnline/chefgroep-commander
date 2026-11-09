@@ -137,7 +137,8 @@ async function fixture(t, { response = () => active(), ...options } = {}) {
       assert.equal(init.headers.Authorization, `Bearer ${SERVICE_TOKEN}`);
       assert.equal(init.redirect, 'error');
       assert.equal(body.resource, RESOURCE);
-      return Response.json(await response(body.token));
+      const result = await response(body.token);
+      return result instanceof Response ? result : Response.json(result);
     },
   });
   const gateway = createGateway({ deviceId: 'oauth-device', cwd: os.tmpdir(), oauth, ...options });
@@ -240,6 +241,70 @@ test('every session request revalidates the token, including GET and DELETE afte
   revoked = false;
   // A rejected DELETE must not destroy the legitimate owner's session.
   assert.equal((await request(f.url, { token: 'alice', session, body })).status, 200);
+});
+
+test('OAuth MCP sessions fail closed during introspection outages and recover without stale grants', async (t) => {
+  let state = 'read';
+  const token = 'disposable-contract-token';
+  const f = await fixture(t, {
+    response: (presentedToken) => {
+      if (presentedToken !== token || state === 'revoked') return { active: false };
+      if (state === 'unavailable') throw new Error(SERVICE_TOKEN);
+      if (state === 'malformed') return new Response('not-json');
+      return active(
+        'contract-agent',
+        state === 'read' ? 'commander:read' : 'commander:read commander:execute'
+      );
+    },
+  });
+  const listTools = {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/list',
+  };
+  const callTool = (name) => ({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name, arguments: {} },
+  });
+
+  assert.equal((await request(f.url, { body: initialize })).status, 401);
+  assert.equal((await request(f.url, { token: 'invalid-token' })).status, 401);
+
+  const session = await f.start(token);
+  assert.equal((await request(f.url, { token, session, body: listTools })).status, 200);
+  assert.equal(
+    (await request(f.url, { token, session, body: callTool('machine.devices') })).status,
+    200
+  );
+  assert.equal(
+    (await request(f.url, { token, session, body: callTool('machine.run') })).status,
+    403
+  );
+
+  state = 'revoked';
+  assert.equal((await request(f.url, { token, session, body: listTools })).status, 401);
+
+  for (const failure of ['unavailable', 'malformed']) {
+    state = failure;
+    const denied = await request(f.url, { token, session, body: listTools });
+    assert.equal(denied.status, 503, failure);
+    assert.equal(denied.headers.get('cache-control'), 'no-store');
+    assert.equal(denied.headers.get('www-authenticate'), null);
+    assert.doesNotMatch(await denied.text(), new RegExp(SERVICE_TOKEN));
+  }
+
+  state = 'execute';
+  assert.equal((await request(f.url, { token, session, body: listTools })).status, 200);
+  assert.equal((await request(f.url, { token, session, body: callTool('machine.run') })).status, 200);
+  const reconnected = await request(f.url, { token, body: initialize });
+  assert.equal(reconnected.status, 200);
+  const newSession = reconnected.headers.get('mcp-session-id');
+  assert.ok(newSession);
+  assert.notEqual(newSession, session);
+  assert.equal((await request(f.url, { token, session: newSession, body: listTools })).status, 200);
+  assert.equal((await request(f.url, { token, session: newSession, body: callTool('machine.run') })).status, 200);
 });
 
 test('session ownership is enforced for POST, GET, DELETE and static credentials', async (t) => {
