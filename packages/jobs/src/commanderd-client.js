@@ -3,13 +3,17 @@ import readline from 'node:readline';
 import { buildChildEnv } from './env.js';
 
 export class CommanderdClient {
-  constructor({ commanderdPath, statePath, deviceId } = {}) {
+  constructor({ commanderdPath, statePath, deviceId, requestTimeoutMs = 30_000 } = {}) {
     if (!commanderdPath) throw new Error('commanderdPath is required');
     if (!statePath) throw new Error('statePath is required');
     if (!deviceId) throw new Error('deviceId is required');
+    if (!Number.isFinite(requestTimeoutMs) || requestTimeoutMs <= 0) {
+      throw new Error('requestTimeoutMs must be a positive number');
+    }
     this.commanderdPath = commanderdPath;
     this.statePath = statePath;
     this.deviceId = deviceId;
+    this.requestTimeoutMs = requestTimeoutMs;
     this.child = null;
     this.ready = null;
     this.readyInfo = null;
@@ -91,7 +95,28 @@ export class CommanderdClient {
     const child = this.child;
     if (!child?.stdin || child.stdin.destroyed) throw new Error('commanderd supervisor stdin unavailable');
     const id = String(this.nextId++);
-    const promise = new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
+    const promise = new Promise((resolve, reject) => {
+      // A supervisor that stalls without answering must not wedge the caller
+      // (e.g. a blocked _watch) forever; reject and drop the pending entry.
+      const timer = setTimeout(() => {
+        const pending = this.pending.get(id);
+        this.pending.delete(id);
+        pending?.reject(
+          new Error(`commanderd request '${action}' timed out after ${this.requestTimeoutMs}ms`),
+        );
+      }, this.requestTimeoutMs);
+      timer.unref?.();
+      this.pending.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+    });
     try {
       child.stdin.write(`${JSON.stringify({ id, action, ...payload })}\n`, (error) => {
         if (!error) return;

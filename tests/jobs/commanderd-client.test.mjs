@@ -55,3 +55,47 @@ setInterval(() => {}, 1e9);
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('requestTimeoutMs must be a positive number', () => {
+  for (const bad of [0, -1, Number.NaN, '30s']) {
+    assert.throws(
+      () => new CommanderdClient({
+        commanderdPath: '/bin/true',
+        statePath: '/tmp/state.json',
+        deviceId: 'dev-x',
+        requestTimeoutMs: bad,
+      }),
+      /requestTimeoutMs/,
+    );
+  }
+});
+
+test('a stalled supervisor request rejects after requestTimeoutMs and cleans pending state', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-timeout-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  // Emits the ready event but never answers any request.
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {} }) + '\\n');
+setInterval(() => {}, 1e9);
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'native-tasks-runtime.json'),
+    deviceId: 'dev-client',
+    requestTimeoutMs: 50,
+  });
+  try {
+    await client.start();
+    await assert.rejects(
+      () => client.request('snapshot', { job_id: 'job-stall' }),
+      /'snapshot' timed out after 50ms/,
+    );
+    assert.equal(client.pending.size, 0);
+    // A later request registers and times out independently.
+    await assert.rejects(() => client.request('runtime'), /'runtime' timed out after 50ms/);
+    assert.equal(client.pending.size, 0);
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
