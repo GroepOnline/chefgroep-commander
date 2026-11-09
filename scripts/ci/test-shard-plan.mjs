@@ -29,6 +29,9 @@ export function inventoryFromTree(root = ROOT) {
   if (!new RegExp(`^${operand}(?: ${operand})*$`).test(operands)) {
     throw new Error('unsupported canonical test operands');
   }
+  // The guard detects symlinks inside the tree, not in the root prefix:
+  // callers may hand in a symlinked root (tmpdir aliases, symlinked cwd).
+  const realRoot = realpathSync(root);
   const files = [];
   for (const pattern of operands.split(' ')) {
     const matches = pattern.includes('*')
@@ -40,7 +43,7 @@ export function inventoryFromTree(root = ROOT) {
     for (const file of matches) {
       const absolute = path.join(root, file);
       if (!safePath(file) || !statSync(absolute).isFile() ||
-          realpathSync(absolute) !== path.resolve(absolute)) {
+          realpathSync(absolute) !== path.join(realRoot, file)) {
         throw new Error('unsafe canonical test file');
       }
       files.push(file);

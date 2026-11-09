@@ -135,3 +135,24 @@ test('inventory rejects unsupported shell syntax, unmatched globs and duplicate 
   } }));
   assert.throws(() => inventoryFromTree(dir), /duplicate/);
 });
+
+test('inventory accepts a symlinked root but still rejects symlinked tree files', (t) => {
+  const dir = temporary(t);
+  const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const prefix = pkg.scripts.test.slice(0, pkg.scripts.test.indexOf('tests/golden/'));
+  const suffix = ' && npm run check:convergence';
+  mkdirSync(path.join(dir, 'tests/ci'), { recursive: true });
+  writeFileSync(path.join(dir, 'tests/ci/a.test.mjs'), '');
+  writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: {
+    test: `${prefix}tests/ci/*.test.mjs${suffix}`,
+  } }));
+  const alias = `${dir}-alias`;
+  symlinkSync(dir, alias, 'dir');
+  t.after(() => rmSync(alias, { force: true }));
+  assert.deepEqual(inventoryFromTree(alias), ['tests/ci/a.test.mjs']);
+  symlinkSync(
+    path.join(dir, 'tests/ci/a.test.mjs'),
+    path.join(dir, 'tests/ci/b.test.mjs')
+  );
+  assert.throws(() => inventoryFromTree(dir), /unsafe canonical test file/);
+});
