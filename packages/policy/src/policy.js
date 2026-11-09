@@ -390,7 +390,8 @@ export class Policy {
       if (c.kind !== 'system.service') return false;
       if (c.qualifier === '*') return true;
       return (
-        spec === c.qualifier || String(spec).startsWith(String(c.qualifier).replace(/\*$/, ''))
+        spec === c.qualifier ||
+        (c.qualifier.endsWith('*') && spec.startsWith(c.qualifier.slice(0, -1)))
       );
     });
     if (!ok) {

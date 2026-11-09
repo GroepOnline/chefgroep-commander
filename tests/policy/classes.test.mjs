@@ -41,6 +41,21 @@ test('trusted class is distinct and may grant secrets, restricted egress, servic
   );
 });
 
+test('system.service wildcard requires a trailing star; bare qualifiers match exactly', () => {
+  const policy = Policy.trusted({
+    principal: { id: 'svc-admin', kind: 'human' },
+    capabilities: ['system.service:docker', 'system.service:restart:user:commander-*'],
+  });
+  policy.assertService('docker');
+  policy.assertService('restart:user:commander-gateway.service');
+  assert.throws(() => policy.assertService('dockerd-evil'), PolicyDeniedError);
+  assert.throws(() => policy.assertService('docker.socket'), PolicyDeniedError);
+  assert.throws(
+    () => policy.assertService('restart:user:commander'),
+    PolicyDeniedError,
+  );
+});
+
 test('capability parser accepts ADR-0003 forms', () => {
   const cap = parseCapability('fs.read:/srv/foo/**');
   assert.equal(cap.kind, 'fs.read');
