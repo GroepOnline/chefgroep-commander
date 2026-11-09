@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "1b750ec2449048bf24043b32085aa1ea60fc37bd0a06c474d428266a474671ab",
+  "input_sha256": "7cadf6951ed190e4ea9cc5ae08d4590b26a717444b1db7380ca1c996af225d97",
   "source_files": 177,
-  "test_files": 223,
+  "test_files": 224,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -935,6 +935,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/deploy/export-state.test.mjs",
+      "label": "deploy/export-state.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/export-state.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/deploy/fleet-assignment.test.mjs",
       "label": "deploy/fleet-assignment.test.mjs",
       "kind": "test",
@@ -1519,10 +1527,10 @@
       "status": "source-verified"
     },
     {
-      "id": "test:tests/golden/config.test.mjs",
-      "label": "golden/config.test.mjs",
+      "id": "test:tests/golden/config-tool-boundary.test.mjs",
+      "label": "golden/config-tool-boundary.test.mjs",
       "kind": "test",
-      "source": "tests/golden/config.test.mjs",
+      "source": "tests/golden/config-tool-boundary.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2620,7 +2628,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 80
+          "line": 82
         }
       ]
     },
@@ -2632,7 +2640,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 80
+          "line": 82
         }
       ]
     },
@@ -4793,6 +4801,18 @@
       ]
     },
     {
+      "from": "test:tests/golden/config-tool-boundary.test.mjs",
+      "to": "module:packages/mcp-compat",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/golden/config-tool-boundary.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
       "from": "test:tests/graph/chain.test.mjs",
       "to": "module:packages/graph",
       "kind": "direct-test-import",
@@ -6180,7 +6200,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 367
+          "line": 369
         }
       ]
     },
@@ -6192,7 +6212,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 430
+          "line": 432
         }
       ]
     },
@@ -6204,7 +6224,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 292
+          "line": 294
         }
       ]
     },
@@ -6216,7 +6236,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 221
+          "line": 223
         }
       ]
     },
@@ -6228,7 +6248,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 147
+          "line": 149
         }
       ]
     },
@@ -6252,7 +6272,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 80
+          "line": 82
         }
       ]
     },
@@ -6264,7 +6284,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 327
+          "line": 329
         }
       ]
     },
