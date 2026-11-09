@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Workspace'
+  short_description: 'Inspect workspace state and coordinate safe changes'
+  default_prompt: 'Use $commander-workspace to inspect the selected device and workspace before a bounded change.'

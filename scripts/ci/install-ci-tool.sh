@@ -5,8 +5,16 @@ BIN_DIR="${COMMANDER_CI_BIN_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/commander-ci-to
 mkdir -p "$BIN_DIR"
 
 fetch() {
-  local url="$1" output="$2" sha256="$3"
-  curl --retry 4 --retry-all-errors --connect-timeout 15 --max-time 180 -fsSL "$url" -o "$output"
+  local url="$1" output="$2" sha256="$3" asset_api_url="${4:-}"
+  if ! curl --retry 4 --retry-max-time 180 --retry-all-errors --connect-timeout 15 --max-time 180 -fsSL "$url" -o "$output"; then
+    [[ -n "$asset_api_url" ]] || return 1
+    echo 'Primary CI tool download failed; trying the pinned official GitHub asset API.' >&2
+    rm -f "$output"
+    curl --retry 2 --retry-max-time 180 --retry-all-errors --connect-timeout 15 --max-time 180 -fsSL \
+      -H 'Accept: application/octet-stream' -H 'X-GitHub-Api-Version: 2022-11-28' \
+      "$asset_api_url" -o "$output" || return 1
+  fi
+  # Integrity failure is terminal; only transport failure may select another route.
   printf '%s  %s\n' "$sha256" "$output" | sha256sum --check --status
 }
 
@@ -15,7 +23,8 @@ install_actionlint() {
   archive="actionlint_${version}_linux_amd64.tar.gz"
   tmp="$(mktemp -d)"
   fetch "https://github.com/rhysd/actionlint/releases/download/v${version}/${archive}" \
-    "$tmp/$archive" 900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a
+    "$tmp/$archive" 900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a \
+    'https://api.github.com/repos/rhysd/actionlint/releases/assets/355827683'
   tar -xzf "$tmp/$archive" -C "$tmp" actionlint
   install -m 0755 "$tmp/actionlint" "$BIN_DIR/actionlint"
   rm -rf "$tmp"
@@ -27,7 +36,8 @@ install_gitleaks() {
   archive="gitleaks_${version}_linux_x64.tar.gz"
   tmp="$(mktemp -d)"
   fetch "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}" \
-    "$tmp/$archive" fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e
+    "$tmp/$archive" fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e \
+    'https://api.github.com/repos/gitleaks/gitleaks/releases/assets/239806983'
   tar -xzf "$tmp/$archive" -C "$tmp" gitleaks
   install -m 0755 "$tmp/gitleaks" "$BIN_DIR/gitleaks"
   rm -rf "$tmp"
@@ -57,16 +67,16 @@ PY
 }
 
 install_gh() {
-  local version=2.100.0 archive tmp arch checksum
+  local version=2.100.0 archive tmp arch checksum asset_id
   case "$(uname -m)" in
-    x86_64) arch=amd64; checksum=e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be ;;
-    aarch64) arch=arm64; checksum=ea4e7a581a32ccad6cc7923cb1576ac5859ba4b9a16ab22eb8f8a96e78e2e961 ;;
+    x86_64) arch=amd64; checksum=e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be; asset_id=542974264 ;;
+    aarch64) arch=arm64; checksum=ea4e7a581a32ccad6cc7923cb1576ac5859ba4b9a16ab22eb8f8a96e78e2e961; asset_id=542974279 ;;
     *) echo 'unsupported gh tool architecture' >&2; return 1 ;;
   esac
   archive="gh_${version}_linux_${arch}.tar.gz"
   tmp="$(mktemp -d)"
   fetch "https://github.com/cli/cli/releases/download/v${version}/${archive}" \
-    "$tmp/$archive" "$checksum"
+    "$tmp/$archive" "$checksum" "https://api.github.com/repos/cli/cli/releases/assets/${asset_id}"
   tar -xzf "$tmp/$archive" -C "$tmp"
   install -m 0755 "$tmp/gh_${version}_linux_${arch}/bin/gh" "$BIN_DIR/gh"
   rm -rf "$tmp"

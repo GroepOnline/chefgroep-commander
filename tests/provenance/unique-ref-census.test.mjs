@@ -14,6 +14,7 @@ import {
   assertUniqueSurfaces,
   classifyUniqueRefs,
   isCursorPluginRemote,
+  isOperationalRef,
   listOriginRefs,
   naiveUniqueness,
 } from '../../scripts/classify-unique-refs.mjs';
@@ -247,6 +248,10 @@ function buildCensusRepo() {
   fs.appendFileSync(path.join(dir, 'README-renamed'), 'new behavior\n');
   commitAll(dir, 'rename plus additive behavior');
 
+  git(dir, ['checkout', '-q', '--orphan', 'ci-failure-ledger']);
+  writeFile(dir, 'ledger/failures.json', '{"runs":["retained-operational-evidence"]}\n');
+  commitAll(dir, 'independent workflow data');
+
   git(dir, ['checkout', '-q', 'main']);
   return dir;
 }
@@ -270,6 +275,7 @@ const FIXTURE_REFS = [
   'stale/graph-only-rewrite',
   'stale/no-unique-diff',
   'cursor/plugin-land-8400',
+  'ci-failure-ledger',
 ];
 
 const FIXTURE_PRS = {
@@ -329,9 +335,7 @@ test('feat/async-execution-runtime is class B at eight ahead because FOUNDATION 
 
 test('a multi-commit branch whose only remaining diff is generated graph output is class B', () => {
   const row = byRef(fixtureResult.refs).get('stale/graph-only-rewrite');
-  const ahead = Number(
-    git(fixtureDir, ['rev-list', '--count', 'main..stale/graph-only-rewrite'])
-  );
+  const ahead = Number(git(fixtureDir, ['rev-list', '--count', 'main..stale/graph-only-rewrite']));
   assert.ok(ahead >= 3, 'fixture stays ahead so commit count alone would look unique');
   assert.equal(row.class, 'B');
   assert.equal(row.disposition, 'leftover');
@@ -412,6 +416,27 @@ test('recovery/20260911/execution-workspace-adapter-74bf5a88 is class C even if 
   assert.equal(row.disposition, 'preserve');
   assert.equal(row.pruneEligible, false);
   assert.match(row.reason, /recovery/i);
+});
+
+test('CI ledger is preserved before diffing even when it has no product merge base', () => {
+  const mergeBase = spawnSync('git', ['-C', fixtureDir, 'merge-base', 'main', 'ci-failure-ledger']);
+  assert.equal(mergeBase.status, 1, 'fixture must have independent operational history');
+  for (const ref of [
+    'ci-failure-ledger',
+    'origin/ci-failure-ledger',
+    'refs/heads/ci-failure-ledger',
+    'refs/remotes/origin/ci-failure-ledger',
+  ]) {
+    const [row] = classifyFixture(fixtureDir, { refs: [ref] }).refs;
+    assert.equal(isOperationalRef(ref), true);
+    assert.equal(row.class, 'C');
+    assert.equal(row.disposition, 'preserve');
+    assert.equal(row.pruneEligible, false);
+    assert.equal(row.landCandidate, false);
+    assert.equal(row.stats, null);
+    assert.match(row.reason, /operational data.*CI/);
+  }
+  assert.equal(isOperationalRef('fix/ci-failure-ledger'), false);
 });
 
 test('fix/daytona-computer-use-readiness is class A hold-without-PR, not a missing-PR defect', () => {

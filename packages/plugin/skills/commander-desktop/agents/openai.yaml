@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Desktop'
+  short_description: 'Capture consented desktop evidence privately'
+  default_prompt: 'Use $commander-desktop to capture bounded desktop evidence from the explicitly selected device.'

@@ -15,15 +15,18 @@ The read-only readiness check accepts an existing same-version tag on an ancesto
 ## Cut sequence
 
 1. Merge the release-candidate PR to `main`. Note the merge commit SHA. Squash rewrites SHAs, so never tag a PR head.
-2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. The tag push performs the isolated OCI build/verification only; it does not enter the trusted publisher lane.
-3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. The workflow builds the immutable tag twice on the OCI pool. The trusted publisher first checks out the exact protected-main dispatch SHA and proves the requested tag is its ancestor using inline workflow code; only then may it check out or execute tag-owned repository scripts. It downloads that same dispatch run's artifacts and does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
-4. A blank manual dispatch and a successful push to `main` remain build-only preview/smoke runs. They cannot publish. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
+2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. A tag push does not start another build; the required source/native gates and exact-head artifact install/MCP smoke already ran in `CI`.
+3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. A lightweight preflight verifies main, version, tag ownership and ancestry before either architecture is queued. Both builds receive the resolved immutable source SHA and independently build it twice on OCI. The trusted publisher separately checks out the exact protected-main dispatch SHA and proves the requested tag is its ancestor using inline workflow code; only then may it check out or execute tag-owned repository scripts. It downloads that same dispatch run's artifacts and does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
+4. A blank manual dispatch remains a build-only preview. Main pushes run normal CI without an additional four native release builds. Same-ref previews supersede older previews; publication is serialized by release tag and is never canceled by a newer preview. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
 
 Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
 determinism leg performs its own locked `npm ci`; two copies of one mutable
 `node_modules` cache are not independent evidence. The reusable dependency
 tree is a trusted build-user optimization for non-authoritative work, not an
 integrity-checked source for release provenance.
+The release workflow caches verified npm downloads and Cargo dependency data
+(registry/git); it never restores compiled targets, Cargo binaries or installed
+`node_modules` between the two reproducibility legs.
 
 Gates that fail closed:
 
@@ -92,6 +95,23 @@ ARM64 runs natively; AMD64 runs through distro QEMU. The image receipt records
 host architecture and which probe was emulated. Native AMD64 execution remains
 the OCI build lane's evidence. See [ADR-0022](adr/ADR-0022-bc-edge-rootless-publisher.md)
 and [publisher provisioning](../deploy/ci-runners/README.md#trusted-publisher).
+
+The secretless publisher smoke requires 4 GiB of free space as a baseline; passing
+it does not establish capacity for a cold dual-image publication. The release
+workflow additionally requires at least 8 GiB on the actual Docker-root and
+runner-temp filesystems before registry authentication. In the
+[v0.3.8 publication attempt](https://github.com/GroepOnline/chefgroep-commander/actions/runs/42458226707),
+the first cold full-Bookworm architecture consumed about 3 GiB. The 8 GiB admission
+budget reserves room for both architectures and headroom, but remains a conservative
+budget to validate in a complete cold run, not a proven upper bound.
+
+The image publisher rechecks the Docker-root, artifact and build-context filesystems
+before each architecture build (at least 4 GiB remaining) and before the first
+registry write (at least 1 GiB remaining). Failed or malformed disk observations
+stop publication. Both image probes must still pass before any registry write.
+Node-cache prewarming avoids repeating `setup-node`'s temporary download/extraction
+overhead and persistent tool-cache growth; it does not substitute for these image
+capacity checks. Normal publication performs no image/container/volume cleanup.
 
 Publication refuses to replace existing semver image tags, including architecture
 tags from a partial cut. A partial registry publication requires an explicit reviewed

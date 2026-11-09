@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Release'
+  short_description: 'Verify release, runtime and acceptance evidence'
+  default_prompt: 'Use $commander-release to verify the exact release identities and report each acceptance gate.'

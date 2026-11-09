@@ -1,20 +1,17 @@
-# patched-deps/braces-3.0.4-chef.0.tgz
+# Retired private braces patch
 
-Temporary patched build of `braces` (MIT, https://github.com/micromatch/braces).
+Retired on 2026-11-08 after GitHub withdrew
+[GHSA-vfj7-8cjw-p6xm / CVE-2026-93687](https://github.com/advisories/GHSA-vfj7-8cjw-p6xm)
+on 2026-10-23 at 12:53:02 UTC because it was not practically exploitable.
 
-- Base: braces@3.0.3 from the npm registry (latest published release).
-- Patch: lib/* changes from upstream PR https://github.com/micromatch/braces/pull/72
-  (head 28d440b5dd449dbf1fe6f3506cf94ecca4d02660) - depth guards in parse/compile/expand/stringify.
-- Fixes: CVE-2026-93687 / GHSA-vfj7-8cjw-p6xm (stack exhaustion via deeply nested patterns).
-  The advisory lists no patched version (`<= 3.0.3`), hence the version is bumped to 3.0.4-chef.0.
-- Reaches us via @daytona/sdk@0.207.0 -> fast-glob@3.3.3 -> micromatch@4.0.8 -> braces.
-- Wired in via root dependency `file:patched-deps/...` + `overrides.braces = "$braces"` in package.json.
-- Lives in `patched-deps/` (not `vendor/`, which holds upstream-desktop-commander) and is staged into
-  release artifacts by scripts/build-release-artifact.sh, scripts/build-runtime-from-source.sh and
-  scripts/runtime-deps.sh, because `npm ci` runs in an isolated dir that only gets package.json + lockfile.
-- tarball sha256: 3100dbec4164c04cc54d303259029e9aa07e4423e82c3f79dfc8b6b7d02a81bb
+The [official npm registry](https://registry.npmjs.org/braces/latest) still publishes
+`braces@3.0.3`; [upstream PR #72](https://github.com/micromatch/braces/pull/72) was closed
+without a release containing its depth guards. The root dependency and override now
+pin the official `3.0.3` tarball and registry integrity from `package-lock.json`.
+This replaces the obsolete private version in npm's audit payload. The dependency
+audit still fails for high and critical advisories; no advisory is suppressed.
 
-## Removal condition
-Delete this directory, the `braces` dependency and the `braces` override, and the `patched-deps` handling in the
-three scripts above, as soon as an upstream braces release > 3.0.3 containing the depth guard is published
-(or @daytona/sdk drops fast-glob). Then re-run `npm install` and `npm audit --audit-level=high`.
+Historical patch provenance: `braces@3.0.3` (MIT) plus upstream PR #72 at
+`28d440b5dd449dbf1fe6f3506cf94ecca4d02660`, with depth guards in
+parse/compile/expand/stringify. The removed `braces-3.0.4-chef.0.tgz` had SHA-256
+`3100dbec4164c04cc54d303259029e9aa07e4423e82c3f79dfc8b6b7d02a81bb`.

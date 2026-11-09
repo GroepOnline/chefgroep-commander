@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Targets'
+  short_description: 'Prepare owned ephemeral targets within budget'
+  default_prompt: 'Use $commander-targets to prepare the approved ephemeral target within the stated budget and lease.'
