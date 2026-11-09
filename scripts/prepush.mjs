@@ -4,7 +4,7 @@
 // .husky/pre-push. There is no skip flag by design: fix the environment or the
 // code, do not bypass the check. Existing tests are run, never modified.
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -145,12 +145,34 @@ function record(entries) {
   appendFileSync(path.join(dir, 'prepush-failures.jsonl'), lines);
 }
 
+// The pre-push hook receives "<local ref> <local sha> <remote ref> <remote sha>"
+// on stdin. The remote sha is the exact pre-image the latch must compare
+// against; a new branch (all zeros) has no pre-image. Falls back to null when
+// run manually, where the script uses the remote-tracking ref instead.
+export function parsePushLine(line) {
+  const parts = String(line).trim().split(/\s+/);
+  const remoteSha = parts[3] ?? '';
+  if (!/^[0-9a-f]{40}$/.test(remoteSha) || /^0+$/.test(remoteSha)) return null;
+  return remoteSha;
+}
+
+function pushedRemoteSha() {
+  if (process.stdin.isTTY) return null;
+  try {
+    const line = readFileSync(0, 'utf8').split('\n').find(Boolean) ?? '';
+    return parsePushLine(line);
+  } catch {
+    return null;
+  }
+}
+
 export function main(argv = process.argv.slice(2)) {
   const all = argv.includes('--all');
   const changed = changedFiles();
   // Undeterminable scope (no main ref) widens to the full suite rather than
   // silently skipping tests; jq is required only when a tests/ci file can run.
   const tests = all ? null : changed && focusedTests(changed);
+  const remotePre = pushedRemoteSha();
   const problems = preflight({ checkJq: jqRequired(all, tests) });
   if (problems.length) {
     for (const p of problems) console.error(`prepush: ${p}`);
@@ -158,6 +180,14 @@ export function main(argv = process.argv.slice(2)) {
     return 1;
   }
   const checks = [
+    {
+      cls: 'quality/merge-integrity',
+      cmd: [
+        'node',
+        'scripts/check-merge-integrity.mjs',
+        ...(remotePre ? ['--pre', remotePre] : []),
+      ],
+    },
     { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
