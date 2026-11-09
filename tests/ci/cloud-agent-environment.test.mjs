@@ -82,6 +82,11 @@ test('Cloud install bootstraps portable CE skills and optional ChefGroep meta-sk
   const ceSync = fs.readFileSync(path.join(ROOT, 'scripts/sync-ce-portable-skills.sh'), 'utf8');
   assert.match(ceSync, /EveryInc\/compound-engineering-plugin/);
   assert.match(ceSync, /\.agents\/skills/);
+  assert.match(
+    ceSync,
+    /rev-parse HEAD/,
+    'pin checkout must verify HEAD == PIN instead of falling back to a branch tip'
+  );
   assert.doesNotMatch(ceSync, /cursor-grok-/);
   const chefSync = fs.readFileSync(path.join(ROOT, 'scripts/sync-chefgroep-skills.sh'), 'utf8');
   assert.match(chefSync, /CHEFGROEP_SKILLS_REPO/);
