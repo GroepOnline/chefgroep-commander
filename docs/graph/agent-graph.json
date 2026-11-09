@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "f455f08581c2f2a930e93f82dc68a8798859a7b28e573b46ae95d651848d20fc",
+  "input_sha256": "0e1842528a0afc291d5eba49217eb816432109073bea18229d1869bbe9c3eb9a",
   "source_files": 177,
-  "test_files": 223,
+  "test_files": 224,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -931,6 +931,14 @@
       "label": "deploy/doctor-health.test.mjs",
       "kind": "test",
       "source": "tests/deploy/doctor-health.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/export-state.test.mjs",
+      "label": "deploy/export-state.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/export-state.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
