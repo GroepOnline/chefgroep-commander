@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { decideServiceScope } from '../../deploy/linux/service-scope.mjs';
+import { writeInstallerArtifact } from './fixtures/installer-artifact.mjs';
 
 const root = process.cwd();
 const sha = 'b'.repeat(40);
@@ -30,29 +30,7 @@ function systemFixture(overrides = {}) {
 }
 
 function sourceArtifact(dir) {
-  const stage = path.join(dir, 'stage');
-  fs.mkdirSync(path.join(stage, 'deploy', 'linux'), { recursive: true });
-  fs.writeFileSync(path.join(stage, 'release-manifest.json'), `${JSON.stringify({
-    schema_version: 1,
-    product: 'chefgroep-commander',
-    git_sha: sha,
-  })}\n`);
-  for (const name of ['ensure-runtime-env.mjs', 'chefgroep-commander.service']) {
-    fs.copyFileSync(path.join(root, 'deploy', 'linux', name), path.join(stage, 'deploy', 'linux', name));
-  }
-  const listed = [
-    'release-manifest.json',
-    'deploy/linux/ensure-runtime-env.mjs',
-    'deploy/linux/chefgroep-commander.service',
-  ];
-  const sums = spawnSync('sha256sum', listed, { cwd: stage, encoding: 'utf8' });
-  assert.equal(sums.status, 0, sums.stderr);
-  fs.writeFileSync(path.join(stage, 'SHA256SUMS'), sums.stdout);
-  const artifact = path.join(dir, 'artifact.tar.gz');
-  const packed = spawnSync('tar', ['-czf', artifact, '-C', stage, '.'], { encoding: 'utf8' });
-  assert.equal(packed.status, 0, packed.stderr);
-  const hash = crypto.createHash('sha256').update(fs.readFileSync(artifact)).digest('hex');
-  return { artifact, hash };
+  return writeInstallerArtifact({ root, sha, dir });
 }
 
 function installHome() {

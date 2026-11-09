@@ -6,6 +6,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { buildTest } from '../helpers.mjs';
+import { COMMANDERD_STUB, writeInstallerArtifact } from './fixtures/installer-artifact.mjs';
 
 const root = process.cwd();
 function run(command, args, env = {}) {
@@ -48,22 +49,26 @@ function buildNative(sha, dir, nativeTarget = target(), body, glibcRequired = '2
 
 const installerArtifacts = new Map();
 
-// Installer tests need independent copies, not another identical archive build.
-// The builder/determinism tests below continue to call buildNative directly.
+// Installer/cutover tests only need an artifact that satisfies the installer
+// contract; a shared minimal fixture gives each test an independent mutable
+// copy without another full git-archive + npm-ci + gzip build. The
+// builder/determinism tests below continue to call buildNative directly.
 function installerArtifact(sha, dir, nativeTarget = target()) {
   const key = `${sha}:${nativeTarget}`;
   let cached = installerArtifacts.get(key);
   if (!cached) {
-    const built = buildNative(sha, dir, nativeTarget);
+    const built = writeInstallerArtifact({ root, sha, dir, nativeTarget });
+    const binary = path.join(dir, 'commanderd');
+    fs.writeFileSync(binary, COMMANDERD_STUB, { mode: 0o755 });
     cached = {
       name: path.basename(built.artifact),
       bytes: fs.readFileSync(built.artifact),
       sidecar: fs.readFileSync(`${built.artifact}.sha256`),
-      binary: fs.readFileSync(built.binary),
+      binary: fs.readFileSync(binary),
       hash: built.hash,
     };
     installerArtifacts.set(key, cached);
-    return built;
+    return { artifact: built.artifact, binary, hash: built.hash };
   }
   const artifact = path.join(dir, cached.name);
   const binary = path.join(dir, 'commanderd');
@@ -312,7 +317,13 @@ buildTest('cutover rejects native artifact above host GLIBC and loader-unusable 
   const loaderOut = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-loader-art-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-compat-home-'));
   try {
-    let built = buildNative(sha, glibcOut, nativeTarget, undefined, '99.99');
+    let built = writeInstallerArtifact({
+      root,
+      sha,
+      dir: glibcOut,
+      nativeTarget,
+      manifest: { linux_glibc_required: '99.99' },
+    });
     let result = run(
       'bash',
       [
@@ -326,12 +337,13 @@ buildTest('cutover rejects native artifact above host GLIBC and loader-unusable 
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /glibc requirement exceeds host compatibility/);
 
-    built = buildNative(
+    built = writeInstallerArtifact({
+      root,
       sha,
-      loaderOut,
+      dir: loaderOut,
       nativeTarget,
-      '#!/bin/sh\necho loader-failed >&2\nexit 1\n'
-    );
+      binaryBody: '#!/bin/sh\necho loader-failed >&2\nexit 1\n',
+    });
     result = run(
       'bash',
       [
@@ -357,10 +369,8 @@ buildTest('cutover rejects source-only and wrong-target artifacts', () => {
   const wrong = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-wrong-art-'));
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-art-home-'));
   try {
-    let result = run('bash', ['scripts/build-release-artifact.sh', sha, source]);
-    assert.equal(result.status, 0, result.stderr);
-    let info = artifactInfo(source);
-    result = run(
+    let info = writeInstallerArtifact({ root, sha, dir: source });
+    let result = run(
       'bash',
       [
         'deploy/linux/install-artifact.sh',
@@ -377,7 +387,7 @@ buildTest('cutover rejects source-only and wrong-target artifacts', () => {
       nativeTarget === 'x86_64-unknown-linux-gnu'
         ? 'aarch64-unknown-linux-gnu'
         : 'x86_64-unknown-linux-gnu';
-    info = buildNative(sha, wrong, wrongTarget);
+    info = writeInstallerArtifact({ root, sha, dir: wrong, nativeTarget: wrongTarget });
     result = run(
       'bash',
       [
@@ -406,10 +416,8 @@ buildTest(
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-release-home-'));
     const configRoot = path.join(home, '.config');
     try {
-      let result = run('bash', ['scripts/build-release-artifact.sh', sha, sourceOut]);
-      assert.equal(result.status, 0, result.stderr);
-      const source = artifactInfo(sourceOut);
-      result = run(
+      const source = writeInstallerArtifact({ root, sha, dir: sourceOut });
+      let result = run(
         'bash',
         [
           'deploy/linux/install-artifact.sh',
@@ -479,9 +487,7 @@ buildTest('source install fail-closes when the same SHA is already staged as nat
     const before = fs.readFileSync(envFile, 'utf8');
     assert.match(before, /^COMMANDER_COMMANDERD_BIN=/m);
 
-    result = run('bash', ['scripts/build-release-artifact.sh', sha, sourceOut]);
-    assert.equal(result.status, 0, result.stderr);
-    const source = artifactInfo(sourceOut);
+    const source = writeInstallerArtifact({ root, sha, dir: sourceOut });
     result = run(
       'bash',
       [
@@ -552,9 +558,7 @@ buildTest(
       let env = fs.readFileSync(path.join(configRoot, 'chefgroep-commander', 'env'), 'utf8');
       assert.match(env, /^COMMANDER_COMMANDERD_BIN=/m);
 
-      result = run('bash', ['scripts/build-release-artifact.sh', sourceSha, sourceOut]);
-      assert.equal(result.status, 0, result.stderr);
-      const source = artifactInfo(sourceOut);
+      const source = writeInstallerArtifact({ root, sha: sourceSha, dir: sourceOut });
       result = run(
         'bash',
         [
@@ -761,12 +765,13 @@ buildTest('same-SHA native reuse fail-closes when staged commanderd digest diver
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-reuse-home-'));
   const configRoot = path.join(home, '.config');
   try {
-    const first = buildNative(
+    const first = writeInstallerArtifact({
+      root,
       sha,
-      firstOut,
+      dir: firstOut,
       nativeTarget,
-      '#!/bin/sh\necho \"usage: commanderd fake-a\" >&2\nexit 2\n'
-    );
+      binaryBody: '#!/bin/sh\necho \"usage: commanderd fake-a\" >&2\nexit 2\n',
+    });
     let result = run(
       'bash',
       [
@@ -783,12 +788,13 @@ buildTest('same-SHA native reuse fail-closes when staged commanderd digest diver
     );
     assert.equal(result.status, 0, result.stderr);
 
-    const second = buildNative(
+    const second = writeInstallerArtifact({
+      root,
       sha,
-      secondOut,
+      dir: secondOut,
       nativeTarget,
-      '#!/bin/sh\necho \"usage: commanderd fake-b\" >&2\nexit 2\n'
-    );
+      binaryBody: '#!/bin/sh\necho \"usage: commanderd fake-b\" >&2\nexit 2\n',
+    });
     assert.notEqual(first.hash, second.hash);
     result = run(
       'bash',
@@ -928,19 +934,14 @@ buildTest(
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-tree-reuse-home-'));
     const configRoot = path.join(home, '.config');
     try {
-      const binary = fakeBinary(firstOut);
-      let result = run('bash', ['scripts/build-release-artifact.sh', sha, firstOut], {
-        COMMANDER_NATIVE_BINARY: binary,
-        COMMANDER_NATIVE_TARGET: nativeTarget,
-        COMMANDER_RUSTC_VERSION: 'rustc test',
-        COMMANDER_CARGO_VERSION: 'cargo test',
-        COMMANDER_GLIBC_REQUIRED: '2.17',
-        COMMANDER_NATIVE_BUILD_BACKEND: 'container',
-        COMMANDER_NATIVE_BUILD_IMAGE: `rust:first@sha256:${'a'.repeat(64)}`,
+      const first = writeInstallerArtifact({
+        root,
+        sha,
+        dir: firstOut,
+        nativeTarget,
+        manifest: { native_build_image: `rust:first@sha256:${'a'.repeat(64)}` },
       });
-      assert.equal(result.status, 0, result.stderr);
-      const first = artifactInfo(firstOut);
-      result = run(
+      let result = run(
         'bash',
         [
           'deploy/linux/install-artifact.sh',
@@ -953,20 +954,13 @@ buildTest(
       );
       assert.equal(result.status, 0, result.stderr);
 
-      const secondBinary = fakeBinary(secondOut);
-      fs.writeFileSync(secondBinary, fs.readFileSync(binary));
-      fs.chmodSync(secondBinary, 0o755);
-      result = run('bash', ['scripts/build-release-artifact.sh', sha, secondOut], {
-        COMMANDER_NATIVE_BINARY: secondBinary,
-        COMMANDER_NATIVE_TARGET: nativeTarget,
-        COMMANDER_RUSTC_VERSION: 'rustc test',
-        COMMANDER_CARGO_VERSION: 'cargo test',
-        COMMANDER_GLIBC_REQUIRED: '2.17',
-        COMMANDER_NATIVE_BUILD_BACKEND: 'container',
-        COMMANDER_NATIVE_BUILD_IMAGE: `rust:second@sha256:${'b'.repeat(64)}`,
+      const second = writeInstallerArtifact({
+        root,
+        sha,
+        dir: secondOut,
+        nativeTarget,
+        manifest: { native_build_image: `rust:second@sha256:${'b'.repeat(64)}` },
       });
-      assert.equal(result.status, 0, result.stderr);
-      const second = artifactInfo(secondOut);
       assert.notEqual(first.hash, second.hash);
       result = run(
         'bash',
@@ -1147,19 +1141,8 @@ buildTest(
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-symlink-reuse-home-'));
     const configRoot = path.join(home, '.config');
     try {
-      const binary = fakeBinary(out);
-      let result = run('bash', ['scripts/build-release-artifact.sh', sha, out], {
-        COMMANDER_NATIVE_BINARY: binary,
-        COMMANDER_NATIVE_TARGET: nativeTarget,
-        COMMANDER_RUSTC_VERSION: 'rustc test',
-        COMMANDER_CARGO_VERSION: 'cargo test',
-        COMMANDER_GLIBC_REQUIRED: '2.17',
-        COMMANDER_NATIVE_BUILD_BACKEND: 'container',
-        COMMANDER_NATIVE_BUILD_IMAGE: `rust:test@sha256:${'a'.repeat(64)}`,
-      });
-      assert.equal(result.status, 0, result.stderr);
-      const artifact = artifactInfo(out);
-      result = run(
+      const artifact = installerArtifact(sha, out, nativeTarget);
+      let result = run(
         'bash',
         [
           'deploy/linux/install-artifact.sh',
