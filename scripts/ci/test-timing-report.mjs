@@ -46,7 +46,9 @@ export function parseJunit(xml) {
 }
 
 function displayPath(file, root) {
-  if (!file) return '(unknown file)';
+  // Keep "no identity" distinct from a real path: a fabricated filename here
+  // would make a report look complete and let downstream tools treat it as one.
+  if (!file) return null;
   const relative = path.relative(root, file);
   return relative && !relative.startsWith('..') && !path.isAbsolute(relative) ? relative : file;
 }
@@ -74,8 +76,13 @@ export function summarize(cases, { root = process.cwd() } = {}) {
     files.set(file, entry);
   }
   const byFile = [...files.values()]
-    // Code-unit ordering is stable across runner locales/ICU versions.
-    .sort((a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+    // Code-unit ordering is stable across runner locales/ICU versions. Rows
+    // without file identity sort last so a real path is never displaced.
+    .sort(
+      (a, b) =>
+        b.seconds - a.seconds ||
+        (a.file === null ? 1 : b.file === null ? -1 : a.file < b.file ? -1 : a.file > b.file ? 1 : 0)
+    )
     .map((entry) => ({
       ...entry,
       seconds: round(entry.seconds),
@@ -121,8 +128,10 @@ export function renderMarkdown(
     '| --- | ---: | ---: | --- | ---: |'
   );
   for (const entry of summary.by_file.slice(0, top)) {
+    // Rendered here only; the JSON keeps null so a missing identity stays visible.
+    const label = entry.file === null ? '(no file identity)' : entry.file;
     lines.push(
-      `| ${cell(entry.file)} | ${entry.tests} | ${entry.seconds} | ${cell(entry.slowest?.name ?? '')} | ${entry.slowest?.seconds ?? ''} |`
+      `| ${cell(label)} | ${entry.tests} | ${entry.seconds} | ${cell(entry.slowest?.name ?? '')} | ${entry.slowest?.seconds ?? ''} |`
     );
   }
   return `${lines.join('\n')}\n`;

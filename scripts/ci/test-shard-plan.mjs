@@ -66,7 +66,16 @@ export function planShards(timing, inventory, count) {
   const seen = new Set();
   let total = 0;
   const rows = timing.by_file.map((row) => {
-    if (!row || !safePath(row.file)) throw new Error('blank or unsafe timing path');
+    // A report whose testcases carried no file identity collapses into one row
+    // with no usable path. That is a runtime/reporter problem, not bad input,
+    // so name it instead of reporting a generic path failure.
+    if (!row || row.file === undefined || row.file === null || row.file === '') {
+      throw new Error(
+        'timing rows carry no file identity: the JUnit testcases had no file attribute, ' +
+          'which requires a Node.js runtime whose junit reporter emits it'
+      );
+    }
+    if (!safePath(row.file)) throw new Error(`unsafe timing path ${JSON.stringify(row.file)}`);
     if (!expected.has(row.file)) throw new Error('unknown timing file');
     if (seen.has(row.file)) throw new Error('duplicate timing file');
     seen.add(row.file);

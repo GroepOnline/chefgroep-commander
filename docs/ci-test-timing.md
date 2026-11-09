@@ -33,6 +33,33 @@ lanes separate and do not infer wall-clock speedup from summed testcase time
 (nested tests may overlap). No measured timings are committed here, no weights
 are guessed, and no test selection/build-once artifact routing changes.
 
+## Per-file identity needs a runtime that emits it
+
+A JUnit `testcase` only carries the `file` attribute from the Node.js line that
+added it (nodejs/node#59432, commit `f0aa073`, landed for 24.x). Older runtimes
+emit `classname` and `time` but no `file`, so every testcase collapses into one
+row with no path and no time can be attributed to a file.
+
+Measured on PR #505, run `42560237630` (2026-11-09, head `dca2c21`, attempt 1,
+runner `commander-ci-oci-h2qr4-runner-bk7cx`): the `node-tests` job pins
+**Node 22.23.2**, and its uploaded `node-tests-timing.json` held exactly one row,
+`(unknown file)`, covering all 1798 testcases. The same canonical command locally
+on **Node 24.22.1** produced 223 rows with absolute file paths. The runner and the
+artifact upload are healthy; the runtime is the limiting factor.
+
+Consequences, in order:
+
+1. Never derive per-file weights from a report without file identity. The planner
+   now reports "timing rows carry no file identity" for this case instead of a
+   generic path error.
+2. A usable corpus needs a job running the suite on a runtime whose junit reporter
+   emits `file`, with its own recorded runtime, exact SHA and attempt. Do not move
+   the canonical `node-tests` job off its pinned version to obtain one: that job
+   also proves the supported runtime. A separate timing lane is the honest shape
+   and needs its own cost and admission decision.
+3. Even a complete, provenance-bound corpus stays advisory. Shard selection must
+   still be reviewed and measured on its own before any routing change.
+
 ## Offline inventory audit and dry-run plan
 
 `scripts/ci/test-shard-plan.mjs` accepts exactly one reporter JSON and derives

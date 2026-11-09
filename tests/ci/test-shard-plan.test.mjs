@@ -44,7 +44,13 @@ test('reject malformed, incomplete, duplicate, unknown and unsafe rows', () => {
   assert.throws(() => planShards(timing([]), files, 1), /missing/);
   assert.throws(() => planShards(timing([timing().by_file[0], timing().by_file[0]]), files, 1), /duplicate/);
   assert.throws(() => planShards(timing([{ file: 'tests/ci/unknown.test.mjs', seconds: 1 }]), files, 1), /unknown/);
-  for (const file of ['', ' ', '../a.test.mjs', '/tmp/a.test.mjs', 'tests\\a.test.mjs',
+  // A report whose testcases had no file attribute collapses into a row with no
+  // path. That is the runtime/reporter failure seen with CI's Node 22 junit
+  // reporter, and it must be named, not reported as an unsafe path.
+  for (const file of [undefined, null, '']) {
+    assert.throws(() => planShards(timing([{ file, seconds: 0 }]), files, 1), /no file identity/);
+  }
+  for (const file of [' ', '../a.test.mjs', '/tmp/a.test.mjs', 'tests\\a.test.mjs',
     'tests//a.test.mjs', 'tests/./a.test.mjs', 'tests/a;echo.test.mjs', 'tests/a\n.test.mjs']) {
     assert.throws(() => planShards(timing([{ file, seconds: 0 }]), files, 1), /unsafe/);
   }

@@ -100,7 +100,7 @@ test('equal file timings use locale-independent ordering regardless of input ord
   );
 });
 
-test('summarize keeps paths outside the root absolute and labels a missing file attribute', () => {
+test('summarize keeps paths outside the root absolute and never fabricates a missing file path', () => {
   const summary = summarize(
     [
       { name: 'a', file: '/elsewhere/x.test.mjs', seconds: 1 },
@@ -108,10 +108,25 @@ test('summarize keeps paths outside the root absolute and labels a missing file 
     ],
     { root }
   );
+  // A fabricated filename would read as complete evidence; null keeps the gap visible.
   assert.deepEqual(
     summary.by_file.map((entry) => entry.file),
-    ['(unknown file)', '/elsewhere/x.test.mjs']
+    [null, '/elsewhere/x.test.mjs']
   );
+  const tied = summarize(
+    [
+      { name: 'b', file: null, seconds: 1 },
+      { name: 'a', file: '/elsewhere/x.test.mjs', seconds: 1 },
+    ],
+    { root }
+  );
+  assert.deepEqual(
+    tied.by_file.map((entry) => entry.file),
+    ['/elsewhere/x.test.mjs', null]
+  );
+  const markdown = renderMarkdown(summary, { title: 'timing' });
+  assert.match(markdown, /\(no file identity\)/);
+  assert.doesNotMatch(markdown, /unknown file/);
 });
 
 test('overBudget flags only files above a positive budget', () => {
