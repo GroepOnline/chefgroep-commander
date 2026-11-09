@@ -504,6 +504,11 @@ export class AuditStore {
 }
 
 export function verifyAuditFile(dbPath) {
+  // Fail closed on a missing path: opening would fabricate an empty DB
+  // whose vacuously-valid chain would pass tamper-via-delete.
+  if (!fs.existsSync(dbPath)) {
+    return { ok: false, missing: true, count: 0 };
+  }
   const store = new AuditStore({ path: dbPath });
   try {
     return store.verifyChain();
