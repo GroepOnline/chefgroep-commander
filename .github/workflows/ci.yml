@@ -186,6 +186,8 @@ jobs:
       - name: Install isolated Cloudflare MCP dependencies
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Canonical Node test suite
+        env:
+          COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit.xml
         run: npm test
       - name: Restart persistence race regression
         run: |
@@ -193,6 +195,28 @@ jobs:
             echo "restart regression attempt $attempt"
             node --test tests/jobs/restart.test.mjs
           done
+      # Timing is observability for shard planning and per-file budgets; a
+      # report or artifact-service failure must never block the merge gate.
+      - name: Test timing report
+        if: ${{ !cancelled() }}
+        run: |
+          node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-tests-junit.xml" \
+            --events "$RUNNER_TEMP/node-tests-junit.xml.events.jsonl" \
+            --title 'node-tests timing' --file-budget-seconds 150 \
+            --summary "$GITHUB_STEP_SUMMARY" --json "$RUNNER_TEMP/node-tests-timing.json" \
+            || echo '::warning title=Test timing::timing report failed; see this step log'
+      - name: Upload test timing
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: node-tests-timing-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/node-tests-junit.xml
+            ${{ runner.temp }}/node-tests-junit.xml.events.jsonl
+            ${{ runner.temp }}/node-tests-timing.json
+          if-no-files-found: ignore
+          retention-days: 30
 
   node-compat:
     # Both runner slots share two vCPUs. Avoid competing full Node suites.
@@ -245,6 +269,8 @@ jobs:
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Verify minimum supported Node runtime
         if: needs.pr-policy.outputs.lane == 'code'
+        env:
+          COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-compat-junit.xml
         run: |
           node --version | grep -F 'v22.22.1'
           node - <<'NODE'
@@ -254,6 +280,14 @@ jobs:
           console.log('FTS5_OK');
           NODE
           npm test
+      - name: Test timing report
+        if: ${{ !cancelled() && needs.pr-policy.outputs.lane == 'code' }}
+        run: |
+          node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-compat-junit.xml" \
+            --events "$RUNNER_TEMP/node-compat-junit.xml.events.jsonl" \
+            --title 'node-compat timing' --file-budget-seconds 150 \
+            --summary "$GITHUB_STEP_SUMMARY" \
+            || echo '::warning title=Test timing::timing report failed; see this step log'
 
   native:
     needs: [pr-policy, quality, security]
