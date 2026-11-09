@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const script = fileURLToPath(new URL('../../scripts/check-merge-integrity.mjs', import.meta.url));
+
+function fixture(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-integrity-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, {
+      cwd: dir,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+  // A conflicting merge exits 1; the fixture resolves it afterwards.
+  const gitAllow = (...args) => spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.email', 'fixture@example.invalid');
+  git('config', 'user.name', 'fixture');
+  const write = (name, text) => fs.writeFileSync(path.join(dir, name), text);
+  const commit = (message) => {
+    git('add', '-A');
+    git('commit', '-q', '-m', message);
+    return git('rev-parse', 'HEAD');
+  };
+  const run = (pre, ...extra) =>
+    spawnSync(process.execPath, [script, '--pre', pre, ...extra], { cwd: dir, encoding: 'utf8' });
+  return { dir, git, gitAllow, write, commit, run };
+}
+
+test('rewrite that keeps the branch change passes', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.write('c.txt', 'base\n');
+  f.commit('base');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours');
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.write('a.txt', 'ours\n');
+  f.write('c.txt', 'base\n');
+  f.commit('ours replayed');
+  const result = f.run(pre);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /merge-integrity: ok/);
+});
+
+test('rewrite that reverts the branch change fails', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours');
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.write('a.txt', 'base\n');
+  f.write('d.txt', 'unrelated\n');
+  f.commit('reverted');
+  const result = f.run(pre);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /LOST a\.txt/);
+});
+
+test('rewrite to a third state warns but does not fail', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours');
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.write('a.txt', 'third\n');
+  f.commit('third');
+  assert.equal(f.run(pre).status, 0);
+  const strict = f.run(pre, '--strict');
+  assert.equal(strict.status, 1);
+  assert.match(strict.stderr, /review a\.txt/);
+});
+
+test('merge that replaces the branch change with the other side fails', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  f.git('checkout', '-q', '-b', 'ours');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours side');
+  f.git('checkout', '-q', 'main');
+  f.write('a.txt', 'theirs\n');
+  f.commit('theirs side');
+  f.git('checkout', '-q', 'ours');
+  f.gitAllow('merge', '--no-commit', '--no-ff', 'main');
+  f.write('a.txt', 'theirs\n');
+  f.git('add', '-A');
+  f.git('commit', '-q', '-m', 'merge takes theirs');
+  const result = f.run(pre);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /LOST a\.txt/);
+  assert.equal(f.run(pre, '--allow', 'a.txt').status, 0);
+});
+
+test('merge that keeps the branch change passes', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.write('c.txt', 'base\n');
+  f.commit('base');
+  f.git('checkout', '-q', '-b', 'ours');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours side');
+  f.git('checkout', '-q', 'main');
+  f.write('c.txt', 'theirs\n');
+  f.commit('theirs side');
+  f.git('checkout', '-q', 'ours');
+  f.git('merge', '-q', '--no-ff', '-m', 'merge main', 'main');
+  const result = f.run(pre);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /merge-integrity: ok/);
+});
+
+test('merge that combines both sides warns for review', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  f.git('checkout', '-q', '-b', 'ours');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours side');
+  f.git('checkout', '-q', 'main');
+  f.write('a.txt', 'theirs\n');
+  f.commit('theirs side');
+  f.git('checkout', '-q', 'ours');
+  f.gitAllow('merge', '--no-commit', '--no-ff', 'main');
+  f.write('a.txt', 'combined\n');
+  f.git('add', '-A');
+  f.git('commit', '-q', '-m', 'merge combines');
+  const result = f.run(pre);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /review a\.txt/);
+});
+
+test('missing upstream is a no-op', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  const result = spawnSync(process.execPath, [script], { cwd: f.dir, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /no upstream/);
+});

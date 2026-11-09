@@ -8,6 +8,7 @@ import {
   jqSatisfies,
   nodeSatisfies,
   parseJqVersion,
+  parsePushLine,
   testEnv,
 } from '../../scripts/prepush.mjs';
 
@@ -177,4 +178,13 @@ test('testEnv isolates the suite from host telemetry and APM injection', () => {
     ),
     false
   );
+});
+
+test('parsePushLine only accepts a real remote pre-image', () => {
+  const sha = 'a'.repeat(40);
+  const zero = '0'.repeat(40);
+  assert.equal(parsePushLine(`refs/heads/x ${sha} refs/heads/x ${sha}`), sha);
+  assert.equal(parsePushLine(`refs/heads/x ${sha} refs/heads/x ${zero}`), null);
+  assert.equal(parsePushLine(''), null);
+  assert.equal(parsePushLine('not a push line'), null);
 });
