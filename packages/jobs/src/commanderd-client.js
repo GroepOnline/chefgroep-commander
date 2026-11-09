@@ -142,16 +142,20 @@ export class CommanderdClient {
   }
 
   async close() {
-    this.closed = true;
-    if (!this.child) return;
+    if (this.closed) return;
+    const child = this.child;
+    if (!child || child.exitCode != null) {
+      this.closed = true;
+      return;
+    }
     this.closing = true;
     try {
       await this.request('shutdown');
     } catch {
       // Process may already be gone; startup reconciliation covers native orphans.
     }
-    const child = this.child;
-    if (child?.stdin && !child.stdin.destroyed) child.stdin.end();
+    this.closed = true;
+    if (child.stdin && !child.stdin.destroyed) child.stdin.end();
   }
 
   killForTest(signal = 'SIGKILL') {
