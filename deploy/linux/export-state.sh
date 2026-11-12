@@ -19,6 +19,8 @@ if (( INCLUDE_SECRETS == 0 )); then
   # installer stores openai-tunnel-id/openai-tunnel-api-key/commander-gateway-bearer
   # under config/secrets/, and config/env can carry COMMANDER_MCP_TOKEN. None of
   # those names matched the previous *.key/*.pem/*token*/*secret* filter.
+  # The name patterns are deliberately broad: a false positive only drops
+  # non-secret state, while a false negative leaks a secret into the bundle.
   find "$STAGE/config" "$STAGE/state" -type f \( \
     -path "$STAGE/config/secrets/*" -o -path "$STAGE/state/secrets/*" \
     -o -iname '*token*' -o -iname '*secret*' -o -iname '*bearer*' \

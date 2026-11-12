@@ -199,7 +199,7 @@ test('preserve-directory-current moves a stopped directory current and refuses a
 test('isolated service-scope fails closed without an explicit fixture', () => {
   const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-scope-root-'));
   try {
-    // Whitelist env: an ambient COMMANDER_SERVICE_SCOPE_FIXTURE must not leak in.
+    // Allowlist env: an ambient COMMANDER_SERVICE_SCOPE_FIXTURE must not leak in.
     const isolated = { PATH: process.env.PATH, COMMANDER_TEST_ISOLATED: '1' };
     const missing = spawnSync(
       process.execPath,
