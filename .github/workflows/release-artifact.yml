@@ -482,10 +482,22 @@ jobs:
         if: always()
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
           # The published digests live in the registry; local copies only fill
           # the publisher disk and accumulate one pair per release, which is
           # what shrinks headroom below the next cold-publication gate.
-          [[ -n "${DOCKER_HOST:-}" ]] || exit 0
-          docker --host "$DOCKER_HOST" image prune --all --force
-          docker --host "$DOCKER_HOST" builder prune --force --keep-storage=256MB
+          # Same endpoint gate as the headroom check: never prune a foreign daemon.
+          # Do not require free space here — low-space failures still need reclaim.
+          uid="$(id -u)"
+          [[ -z "${DOCKER_CONTEXT:-}" && "${DOCKER_HOST:-}" = "unix:///run/user/${uid}/docker.sock" ]] || {
+            echo 'publisher cleanup: unexpected Docker endpoint; skipping reclaim' >&2
+            exit 0
+          }
+          # Publication already succeeded when we reach here after a green verify.
+          # A prune failure must warn, not flip the job to failed and invite a
+          # second publish of the same tag.
+          docker --host "$DOCKER_HOST" image prune --all --force \
+            || echo '::warning::Publisher image prune failed after publication.'
+          docker --host "$DOCKER_HOST" builder prune --force --keep-storage=256MB \
+            || echo '::warning::Publisher build-cache prune failed after publication.'
+          exit 0

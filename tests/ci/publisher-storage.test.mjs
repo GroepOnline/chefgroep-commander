@@ -98,8 +98,14 @@ test('publication reclaims local images only after provenance verification', () 
   assert.ok(verify >= 0 && cleanup > verify, 'cleanup must follow provenance verification');
   const block = workflow.slice(cleanup);
   assert.match(block, /if: always\(\)/);
+  assert.match(
+    block,
+    /\[\[ -z "\$\{DOCKER_CONTEXT:-\}" && "\$\{DOCKER_HOST:-\}" = "unix:\/\/\/run\/user\/\$\{uid\}\/docker\.sock" \]\]/
+  );
   assert.match(block, /image prune --all --force/);
   assert.match(block, /builder prune --force --keep-storage=256MB/);
+  assert.match(block, /::warning::Publisher image prune failed after publication\./);
+  assert.match(block, /::warning::Publisher build-cache prune failed after publication\./);
   assert.doesNotMatch(block, /system prune|volume prune|container prune|rm -rf/);
 });
 
