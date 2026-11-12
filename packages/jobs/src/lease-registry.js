@@ -99,9 +99,9 @@ export class LeaseRegistry {
     const existing = this.entries.get(resource_id);
     if (existing) {
       if (existing.owner_id === owner_id) {
-        // Re-acquire is the owner's keep-alive: refresh the expiry so a retried
-        // claim cannot strand the lease at its original deadline.
-        existing.expires_at_ms = this.now() + ttl_ms;
+        // Re-acquire is the owner's keep-alive: extend the expiry, but never
+        // shorten a longer lease granted by an earlier claim.
+        existing.expires_at_ms = Math.max(existing.expires_at_ms, this.now() + ttl_ms);
         this.#persist();
         return clone(existing);
       }

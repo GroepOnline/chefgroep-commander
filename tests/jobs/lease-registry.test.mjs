@@ -35,6 +35,19 @@ test('re-acquire by the same owner refreshes the lease expiry', () => {
   );
 });
 
+test('re-acquire never shortens an existing longer lease', () => {
+  let now = 1_000;
+  const leases = new LeaseRegistry({ now: () => now, defaultTtlMs: 100 });
+  const first = leases.acquire({ resource_id: 'job:job_long', owner_id: 'agent:a', ttl_ms: 10_000 });
+  now += 10;
+  const again = leases.acquire({ resource_id: 'job:job_long', owner_id: 'agent:a' });
+  assert.equal(again.expires_at_ms, first.expires_at_ms);
+  // Past the default TTL but before the original long deadline.
+  now = 1_100;
+  assert.equal(leases.reap().length, 0);
+  assert.equal(leases.get('job:job_long').lease_id, first.lease_id);
+});
+
 test('renew extends a finite lease and reap makes expiry fail closed', () => {
   let now = 5_000;
   const leases = new LeaseRegistry({ now: () => now, defaultTtlMs: 100 });
