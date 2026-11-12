@@ -89,7 +89,7 @@ test('Cloud install bootstraps portable CE skills and optional ChefGroep meta-sk
     /rev-parse HEAD/,
     'pin checkout must verify HEAD == PIN instead of falling back to a branch tip'
   );
-  assert.match(ceSync, /== "\$\{PIN\}"/, 'pin checkout must compare HEAD with PIN');
+  assert.ok(ceSync.includes('== "${PIN}"'), 'pin checkout must compare HEAD with PIN');
   assert.doesNotMatch(ceSync, /cursor-grok-/);
   const chefSync = fs.readFileSync(path.join(ROOT, 'scripts/sync-chefgroep-skills.sh'), 'utf8');
   assert.match(chefSync, /CHEFGROEP_SKILLS_REPO/);

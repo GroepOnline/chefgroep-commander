@@ -118,8 +118,12 @@ test('a snapshot timeout after spawn cancels the native job', async () => {
     async spawn(input) {
       calls.push(['spawn', input.job_id]);
     },
-    async writeStdin() {},
-    async closeStdin() {},
+    async writeStdin() {
+      // no stdin in this test
+    },
+    async closeStdin() {
+      // no stdin close needed in this test
+    },
     async snapshot() {
       throw new Error("commanderd request 'snapshot' timed out after 50ms");
     },
