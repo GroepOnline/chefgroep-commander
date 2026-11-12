@@ -478,3 +478,14 @@ jobs:
           [[ -e "$registry_home" ]] || exit 0
           [[ -d "$registry_home" ]] || { echo 'registry home is not a directory' >&2; exit 1; }
           rm -rf -- "$registry_home"
+      - name: Reclaim publisher image storage
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The published digests live in the registry; local copies only fill
+          # the publisher disk and accumulate one pair per release, which is
+          # what shrinks headroom below the next cold-publication gate.
+          [[ -n "${DOCKER_HOST:-}" ]] || exit 0
+          docker --host "$DOCKER_HOST" image prune --all --force
+          docker --host "$DOCKER_HOST" builder prune --force --keep-storage=256MB

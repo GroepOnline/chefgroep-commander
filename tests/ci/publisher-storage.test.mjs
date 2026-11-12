@@ -91,6 +91,18 @@ else if(cmd==='docker') {
     : [];
   return { ...result, calls, dfCalls, dockerRoot, runnerTemp: dir };
 }
+test('publication reclaims local images only after provenance verification', () => {
+  const workflow = read('release-artifact.yml');
+  const verify = workflow.indexOf('- name: Verify published artifact and image provenance');
+  const cleanup = workflow.indexOf('- name: Reclaim publisher image storage');
+  assert.ok(verify >= 0 && cleanup > verify, 'cleanup must follow provenance verification');
+  const block = workflow.slice(cleanup);
+  assert.match(block, /if: always\(\)/);
+  assert.match(block, /image prune --all --force/);
+  assert.match(block, /builder prune --force --keep-storage=256MB/);
+  assert.doesNotMatch(block, /system prune|volume prune|container prune|rm -rf/);
+});
+
 test('publisher workflows have identical storage gates and preserve smoke isolation', () => {
   assert.equal(extract('release-artifact.yml'), extract('release-publisher-smoke.yml'));
   const smoke = read('release-publisher-smoke.yml');
