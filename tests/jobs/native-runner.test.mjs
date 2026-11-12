@@ -109,6 +109,43 @@ function preparedRun(cwd) {
   };
 }
 
+test('a snapshot timeout after spawn cancels the native job', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-cancel-'));
+  const prepared = preparedRun(cwd);
+  const calls = [];
+  const client = {
+    requestTimeoutMs: 30_000,
+    async spawn(input) {
+      calls.push(['spawn', input.job_id]);
+    },
+    async writeStdin() {
+      // no stdin in this test
+    },
+    async closeStdin() {
+      // no stdin close needed in this test
+    },
+    async snapshot() {
+      throw new Error("commanderd request 'snapshot' timed out after 50ms");
+    },
+    async cancel(jobId, options) {
+      calls.push(['cancel', jobId, options]);
+      return { state: 'cancelled' };
+    },
+  };
+  try {
+    await assert.rejects(
+      () => runWithCommanderdClient({ client, prepared, timeoutMs: 1_000 }),
+      /'snapshot' timed out after 50ms/
+    );
+    assert.deepEqual(calls, [
+      ['spawn', 'job-overrun'],
+      ['cancel', 'job-overrun', { timeoutMs: 2_000 }],
+    ]);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 function processPresent(pid) {
   try {
     process.kill(pid, 0);

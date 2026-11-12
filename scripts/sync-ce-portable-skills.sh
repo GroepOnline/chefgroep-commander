@@ -22,6 +22,12 @@ else
   git -C "${CACHE}" checkout --force --quiet "${PIN}" 2>/dev/null || true
 fi
 
+# Fail closed: every checkout fallback above can leave HEAD on a branch tip.
+[[ "$(git -C "${CACHE}" rev-parse HEAD)" == "${PIN}" ]] || {
+  echo "ERROR: ${CACHE} HEAD is not the pinned commit ${PIN}" >&2
+  exit 1
+}
+
 copied=0
 shopt -s nullglob
 for src in "${CACHE}/skills"/ce-* "${CACHE}/skills/lfg"; do

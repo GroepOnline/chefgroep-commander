@@ -193,7 +193,22 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
   assert.ok(publisher.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
   assert.match(publisher, /ORG_URL="https:\/\/github\.com\/GroepOnline"/);
   assert.ok(publisher.includes('RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"'));
-  assert.match(publisher, /--url "\$2" --runnergroup "\$4" --token "\$5"/);
+  assert.match(publisher, /--url "\$2" --runnergroup "\$4" --name "\$3" --labels "\$5"/);
+  assert.doesNotMatch(
+    publisher,
+    /--token\b|\$\{1:-/,
+    'the registration token must never ride child-process argv (/proc/*/cmdline)'
+  );
+  assert.match(
+    publisher,
+    /IFS= read -r ACTIONS_RUNNER_INPUT_TOKEN/,
+    'runner v2.337 consumes the token from stdin via ACTIONS_RUNNER_INPUT_TOKEN'
+  );
+  assert.match(
+    publisher,
+    /printf '%s\\n' "\$RUNNER_TOKEN" \| runuser/,
+    'the token enters the publisher user only through the runuser stdin pipe'
+  );
   assert.doesNotMatch(publisher, /REPO_URL=/);
   assert.match(publisher, /service_name="\$\(cat "\$dir\/\.service"\)"/);
   assert.match(publisher, /bootstrap-runner-toolchain\.sh runner/);

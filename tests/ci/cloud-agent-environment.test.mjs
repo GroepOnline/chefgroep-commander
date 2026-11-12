@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const envPath = path.join(ROOT, '.cursor/environment.json');
@@ -82,6 +84,12 @@ test('Cloud install bootstraps portable CE skills and optional ChefGroep meta-sk
   const ceSync = fs.readFileSync(path.join(ROOT, 'scripts/sync-ce-portable-skills.sh'), 'utf8');
   assert.match(ceSync, /EveryInc\/compound-engineering-plugin/);
   assert.match(ceSync, /\.agents\/skills/);
+  assert.match(
+    ceSync,
+    /rev-parse HEAD/,
+    'pin checkout must verify HEAD == PIN instead of falling back to a branch tip'
+  );
+  assert.ok(ceSync.includes('== "${PIN}"'), 'pin checkout must compare HEAD with PIN');
   assert.doesNotMatch(ceSync, /cursor-grok-/);
   const chefSync = fs.readFileSync(path.join(ROOT, 'scripts/sync-chefgroep-skills.sh'), 'utf8');
   assert.match(chefSync, /CHEFGROEP_SKILLS_REPO/);
@@ -96,6 +104,38 @@ test('Cloud install bootstraps portable CE skills and optional ChefGroep meta-sk
     fs.existsSync(path.join(ROOT, '.cursor/skills/verify-chefgroep-commander/SKILL.md')),
     true
   );
+});
+
+test('portable CE skill sync fails closed when HEAD differs from PIN', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-sync-pin-'));
+  const bin = path.join(root, 'bin');
+  const home = path.join(root, 'home');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  const stub = path.join(bin, 'git');
+  fs.writeFileSync(stub, `#!/usr/bin/env bash
+set -e
+case " $* " in
+  *" clone "*) mkdir -p "$HOME/.cache/compound-engineering-plugin/.git" "$HOME/.cache/compound-engineering-plugin/skills/ce-one" "$HOME/.cache/compound-engineering-plugin/skills/lfg" ;;
+  *" rev-parse HEAD "*) echo 0000000000000000000000000000000000000000 ;;
+  *) exit 0 ;;
+esac
+`, { mode: 0o700 });
+  try {
+    const result = spawnSync('bash', [path.join(ROOT, 'scripts/sync-ce-portable-skills.sh')], {
+      cwd: ROOT,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: home,
+        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+      },
+    });
+    assert.notEqual(result.status, 0, 'a mismatched HEAD must fail the install');
+    assert.match(result.stderr, /HEAD is not the pinned commit/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('Gateway terminal wires opt-in bearer auth from COMMANDER_MCP_TOKEN', () => {
