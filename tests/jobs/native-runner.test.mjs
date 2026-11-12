@@ -349,8 +349,12 @@ const fs = require('node:fs');
 fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
 const mode = ${JSON.stringify(mode)};
 if (mode === 'early-exit') process.exit(0);
+// Preopen the receipt: the handler must need one write, never open+write.
+// A loaded runner can preempt the handler between open and write past the
+// parent's SIGKILL grace, leaving an empty file and a false failure.
+const signals = fs.openSync(${JSON.stringify(signalFile)}, 'a');
 process.on('SIGTERM', () => {
-  fs.appendFileSync(${JSON.stringify(signalFile)}, 'SIGTERM\\n');
+  fs.writeSync(signals, 'SIGTERM\\n');
   if (mode === 'watchdog-exit') process.exit(0);
 });
 if (mode === 'closed-stdin-live') fs.closeSync(0);
