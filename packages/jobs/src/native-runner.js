@@ -95,33 +95,46 @@ export async function runWithCommanderdClient({
     throw new Error('prepared command or executable is required');
   const startedAt = Date.now();
   await client.spawn(prepared);
-  if (prepared.stdin != null) await client.writeStdin(prepared.job_id, prepared.stdin);
-  await client.closeStdin(prepared.job_id);
-  for (;;) {
-    const snapshot = await client.snapshot(prepared.job_id);
-    const durationMs = Date.now() - startedAt;
-    if (snapshot.state !== 'running') {
-      return runResultFromNative(snapshot, {
-        waitReason: 'exit',
-        durationMs,
-        cwd: prepared.cwd,
-        host,
-        auditStore,
-        principal,
-      });
+  try {
+    if (prepared.stdin != null) await client.writeStdin(prepared.job_id, prepared.stdin);
+    await client.closeStdin(prepared.job_id);
+    for (;;) {
+      const snapshot = await client.snapshot(prepared.job_id);
+      const durationMs = Date.now() - startedAt;
+      if (snapshot.state !== 'running') {
+        return runResultFromNative(snapshot, {
+          waitReason: 'exit',
+          durationMs,
+          cwd: prepared.cwd,
+          host,
+          auditStore,
+          principal,
+        });
+      }
+      if (durationMs >= timeoutMs) {
+        const cancelled = await client.cancel(prepared.job_id);
+        return runResultFromNative(cancelled, {
+          waitReason: 'timeout',
+          durationMs: Date.now() - startedAt,
+          cwd: prepared.cwd,
+          host,
+          auditStore,
+          principal,
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
     }
-    if (durationMs >= timeoutMs) {
-      const cancelled = await client.cancel(prepared.job_id);
-      return runResultFromNative(cancelled, {
-        waitReason: 'timeout',
-        durationMs: Date.now() - startedAt,
-        cwd: prepared.cwd,
-        host,
-        auditStore,
-        principal,
+  } catch (error) {
+    // spawn succeeded, so a stalled snapshot (or stdin) must not leave the
+    // native job running after the caller sees a rejection.
+    try {
+      await client.cancel(prepared.job_id, {
+        timeoutMs: Math.min(Number(client.requestTimeoutMs) || 2_000, 2_000),
       });
+    } catch {
+      // The supervisor may already be gone; preserve the original error.
     }
-    await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
+    throw error;
   }
 }
 
