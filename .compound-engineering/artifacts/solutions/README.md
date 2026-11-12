@@ -17,4 +17,4 @@ Learnings:
 - `release/version-bump-required-when-the-version-tag-exists.md` — `readiness` fails when product source changes after the version's own tag; bump every synced manifest, then verify with `scripts/ci/release-tag-ownership.mjs`
 - `ci/ci-failure-ledger-collapses-duplicates-by-rest-title.md` — ledger dedup must use the REST issue list (search misses `(...)` titles); the close cap is explicit and the deferred remainder is reported
 - `ci/git-auto-maintenance-races-fixture-cleanup.md` — a successful fixture commit starts detached `git maintenance run --auto` (git ≥2.47) that races recursive cleanup; set `maintenance.auto=false` in the fixture, keep cleanup strict
-- `ci/sigterm-receipt-created-before-written.md` — a fixture that appends in its SIGTERM handler can be starved between open and write past the 250 ms SIGKILL grace; preopen the receipt and issue one `writeSync`
+- `ci/sigterm-receipt-created-before-written.md` — a 250 ms SIGKILL grace is shorter than a busy runner needs to schedule a signal handler; raise the grace, expose a bounded test override, and preopen the receipt

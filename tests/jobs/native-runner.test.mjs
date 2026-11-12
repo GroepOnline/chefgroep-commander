@@ -331,6 +331,29 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   }
 );
 
+test('the kill grace is a bounded integer', () => {
+  assert.throws(
+    () =>
+      runWithCommanderd({
+        commanderdPath: process.execPath,
+        statePath: path.join(os.tmpdir(), 'commander-kill-grace.json'),
+        prepared: preparedRun(os.tmpdir()),
+        killGraceMs: -1,
+      }),
+    /killGraceMs must be an integer between 0 and 60000/
+  );
+  assert.throws(
+    () =>
+      runWithCommanderd({
+        commanderdPath: process.execPath,
+        statePath: path.join(os.tmpdir(), 'commander-kill-grace.json'),
+        prepared: preparedRun(os.tmpdir()),
+        killGraceMs: 'soon',
+      }),
+    /killGraceMs must be an integer between 0 and 60000/
+  );
+});
+
 for (const mode of ['early-exit', 'watchdog-exit', 'closed-stdin-live']) {
   test(
     `native stdin ${mode} is a bounded rejection instead of an unhandled EPIPE`,
@@ -373,6 +396,9 @@ try {
     statePath: ${JSON.stringify(path.join(cwd, 'runtime.json'))},
     prepared: { ...${JSON.stringify(preparedRun(cwd))}, stdin: 'x'.repeat(2 * 1024 * 1024) },
     timeoutMs: 10,
+    // A busy runner can take far longer than the production grace to schedule
+    // the fixture's signal handler; the receipt must not depend on that race.
+    killGraceMs: ${mode === 'early-exit' ? 1_000 : 2_000},
   });
   console.log(JSON.stringify({ outcome: 'resolved' }));
 } catch (error) {

@@ -59,7 +59,10 @@ export function runResultFromNative(
   return result;
 }
 
-const KILL_GRACE_MS = 250;
+// The controller gets the same bounded grace as the screen watchdog before
+// SIGKILL. A shorter window loses the graceful path as soon as the runner is
+// busy enough that the controller's signal handler is not scheduled promptly.
+const KILL_GRACE_MS = 1_000;
 
 function signalCommanderd(child, signal) {
   // Only this still-active Child handle is ours. A ledger PGID or a reaped
@@ -143,6 +146,7 @@ export function runWithCommanderd({
   statePath,
   prepared,
   timeoutMs = 10_000,
+  killGraceMs = KILL_GRACE_MS,
   host = 'local',
   auditStore = null,
   principal = 'jobs',
@@ -151,6 +155,9 @@ export function runWithCommanderd({
   if (!statePath) throw new Error('native commanderd run requires persistent runtime state');
   if (!prepared?.command && !prepared?.executable)
     throw new Error('prepared command or executable is required');
+  const graceMs = Number(killGraceMs);
+  if (!Number.isInteger(graceMs) || graceMs < 0 || graceMs > 60_000)
+    throw new Error('killGraceMs must be an integer between 0 and 60000');
 
   return new Promise((resolve, reject) => {
     const child = spawn(commanderdPath, ['run-json'], {
@@ -196,7 +203,7 @@ export function runWithCommanderd({
           // proof. The JS watchdog may only terminate its own controller.
           signalCommanderd(child, 'SIGKILL');
           rejectPendingCleanup();
-        }, KILL_GRACE_MS);
+        }, graceMs);
       },
       Math.max(1, Number(timeoutMs) + 2_000)
     );
