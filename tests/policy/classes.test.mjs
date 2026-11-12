@@ -41,6 +41,30 @@ test('trusted class is distinct and may grant secrets, restricted egress, servic
   );
 });
 
+test('system.service wildcard requires a trailing star; bare qualifiers match exactly', () => {
+  const policy = Policy.trusted({
+    principal: { id: 'svc-admin', kind: 'human' },
+    capabilities: ['system.service:docker', 'system.service:restart:user:commander-*'],
+  });
+  policy.assertService('docker');
+  policy.assertService('restart:user:commander-gateway.service');
+  assert.throws(() => policy.assertService('dockerd-evil'), PolicyDeniedError);
+  assert.throws(() => policy.assertService('docker.socket'), PolicyDeniedError);
+  assert.throws(
+    () => policy.assertService('restart:user:commander'),
+    PolicyDeniedError,
+  );
+});
+
+test('bare system.service grant is skipped, not dereferenced, so later grants still match', () => {
+  const policy = Policy.trusted({
+    principal: { id: 'svc-admin', kind: 'human' },
+    capabilities: ['system.service', 'system.service:restart:user:commander-*'],
+  });
+  policy.assertService('restart:user:commander-gateway.service');
+  assert.throws(() => policy.assertService('docker'), PolicyDeniedError);
+});
+
 test('capability parser accepts ADR-0003 forms', () => {
   const cap = parseCapability('fs.read:/srv/foo/**');
   assert.equal(cap.kind, 'fs.read');
@@ -59,6 +83,27 @@ test('withAllowedDirectories keeps extra trusted grants across clone', () => {
   assert.equal(next.assertScreenCapture(), true);
   next.assertSecret('demo');
   assert.equal(next.allowedDirectories[0], '/tmp/b');
+});
+
+test('withAllowedDirectories never re-adds exec or egress grants the parent lacks', () => {
+  const bare = new Policy({
+    class: 'trusted',
+    principal: { id: 'scoped', kind: 'human' },
+    allowedDirectories: ['/tmp/a'],
+    capabilities: ['secrets.use:demo'],
+  });
+  const next = bare.withAllowedDirectories(['/tmp/b']);
+  assert.throws(() => next.assertExec(), PolicyDeniedError);
+  assert.throws(() => next.assertNetwork('restricted'), PolicyDeniedError);
+  next.assertSecret('demo');
+  const exec = new Policy({
+    class: 'trusted',
+    principal: { id: 'ops', kind: 'human' },
+    capabilities: ['process.exec:trusted', 'network.egress:none'],
+  });
+  const execNext = exec.withAllowedDirectories(['/tmp/c']);
+  execNext.assertExec();
+  assert.throws(() => execNext.assertNetwork('restricted'), PolicyDeniedError);
 });
 
 test('screen.capture is trusted-only and must be explicitly granted', () => {

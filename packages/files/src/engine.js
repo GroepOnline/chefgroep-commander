@@ -106,14 +106,14 @@ export class FileEngine {
 
   /**
    * Restore pre-images. `paths` limits the revert (selective); omit for full.
+   * An explicit empty array reverts nothing — never widen it to a full revert.
    * Applied revert is itself a mutation and returns a new snapshot_id.
    */
   async revert(snapshotId, options = {}) {
     const snap = await this.snapshots.load(snapshotId);
-    const wanted =
-      Array.isArray(options.paths) && options.paths.length > 0
-        ? new Set(options.paths.map((p) => resolvePath(p, { cwd: this.cwd, home: this.home })))
-        : null;
+    const wanted = Array.isArray(options.paths)
+      ? new Set(options.paths.map((p) => resolvePath(p, { cwd: this.cwd, home: this.home })))
+      : null;
     const files = snap.files.filter((f) => !wanted || wanted.has(path.resolve(f.path)));
     const guarded = options.expectedHashes && typeof options.expectedHashes === 'object';
     if (

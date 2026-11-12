@@ -1,3 +1,9 @@
+import {
+  CONFIG_FIELD_DEFINITIONS,
+  CONFIG_FIELD_KEYS,
+  isToolSettableConfigKey,
+} from '../config-field-definitions.js';
+
       systemInfo: {
         ...systemInfo,
         memory
@@ -59,11 +65,11 @@ export async function setConfigValue(args: unknown) {
       };
     }
 
-    if (!isConfigFieldKey(parsed.data.key)) {
+    if (!isToolSettableConfigKey(parsed.data.key)) {
       return {
         content: [{
           type: "text",
-          text: `Key "${parsed.data.key}" is not configurable via this tool. Allowed keys: ${[...ALLOWED_CONFIG_KEYS].join(', ')}`
+          text: `Key "${parsed.data.key}" is not configurable via this tool. Set it in the configuration file instead.`
         }],
         isError: true
       };

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { hashBuffer } from './hash.js';
 import { readTextIfExists } from './atomic-write.js';
+import { gitChildEnv } from './workspace-guard.js';
 
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 1000;
@@ -49,6 +50,30 @@ async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal 
   if (!insideRoot(root, target))
     throw new WorkspaceTransactionError('workspace path escapes root', 'WORKSPACE_PATH_ESCAPE');
   const parts = path.relative(root, target).split(path.sep).filter(Boolean);
+  if (parts.length === 0) {
+    // The root itself still gets an lstat: kind must hold ('.' as a file is an
+    // EISDIR edge) and a root swapped for a symlink stays forbidden.
+    const stat = await fsp.lstat(root);
+    if (stat.isSymbolicLink()) {
+      throw new WorkspaceTransactionError(
+        'workspace symlink traversal is forbidden',
+        'WORKSPACE_SYMLINK_FORBIDDEN'
+      );
+    }
+    if (kind === 'file' && !stat.isFile()) {
+      throw new WorkspaceTransactionError(
+        'workspace path is not a file',
+        'WORKSPACE_INVALID_PATH'
+      );
+    }
+    if (kind === 'dir' && !stat.isDirectory()) {
+      throw new WorkspaceTransactionError(
+        'workspace path is not a directory',
+        'WORKSPACE_INVALID_PATH'
+      );
+    }
+    return target;
+  }
   let current = root;
   for (let i = 0; i < parts.length; i += 1) {
     current = path.join(current, parts[i]);
@@ -118,6 +143,9 @@ function trackedCandidates(root) {
     encoding: null,
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
+    // Same allowlist as workspace-guard inspection: no service credentials or
+    // ambient GIT_* repository/config routing may reach the child.
+    env: gitChildEnv(),
   });
   if (result.error || result.status !== 0)
     throw new WorkspaceTransactionError('git file inventory failed', 'WORKSPACE_GIT_FAILED');

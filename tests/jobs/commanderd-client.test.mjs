@@ -30,6 +30,36 @@ setInterval(() => {}, 1e9);
   }
 });
 
+test('close actually sends the shutdown request to a live child', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-close-'));
+  const marker = path.join(cwd, 'shutdown-received');
+  const binary = path.join(cwd, 'fake-supervise');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {} }) + '\\n');
+let buf = '';
+process.stdin.on('data', (d) => {
+  buf += d;
+  if (buf.includes('"shutdown"')) {
+    require('node:fs').writeFileSync(${JSON.stringify(marker).replace(/'/g, "\\'")}, '');
+    process.exit(0);
+  }
+});
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'native-tasks-runtime.json'),
+    deviceId: 'dev-client',
+  });
+  try {
+    await client.start();
+    await client.close();
+    await fs.access(marker);
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('request clears pending when stdin.write reports an async callback error', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-write-async-'));
   const binary = path.join(cwd, 'fake-supervise');
@@ -53,5 +83,117 @@ setInterval(() => {}, 1e9);
   } finally {
     client.killForTest('SIGKILL');
     await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('requestTimeoutMs must be a positive number', () => {
+  for (const bad of [0, -1, Number.NaN, '30s']) {
+    assert.throws(
+      () => new CommanderdClient({
+        commanderdPath: '/bin/true',
+        statePath: '/tmp/state.json',
+        deviceId: 'dev-x',
+        requestTimeoutMs: bad,
+      }),
+      /requestTimeoutMs/,
+    );
+  }
+});
+
+test('a stalled supervisor request rejects after requestTimeoutMs and cleans pending state', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-timeout-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  // Emits the ready event but never answers any request.
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {} }) + '\\n');
+setInterval(() => {}, 1e9);
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'native-tasks-runtime.json'),
+    deviceId: 'dev-client',
+    requestTimeoutMs: 500,
+  });
+  try {
+    await client.start();
+    await assert.rejects(
+      () => client.request('snapshot', { job_id: 'job-stall' }),
+      /'snapshot' timed out after 500ms/,
+    );
+    assert.equal(client.pending.size, 0);
+    // A later request registers and times out independently.
+    await assert.rejects(() => client.request('runtime'), /'runtime' timed out after 500ms/);
+    assert.equal(client.pending.size, 0);
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('a supervisor that never becomes ready rejects within requestTimeoutMs', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-ready-timeout-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  // Stays alive but never announces readiness.
+  await fs.writeFile(binary, `#!/usr/bin/env node
+setInterval(() => {}, 1e9);
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'native-tasks-runtime.json'),
+    deviceId: 'dev-client',
+    requestTimeoutMs: 50,
+  });
+  try {
+    const started = Date.now();
+    await assert.rejects(
+      () => client.request('runtime'),
+      /did not become ready within 50ms/,
+    );
+    assert.ok(Date.now() - started < 1_000, 'readiness timeout must bound the request');
+    assert.equal(client.pending.size, 0);
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('close bounds shutdown and kills a supervisor that ignores it', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-shutdown-timeout-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  // Becomes ready but never answers the shutdown request.
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {} }) + '\\n');
+setInterval(() => {}, 1e9);
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'native-tasks-runtime.json'),
+    deviceId: 'dev-client',
+    requestTimeoutMs: 30_000,
+    shutdownTimeoutMs: 50,
+  });
+  try {
+    await client.start();
+    const started = Date.now();
+    await client.close();
+    assert.ok(Date.now() - started < 1_000, 'close must not wait for the request timeout');
+    assert.equal(client.closed, true);
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('shutdownTimeoutMs must be a positive number', () => {
+  for (const bad of [0, -1, Number.NaN, '5s']) {
+    assert.throws(
+      () => new CommanderdClient({
+        commanderdPath: '/bin/true',
+        statePath: '/tmp/state.json',
+        deviceId: 'dev-x',
+        shutdownTimeoutMs: bad,
+      }),
+      /shutdownTimeoutMs/,
+    );
   }
 });
