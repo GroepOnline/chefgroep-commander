@@ -166,6 +166,12 @@ test('publication verification binds all artifacts to the dispatch certificate a
   assert.equal(commands.split(`--source-digest\n${main}\n`).length - 1, 4);
   assert.equal(commands.split(`--signer-digest\n${main}\n`).length - 1, 4);
   assert.equal(commands.split('--source-ref\nrefs/heads/main\n').length - 1, 4);
+  // The enterprise OIDC issuer is scoped; the default issuer fails verification.
+  assert.equal(
+    commands.split('--cert-oidc-issuer\nhttps://token.actions.githubusercontent.com/groepteam\n')
+      .length - 1,
+    4
+  );
   assert.ok(commands.includes(`oci://${image}@${digest}\n`));
   assert.ok(commands.includes(`manifest\ninspect\n${image}@${digest}\n`));
   assert.doesNotMatch(commands, new RegExp(source));
