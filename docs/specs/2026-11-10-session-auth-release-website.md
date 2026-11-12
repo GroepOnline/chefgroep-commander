@@ -89,9 +89,11 @@ module `packages/gateway/src/mcp-sessions.mjs`.
 
 ### F4 Introspection outage
 
-- An introspection outage still returns 503 with `Retry-After`. ADR-0029 records the
-  optional positive-introspection cache: at most 30 seconds, configurable, off by
-  default in production.
+- An introspection outage returns 503. The `Retry-After` header on that 503 is a new
+  requirement of this work: today no 503 path (`server.mjs`, `oauth.mjs`,
+  `web-app.mjs`) sets it, so the fix must add it rather than assume it exists.
+  ADR-0029 records the optional positive-introspection cache: at most 30 seconds,
+  configurable, off by default in production.
 
 ### Tests (negative and positive)
 
@@ -153,12 +155,19 @@ target lifecycle) does not block this release and becomes a v0.4.0 milestone.
 2. **Fix #249 first**: the publisher runner fails with `tar openat2 ENOSYS`. This needs a
    runner/container image whose kernel or tar supports `openat2`, or a tar fallback flag.
    The regression test goes in `tests/ci/bc-publisher-routing.test.mjs`.
-3. Tag `v0.3.9` through the trusted publisher (OIDC, no PAT), with a GitHub Release plus
-   provenance/attestation (#257) and artifact smoke (#253).
+3. Create the annotated tag `v0.3.9` on the release merge commit and push it. The tag
+   push starts no build. After the tag exists, dispatch `release-artifact.yml` from
+   `main` with `release_tag=v0.3.9`. The trusted publisher runs only through that
+   dispatch and creates the GitHub Release with provenance/attestation (#257) and
+   artifact smoke (#253).
 4. **Deploy**: canary on one device first (#188). Checks: `/healthz`, an MCP
    `initialize` → `tools/list` → tool call with a real OAuth token from auth-dev, and
    the restart test (deploy during an open session; the client recovers through
-   re-`initialize`).
+   re-`initialize`), and the running release check: activate the release, restart the
+   process, then confirm that `/healthz` returns `release.version` and `release.source_sha`
+   for the intended release. Installed files and the running process are separate
+   observations, so a healthy old process can pass every other check; only the release
+   identity proves the running release.
 5. **Rollback**: the previous release stays installed in its XDG location. Rolling back
    is one command, documented in the runbook. Triggers: health check fails, 5xx rate
    rises, or the auth end-to-end check fails.
