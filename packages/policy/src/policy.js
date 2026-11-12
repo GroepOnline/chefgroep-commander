@@ -389,7 +389,7 @@ export class Policy {
       if (c.qualifier === '*') return true;
       return (
         spec === c.qualifier ||
-        (c.qualifier.endsWith('*') && spec.startsWith(c.qualifier.slice(0, -1)))
+        (c.qualifier?.endsWith('*') && spec.startsWith(c.qualifier.slice(0, -1)))
       );
     });
     if (!ok) {

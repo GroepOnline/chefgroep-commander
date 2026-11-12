@@ -47,6 +47,10 @@ export class CommanderdClient {
       this.stderr = `${this.stderr}${buf.toString()}`.slice(-8192);
     });
     child.on('error', (error) => this._onClose(error));
+    // EPIPE on stdin is expected when the supervisor dies mid-write. The write
+    // callback and _onClose already reject pending requests; without a listener
+    // the stream 'error' event would be an uncaught exception in the gateway.
+    child.stdin.on('error', () => {});
     child.on('close', (code, signal) => {
       const error = this.closing
         ? null

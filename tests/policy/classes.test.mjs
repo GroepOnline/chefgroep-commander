@@ -56,6 +56,15 @@ test('system.service wildcard requires a trailing star; bare qualifiers match ex
   );
 });
 
+test('bare system.service grant is skipped, not dereferenced, so later grants still match', () => {
+  const policy = Policy.trusted({
+    principal: { id: 'svc-admin', kind: 'human' },
+    capabilities: ['system.service', 'system.service:restart:user:commander-*'],
+  });
+  policy.assertService('restart:user:commander-gateway.service');
+  assert.throws(() => policy.assertService('docker'), PolicyDeniedError);
+});
+
 test('capability parser accepts ADR-0003 forms', () => {
   const cap = parseCapability('fs.read:/srv/foo/**');
   assert.equal(cap.kind, 'fs.read');
