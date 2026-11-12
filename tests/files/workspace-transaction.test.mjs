@@ -63,6 +63,38 @@ test('workspace read/list/search are bounded and repo-relative', async () => {
     await fs.rm(ctx.parent, { recursive: true, force: true });
   }
 });
+test('resolving the workspace root still enforces the requested kind', async () => {
+  const ctx = await setup();
+  try {
+    // '.' resolves to the root itself; it must still fail kind: 'file'
+    // instead of skipping the lstat/kind check and hitting a raw EISDIR.
+    await assert.rejects(
+      ctx.tx.read({ root: ctx.root, path: '.' }),
+      (err) => err.code === 'WORKSPACE_INVALID_PATH',
+    );
+    const listed = await ctx.tx.list({ root: ctx.root, path: '.' });
+    assert.ok(listed.entries.some((entry) => entry.name === 'tracked.txt'));
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
+});
+
+test('workspace search git inventory ignores ambient GIT_* routing env', async () => {
+  const ctx = await setup();
+  const sentinel = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-git-sentinel-'));
+  process.env.GIT_DIR = path.join(sentinel, 'not-a-repo');
+  process.env.GIT_WORK_TREE = sentinel;
+  try {
+    const searched = await ctx.tx.search({ root: ctx.root, query: 'alpha' });
+    assert.ok(searched.matches.length >= 1);
+  } finally {
+    delete process.env.GIT_DIR;
+    delete process.env.GIT_WORK_TREE;
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+    await fs.rm(sentinel, { recursive: true, force: true });
+  }
+});
+
 test('workspace patch requires active owner lease and exact fingerprint', async () => {
   const ctx = await setup();
   try {

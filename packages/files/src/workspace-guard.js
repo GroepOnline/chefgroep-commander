@@ -33,16 +33,25 @@ function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
+/**
+ * Minimal child environment for git subprocesses. Never pass service
+ * credentials or ambient GIT_* repository/config routing to the child.
+ */
+export function gitChildEnv() {
+  return Object.fromEntries(
+    GIT_ENV_KEYS
+      .filter((key) => process.env[key] !== undefined)
+      .map((key) => [key, process.env[key]]),
+  );
+}
+
 function git(root, args, { allowFailure = false } = {}) {
   // Inspection must not run repository-configured hooks or refresh the index.
   const result = spawnSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args], {
     encoding: args.includes('-z') ? null : 'utf8',
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
-    // Never pass service credentials or ambient GIT_* repository/config routing.
-    env: Object.fromEntries(GIT_ENV_KEYS
-      .filter((key) => process.env[key] !== undefined)
-      .map((key) => [key, process.env[key]])),
+    env: gitChildEnv(),
   });
   if (result.error) throw new WorkspaceError('git executable unavailable', 'WORKSPACE_GIT_UNAVAILABLE');
   if (result.status !== 0) {

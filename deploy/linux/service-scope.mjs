@@ -55,7 +55,12 @@ function isolatedFacts() {
     userEnabled: 'disabled',
   };
   const fixture = process.env.COMMANDER_SERVICE_SCOPE_FIXTURE;
-  if (!fixture) return facts;
+  if (!fixture) {
+    // Fail closed: fabricated all-inactive facts would silently mask the
+    // live systemctl conflict gates in install-artifact.sh and rollback.sh.
+    console.error('COMMANDER_TEST_ISOLATED=1 requires COMMANDER_SERVICE_SCOPE_FIXTURE; refusing to fabricate service scope facts');
+    process.exit(1);
+  }
   let parsed;
   try {
     parsed = JSON.parse(fixture);

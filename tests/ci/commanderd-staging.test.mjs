@@ -64,6 +64,8 @@ function fixture(t) {
   run(dir, ['config', 'user.email', 'index-test@example.invalid']);
   run(dir, ['config', 'commit.gpgsign', 'false']);
   run(dir, ['config', 'core.hooksPath', '.git/hooks']);
+  // Detached auto maintenance outlives `git commit` and races the recursive cleanup.
+  run(dir, ['config', 'maintenance.auto', 'false']);
   for (const name of ['scripts/check-commanderd-staging.mjs', 'scripts/commanderd-evidence.mjs'])
     put(dir, name, fs.readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'));
   for (const name of RECONCILE_INPUTS) put(dir, name, '// fixture source\n');
@@ -190,6 +192,49 @@ test('native commit succeeds only with complete evidence for the same index', (t
   const result = commit(dir, ['commit', '-m', 'verified fixture']);
   assert.equal(result.status, 0, result.stderr);
   assert.equal(run(dir, ['status', '--porcelain']).trim(), '');
+});
+
+test('successful fixture commits leave no detached git maintenance writer', async (t) => {
+  const REPEATS = 5;
+  for (let i = 0; i < REPEATS; i++)
+    await t.test(`iteration ${i + 1}`, (sub) => {
+      const dir = fixture(sub);
+      const traceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commanderd-index-trace-'));
+      sub.after(() => fs.rmSync(traceDir, { recursive: true, force: true }));
+      const traceFile = path.join(traceDir, 'trace.json');
+      changeNative(dir);
+      evidence(dir);
+      run(dir, ['add', '.']);
+      const result = spawnSync('git', ['commit', '-m', 'verified fixture'], {
+        cwd: dir,
+        env: { ...gitEnv, GIT_TRACE2_EVENT: traceFile },
+        encoding: 'utf8',
+        timeout: 10_000,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      const children = fs
+        .readFileSync(traceFile, 'utf8')
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => JSON.parse(line))
+        .filter((event) => event.event === 'child_start');
+      assert.ok(
+        children.some((event) => event.child_class === 'hook'),
+        'trace did not record the pre-commit hook child'
+      );
+      assert.ok(
+        !children.some((event) => (event.argv ?? []).includes('maintenance')),
+        'git maintenance child started'
+      );
+      assert.ok(
+        !children.some(
+          (event) => (event.argv ?? []).includes('gc') && (event.argv ?? []).includes('--auto')
+        ),
+        'git gc --auto child started'
+      );
+      fs.rmSync(dir, { recursive: true });
+      assert.equal(fs.existsSync(dir), false);
+    });
 });
 
 test('working-tree evidence cannot attest a partially staged native source', (t) => {

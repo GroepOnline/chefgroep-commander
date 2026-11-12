@@ -93,16 +93,30 @@ export function validateOpenAiTunnelAdapter(raw) {
     max_ms: Number(raw.backoff?.max_ms) > 0 ? Number(raw.backoff.max_ms) : 5_000,
     multiplier: Number(raw.backoff?.multiplier) > 1 ? Number(raw.backoff.multiplier) : 2,
   };
+  // Normalize before alias validation so a bad flavor still fails as
+  // FLAVOR_REJECTED even when the adapter id is absent.
+  const flavor = normalizeFlavor(raw.flavor);
+  // The alias is placed verbatim into tunnel-client argv
+  // (`runtimes connect <alias>` / `runtimes stop <alias>`). It must be a slug
+  // that can never be read as a flag — no leading dash, no whitespace, no
+  // path or option characters.
+  const validatedAlias = typeof raw.alias === 'string' && raw.alias ? raw.alias : raw.id;
+  if (typeof validatedAlias !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,63}$/.test(validatedAlias)) {
+    throw new IngressConfigError(
+      'alias must be a lowercase slug ([a-z0-9_-], no leading dash)',
+      'INVALID_ALIAS',
+    );
+  }
   return {
     mcp_url: mcpUrl,
     binary_path: String(raw.binary_path),
     binary_sha256: String(raw.binary_sha256),
-    flavor: normalizeFlavor(raw.flavor),
+    flavor,
     health_listen_addr: health.addr,
     health_host: health.host,
     health_port: health.port,
     supervision,
-    alias: typeof raw.alias === 'string' && raw.alias ? raw.alias : raw.id,
+    alias: validatedAlias,
     secrets: {
       tunnel_id_file: String(secrets.tunnel_id_file),
       api_key_file: String(secrets.api_key_file),

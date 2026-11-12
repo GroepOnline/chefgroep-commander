@@ -37,6 +37,17 @@ test('selective revert restores only named paths', async () => {
   });
 });
 
+test('explicit empty paths reverts nothing instead of everything', async () => {
+  await withEngine(async ({ engine, work }) => {
+    const file = path.join(work, 'keep.txt');
+    await engine.write(file, 'before\n');
+    const mutated = await engine.write(file, 'after\n');
+    const reverted = await engine.revert(mutated.snapshot_id, { paths: [] });
+    assert.deepEqual(reverted.mutations, []);
+    assert.equal(await fs.readFile(file, 'utf8'), 'after\n');
+  });
+});
+
 test('creating a file then reverting deletes it', async () => {
   await withEngine(async ({ engine, work }) => {
     const file = path.join(work, 'new.txt');

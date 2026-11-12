@@ -23,6 +23,7 @@ Do not kill the shared loopback gateway by name. Do not replace vendor services 
 | WORKSPACE_CHANGED or STALE_HASH | Reinspect state rather than overwrite; `packages/files/src/workspace-guard.js` and `packages/files/src/errors.js`. |
 | Remote route ineligible | Lifecycle, host/adapter health or capability gate; `packages/gateway/src/remote-router.mjs`. |
 | FTS5/TypeScript capability error | Use supported Node; `scripts/local-verify.mjs` checks before tests. |
+| `ENOTEMPTY` while a test removes a temporary git repository | A successful fixture commit started detached `git maintenance run --auto`; set `maintenance.auto=false` in the fixture. See `.compound-engineering/artifacts/solutions/ci/git-auto-maintenance-races-fixture-cleanup.md`. |
 | Portal denied/cancelled | Respect desktop authority; `packages/screen/src/xdg-portal.mjs`. |
 
 ## Recovery evidence

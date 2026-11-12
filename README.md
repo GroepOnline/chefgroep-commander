@@ -39,6 +39,8 @@ npm run test:targets
 npm run check:convergence
 ```
 
+For one changed test file, use `node scripts/local-verify.mjs tests/<suite>/<file>.test.mjs`. Tests that commit inside a temporary Git repository must set `maintenance.auto=false` in that fixture: otherwise detached auto maintenance (Git 2.47+) can still be writing when cleanup runs, which shows up as `ENOTEMPTY` in CI ([solution note](.compound-engineering/artifacts/solutions/ci/git-auto-maintenance-races-fixture-cleanup.md)).
+
 The complete suite is `npm test`; native Rust acceptance is `cargo test --workspace --locked` on approved CI/fleet. Build success is not an installed source/digest match, and health metadata is not a complete ChatGPT-web acceptance. See [Operations](docs/COMMANDER-OPERATIONS.md).
 
 ## Purpose

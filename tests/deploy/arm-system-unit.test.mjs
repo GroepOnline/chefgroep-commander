@@ -196,6 +196,49 @@ test('preserve-directory-current moves a stopped directory current and refuses a
   }
 });
 
+test('isolated service-scope fails closed without an explicit fixture', () => {
+  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-scope-root-'));
+  try {
+    // Allowlist env: an ambient COMMANDER_SERVICE_SCOPE_FIXTURE must not leak in.
+    const isolated = { PATH: process.env.PATH, COMMANDER_TEST_ISOLATED: '1' };
+    const missing = spawnSync(
+      process.execPath,
+      ['deploy/linux/service-scope.mjs', `--install-root=${installRoot}`],
+      { cwd: root, encoding: 'utf8', env: isolated }
+    );
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /COMMANDER_SERVICE_SCOPE_FIXTURE/);
+
+    const malformed = spawnSync(
+      process.execPath,
+      ['deploy/linux/service-scope.mjs', `--install-root=${installRoot}`],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...isolated, COMMANDER_SERVICE_SCOPE_FIXTURE: 'not-json' },
+      }
+    );
+    assert.notEqual(malformed.status, 0);
+    assert.match(malformed.stderr, /COMMANDER_SERVICE_SCOPE_FIXTURE is not JSON/);
+
+    const scoped = spawnSync(
+      process.execPath,
+      ['deploy/linux/service-scope.mjs', `--install-root=${installRoot}`],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...isolated, COMMANDER_SERVICE_SCOPE_FIXTURE: systemFixture({ systemFragment: '', systemActive: 'inactive', systemEnabled: 'disabled' }) },
+      }
+    );
+    assert.equal(scoped.status, 0, scoped.stderr);
+    assert.match(scoped.stdout, /^scope=none$/m);
+    assert.match(scoped.stdout, /^activate_allowed=yes$/m);
+    assert.match(scoped.stdout, /^user_start_allowed=yes$/m);
+  } finally {
+    fs.rmSync(installRoot, { recursive: true, force: true });
+  }
+});
+
 test('doctor reports the system manager when that unit owns the service', () => {
   const layout = installHome();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-arm-bin-'));

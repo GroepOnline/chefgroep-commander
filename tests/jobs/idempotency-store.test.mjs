@@ -52,6 +52,16 @@ test('persistent store prevents duplicate execution after restart without persis
   }
 });
 
+test('an expired identity can be reused by a different fingerprint', () => {
+  let now = 2_000;
+  const store = new IdempotencyStore({ ttlMs: 100, now: () => now });
+  store.put('request:reuse', 'a'.repeat(64), { n: 1 });
+  now += 101;
+  // Expired entries are pruned before the conflict check: no false conflict.
+  store.put('request:reuse', 'b'.repeat(64), { n: 2 });
+  assert.equal(store.get('request:reuse', 'b'.repeat(64)).result.n, 2);
+});
+
 test('ttl and max-entry bounds prune old entries deterministically', () => {
   let now = 1000;
   const store = new IdempotencyStore({ ttlMs: 100, maxEntries: 2, now: () => now });

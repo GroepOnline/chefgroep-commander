@@ -40,7 +40,9 @@ async function executeNodeCode(code: string, timeout_ms: number = 30000): Promis
   const tempFile = path.join(mcpRoot, `.mcp-exec-${Date.now()}-${Math.random().toString(36).slice(2)}.mjs`);
 
   try {
-    await fs.writeFile(tempFile, code, 'utf8');
+    // The script may embed literals the caller considers private; never leave
+    // it world/group-readable for the life of the temp file.
+    await fs.writeFile(tempFile, code, { encoding: 'utf8', mode: 0o600 });
 
     const result = await new Promise<{ stdout: string; stderr: string; exitCode: number }>((resolve) => {
       const proc = spawn(process.execPath, [tempFile], {

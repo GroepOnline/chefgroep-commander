@@ -15,7 +15,19 @@ mkdir -p "$STAGE/config" "$STAGE/state"
 [[ ! -d "$CONFIG_ROOT" ]] || cp -a "$CONFIG_ROOT/." "$STAGE/config/"
 if [[ "$MODE" == full && -d "$STATE_ROOT" ]]; then cp -a "$STATE_ROOT/." "$STAGE/state/"; fi
 if (( INCLUDE_SECRETS == 0 )); then
-  find "$STAGE/config" "$STAGE/state" -type f \( -iname '*token*' -o -iname '*secret*' -o -iname '*.key' -o -iname '*.pem' \) -delete
+  # Match basenames with -iname and the secret-file tree with -path: the ingress
+  # installer stores openai-tunnel-id/openai-tunnel-api-key/commander-gateway-bearer
+  # under config/secrets/, and config/env can carry COMMANDER_MCP_TOKEN. None of
+  # those names matched the previous *.key/*.pem/*token*/*secret* filter.
+  # The name patterns are deliberately broad: a false positive only drops
+  # non-secret state, while a false negative leaks a secret into the bundle.
+  find "$STAGE/config" "$STAGE/state" -type f \( \
+    -path "$STAGE/config/secrets/*" -o -path "$STAGE/state/secrets/*" \
+    -o -iname '*token*' -o -iname '*secret*' -o -iname '*bearer*' \
+    -o -iname '*credential*' -o -iname '*.key' -o -iname '*-key' -o -iname '*_key' -o -iname '*.pem' \
+    -o -iname '*tunnel-id*' -o -iname 'env' -o -iname 'env.*' -o -iname '.env' -o -iname '.env.*' \
+    \) -delete
+  find "$STAGE/config" "$STAGE/state" -depth -type d -iname 'secrets' -empty -delete
 fi
 DEVICE_ID="$(awk -F= '$1=="COMMANDER_DEVICE_ID"{sub(/^[^=]*=/,"");print;exit}' "$CONFIG_ROOT/env" 2>/dev/null || true)"
 CURRENT_SHA="$(basename "$(readlink -f "$INSTALL_ROOT/current" 2>/dev/null || echo none)")"

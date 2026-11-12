@@ -98,7 +98,13 @@ export class LeaseRegistry {
     this.reap();
     const existing = this.entries.get(resource_id);
     if (existing) {
-      if (existing.owner_id === owner_id) return clone(existing);
+      if (existing.owner_id === owner_id) {
+        // Re-acquire is the owner's keep-alive: extend the expiry, but never
+        // shorten a longer lease granted by an earlier claim.
+        existing.expires_at_ms = Math.max(existing.expires_at_ms, this.now() + ttl_ms);
+        this.#persist();
+        return clone(existing);
+      }
       throw new LeaseError(`resource ${resource_id} is leased by another owner`, 'LEASE_CONFLICT');
     }
     if (this.entries.size >= this.maxEntries) throw new LeaseError('lease registry capacity exceeded', 'LEASE_CAPACITY');

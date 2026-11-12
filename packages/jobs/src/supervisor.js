@@ -1221,6 +1221,9 @@ export class JobSupervisor {
     };
     child.stdout?.on('data', onChunk('stdout'));
     child.stderr?.on('data', onChunk('stderr'));
+    child.stdin?.on('error', () => {
+      // EPIPE when the child exits before stdin is consumed; 'close' records the exit.
+    });
     child.on('error', (error) => {
       job.exited = true;
       job.state = 'failed';

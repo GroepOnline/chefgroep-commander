@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { parse as parseYaml } from 'yaml';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -51,7 +52,12 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
 
   const policy = jobBlock(workflow, 'pr-policy');
   assert.match(policy, /^    outputs:\n      lane: \$\{\{ steps\.scope\.outputs\.lane \}\}\s*$/m);
-  assert.match(policy, /node \.github\/scripts\/pr-policy\.mjs/);
+  // The gate must run the base-branch policy, not the PR head's copy —
+  // otherwise a PR could rewrite its own admission classifier (self-certifying).
+  assert.match(
+    policy,
+    /POLICY_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/
+  );
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
@@ -75,6 +81,43 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   ]) {
     assert.match(gate, new RegExp(`${name}:`));
   }
+});
+
+test('pr-policy checks out the base policy before classifying the PR', () => {
+  const parsed = parseYaml(workflow);
+  const steps = parsed.jobs['pr-policy'].steps;
+  const pinIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('git checkout "$POLICY_BASE_SHA" -- .github/scripts/pr-policy.mjs')
+  );
+  const classifyIndex = steps.findIndex(
+    (step) => typeof step.run === 'string' && step.run.trim() === 'node .github/scripts/pr-policy.mjs'
+  );
+  assert.ok(pinIndex >= 0, 'base policy checkout step must exist');
+  assert.ok(classifyIndex >= 0, 'classification step must exist');
+  assert.ok(pinIndex < classifyIndex, 'base policy checkout must run before classification');
+  assert.equal(
+    steps[pinIndex].env?.POLICY_BASE_SHA,
+    '${{ github.event.pull_request.base.sha || github.sha }}'
+  );
+  const restoreIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('git checkout "$POLICY_HEAD_SHA" -- .github/scripts/pr-policy.mjs')
+  );
+  const testIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('node --test .github/scripts/pr-policy.test.mjs')
+  );
+  assert.ok(restoreIndex >= 0, 'PR policy restore step must exist');
+  assert.ok(restoreIndex > classifyIndex, 'PR policy restore must happen after classification');
+  assert.ok(testIndex > restoreIndex, 'policy tests must run against the PR policy');
+  assert.equal(
+    steps[restoreIndex].env?.POLICY_HEAD_SHA,
+    '${{ github.event.pull_request.head.sha || github.sha }}'
+  );
 });
 
 test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
