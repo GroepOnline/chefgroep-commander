@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { parse as parseYaml } from 'yaml';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -57,8 +58,6 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     policy,
     /POLICY_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/
   );
-  assert.match(policy, /git checkout "\$POLICY_BASE_SHA" -- \.github\/scripts\/pr-policy\.mjs/);
-  assert.match(policy, /node \.github\/scripts\/pr-policy\.mjs/);
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
@@ -82,6 +81,26 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   ]) {
     assert.match(gate, new RegExp(`${name}:`));
   }
+});
+
+test('pr-policy checks out the base policy before classifying the PR', () => {
+  const parsed = parseYaml(workflow);
+  const steps = parsed.jobs['pr-policy'].steps;
+  const pinIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('git checkout "$POLICY_BASE_SHA" -- .github/scripts/pr-policy.mjs')
+  );
+  const classifyIndex = steps.findIndex(
+    (step) => typeof step.run === 'string' && step.run.trim() === 'node .github/scripts/pr-policy.mjs'
+  );
+  assert.ok(pinIndex >= 0, 'base policy checkout step must exist');
+  assert.ok(classifyIndex >= 0, 'classification step must exist');
+  assert.ok(pinIndex < classifyIndex, 'base policy checkout must run before classification');
+  assert.equal(
+    steps[pinIndex].env?.POLICY_BASE_SHA,
+    '${{ github.event.pull_request.base.sha || github.sha }}'
+  );
 });
 
 test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
