@@ -445,7 +445,11 @@ jobs:
           policy=(--repo "$GITHUB_REPOSITORY"
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-artifact.yml"
             --signer-digest "$MAIN_SHA" --source-digest "$MAIN_SHA"
-            --source-ref refs/heads/main --format json)
+            --source-ref refs/heads/main
+            # The GroepOnline enterprise issues scoped OIDC certificates; the
+            # default token.actions.githubusercontent.com issuer rejects them.
+            --cert-oidc-issuer https://token.actions.githubusercontent.com/groepteam
+            --format json)
           # Certificates bind the protected-main workflow commit; the already
           # checked manifests bind the unchanged release-tag source commit.
           for artifact in dist/chefgroep-commander-*.tar.gz; do

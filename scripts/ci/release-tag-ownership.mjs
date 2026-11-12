@@ -21,10 +21,12 @@ export const RELEASE_METADATA_PATHS = Object.freeze([
   '.github/scripts/probe-release-publication.mjs',
   'STRATEGY.md',
   'deploy/ci-runners/README.md',
+  '.compound-engineering/artifacts/*',
   'docs/*',
   'tests/*',
   'wiki/*',
   'scripts/check-release-readiness.sh',
+  'scripts/ci/release-tag-ownership.mjs',
   'scripts/publish-release-images.sh',
 ]);
 
@@ -63,7 +65,10 @@ export function evaluate({ root, head = 'HEAD', tag } = {}) {
     };
   }
   if (tagCommit === headSha) {
-    return { status: 0, message: `release preflight: existing ${tagName} matches ${headSha}; no tag created` };
+    return {
+      status: 0,
+      message: `release preflight: existing ${tagName} matches ${headSha}; no tag created`,
+    };
   }
   const ancestor = git(rootDir, ['merge-base', '--is-ancestor', tagCommit, headSha]);
   if (ancestor.status !== 0) {
@@ -99,7 +104,11 @@ export function main(argv = process.argv.slice(2)) {
     const index = argv.indexOf(name);
     return index >= 0 ? argv[index + 1] : undefined;
   };
-  const result = evaluate({ root: opt('--root'), head: opt('--head') ?? 'HEAD', tag: opt('--tag') });
+  const result = evaluate({
+    root: opt('--root'),
+    head: opt('--head') ?? 'HEAD',
+    tag: opt('--tag'),
+  });
   const stream = result.status === 0 ? process.stdout : process.stderr;
   stream.write(`${result.message}\n`);
   return result.status;

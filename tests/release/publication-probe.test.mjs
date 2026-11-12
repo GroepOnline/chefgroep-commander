@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as probe from '../../.github/scripts/probe-release-publication.mjs';
 import {
+  ATTESTATION_OIDC_ISSUER,
   classifyManifest,
   validateIndex,
   validateAssets,
@@ -68,6 +69,10 @@ test('publication workflow leaves the default tag selection to the collector', (
   );
   assert.doesNotMatch(workflow, /^\s+RELEASE_TAG:/m);
   assert.match(workflow, /run: node \.github\/scripts\/probe-release-publication\.mjs/);
+});
+
+test('publication probe verifies the enterprise OIDC issuer', () => {
+  assert.equal(ATTESTATION_OIDC_ISSUER, 'https://token.actions.githubusercontent.com/groepteam');
 });
 
 test('registry absence is never inferred from 404, auth or network errors', () => {

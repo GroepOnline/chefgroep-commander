@@ -64,7 +64,9 @@ test('an existing tag with only metadata changes may be repaired on main', (t) =
   write(dir, 'docs/RELEASE.md', '# release update\n');
   write(dir, 'tests/ci/example.test.mjs', 'export const b = 2;\n');
   write(dir, '.github/workflows/release.yml', 'name: release\n');
+  write(dir, '.compound-engineering/artifacts/solutions/ci/example.md', '# learning\n');
   write(dir, 'scripts/check-release-readiness.sh', '#!/usr/bin/env bash\n');
+  write(dir, 'scripts/ci/release-tag-ownership.mjs', '// release gate mirror\n');
   git(dir, ['add', '-A']);
   git(dir, ['commit', '-qm', 'metadata']);
   const result = evaluate({ root: dir });
