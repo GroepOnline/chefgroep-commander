@@ -114,7 +114,11 @@ export class SailSandboxProvider extends SandboxProvider {
   }
 
   async #application() {
-    this.#appPromise ??= this.sdk.App.find(this.app, { client: this.client, mintIfMissing: false })
+    this.#appPromise ??= bounded(
+      this.sdk.App.find(this.app, { client: this.client, mintIfMissing: false }),
+      this.deadlineMs,
+      'Sail app lookup deadline exceeded',
+    )
       .then((app) => {
         if (typeof app?.id !== 'string' || !app.id || app.name !== this.app) {
           throw new TargetPolicyError('Sail application identity could not be verified');

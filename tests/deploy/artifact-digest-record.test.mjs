@@ -4,7 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { writeInstallerArtifact } from './fixtures/installer-artifact.mjs';
+import {
+  ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+  writeInstallerArtifact,
+} from './fixtures/installer-artifact.mjs';
 
 const root = process.cwd();
 
@@ -14,7 +17,11 @@ function run(command, args, env = {}, timeout = 120_000) {
     cwd: root,
     encoding: 'utf8',
     timeout: timeout + 5_000,
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      COMMANDER_SERVICE_SCOPE_FIXTURE: ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+      ...env,
+    },
   });
 }
 

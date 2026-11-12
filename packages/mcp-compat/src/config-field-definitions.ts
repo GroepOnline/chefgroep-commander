@@ -44,6 +44,19 @@ export type ConfigFieldKey = keyof typeof CONFIG_FIELD_DEFINITIONS;
 
 export const CONFIG_FIELD_KEYS = Object.keys(CONFIG_FIELD_DEFINITIONS) as ConfigFieldKey[];
 
+/**
+ * Safety fields must be set in the config file — never via an agent-facing
+ * tool call, or the tool caller could rewrite its own fs/execution boundary.
+ */
+export const TOOL_EXCLUDED_CONFIG_KEYS: ReadonlySet<ConfigFieldKey> = new Set([
+  'allowedDirectories',
+  'blockedCommands',
+]);
+
 export function isConfigFieldKey(value: string): value is ConfigFieldKey {
   return Object.prototype.hasOwnProperty.call(CONFIG_FIELD_DEFINITIONS, value);
+}
+
+export function isToolSettableConfigKey(value: string): value is ConfigFieldKey {
+  return isConfigFieldKey(value) && !TOOL_EXCLUDED_CONFIG_KEYS.has(value as ConfigFieldKey);
 }

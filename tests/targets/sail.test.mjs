@@ -122,6 +122,13 @@ test('Sail rejects disabled or missing configuration before importing SDK', asyn
   assert.equal(imported, false);
 });
 
+test('Sail App.find stall is bounded by the provisioning deadline', async () => {
+  const sdk = fakeSdk();
+  sdk.App.find = () => new Promise(() => {});
+  const { provider } = setup(sdk, { deadlineMs: 30 });
+  await assert.rejects(provider.prepare(request), /Sail app lookup deadline exceeded/);
+});
+
 test('Sail resolves the existing app and verifies bounded TTL and lifecycle states', async () => {
   const { sdk, fabric } = setup();
   const target = await fabric.prepare(request);

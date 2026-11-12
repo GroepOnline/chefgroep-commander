@@ -14,6 +14,11 @@ test('improved-process-tools node spawn uses allowlisted env, not inherited proc
   assert.doesNotMatch(src, /spawn\(process\.execPath[\s\S]{0,400}\.\.\.process\.env/);
 });
 
+test('executeNodeCode temp script is written owner-only (0600)', () => {
+  const src = fs.readFileSync(path.join(MCP, 'tools/improved-process-tools.ts'), 'utf8');
+  assert.match(src, /fs\.writeFile\(tempFile,\s*code,\s*\{[^}]*mode:\s*0o600/);
+});
+
 test('mcp-compat process tools address jobs by job_id; pid is a local lookup', () => {
   const tools = fs.readFileSync(path.join(MCP, 'tools/improved-process-tools.ts'), 'utf8');
   const processTools = fs.readFileSync(path.join(MCP, 'tools/process.ts'), 'utf8');

@@ -198,6 +198,29 @@ test('mcp url and health bind refuse public interfaces', () => {
   );
 });
 
+test('adapter alias must be an argv-safe slug for managed-runtime commands', () => {
+  const base = {
+    id: 'chatgpt-secure-mcp',
+    type: 'openai-secure-mcp-tunnel',
+    mcp_url: 'http://127.0.0.1:18791/mcp',
+    binary_path: FAKE_BIN,
+    binary_sha256: 'a'.repeat(64),
+    secrets: { tunnel_id_file: '/tmp/a', api_key_file: '/tmp/b' },
+  };
+  assert.equal(validateOpenAiTunnelAdapter(base).alias, 'chatgpt-secure-mcp');
+  assert.equal(validateOpenAiTunnelAdapter({ ...base, alias: 'custom-alias' }).alias, 'custom-alias');
+  assert.equal(validateOpenAiTunnelAdapter({ ...base, alias: 'rt_01' }).alias, 'rt_01');
+  // Anything argv-flag-shaped, empty-after-trim, or containing option/path
+  // characters must fail closed instead of becoming a tunnel-client flag.
+  for (const bad of ['--help', '-x', '--config=/etc/passwd', 'with space', 'a/b', 'UPPER', '../escape']) {
+    assert.throws(
+      () => validateOpenAiTunnelAdapter({ ...base, alias: bad }),
+      (err) => err.code === 'INVALID_ALIAS',
+      `alias ${JSON.stringify(bad)} must be rejected`,
+    );
+  }
+});
+
 test('health listen port 0 is rejected instead of never becoming ready', () => {
   assert.throws(
     () =>

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { buildTest } from '../helpers.mjs';
+import { ALL_INACTIVE_SERVICE_SCOPE_FIXTURE } from './fixtures/installer-artifact.mjs';
 
 const root = process.cwd();
 const scripts = [
@@ -17,7 +18,15 @@ const scripts = [
   'deploy/linux/import-state.sh',
 ];
 function run(command, args, env = {}) {
-  return spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
+  return spawnSync(command, args, {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      COMMANDER_SERVICE_SCOPE_FIXTURE: ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+      ...env,
+    },
+  });
 }
 
 test('migration shell entrypoints parse with bash', () => {

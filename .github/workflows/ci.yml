@@ -62,6 +62,10 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22.23.2'
+      - name: Pin admission policy to the base copy
+        env:
+          POLICY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+        run: git checkout "$POLICY_BASE_SHA" -- .github/scripts/pr-policy.mjs
       - name: Classify PR scope and size
         id: scope
         env:
@@ -70,6 +74,10 @@ jobs:
           BASE_SHA: ${{ github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node .github/scripts/pr-policy.mjs
+      - name: Restore PR policy for tests
+        env:
+          POLICY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: git checkout "$POLICY_HEAD_SHA" -- .github/scripts/pr-policy.mjs
       - name: Admission policy tests
         run: node --test .github/scripts/pr-policy.test.mjs
       - name: Reject version drift before expensive jobs

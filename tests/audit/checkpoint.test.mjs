@@ -35,6 +35,19 @@ test('checkpoint verification helper matches the chain head', async () => {
   }
 });
 
+test('verifyAuditFile fails closed on a missing path instead of fabricating an empty DB', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-verify-missing-'));
+  const missing = path.join(dir, 'deleted-audit.db');
+  try {
+    const check = verifyAuditFile(missing);
+    assert.equal(check.ok, false);
+    assert.equal(check.missing, true);
+    await assert.rejects(fs.access(missing));
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('checkpoint fails after a bit-flip even if the checkpoint row is unchanged', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-ckpt-tamper-'));
   const store = new AuditStore({ dir });

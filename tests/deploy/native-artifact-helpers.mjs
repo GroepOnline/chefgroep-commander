@@ -2,13 +2,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { COMMANDERD_STUB, writeInstallerArtifact } from './fixtures/installer-artifact.mjs';
+import {
+  ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+  COMMANDERD_STUB,
+  writeInstallerArtifact,
+} from './fixtures/installer-artifact.mjs';
 
 // Shared by tests/deploy/native-artifact-*.test.mjs. Each file runs in its own
 // node --test process, so the installer artifact cache below is per file.
 export const root = process.cwd();
 export function run(command, args, env = {}) {
-  return spawnSync(command, args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...env } });
+  return spawnSync(command, args, {
+    cwd: root,
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      COMMANDER_SERVICE_SCOPE_FIXTURE: ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+      ...env,
+    },
+  });
 }
 export function target() {
   if (process.platform !== 'linux') return null;
