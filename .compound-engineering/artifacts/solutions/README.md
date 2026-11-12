@@ -18,3 +18,4 @@ Learnings:
 - `ci/ci-failure-ledger-collapses-duplicates-by-rest-title.md` — ledger dedup must use the REST issue list (search misses `(...)` titles); the close cap is explicit and the deferred remainder is reported
 - `ci/git-auto-maintenance-races-fixture-cleanup.md` — a successful fixture commit starts detached `git maintenance run --auto` (git ≥2.47) that races recursive cleanup; set `maintenance.auto=false` in the fixture, keep cleanup strict
 - `ci/sigterm-receipt-created-before-written.md` — a 250 ms SIGKILL grace is shorter than a busy runner needs to schedule a signal handler; raise the grace, expose a bounded test override, and preopen the receipt
+- `ci/canary-roundtrip-timeout-under-shared-runners.md` — dual gateway+stdio canary needs a 60s wall clock; 15s cancels a correct pass around 24s on shared runners
