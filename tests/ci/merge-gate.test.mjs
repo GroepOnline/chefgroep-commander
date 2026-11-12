@@ -101,6 +101,21 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
     steps[pinIndex].env?.POLICY_BASE_SHA,
     '${{ github.event.pull_request.base.sha || github.sha }}'
   );
+  const restoreIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes(
+        'git checkout "${{ github.event.pull_request.head.sha || github.sha }}" -- .github/scripts/pr-policy.mjs'
+      )
+  );
+  const testIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('node --test .github/scripts/pr-policy.test.mjs')
+  );
+  assert.ok(restoreIndex >= 0, 'PR policy restore step must exist');
+  assert.ok(restoreIndex > classifyIndex, 'PR policy restore must happen after classification');
+  assert.ok(testIndex > restoreIndex, 'policy tests must run against the PR policy');
 });
 
 test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
