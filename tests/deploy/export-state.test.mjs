@@ -63,7 +63,7 @@ function makeFixture() {
   return { root, home, configHome, stateHome, installRoot };
 }
 
-function run(fixture, extraArgs = []) {
+function run(fixture, extraArgs = [], extraEnv = {}) {
   const { XDG_CONFIG_HOME, XDG_STATE_HOME, COMMANDER_INSTALL_ROOT, ...cleanEnv } = process.env;
   const output = path.join(fixture.root, `state-${extraArgs.length}-${Math.random().toString(36).slice(2)}.tar.gz`);
   const result = spawnSync(
@@ -78,6 +78,7 @@ function run(fixture, extraArgs = []) {
         XDG_CONFIG_HOME: fixture.configHome,
         XDG_STATE_HOME: fixture.stateHome,
         COMMANDER_INSTALL_ROOT: fixture.installRoot,
+        ...extraEnv,
       },
     }
   );
@@ -145,4 +146,24 @@ test('--include-secrets retains the secret files and flips the manifest claim', 
   }
   const manifest = JSON.parse(bundleMember(output, './state-manifest.json'));
   assert.equal(manifest.includes_secrets, true);
+});
+
+test('a TMPDIR path containing secrets keeps the bundle intact', (t) => {
+  const fixture = makeFixture();
+  t.after(() => fs.rmSync(fixture.root, { recursive: true, force: true }));
+  // The staging directory lives under TMPDIR, so a filter matching any
+  // */secrets/* path also matches the stage itself and deletes every file.
+  const tmp = path.join(fixture.root, 'var', 'secrets', 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+
+  const { result, output } = run(fixture, [], { TMPDIR: tmp });
+  assert.equal(result.status, 0, result.stderr);
+
+  const entries = bundleEntries(output);
+  for (const file of KEEP_FILES) {
+    assert.equal(entries.includes(`./config/${file}`), true, `non-secret config missing: ${file}`);
+  }
+  for (const file of STATE_KEEP_FILES) {
+    assert.equal(entries.includes(`./state/${file}`), true, `non-secret state missing: ${file}`);
+  }
 });

@@ -20,7 +20,8 @@ if (( INCLUDE_SECRETS == 0 )); then
   # under config/secrets/, and config/env can carry COMMANDER_MCP_TOKEN. None of
   # those names matched the previous *.key/*.pem/*token*/*secret* filter.
   find "$STAGE/config" "$STAGE/state" -type f \( \
-    -path '*/secrets/*' -o -iname '*token*' -o -iname '*secret*' -o -iname '*bearer*' \
+    -path "$STAGE/config/secrets/*" -o -path "$STAGE/state/secrets/*" \
+    -o -iname '*token*' -o -iname '*secret*' -o -iname '*bearer*' \
     -o -iname '*credential*' -o -iname '*.key' -o -iname '*-key' -o -iname '*_key' -o -iname '*.pem' \
     -o -iname '*tunnel-id*' -o -iname 'env' -o -iname 'env.*' -o -iname '.env' -o -iname '.env.*' \
     \) -delete
