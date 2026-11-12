@@ -16,6 +16,7 @@ Learnings:
 - `environment/npm-audit-high-blocks-on-transitive-vuln.md` — `npm audit --audit-level=high` fails on transitive advisories; fix is the `package.json` override plus regenerated lockfile in one commit
 - `release/version-bump-required-when-the-version-tag-exists.md` — `readiness` fails when product source changes after the version's own tag; bump every synced manifest, then verify with `scripts/ci/release-tag-ownership.mjs`
 - `ci/ci-failure-ledger-collapses-duplicates-by-rest-title.md` — ledger dedup must use the REST issue list (search misses `(...)` titles); the close cap is explicit and the deferred remainder is reported
+- `ci/publication-probe-absent-vs-attestation-gap.md` — a nightly red probe with no release and no GHCR manifests is an unpublished tag, not a failed attestation; after publish, name the issuer or digest gap and keep verification fail-closed
 - `ci/git-auto-maintenance-races-fixture-cleanup.md` — a successful fixture commit starts detached `git maintenance run --auto` (git ≥2.47) that races recursive cleanup; set `maintenance.auto=false` in the fixture, keep cleanup strict
 - `ci/sigterm-receipt-created-before-written.md` — a 250 ms SIGKILL grace is shorter than a busy runner needs to schedule a signal handler; raise the grace, expose a bounded test override, and preopen the receipt
 - `ci/canary-roundtrip-timeout-under-shared-runners.md` — dual gateway+stdio canary needs a 60s wall clock; 15s cancels a correct pass around 24s on shared runners

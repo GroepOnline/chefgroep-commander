@@ -113,6 +113,89 @@ export function resultStatus(states) {
     if (states.includes(status)) return status;
   return states.every((s) => s === 'present') ? 'ready' : 'untrusted';
 }
+// Keep absence (`missing`) for a real unpublished release or manifest.
+// A failed attestation stays `untrusted` and names the gap without echoing
+// verifier stderr, which can carry tokens.
+export function attestationGap(result) {
+  if (!result || result.error || !Number.isInteger(result.status))
+    return { status: 'untrusted', reason: 'attestation verification unavailable' };
+  if (result.status === 0) return { status: 'present' };
+  const issuer = /expected Issuer to be (https:\/\/\S+?), got (https:\/\/\S+)/.exec(
+    result.stderr || ''
+  );
+  if (issuer)
+    return {
+      status: 'untrusted',
+      reason: 'attestation issuer mismatch: expected ' + issuer[1] + ', got ' + issuer[2],
+    };
+  if (/no attestations found|failed to find any attestations/i.test(result.stderr || ''))
+    return { status: 'untrusted', reason: 'attestation not found' };
+  return { status: 'untrusted', reason: 'attestation verification failed' };
+}
+export function receiptGap(receipt, tag, sourceSha, image) {
+  if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt))
+    return 'release image receipt missing or unreadable';
+  const gaps = [];
+  if (receipt.tag !== tag) gaps.push('tag');
+  if (receipt.source_sha !== sourceSha) gaps.push('source');
+  if (receipt.image !== image) gaps.push('image');
+  if (!DIGEST.test(receipt.digest || '')) gaps.push('digest');
+  if (!['linux/amd64', 'linux/arm64'].every((platform) => receipt.platforms?.includes(platform)))
+    gaps.push('platform');
+  return gaps.length ? 'release image receipt missing ' + gaps.join(', ') : null;
+}
+export function digestGap(found, tagManifest) {
+  if (found?.status === 'present') {
+    return JSON.stringify(found.manifest) === JSON.stringify(tagManifest)
+      ? { status: 'present' }
+      : { status: 'mismatch', reason: 'image digest does not match the tag manifest' };
+  }
+  if (found?.status === 'missing') return { status: 'missing', reason: 'image digest not found' };
+  if (found?.status === 'mismatch')
+    return { status: 'mismatch', reason: 'image digest manifest is malformed' };
+  return { status: 'untrusted', reason: 'image digest could not be read' };
+}
+const PUBLICATION_SURFACES = ['release', 'image-index', 'image-amd64', 'image-arm64'];
+export function publicationAbsent(checks) {
+  return PUBLICATION_SURFACES.every((name) => checks?.[name]?.status === 'missing');
+}
+export function scheduleSkipsAbsentPublication(eventName, report) {
+  return (
+    eventName === 'schedule' && report?.outcome === 'missing' && publicationAbsent(report.checks)
+  );
+}
+export function probeDecision(result, eventName) {
+  const checks = result?.checks || {};
+  const gaps = Object.entries(checks)
+    .filter(([, value]) => value?.status !== 'present')
+    .map(
+      ([key, value]) => key + ': ' + value.status + (value.reason ? ' (' + value.reason + ')' : '')
+    );
+  if (scheduleSkipsAbsentPublication(eventName, result)) {
+    return {
+      exitCode: 0,
+      headline: 'skipped (publication absent; not a pass)',
+      lines: [
+        'Commander publication probe skipped: no published release or GHCR manifest for ' +
+          (result.tag || 'the selected tag') +
+          '. This is not a pass. Verification stays fail-closed once a release or image exists.',
+        ...gaps.map((line) => 'absent: ' + line),
+      ],
+    };
+  }
+  const lines = [
+    'Commander publication state: ' +
+      (result?.outcome || 'untrusted') +
+      ' (' +
+      Object.keys(checks).length +
+      ' checks)',
+  ];
+  if (result?.outcome !== 'ready') {
+    lines.push(...gaps.map((line) => 'gap: ' + line));
+    return { exitCode: 1, headline: result?.outcome || 'untrusted', lines };
+  }
+  return { exitCode: 0, headline: result.outcome, lines };
+}
 async function sha256File(file) {
   const h = createHash('sha256');
   for await (const chunk of createReadStream(file)) h.update(chunk);
@@ -275,31 +358,18 @@ async function collect() {
           } catch {
             receipt = null;
           }
-          const receiptGood =
-            receipt?.tag === tag &&
-            receipt?.source_sha === report.source_sha &&
-            receipt?.image === image &&
-            DIGEST.test(receipt?.digest || '') &&
-            ['linux/amd64', 'linux/arm64'].every((a) => receipt?.platforms?.includes(a));
-          mark(
-            'image-receipt',
-            receiptGood ? 'present' : 'mismatch',
-            receiptGood ? null : 'wrong tag/source/digest/platform receipt'
-          );
-          if (receiptGood) {
-            const digestIndex = classifyManifest(
-              run('docker', ['manifest', 'inspect', image + '@' + receipt.digest], {
-                env: dockerEnv,
-              })
+          const receiptReason = receiptGap(receipt, tag, report.source_sha, image);
+          mark('image-receipt', receiptReason ? 'mismatch' : 'present', receiptReason);
+          if (!receiptReason) {
+            const digest = digestGap(
+              classifyManifest(
+                run('docker', ['manifest', 'inspect', image + '@' + receipt.digest], {
+                  env: dockerEnv,
+                })
+              ),
+              index
             );
-            mark(
-              'image-digest',
-              digestIndex.status === 'present'
-                ? JSON.stringify(digestIndex.manifest) === JSON.stringify(index)
-                  ? 'present'
-                  : 'mismatch'
-                : digestIndex.status
-            );
+            mark('image-digest', digest.status, digest.reason);
             report.image_digest = receipt.digest;
           }
           for (const { name, target } of required.native) {
@@ -340,9 +410,10 @@ async function collect() {
               '--cert-oidc-issuer',
               ATTESTATION_OIDC_ISSUER,
             ]);
-            mark('attestation-' + name, verified.status === 0 ? 'present' : 'untrusted');
+            const gap = attestationGap(verified);
+            mark('attestation-' + name, gap.status, gap.reason);
           }
-          if (receiptGood) {
+          if (!receiptReason) {
             const verified = run(
               'gh',
               [
@@ -360,7 +431,8 @@ async function collect() {
               ],
               { env: dockerEnv }
             );
-            mark('attestation-image', verified.status === 0 ? 'present' : 'untrusted');
+            const gap = attestationGap(verified);
+            mark('attestation-image', gap.status, gap.reason);
           }
         }
       }
@@ -392,6 +464,7 @@ async function main() {
     };
   }
   writeFileSync(process.env.PROBE_OUT, JSON.stringify(result, null, 2) + '\n');
+  const decision = probeDecision(result, process.env.GITHUB_EVENT_NAME);
   const rows = Object.entries(result.checks)
     .map(([key, value]) => '| ' + key + ' | ' + value.status + ' | ' + (value.reason || '') + ' |')
     .join('\n');
@@ -399,18 +472,12 @@ async function main() {
     writeFileSync(
       process.env.GITHUB_STEP_SUMMARY,
       '## Commander publication: ' +
-        result.outcome +
+        decision.headline +
         '\n\nRead-only verification; NOT CHE-199 vendor-off proof.\n\n| Check | State | Reason |\n|---|---|---|\n' +
         rows +
         '\n'
     );
-  console.log(
-    'Commander publication state: ' +
-      result.outcome +
-      ' (' +
-      Object.keys(result.checks).length +
-      ' checks)'
-  );
-  if (result.outcome !== 'ready') process.exitCode = 1;
+  for (const line of decision.lines) console.log(line);
+  if (decision.exitCode !== 0) process.exitCode = decision.exitCode;
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

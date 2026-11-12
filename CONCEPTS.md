@@ -92,7 +92,7 @@ A recurring CI failure identified by job and failing step (for example `quality`
 
 ### publication probe
 
-Read-only workflow (`release-publication-probe.yml`) that checks the source version has a published immutable release artifact. It fails when source is ahead of the latest published release.
+Read-only workflow (`release-publication-probe.yml`) that checks the source version has a published immutable release artifact. The nightly schedule records a fully absent release and GHCR manifests as `missing` and exits 0; that is not a pass. A manual run, and any run that finds a release or image, fails closed on a mismatch, an untrusted attestation, or a missing digest.
 
 ### vendor-off canary
 
