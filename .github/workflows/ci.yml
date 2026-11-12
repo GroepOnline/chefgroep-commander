@@ -75,7 +75,9 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: node .github/scripts/pr-policy.mjs
       - name: Restore PR policy for tests
-        run: git checkout "${{ github.event.pull_request.head.sha || github.sha }}" -- .github/scripts/pr-policy.mjs
+        env:
+          POLICY_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: git checkout "$POLICY_HEAD_SHA" -- .github/scripts/pr-policy.mjs
       - name: Admission policy tests
         run: node --test .github/scripts/pr-policy.test.mjs
       - name: Reject version drift before expensive jobs
