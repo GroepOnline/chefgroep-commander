@@ -22,6 +22,7 @@ export const RELEASE_METADATA_PATHS = Object.freeze([
   'STRATEGY.md',
   'deploy/ci-runners/README.md',
   '.compound-engineering/artifacts/*',
+  '.devin/*',
   'docs/*',
   'tests/*',
   'wiki/*',
