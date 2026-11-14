@@ -31,6 +31,17 @@ initialize:
       fts5_probe "$(command -v node)" || { echo "no FTS5-capable node on PATH" >&2; exit 1; }
       node --version
       if [ -n "${ENVRC:-}" ]; then printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$ENVRC"; fi
+  - name: Install jq >=1.7 (required by the repo test and prepush gates)
+    run: |
+      set -euo pipefail
+      mkdir -p "$HOME/.local/bin"
+      export PATH="$HOME/.local/bin:$PATH"
+      if ! jq --version 2>/dev/null | grep -qE '^jq-1\.(7|8|9|[0-9]{2,})'; then
+        curl -fsSL --retry 3 --connect-timeout 15 https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -o "$HOME/.local/bin/jq"
+        chmod +x "$HOME/.local/bin/jq"
+      fi
+      jq --version
+      if [ -n "${ENVRC:-}" ]; then printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$ENVRC"; fi
   - name: Install Node dependencies from the lockfiles
     run: |
       set -euo pipefail
