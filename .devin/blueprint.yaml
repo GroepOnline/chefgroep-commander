@@ -1,0 +1,95 @@
+# ChefGroep Commander - Devin Cloud repository blueprint
+# Migrates the settings-managed repo blueprint into git (SSOT). Keeps its
+# behaviors: LFS filter unset, FTS5 node assurance, mcp-cloudflare install,
+# filters+doctor on maintenance. No cross-repo network, no daemons, no deploys.
+runs-on: default
+initialize:
+  - name: Disable executable git clean/process filters
+    run: |
+      set -euo pipefail
+      cd "$(git rev-parse --show-toplevel)"
+      bash scripts/cloud-agent-install.sh --git-filters-only
+  - name: Ensure the default node provides SQLite FTS5
+    run: |
+      set -euo pipefail
+      fts5_probe() {
+        "$1" -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")' >/dev/null 2>&1
+      }
+      if ! fts5_probe "$(command -v node)"; then
+        # The org blueprint installs an FTS5-capable Node at hostedtoolcache.
+        for candidate in /opt/hostedtoolcache/node/22.22.1/x64/bin/node "$HOME"/.local/bin/node; do
+          if [ -x "$candidate" ] && fts5_probe "$candidate"; then
+            mkdir -p "$HOME/.local/bin"
+            ln -sf "$candidate" "$HOME/.local/bin/node"
+            ln -sf "$(dirname "$candidate")/npm" "$HOME/.local/bin/npm" 2>/dev/null || true
+            ln -sf "$(dirname "$candidate")/npx" "$HOME/.local/bin/npx" 2>/dev/null || true
+            export PATH="$HOME/.local/bin:$PATH"
+            break
+          fi
+        done
+      fi
+      fts5_probe "$(command -v node)" || { echo "no FTS5-capable node on PATH" >&2; exit 1; }
+      node --version
+      if [ -n "${ENVRC:-}" ]; then printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$ENVRC"; fi
+  - name: Install Node dependencies from the lockfiles
+    run: |
+      set -euo pipefail
+      cd "$(git rev-parse --show-toplevel)"
+      node -e 'const m=process.versions.node.split(".").map(Number); if (m[0]<22||(m[0]===22&&m[1]<22)||(m[0]===22&&m[1]===22&&m[2]<1)) process.exit(2)'
+      HUSKY=0 npm ci --ignore-scripts --no-audit --no-fund
+      npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
+  - name: Materialize the pinned Rust toolchain and fetch locked deps
+    run: |
+      set -euo pipefail
+      cd "$(git rev-parse --show-toplevel)"
+      # Cargo steps only exist while rust-toolchain.toml gates them.
+      if [ -f rust-toolchain.toml ] && command -v rustup >/dev/null 2>&1; then
+        rustup show
+        cargo fetch --locked
+      elif [ -f rust-toolchain.toml ]; then
+        echo "rust-toolchain.toml present but rustup/cargo is missing" >&2
+        exit 1
+      fi
+maintenance:
+  - name: Restore FTS5 node path, filters and doctor without installs or network
+    run: |
+      set -euo pipefail
+      export PATH="$HOME/.local/bin:$PATH"
+      if [ -n "${ENVRC:-}" ]; then
+        printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$ENVRC"
+      fi
+      cd "$(git rev-parse --show-toplevel)"
+      bash scripts/cloud-agent-install.sh --git-filters-only
+      node -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")'
+      node --version
+knowledge:
+  - name: lint
+    contents: |
+      npm run lint (ESLint + repo policy checks). npm run typecheck and
+      npm run lint:sync are the adjacent static gates.
+      Husky hooks are real (prepare: husky): installs in this blueprint ran
+      with HUSKY=0 only for npm ci; for interactive work hooks stay active.
+  - name: test
+    contents: |
+      npm test runs the JS suite. Use
+      COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test
+      for the cloud/isolated variant.
+      Focused lanes: test:gateway, test:audit, test:policy, test:tasks,
+      test:targets, test:egress, test:provenance.
+      Rust gates (only while rust-toolchain.toml exists):
+      cargo fmt --all -- --check
+      cargo clippy --workspace --all-targets --locked -- -D warnings
+      cargo test --workspace --locked
+  - name: build
+    contents: |
+      Node workspace: no single build artifact; the gateway is
+      packages/gateway (Streamable HTTP) and mcp-cloudflare is a Cloudflare
+      Worker package with its own lockfile.
+      Native engine: cargo build --release --locked -p commanderd
+      (only while rust-toolchain.toml gates it).
+  - name: doctor
+    contents: |
+      node scripts/cloud-agent-doctor.mjs --build validates the agent
+      environment (git filters, FTS5 node, deps). Maintenance runs the
+      git-filters-only lane of scripts/cloud-agent-install.sh; the full script
+      additionally installs deps and builds commanderd.
