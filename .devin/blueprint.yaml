@@ -49,6 +49,9 @@ initialize:
       node -e 'const m=process.versions.node.split(".").map(Number); if (m[0]<22||(m[0]===22&&m[1]<22)||(m[0]===22&&m[1]===22&&m[2]<1)) process.exit(2)'
       HUSKY=0 npm ci --ignore-scripts --no-audit --no-fund
       npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
+      # --ignore-scripts skipped `prepare`: reinstall the Husky hooks explicitly
+      # so prepush/pre-commit gates still run inside Devin sessions.
+      npm run prepare
   - name: Materialize the pinned Rust toolchain and fetch locked deps
     run: |
       set -euo pipefail
