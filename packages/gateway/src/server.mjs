@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { requireDeviceAddress } from './address.mjs';
+import { createGraphRuntime } from '../../graph/src/index.js';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp-version.mjs';
 import {
@@ -473,8 +474,47 @@ function readBody(req) {
   });
 }
 
-function toolsList({ targetFabric = null } = {}) {
+/**
+ * SPACE ownership needs a per-caller identity. The static gateway bearer is one
+ * shared secret for every holder, so it can never prove that a caller owns a
+ * sandbox; only an OAuth principal, whose id is unique per caller, can. Anonymous
+ * and static-bearer callers therefore fail closed for SPACE.
+ */
+function spaceCallerIdentity(identity) {
+  if (identity?.kind !== 'oauth') return null;
+  const principalId = identity?.principal?.id;
+  if (typeof principalId !== 'string' || !principalId) return null;
+  return Object.freeze({
+    principalId,
+    owner: spaceOwnerPrincipal(principalId),
+  });
+}
+
+/**
+ * The SPACE owner string is a bounded, whitespace-free projection of the caller
+ * principal. The raw principal id is not a safe owner: it can exceed the owner
+ * bound or contain whitespace, and it would leak the caller subject into SPACE
+ * metadata. The projection stays stable per principal, so ownership checks and
+ * idempotency keys keep working.
+ */
+function spaceOwnerPrincipal(principalId) {
+  return (
+    'oauth:' +
+    crypto
+      .createHash('sha256')
+      .update('commander-space-owner-v1\0' + principalId)
+      .digest('hex')
+  );
+}
+
+function toolsList({ targetFabric = null, targetExecutionEnabled = false } = {}) {
   const tools = [
+    {
+      name: 'machine.devices',
+      description:
+        'Discover device IDs known to this central Commander gateway. Read-only: reports route and last known health without probing hosts or selecting an execution target. The user must explicitly choose device_id for subsequent operations.',
+      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    },
     {
       name: 'machine.run',
       description:
@@ -696,12 +736,32 @@ function toolsList({ targetFabric = null } = {}) {
       },
     });
   }
+  if (targetExecutionEnabled) {
+    tools.push({
+      name: 'target.execute',
+      description:
+        'Execute one bounded command in an already-created, caller-owned disposable SPACE target. Requires authenticated Commander identity and explicit operator command admission; never runs on enrolled devices.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          target: { type: 'object', description: 'Unchanged target.prepare receipt.' },
+          request_id: { type: 'string', maxLength: 128 },
+          command: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 32 },
+          cwd: { type: 'string' },
+          timeout_ms: { type: 'integer', minimum: 1000, maximum: 120000 },
+        },
+        required: ['target', 'request_id', 'command'],
+        additionalProperties: false,
+      },
+    });
+  }
   return { tools: tools.map(annotateTool) };
 }
 
 export function createGateway(options) {
   const deviceId = options.deviceId;
   if (!deviceId) throw new Error('createGateway requires deviceId');
+  const graphRuntime = createGraphRuntime({ host: 'gateway' });
   const cwd = options.cwd;
   const { host, fleetHost } = resolveGatewayBind(options, options.env);
   const authorizationServer = resolveAuthorizationServer(options, options.env);
@@ -719,6 +779,17 @@ export function createGateway(options) {
   );
   const remoteBound = treatBindAsRemote || isRemoteGatewayBind({ host, fleetHost });
   const authConfigured = Boolean(bearerToken || oauth || remoteBound);
+  const targetExecutionEnabled = options.targetExecutionEnabled === true;
+  // SPACE command admission needs a per-caller identity. A shared bearer is one
+  // secret for every holder, so it cannot carry sandbox ownership.
+  if (
+    targetExecutionEnabled &&
+    (!options.targetFabric || typeof options.targetFabric.executeCommand !== 'function' || !oauth)
+  ) {
+    throw new Error(
+      'target.execute requires an OAuth-authenticated gateway and an admitted target executor'
+    );
+  }
   const staticIdentity = Object.freeze({
     kind: 'static',
     sub: 'gateway-bearer',
@@ -744,6 +815,10 @@ export function createGateway(options) {
           fetchImpl: options.webFetchImpl ?? options.oauth?.fetchImpl ?? fetch,
           tokenEndpoint: options.webTokenEndpoint ?? options.oauth?.tokenEndpoint ?? null,
           identityProviderLabel: options.identityProviderLabel,
+          appDomain: options.appDomain,
+          clientId: options.webClientId,
+          accountUrl: options.webAccountUrl,
+          connectionsUrl: options.webConnectionsUrl,
         });
   const port = Number.isInteger(options.port) && options.port >= 0 ? options.port : 0;
 
@@ -1013,7 +1088,7 @@ export function createGateway(options) {
         },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Pass device_id on every machine.run, machine.task and machine.screenshot. Treat tool result structuredContent as the protocol truth; content text is display-only and must not be scraped for PID, status, or addresses. ChatGPT uses this Streamable HTTP endpoint; stdio is local-only.',
+          'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; ChatGPT does not connect directly to any fleet host.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -1023,7 +1098,7 @@ export function createGateway(options) {
       return jsonRpcResult(id, {});
     }
     if (method === 'tools/list') {
-      const catalog = toolsList({ targetFabric });
+      const catalog = toolsList({ targetFabric, targetExecutionEnabled });
       if (appSurface) catalog.tools.push(appSurface.tool);
       if (oauth) {
         catalog.tools = catalog.tools.map((tool) => {
@@ -1109,8 +1184,33 @@ export function createGateway(options) {
       const args = params?.arguments || {};
       if (name === 'target.prepare') {
         if (!targetFabric) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        // Match the fabric's own provider normalization (trimmed text), so a padded
+        // provider such as " space" cannot skip caller binding yet still reach SPACE.
+        const spaceTarget = typeof args.provider === 'string' && args.provider.trim() === 'space';
+        const spaceCaller = spaceTarget ? spaceCallerIdentity(identity) : null;
+        if (spaceTarget && !spaceCaller) {
+          return jsonRpcError(
+            id,
+            -32007,
+            'SPACE targets require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
+            { code: 'SPACE_AUTH_REQUIRED' }
+          );
+        }
+        if (
+          spaceTarget &&
+          [args.owner_principal, args.principal_id].some(
+            (principal) => principal != null && principal !== spaceCaller.principalId
+          )
+        ) {
+          return jsonRpcError(id, -32003, 'SPACE ownership is bound to the authenticated caller', {
+            code: 'POLICY_DENIED',
+          });
+        }
         try {
-          const target = await targetFabric.prepare(args);
+          const input = spaceTarget
+            ? { ...args, owner_principal: spaceCaller.owner, principal_id: spaceCaller.owner }
+            : args;
+          const target = await targetFabric.prepare(input);
           return jsonRpcResult(id, {
             content: [{ type: 'text', text: JSON.stringify(target) }],
             structuredContent: target,
@@ -1121,10 +1221,119 @@ export function createGateway(options) {
           return jsonRpcError(
             id,
             policyDenied ? -32003 : -32602,
-            err instanceof Error ? err.message : String(err),
-            policyDenied ? { code: 'POLICY_DENIED' } : undefined
+            policyDenied
+              ? 'SPACE target rejected by target policy'
+              : 'SPACE target preparation failed; inspect target before retrying',
+            {
+              code: policyDenied
+                ? 'POLICY_DENIED'
+                : typeof err?.code === 'string'
+                  ? err.code
+                  : 'SPACE_TARGET_FAILED',
+            }
           );
         }
+      }
+      if (name === 'target.execute') {
+        if (!targetExecutionEnabled) return jsonRpcError(id, -32601, `Unknown tool: ${name}`);
+        const spaceCaller = spaceCallerIdentity(identity);
+        if (!spaceCaller) {
+          return jsonRpcError(
+            id,
+            -32007,
+            'SPACE commands require a per-caller OAuth identity; a shared bearer cannot own a sandbox',
+            { code: 'SPACE_AUTH_REQUIRED' }
+          );
+        }
+        if (
+          !args ||
+          typeof args !== 'object' ||
+          Array.isArray(args) ||
+          Object.keys(args).some(
+            (key) => !['target', 'request_id', 'command', 'cwd', 'timeout_ms'].includes(key)
+          ) ||
+          args.target?.provider !== 'space' ||
+          args.target?.evidence?.owner_principal !== spaceCaller.owner
+        ) {
+          return jsonRpcError(id, -32003, 'SPACE target identity or owner does not match caller', {
+            code: 'POLICY_DENIED',
+          });
+        }
+        try {
+          const result = await targetFabric.executeCommand(args.target, {
+            command: args.command,
+            cwd: args.cwd,
+            timeout_ms: args.timeout_ms,
+            request_id: args.request_id,
+            owner_principal: spaceCaller.owner,
+          });
+          if (result?.verified !== true || result.exit_code !== 0) {
+            return jsonRpcError(id, -32002, 'SPACE command completion could not be verified', {
+              code: 'SPACE_EXECUTION_UNVERIFIED',
+            });
+          }
+          return jsonRpcResult(id, {
+            content: [{ type: 'text', text: JSON.stringify(result) }],
+            structuredContent: result,
+            isError: false,
+          });
+        } catch (err) {
+          return jsonRpcError(
+            id,
+            err?.name === 'TargetPolicyError' ? -32003 : -32002,
+            err?.name === 'TargetPolicyError'
+              ? 'SPACE command rejected by target policy'
+              : 'SPACE command failed; inspect session before retrying',
+            {
+              code: typeof err?.code === 'string' ? err.code : 'SPACE_COMMAND_FAILED',
+              ...(Number.isInteger(err?.exitCode) ? { exit_code: err.exitCode } : {}),
+            }
+          );
+        }
+      }
+      if (name === 'machine.devices') {
+        if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
+          return jsonRpcError(id, -32602, 'machine.devices does not accept arguments');
+        }
+        const runtime = runtimeHealthSnapshot({
+          deviceId,
+          persistDir: options.persistDir || null,
+          nativeCommanderdPath,
+          startupError: runtimeStartupError,
+          nativeProbe: nativeCommanderdProbe,
+        });
+        const snapshot = operatorSnapshot({
+          deviceId,
+          health: { status: runtime.status, ok: runtime.ok },
+          remoteRouter,
+        });
+        const devices = snapshot.devices.map((device) => {
+          if (device.route === 'local') return { ...device, route_eligibility: 'local' };
+          if (device.route !== 'remote') return { ...device, route_eligibility: 'not_routed' };
+          let routeEligibility = 'unverified';
+          const registry = remoteRouter?.deviceRegistry;
+          if (typeof registry?.check === 'function') {
+            try {
+              routeEligibility = registry.check(device.device_id, {
+                adapter: remoteRouter.adapterName || 'commander-http',
+              }).eligible
+                ? 'eligible'
+                : 'ineligible';
+            } catch {
+              // Missing registry information is not evidence of an eligible host.
+            }
+          }
+          return { ...device, route_eligibility: routeEligibility };
+        });
+        return jsonRpcResult(
+          id,
+          jobToolResult({
+            schema_version: 1,
+            inventory: snapshot.availability.devices,
+            devices,
+            selection: 'explicit_device_id',
+          })
+        );
       }
       if (
         ![
@@ -1141,6 +1350,13 @@ export function createGateway(options) {
       }
       let addr;
       try {
+        await graphRuntime.assertEffectHandoff({
+          operation: name,
+          device_id: args.device_id,
+          session_id: args.session_id,
+          job_id: args.job_id,
+          pid: args.pid,
+        });
         addr = requireDeviceAddress(args);
       } catch (err) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
@@ -1841,6 +2057,25 @@ export function createGateway(options) {
       return;
     }
 
+    if (url.pathname === '/graph' && req.method === 'GET') {
+      res.writeHead(200, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
+      res.end(JSON.stringify(graphRuntime.describe()));
+      return;
+    }
+    if (url.pathname === '/graph') {
+      res.writeHead(405, {
+        ...headers,
+        'Content-Type': 'application/json',
+        Allow: 'GET',
+      });
+      res.end(JSON.stringify({ error: 'method not allowed' }));
+      return;
+    }
+
     const metadataPaths =
       oauth?.metadataPaths ??
       (authorizationServer
@@ -2042,7 +2277,7 @@ export function createGateway(options) {
     }
 
     if (identity.kind === 'oauth') {
-      const catalog = toolsList({ targetFabric }).tools;
+      const catalog = toolsList({ targetFabric, targetExecutionEnabled }).tools;
       if (appSurface) catalog.push(appSurface.tool);
       const scopes = requiredOAuthScopes(msg, catalog);
       if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
@@ -2076,16 +2311,26 @@ export function createGateway(options) {
 
     let body;
     try {
-      if (identity.kind === 'oauth' && msg.method === 'tools/call') {
+      if (
+        msg.method === 'tools/call' &&
+        (identity.kind === 'oauth' ||
+          msg.params?.name === 'target.prepare' ||
+          msg.params?.name === 'target.execute')
+      ) {
         taskSupervisor.auditStore?.append({
           type: 'gateway.request',
           action: msg.params.name,
-          status: 'authorized',
-          principal: identity.principal.id,
+          // The tool handler has not yet authorized this specific action.
+          // Record receipt only: SPACE can fail OAuth or ownership admission.
+          status: 'requested',
+          principal: identity.principal?.id ?? 'anonymous',
           device_id: deviceId,
           session_id: `mcp_${sessionId}`,
           job_id: `request_${crypto.randomUUID()}`,
-          redacted_summary: 'OAuth tool request authorized by gateway',
+          redacted_summary:
+            identity.kind === 'oauth'
+              ? 'OAuth tool request received; tool-level admission pending'
+              : 'Gateway tool request received; tool-level admission pending',
         });
       }
       body = await handleRpc(msg, sessionId, identity);

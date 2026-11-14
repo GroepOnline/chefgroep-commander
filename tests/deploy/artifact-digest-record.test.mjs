@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
+import {
+  ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+  writeInstallerArtifact,
+} from './fixtures/installer-artifact.mjs';
 
 const root = process.cwd();
 
@@ -14,7 +17,11 @@ function run(command, args, env = {}, timeout = 120_000) {
     cwd: root,
     encoding: 'utf8',
     timeout: timeout + 5_000,
-    env: { ...process.env, ...env },
+    env: {
+      ...process.env,
+      COMMANDER_SERVICE_SCOPE_FIXTURE: ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+      ...env,
+    },
   });
 }
 
@@ -37,50 +44,8 @@ function readRegularFile(file) {
   }
 }
 
-function buildNative(sha, dir, target) {
-  // Keep this installer regression independent of npm and the production dependency tree.
-  // Packaging itself is covered by the release-artifact tests.
-  const stage = path.join(dir, 'fixture');
-  fs.mkdirSync(path.join(stage, 'bin'), { recursive: true });
-  fs.mkdirSync(path.join(stage, 'deploy', 'linux'), { recursive: true });
-  const binary = path.join(stage, 'bin', 'commanderd');
-  fs.writeFileSync(binary, '#!/bin/sh\necho "usage: commanderd <command>" >&2\nexit 2\n', {
-    mode: 0o755,
-  });
-  const digest = (file) => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
-  fs.writeFileSync(
-    path.join(stage, 'release-manifest.json'),
-    JSON.stringify({
-      schema_version: 2,
-      product: 'chefgroep-commander',
-      git_sha: sha,
-      artifact_format: 'runtime-native-tar-gzip-v2',
-      native_target: target,
-      commanderd_path: 'bin/commanderd',
-      commanderd_sha256: digest(binary),
-      linux_glibc_required: '2.17',
-      native_build_image: `rust:test@sha256:${'a'.repeat(64)}`,
-    })
-  );
-  for (const name of ['chefgroep-commander.service', 'ensure-runtime-env.mjs']) {
-    fs.copyFileSync(path.join(root, 'deploy', 'linux', name), path.join(stage, 'deploy', 'linux', name));
-  }
-  const files = [
-    'bin/commanderd',
-    'release-manifest.json',
-    'deploy/linux/chefgroep-commander.service',
-    'deploy/linux/ensure-runtime-env.mjs',
-  ];
-  fs.writeFileSync(
-    path.join(stage, 'SHA256SUMS'),
-    files.map((file) => `${digest(path.join(stage, file))}  ${file}\n`).join('')
-  );
-  const artifact = path.join(dir, 'native-installer-fixture.tar.gz');
-  const result = run('tar', ['-czf', artifact, '-C', stage, '.']);
-  assert.equal(result.status, 0, result.stderr);
-  return { artifact, hash: digest(artifact) };
-}
-
+// Keep this installer regression independent of npm and the production dependency tree.
+// Packaging itself is covered by the release-artifact tests.
 test('install records the tarball digest beside the release and fails closed when it diverges', () => {
   const target = nativeTarget();
   if (!target) return;
@@ -89,7 +54,7 @@ test('install records the tarball digest beside the release and fails closed whe
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-digest-home-'));
   const env = { HOME: home, XDG_CONFIG_HOME: path.join(home, '.config') };
   try {
-    const built = buildNative(sha, out, target);
+    const built = writeInstallerArtifact({ root, sha, dir: out, nativeTarget: target });
     const args = [
       'deploy/linux/install-artifact.sh',
       `--artifact=${built.artifact}`,

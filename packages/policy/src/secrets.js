@@ -17,7 +17,8 @@ const NON_SECRET_ENV = new Set([
   'PATHEXT',
 ]);
 
-const SECRET_KEY_RE = /(?:TOKEN|SECRET|PASSWORD|API_KEY|(?:^|_)KEY$)/i;
+const SECRET_KEY_RE =
+  /(?:TOKEN|SECRET|PASSWORD|PASSPHRASE|API_KEY|AUTHORIZATION|CREDENTIALS?|(?:^|_)KEY$)/i;
 
 export function looksLikeSecretKey(key) {
   if (!key) return false;

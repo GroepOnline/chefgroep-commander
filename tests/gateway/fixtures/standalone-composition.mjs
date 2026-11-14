@@ -19,6 +19,7 @@ for (const dependency of ['cheffactory', 'chefshare', 'brain', 'herdr', 'kater',
   await assert.rejects(import(dependency), /optional dependency unavailable/);
 }
 const { createGateway } = await import('../../../packages/gateway/src/server.mjs');
+const { Policy } = await import('../../../packages/policy/src/index.js');
 const { TargetFabric } = await import('../../../packages/targets/src/fabric.js');
 const cwd = process.cwd();
 const agent = path.join(cwd, 'agent');
@@ -28,7 +29,7 @@ let providerCalls = 0;
 let fallbackCalls = 0;
 
 async function exercise(targetFabric) {
-  const gateway = createGateway({ deviceId: 'standalone', cwd, allowedDirectories: [cwd], agentBinaries: { cursor: agent }, targetFabric });
+  const gateway = createGateway({ deviceId: 'standalone', cwd, allowedDirectories: [cwd], agentBinaries: { cursor: agent }, targetFabric, taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }) });
   try {
     const { url } = await gateway.listen();
     let session;
@@ -49,7 +50,7 @@ async function exercise(targetFabric) {
     assert.equal(catalog.result.tools.some((tool) => tool.name === 'target.prepare'), Boolean(targetFabric));
     const prepared = await rpc('tools/call', { name: 'target.prepare', arguments: { request_id: 'req-isolation', provider: 'unavailable', profile: 'agent-minimal', name: 'isolation' } });
     assert.equal(prepared.error.code, targetFabric ? -32602 : -32601);
-    if (targetFabric) assert.equal(prepared.error.message, 'configured provider unavailable');
+    if (targetFabric) assert.equal(prepared.error.message, 'SPACE target preparation failed; inspect target before retrying');
     // A failed provision request must not launch an agent or try another provider.
     // Check the actual read operation, not a separate access() probe that races with file creation.
     await assert.rejects(fs.readFile(marker, 'utf8'), { code: 'ENOENT' });

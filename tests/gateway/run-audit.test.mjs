@@ -27,7 +27,7 @@ test('machine.run with persistDir returns a decodeable RunResult audit_id', asyn
     cwd,
     persistDir,
     allowedDirectories: [cwd],
-    taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {

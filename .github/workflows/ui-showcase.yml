@@ -1,0 +1,28 @@
+name: UI showcase evidence
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+    # These trees are explicitly excluded by the pinned reusable evidence
+    # classifier. Body edits remain necessary to add/fix screenshot evidence.
+    paths-ignore:
+      - 'docs/**'
+      - 'tests/**'
+      - '.github/**'
+      - 'vendor/**'
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  # Ignored title edits must not cancel a pending or running evidence check.
+  # Only source/body changes share the stable per-PR evidence group.
+  group: commander-ui-showcase-${{ github.event.pull_request.number }}-${{ github.event.action == 'edited' && github.event.changes.body == null && github.run_id || 'evidence' }}
+  cancel-in-progress: true
+
+jobs:
+  ui-showcase:
+    if: github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.body != null)
+    uses: GroepOnline/design-system/.github/workflows/ui-showcase-reusable.yml@01dd0e594ff23772806eea79c68166897c8de9ff
+    with:
+      runner_label: chefgroep-ci-oci

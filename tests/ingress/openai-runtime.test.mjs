@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 import { OpenAiTunnelRuntime } from '../../packages/ingress-openai-tunnel/src/runtime.mjs';
 import { makeAdapterHarness } from './helpers.mjs';
 
@@ -96,6 +97,7 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     remoteRouter,
     agentBinaries: { cursor: fakeAgent },
     bearerToken,
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
   const listening = await gateway.listen();
   const harness = await makeAdapterHarness({ mcp_url: listening.url });
@@ -114,7 +116,7 @@ test('ChatGPT path uses existing gateway MCP; two devices stay explicit; restart
     const listed = await rpc(listening.url, init.sessionId, 2, 'tools/list', {}, bearerToken);
     assert.deepEqual(
       listed.body.result.tools.map((tool) => tool.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
     const missingDevice = await rpc(listening.url, init.sessionId, 3, 'tools/call', {
       name: 'machine.run',

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { buildTest } from '../helpers.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const BUILD = path.join(ROOT, 'scripts/build-release-artifact.sh');
@@ -49,20 +50,32 @@ test('isolated unpacked source artifact can import the gateway', () => {
     assert.equal(built.status, 0, built.stderr || built.stdout);
     const extracted = run('tar', ['-xzf', artifactTarball(out), '-C', unpacked]);
     assert.equal(extracted.status, 0, extracted.stderr);
-    for (const filename of ['openai-tunnel-client.lock.json', 'openai-tunnel-client.SHA256SUMS.txt']) {
-      assert.ok(fs.statSync(path.join(unpacked, 'third_party', filename)).size > 0, `${filename} missing from shipped artifact`);
+    for (const filename of [
+      'openai-tunnel-client.lock.json',
+      'openai-tunnel-client.SHA256SUMS.txt',
+    ]) {
+      assert.ok(
+        fs.statSync(path.join(unpacked, 'third_party', filename)).size > 0,
+        `${filename} missing from shipped artifact`
+      );
     }
-    const pinnedDryRun = run('node', ['packages/ingress-openai-tunnel/src/install-pinned.mjs'], { cwd: unpacked });
+    const pinnedDryRun = run('node', ['packages/ingress-openai-tunnel/src/install-pinned.mjs'], {
+      cwd: unpacked,
+    });
     assert.equal(pinnedDryRun.status, 0, pinnedDryRun.stderr || pinnedDryRun.stdout);
     assert.equal(JSON.parse(pinnedDryRun.stdout).tag, 'v0.0.14');
-    const imported = run('node', ['--input-type=module', '--eval', "import('./packages/gateway/src/server.mjs')"], {
-      cwd: unpacked,
-      env: {
-        ...process.env,
-        COMMANDER_TEST_ISOLATED: '1',
-        DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1',
-      },
-    });
+    const imported = run(
+      'node',
+      ['--input-type=module', '--eval', "import('./packages/gateway/src/server.mjs')"],
+      {
+        cwd: unpacked,
+        env: {
+          ...process.env,
+          COMMANDER_TEST_ISOLATED: '1',
+          DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1',
+        },
+      }
+    );
     assert.equal(imported.status, 0, imported.stderr || imported.stdout);
   } finally {
     fs.rmSync(out, { recursive: true, force: true });
@@ -70,7 +83,7 @@ test('isolated unpacked source artifact can import the gateway', () => {
   }
 });
 
-test('source-profile artifact manifest carries package.json version', () => {
+buildTest('source-profile artifact manifest carries package.json version', () => {
   const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-ver-'));
   try {
@@ -86,7 +99,7 @@ test('source-profile artifact manifest carries package.json version', () => {
   }
 });
 
-test('two source-profile builds of HEAD produce identical .sha256 files', () => {
+buildTest('two source-profile builds of HEAD produce identical .sha256 files', () => {
   const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
   const a = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-det-a-'));
   const b = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-det-b-'));
@@ -109,8 +122,14 @@ test('source builder exits non-zero when package.json version is missing', () =>
   const source = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-nover-'));
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-nover-out-'));
   try {
-    fs.writeFileSync(path.join(source, 'package.json'), `${JSON.stringify({ name: 'fixture' }, null, 2)}\n`);
-    fs.writeFileSync(path.join(source, 'package-lock.json'), `${JSON.stringify({ name: 'fixture', lockfileVersion: 3, requires: true, packages: {} }, null, 2)}\n`);
+    fs.writeFileSync(
+      path.join(source, 'package.json'),
+      `${JSON.stringify({ name: 'fixture' }, null, 2)}\n`
+    );
+    fs.writeFileSync(
+      path.join(source, 'package-lock.json'),
+      `${JSON.stringify({ name: 'fixture', lockfileVersion: 3, requires: true, packages: {} }, null, 2)}\n`
+    );
     fs.writeFileSync(path.join(source, 'Cargo.toml'), '[workspace]\nmembers = []\n');
     fs.writeFileSync(path.join(source, 'Cargo.lock'), '# fixture\n');
     fs.mkdirSync(path.join(source, 'packages'));

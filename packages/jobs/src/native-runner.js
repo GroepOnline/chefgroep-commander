@@ -1,5 +1,4 @@
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
 import { createRunResult } from '../../protocol/src/index.js';
 import { buildChildEnv } from './env.js';
 import { appendRunAudit } from './run-audit.js';
@@ -16,15 +15,17 @@ export function nativeStatus(snapshot, waitReason) {
   return 'failed';
 }
 
-
-export function runResultFromNative(snapshot, {
-  waitReason = 'snapshot',
-  durationMs = 0,
-  cwd = '',
-  host = '',
-  auditStore = null,
-  principal = 'jobs',
-} = {}) {
+export function runResultFromNative(
+  snapshot,
+  {
+    waitReason = 'snapshot',
+    durationMs = 0,
+    cwd = '',
+    host = '',
+    auditStore = null,
+    principal = 'jobs',
+  } = {}
+) {
   const status = nativeStatus(snapshot, waitReason);
   const recorded = appendRunAudit(auditStore, {
     device_id: snapshot.device_id,
@@ -60,36 +61,25 @@ export function runResultFromNative(snapshot, {
 
 const KILL_GRACE_MS = 250;
 
-function signalNativeTargetFromLedger(statePath, jobId, signal) {
-  if (process.platform === 'win32' || !statePath || !jobId) return;
-  try {
-    const runtime = JSON.parse(readFileSync(statePath, 'utf8'));
-    const job = runtime.jobs?.find((item) => item.job_id === jobId && item.runtime_owner === 'commanderd');
-    const pgid = Number(job?.pgid);
-    if (!Number.isInteger(pgid) || pgid <= 0) return;
-    try { process.kill(-pgid, signal); } catch {}
-  } catch {
-    // Ledger may not exist yet or may be between atomic replacements.
-  }
-}
-
 function signalCommanderd(child, signal) {
+  // Only this still-active Child handle is ours. A ledger PGID or a reaped
+  // controller PID cannot authorize a process-group signal after ID reuse.
+  if (!child.pid || child.exitCode != null || child.signalCode != null) return false;
   try {
-    child.kill(signal);
+    return child.kill(signal);
   } catch {
-    // Child may already be gone.
-  }
-  // Safe even without detached:true: kill(-child.pid) targets PGID==child.pid,
-  // which only exists if commanderd is its own group leader. A non-leader
-  // child shares Node's PGID, so this call is ESRCH rather than a self-kill.
-  if (process.platform === 'win32' || !child.pid) return;
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    // No distinct process group, or already reaped.
+    return false;
   }
 }
 
+function cleanupPendingError() {
+  const error = new Error(
+    'native_cleanup_pending: commanderd run-json exceeded its watchdog; target cleanup is unverified and requires operator reconciliation'
+  );
+  error.code = 'NATIVE_CLEANUP_PENDING';
+  error.cleanup_pending = true;
+  return error;
+}
 
 export async function runWithCommanderdClient({
   client,
@@ -101,36 +91,50 @@ export async function runWithCommanderdClient({
   principal = 'jobs',
 } = {}) {
   if (!client) throw new Error('native commanderd client is required');
-  if (!prepared?.command && !prepared?.executable) throw new Error('prepared command or executable is required');
+  if (!prepared?.command && !prepared?.executable)
+    throw new Error('prepared command or executable is required');
   const startedAt = Date.now();
   await client.spawn(prepared);
-  if (prepared.stdin != null) await client.writeStdin(prepared.job_id, prepared.stdin);
-  await client.closeStdin(prepared.job_id);
-  for (;;) {
-    const snapshot = await client.snapshot(prepared.job_id);
-    const durationMs = Date.now() - startedAt;
-    if (snapshot.state !== 'running') {
-      return runResultFromNative(snapshot, {
-        waitReason: 'exit',
-        durationMs,
-        cwd: prepared.cwd,
-        host,
-        auditStore,
-        principal,
-      });
+  try {
+    if (prepared.stdin != null) await client.writeStdin(prepared.job_id, prepared.stdin);
+    await client.closeStdin(prepared.job_id);
+    for (;;) {
+      const snapshot = await client.snapshot(prepared.job_id);
+      const durationMs = Date.now() - startedAt;
+      if (snapshot.state !== 'running') {
+        return runResultFromNative(snapshot, {
+          waitReason: 'exit',
+          durationMs,
+          cwd: prepared.cwd,
+          host,
+          auditStore,
+          principal,
+        });
+      }
+      if (durationMs >= timeoutMs) {
+        const cancelled = await client.cancel(prepared.job_id);
+        return runResultFromNative(cancelled, {
+          waitReason: 'timeout',
+          durationMs: Date.now() - startedAt,
+          cwd: prepared.cwd,
+          host,
+          auditStore,
+          principal,
+        });
+      }
+      await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
     }
-    if (durationMs >= timeoutMs) {
-      const cancelled = await client.cancel(prepared.job_id);
-      return runResultFromNative(cancelled, {
-        waitReason: 'timeout',
-        durationMs: Date.now() - startedAt,
-        cwd: prepared.cwd,
-        host,
-        auditStore,
-        principal,
+  } catch (error) {
+    // spawn succeeded, so a stalled snapshot (or stdin) must not leave the
+    // native job running after the caller sees a rejection.
+    try {
+      await client.cancel(prepared.job_id, {
+        timeoutMs: Math.min(Number(client.requestTimeoutMs) || 2_000, 2_000),
       });
+    } catch {
+      // The supervisor may already be gone; preserve the original error.
     }
-    await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
+    throw error;
   }
 }
 
@@ -145,7 +149,8 @@ export function runWithCommanderd({
 } = {}) {
   if (!commanderdPath) throw new Error('commanderdPath is required');
   if (!statePath) throw new Error('native commanderd run requires persistent runtime state');
-  if (!prepared?.command && !prepared?.executable) throw new Error('prepared command or executable is required');
+  if (!prepared?.command && !prepared?.executable)
+    throw new Error('prepared command or executable is required');
 
   return new Promise((resolve, reject) => {
     const child = spawn(commanderdPath, ['run-json'], {
@@ -156,66 +161,115 @@ export function runWithCommanderd({
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let cleanupPending = null;
+    let stdinError = null;
     let killGraceTimer = null;
     const clearKillTimers = () => {
       clearTimeout(killTimer);
       clearTimeout(killGraceTimer);
     };
-    const killTimer = setTimeout(() => {
+    const closePipes = () => {
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.stderr.destroy();
+    };
+    const rejectPendingCleanup = () => {
       if (settled) return;
-      signalCommanderd(child, 'SIGTERM');
-      killGraceTimer = setTimeout(() => {
+      settled = true;
+      clearKillTimers();
+      // Descendants may still hold these pipes after the controller exits.
+      // Do not wait for EOF or claim those unowned processes were cleaned up.
+      closePipes();
+      reject(cleanupPending);
+    };
+    const killTimer = setTimeout(
+      () => {
         if (settled) return;
-        // SIGKILL bypasses commanderd Drop cleanup. Kill the target PGID from
-        // the persisted native ledger first, then hard-kill commanderd.
-        signalNativeTargetFromLedger(statePath, prepared.job_id, 'SIGKILL');
-        signalCommanderd(child, 'SIGKILL');
-      }, KILL_GRACE_MS);
-    }, Math.max(1, Number(timeoutMs) + 2_000));
-    child.stdout.on('data', (buf) => { stdout += buf.toString(); });
-    child.stderr.on('data', (buf) => { stderr += buf.toString(); });
+        cleanupPending = cleanupPendingError();
+        if (!signalCommanderd(child, 'SIGTERM')) {
+          rejectPendingCleanup();
+          return;
+        }
+        killGraceTimer = setTimeout(() => {
+          if (settled) return;
+          // Native target cleanup needs the Rust supervisor's live ownership
+          // proof. The JS watchdog may only terminate its own controller.
+          signalCommanderd(child, 'SIGKILL');
+          rejectPendingCleanup();
+        }, KILL_GRACE_MS);
+      },
+      Math.max(1, Number(timeoutMs) + 2_000)
+    );
+    child.stdout.on('data', (buf) => {
+      stdout += buf.toString();
+    });
+    child.stderr.on('data', (buf) => {
+      stderr += buf.toString();
+    });
+    child.stdin.on('error', (error) => {
+      // An early exit or a closed input pipe can race the payload write. Keep
+      // the watchdog active until this owned controller closes or is stopped.
+      stdinError ||= error;
+    });
     child.on('error', (error) => {
       if (settled) return;
       settled = true;
       clearKillTimers();
-      reject(error);
+      reject(cleanupPending || error);
     });
     child.on('close', (code, signal) => {
       if (settled) return;
       settled = true;
       clearKillTimers();
+      if (cleanupPending) {
+        reject(cleanupPending);
+        return;
+      }
       if (code !== 0) {
-        reject(new Error(`commanderd run-json failed (${code ?? signal ?? 'unknown'}): ${stderr.trim()}`));
+        reject(
+          new Error(`commanderd run-json failed (${code ?? signal ?? 'unknown'}): ${stderr.trim()}`)
+        );
+        return;
+      }
+      // Only a controller that exited 0 leaves the payload unproven. When it
+      // failed, the exit status and stderr are the diagnosis, so a racing
+      // EPIPE from the payload write must not replace them.
+      if (stdinError) {
+        reject(stdinError);
         return;
       }
       try {
         const native = JSON.parse(stdout);
         const snapshot = native.snapshot;
-        resolve(runResultFromNative(snapshot, {
-          waitReason: native.wait_reason,
-          durationMs: native.duration_ms,
-          cwd: prepared.cwd,
-          host,
-          auditStore,
-          principal,
-        }));
+        resolve(
+          runResultFromNative(snapshot, {
+            waitReason: native.wait_reason,
+            durationMs: native.duration_ms,
+            cwd: prepared.cwd,
+            host,
+            auditStore,
+            principal,
+          })
+        );
       } catch (error) {
         reject(error);
       }
     });
-    child.stdin.end(JSON.stringify({
-      state_path: statePath,
-      device_id: prepared.device_id,
-      session_id: prepared.session_id,
-      job_id: prepared.job_id,
-      command: prepared.command,
-      executable: prepared.executable,
-      args: prepared.args || [],
-      stdin: prepared.stdin ?? null,
-      cwd: prepared.cwd,
-      env: prepared.env,
-      timeout_ms: timeoutMs,
-      wait: 'exit',
-    }));
+    child.stdin.end(
+      JSON.stringify({
+        state_path: statePath,
+        device_id: prepared.device_id,
+        session_id: prepared.session_id,
+        job_id: prepared.job_id,
+        command: prepared.command,
+        executable: prepared.executable,
+        args: prepared.args || [],
+        stdin: prepared.stdin ?? null,
+        cwd: prepared.cwd,
+        env: prepared.env,
+        timeout_ms: timeoutMs,
+        wait: 'exit',
+      })
+    );
   });
 }

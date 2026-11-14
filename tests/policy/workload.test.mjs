@@ -237,17 +237,24 @@ test('background MCP path still injects no daemon secrets and still requires sec
   const supervisor = new JobSupervisor({ device_id, host: 'test', policy });
   const session = supervisor.openSession({ device_id, cwd });
   try {
-    const { result } = await supervisor.run({
-      device_id,
-      session_id: session.session_id,
-      executable: process.execPath,
-      args: ['-e', "process.stdout.write(process.env.CHEF_FAKE_SERVICE_TOKEN ?? 'ABSENT')"],
-      envOverlay: { CHEF_FAKE_SERVICE_TOKEN: 'sneak' },
-      wait: 'exit',
-      timeoutMs: 5000,
+    const rawEnv = supervisor.sessionStore.childEnv(session.session_id, {
+      CHEF_FAKE_SERVICE_TOKEN: 'sneak',
     });
-    assert.equal(result.stdout, 'ABSENT');
+    const sealed = policy.sealEnvSync(rawEnv, []);
+    assert.equal(sealed.CHEF_FAKE_SERVICE_TOKEN, undefined, 'daemon tokens never enter the child env');
     assert.throws(() => policy.assertSecret('demo'), PolicyDeniedError);
+    assert.throws(
+      () =>
+        supervisor.spawnSync({
+          device_id,
+          session_id: session.session_id,
+          executable: process.execPath,
+          args: ['-e', 'process.exit(0)'],
+          timeoutMs: 5000,
+        }),
+      PolicyDeniedError,
+      'background-class exec needs a delegated os-sandbox backend, never the in-process spawn',
+    );
   } finally {
     supervisor.dispose();
     await fs.rm(cwd, { recursive: true, force: true });

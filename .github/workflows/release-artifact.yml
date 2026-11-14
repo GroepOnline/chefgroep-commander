@@ -1,10 +1,9 @@
 name: Immutable runtime artifact
 
 on:
-  push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
+  # CI already builds/installs/probes the exact-head native artifact. Building
+  # both targets twice on every main/tag push only repeated that work without
+  # publishing. One explicit dispatch owns the full release build and publish.
   workflow_dispatch:
     inputs:
       release_tag:
@@ -16,11 +15,51 @@ permissions:
   contents: read
 
 concurrency:
-  group: commander-artifact-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: commander-artifact-${{ inputs.release_tag || github.ref }}
+  # Supersede preview builds; never interrupt an immutable publication.
+  cancel-in-progress: ${{ inputs.release_tag == '' }}
 
 jobs:
+  preflight:
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
+    timeout-minutes: 3
+    outputs:
+      source_sha: ${{ steps.identity.outputs.source_sha }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Resolve and admit immutable source before both builds
+        id: identity
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse 'HEAD^{commit}')" = "$GITHUB_SHA"
+          node scripts/check-version-sync.mjs
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+              echo 'release_tag must be an existing stable semver tag' >&2
+              exit 1
+            }
+            # Enforces main, version, ancestry and unchanged runtime source.
+            bash scripts/check-release-readiness.sh
+            SOURCE_SHA="$(git rev-parse --verify "refs/tags/${RELEASE_TAG}^{commit}")"
+          else
+            SOURCE_SHA="$GITHUB_SHA"
+          fi
+          echo "source_sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: [preflight]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
@@ -35,13 +74,15 @@ jobs:
           - arch: X64
             target: aarch64-unknown-linux-gnu
             cross: true
-    # All artifact builds (PR, main, tag) ride the repo-scoped OCI commander
+    # All artifact builds ride the repo-scoped OCI commander
     # pool with the pinned Zig backend; the trusted publisher host no longer
     # builds (it has no rustup and its container bind-mount build fails), and
-    # untrusted code must never reach it anyway. Integrity does not depend on
-    # the builder: each artifact is built twice and digests compared, the
-    # installer dry-run verifies the manifest, and the explicitly dispatched
-    # publish job re-verifies manifest/source/digest identity on the trusted runner.
+    # untrusted code must never reach it anyway. Keep this job on the Commander
+    # pool: the shared generic OCI image does not ship the pinned
+    # Rust/Zig/cargo-zigbuild versions. Integrity does not depend on the
+    # builder: each artifact is built twice and digests compared, the installer
+    # dry-run verifies the manifest, and the explicitly dispatched publish job
+    # re-verifies manifest/source/digest identity on the trusted runner.
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -53,37 +94,30 @@ jobs:
       # skips credentials when runner _work is a symlink (actions/checkout#2393).
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: ${{ needs.preflight.outputs.source_sha }}
           persist-credentials: false
           fetch-depth: 0
       - name: Resolve commit identity
         env:
-          EVENT_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          RELEASE_TAG: ${{ inputs.release_tag || '' }}
+          SOURCE_SHA: ${{ needs.preflight.outputs.source_sha }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -n "$RELEASE_TAG" ]]; then
-            [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-              echo "tag is not v<semver>: $RELEASE_TAG" >&2
-              exit 1
-            }
-            SOURCE_SHA="$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")"
-            git checkout --detach "$SOURCE_SHA"
-          else
-            if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-              [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
-                echo "tag is not v<semver>: $GITHUB_REF_NAME" >&2
-                exit 1
-              }
-            fi
-            SOURCE_SHA="$(git rev-parse "${EVENT_SOURCE_SHA}^{commit}")"
-          fi
+          test "$(git rev-parse 'HEAD^{commit}')" = "$SOURCE_SHA"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22'
+          node-version: '22.23.2'
+          # Cache verified npm downloads, never installed runtime bytes.
+          cache: 'npm'
+          cache-dependency-path: package-lock.json
       - name: Reject product version drift before expensive build
         run: node scripts/check-version-sync.mjs
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # Keep compiled targets and preinstalled build tools out of caches.
+          cache-targets: false
+          cache-bin: false
       # The OCI commander pool image ships zig/cargo-zigbuild but not every
       # cross-compile tool; ephemeral runners are disposable so add per-job.
       # The runner container is non-root with no-new-privileges (no apt/sudo);
@@ -232,7 +266,7 @@ jobs:
           } >> "$GITHUB_ENV"
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
-          node-version: '22'
+          node-version: '22.23.2'
       - name: Verify publication tag against protected main before tag checkout
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
@@ -250,6 +284,65 @@ jobs:
           pattern: chefgroep-commander-${{ github.sha }}-*
           merge-multiple: true
           path: dist
+      - name: Check private publisher storage headroom
+        shell: bash
+        env:
+          RECLAIM_BUILD_CACHE: 'false'
+        run: |
+          # BEGIN publisher storage contract
+          set -euo pipefail
+          fail() { echo "::error::publisher storage: $*" >&2; exit 1; }
+          [[ "$GITHUB_EVENT_NAME" = workflow_dispatch && "$GITHUB_REF" = refs/heads/main && "$GITHUB_REPOSITORY" = GroepOnline/chefgroep-commander ]] || fail 'untrusted workflow context'
+          [[ "$RUNNER_NAME" = bc-edge-1-commander-publisher && "$RUNNER_OS" = Linux && "$RUNNER_ARCH" = ARM64 ]] || fail 'unexpected runner'
+          [[ "$(hostname)" = bc-edge-1 && "$(id -un)" = ghr-commander-publisher && "$(id -nG)" = ghr-commander-publisher ]] || fail 'unexpected account'
+          [[ "$HOME" = /home/ghr-commander-publisher && "$(stat -c %a "$HOME")" = 700 ]] || fail 'unexpected private home'
+          uid="$(id -u)"
+          [[ "$uid" =~ ^[0-9]+$ && "$uid" -ge 1000 ]] || fail 'unexpected account uid'
+          [[ "${DOCKER_CONTEXT:-}" = '' && "$DOCKER_HOST" = "unix:///run/user/$uid/docker.sock" ]] || fail 'unexpected Docker endpoint'
+          [[ "$RECLAIM_BUILD_CACHE" = true || "$RECLAIM_BUILD_CACHE" = false ]] || fail 'invalid maintenance mode'
+          docker_cmd() { docker --host "$DOCKER_HOST" "$@"; }
+          docker_cmd info --format '{{json .SecurityOptions}}' | grep -q rootless || fail 'rootful Docker refused'
+          docker_root="$(docker_cmd info --format '{{.DockerRootDir}}')"
+          [[ "$docker_root" = "$HOME/.local/share/docker" && "$(realpath "$docker_root")" = "$docker_root" ]] || fail 'unexpected Docker root'
+          running="$(docker_cmd ps --quiet)" || fail 'container state unreadable'
+          [[ -z "$running" ]] || fail 'active containers; maintenance refused'
+          free_kib() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
+          before="$(free_kib "$docker_root")"
+          [[ "$before" =~ ^[0-9]+$ ]] || fail 'free space unreadable'
+          printf 'Publisher free space before: %s KiB\n' "$before"
+          docker_cmd system df
+          if [[ "$RECLAIM_BUILD_CACHE" = true ]]; then
+            # Reproducible unused build cache only; never images, containers or volumes.
+            timeout 120 docker --host "$DOCKER_HOST" builder prune --force --filter until=1h --keep-storage=256MB
+          fi
+          for path in "$docker_root" "$RUNNER_TEMP"; do
+            free="$(free_kib "$path")"
+            [[ "$free" =~ ^[0-9]+$ ]] || fail 'free space unreadable'
+            printf 'Publisher free space after: %s KiB (%s)\n' "$free" "$path"
+            [[ "$free" -ge 4194304 ]] || fail 'less than 4 GiB headroom; no publication attempted'
+          done
+          # END publisher storage contract
+
+      - name: Check cold dual-image publication capacity
+        shell: bash
+        run: |
+          # BEGIN publisher cold capacity contract
+          set -euo pipefail
+          fail() { echo "::error::publisher cold capacity: $*" >&2; exit 1; }
+          docker_root="$(docker --host "$DOCKER_HOST" info --format '{{.DockerRootDir}}')" || fail 'Docker root unreadable'
+          [[ "$docker_root" = "$HOME/.local/share/docker" && -d "$docker_root" ]] || fail 'unexpected Docker root'
+          # The 4 GiB smoke baseline cannot admit two cold full-Bookworm images.
+          # One architecture consumed about 3 GiB; validate this conservative
+          # 8 GiB admission budget with the per-stage observations below.
+          for path in "$docker_root" "$RUNNER_TEMP"; do
+            report="$(LC_ALL=C df -Pk -- "$path")" || fail "df failed for $path"
+            free="$(awk 'NR == 2 { print $4 }' <<< "$report")"
+            [[ "$free" =~ ^(0|[1-9][0-9]{0,14})$ ]] || fail "free space unreadable for $path"
+            printf 'Publisher cold capacity: %s KiB (%s)\n' "$free" "$path"
+            [[ "$free" -ge 8388608 ]] || fail 'less than 8 GiB cold publication capacity; no publication attempted'
+          done
+          # END publisher cold capacity contract
+
       - name: Prepare isolated registry authentication
         shell: bash
         run: |
@@ -311,6 +404,12 @@ jobs:
           tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$plugin_root" -cf - . | gzip -n > "$plugin"
           (cd dist && sha256sum "$(basename "$plugin")" > "$(basename "$plugin").sha256")
           assets+=("$plugin" "$plugin.sha256")
+          # Count the packaged manifest skills, never a hardcoded note: a catalog
+          # change must not silently fork the release text from the artifact.
+          skill_count="$(node -e '
+            const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+            process.stdout.write(String(m.skills.length));
+          ' "$plugin_root/release-manifest.json")"
           # Keep this private client config through image attestation. The pinned
           # OCI reader uses HOME/.docker/config.json rather than DOCKER_CONFIG.
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
@@ -320,7 +419,7 @@ jobs:
           git show "$MAIN_SHA:scripts/publish-release-images.sh" |
             bash -s -- "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
           assets+=(dist/release-image.json)
-          printf '\nPlugin skills: 9 first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' >> "$notes"
+          printf '\nPlugin skills: %s first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' "$skill_count" >> "$notes"
           gh release create "$TAG" "${assets[@]}" \
             --title "ChefGroep Commander ${TAG}" --notes-file "$notes"
       - name: Attest build provenance of the published tarballs
@@ -346,7 +445,11 @@ jobs:
           policy=(--repo "$GITHUB_REPOSITORY"
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-artifact.yml"
             --signer-digest "$MAIN_SHA" --source-digest "$MAIN_SHA"
-            --source-ref refs/heads/main --format json)
+            --source-ref refs/heads/main
+            # The GroepOnline enterprise issues scoped OIDC certificates; the
+            # default token.actions.githubusercontent.com issuer rejects them.
+            --cert-oidc-issuer https://token.actions.githubusercontent.com/groepteam
+            --format json)
           # Certificates bind the protected-main workflow commit; the already
           # checked manifests bind the unchanged release-tag source commit.
           for artifact in dist/chefgroep-commander-*.tar.gz; do
@@ -360,7 +463,7 @@ jobs:
           name: commander-publication-verification-${{ github.run_id }}
           path: dist/provenance-verification/*.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 7
       - name: Remove registry authentication
         if: always()
         shell: bash

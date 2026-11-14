@@ -131,28 +131,26 @@ export class Policy {
   }
 
   withAllowedDirectories(dirs) {
+    // fs caps are rebuilt from `dirs`; every other grant (including
+    // process.exec and network.egress) carries over verbatim — the class
+    // factories must not silently re-add grants the parent lacks.
     const extras = this.capabilities.filter((raw) => {
       const parsed = parseCapability(raw);
-      return (
-        parsed.kind !== 'process.exec' &&
-        parsed.kind !== 'network.egress' &&
-        parsed.kind !== 'fs.read' &&
-        parsed.kind !== 'fs.write'
-      );
+      return parsed.kind !== 'fs.read' && parsed.kind !== 'fs.write';
     });
-    const cloneOpts = {
+    const next = new Policy({
       principal: this.principal,
       workload: this.workload,
+      class: this.class,
       allowedDirectories: dirs,
-      capabilities: extras,
+      capabilities: [...capabilitiesFromAllowlist(dirs), ...extras],
       rateLimits: this.rateLimits,
       budgets: this.budgets,
       blockedCommands: this.blockedCommands,
       broker: this.broker,
       ledger: this._ledger,
       now: this.now,
-    };
-    const next = this.class === 'trusted' ? Policy.trusted(cloneOpts) : Policy.sandboxed(cloneOpts);
+    });
     next._limiter = this._limiter;
     next._steps = this._steps;
     next._startedAt = this._startedAt;
@@ -249,6 +247,28 @@ export class Policy {
     }
     this.consume('exec');
     return true;
+  }
+
+  /**
+   * `process.exec:sandboxed` authorizes execution only inside the effective OS
+   * sandbox: fs.* grants bound filesystem access and the network.egress
+   * qualifier binds egress. `backend` is the confinement the execution backend
+   * installs before starting the program; 'os-sandbox' is the only enforcing
+   * value today. A backend that cannot install those restrictions must deny
+   * rather than run the program with ambient filesystem/network authority.
+   * Trusted-class exec is ambient by explicit contract.
+   */
+  assertExecConfinement(backend = 'none') {
+    if (this.class !== 'sandboxed' || backend === 'os-sandbox') return true;
+    throw new PolicyDeniedError(
+      `denied process.exec:sandboxed for principal ${this.principal.id}: execution backend cannot install the sandboxed filesystem/network restrictions`,
+      {
+        capability: 'process.exec:sandboxed',
+        principal: this.principal.id,
+        action: 'exec',
+        workload: this.workload.kind,
+      }
+    );
   }
 
   assertShell() {
@@ -368,7 +388,8 @@ export class Policy {
       if (c.kind !== 'system.service') return false;
       if (c.qualifier === '*') return true;
       return (
-        spec === c.qualifier || String(spec).startsWith(String(c.qualifier).replace(/\*$/, ''))
+        spec === c.qualifier ||
+        (c.qualifier?.endsWith('*') && spec.startsWith(c.qualifier.slice(0, -1)))
       );
     });
     if (!ok) {

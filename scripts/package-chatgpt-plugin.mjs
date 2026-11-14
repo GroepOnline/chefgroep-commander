@@ -16,7 +16,40 @@ export const PLUGIN_SKILLS = Object.freeze([
   'commander-connect',
 ]);
 
-export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
+export function readSkillFiles(directory) {
+  const files = [];
+  const visit = (current, relative = '') => {
+    if (!fs.lstatSync(current).isDirectory()) {
+      throw new Error(`Skill directory must be a real directory: ${current}`);
+    }
+    for (const entry of fs.readdirSync(current).sort()) {
+      const source = path.join(current, entry);
+      const name = path.join(relative, entry);
+      const stat = fs.lstatSync(source);
+      if (stat.isDirectory()) {
+        visit(source, name);
+      } else {
+        if (!stat.isFile()) throw new Error(`Skill entry must be a regular file: ${name}`);
+        const fd = fs.openSync(
+          source,
+          fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK
+        );
+        try {
+          if (!fs.fstatSync(fd).isFile()) {
+            throw new Error(`Skill entry must be a regular file: ${name}`);
+          }
+          files.push({ name, content: fs.readFileSync(fd) });
+        } finally {
+          fs.closeSync(fd);
+        }
+      }
+    }
+  };
+  visit(directory);
+  return files;
+}
+
+export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) {
   const url = new URL(mcpUrl);
   if (
     url.protocol !== 'https:' ||
@@ -31,9 +64,19 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     );
   }
   if (typeof output !== 'string' || !output.trim()) throw new Error('Output directory is required');
+  // The URL in ChatGPT uses plugin_asdk_app_..., but the .app.json schema
+  // requires the canonical asdk_app_... identifier without plugin_.
+  const registeredAppId =
+    typeof appId === 'string' && appId.startsWith('plugin_')
+      ? appId.slice('plugin_'.length)
+      : appId;
+  if (oauth !== undefined && oauth !== 'cimd') {
+    throw new Error('OAuth mode must be cimd when explicitly set');
+  }
   if (
-    appId !== undefined &&
-    (typeof appId !== 'string' || !/^plugin_asdk_app_[a-zA-Z0-9]+$/.test(appId))
+    registeredAppId !== undefined &&
+    (typeof registeredAppId !== 'string' ||
+      !/^(?:asdk_app|connector|templated_apps)_[A-Za-z0-9][A-Za-z0-9_-]*$/.test(registeredAppId))
   ) {
     throw new Error('OpenAI app ID must identify an existing registered MCP connection');
   }
@@ -44,19 +87,15 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     throw new Error('Plugin source SHA must be a full commit identity');
   }
   const skills = PLUGIN_SKILLS.map((name) => {
-    const source = new URL(`../packages/plugin/skills/${name}/SKILL.md`, import.meta.url);
-    const fd = fs.openSync(source, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-    let text;
-    try {
-      if (!fs.fstatSync(fd).isFile()) throw new Error(`Skill must be a regular file: ${name}`);
-      text = fs.readFileSync(fd, 'utf8');
-    } finally {
-      fs.closeSync(fd);
-    }
-    if (!text.startsWith(`---\nname: ${name}\n`) || !/^description: .+/m.test(text)) {
+    const source = fileURLToPath(new URL(`../packages/plugin/skills/${name}/`, import.meta.url));
+    // Read the complete skill before creating output: references, agent metadata
+    // and assets are part of the skill contract, not optional packaging debris.
+    const files = readSkillFiles(source);
+    const text = files.find((file) => file.name === 'SKILL.md')?.content.toString('utf8');
+    if (!text?.startsWith(`---\nname: ${name}\n`) || !/^description: .+/m.test(text)) {
       throw new Error(`Skill metadata missing: ${name}`);
     }
-    return { name, text };
+    return { name, files };
   });
   const root = path.resolve(output);
   // A new directory is the transaction boundary: never overwrite an existing package.
@@ -83,7 +122,24 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     capabilities: ['Read', 'Write'],
     defaultPrompt: ['Inspect the git workspace on my explicitly selected Commander device.'],
   };
-  const openai = { interface: interfaceMetadata, ...(appId ? { apps: './.app.json' } : {}) };
+  // CIMD OAuth is an OpenAI-vendor extension; it belongs on the plugin
+  // manifest's com.openai surface. The mcp.schema.json streamable-http server
+  // entry is closed (type/url/headers only), so putting it there would make
+  // conforming clients reject the whole wiring file.
+  const openai = {
+    interface: interfaceMetadata,
+    ...(registeredAppId ? { apps: './.app.json' } : {}),
+    ...(oauth === 'cimd'
+      ? {
+          auth: {
+            type: 'oauth',
+            client: { mode: 'cimd' },
+            baseScopes: ['commander:read'],
+            defaultScopes: ['commander:read', 'commander:execute'],
+          },
+        }
+      : {}),
+  };
   write('plugin.json', {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
     ...identity,
@@ -91,7 +147,7 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     repository: 'https://github.com/GroepOnline/chefgroep-commander',
     extensions: { 'com.openai': openai },
   });
-  if (appId) write('.app.json', { apps: { commander: { id: appId } } });
+  if (registeredAppId) write('.app.json', { apps: { commander: { id: registeredAppId } } });
   if (sourceSha)
     write('release-manifest.json', {
       schema_version: 1,
@@ -104,16 +160,18 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
       submitted: false,
     });
   fs.mkdirSync(path.join(root, 'skills'), { mode: 0o700 });
-  for (const { name, text } of skills) {
-    fs.mkdirSync(path.join(root, 'skills', name), { mode: 0o700 });
-    fs.writeFileSync(path.join(root, 'skills', name, 'SKILL.md'), text, {
-      flag: 'wx',
-      mode: 0o600,
-    });
+  for (const { name, files } of skills) {
+    for (const file of files) {
+      const destination = path.join(root, 'skills', name, file.name);
+      fs.mkdirSync(path.dirname(destination), { recursive: true, mode: 0o700 });
+      fs.writeFileSync(destination, file.content, { flag: 'wx', mode: 0o600 });
+    }
   }
+  // Closed schema: streamable-http entries allow only type, url and headers.
+  const server = { type: 'streamable-http', url: url.href };
   write('mcp.json', {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
-    mcpServers: { commander: { type: 'streamable-http', url: url.href } },
+    mcpServers: { commander: server },
   });
   fs.mkdirSync(path.join(root, '.codex-plugin'), { mode: 0o700 });
   write('.codex-plugin/plugin.json', {
@@ -137,7 +195,9 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     '- `plugin.json` — portable plugin manifest',
     '- `mcp.json` — Streamable HTTP MCP wiring',
     '- `.codex-plugin/plugin.json` — Codex compatibility manifest',
-    ...(appId ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${appId})`] : []),
+    ...(registeredAppId
+      ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${registeredAppId})`]
+      : []),
     ...(sourceSha ? ['- `release-manifest.json` — source SHA provenance (not a release)'] : []),
     `- \`skills/\` — ${PLUGIN_SKILLS.length} curated first-party skills`,
     '',
@@ -145,6 +205,7 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
     '',
     `- MCP URL: ${url.href} (as written in \`mcp.json\`)`,
     `- Package version: ${version} (follows the source package; generating is not a release)`,
+    ...(oauth === 'cimd' ? ['- OAuth: CIMD with commander:read and commander:execute scopes'] : []),
     '',
     '## Install and connect (private Developer Mode)',
     '',
@@ -182,9 +243,14 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha } = {}) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    if (args.length !== 4 || args[0] !== '--mcp-url' || args[2] !== '--out') {
+    if (
+      (args.length !== 4 && args.length !== 5) ||
+      args[0] !== '--mcp-url' ||
+      args[2] !== '--out' ||
+      (args.length === 5 && args[4] !== '--oauth-cimd')
+    ) {
       throw new Error(
-        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY'
+        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY [--oauth-cimd]'
       );
     }
     console.log(
@@ -194,6 +260,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           output: args[3],
           appId: process.env.COMMANDER_OPENAI_APP_ID,
           sourceSha: process.env.COMMANDER_RELEASE_SOURCE_SHA,
+          oauth: args[4] === '--oauth-cimd' ? 'cimd' : undefined,
         })
       )
     );

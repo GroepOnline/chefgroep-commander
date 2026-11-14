@@ -1,5 +1,11 @@
 # Roadmap
 
+## Product delivery and real user acceptance
+
+The **[Product Vision](PRODUCT-VISION.md)** and **[Control Center UX contract](PRODUCT-EXPERIENCE.md)** define who Commander serves and what the client must actually do. The [Product Delivery gates](PRODUCT-DELIVERY.md) map M4, real ChatGPT-web acceptance, Control Center, GUI consent, disposable sandbox and independently deployable external product milestones. Track cross-functional productization in [implementation epic #217](https://github.com/GroepOnline/chefgroep-commander/issues/217).
+
+Those documents propose a user-facing delivery contract; the following source/ADR/runtime gates remain authoritative. In particular, an isolated demo proof never substitutes for the installed vendor-off canary and rollback.
+
 ## Current execution order — runtime acceptance before broad M5 rollout
 
 The original phases below describe architectural buildup. Production replacement remains governed by the runtime acceptance/retirement gates:
@@ -10,9 +16,12 @@ The original phases below describe architectural buildup. Production replacement
 
 A completed bootstrap phase or green source PR is not evidence that vendor Desktop Commander can be retired. Runtime/cutover truth requires fresh execution evidence.
 
-The current release-line sequence (#95 → #90 → #94 → `v0.2.3` → exact-artifact
-canary and rollback → CHE-200 rings → M5 unpark) is
-[plans/2026-09-13-001-v0.2.3-cutover-plan.md](plans/2026-09-13-001-v0.2.3-cutover-plan.md).
+The **historical v0.2.3 release-line sequence** (#95 → #90 → #94 →
+`v0.2.3` → canary/rollback → CHE-200 rings → M5) is preserved in
+[the 2026-09-13 plan](plans/2026-09-13-001-v0.2.3-cutover-plan.md).
+It is not current release state: the source was verified as `0.3.4` and the
+latest published GitHub release as `v0.3.3` on 2026-10-18. Always verify
+latest tags, installed bytes and real canary receipts anew.
 The operator-facing fleet/runs/audit/releases contract for CHE-200 is
 [FLEET-VISIBILITY.md](FLEET-VISIBILITY.md); the device-identity target is ADR-0017.
 
@@ -121,6 +130,8 @@ Exit: mutation crash/revert tests green.
 - Linux service user/cgroups/namespaces/seccomp/Landlock exploration;
 - regex blocked commands retained only as UX guard.
 
+The isolation line is the security gain for the device daemon. A message bus, a graph database, a scratch image with the host root mounted, or `User=root` does not replace it (ADR-0028).
+
 Exit: threat-model test matrix green on canary.
 
 ## Phase 6 — Gateway and remote transport
@@ -135,6 +146,8 @@ Exit: threat-model test matrix green on canary.
 - OpenAI adapter pin: `third_party/openai-tunnel-client.lock.json` (exact release, never `latest`). OpenAI is not required for Commander health.
 
 Exit: first-party cloud-agent access + two-host remote execution with stable device routing and no Supabase/vendor dependency. At least one ingress adapter can reach the gateway; disabling OpenAI ingress must not fail the canary.
+
+ADR-0025 adds the serverless control spine without moving this exit. The gateway can host that graph in-process, and a loopback Worker can plan the same walk. `commanderd` stays the resident leaf.
 
 ## Phase 7 — One-call task execution
 

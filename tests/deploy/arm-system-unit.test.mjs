@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 import { decideServiceScope } from '../../deploy/linux/service-scope.mjs';
+import { writeInstallerArtifact } from './fixtures/installer-artifact.mjs';
 
 const root = process.cwd();
 const sha = 'b'.repeat(40);
@@ -30,29 +30,7 @@ function systemFixture(overrides = {}) {
 }
 
 function sourceArtifact(dir) {
-  const stage = path.join(dir, 'stage');
-  fs.mkdirSync(path.join(stage, 'deploy', 'linux'), { recursive: true });
-  fs.writeFileSync(path.join(stage, 'release-manifest.json'), `${JSON.stringify({
-    schema_version: 1,
-    product: 'chefgroep-commander',
-    git_sha: sha,
-  })}\n`);
-  for (const name of ['ensure-runtime-env.mjs', 'chefgroep-commander.service']) {
-    fs.copyFileSync(path.join(root, 'deploy', 'linux', name), path.join(stage, 'deploy', 'linux', name));
-  }
-  const listed = [
-    'release-manifest.json',
-    'deploy/linux/ensure-runtime-env.mjs',
-    'deploy/linux/chefgroep-commander.service',
-  ];
-  const sums = spawnSync('sha256sum', listed, { cwd: stage, encoding: 'utf8' });
-  assert.equal(sums.status, 0, sums.stderr);
-  fs.writeFileSync(path.join(stage, 'SHA256SUMS'), sums.stdout);
-  const artifact = path.join(dir, 'artifact.tar.gz');
-  const packed = spawnSync('tar', ['-czf', artifact, '-C', stage, '.'], { encoding: 'utf8' });
-  assert.equal(packed.status, 0, packed.stderr);
-  const hash = crypto.createHash('sha256').update(fs.readFileSync(artifact)).digest('hex');
-  return { artifact, hash };
+  return writeInstallerArtifact({ root, sha, dir });
 }
 
 function installHome() {
@@ -215,6 +193,49 @@ test('preserve-directory-current moves a stopped directory current and refuses a
     assert.match(result.stderr, /current is not a directory/);
   } finally {
     fs.rmSync(layout.home, { recursive: true, force: true });
+  }
+});
+
+test('isolated service-scope fails closed without an explicit fixture', () => {
+  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-scope-root-'));
+  try {
+    // Allowlist env: an ambient COMMANDER_SERVICE_SCOPE_FIXTURE must not leak in.
+    const isolated = { PATH: process.env.PATH, COMMANDER_TEST_ISOLATED: '1' };
+    const missing = spawnSync(
+      process.execPath,
+      ['deploy/linux/service-scope.mjs', `--install-root=${installRoot}`],
+      { cwd: root, encoding: 'utf8', env: isolated }
+    );
+    assert.notEqual(missing.status, 0);
+    assert.match(missing.stderr, /COMMANDER_SERVICE_SCOPE_FIXTURE/);
+
+    const malformed = spawnSync(
+      process.execPath,
+      ['deploy/linux/service-scope.mjs', `--install-root=${installRoot}`],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...isolated, COMMANDER_SERVICE_SCOPE_FIXTURE: 'not-json' },
+      }
+    );
+    assert.notEqual(malformed.status, 0);
+    assert.match(malformed.stderr, /COMMANDER_SERVICE_SCOPE_FIXTURE is not JSON/);
+
+    const scoped = spawnSync(
+      process.execPath,
+      ['deploy/linux/service-scope.mjs', `--install-root=${installRoot}`],
+      {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...isolated, COMMANDER_SERVICE_SCOPE_FIXTURE: systemFixture({ systemFragment: '', systemActive: 'inactive', systemEnabled: 'disabled' }) },
+      }
+    );
+    assert.equal(scoped.status, 0, scoped.stderr);
+    assert.match(scoped.stdout, /^scope=none$/m);
+    assert.match(scoped.stdout, /^activate_allowed=yes$/m);
+    assert.match(scoped.stdout, /^user_start_allowed=yes$/m);
+  } finally {
+    fs.rmSync(installRoot, { recursive: true, force: true });
   }
 });
 

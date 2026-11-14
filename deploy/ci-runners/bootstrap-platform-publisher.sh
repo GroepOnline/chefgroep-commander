@@ -18,7 +18,10 @@ ORG_URL="https://github.com/GroepOnline"
 RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"
 HOME_DIR="/home/$PUBLISHER_USER"
 SELF="${BASH_SOURCE[0]}"
-RUNNER_TOKEN="${RUNNER_TOKEN:-${1:-}}"
+# The registration token arrives only through the Azure run-command protected
+# parameter, which managed run-commands expose as an environment variable.
+# Reading it from $1 would pin it on this script's argv for the whole run.
+RUNNER_TOKEN="${RUNNER_TOKEN:-}"
 
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 
@@ -34,7 +37,7 @@ if [ "${#need[@]}" -gt 0 ]; then
   apt-get update -y
   apt-get install -y "${need[@]}"
 fi
-if [ "$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
+if [ "$(env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
     gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
@@ -82,16 +85,22 @@ if [ -f "$dir/.runner" ]; then
   }
 else
   [ -n "${RUNNER_TOKEN:-}" ] || { echo "RUNNER_TOKEN protected parameter required" >&2; exit 2; }
+  # Runner v2.337 reads ACTIONS_RUNNER_INPUT_TOKEN, masks it, then removes it.
+  # The token travels only on stdin and that environment input, never argv
+  # (argv of runuser/bash/config.sh children is world-readable via /proc).
   # shellcheck disable=SC2016
-  runuser -u "$PUBLISHER_USER" -- bash -c '
+  printf '%s\n' "$RUNNER_TOKEN" | runuser -u "$PUBLISHER_USER" -- bash -c '
     set -euo pipefail
     umask 077
+    IFS= read -r ACTIONS_RUNNER_INPUT_TOKEN
+    export ACTIONS_RUNNER_INPUT_TOKEN
     root="$HOME/actions-runners"
     tarball="$(ls "$root"/actions-runner-linux-x64-*.tar.gz | head -n1)"
     mkdir -p "$1"
     tar -xzf "$tarball" -C "$1"
-    "$1/config.sh" --unattended --url "$2" --runnergroup "$4" --token "$5" --name "$3" --labels "$6" --replace
-  ' _ "$dir" "$ORG_URL" "$SLOT" "$RUNNER_GROUP" "$RUNNER_TOKEN" "$LABELS"
+    "$1/config.sh" --unattended --url "$2" --runnergroup "$4" --name "$3" --labels "$5" --replace
+  ' _ "$dir" "$ORG_URL" "$SLOT" "$RUNNER_GROUP" "$LABELS"
+  unset RUNNER_TOKEN
 fi
 chmod 600 "$dir/.credentials" "$dir/.credentials_rsaparams" 2>/dev/null || true
 [ -f "$dir/.service" ] || (cd "$dir" && ./svc.sh install "$PUBLISHER_USER")

@@ -64,9 +64,20 @@ test('foreign targets fail closed without qemu or cross sysroot', (t) => {
   assert.doesNotMatch(result.stdout, /ran/);
 
   const withQemu = fakeHost(t, 'aarch64', { 'qemu-x86_64': 'echo qemu; exit 2' });
-  result = helperRun(withQemu, 'native_exec', 'x86_64-unknown-linux-gnu', '/bin/true');
+  // Point at a path that cannot exist so the assertion does not depend on the
+  // host having a cross sysroot installed at the default location.
+  const absent = path.join(withQemu, 'absent-sysroot');
+  result = spawnSync(
+    '/bin/bash',
+    [driver, 'native_exec', 'x86_64-unknown-linux-gnu', '/bin/true'],
+    {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { PATH: withQemu, COMMANDER_NATIVE_CROSS_SYSROOT: absent },
+    }
+  );
   assert.equal(result.status, 127);
-  assert.match(result.stderr, /\/usr\/x86_64-linux-gnu sysroot is required/);
+  assert.match(result.stderr, /sysroot is required/);
 
   result = helperRun(bare, 'native_exec', 'riscv64gc-unknown-linux-gnu', 'probe');
   assert.equal(result.status, 127);
@@ -84,7 +95,7 @@ test('foreign targets honor the rootless cross sysroot override', (t) => {
       timeout: 5000,
       env: { PATH: bin, ...env },
     });
-  const missing = run({});
+  const missing = run({ COMMANDER_NATIVE_CROSS_SYSROOT: path.join(root, 'absent') });
   assert.equal(missing.status, 127);
   assert.match(missing.stderr, /sysroot is required/);
   assert.doesNotMatch(missing.stdout, /qemu/);
@@ -121,10 +132,7 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   assert.match(workflow, /- arch: X64\n\s+target: x86_64-unknown-linux-gnu\n\s+cross: false/);
   assert.match(workflow, /- arch: X64\n\s+target: aarch64-unknown-linux-gnu\n\s+cross: true/);
   assert.doesNotMatch(workflow, /arch: ARM64/);
-  assert.match(
-    workflow,
-    /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m
-  );
+  assert.match(workflow, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
   assert.match(
     workflow,
     /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/
@@ -185,7 +193,22 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
   assert.ok(publisher.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
   assert.match(publisher, /ORG_URL="https:\/\/github\.com\/GroepOnline"/);
   assert.ok(publisher.includes('RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"'));
-  assert.match(publisher, /--url "\$2" --runnergroup "\$4" --token "\$5"/);
+  assert.match(publisher, /--url "\$2" --runnergroup "\$4" --name "\$3" --labels "\$5"/);
+  assert.doesNotMatch(
+    publisher,
+    /--token\b|\$\{1:-/,
+    'the registration token must never ride child-process argv (/proc/*/cmdline)'
+  );
+  assert.match(
+    publisher,
+    /IFS= read -r ACTIONS_RUNNER_INPUT_TOKEN/,
+    'runner v2.337 consumes the token from stdin via ACTIONS_RUNNER_INPUT_TOKEN'
+  );
+  assert.match(
+    publisher,
+    /printf '%s\\n' "\$RUNNER_TOKEN" \| runuser/,
+    'the token enters the publisher user only through the runuser stdin pipe'
+  );
   assert.doesNotMatch(publisher, /REPO_URL=/);
   assert.match(publisher, /service_name="\$\(cat "\$dir\/\.service"\)"/);
   assert.match(publisher, /bootstrap-runner-toolchain\.sh runner/);
@@ -236,9 +259,15 @@ test('publisher provisioning converges on the single live publisher identity and
 
   assert.ok(provision.includes('SLOT="${SLOT:-chef-release-sec-01}"'));
   assert.ok(provision.includes('REQUIRED_LABELS=(artifact-builder release-publisher)'));
-  assert.match(provision, /--parameters "RUNNER_GROUP=\$RUNNER_GROUP" "SLOT=\$SLOT" "LABELS=\$LABELS"/);
+  assert.match(
+    provision,
+    /--parameters "RUNNER_GROUP=\$RUNNER_GROUP" "SLOT=\$SLOT" "LABELS=\$LABELS"/
+  );
   assert.match(provision, /publisher already healthy; provisioning skipped/);
-  assert.match(provision, /existing runner group state is unhealthy; refusing automatic reprovision/);
+  assert.match(
+    provision,
+    /existing runner group state is unhealthy; refusing automatic reprovision/
+  );
   assert.match(provision, /runner group must contain exactly one runner/);
   assert.match(provision, /runner is not online/);
   assert.match(provision, /runner is missing required label/);

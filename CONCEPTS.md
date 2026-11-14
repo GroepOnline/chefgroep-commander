@@ -6,7 +6,15 @@ Shared domain vocabulary for this project — entities, named processes, and sta
 
 ### commander-gateway
 
-Stateless control-plane service: authenticate, resolve capabilities and device routes, enforce request policy, expose MCP/HTTP. It never owns shell or process state.
+Stateless control-plane service: authenticate, resolve capabilities and device routes, enforce request policy, expose MCP/HTTP. It never owns shell or process state. It is the combo host of the serverless control graph.
+
+### serverless graph
+
+Runtime walk for a Commander request (`packages/graph`). Most nodes are serverless and idle at zero invocation cost. The only resident node is `commanderd`, and the walk hands off to it without starting it. The source agent graph is evidence, not this runtime.
+
+### combo host
+
+The gateway process runs the serverless spine and then performs the device handoff with its existing path. The Worker host runs only the spine.
 
 ### commanderd
 
@@ -75,6 +83,28 @@ A preservation ref, usually under `recovery/`, holding historical patches and di
 ### peeled commit
 
 The commit object an annotated git tag points at. On a `git tag -a` push, GitHub's `GITHUB_SHA` is the tag object. Commander manifests, installer `--expected-sha`, and publish ancestor gates compare the peeled commit. Artifact upload/download names may still use the raw event SHA so the pair stays matched.
+
+## CI and release
+
+### failure class
+
+A recurring CI failure identified by job and failing step (for example `quality` / agent graph freshness). A class seen twice needs a recorded solution and a local preflight check. `merge-gate` is the rollup and never a class itself.
+
+### publication probe
+
+Read-only workflow (`release-publication-probe.yml`) that checks the source version has a published immutable release artifact. It fails when source is ahead of the latest published release.
+
+### vendor-off canary
+
+Live proof on one authorized device that Commander works with the vendor Desktop Commander stopped, its endpoints unreachable and a tested rollback (#188, CHE-199). Merged source, green CI or a published image do not substitute.
+
+### output contract
+
+The set of artifacts and signals a workflow must produce (for example binaries, checksums, attestation). A final job fails closed when any is missing. Introduced by the 2026-10-29 plan.
+
+### agent-graph drift
+
+Generated `docs/graph` outputs no longer match sources, agent config or workflows. CI rejects it; regenerate with `node scripts/generate-agent-graph.mjs`.
 
 ## Search
 

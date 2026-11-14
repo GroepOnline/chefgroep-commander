@@ -15,6 +15,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+// GroepOnline issues scoped OIDC certificates; GitHub's default issuer rejects them.
+export const ATTESTATION_OIDC_ISSUER = 'https://token.actions.githubusercontent.com/groepteam';
 const TARGETS = ['x86_64-unknown-linux-gnu', 'aarch64-unknown-linux-gnu'];
 const SHAPE = /^[0-9a-f]{40}$/;
 const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
@@ -335,6 +337,8 @@ async function collect() {
               repo + '/.github/workflows/release-artifact.yml',
               '--source-ref',
               'refs/heads/main',
+              '--cert-oidc-issuer',
+              ATTESTATION_OIDC_ISSUER,
             ]);
             mark('attestation-' + name, verified.status === 0 ? 'present' : 'untrusted');
           }
@@ -351,6 +355,8 @@ async function collect() {
                 repo + '/.github/workflows/release-artifact.yml',
                 '--source-ref',
                 'refs/heads/main',
+                '--cert-oidc-issuer',
+                ATTESTATION_OIDC_ISSUER,
               ],
               { env: dockerEnv }
             );

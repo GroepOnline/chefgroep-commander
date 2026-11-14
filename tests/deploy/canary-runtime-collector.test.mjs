@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 import {
   collectRuntimeEvidence,
   HttpMcpClient,
@@ -529,6 +530,7 @@ test(
       cwd: workspace,
       allowedDirectories: [workspace],
       workspaceSnapshotDir: path.join(parent, 'snapshots'),
+      taskPolicy: Policy.trusted({ allowedDirectories: [workspace] }),
     });
     const { url } = await gateway.listen();
     const activatedPath = path.resolve('.');

@@ -31,7 +31,7 @@ Native Rust/container tasks run on the fleet/CI lane, not the laptop.
   Add new entrypoints to that list in `package.json`, or they are not linted.
 - Full Node gates: `COMMANDER_TEST_ISOLATED=1 DESKTOP_COMMANDER_DISABLE_TELEMETRY=1 npm test`.
 - One suite: `npm run test:gateway` (also `test:jobs`, `test:files`, `test:egress`,
-  `test:protocol`, `test:audit`, `test:policy`, `test:tasks`, `test:execution`,
+  `test:protocol`, `test:graph`, `test:audit`, `test:policy`, `test:tasks`, `test:execution`,
   `test:targets`, `test:deploy`, `test:ingress`, `test:release`, `test:evidence`,
   `test:provenance`, `test:golden`, `test:skills`, `test:app`).
 - One file: `node --test --test-reporter spec tests/gateway/<file>.test.mjs`, or the
@@ -70,6 +70,8 @@ and execute without ChefFactory, Brain, ChefShare, Kater or Herdr present.
 - `packages/execution`, `packages/execution-workspace`, `packages/audit`,
   `packages/evidence`, `packages/screen` — applied-vs-verified coordinator,
   hash-chained audit, evidence, trusted capture.
+- `packages/graph` — serverless control spine. The gateway hosts it in-process;
+  a loopback Worker can host the same walk and stop before `commanderd`.
 - `packages/targets`, `packages/ingress*`, `packages/operator-web`,
   `packages/mcp-cloudflare`, `packages/plugin` — provider fabric, optional ingress
   adapters, operator surface, Workers contract surface, shipped first-party skills.
@@ -202,6 +204,25 @@ Every lane should leave:
 - no silent last-writer-wins file corruption for mutation changes;
 - updated docs/ADR when a design decision changes;
 - a concise PR summary with evidence and remaining risks.
+
+## CI failure discipline
+
+- Never bypass hooks (`--no-verify`) and never skip, delete or weaken a test to
+  turn CI green. A hook that fails for environmental reasons (for example jq older
+  than 1.7, which `tests/ci/bc-publisher-routing.test.mjs` requires) is fixed in
+  the environment or install script, not bypassed.
+- Before pushing, run the local equivalents of the classes that fail most:
+  `node scripts/generate-agent-graph.mjs --check`,
+  `node scripts/check-version-sync.mjs`, `npm run lint` and the focused suite via
+  `node scripts/local-verify.mjs`. Agent-graph drift returns after rebases and
+  hand edits; regenerate after every rebase.
+- A recurring failure class is the same CI job and failing step twice. Record it
+  as a solution under `.compound-engineering/artifacts/solutions/`
+  (`problem_type: ci-failure`) and extend the local preflight in the PR that fixes
+  it. `merge-gate` is the rollup, never the class.
+- No long-lived personal access tokens in workflows, scripts or host
+  configuration. Use a GitHub App installation token or OIDC; a temporary PAT
+  needs an owner, an expiry and a removal issue.
 
 ## Branch/PR behavior
 

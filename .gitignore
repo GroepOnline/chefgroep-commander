@@ -2,6 +2,8 @@ node_modules/
 target/
 dist/
 coverage/
+/node-tests-junit.xml
+/node-tests-junit.xml.events.jsonl
 *.log
 .DS_Store
 .tmp/
@@ -13,6 +15,8 @@ vendor/upstream-desktop-commander/dist/
 
 .auto/log.jsonl
 .auto/*.out
+.opencode/*
+!.opencode/showcase/
 
 # Compound Engineering checkout-local settings (tracked: config.yaml + example)
 .compound-engineering/*.local.yaml
@@ -33,14 +37,8 @@ worktrees/
 # Operator audit log (scratch evidence, not repo content)
 .audit/
 
-# Agent wiki/video tooling: sources are tracked, reproducible caches are not.
-.factory/video/**/.venv/
-.factory/video/**/node_modules/
-.factory/video/**/.npm-cache/
-.factory/video/**/.pip-cache/
-.factory/video/**/.home/
-.factory/video/**/.tmp/
-.factory/video/**/.cache/
+# Locally generated Factory video source and output stay out of Git.
+/.factory/video/
 
 # Husky-generated hook shims (source hooks remain tracked).
 .husky/_/

@@ -4,6 +4,12 @@
 
 Commander exposes code execution. A shell is not made safe by checking command strings. The security boundary must be identity + capabilities + filesystem/process isolation + explicit network/secret policy.
 
+## Public product and demonstration boundary
+
+An externally reachable **Control Center** or limited demo is not permission to expose the internal fleet. Browser, ChatGPT App and visitor requests enter the authenticated gateway and can only use the capabilities of their verified principal. A public demo requires a **separate disposable target class, isolated identity, bounded allowlisted commands, separate service-side provider credentials, finite TTL, quota/spend budget, redacted receipts and independent provider teardown readback**. A model, cookie or client-selected target ID cannot mint real-host authority.
+
+The [public-demo acceptance contract](PUBLIC-PRODUCT-DEMO-GRANT.md) and [Product Experience](PRODUCT-EXPERIENCE.md) add UX and negative-test obligations; they do not reduce any existing capability, device enrollment, consent or daemon security invariant. Keep private devices without public inbound ports, and do not deploy a mocked grant demo as an executable product.
+
 ## Core invariants
 
 1. No unexpected external egress from the daemon or gateway.
@@ -47,6 +53,21 @@ screen.capture
 
 A regex/command denylist may remain as a UX guard, but it is not authorization.
 
+`process.exec:sandboxed` also requires an execution backend that installs the
+sandboxed filesystem and network restrictions before starting the program.
+No execution backend can declare that enforcement yet: the supervisor gates
+every execution path as `execConfinement: 'none'`, so sandboxed-class
+execution always denies until CHE-166 lands OS isolation in commanderd
+(the declared `execConfinement` field is inert). Capability checks,
+environment sealing and
+cwd authorization are request authorization only; they do not confine the
+running child. A backend that cannot install those restrictions must deny
+sandboxed execution rather than run the program with the gateway account's
+ambient filesystem/network authority. Ambient execution remains possible only
+through the explicit trusted class (`process.exec:trusted`,
+`COMMANDER_EXEC_POLICY_CLASS=trusted`); it is a deployment decision, never a
+caller claim.
+
 ## Principal model
 
 Every request must resolve to a principal. Principals may represent a human, ChatGPT client, Cursor worker, Kater chain, CI identity or service account.
@@ -78,6 +99,8 @@ Linux first:
 - explicit network namespace/egress policy for sandboxed jobs.
 
 Trusted host-admin execution remains possible, but only through an explicit capability and separate policy class.
+
+The device host form is native `commanderd` under its own systemd service user. An unauthenticated bus that runs `sh -c`, a permissions graph, `User=root`, and a scratch image with `docker.sock` or the host root mounted are rejected. A later bus connection must be opened outbound from the device, and it may only carry signed protocol messages, never shell strings (ADR-0028).
 
 Screen capture is also trusted-only. `screen.capture` must be granted explicitly and does not authorize bypassing Wayland/XDG Desktop Portal consent or desktop-session security. Wayland portal denial/cancellation/timeout never falls through to X11; X11 is eligible only for an explicitly reported X11 session. Enabling the capability requires gateway bearer authentication. The capture helper receives only an allowlisted desktop environment, outputs live under an owner-only directory as `0600` files, and managed screenshots expire on a bounded retention timer. Startup reconciliation deletes already-expired files and re-arms remaining TTL so a restart cannot leave live captures without a timer. Failed `metadataFor()` after a helper write unlinks the PNG. Enabled capture consumes a capture rate limit and a live file/byte budget. A typed MCP image is included only when its base64 `data` string is at most 8 MiB characters; larger captures succeed with `image_omit_reason: encoded_size_cap` and keep device-local `file_ref` plus sha256 `blob_ref`. Capture artifacts remain device-local unless another explicitly authorized evidence/export path moves them.
 

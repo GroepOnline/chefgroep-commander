@@ -27,6 +27,7 @@ rsync -a \
   --exclude '.git/' \
   --exclude 'node_modules/' \
   --exclude 'dist/' \
+  --exclude 'package-lock.json' \
   --exclude '1080_60.mp4' \
   --exclude 'screenshots/' \
   --exclude 'testemonials/' \
@@ -43,7 +44,7 @@ source_repo: $REPO_URL
 tag: $TAG
 commit: $EXPECTED
 license: MIT
-omitted_from_snapshot: .git, node_modules, dist, 1080_60.mp4, screenshots/, testemonials/, header.png, logo.png, icon.png
+omitted_from_snapshot: .git, node_modules, dist, package-lock.json, 1080_60.mp4, screenshots/, testemonials/, header.png, logo.png, icon.png
 full_tree_is_reproducible_via: scripts/import-upstream.sh
 EOF
 

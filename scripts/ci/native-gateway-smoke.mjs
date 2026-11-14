@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { Policy } from '../../packages/policy/src/index.js';
 
 async function mcp(url, body, sessionId = null) {
   const headers = {
@@ -26,6 +27,43 @@ async function mcp(url, body, sessionId = null) {
   return { response, json, sessionId: response.headers.get('mcp-session-id') };
 }
 
+// Keep transport, JSON-RPC errors and MCP tool errors distinct. A missing
+// result must never become an accidental TypeError on structuredContent.
+export function requireRpcResult(reply, id) {
+  assert.equal(reply.response?.status, 200, `JSON-RPC ${id} HTTP ${reply.response?.status}`);
+  assert.equal(reply.json?.jsonrpc, '2.0', `JSON-RPC ${id} protocol mismatch`);
+  assert.equal(reply.json?.id, id, `JSON-RPC ${id} response ID mismatch`);
+  if (reply.json.error) {
+    const { code, message } = reply.json.error;
+    throw new Error(`JSON-RPC ${id} error ${code}: ${message}`);
+  }
+  assert.ok(
+    reply.json.result && typeof reply.json.result === 'object',
+    `JSON-RPC ${id} missing result: ${JSON.stringify(reply.json)}`,
+  );
+  return reply.json.result;
+}
+
+export function requireRpcError(reply, id) {
+  assert.equal(reply.response?.status, 200, `JSON-RPC ${id} HTTP ${reply.response?.status}`);
+  assert.equal(reply.json?.jsonrpc, '2.0', `JSON-RPC ${id} protocol mismatch`);
+  assert.equal(reply.json?.id, id, `JSON-RPC ${id} response ID mismatch`);
+  assert.equal(Object.hasOwn(reply.json, 'result'), false, 'RPC error must not have a result');
+  assert.equal(typeof reply.json.error?.code, 'number', 'RPC error must include a numeric code');
+  assert.equal(typeof reply.json.error?.message, 'string', 'RPC error must include a message');
+  return reply.json.error;
+}
+
+export function requireToolContent(reply, id) {
+  const tool = requireRpcResult(reply, id);
+  assert.equal(tool.isError, false, `MCP tool ${id} returned isError: ${JSON.stringify(tool)}`);
+  assert.ok(
+    tool.structuredContent && typeof tool.structuredContent === 'object',
+    `MCP tool ${id} missing structuredContent: ${JSON.stringify(tool)}`,
+  );
+  return tool.structuredContent;
+}
+
 export async function runNativeGatewaySmoke(commanderdPath) {
   const binary = path.resolve(commanderdPath || '');
   if (!commanderdPath) throw new Error('usage: native-gateway-smoke.mjs <commanderd-path>');
@@ -44,6 +82,9 @@ export async function runNativeGatewaySmoke(commanderdPath) {
     persistDir,
     nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
+    // The smoke verifies ambient execution; sandboxed exec stays fail-closed
+    // until commanderd installs OS isolation.
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd] }),
   });
 
   try {
@@ -58,18 +99,46 @@ export async function runNativeGatewaySmoke(commanderdPath) {
         clientInfo: { name: 'commander-ci', version: '1' },
       },
     });
-    assert.equal(init.response.status, 200);
+    const initialized = requireRpcResult(init, 1);
     assert.ok(init.sessionId);
-    assert.equal(init.json.result.serverInfo.name, 'chefgroep-commander-gateway');
+    assert.equal(initialized.serverInfo.name, 'chefgroep-commander-gateway');
 
     const listed = await mcp(url, {
       jsonrpc: '2.0', id: 2, method: 'tools/list', params: {},
     }, init.sessionId);
-    assert.equal(listed.response.status, 200);
+    const tools = requireRpcResult(listed, 2).tools;
     assert.deepEqual(
-      listed.json.result.tools.map((tool) => tool.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      tools.map((tool) => tool.name),
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
+
+    // Native artifacts must preserve the read-only fleet discovery contract,
+    // not just expose the tool name. This local smoke has no configured routes.
+    const discoveryTool = tools.find((tool) => tool.name === 'machine.devices');
+    assert.equal(discoveryTool.annotations?.readOnlyHint, true);
+    assert.equal(discoveryTool.annotations?.destructiveHint, false);
+    assert.equal(discoveryTool.annotations?.idempotentHint, true);
+    assert.equal(discoveryTool.annotations?.openWorldHint, false);
+
+    const discovery = await mcp(url, {
+      jsonrpc: '2.0', id: 40, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} },
+    }, init.sessionId);
+    const inventory = requireToolContent(discovery, 40);
+    assert.equal(inventory.inventory, 'ready');
+    assert.equal(inventory.selection, 'explicit_device_id');
+    assert.deepEqual(
+      inventory.devices.map(({ device_id, route, route_eligibility }) =>
+        [device_id, route, route_eligibility]),
+      [['ci-native-gateway', 'local', 'local']],
+    );
+    assert.equal(JSON.stringify(inventory).includes(binary), false);
+
+    const invalidDiscovery = await mcp(url, {
+      jsonrpc: '2.0', id: 41, method: 'tools/call',
+      params: { name: 'machine.devices', arguments: { device_id: 'ci-native-gateway' } },
+    }, init.sessionId);
+    assert.equal(requireRpcError(invalidDiscovery, 41).code, -32602);
 
     // The release must preserve the default raw-shell boundary.
     const denied = await mcp(url, {
@@ -79,7 +148,9 @@ export async function runNativeGatewaySmoke(commanderdPath) {
         arguments: { device_id: 'ci-native-gateway', command: 'printf denied' },
       },
     }, init.sessionId);
-    assert.ok(denied.json.error, 'default policy must reject raw shell');
+    const denial = requireRpcError(denied, 30);
+    assert.equal(denial.code, -32003, 'default policy must reject raw shell');
+    assert.equal(denial.data?.code, 'POLICY_DENIED');
 
     const run = await mcp(url, {
       jsonrpc: '2.0',
@@ -96,9 +167,7 @@ export async function runNativeGatewaySmoke(commanderdPath) {
         },
       },
     }, init.sessionId);
-    assert.equal(run.response.status, 200);
-    assert.ok(run.json.result, `native execution failed: ${JSON.stringify(run.json)}`);
-    const result = run.json.result.structuredContent;
+    const result = requireToolContent(run, 3);
     assert.equal(result.status, 'exited');
     assert.equal(result.exit_code, 0);
     assert.equal(result.stdout, 'ci-native-ok');
@@ -119,7 +188,7 @@ export async function runNativeGatewaySmoke(commanderdPath) {
       event: 'commander.ci.native_gateway_smoke',
       result: 'pass',
       execution_mode: health.runtime.execution_mode,
-      tool_count: listed.json.result.tools.length,
+      tool_count: tools.length,
     };
   } finally {
     await gateway.close();

@@ -2,6 +2,8 @@
 
 The five generated outputs live here (`agent-graph.json`, `.dot`, `.html`) and in `wiki/Agent-Graph.md` and `wiki/Code-Graph.md`. They are generated from first-party tracked source. The old manual code graph is preserved as `wiki/Code-Graph-2026-09-09-Archive.md` and is explicitly historical.
 
+This source graph is not the execution graph. `packages/graph` is the serverless control spine (ADR-0025). Projecting this document marks it non-executable. Do not route a device from a node in this file.
+
 ## Read and reproduce
 
 - Open `docs/graph/agent-graph.html` as a local HTML file (self-contained, no network requests) or serve it from an authenticated internal static host. GitHub's source viewer shows/downloads HTML rather than running an interactive app. Never publish this private-repo inventory on unauthenticated Pages.

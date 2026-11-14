@@ -6,5 +6,5 @@ tag: v0.2.47
 commit: 9bd8422dd676d5ab93d977bcdcafb3ec58788bd3
 npm: @wonderwhy-er/desktop-commander@0.2.47
 license: MIT
-omitted_from_snapshot: .git, node_modules, dist, 1080_60.mp4, screenshots/, testemonials/, header.png, logo.png, icon.png
+omitted_from_snapshot: .git, node_modules, dist, package-lock.json, 1080_60.mp4, screenshots/, testemonials/, header.png, logo.png, icon.png
 full_tree_is_reproducible_via: scripts/import-upstream.sh

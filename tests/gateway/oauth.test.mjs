@@ -9,6 +9,7 @@ import {
   bearerChallenge,
   createOAuthAuthenticator,
   requiredOAuthScopes,
+  sameGatewayIdentity,
 } from '../../packages/gateway/src/oauth.mjs';
 import { rsaJwkPair, signRs256 } from '../../packages/gateway/src/jwt.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
@@ -136,7 +137,8 @@ async function fixture(t, { response = () => active(), ...options } = {}) {
       assert.equal(init.headers.Authorization, `Bearer ${SERVICE_TOKEN}`);
       assert.equal(init.redirect, 'error');
       assert.equal(body.resource, RESOURCE);
-      return Response.json(await response(body.token));
+      const result = await response(body.token);
+      return result instanceof Response ? result : Response.json(result);
     },
   });
   const gateway = createGateway({ deviceId: 'oauth-device', cwd: os.tmpdir(), oauth, ...options });
@@ -166,16 +168,28 @@ test('OAuth discovery advertises conservative tool scopes and the ChatGPT compat
   const { result } = await res.json();
   assert.ok(result.tools.length > 1);
   for (const tool of result.tools) {
-    const scopes =
-      tool.name === 'machine.workspace.inspect'
-        ? ['commander:read']
-        : ['commander:read', 'commander:execute'];
+    const scopes = ['machine.workspace.inspect', 'machine.devices'].includes(tool.name)
+      ? ['commander:read']
+      : ['commander:read', 'commander:execute'];
     assert.deepEqual(tool.securitySchemes, [{ type: 'oauth2', scopes }], tool.name);
     assert.deepEqual(tool._meta.securitySchemes, tool.securitySchemes, tool.name);
     assert.ok(!JSON.stringify(tool).includes('static-commander-secret'));
   }
   const inspect = result.tools.find((tool) => tool.name === 'machine.workspace.inspect');
   assert.equal(inspect._meta.ui.resourceUri, 'ui://commander/workspace-v1.html');
+  // Read-scoped discovery is allowed, but it never grants execution.
+  const discovered = await request(f.url, {
+    token: 'alice',
+    session,
+    body: {
+      jsonrpc: '2.0',
+      id: 22,
+      method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} },
+    },
+  });
+  assert.equal(discovered.status, 200);
+  assert.equal((await discovered.json()).result.structuredContent.selection, 'explicit_device_id');
   // Discovery hints do not grant execution to the read-only principal.
   const denied = await request(f.url, {
     token: 'alice',
@@ -227,6 +241,70 @@ test('every session request revalidates the token, including GET and DELETE afte
   revoked = false;
   // A rejected DELETE must not destroy the legitimate owner's session.
   assert.equal((await request(f.url, { token: 'alice', session, body })).status, 200);
+});
+
+test('OAuth MCP sessions fail closed during introspection outages and recover without stale grants', async (t) => {
+  let state = 'read';
+  const token = 'disposable-contract-token';
+  const f = await fixture(t, {
+    response: (presentedToken) => {
+      if (presentedToken !== token || state === 'revoked') return { active: false };
+      if (state === 'unavailable') throw new Error(SERVICE_TOKEN);
+      if (state === 'malformed') return new Response('not-json');
+      return active(
+        'contract-agent',
+        state === 'read' ? 'commander:read' : 'commander:read commander:execute'
+      );
+    },
+  });
+  const listTools = {
+    jsonrpc: '2.0',
+    id: 2,
+    method: 'tools/list',
+  };
+  const callTool = (name) => ({
+    jsonrpc: '2.0',
+    id: 3,
+    method: 'tools/call',
+    params: { name, arguments: {} },
+  });
+
+  assert.equal((await request(f.url, { body: initialize })).status, 401);
+  assert.equal((await request(f.url, { token: 'invalid-token' })).status, 401);
+
+  const session = await f.start(token);
+  assert.equal((await request(f.url, { token, session, body: listTools })).status, 200);
+  assert.equal(
+    (await request(f.url, { token, session, body: callTool('machine.devices') })).status,
+    200
+  );
+  assert.equal(
+    (await request(f.url, { token, session, body: callTool('machine.run') })).status,
+    403
+  );
+
+  state = 'revoked';
+  assert.equal((await request(f.url, { token, session, body: listTools })).status, 401);
+
+  for (const failure of ['unavailable', 'malformed']) {
+    state = failure;
+    const denied = await request(f.url, { token, session, body: listTools });
+    assert.equal(denied.status, 503, failure);
+    assert.equal(denied.headers.get('cache-control'), 'no-store');
+    assert.equal(denied.headers.get('www-authenticate'), null);
+    assert.doesNotMatch(await denied.text(), new RegExp(SERVICE_TOKEN));
+  }
+
+  state = 'execute';
+  assert.equal((await request(f.url, { token, session, body: listTools })).status, 200);
+  assert.equal((await request(f.url, { token, session, body: callTool('machine.run') })).status, 200);
+  const reconnected = await request(f.url, { token, body: initialize });
+  assert.equal(reconnected.status, 200);
+  const newSession = reconnected.headers.get('mcp-session-id');
+  assert.ok(newSession);
+  assert.notEqual(newSession, session);
+  assert.equal((await request(f.url, { token, session: newSession, body: listTools })).status, 200);
+  assert.equal((await request(f.url, { token, session: newSession, body: callTool('machine.run') })).status, 200);
 });
 
 test('session ownership is enforced for POST, GET, DELETE and static credentials', async (t) => {
@@ -422,6 +500,121 @@ test('introspection transport failures fail closed without exposing credentials'
   assert.equal(called, false);
 });
 
+test('introspection revalidates every request by default', async () => {
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(active());
+      },
+    })
+  );
+  await auth.authenticate('Bearer sample');
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+});
+
+test('introspection cache bounds revalidation to the configured TTL', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      now: () => clock,
+      introspectionCacheTtlMs: 15000,
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(
+          active('alice', 'commander:read', {
+            exp: Math.floor(clock / 1000) + 600,
+          })
+        );
+      },
+    })
+  );
+  await auth.authenticate('Bearer sample');
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 1);
+  clock += 16000;
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+});
+
+test('token expiry bounds the introspection cache entry', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      now: () => clock,
+      introspectionCacheTtlMs: 15000,
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(
+          active('alice', 'commander:read', {
+            exp: Math.floor(clock / 1000) + 5,
+          })
+        );
+      },
+    })
+  );
+  await auth.authenticate('Bearer sample');
+  clock += 6000;
+  await auth.authenticate('Bearer sample');
+  assert.equal(calls, 2);
+});
+
+test('negative introspection cache bounds denial and never caches 503', async () => {
+  let clock = 1_000_000;
+  let calls = 0;
+  let result = { active: false };
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      now: () => clock,
+      introspectionNegativeCacheTtlMs: 5000,
+      fetchImpl: async () => {
+        calls += 1;
+        return Response.json(result, { status: result === 'fail' ? 500 : 200 });
+      },
+    })
+  );
+  await assert.rejects(auth.authenticate('Bearer sample'), { status: 401 });
+  await assert.rejects(auth.authenticate('Bearer sample'), { status: 401 });
+  assert.equal(calls, 1);
+  clock += 6000;
+  await assert.rejects(auth.authenticate('Bearer sample'), { status: 401 });
+  assert.equal(calls, 2);
+  clock += 6000;
+  result = 'fail';
+  for (let i = 0; i < 2; i += 1) {
+    await assert.rejects(auth.authenticate('Bearer sample'), { status: 503 });
+  }
+  assert.equal(calls, 4);
+});
+
+test('concurrent introspection for one token shares a single request', async () => {
+  let calls = 0;
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      introspectionCacheTtlMs: 15000,
+      fetchImpl: async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return Response.json(active());
+      },
+    })
+  );
+  const identities = await Promise.all([
+    auth.authenticate('Bearer sample'),
+    auth.authenticate('Bearer sample'),
+    auth.authenticate('Bearer sample'),
+  ]);
+  assert.equal(calls, 1);
+  assert.equal(identities[0], identities[1]);
+  assert.equal(identities[1], identities[2]);
+});
+
 test('configured cross-origin HTTPS introspection is provider-neutral and explicit', async () => {
   const calls = [];
   const auth = createOAuthAuthenticator(
@@ -554,7 +747,10 @@ test('concurrent executions retain their own audit principal and idempotency nam
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-oauth-audit-'));
   t.after(() => fs.rm(cwd, { recursive: true, force: true }));
   const events = [];
-  const base = Policy.forMcp({ allowedDirectories: [cwd], principal: { id: 'base', kind: 'mcp' } });
+  const base = Policy.trusted({
+    allowedDirectories: [cwd],
+    principal: { id: 'base', kind: 'mcp' },
+  });
   const supervisor = new JobSupervisor({
     device_id: 'oauth-device',
     policy: base,
@@ -767,4 +963,156 @@ test('JWKS authentication enforces optional not-before NumericDate claims', asyn
   for (const nbf of [seconds, seconds - 1, undefined]) {
     assert.equal((await auth.authenticate(`Bearer ${tokenFor(nbf)}`)).sub, 'alice');
   }
+});
+
+test('OAuth accepts case-insensitive Bearer schemes without changing token bytes', async () => {
+  const seen = [];
+  const token = 'Opaque.Case-Sensitive_token~+/=';
+  const auth = createOAuthAuthenticator(oauthOptions({
+    fetchImpl: async (_url, init) => {
+      seen.push(JSON.parse(init.body).token);
+      return Response.json(active());
+    },
+  }));
+  for (const scheme of ['Bearer', 'bearer', 'BEARER', 'bEaReR  ']) {
+    assert.equal((await auth.authenticate(`${scheme} ${token}`)).sub, 'alice');
+  }
+  assert.deepEqual(seen, [token, token, token, token]);
+  for (const invalid of ['Bearer\tsample', 'Bearer a b', 'Bearer sample\n', 'Bearer a,b', 'Bearer a=b', 'Bearer é']) {
+    await assert.rejects(auth.authenticate(invalid), { status: 401 });
+  }
+  assert.equal(seen.length, 4, 'malformed credentials never reach introspection');
+});
+
+test('validated identities expose actual token expiry without changing session ownership', async () => {
+  const seconds = Math.floor(Date.now() / 1000);
+  const claims = active('alice', 'commander:read', { exp: seconds + 90, expiresAt: 1 });
+  const introspection = createOAuthAuthenticator(oauthOptions({
+    fetchImpl: async () => Response.json(claims),
+  }));
+  const introspected = await introspection.authenticate('Bearer sample');
+  assert.equal(introspected.expiresAt, claims.exp * 1000);
+
+  const pair = rsaJwkPair();
+  const jwt = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwks: { keys: [pair.jwk] },
+  });
+  const signed = await jwt.authenticate(`Bearer ${signRs256(
+    jwtClaims('alice', { exp: seconds + 120, expiresAt: 1 }),
+    pair.privateKey, { kid: pair.kid },
+  )}`);
+  assert.equal(signed.expiresAt, (seconds + 120) * 1000);
+  assert.equal(sameGatewayIdentity(introspected, signed), true);
+  assert.equal(sameGatewayIdentity(introspected, { ...signed, sub: 'bob' }), false);
+  assert.ok(Object.isFrozen(introspected));
+});
+
+test('JWT verification only admits a unique signing key with verification usage', async () => {
+  const pair = rsaJwkPair();
+  const token = signRs256(jwtClaims(), pair.privateKey, { kid: pair.kid });
+  for (const keys of [
+    [{ ...pair.jwk, use: 'enc' }],
+    [{ ...pair.jwk, key_ops: ['sign'] }],
+    [{ ...pair.jwk, key_ops: [] }],
+    [{ ...pair.jwk, key_ops: 'verify' }],
+    [pair.jwk, { ...pair.jwk }],
+  ]) {
+    const auth = createOAuthAuthenticator({
+      resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal', jwks: { keys },
+    });
+    await assert.rejects(auth.authenticate(`Bearer ${token}`), { status: 401 });
+  }
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwks: { keys: [null, { ...pair.jwk, use: 'enc' }, { ...pair.jwk, key_ops: ['verify'] }] },
+  });
+  assert.equal((await auth.authenticate(`Bearer ${token}`)).sub, 'alice');
+});
+
+test('JWT critical extensions and malformed tokens are rejected before JWKS egress', async () => {
+  const pair = rsaJwkPair();
+  let calls = 0;
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`,
+    fetchImpl: async () => { calls += 1; return Response.json({ keys: [pair.jwk] }); },
+  });
+  const headers = [
+    { crit: ['delegation'], delegation: 'unsupported' },
+    { crit: [] },
+    { crit: null },
+    { b64: false },
+    { kid: 42 },
+  ];
+  for (const header of headers) {
+    const token = signRs256(jwtClaims(), pair.privateKey, { kid: pair.kid, header });
+    await assert.rejects(auth.authenticate(`Bearer ${token}`), { status: 401 });
+  }
+  await assert.rejects(auth.authenticate('Bearer not-a-jwt'), { status: 401 });
+  assert.equal(calls, 0);
+  // Unmarked private headers do not select new egress or change authorization.
+  const ordinary = signRs256(jwtClaims(), pair.privateKey, {
+    kid: pair.kid, header: { unrelated: 'ignored', jku: 'https://untrusted.example/keys' },
+  });
+  assert.equal((await auth.authenticate(`Bearer ${ordinary}`)).sub, 'alice');
+  assert.equal(calls, 1);
+});
+
+test('JWKS cache shares initial fetch and refreshes once for a newly rotated signing key', async () => {
+  const oldKey = rsaJwkPair('old-key');
+  const newKey = rsaJwkPair('new-key');
+  const missingKey = rsaJwkPair('unknown-key');
+  let clock = Date.now();
+  let calls = 0;
+  let keys = [oldKey.jwk];
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`, now: () => clock,
+    fetchImpl: async (_url, init) => {
+      calls += 1;
+      assert.equal(init.redirect, 'error');
+      assert.equal(init.headers.Authorization, undefined, 'no user credential is sent to JWKS');
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      return Response.json({ keys });
+    },
+  });
+  const oldToken = signRs256(jwtClaims(), oldKey.privateKey, { kid: oldKey.kid });
+  const newToken = signRs256(jwtClaims(), newKey.privateKey, { kid: newKey.kid });
+  const missingToken = signRs256(jwtClaims(), missingKey.privateKey, { kid: missingKey.kid });
+  await Promise.all(Array.from({ length: 3 }, () => auth.authenticate(`Bearer ${oldToken}`)));
+  assert.equal(calls, 1);
+  keys = [oldKey.jwk, newKey.jwk];
+  const rotated = await Promise.all(Array.from({ length: 3 }, () => auth.authenticate(`Bearer ${newToken}`)));
+  assert.ok(rotated.every((identity) => identity.sub === 'alice'));
+  assert.equal(calls, 2, 'one early refresh admits the rotated key');
+  for (let i = 0; i < 3; i += 1) {
+    await assert.rejects(auth.authenticate(`Bearer ${missingToken}`), { status: 401 });
+  }
+  assert.equal(calls, 2, 'unknown kids cannot force a fetch per request');
+  clock += 30_001;
+  await assert.rejects(auth.authenticate(`Bearer ${missingToken}`), { status: 401 });
+  assert.equal(calls, 3, 'the bounded refresh window can recover later rotations');
+});
+
+test('failed signing-key refresh never authorizes an unknown key or extends cached expiry', async () => {
+  const oldKey = rsaJwkPair('old-key');
+  const newKey = rsaJwkPair('new-key');
+  let clock = Date.now();
+  let failed = false;
+  const auth = createOAuthAuthenticator({
+    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`, now: () => clock,
+    fetchImpl: async () => failed
+      ? new Response('unavailable', { status: 503 })
+      : Response.json({ keys: [oldKey.jwk] }),
+  });
+  const oldToken = signRs256(jwtClaims(), oldKey.privateKey, { kid: oldKey.kid });
+  const newToken = signRs256(jwtClaims(), newKey.privateKey, { kid: newKey.kid });
+  await auth.authenticate(`Bearer ${oldToken}`);
+  failed = true;
+  await assert.rejects(auth.authenticate(`Bearer ${newToken}`), { status: 503 });
+  assert.equal((await auth.authenticate(`Bearer ${oldToken}`)).sub, 'alice');
+  clock += 60_001;
+  await assert.rejects(auth.authenticate(`Bearer ${oldToken}`), { status: 503 });
 });

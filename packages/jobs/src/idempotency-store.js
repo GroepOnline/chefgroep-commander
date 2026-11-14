@@ -117,6 +117,9 @@ export class IdempotencyStore {
   }
 
   put(identityKey, fingerprint, result) {
+    // Prune before the conflict check so an expired entry can never trigger a
+    // false IdempotencyConflictError for a legitimately reused identity.
+    this.#prune();
     const digest = keyDigest(identityKey);
     const existing = this.entries.get(digest);
     if (existing && existing.fingerprint !== fingerprint) throw new IdempotencyConflictError();

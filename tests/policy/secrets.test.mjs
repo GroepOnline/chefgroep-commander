@@ -9,7 +9,9 @@ import {
   Policy,
   PolicyDeniedError,
   SecretBroker,
+  looksLikeSecretKey,
   redactSecrets,
+  stripUngrantedSecrets,
 } from '../../packages/policy/src/index.js';
 
 async function withJob(fn, policy) {
@@ -39,7 +41,7 @@ test('CHEF_FAKE_SERVICE_TOKEN in process.env never reaches children', async () =
       });
       assert.equal(result.status, 'exited');
       assert.equal(result.stdout, 'ABSENT');
-    });
+    }, Policy.trusted());
   } finally {
     delete process.env.CHEF_FAKE_SERVICE_TOKEN;
   }
@@ -57,7 +59,7 @@ test('overlay cannot sneak CHEF_FAKE_SERVICE_TOKEN without secrets.use', async (
       timeoutMs: 5000,
     });
     assert.equal(result.stdout, 'ABSENT');
-  });
+  }, Policy.trusted());
 });
 
 test('named secret injects only with capability, TTL, and redacts in helper', async () => {
@@ -102,6 +104,38 @@ test('named secret injects only with capability, TTL, and redacts in helper', as
       PolicyDeniedError,
     );
   }, policy);
+});
+
+test('secret key detection strips authorization/credential-style env names', () => {
+  for (const key of [
+    'HTTP_AUTHORIZATION',
+    'SERVICE_CREDENTIALS',
+    'MY_CREDENTIAL',
+    'APP_API_KEY',
+    'X_TOKEN',
+    'DB_PASSWORD',
+    'SIGNING_SECRET',
+    'TLS_PRIVATE_KEY',
+    'GPG_PASSPHRASE',
+  ]) {
+    assert.equal(looksLikeSecretKey(key), true, key);
+  }
+  for (const key of ['PATH', 'HOME', 'NODE_ENV', 'SSH_AUTH_SOCK', 'XDG_RUNTIME_DIR', 'MONKEY']) {
+    assert.equal(looksLikeSecretKey(key), false, key);
+  }
+  assert.deepEqual(
+    stripUngrantedSecrets({
+      HTTP_AUTHORIZATION: 'Bearer abc',
+      SERVICE_CREDENTIALS: 'opaque',
+      NODE_ENV: 'test',
+    }),
+    { NODE_ENV: 'test' },
+  );
+  // Explicitly granted keys still pass through.
+  assert.deepEqual(
+    stripUngrantedSecrets({ HTTP_AUTHORIZATION: 'Bearer abc' }, ['HTTP_AUTHORIZATION']),
+    { HTTP_AUTHORIZATION: 'Bearer abc' },
+  );
 });
 
 test('sandboxed policy cannot inject secrets even with a broker', async () => {

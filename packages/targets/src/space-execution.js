@@ -137,6 +137,7 @@ export class SpaceEventStream {
     const decoder = new TextDecoder();
     let buffer = '';
     let data = [];
+    let pendingFrameBytes = 0;
     let bytes = 0;
     let outputBytes = 0;
     let attached = false;
@@ -149,6 +150,7 @@ export class SpaceEventStream {
       if (!data.length) return;
       const text = data.join('\n');
       data = [];
+      pendingFrameBytes = 0;
       let frame;
       try { frame = JSON.parse(text); } catch { throw commandError('SPACE SSE frame is not valid JSON'); }
       if (!frame || typeof frame !== 'object' || Array.isArray(frame)) {
@@ -181,8 +183,16 @@ export class SpaceEventStream {
       if (!line) return processFrame();
       if (line.startsWith(':')) return;
       // SSE event IDs are opaque to this consumer; explicit resync_required is fatal.
+      if (Buffer.byteLength(line, 'utf8') > MAX_FRAME_BYTES) {
+        throw commandError('SPACE SSE frame exceeds size limit');
+      }
       if (line.startsWith('data:')) {
-        data.push(line.slice(5).replace(/^ /, ''));
+        const value = line.slice(5).replace(/^ /, '');
+        pendingFrameBytes += Buffer.byteLength(value, 'utf8');
+        if (pendingFrameBytes > MAX_FRAME_BYTES) {
+          throw commandError('SPACE SSE frame exceeds size limit');
+        }
+        data.push(value);
       }
     }
     try {
@@ -194,12 +204,16 @@ export class SpaceEventStream {
         bytes += next.value.byteLength;
         if (bytes > 4 * MAX_OUTPUT_BYTES) throw commandError('SPACE SSE wire budget exceeded');
         buffer += decoder.decode(next.value, { stream: true });
-        if (buffer.length > MAX_FRAME_BYTES) throw commandError('SPACE SSE frame exceeds size limit');
+        // The transport may coalesce many small frames into a single read.
+        // Enforce limits per unterminated line/event, not on the read chunk.
         let pos;
         while ((pos = buffer.indexOf('\n')) !== -1) {
           const line = buffer.slice(0, pos);
           buffer = buffer.slice(pos + 1);
           parseLine(line);
+        }
+        if (Buffer.byteLength(buffer, 'utf8') > MAX_FRAME_BYTES) {
+          throw commandError('SPACE SSE frame exceeds size limit');
         }
         if (completed) break;
       }
@@ -232,16 +246,21 @@ export class SpaceCommandExecutor {
   #stream;
   #authorize;
   #now;
-  constructor({ client, stream, authorize, now = () => Date.now() } = {}) {
+  #ledger;
+  #maxEntries;
+  constructor({ client, stream, authorize, now = () => Date.now(), maxEntries = 1024 } = {}) {
     if (!client || typeof client.command !== 'function' || typeof client.get !== 'function' ||
       !stream || typeof stream.attach !== 'function' || typeof authorize !== 'function' ||
-      typeof now !== 'function') {
+      typeof now !== 'function' ||
+      !Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > 65536) {
       throw new TypeError('SPACE command executor requires management, data-plane and policy authorization');
     }
     this.#client = client;
     this.#stream = stream;
     this.#authorize = authorize;
     this.#now = now;
+    this.#ledger = new Map();
+    this.#maxEntries = maxEntries;
   }
 
   async execute(target, { command, cwd, timeout_ms = 30000, request_id, owner_principal } = {}) {
@@ -276,6 +295,33 @@ export class SpaceCommandExecutor {
       throw new TargetPolicyError('SPACE sandbox runtime identity, owner, expiry or running state not verified');
     }
     const body = { command: [...command], timeout: Math.ceil(timeout_ms / 1000) + 's', ...(cwd ? { cwd } : {}) };
+    // A SPACE request_id binds to exactly one command payload for the life of
+    // this process. The remote layer further de-duplicates by the deterministic
+    // Idempotency-Key below; this local ledger refuses a *changed* payload
+    // under a stable request_id instead of silently running the newer command.
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      'commander-space-command-payload-v1', body, timeout_ms,
+    ])).digest('hex');
+    const ledgerKey = `${owner}\u0000${id}\u0000${request_id}`;
+    const previous = this.#ledger.get(ledgerKey);
+    if (previous) {
+      if (previous.fingerprint !== fingerprint) {
+        throw new TargetPolicyError('SPACE command replay changed the original request');
+      }
+    } else {
+      // Evict only entries whose sandbox has expired. Evicting active entries
+      // would break the request_id -> payload binding for the life of the
+      // process (the documented idempotency invariant); memory stays bounded
+      // by expired-sandbox cleanup plus the configured soft cap.
+      if (this.#ledger.size >= this.#maxEntries) {
+        const nowMs = this.#now();
+        for (const [key, value] of [...this.#ledger]) {
+          if (value.expiresAt <= nowMs) this.#ledger.delete(key);
+          if (this.#ledger.size < this.#maxEntries) break;
+        }
+      }
+      this.#ledger.set(ledgerKey, { fingerprint, expiresAt: expiry });
+    }
     const key = createHash('sha256').update(JSON.stringify([
       'commander-space-command-v1', owner, id, request_id,
     ])).digest('hex');

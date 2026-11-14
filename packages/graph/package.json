@@ -1,0 +1,14 @@
+{
+  "name": "@chefgroep/commander-graph",
+  "version": "0.3.9",
+  "private": true,
+  "description": "Serverless control graph. The gateway can host it in-process; a Worker can host the same spine and stop before the resident device leaf.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.js",
+    "./worker": "./src/worker.mjs"
+  },
+  "engines": {
+    "node": ">=22.22.1"
+  }
+}

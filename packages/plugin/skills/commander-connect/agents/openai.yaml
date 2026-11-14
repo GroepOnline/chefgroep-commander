@@ -1,0 +1,4 @@
+interface:
+  display_name: 'Commander Connect'
+  short_description: 'Connect an approved gateway and select a device'
+  default_prompt: 'Use $commander-connect to connect the approved gateway and discover the explicit target device.'

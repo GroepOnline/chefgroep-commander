@@ -48,7 +48,7 @@ test('tools/list exposes finite lease and workspace controls', async () => {
 test('machine.lease serializes session ownership and supports renew/release', async () => {
   const cwd=await fs.mkdtemp(path.join(os.tmpdir(),'commander-session-lease-'));
   const deviceId='dev-session-lease';
-  const policy=Policy.sandboxed({allowedDirectories:[cwd]});
+  const policy=Policy.trusted({allowedDirectories:[cwd]});
   const supervisor=new JobSupervisor({device_id:deviceId,host:deviceId,policy,persistDir:null});
   supervisor.openSession({session_id:'ses-lease',cwd,owner:'test'});
   const job=supervisor.spawnSync({session_id:'ses-lease',executable:process.execPath,args:['-e','setInterval(()=>{},1000)'],cwd});
@@ -77,7 +77,7 @@ test('machine.lease serializes session ownership and supports renew/release', as
 test('machine.workspace claim blocks competing writer and assert detects git drift', async () => {
   const root=await repo();
   const deviceId='dev-workspace-control';
-  const policy=Policy.sandboxed({allowedDirectories:[root]});
+  const policy=Policy.trusted({allowedDirectories:[root]});
   const gw=createGateway({deviceId,cwd:root,allowedDirectories:[root],taskPolicy:policy});
   const {url}=await gw.listen();
   try {
@@ -103,7 +103,7 @@ test('machine.workspace enforces Commander filesystem policy before git inspecti
   const allowed=await repo();
   const outside=await repo();
   const deviceId='dev-workspace-policy';
-  const policy=Policy.sandboxed({allowedDirectories:[allowed]});
+  const policy=Policy.trusted({allowedDirectories:[allowed]});
   const gw=createGateway({deviceId,cwd:allowed,allowedDirectories:[allowed],taskPolicy:policy});
   const {url}=await gw.listen();
   try {
@@ -118,7 +118,7 @@ test('machine.workspace exposes transactional read/search/snapshot/patch/revert'
   const root=await repo();
   const snapshotDir=`${root}-snapshots`;
   const deviceId='dev-workspace-tx';
-  const policy=Policy.sandboxed({allowedDirectories:[root]});
+  const policy=Policy.trusted({allowedDirectories:[root]});
   const gw=createGateway({
     deviceId,cwd:root,allowedDirectories:[root],taskPolicy:policy,
     workspaceSnapshotDir:snapshotDir,

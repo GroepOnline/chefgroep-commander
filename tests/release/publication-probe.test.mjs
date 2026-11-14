@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as probe from '../../.github/scripts/probe-release-publication.mjs';
 import {
+  ATTESTATION_OIDC_ISSUER,
   classifyManifest,
   validateIndex,
   validateAssets,
@@ -70,6 +71,10 @@ test('publication workflow leaves the default tag selection to the collector', (
   assert.match(workflow, /run: node \.github\/scripts\/probe-release-publication\.mjs/);
 });
 
+test('publication probe verifies the enterprise OIDC issuer', () => {
+  assert.equal(ATTESTATION_OIDC_ISSUER, 'https://token.actions.githubusercontent.com/groepteam');
+});
+
 test('registry absence is never inferred from 404, auth or network errors', () => {
   assert.equal(classifyManifest({ status: 1, stderr: 'manifest unknown' }).status, 'missing');
   assert.equal(classifyManifest({ status: 1, stderr: 'no such manifest' }).status, 'missing');
@@ -133,6 +138,6 @@ test('nightly publication and PR unit jobs use isolated OCI ARC instead of paid 
     '    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci';
   assert.equal(workflow.split(selector).length - 1, 2);
   assert.doesNotMatch(workflow, /runs-on: ubuntu-(?:latest|24\.04)/);
-  assert.match(workflow, /Prove read-only publication CLI prerequisites on OCI ARC/);
+  assert.match(workflow, /Verify unprivileged OCI unit runner/);
   assert.match(workflow, /Refuse privileged runner and missing publication CLI/);
 });

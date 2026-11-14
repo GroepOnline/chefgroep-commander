@@ -19,14 +19,10 @@ digraph ChefCommander {
   "job:ci:native" [label="native",group="job"];
   "job:ci:node-compat" [label="node-compat",group="job"];
   "job:ci:node-tests" [label="node-tests",group="job"];
-  "job:ci:pull_request" [label="pull_request",group="job"];
-  "job:ci:push" [label="push",group="job"];
+  "job:ci:pr-policy" [label="pr-policy",group="job"];
   "job:ci:quality" [label="quality",group="job"];
   "job:ci:security" [label="security",group="job"];
-  "job:graph-refresh:push" [label="push",group="job"];
   "job:graph-refresh:refresh" [label="refresh",group="job"];
-  "job:graph-refresh:schedule" [label="schedule",group="job"];
-  "job:graph-refresh:workflow_dispatch" [label="workflow_dispatch",group="job"];
   "module:crates/commanderd" [label="crates/commanderd",group="rust"];
   "module:crates/protocol" [label="crates/protocol",group="rust"];
   "module:packages/audit" [label="packages/audit",group="module"];
@@ -36,6 +32,7 @@ digraph ChefCommander {
   "module:packages/execution-workspace" [label="packages/execution-workspace",group="module"];
   "module:packages/files" [label="packages/files",group="module"];
   "module:packages/gateway" [label="packages/gateway",group="module"];
+  "module:packages/graph" [label="packages/graph",group="module"];
   "module:packages/ingress" [label="packages/ingress",group="module"];
   "module:packages/ingress-openai-tunnel" [label="packages/ingress-openai-tunnel",group="module"];
   "module:packages/jobs" [label="packages/jobs",group="module"];
@@ -60,11 +57,13 @@ digraph ChefCommander {
   "skill:chefgroep-arena" [label="chefgroep-arena",group="skill"];
   "skill:chefgroep-commander-compound-engineering" [label="chefgroep-commander-compound-engineering",group="skill"];
   "skill:verify-chefgroep-commander" [label="verify-chefgroep-commander",group="skill"];
+  "skill:verify-commanderd-reconcile" [label="verify-commanderd-reconcile",group="skill"];
   "surface:cursor-config" [label="Cursor MCP registration",group="surface"];
   "surface:cursor-env" [label="Cursor cloud environment",group="surface"];
   "surface:devin-mcp-example" [label="Devin MCP project example (opt-in)",group="surface"];
   "surface:mcp" [label="MCP HTTP / stdio surface",group="surface"];
   "surface:portable-plugin" [label="Portable Commander plugin",group="surface"];
+  "tool:machine.devices" [label="machine.devices",group="tool"];
   "tool:machine.job" [label="machine.job",group="tool"];
   "tool:machine.lease" [label="machine.lease",group="tool"];
   "tool:machine.run" [label="machine.run",group="tool"];
@@ -81,6 +80,7 @@ digraph ChefCommander {
   "agent:Cursor" -> "skill:chefgroep-arena" [label="available-skill"];
   "agent:Cursor" -> "skill:chefgroep-commander-compound-engineering" [label="available-skill"];
   "agent:Cursor" -> "skill:verify-chefgroep-commander" [label="available-skill"];
+  "agent:Cursor" -> "skill:verify-commanderd-reconcile" [label="available-skill"];
   "agent:Cursor" -> "surface:cursor-config" [label="configured"];
   "agent:Cursor" -> "surface:cursor-env" [label="configured"];
   "agent:Devin Desktop Next" -> "surface:mcp" [label="documented-interface"];
@@ -109,12 +109,14 @@ digraph ChefCommander {
   "module:packages/files" -> "module:packages/protocol" [label="imports"];
   "module:packages/gateway" -> "module:packages/audit" [label="imports"];
   "module:packages/gateway" -> "module:packages/files" [label="imports"];
+  "module:packages/gateway" -> "module:packages/graph" [label="imports"];
   "module:packages/gateway" -> "module:packages/jobs" [label="imports"];
   "module:packages/gateway" -> "module:packages/operator-web" [label="imports"];
   "module:packages/gateway" -> "module:packages/policy" [label="imports"];
   "module:packages/gateway" -> "module:packages/protocol" [label="imports"];
   "module:packages/gateway" -> "module:packages/screen" [label="imports"];
   "module:packages/gateway" -> "module:packages/tasks" [label="imports"];
+  "module:packages/gateway" -> "tool:machine.devices" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.job" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.lease" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.run" [label="declares-tool"];
@@ -122,6 +124,7 @@ digraph ChefCommander {
   "module:packages/gateway" -> "tool:machine.service" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.task" [label="declares-tool"];
   "module:packages/gateway" -> "tool:machine.workspace" [label="declares-tool"];
+  "module:packages/graph" -> "module:packages/protocol" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/ingress" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/jobs" [label="imports"];
   "module:packages/ingress-openai-tunnel" -> "module:packages/policy" [label="imports"];
@@ -139,6 +142,8 @@ digraph ChefCommander {
   "module:packages/tasks" -> "module:packages/protocol" [label="imports"];
   "skill:verify-chefgroep-commander" -> "module:packages/gateway" [label="references"];
   "skill:verify-chefgroep-commander" -> "module:packages/mcp-compat" [label="references"];
+  "skill:verify-commanderd-reconcile" -> "module:crates/commanderd" [label="references"];
+  "skill:verify-commanderd-reconcile" -> "module:crates/protocol" [label="references"];
   "surface:cursor-config" -> "surface:mcp" [label="configured-endpoint"];
   "surface:cursor-env" -> "module:packages/gateway" [label="starts"];
   "surface:devin-mcp-example" -> "surface:mcp" [label="documented-interface"];
@@ -159,12 +164,8 @@ digraph ChefCommander {
   "workflow:ci" -> "job:ci:native" [label="declares-job"];
   "workflow:ci" -> "job:ci:node-compat" [label="declares-job"];
   "workflow:ci" -> "job:ci:node-tests" [label="declares-job"];
-  "workflow:ci" -> "job:ci:pull_request" [label="declares-job"];
-  "workflow:ci" -> "job:ci:push" [label="declares-job"];
+  "workflow:ci" -> "job:ci:pr-policy" [label="declares-job"];
   "workflow:ci" -> "job:ci:quality" [label="declares-job"];
   "workflow:ci" -> "job:ci:security" [label="declares-job"];
-  "workflow:graph-refresh" -> "job:graph-refresh:push" [label="declares-job"];
   "workflow:graph-refresh" -> "job:graph-refresh:refresh" [label="declares-job"];
-  "workflow:graph-refresh" -> "job:graph-refresh:schedule" [label="declares-job"];
-  "workflow:graph-refresh" -> "job:graph-refresh:workflow_dispatch" [label="declares-job"];
 }

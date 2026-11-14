@@ -1,8 +1,10 @@
 import fsp from 'node:fs/promises';
+import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { hashBuffer } from './hash.js';
 import { readTextIfExists } from './atomic-write.js';
+import { gitChildEnv } from './workspace-guard.js';
 
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 1000;
@@ -48,6 +50,30 @@ async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal 
   if (!insideRoot(root, target))
     throw new WorkspaceTransactionError('workspace path escapes root', 'WORKSPACE_PATH_ESCAPE');
   const parts = path.relative(root, target).split(path.sep).filter(Boolean);
+  if (parts.length === 0) {
+    // The root itself still gets an lstat: kind must hold ('.' as a file is an
+    // EISDIR edge) and a root swapped for a symlink stays forbidden.
+    const stat = await fsp.lstat(root);
+    if (stat.isSymbolicLink()) {
+      throw new WorkspaceTransactionError(
+        'workspace symlink traversal is forbidden',
+        'WORKSPACE_SYMLINK_FORBIDDEN'
+      );
+    }
+    if (kind === 'file' && !stat.isFile()) {
+      throw new WorkspaceTransactionError(
+        'workspace path is not a file',
+        'WORKSPACE_INVALID_PATH'
+      );
+    }
+    if (kind === 'dir' && !stat.isDirectory()) {
+      throw new WorkspaceTransactionError(
+        'workspace path is not a directory',
+        'WORKSPACE_INVALID_PATH'
+      );
+    }
+    return target;
+  }
   let current = root;
   for (let i = 0; i < parts.length; i += 1) {
     current = path.join(current, parts[i]);
@@ -84,11 +110,42 @@ async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal 
   return target;
 }
 
+// Path policy is checked before opening. Parent directories must remain trusted
+// and stable: a no-follow leaf open is not atomic traversal of the whole path.
+async function readSearchFile(file) {
+  const flags =
+    fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
+  let handle;
+  try {
+    handle = await fsp.open(file, flags);
+  } catch (error) {
+    if (error?.code === 'ELOOP') return null;
+    throw error;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || stat.size > MAX_SEARCH_FILE_BYTES) return null;
+    const buffer = Buffer.alloc(MAX_SEARCH_FILE_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+    }
+    return length > MAX_SEARCH_FILE_BYTES ? null : buffer.subarray(0, length);
+  } finally {
+    await handle.close();
+  }
+}
+
 function trackedCandidates(root) {
   const result = spawnSync('git', ['-C', root, 'ls-files', '-co', '--exclude-standard', '-z'], {
     encoding: null,
     maxBuffer: 8 * 1024 * 1024,
     windowsHide: true,
+    // Same allowlist as workspace-guard inspection: no service credentials or
+    // ambient GIT_* repository/config routing may reach the child.
+    env: gitChildEnv(),
   });
   if (result.error || result.status !== 0)
     throw new WorkspaceTransactionError('git file inventory failed', 'WORKSPACE_GIT_FAILED');
@@ -207,10 +264,8 @@ export class WorkspaceTransactionEngine {
         throw err;
       }
       this.files.resolve(abs, 'read');
-      const stat = await fsp.stat(abs);
-      if (stat.size > MAX_SEARCH_FILE_BYTES) continue;
-      const buf = await fsp.readFile(abs);
-      if (buf.includes(0)) continue;
+      const buf = await readSearchFile(abs);
+      if (buf === null || buf.includes(0)) continue;
       const lines = buf.toString('utf8').split('\n');
       for (let i = 0; i < lines.length && matches.length <= maxResults; i += 1) {
         const haystack = ignore_case ? lines[i].toLowerCase() : lines[i];

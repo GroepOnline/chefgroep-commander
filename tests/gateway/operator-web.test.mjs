@@ -2,11 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createSnapshotController,
+  decodeAccount,
   decodeSnapshot,
   SnapshotError,
+  trustedAccountUrl,
 } from '../../packages/operator-web/src/snapshot.mjs';
-import { mountCopyActions } from '../../packages/operator-web/src/components.mjs';
+import {
+  filterRows,
+  mountCopyActions,
+  operatorView,
+  snapshotFacts,
+} from '../../packages/operator-web/src/components.mjs';
 import { clearAuthenticatedState } from '../../packages/operator-web/src/app.mjs';
+import { renderPage } from '../../packages/operator-web/src/pages.mjs';
 
 function snapshot(overrides = {}) {
   return {
@@ -37,12 +45,16 @@ function snapshot(overrides = {}) {
 test('snapshot decoder rejects unsupported versions and malformed rows', () => {
   assert.throws(() => decodeSnapshot(snapshot({ schema_version: 2 })), SnapshotError);
   assert.throws(
-    () => decodeSnapshot(snapshot({ devices: [{ device_id: 'a', health: 'healthy', lifecycle: 'active' }] })),
-    SnapshotError,
+    () =>
+      decodeSnapshot(
+        snapshot({ devices: [{ device_id: 'a', health: 'healthy', lifecycle: 'active' }] })
+      ),
+    SnapshotError
   );
   assert.throws(
-    () => decodeSnapshot(snapshot({ availability: { ...snapshot().availability, jobs: 'ready-ish' } })),
-    SnapshotError,
+    () =>
+      decodeSnapshot(snapshot({ availability: { ...snapshot().availability, jobs: 'ready-ish' } })),
+    SnapshotError
   );
 });
 
@@ -61,7 +73,10 @@ test('snapshot controller uses same-origin no-store requests and reports unautho
   assert.equal(calls[0].init.credentials, 'same-origin');
   assert.equal(calls[0].init.cache, 'no-store');
   assert.equal(calls[0].init.redirect, 'error');
-  assert.deepEqual(states.map(({ kind }) => kind), ['loading', 'unauthorized']);
+  assert.deepEqual(
+    states.map(({ kind }) => kind),
+    ['loading', 'unauthorized']
+  );
   assert.equal(states[1].previous, undefined);
   controller.dispose();
 });
@@ -89,9 +104,8 @@ test('failed refresh keeps prior data explicitly stale for rendering', async () 
   const states = [];
   let call = 0;
   const controller = createSnapshotController({
-    fetch: async () => ++call === 1
-      ? Response.json(snapshot())
-      : new Response('down', { status: 503 }),
+    fetch: async () =>
+      ++call === 1 ? Response.json(snapshot()) : new Response('down', { status: 503 }),
     render: (state) => states.push(state),
   });
   await controller.refresh();
@@ -114,7 +128,9 @@ test('copy action reports clipboard failure without replacing page content', asy
   let listener;
   const button = {
     closest: () => group,
-    addEventListener(_name, callback) { listener = callback; },
+    addEventListener(_name, callback) {
+      listener = callback;
+    },
     removeEventListener() {},
   };
   const document = {
@@ -132,12 +148,16 @@ test('unauthorized state clears authenticated identity, CSRF controls, and obser
     hidden: false,
     dataset: {},
     children: ['identity', 'csrf'],
-    replaceChildren() { this.children = []; },
+    replaceChildren() {
+      this.children = [];
+    },
   };
   const observed = {
     textContent: '24 sep 2026 14:00:00',
     attributes: new Map([['datetime', '2026-09-24T12:00:00.000Z']]),
-    removeAttribute(name) { this.attributes.delete(name); },
+    removeAttribute(name) {
+      this.attributes.delete(name);
+    },
   };
   clearAuthenticatedState(identity, observed);
   assert.deepEqual(identity.children, []);
@@ -145,4 +165,408 @@ test('unauthorized state clears authenticated identity, CSRF controls, and obser
   assert.equal(identity.dataset.state, 'unauthorized');
   assert.equal(observed.attributes.has('datetime'), false);
   assert.equal(observed.textContent, 'Geen actuele waarneming');
+});
+
+function account(overrides = {}) {
+  return {
+    subject: 'operator',
+    issuer: 'https://identity.example',
+    resource: 'https://commander.example/mcp',
+    scopes: ['commander:read'],
+    clientId: 'registered-browser',
+    expiresAt: '2026-11-07T12:05:00.000Z',
+    accountUrl: 'https://identity.example/account',
+    connectionsUrl: 'https://identity.example/connections',
+    ...overrides,
+  };
+}
+
+test('table filters combine literal, case-insensitive search with exact source statuses', () => {
+  const rows = [
+    { device_id: 'Linux-[prod]', health: 'healthy', lifecycle: 'active', route: 'remote' },
+    { device_id: 'linux-[prod]-old', health: 'stale', lifecycle: 'active', route: 'remote' },
+    { device_id: 'local-test', health: null, lifecycle: 'active', route: 'local' },
+  ];
+  assert.deepEqual(filterRows('devices', rows, { query: '[PROD] remote', status: 'healthy' }), [
+    rows[0],
+  ]);
+  assert.deepEqual(filterRows('devices', rows, { query: '.*' }), []);
+  assert.deepEqual(filterRows('devices', rows, { status: null }), [rows[2]]);
+  assert.equal(rows.length, 3);
+});
+
+test('overview counts unknown sources as unavailable, including fallback rows', () => {
+  const data = snapshot({
+    devices: [{ device_id: 'fallback', health: 'healthy' }],
+    availability: { ...snapshot().availability, devices: 'unavailable' },
+  });
+  const facts = snapshotFacts(data);
+  assert.equal(facts.find((fact) => fact.name === 'devices').value, null);
+  assert.equal(facts.find((fact) => fact.name === 'jobs').value, 0);
+  assert.match(facts[0].detail, /niet beschikbaar/);
+});
+
+test('navigation accepts known views and keeps old or hostile hashes on overview', () => {
+  assert.equal(operatorView('#devices'), 'devices');
+  assert.equal(operatorView('#access'), 'access');
+  for (const hash of ['', '#health', '#constructor', '#<script>', '#jobs?execute=true']) {
+    assert.equal(operatorView(hash), 'overview');
+  }
+});
+
+test('account decoder rejects credentials, unknown fields and foreign identity links', () => {
+  assert.deepEqual(decodeAccount(account()), account());
+  for (const patch of [
+    { access_token: 'must-never-reach-html' },
+    { scopes: 'commander:read' },
+    { issuer: 'http://identity.example' },
+    { resource: 'https://user:secret@commander.example/mcp' },
+    { accountUrl: 'javascript:alert(1)' },
+    { connectionsUrl: 'https://other.example/connections' },
+    { expiresAt: 'tomorrow' },
+  ])
+    assert.throws(() => decodeAccount(account(patch)), SnapshotError);
+  assert.equal(
+    trustedAccountUrl('https://identity.example:443/account', 'https://identity.example'),
+    'https://identity.example/account'
+  );
+  assert.equal(
+    trustedAccountUrl('https://user:secret@identity.example/account', 'https://identity.example'),
+    null
+  );
+});
+
+test('session metadata follows each snapshot refresh without exposing tokens or accepting redirects', async () => {
+  const calls = [];
+  let metadataRead = 0;
+  const states = [];
+  const controller = createSnapshotController({
+    includeAccount: true,
+    expectedSubject: 'operator',
+    sessionBinding: 'page-session-fixture',
+    render: (state) => states.push(state),
+    fetch: async (url, options) => {
+      calls.push({ url, options });
+      if (url === '/app/api/snapshot') return Response.json(snapshot());
+      metadataRead++;
+      return Response.json(account({ expiresAt: `2026-11-07T12:0${metadataRead}:00.000Z` }));
+    },
+  });
+  await controller.refresh();
+  await controller.refresh();
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    ['/app/api/snapshot', '/app/api/session', '/app/api/snapshot', '/app/api/session']
+  );
+  assert.equal(states.at(-1).account.expiresAt, '2026-11-07T12:02:00.000Z');
+  for (const { options } of calls) {
+    assert.equal(options.credentials, 'same-origin');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    assert.deepEqual(options.headers, {
+      Accept: 'application/json',
+      'X-Commander-Session': 'page-session-fixture',
+    });
+  }
+  controller.dispose();
+});
+
+test('revoked or changed account identity clears the snapshot and requires a new page', async () => {
+  for (const denied of [
+    new Response(null, { status: 403 }),
+    Response.json(account({ subject: 'other-operator' })),
+  ]) {
+    let reads = 0;
+    const states = [];
+    const controller = createSnapshotController({
+      includeAccount: true,
+      expectedSubject: 'operator',
+      render: (state) => states.push(state),
+      fetch: async (url) => {
+        reads++;
+        return url.endsWith('/snapshot') ? Response.json(snapshot()) : denied;
+      },
+    });
+    await controller.refresh();
+    assert.equal(states.at(-1).kind, 'unauthorized');
+    assert.equal(states.at(-1).previous, undefined);
+    assert.equal(states.at(-1).snapshot, undefined);
+    await controller.refresh();
+    assert.equal(reads, 2, 'new cookie cannot revive stale identity/CSRF controls in this page');
+    controller.dispose();
+  }
+});
+
+test('account metadata failures preserve the authenticated snapshot without old account details', async () => {
+  for (const response of [
+    new Response(null, { status: 503 }),
+    Response.json(account({ subject: 'x'.repeat(70_000) })),
+  ]) {
+    const states = [];
+    const controller = createSnapshotController({
+      includeAccount: true,
+      render: (state) => states.push(state),
+      fetch: async (url) => (url.endsWith('/snapshot') ? Response.json(snapshot()) : response),
+    });
+    await controller.refresh();
+    assert.equal(states.at(-1).kind, 'ready');
+    assert.equal(states.at(-1).snapshot.health.device_id, 'device-1');
+    assert.equal(states.at(-1).account, null);
+    assert.equal(states.at(-1).accountUnavailable, true);
+    controller.dispose();
+  }
+});
+
+test('the account read deadline preserves the newly validated snapshot without stale account details', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const started = Promise.withResolvers();
+  const states = [];
+  let snapshots = 0;
+  const controller = createSnapshotController({
+    includeAccount: true,
+    render: (state) => states.push(state),
+    fetch: async (url, { signal }) => {
+      if (url.endsWith('/snapshot'))
+        return Response.json(snapshot({ observed_at: `2026-09-24T12:0${++snapshots}:00.000Z` }));
+      if (snapshots === 1) return Response.json(account());
+      started.resolve();
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      );
+    },
+  });
+  t.after(() => controller.dispose());
+  await controller.refresh();
+  assert.equal(states.at(-1).account.subject, 'operator');
+  const refreshing = controller.refresh();
+  await started.promise;
+  t.mock.timers.tick(10_000);
+  await refreshing;
+  assert.equal(states.at(-1).kind, 'ready');
+  assert.equal(states.at(-1).snapshot.observed_at, '2026-09-24T12:02:00.000Z');
+  assert.equal(states.at(-1).account, null);
+  assert.equal(states.at(-1).accountUnavailable, true);
+});
+
+test('the snapshot deadline still fails without publishing an observation or reading account data', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const states = [];
+  const calls = [];
+  const controller = createSnapshotController({
+    includeAccount: true,
+    render: (state) => states.push(state),
+    fetch: (url, { signal }) => {
+      calls.push(url);
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      );
+    },
+  });
+  t.after(() => controller.dispose());
+  const refreshing = controller.refresh();
+  t.mock.timers.tick(10_000);
+  await refreshing;
+  assert.deepEqual(
+    states.map(({ kind }) => kind),
+    ['loading', 'error']
+  );
+  assert.equal(states.at(-1).previous, null);
+  assert.equal(states.at(-1).snapshot, undefined);
+  assert.deepEqual(calls, ['/app/api/snapshot']);
+});
+
+test('supersession after the account deadline cannot publish the older snapshot', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const started = Promise.withResolvers();
+  const states = [];
+  let snapshots = 0;
+  const controller = createSnapshotController({
+    includeAccount: true,
+    render: (state) => states.push(state),
+    fetch: async (url, { signal }) => {
+      if (url.endsWith('/snapshot'))
+        return Response.json(snapshot({ observed_at: `2026-09-24T12:0${++snapshots}:00.000Z` }));
+      if (snapshots > 1) return Response.json(account());
+      started.resolve();
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      );
+    },
+  });
+  t.after(() => controller.dispose());
+  const first = controller.refresh();
+  await started.promise;
+  t.mock.timers.tick(10_000);
+  // Replace the generation before the aborted metadata promise can continue.
+  const second = controller.refresh();
+  await Promise.all([first, second]);
+  assert.deepEqual(
+    states.map(({ kind }) => kind),
+    ['loading', 'loading', 'ready']
+  );
+  assert.equal(states.at(-1).snapshot.observed_at, '2026-09-24T12:02:00.000Z');
+  assert.equal(states.at(-1).account.subject, 'operator');
+});
+
+test('disposal after the account deadline cannot publish authenticated data', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const started = Promise.withResolvers();
+  const states = [];
+  const controller = createSnapshotController({
+    includeAccount: true,
+    render: (state) => states.push(state),
+    fetch: async (url, { signal }) => {
+      if (url.endsWith('/snapshot')) return Response.json(snapshot());
+      started.resolve();
+      return new Promise((_, reject) =>
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      );
+    },
+  });
+  const refreshing = controller.refresh();
+  await started.promise;
+  t.mock.timers.tick(10_000);
+  controller.dispose();
+  await refreshing;
+  await controller.refresh();
+  assert.deepEqual(
+    states.map(({ kind }) => kind),
+    ['loading']
+  );
+});
+
+for (const reason of ['401', '403', 'identity change']) {
+  test(`account ${reason} remains unauthorized after the refresh deadline`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const started = Promise.withResolvers();
+    const response = Promise.withResolvers();
+    const states = [];
+    let calls = 0;
+    const controller = createSnapshotController({
+      includeAccount: true,
+      expectedSubject: 'operator',
+      render: (state) => states.push(state),
+      fetch: async (url) => {
+        calls++;
+        if (url.endsWith('/snapshot')) return Response.json(snapshot());
+        started.resolve();
+        // Model a response already queued when the deadline abort occurs.
+        return response.promise;
+      },
+    });
+    t.after(() => controller.dispose());
+    const refreshing = controller.refresh();
+    await started.promise;
+    t.mock.timers.tick(10_000);
+    response.resolve(
+      reason === 'identity change'
+        ? Response.json(account({ subject: 'another-operator' }))
+        : new Response(null, { status: Number(reason) })
+    );
+    await refreshing;
+    assert.equal(states.at(-1).kind, 'unauthorized');
+    assert.equal(states.at(-1).snapshot, undefined);
+    await controller.refresh();
+    assert.equal(calls, 2, 'the deadline cannot revive a revoked page identity');
+  });
+}
+
+test('late session metadata cannot overwrite the newer refresh', async () => {
+  const pending = [];
+  const states = [];
+  const controller = createSnapshotController({
+    includeAccount: true,
+    render: (state) => states.push(state),
+    fetch: async (url) =>
+      url.endsWith('/snapshot')
+        ? Response.json(snapshot())
+        : new Promise((resolve) => pending.push(resolve)),
+  });
+  const first = controller.refresh();
+  await new Promise(setImmediate);
+  const second = controller.refresh();
+  await new Promise(setImmediate);
+  pending[1](Response.json(account({ expiresAt: '2026-11-07T13:00:00.000Z' })));
+  await second;
+  pending[0](Response.json(account()));
+  await first;
+  const ready = states.filter((state) => state.kind === 'ready');
+  assert.equal(ready.length, 1);
+  assert.equal(ready[0].account.expiresAt, '2026-11-07T13:00:00.000Z');
+  controller.dispose();
+});
+
+test('the access view refreshes the account through the controller, not a fragment link', () => {
+  const html = renderPage({
+    page: 'app',
+    origin: 'https://commander.example',
+    loginEnabled: true,
+    user: { sub: 'operator' },
+    csrf: 'csrf-fixture',
+    account: account(),
+  });
+  // href="/app#access" inside the #access view is same-document navigation: no
+  // reload, no hashchange, no snapshot/session refetch. It promised a refresh
+  // that never happened.
+  assert.doesNotMatch(
+    html,
+    /<a class="button" href="\/app#access">Sessiegegevens vernieuwen<\/a>/
+  );
+  assert.match(
+    html,
+    /<button class="button" type="button" data-refresh-account>Sessiegegevens vernieuwen<\/button>/
+  );
+  // AccountPanel replaces [data-account-links] on every render, so the refresh
+  // control must live outside that container to survive a snapshot update.
+  const links = html.match(
+    /<div class="account-actions" data-account-links>[\s\S]*?<\/div>/
+  );
+  assert.ok(links);
+  assert.doesNotMatch(links[0], /data-refresh-account/);
+});
+
+test('public connection setup remains useful without browser admission and error messages stay inert', () => {
+  const config = {
+    origin: 'https://commander.example',
+    mcpUrl: 'https://commander.example/mcp',
+    authConfigured: true,
+    loginEnabled: false,
+  };
+  const home = renderPage({ ...config, page: 'home' });
+  assert.match(home, /Webaanmelding nog niet ingesteld/);
+  assert.match(home, /href="\/connect"/);
+  assert.doesNotMatch(home, /href="\/app\/login"/);
+  const error = renderPage({
+    ...config,
+    page: 'error',
+    error: {
+      title: '<script>bad</script>',
+      message: '" onmouseover="bad',
+      retryHref: '//untrusted.example',
+      retryLabel: 'Opnieuw',
+    },
+  });
+  assert.match(error, /&lt;script&gt;bad&lt;\/script&gt;/);
+  assert.doesNotMatch(error, /href="\/\/untrusted/);
+  assert.doesNotMatch(error, /<script>bad/);
+});
+
+test('account rendering escapes identity and only offers same-issuer HTTPS management links', () => {
+  const html = renderPage({
+    page: 'app',
+    origin: 'https://commander.example',
+    loginEnabled: true,
+    user: { sub: '<img src=x onerror=bad>' },
+    csrf: 'csrf-fixture',
+    account: account({
+      subject: '<img src=x onerror=bad>',
+      accountUrl: 'https://untrusted.example/account',
+    }),
+  });
+  assert.match(html, /&lt;img src=x onerror=bad&gt;/);
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.doesNotMatch(html, /href="https:\/\/untrusted/);
+  assert.match(html, /href="https:\/\/identity\.example\/connections"/);
+  assert.match(html, /Uitloggen bij Commander/);
+  assert.match(html, /data-authenticated-identity/);
 });

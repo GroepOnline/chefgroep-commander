@@ -1,6 +1,6 @@
 {
   "name": "@chefgroep/commander-audit",
-  "version": "0.3.4",
+  "version": "0.3.9",
   "private": true,
   "description": "SQLite hash-chained Commander audit log with FTS5 over redacted metadata only.",
   "type": "module",

@@ -5,6 +5,35 @@ The inline card shows the selected device, workspace root, commit, dirty state
 and fingerprint. Refresh performs a read-only inspection. The same tools remain
 usable from clients that do not render UI.
 
+## Actual ChatGPT web acceptance
+
+This document describes a **supported source contract**, not evidence that a human has successfully connected from an ordinary ChatGPT web conversation. The required ladder is: (1) verified HTTPS origin and OAuth protected-resource metadata, (2) matching issuer, signature verification (JWKS or the configured introspection path), audience and token scope, (3) authenticated MCP initialize/tool discovery, (4) explicit-device workspace inspection and bounded effect, (5) **real ChatGPT web consent, tool run, result, revoke and denied follow-up**. Record each layer against the exact source/runtime identity. A local mock, URL returning 200, advertised tool list or generated plugin package is not layer (5).
+
+Current work is tracked by [#55](https://github.com/GroepOnline/chefgroep-commander/issues/55), [#191](https://github.com/GroepOnline/chefgroep-commander/issues/191) and registered app-ID normalization [PR #223](https://github.com/GroepOnline/chefgroep-commander/pull/223). Consult their **live** statuses. End-to-end runbook: [Commander Operations](COMMANDER-OPERATIONS.md). Product UI behavior: [Product Experience](PRODUCT-EXPERIENCE.md).
+
+## One ChatGPT connection, multiple Commander devices
+
+The ChatGPT integration terminates at the **central Commander gateway**, not at
+a particular device or at the host running the gateway. Call the read-only
+`machine.devices` MCP tool after authentication to discover the device IDs
+known to that gateway, then require an **explicit** `device_id` for subsequent
+`machine.run`, `machine.workspace`, and other device operations. The gateway
+preserves routing, policy, capability checks and downstream session isolation.
+
+The tool reports the local gateway device and configured remote routes with
+the recorded health/lifecycle and `route_eligibility` (`eligible`,
+`ineligible`, `unverified`, `not_routed` or `local`). Eligibility is
+an inventory decision, **not** a successful live probe or an execution grant.
+Unknown registration never becomes a healthy device. Neither route URLs nor
+credentials are returned. No remote calls occur during discovery.
+
+The same inventory projection feeds the authenticated operator console at
+`/app`. Its devices view is still **read-only**; selecting a machine in the
+website and binding that choice to a ChatGPT OAuth session is separate,
+unimplemented acceptance work. The OpenAI Secure MCP Tunnel and Cloudflare
+HTTPS OAuth ingress are interchangeable paths to the **same gateway**, not
+separate device-specific backends.
+
 ## Enable the first-party app surface
 
 On the existing approved gateway deployment, set:
@@ -69,6 +98,34 @@ The output directory must not already exist. The package includes portable
 hooks or vendor endpoints. Its version follows the source package; generating
 it is not release publication, installation, authentication or submission.
 
+## ChatGPT Sites hosted path
+
+As of 2026-10-01, OpenAI supports hosting an MCP server on a ChatGPT Site and
+creating an associated plugin from that Site. Prefer this path for the private
+Commander ChatGPT alpha because it removes a ChatGPT-specific hosting dependency
+without moving Commander policy, device routing, leases, budgets or audit state
+into Sites.
+
+The repo includes `integrations/chatgpt-sites-commander`, generated from the
+official `@openai/create-sites` scaffold. Its `/mcp` route is a thin server-side
+proxy to the existing governed Commander gateway. Configure the Site runtime
+with `COMMANDER_UPSTREAM_MCP_URL` and the hosted secret
+`COMMANDER_UPSTREAM_AUTHORIZATION`; never put the bearer in source,
+`.openai/hosting.json`, the plugin package or browser-visible code.
+
+While that bridge uses one upstream service identity, keep both the Site and its
+plugin owner-only. Do not share it to a workspace or publicly: every recipient
+would otherwise act through the same Commander principal. Team/public rollout
+requires per-user authorization at the Commander boundary. Business and
+Enterprise can share Site-hosted plugins when workspace permissions and Site
+access are configured; personal/Pro Site-hosted plugins cannot currently be
+directly shared with other ChatGPT users.
+
+Sites is a gradual rollout. Build and local verification do not prove that the
+account can create/publish the Site. The Site owner must perform the first
+publish; save and inspect a version before deployment because every Sites
+deployment URL is a production deployment.
+
 The package also carries ten curated first-party skills under `skills/`:
 workspace ownership, bounded files, typed execution, jobs/services, agent tasks,
 optional targets, consent-bound screenshots, release acceptance, WebMCP and guided
@@ -76,8 +133,11 @@ ChatGPT connection. They use advertised Commander schemas, explicit device selec
 and the existing capability/lease/fingerprint boundaries; no vendor skill or
 workstation path is copied. The portable manifest has current `extensions.com.openai`
 presentation, plus a Codex compatibility manifest with relative MCP/skill paths.
-Optionally supply `COMMANDER_OPENAI_APP_ID` for a real registered `plugin_asdk_app...`
-connection; the generator never invents or registers one. A generated `README.md`
+Optionally supply `COMMANDER_OPENAI_APP_ID` with the real registered
+`plugin_asdk_app_...` ID from ChatGPT or its canonical `asdk_app_...` ID.
+The generator strips the `plugin_` wrapper before writing `.app.json`, as required
+by the registered server ID schema; it never invents, registers or verifies a
+ChatGPT account connection. A generated `README.md`
 lists the packaged files, the validated endpoint URL and package version, and
 installation plus connect-acceptance steps; it states that the package is generated
 but not submitted, deployed or accepted, and it never contains credentials.
@@ -110,17 +170,34 @@ proof of ChatGPT attachment. Tests of a mock API prove only registration/lifecyc
 contracts; native browser API acceptance remains a separate live check. Reference:
 https://developer.chrome.com/docs/ai/webmcp/imperative-api (retrieved 2026-10-01).
 
+## Optional Sites bridge
+
+`integrations/chatgpt-sites-commander` contains an optional server-side `/mcp`
+proxy to the existing Commander gateway. It does not own policy, device routing,
+leases, budgets, or audit state. See its [configuration and security contract](../integrations/chatgpt-sites-commander/README.md).
+
+The bridge requires separate caller authentication before it uses the configured
+upstream service identity. Keep both the Site and its plugin owner-only. Shared
+deployment requires per-user authorization at the Commander boundary, not a shared
+bridge credential. Never put either credential in browser code, hosting metadata,
+source control, or a plugin package.
+
+Local source tests do not prove Sites account availability, hosted secret delivery,
+caller-authentication compatibility, or a working ChatGPT connection. Those remain
+deployment acceptance checks. This bridge does not replace the direct OAuth path
+or authorize a Site publication.
+
 ## Private ChatGPT connection and acceptance
 
-Use the current Developer Mode connection flow documented by OpenAI. A private
-Secure MCP Tunnel can be used where supported; it is not sufficient for public
-submission. Configure gateway bearer delivery at the trusted ingress. Do not
-label a protected service `noauth` or put bearer values in a plugin package.
-For public per-user access, implement and verify the documented OAuth 2.1 path
-before claiming public readiness. The gateway's optional OAuth introspection
-adapter is available; a static bearer deployment does not become OAuth by
-enabling the app view. See [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md)
-and [gateway configuration](../packages/gateway/README.md).
+The Sites path above is preferred for the private alpha. Developer Mode and a
+private Secure MCP Tunnel remain valid fallbacks where Sites is unavailable.
+Configure gateway bearer delivery at the trusted ingress. Do not label a
+protected service `noauth` or put bearer values in a plugin package. For direct
+public per-user access, implement and verify the documented OAuth 2.1 path before
+claiming public readiness. The gateway's optional OAuth introspection adapter is
+available; a static bearer deployment does not become OAuth by enabling the app
+view. See [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) and
+[gateway configuration](../packages/gateway/README.md).
 
 An OAuth deployment sets `COMMANDER_OAUTH_RESOURCE`,
 `COMMANDER_OAUTH_AUTHORIZATION_SERVER`, `COMMANDER_OAUTH_INTROSPECTION_URL`,
@@ -167,16 +244,21 @@ Issue #55 stays open until this real ChatGPT flow is evidenced. Protocol and
 widget tests cannot establish account feature availability or plugin selection.
 Issue #57's installed-agent HTTP/stdio canary remains separate.
 
-## Public submission
+## Direct external MCP submission
 
-OpenAI requires a stable publicly reachable HTTPS MCP endpoint, domain ownership
-verification, publisher verification, accurate tool annotations, privacy/support
-information and a dedicated UI origin/CSP. Submit through the portal's **With
-MCP** path, test the deployed endpoint, and publish only after approval. These
-operator prerequisites are not fabricated by the package generator.
+For the non-Sites path, OpenAI requires a stable publicly reachable HTTPS MCP
+endpoint, domain ownership verification, publisher verification, accurate tool
+annotations, privacy/support information and a dedicated UI origin/CSP. Submit
+through the portal's **With MCP** path, test the deployed endpoint, and publish
+only after approval. These operator prerequisites are not fabricated by the
+package generator. The private Sites bridge above is not a shortcut for sharing
+a single Commander service identity with multiple users.
 
-Current sources (retrieved 2026-09-11):
+Current sources (retrieved 2026-10-01):
 
+- https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites
+- https://learn.chatgpt.com/docs/sites
+- https://github.com/openai/sites
 - https://developers.openai.com/plugins/build/mcp-server
 - https://developers.openai.com/plugins/build/chatgpt-ui
 - https://developers.openai.com/plugins/build/app-quickstart

@@ -47,3 +47,6 @@ export {
 } from './space.js';
 
 export { SpaceCommandError, SpaceCommandExecutor, SpaceEventStream } from './space-execution.js';
+
+export { SailSandboxProvider } from './sail.js';
+export { createSailTargetFabric } from './sail-runtime.js';

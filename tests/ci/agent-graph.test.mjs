@@ -136,6 +136,11 @@ test('CI has a source check and a review-only refresh workflow, never writes pro
   assert.match(refresh, /'docs\/DEVIN\.md'/);
   assert.doesNotMatch(refresh, /git push origin main/);
   assert.doesNotMatch(refresh, /^  pull_request:/m);
+  // Trigger keys under 'on:' are workflow events, never declared jobs.
+  for (const event of ['push', 'pull_request', 'workflow_dispatch', 'schedule', 'merge_group']) {
+    assert.ok(!graph.nodes.some((n) => n.id === `job:ci:${event}`), `job:ci:${event}`);
+    assert.ok(!graph.nodes.some((n) => n.id === `job:graph-refresh:${event}`));
+  }
   assert.ok(graph.edges.some((e) => e.kind === 'verifies-graph' && e.from === 'job:ci:quality'));
   assert.ok(
     graph.edges.some(

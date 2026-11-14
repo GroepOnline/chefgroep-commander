@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
+
 import { GatewayAuthError, normalizeBearerToken } from './auth.mjs';
-import { parseJwt, publicKeyFromJwk, verifyRs256 } from './jwt.mjs';
+import { parseJwt, publicKeyFromJwk, verifyEs256, verifyRs256 } from './jwt.mjs';
 
 export const OAUTH_SCOPES = Object.freeze(['commander:read', 'commander:execute']);
 
@@ -11,6 +13,8 @@ export class GatewayAuthenticationError extends Error {
     this.code = code;
   }
 }
+
+class UnknownSigningKeyError extends GatewayAuthenticationError {}
 
 function httpsUrl(raw, name) {
   let url;
@@ -80,6 +84,7 @@ function identityFromClaims(result, plane) {
     sub: result.sub,
     plane: result.plane,
     scopes: Object.freeze(result.scope.split(' ').filter(Boolean)),
+    expiresAt: result.exp * 1000,
     principal: Object.freeze({
       id: `oauth:${JSON.stringify([result.plane, result.sub])}`,
       kind: 'oauth',
@@ -88,7 +93,9 @@ function identityFromClaims(result, plane) {
 }
 
 function audienceMatches(aud, resourceHref) {
-  return aud === resourceHref || (Array.isArray(aud) && aud.length === 1 && aud[0] === resourceHref);
+  return (
+    aud === resourceHref || (Array.isArray(aud) && aud.length === 1 && aud[0] === resourceHref)
+  );
 }
 
 async function loadJwks(options) {
@@ -109,28 +116,60 @@ async function loadJwks(options) {
   return readBoundedOAuthJson(response);
 }
 
-function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
+function parseOAuthJwt(token) {
   let parsed;
   try {
     parsed = parseJwt(token);
   } catch {
     throw new GatewayAuthenticationError('unauthorized');
   }
-  if (parsed.header.alg !== 'RS256') throw new GatewayAuthenticationError('unauthorized');
-  const keys = Array.isArray(jwks?.keys) ? jwks.keys : [];
-  const jwk = parsed.header.kid
-    ? keys.find((item) => item.kid === parsed.header.kid)
-    : keys.length === 1
-      ? keys[0]
-      : null;
-  if (!jwk) throw new GatewayAuthenticationError('unauthorized');
-  let key;
+  if (
+    !['RS256', 'ES256'].includes(parsed.header.alg) ||
+    parsed.header.crit !== undefined ||
+    parsed.header.b64 === false ||
+    (parsed.header.kid !== undefined && typeof parsed.header.kid !== 'string')
+  ) {
+    // No critical JOSE extensions or unencoded JWT payloads are supported.
+    // Reject these locally, before any request to the configured key endpoint.
+    throw new GatewayAuthenticationError('unauthorized');
+  }
+  return parsed;
+}
+
+function verificationKey(parsed, jwks) {
+  const keys = Array.isArray(jwks?.keys)
+    ? jwks.keys.filter((key) => key && typeof key === 'object' && !Array.isArray(key))
+    : [];
+  const identified = parsed.header.kid !== undefined
+    ? keys.filter((key) => key.kid === parsed.header.kid)
+    : keys;
+  if (parsed.header.kid !== undefined && identified.length === 0) {
+    throw new UnknownSigningKeyError('unauthorized');
+  }
+  const candidates = identified.filter((key) =>
+    (parsed.header.alg === 'RS256' ? key.kty === 'RSA' : key.kty === 'EC' && key.crv === 'P-256') &&
+    (key.alg === undefined || key.alg === parsed.header.alg) &&
+    (key.use === undefined || key.use === 'sig') &&
+    (key.key_ops === undefined || (Array.isArray(key.key_ops) && key.key_ops.includes('verify')))
+  );
+  // Key order must not select authority. Ignore encryption-only keys and refuse
+  // ambiguous signing keys instead of accepting whichever appears first.
+  if (candidates.length !== 1) {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
+  return candidates[0];
+}
+
+function claimsFromJwt(token, parsed, jwks, { resourceHref, issuer, plane, now }) {
+  const jwk = verificationKey(parsed, jwks);
+  let verified = false;
   try {
-    key = publicKeyFromJwk(jwk);
+    const key = publicKeyFromJwk(jwk);
+    verified = parsed.header.alg === 'ES256' ? verifyEs256(token, key) : verifyRs256(token, key);
   } catch {
     throw new GatewayAuthenticationError('unauthorized');
   }
-  if (!verifyRs256(token, key)) throw new GatewayAuthenticationError('unauthorized');
+  if (!verified) throw new GatewayAuthenticationError('unauthorized');
   const payload = parsed.payload;
   const exp = payload.exp;
   const nowSeconds = Math.floor(now() / 1000);
@@ -141,8 +180,7 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
     typeof payload.sub !== 'string' ||
     !Number.isSafeInteger(exp) ||
     exp <= nowSeconds ||
-    (payload.nbf !== undefined &&
-      (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
+    (payload.nbf !== undefined && (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
   ) {
     throw new GatewayAuthenticationError('unauthorized');
   }
@@ -156,7 +194,7 @@ function claimsFromJwt(token, jwks, { resourceHref, issuer, plane, now }) {
       aud: resourceHref,
       exp,
     },
-    plane,
+    plane
   );
 }
 
@@ -184,12 +222,139 @@ export function createOAuthAuthenticator(options) {
   if (hasIntrospection) {
     introspection = httpsUrl(options.introspectionUrl, 'OAuth introspection endpoint');
     serviceToken = normalizeBearerToken(options.serviceToken);
-    if (!serviceToken) throw new GatewayAuthError('OAuth introspection service credential is required');
+    if (!serviceToken)
+      throw new GatewayAuthError('OAuth introspection service credential is required');
   } else if (options.jwksUrl) {
     httpsUrl(options.jwksUrl, 'OAuth JWKS URL');
   }
   const fetchImpl = options.fetchImpl ?? fetch;
   const now = options.now ?? Date.now;
+  const introspectionCacheTtlMs = options.introspectionCacheTtlMs ?? 0;
+  if (
+    !Number.isInteger(introspectionCacheTtlMs) ||
+    introspectionCacheTtlMs < 0 ||
+    introspectionCacheTtlMs > 60000
+  ) {
+    throw new GatewayAuthError('OAuth introspection cache TTL must be between 0 and 60000 ms');
+  }
+  const introspectionNegativeCacheTtlMs = options.introspectionNegativeCacheTtlMs ?? 0;
+  if (
+    !Number.isInteger(introspectionNegativeCacheTtlMs) ||
+    introspectionNegativeCacheTtlMs < 0 ||
+    introspectionNegativeCacheTtlMs > 60000
+  ) {
+    throw new GatewayAuthError('OAuth introspection negative cache TTL must be 0-60000 ms');
+  }
+  const jwksCacheTtlMs = options.jwksCacheTtlMs ?? 60000;
+  if (!Number.isInteger(jwksCacheTtlMs) || jwksCacheTtlMs < 0 || jwksCacheTtlMs > 3600000) {
+    throw new GatewayAuthError('OAuth JWKS cache TTL must be between 0 and 3600000 ms');
+  }
+  let jwksCache = null;
+  let jwksInflight = null;
+  let nextEarlyJwksRefresh = 0;
+  const refreshJwks = async () => {
+    if (!jwksInflight) {
+      jwksInflight = loadJwks({ ...options, timeoutMs, fetchImpl }).then((jwks) => {
+        if (!jwks || typeof jwks !== 'object' || !Array.isArray(jwks.keys)) {
+          throw new Error('invalid JWKS document');
+        }
+        jwksCache = { jwks, expiresAt: now() + jwksCacheTtlMs };
+        return jwks;
+      });
+    }
+    const flight = jwksInflight;
+    try {
+      return await flight;
+    } finally {
+      if (jwksInflight === flight) jwksInflight = null;
+    }
+  };
+  const introspectionCache = new Map();
+  const introspectionInflight = new Map();
+  const introspectRemote = async (token) => {
+    let result;
+    try {
+      const response = await fetchImpl(introspection.href, {
+        method: 'POST',
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+        headers: {
+          Authorization: `Bearer ${serviceToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({ token, resource: resource.href }),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new Error('introspection unavailable');
+      }
+      result = await readBoundedOAuthJson(response);
+    } catch (error) {
+      if (error instanceof GatewayAuthenticationError) throw error;
+      throw new GatewayAuthenticationError(
+        'authentication service unavailable',
+        503,
+        'temporarily_unavailable'
+      );
+    }
+    if (
+      result?.aud !== resource.href ||
+      !Number.isSafeInteger(result.exp) ||
+      result.exp <= Math.floor(now() / 1000)
+    ) {
+      throw new GatewayAuthenticationError('unauthorized');
+    }
+    return { identity: identityFromClaims(result, options.plane), exp: result.exp };
+  };
+  const introspect = (token) => {
+    const key = createHash('sha256').update(token).digest('hex');
+    if (introspectionCacheTtlMs > 0 || introspectionNegativeCacheTtlMs > 0) {
+      const hit = introspectionCache.get(key);
+      if (hit && hit.expiresAt > now()) {
+        if (hit.unauthorized) throw new GatewayAuthenticationError('unauthorized');
+        return Promise.resolve(hit.identity);
+      }
+    }
+    let flight = introspectionInflight.get(key);
+    if (!flight) {
+      flight = (async () => {
+        try {
+          const { identity, exp } = await introspectRemote(token);
+          if (introspectionCacheTtlMs > 0) {
+            introspectionCache.set(key, {
+              identity,
+              expiresAt: Math.min(now() + introspectionCacheTtlMs, exp * 1000),
+            });
+          }
+          return identity;
+        } catch (error) {
+          if (
+            introspectionNegativeCacheTtlMs > 0 &&
+            error instanceof GatewayAuthenticationError &&
+            error.status === 401
+          ) {
+            introspectionCache.set(key, {
+              unauthorized: true,
+              expiresAt: now() + introspectionNegativeCacheTtlMs,
+            });
+          }
+          throw error;
+        } finally {
+          introspectionInflight.delete(key);
+          const t = now();
+          for (const [k, entry] of introspectionCache) {
+            if (entry.expiresAt <= t) introspectionCache.delete(k);
+          }
+          while (introspectionCache.size > 256) {
+            introspectionCache.delete(introspectionCache.keys().next().value);
+          }
+        }
+      })();
+      introspectionInflight.set(key, flight);
+    }
+    return flight;
+  };
   const metadataPaths = protectedResourceMetadataPaths(resource.href);
   const metadataPath = metadataPaths[metadataPaths.length - 1];
   const metadataUrl = `${resource.origin}${metadataPath}`;
@@ -212,53 +377,44 @@ export function createOAuthAuthenticator(options) {
       return bearerChallenge({ metadataUrl, code, scope });
     },
     async authenticate(header) {
-      const token =
-        typeof header === 'string' ? /^Bearer ([^\s]{1,8192})$/.exec(header)?.[1] : null;
+      // HTTP authentication schemes are case-insensitive; credential bytes are
+      // not. Accept RFC 6750 token syntax and its one-or-more ASCII spaces.
+      const credentials = typeof header === 'string'
+        ? /^Bearer +([A-Za-z0-9._~+\/-]+=*)$/i.exec(header)
+        : null;
+      const token = credentials && credentials[0].length === header.length && credentials[1].length <= 8192
+        ? credentials[1]
+        : null;
       if (!token) throw new GatewayAuthenticationError('unauthorized');
       if (hasIntrospection) {
-        let result;
-        try {
-          const response = await fetchImpl(introspection.href, {
-            method: 'POST',
-            redirect: 'error',
-            signal: AbortSignal.timeout(timeoutMs),
-            headers: {
-              Authorization: `Bearer ${serviceToken}`,
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-            },
-            body: JSON.stringify({ token, resource: resource.href }),
-          });
-          if (!response.ok) {
-            await response.body?.cancel();
-            throw new Error('introspection unavailable');
-          }
-          result = await readBoundedOAuthJson(response);
-        } catch (error) {
-          if (error instanceof GatewayAuthenticationError) throw error;
-          throw new GatewayAuthenticationError(
-            'authentication service unavailable',
-            503,
-            'temporarily_unavailable'
-          );
-        }
-        if (
-          result?.aud !== resource.href ||
-          !Number.isSafeInteger(result.exp) ||
-          result.exp <= Math.floor(now() / 1000)
-        ) {
-          throw new GatewayAuthenticationError('unauthorized');
-        }
-        return identityFromClaims(result, options.plane);
+        return introspect(token);
       }
       try {
-        const jwks = await loadJwks({ ...options, timeoutMs, fetchImpl });
-        return claimsFromJwt(token, jwks, {
+        const parsed = parseOAuthJwt(token);
+        const cached = jwksCache && jwksCache.expiresAt > now() ? jwksCache : null;
+        const jwks = cached ? cached.jwks : await refreshJwks();
+        const verify = (keys) => claimsFromJwt(token, parsed, keys, {
           resourceHref: resource.href,
           issuer: options.authorizationServer,
           plane: options.plane,
           now,
         });
+        try {
+          return verify(jwks);
+        } catch (error) {
+          if (
+            !(error instanceof UnknownSigningKeyError) ||
+            !cached || !options.jwksUrl || options.jwks != null
+          ) throw error;
+          if (jwksCache !== cached) return verify(jwksCache.jwks);
+          // Recover a changed kid before the normal TTL, sharing the request
+          // across clients. Arbitrary unknown kids cannot force one fetch each.
+          if (!jwksInflight) {
+            if (now() < nextEarlyJwksRefresh) throw error;
+            nextEarlyJwksRefresh = now() + Math.min(30_000, jwksCacheTtlMs);
+          }
+          return verify(await refreshJwks());
+        }
       } catch (error) {
         if (error instanceof GatewayAuthenticationError) throw error;
         throw new GatewayAuthenticationError(
@@ -316,7 +472,7 @@ export function requiredOAuthScopes(message, catalog) {
     return null;
   }
   if (tool.annotations?.readOnlyHint === true) return ['commander:read'];
-  if (['machine.run', 'target.prepare', 'machine.screenshot'].includes(tool.name))
+  if (['machine.run', 'target.prepare', 'target.execute', 'machine.screenshot'].includes(tool.name))
     return [...OAUTH_SCOPES];
   return null;
 }

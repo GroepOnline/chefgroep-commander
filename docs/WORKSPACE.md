@@ -2,29 +2,37 @@
 
 ## Canonical entry point
 
-The Git root is the directory returned by `git rev-parse --show-toplevel`, not the
-outer folder containing a checkout. The 2026-10-14 worktree review records this
-current placement on Joep's workstation:
+The only authoritative checkout root for an operation is the path returned by
+`git rev-parse --show-toplevel` on the **current device**. Never infer the path
+from another host or a dated migration note. Confirm `hostname`, `pwd -P`,
+`git rev-parse --show-toplevel`, branch, HEAD and origin before mutations.
 
-```text
-Code/GroepOnline/
-  chefgroep-commander/
-    repo/                            product Git root; open this directory
-    worktrees/chefgroep-commander/  registered linked worktrees beside repo/
-  .archive/                         historical preservation and recovery material
-```
+**Observed verbatim 2026-10-19 on `bc-edge-1`:** there is no `/home/joep`; the
+only Commander checkout is a plain clone under `/home/ubuntu/Code/chefgroep-commander`
+with no registered linked worktrees. This is on-device evidence only, not a rule
+for the laptop or cloud/fleet checkouts: resolve `git rev-parse --show-toplevel`
+on the current device before mutations. Never infer a checkout layout from
+another host's snapshot, never nest a new Git repository inside a current Git
+root, and never create compatibility symlinks to conceal the actual root.
 
-On Joep's machine the prefix is `/home/joep`. Cloud/fleet checkouts may use a
-different prefix; scripts must derive the root instead of hardcoding that path.
-A linked worktree normally has a `.git` file pointing to shared metadata. That
-is valid Git behavior; it is not a reason to create a second wrapper repository.
+**Dated 2026-10-14 workstation illustration:** a separate workstation review
+showed `chefgroep-commander/repo/` as a Git root with registered sibling
+worktrees. This illustrates that host-specific layouts may differ; it is no
+longer an instruction to move or recreate the repository. Preserve existing
+worktrees, never nest a new Git repository inside a current Git root, and
+never create compatibility symlinks to conceal the actual root.
 
-`repo/` above is the **existing product checkout**, not a place to create another
-nested clone. Do not nest linked worktrees inside that Git root, create a wrapper
-Git repository, or use a recursive `repo -> .` compatibility symlink. Start
-from the resolved Git root, inspect `git status` and the current branch, and explicitly
-name `origin/main` when comparing or fast-forwarding. A task branch is not main,
-and a source checkout is not the installed version.
+A linked worktree may have a `.git` file pointing at shared Git metadata.
+Start from its resolved root, inspect `git status` and current branch, compare
+against explicit `origin/main` and keep installed runtime ownership separate
+from source checkout and task branches.
+
+## Dev container
+
+`.devcontainer/devcontainer.json` pins Node 22.22.1 and Rust 1.98.0 (the
+`rust-toolchain.toml` channel) for Codespaces and fleet hosts with a container
+runtime. It is not for the laptop `joep` lane, which runs no Docker. The
+container forwards no ports: the gateway stays loopback-only.
 
 ## Runtime is separate from source
 
@@ -52,12 +60,12 @@ by a normal `git add`. Do not force-add them.
 
 Treat its contents by ownership, not by the directory name:
 
-| Path or category | Contents | Cleanup boundary |
-| --- | --- | --- |
-| `runtime/cache/` | Package downloads, compiled tool caches and browser binaries | Use the owning tool's supported cache maintenance; preserve caches in active use |
-| `runtime/tmp/` | Temporary test, browser and agent workspaces | Check the owning process and recoverability first; temporary Git workspaces may contain uncommitted work |
-| `runtime/state/` | State for tools started from that shell | Not a cache; do not delete or move as part of cache cleanup |
-| Canary, candidate and recovery directories | Release copies, workspaces and acceptance evidence | Preserve until the owning workflow confirms they are no longer needed |
+| Path or category                           | Contents                                                     | Cleanup boundary                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `runtime/cache/`                           | Package downloads, compiled tool caches and browser binaries | Use the owning tool's supported cache maintenance; preserve caches in active use                         |
+| `runtime/tmp/`                             | Temporary test, browser and agent workspaces                 | Check the owning process and recoverability first; temporary Git workspaces may contain uncommitted work |
+| `runtime/state/`                           | State for tools started from that shell                      | Not a cache; do not delete or move as part of cache cleanup                                              |
+| Canary, candidate and recovery directories | Release copies, workspaces and acceptance evidence           | Preserve until the owning workflow confirms they are no longer needed                                    |
 
 Inspect sizes before cleanup. For example, from the checkout root:
 
@@ -78,11 +86,15 @@ any runtime operation; never infer them from the editor's current directory.
 ## Isolation and stack procedure
 
 Joep isolates with registered linked worktrees under
-`../worktrees/chefgroep-commander/` relative to the `repo/` Git root.
-Do not nest linked worktrees inside the product checkout. The historical
-`../.worktrees/chefgroep-commander/` path belongs to the older layout described
-below and is not the current worktree path. Generic skill defaults do not
-override the recorded placement.
+`../worktrees/chefgroep-commander/` relative to the `repo/` Git root. That is
+the recorded laptop convention in `AGENTS.md`, not a rule every host repeats.
+`bc-edge-1` in 2026-10-19 has no linked worktrees at all; there, fresh session
+checkouts serve as isolation. Do not nest linked worktrees inside the product checkout,
+and do not recreate another host's path from this text: resolve the current
+device layout and follow it. The dated
+`../.worktrees/chefgroep-commander/` path belongs to the older 2026-10-18
+consolidation-record layout below and is not the current convention on any host
+this document has verified evidence for.
 
 Cloud isolation is sequential checkout of one pull-request head on the agent VM,
 not Joep’s sibling prefix. Do not add worktrees under `/workspace`. Restore
@@ -99,6 +111,13 @@ Never `git worktree remove --force` a linked worktree whose dirty state is not
 this agent's. See `docs/reviews/40-REVIEW.md`. Feature remotes prune only after
 `scripts/classify-unique-refs.mjs` reports class B versus named `origin/main`.
 Recovery refs stay until hunk-by-hunk review.
+
+`ci-failure-ledger` is an operational data branch owned by
+`.github/workflows/ci-failure-ledger.yml`. The census preserves it as class C
+before comparing product history. Never stack it into a product PR, delete it
+as a stale feature branch, or interpret its ahead count as missing source work.
+The live evaluation checks special branch policies only for refs that still
+exist; a retired historical feature is not itself a failed guard.
 
 ## Consolidation record — 2026-09-06
 
@@ -123,9 +142,10 @@ Open PR heads remain GitHub-owned and require their normal exact-head gates.
 The installed portable CE skill link now targets this checkout's `.cursor/skills`
 satellite. The Codex adapter remains a second-hop link through `~/.agents/skills`.
 This 2026-09-06 consolidation record is preserved as **dated history**. Its
-checkout and worktree paths were superseded by the 2026-10-14 layout described
-at the top of this document. Do not reverse that newer placement just because
-older `LEARNED.md` notes or this historical migration mention different paths.
+checkout and worktree paths are dated history; the top section now records the
+newer verified host layouts recorded above. Do not relocate a checkout based
+on either historical snapshot. Resolve the live Git root and registered worktrees
+on each host before changes.
 
 ## Recovery
 

@@ -400,7 +400,7 @@ test('protected-resource metadata does not let Host spoof the issuer', async () 
 test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-'));
   process.env.CHEF_FAKE_SERVICE_TOKEN = 'should-never-reach-child';
-  const gw = createGateway({ deviceId: 'dev-loopback', cwd, host: '127.0.0.1', taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
+  const gw = createGateway({ deviceId: 'dev-loopback', cwd, host: '127.0.0.1', taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   const { url, host } = await gw.listen();
   try {
     assert.equal(host, '127.0.0.1');
@@ -437,7 +437,7 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(listed.res.status, 200);
     assert.deepEqual(
       listed.json.result.tools.map((t) => t.name),
-      ['machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
+      ['machine.devices', 'machine.run', 'machine.job', 'machine.lease', 'machine.workspace', 'machine.service', 'machine.screenshot', 'machine.task'],
     );
 
     const noDevice = await mcp(url, {
@@ -553,7 +553,7 @@ test('initialize negotiates the MCP protocol version instead of always answering
 
 test('ChatGPT and older MCP clients negotiate and retain independent session versions for initialize/list/run', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-mcp-versions-'));
-  const gw = createGateway({ deviceId: 'dev-versioned', cwd, host: '127.0.0.1', taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
+  const gw = createGateway({ deviceId: 'dev-versioned', cwd, host: '127.0.0.1', taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }) });
   const { url } = await gw.listen();
   try {
     for (const protocolVersion of ['2025-11-25', '2025-06-18']) {
@@ -628,7 +628,7 @@ test('machine.run can use the native commanderd seam without changing MCP shape'
   const gw = createGateway({
     deviceId: 'dev-native-gw', cwd, persistDir, nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
-    taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {
@@ -670,7 +670,7 @@ test('concurrent native machine.run calls share one persistent ledger writer and
   const gw = createGateway({
     deviceId: 'dev-run-ledger', cwd, persistDir, nativeCommanderdPath: binary,
     allowedDirectories: [cwd],
-    taskPolicy: Policy.sandboxed({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
   });
   const { url } = await gw.listen();
   try {

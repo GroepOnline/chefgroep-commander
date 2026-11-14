@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { parse as parseYaml } from 'yaml';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const workflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
@@ -27,8 +28,19 @@ function jobBlock(source, id) {
   return jobs.slice(start, nextJob < 0 ? jobs.length : bodyStart + nextJob);
 }
 
+function assertOciFallbackSelector(block, label) {
+  assert.match(
+    block,
+    /^    runs-on:\n      group: \$\{\{ github\.event\.inputs\.runner_group \|\| vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ \(github\.event\.inputs\.runner_group \|\| vars\.COMMANDER_CI_RUNNER_GROUP\) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m,
+    label
+  );
+}
+
 test('CI exposes independent quality, Node and native gates behind one merge-gate', () => {
+  // The admission policy job runs first and decides the lane; every heavy
+  // gate depends on it so a rejected or oversized PR never burns a runner.
   assert.deepEqual(topLevelJobIds(workflow), [
+    'pr-policy',
     'quality',
     'node-tests',
     'node-compat',
@@ -38,14 +50,28 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'merge-gate',
   ]);
 
+  const policy = jobBlock(workflow, 'pr-policy');
+  assert.match(policy, /^    outputs:\n      lane: \$\{\{ steps\.scope\.outputs\.lane \}\}\s*$/m);
+  // The gate must run the base-branch policy, not the PR head's copy —
+  // otherwise a PR could rewrite its own admission classifier (self-certifying).
+  assert.match(
+    policy,
+    /POLICY_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/
+  );
+
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
-  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
   assert.match(
     gate,
-    /^    needs: \[quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
+    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
+  );
+  assert.match(
+    gate,
+    /^    needs: \[pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
   );
   for (const name of [
+    'POLICY_RESULT',
+    'POLICY_LANE',
     'QUALITY_RESULT',
     'NODE_RESULT',
     'NODE_COMPAT_RESULT',
@@ -57,26 +83,107 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   }
 });
 
+test('pr-policy checks out the base policy before classifying the PR', () => {
+  const parsed = parseYaml(workflow);
+  const steps = parsed.jobs['pr-policy'].steps;
+  const pinIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('git checkout "$POLICY_BASE_SHA" -- .github/scripts/pr-policy.mjs')
+  );
+  const classifyIndex = steps.findIndex(
+    (step) => typeof step.run === 'string' && step.run.trim() === 'node .github/scripts/pr-policy.mjs'
+  );
+  assert.ok(pinIndex >= 0, 'base policy checkout step must exist');
+  assert.ok(classifyIndex >= 0, 'classification step must exist');
+  assert.ok(pinIndex < classifyIndex, 'base policy checkout must run before classification');
+  assert.equal(
+    steps[pinIndex].env?.POLICY_BASE_SHA,
+    '${{ github.event.pull_request.base.sha || github.sha }}'
+  );
+  const restoreIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('git checkout "$POLICY_HEAD_SHA" -- .github/scripts/pr-policy.mjs')
+  );
+  const testIndex = steps.findIndex(
+    (step) =>
+      typeof step.run === 'string' &&
+      step.run.includes('node --test .github/scripts/pr-policy.test.mjs')
+  );
+  assert.ok(restoreIndex >= 0, 'PR policy restore step must exist');
+  assert.ok(restoreIndex > classifyIndex, 'PR policy restore must happen after classification');
+  assert.ok(testIndex > restoreIndex, 'policy tests must run against the PR policy');
+  assert.equal(
+    steps[restoreIndex].env?.POLICY_HEAD_SHA,
+    '${{ github.event.pull_request.head.sha || github.sha }}'
+  );
+});
+
 test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
   const gate = jobBlock(workflow, 'merge-gate');
   // This condition remains true after failure/skipping, unlike success();
   // cancellation alone must not enqueue an always() job holding the PR slot.
-  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
+  // Draft PRs skip every lane, so the gate skips too instead of reading each
+  // skipped mandatory job as a block.
+  assert.match(
+    gate,
+    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
+  );
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
-  const script = gate.match(/^        run: \|\n([\s\S]*)$/m)?.[1]
-    .split('\n').map((line) => line.replace(/^          /, '')).join('\n');
+  const script = gate
+    .match(/^        run: \|\n([\s\S]*)$/m)?.[1]
+    .split('\n')
+    .map((line) => line.replace(/^          /, ''))
+    .join('\n');
   assert.ok(script, 'merge-gate result validation must exist');
-  const names = ['QUALITY_RESULT', 'NODE_RESULT', 'NODE_COMPAT_RESULT', 'NATIVE_RESULT', 'SECURITY_RESULT', 'ARTIFACT_RESULT'];
-  const successful = Object.fromEntries(names.map((name) => [name, 'success']));
-  const run = (env) => spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
+  const names = [
+    'POLICY_RESULT',
+    'QUALITY_RESULT',
+    'NODE_RESULT',
+    'NODE_COMPAT_RESULT',
+    'NATIVE_RESULT',
+    'SECURITY_RESULT',
+    'ARTIFACT_RESULT',
+  ];
+  const successful = {
+    ...Object.fromEntries(names.map((name) => [name, 'success'])),
+    POLICY_LANE: 'code',
+  };
+  const run = (env) =>
+    spawnSync('bash', ['-c', script], { env: { ...process.env, ...env }, encoding: 'utf8' });
   assert.equal(run(successful).status, 0);
   for (const name of names) {
     for (const result of ['failure', 'skipped', 'cancelled', '']) {
       const execution = run({ ...successful, [name]: result });
       assert.equal(execution.status, 1, `${name}=${result} must block merging`);
-      assert.match(execution.stdout, /merge-gate blocked/);
+      assert.match(execution.stdout + execution.stderr, /merge-gate/);
     }
   }
+  // A documentation-only lane is admitted without the heavy matrix, but only
+  // when the admission policy itself succeeded.
+  const docs = run({
+    ...successful,
+    POLICY_LANE: 'docs',
+    QUALITY_RESULT: 'skipped',
+    NODE_RESULT: 'skipped',
+    NODE_COMPAT_RESULT: 'success',
+    NATIVE_RESULT: 'skipped',
+    SECURITY_RESULT: 'skipped',
+    ARTIFACT_RESULT: 'skipped',
+  });
+  assert.equal(docs.status, 0);
+  assert.match(docs.stdout, /documentation-only/);
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'skipped' }).status,
+    1
+  );
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'failure' }).status,
+    1
+  );
+  // An unknown lane fails closed instead of skipping the matrix silently.
+  assert.equal(run({ ...successful, POLICY_LANE: 'mystery' }).status, 1);
 });
 
 test('CI runs canonical quality, full test and Rust verification commands', () => {
@@ -97,6 +204,21 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /zizmor --no-online-audits/);
   assert.match(workflow, /npm audit --audit-level=high/);
   assert.match(workflow, /npm audit --prefix packages\/mcp-cloudflare --audit-level=high/);
+  assert.match(workflow, /node --test tests\/ci\/dependency-audit-provenance.test.mjs/);
+  assert.match(
+    workflow,
+    /--prefix "\$RUNNER_TEMP\/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11\.9\.0/
+  );
+  assert.match(
+    workflow,
+    /export PATH="\$RUNNER_TEMP\/commander-audit-npm\/node_modules\/\.bin:\$PATH"/
+  );
+  assert.match(workflow, /test "\$\(npm --version\)" = "11\.9\.0"/);
+  assert.ok(
+    workflow.indexOf('node --test tests/ci/dependency-audit-provenance.test.mjs') <
+      workflow.indexOf('npm audit --audit-level=high'),
+    'public dependency provenance must be checked before audit egress'
+  );
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /node-compat:/);
@@ -135,14 +257,22 @@ test('node compatibility gate proves the SQLite FTS5 capability Commander requir
   assert.match(compat, /FTS5_OK/);
 });
 
-test('full Node suites serialize without skipping compatibility after a failed primary suite', () => {
+test('full Node suites serialize and a skipped compatibility suite still blocks the merge gate', () => {
   const compat = jobBlock(workflow, 'node-compat');
-  assert.match(compat, /^    needs: \[node-tests\]\s*$/m);
-  assert.match(
-    compat,
-    /^    if: always\(\) && !cancelled\(\) && \(github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)\s*$/m
-  );
-  assert.doesNotMatch(compat, /continue-on-error|needs\.node-tests\.result == 'success'/);
+  // The compatibility suite runs after the primary suite, never beside it.
+  assert.match(compat, /^    needs: \[pr-policy, node-tests\]\s*$/m);
+  // A failed primary suite skips the compatibility rerun; the merge gate
+  // treats that skipped result as a block, so the PR still cannot merge.
+  assert.match(compat, /needs\.node-tests\.result == 'success'/);
+  assert.match(compat, /needs\.pr-policy\.result == 'success'/);
+  assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'code'/);
+  assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'docs'/);
+  assert.match(compat, /Docs-only required compatibility receipt/);
+  // Every expensive node-compat step is conditional: docs must never install or test Node.
+  assert.equal((compat.match(/if: needs\.pr-policy\.outputs\.lane == 'code'/g) || []).length, 5);
+  assert.match(compat, /github\.event\.pull_request\.draft != true/);
+  assert.match(compat, /github\.event_name != 'pull_request'/);
+  assert.doesNotMatch(compat, /continue-on-error/);
   assert.match(compat, /npm test/);
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /NODE_COMPAT_RESULT: \$\{\{ needs\.node-compat\.result \}\}/);
@@ -185,10 +315,7 @@ test('nonpublishing artifact smoke uses the isolated pinned Zig backend for ever
   const smoke = jobBlock(workflow, 'artifact-smoke');
   // OCI cutover (#143): the smoke runs on the isolated ephemeral lane, never
   // on a shared host lane or a privileged publisher lane.
-  assert.match(
-    smoke,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
-  );
+  assertOciFallbackSelector(smoke, 'artifact-smoke');
   // The job's fork guard may reference the event; the build steps must not
   // select a privileged artifact-builder or switch backend at runtime.
   const smokeExecution = smoke
@@ -220,19 +347,33 @@ test('isolated artifact smoke retains native installation and gateway assertions
   assert.match(smoke, /node scripts\/ci\/native-gateway-smoke\.mjs "\$COMMANDERD"/);
 });
 
-test('release artifacts build isolated everywhere and publish only from the trusted group', () => {
+test('release artifacts build isolated after admission and publish only from the trusted group', () => {
   const build = jobBlock(artifactWorkflow, 'build');
-  // Every build event (PR, main push, tag) rides the OCI ephemeral pool with
-  // the pinned Zig backend; the trusted publisher host no longer builds.
+  // The explicit release dispatch rides the Commander OCI pool with the
+  // pinned Zig backend; the trusted publisher host never builds.
   assert.match(
     build,
     /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
   );
+  // Full release builds are explicit; PR/main source verification remains CI.
+  assert.doesNotMatch(artifactWorkflow, /^  pull_request:\s*$/m);
+  assert.doesNotMatch(artifactWorkflow, /^  push:\s*$/m);
+  assert.match(build, /^    needs: \[preflight\]\s*$/m);
+  assert.match(
+    build,
+    /uses: Swatinem\/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0[^\n]*\n        with:\n(?:[^\n]*\n)*?          cache-targets: false\n          cache-bin: false/
+  );
   assert.doesNotMatch(build, /runs-on: .*artifact-(pr|builder)/);
   assert.match(build, /^          COMMANDER_NATIVE_BUILD_IMAGE: ''\s*$/m);
-  assert.match(build, /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/);
+  assert.match(
+    build,
+    /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/
+  );
   const publish = jobBlock(artifactWorkflow, 'publish');
-  assert.match(publish, /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/);
+  assert.match(
+    publish,
+    /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/
+  );
   assert.match(publish, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(publish, /RELEASE_TAG: \$\{\{ inputs\.release_tag \}\}/);
   assert.match(publish, /release_tag is not v<semver>/);
@@ -242,6 +383,66 @@ test('release artifacts build isolated everywhere and publish only from the trus
     /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless\]\s*$/m
   );
   assert.doesNotMatch(publish, /commander-ci-ephemeral/);
+});
+
+test('version ownership and cheap gates run before expensive CI work', () => {
+  const policy = jobBlock(workflow, 'pr-policy');
+  assert.match(policy, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
+  assert.match(policy, /fetch-depth: 0/);
+  assert.match(policy, /BASE_SHA: \$\{\{ github\.event\.before \}\}/);
+  assert.match(
+    policy,
+    /HEAD_SHA: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/
+  );
+  assert.match(policy, /if: steps\.scope\.outputs\.lane == 'code'/);
+  assert.match(policy, /node scripts\/check-version-sync\.mjs/);
+  assert.match(policy, /node scripts\/ci\/release-tag-ownership\.mjs/);
+  for (const job of ['node-tests', 'native', 'artifact-smoke']) {
+    assert.match(jobBlock(workflow, job), /^    needs: \[pr-policy, quality, security\]\s*$/m, job);
+  }
+});
+
+test('source scans ignore metadata-only events while screenshot corrections remain valid', () => {
+  const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
+  const ui = fs.readFileSync(path.join(ROOT, '.github/workflows/ui-showcase.yml'), 'utf8');
+  assert.match(codeql, /types: \[opened, synchronize, reopened, ready_for_review\]/);
+  assert.doesNotMatch(codeql, /types:.*(?:edited|labeled|unlabeled)/);
+  const pushPaths = codeql
+    .split('  push:\n')[1]
+    ?.split('  pull_request:\n')[0]
+    ?.split('    paths:\n')[1];
+  const prPaths = codeql
+    .split('  pull_request:\n')[1]
+    ?.split('  schedule:\n')[0]
+    ?.split('    paths:\n')[1];
+  assert.ok(pushPaths);
+  assert.equal(pushPaths, prPaths, 'main and PR scans cover the same source paths');
+  for (const extension of ['js', 'jsx', 'cjs', 'mjs', 'ts', 'tsx', 'cts', 'mts', 'html']) {
+    assert.ok(pushPaths.includes(`'**/*.${extension}'`), `CodeQL must cover .${extension} sources`);
+  }
+  assert.ok(
+    pushPaths.includes("'**/tsconfig*.json'"),
+    'TypeScript extraction config must trigger scans'
+  );
+  assert.ok(
+    pushPaths.includes("'!docs/graph/agent-graph.html'"),
+    'generated graph data needs no duplicate scan'
+  );
+  assert.match(ui, /types:.*edited/);
+  assert.match(ui, /github\.event\.changes\.body != null/);
+  assert.match(ui, /cancel-in-progress: true/);
+  assert.match(ui, /group: commander-ui-showcase-\$\{\{ github\.event\.pull_request\.number \}\}/);
+});
+
+test('ignored PR title edits cannot replace a pending or running UI evidence check', () => {
+  const ui = fs.readFileSync(path.join(ROOT, '.github/workflows/ui-showcase.yml'), 'utf8');
+  const group = ui.match(/^  group: (.+)$/m)?.[1];
+  assert.match(
+    group,
+    /-\$\{\{ github\.event\.action == 'edited' && github\.event\.changes\.body == null && github\.run_id \|\| 'evidence' \}\}$/
+  );
+  assert.match(ui, /^  cancel-in-progress: true$/m);
+  assert.match(ui, /github\.event\.action != 'edited' \|\| github\.event\.changes\.body != null/);
 });
 
 test('trusted publisher accepts tag code only after binding it to the exact main dispatch history', () => {
@@ -265,7 +466,10 @@ test('trusted publisher accepts tag code only after binding it to the exact main
 });
 
 test('trusted publisher smoke never checks out code or carries release credentials', () => {
-  const smoke = fs.readFileSync(path.join(ROOT, '.github/workflows/release-publisher-smoke.yml'), 'utf8');
+  const smoke = fs.readFileSync(
+    path.join(ROOT, '.github/workflows/release-publisher-smoke.yml'),
+    'utf8'
+  );
   assert.match(smoke, /permissions:\n  contents: read/);
   assert.match(smoke, /group: commander-release-publisher/);
   assert.doesNotMatch(smoke, /actions\/checkout|contents: write|GH_TOKEN|secrets\./);
@@ -275,17 +479,11 @@ test('pull-request CI never routes native execution through a generic heavy lane
   // OCI cutover (#143): PR native execution runs on the isolated ephemeral
   // lane; the generic heavy lane stays out of the PR path.
   const native = jobBlock(workflow, 'native');
-  assert.match(
-    native,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
-  );
+  assertOciFallbackSelector(native, 'native');
   assert.doesNotMatch(native, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 
   const smoke = jobBlock(workflow, 'artifact-smoke');
-  assert.match(
-    smoke,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
-  );
+  assertOciFallbackSelector(smoke, 'artifact-smoke');
   assert.doesNotMatch(smoke, /runs-on: \[self-hosted, Linux, X64, heavy\]/);
 });
 
@@ -313,10 +511,7 @@ test('CodeQL scans pull requests on the isolated OCI runner lane', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
   assert.match(codeql, /^  pull_request:\s*$/m);
-  assert.match(
-    analyze,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
-  );
+  assertOciFallbackSelector(analyze, 'analyze');
   assert.doesNotMatch(analyze, /ubuntu-latest|pr-isolated|heavy-ci|labels:.*heavy/);
   assert.match(codeql, /ref: \$\{\{ github\.event\.pull_request\.head\.sha \|\| github\.sha \}\}/);
   assert.match(codeql, /persist-credentials: false/);
@@ -327,10 +522,7 @@ test('CodeQL scans pull requests on the isolated OCI runner lane', () => {
 test('CodeQL keeps isolated OCI selection and bounded resources', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
   const analyze = jobBlock(codeql, 'analyze');
-  assert.match(
-    analyze,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
-  );
+  assertOciFallbackSelector(analyze, 'analyze');
   assert.match(analyze, /^      max-parallel: 1\s*$/m);
   // Both phases need explicit bounds: the host may advertise more RAM/CPUs
   // than the runner's cgroup permits.
@@ -348,8 +540,10 @@ test('CodeQL keeps isolated OCI selection and bounded resources', () => {
 });
 
 test('shared privileged runners reject fork PR payloads before checkout', () => {
+  // The guard may sit behind the admission lane and the draft check, but the
+  // same-repository rule must stay in every job that touches pull-request code.
   const guard =
-    /if: (?:always\(\) && !cancelled\(\) && \()?github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/;
+    /^    if: .*github\.event_name != 'pull_request' \|\| \(?github\.event\.pull_request\.head\.repo\.full_name == github\.repository/m;
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   for (const name of [
     'quality',

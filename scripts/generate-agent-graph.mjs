@@ -3,17 +3,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { computeInputs, GRAPH_OUTPUTS, listTrackedFiles } from './agent-graph-inputs.mjs';
 import { PLUGIN_SKILLS } from './package-chatgpt-plugin.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8');
-const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: ROOT })
-  .toString()
-  .split('\0')
-  .filter(Boolean)
-  .sort();
+const tracked = listTrackedFiles(ROOT);
 const source = tracked.filter(
   (p) =>
     /^(packages\/[^/]+\/src\/|crates\/[^/]+\/src\/)/.test(p) && /\.(?:js|mjs|cjs|ts|rs)$/.test(p)
@@ -21,32 +17,7 @@ const source = tracked.filter(
 const tests = tracked.filter((p) => /^tests\/.*\.test\.mjs$/.test(p));
 const agentConfigs = tracked.filter((p) => /^\.cursor\/skills\/[^/]+\/SKILL\.md$/.test(p));
 const pluginSkills = PLUGIN_SKILLS.map((name) => `packages/plugin/skills/${name}/SKILL.md`);
-const inputs = [
-  ...new Set([
-    ...source,
-    ...tests,
-    ...agentConfigs,
-    ...pluginSkills,
-    'scripts/package-chatgpt-plugin.mjs',
-    'AGENTS.md',
-    'README.md',
-    'docs/DEVIN.md',
-    '.devin/mcp_config.example.json',
-    '.cursor/mcp.json',
-    '.cursor/environment.json',
-    '.compound-engineering/config.yaml',
-    '.github/workflows/ci.yml',
-    '.github/workflows/graph-refresh.yml',
-    'Cargo.toml',
-    'scripts/generate-agent-graph.mjs',
-    'scripts/graph-viewer.template.html',
-    'crates/commanderd/Cargo.toml',
-    'crates/protocol/Cargo.toml',
-    ...tracked.filter((p) => /^packages\/[^/]+\/package\.json$/.test(p)),
-  ]),
-]
-  .filter((p) => fs.existsSync(path.join(ROOT, p)))
-  .sort();
+const inputs = computeInputs(ROOT, tracked);
 const fingerprint = crypto.createHash('sha256');
 for (const p of inputs)
   fingerprint
@@ -345,7 +316,15 @@ for (const workflowFile of ['.github/workflows/ci.yml', '.github/workflows/graph
     workflowFile,
     'Configured CI workflow; an actual passing run requires GitHub evidence.'
   );
-  const jobMatches = [...workflowText.matchAll(/^  ([a-z][\w-]+):\s*$/gm)];
+  // Job keys only exist under the top-level 'jobs:' mapping. Without this
+  // anchor, two-space event keys under 'on:' (push, pull_request,
+  // workflow_dispatch) are misread as declared jobs.
+  const jobsIndex = workflowText.search(/^jobs:\s*$/m);
+  const jobSection = jobsIndex === -1 ? '' : workflowText.slice(jobsIndex);
+  const jobMatches = [...jobSection.matchAll(/^  ([a-z][\w-]+):\s*$/gm)].map((match) => ({
+    ...match,
+    index: match.index + Math.max(jobsIndex, 0),
+  }));
   for (const [index, match] of jobMatches.entries()) {
     const id = `job:${path.basename(workflowFile, '.yml')}:${match[1]}`;
     node(
@@ -470,6 +449,10 @@ const outputs = new Map([
   ['wiki/Code-Graph.md', moduleDoc],
   ['wiki/Agent-Graph.md', agentDoc],
 ]);
+// The staging contract and this writer must agree on the output set, or
+// unguarded outputs could again record drift the hook cannot see.
+if ([...outputs.keys()].join('\0') !== GRAPH_OUTPUTS.join('\0'))
+  throw new Error('generated graph outputs drifted from the declared staging contract');
 const check = process.argv.includes('--check');
 if (process.argv.length > 3 || (process.argv.length === 3 && !check))
   throw new Error('Usage: node scripts/generate-agent-graph.mjs [--check]');

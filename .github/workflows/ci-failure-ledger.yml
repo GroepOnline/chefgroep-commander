@@ -1,0 +1,343 @@
+name: CI failure ledger
+
+# Records every failed CI run's job + step into a durable ledger on the
+# `ci-failure-ledger` branch. Classification implements the AGENTS.md
+# "CI failure discipline" contract: a class is `<job>/<step>` and the
+# second-time rule (same class twice) opens a tracking issue — the fixing
+# PR still carries the solution artifact and preflight extension itself.
+#
+# Safety properties:
+# - only genuine regressions are classified (failure/timed_out). Cancelled
+#   runs and steps stay out of the ledger: upstream workflows cancel superseded
+#   runs, and those are not a second-time-rule failure class;
+# - steps skipped after an earlier failure never become classes;
+# - tracking issues dedup on the exact class title over the full REST issue
+#   list: one open, labeled issue per class; newer duplicates are closed. The
+#   pre-dedup backlog drains under a per-run close cap plus a wall-clock budget;
+#   anything deferred is reported and handled by the next run, never dropped;
+# - concurrency serializes ledger writes. queue: max keeps up to 100 pending
+#   runs instead of replacing the single waiting run. An hourly reconcile
+#   backfills failure/timed_out runs dropped past that cap or lost in transit;
+# - the merge+publish retry loop re-reads the remote ledger on conflict,
+#   so parallel failed runs cannot lose each other's entries;
+# - entries dedup on (run_id, run_attempt, class): replayed events are
+#   idempotent, while a failing rerun attempt still counts toward the
+#   second-time rule;
+# - every contents-API write is followed by a readback hash check.
+
+on:
+  # workflow_run is the only trigger that can observe other workflows'
+  # completed runs; there is no safer trigger for recording CI failures.
+  # The trigger executes this file from the default branch, and the job
+  # below stays inside the documented safe pattern: it never checks out
+  # the triggering run's head SHA, never downloads or evaluates
+  # artifacts, consumes every workflow_run field as env-var data (no
+  # inline expansion into run scripts), and holds write scopes only to
+  # publish the ledger branch and tracking issues.
+  # zizmor: ignore[dangerous-triggers]
+  workflow_run:
+    workflows:
+      - CI
+      - codeql
+      - 'Commander release readiness (non-publishing)'
+      - 'Commander publication probe (read-only)'
+      - 'Refresh Commander graph'
+    types: [completed]
+  # Hourly backfill for runs the concurrency cap cancelled, and for a
+  # recorder that died after the triggering workflow had already finished.
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-failure-ledger
+  cancel-in-progress: false
+
+jobs:
+  record:
+    if: github.event_name != 'workflow_run' || contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
+    permissions:
+      actions: read # required for GET /actions/runs/{id}/jobs
+      contents: write
+      issues: write
+    # workflow_run always executes on the default branch — same trusted lane
+    # as graph-refresh; the token is write-scoped because it pushes the ledger.
+    runs-on:
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: '22.23.2'
+      - name: Install pinned GitHub CLI
+        run: bash scripts/ci/install-ci-tool.sh gh
+      - name: Classify failed jobs and steps
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_AT: ${{ github.event.workflow_run.updated_at }}
+        run: |
+          set -euo pipefail
+          mkdir -p ledger
+          # --paginate emits one JSON document per page; --slurp collects them
+          # into an array of page objects, then flatten to a flat jobs array.
+          gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs" --paginate --slurp \
+            | jq '[.[].jobs[]]' > jobs.json
+          node scripts/ci/failure-classes.mjs classify jobs.json \
+            --workflow "${WORKFLOW_NAME}" --run-id "${RUN_ID}" \
+            --run-attempt "${RUN_ATTEMPT}" --sha "${HEAD_SHA}" --run-at "${RUN_AT}" \
+            > new-entries.jsonl
+          wc -l < new-entries.jsonl | xargs echo "classified entries:"
+      - name: Backfill failed runs the recorder missed
+        if: github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p ledger
+          if metadata="$(gh api "repos/${GH_REPO}/contents/ci-failures/ledger.jsonl?ref=ci-failure-ledger" 2>ledger-fetch.err)"; then
+            sha="$(printf '%s\n' "$metadata" | jq -er '.sha')"
+            gh api "repos/${GH_REPO}/git/blobs/${sha}" --jq '.content' | base64 -d > ledger/ledger.jsonl
+            if [ "$(git hash-object ledger/ledger.jsonl)" != "$sha" ]; then
+              echo "remote ledger blob hash mismatch" >&2
+              exit 1
+            fi
+          elif grep -q 'HTTP 404' ledger-fetch.err; then
+            : > ledger/ledger.jsonl
+          else
+            cat ledger-fetch.err >&2
+            exit 1
+          fi
+          # A top-N query loses failures when the queue overflows. The full
+          # 48-hour overlapping window includes successful reruns whose older
+          # attempts failed. The classifier rejects GitHub's 1000-result cap.
+          since="$(date -u -d '48 hours ago' '+%Y-%m-%dT%H:%M:%SZ')"
+          gh api -X GET "repos/${GH_REPO}/actions/runs" -f "created=>=${since}" -f per_page=100 \
+            --paginate --slurp | jq '[.[].workflow_runs[]]' > runs.json
+          node scripts/ci/failure-classes.mjs backfill-plan runs.json ledger/ledger.jsonl > backfill.json
+          : > new-entries.jsonl
+          jq -c '.[]' backfill.json | while IFS= read -r row; do
+            id="$(printf '%s' "$row" | jq -r '.id')"
+            attempt="$(printf '%s' "$row" | jq -r '.run_attempt')"
+            name="$(printf '%s' "$row" | jq -r '.name')"
+            head_sha="$(printf '%s' "$row" | jq -r '.head_sha')"
+            updated="$(printf '%s' "$row" | jq -r '.updated_at')"
+            gh api "repos/${GH_REPO}/actions/runs/${id}/attempts/${attempt}/jobs" --paginate --slurp \
+              | jq '[.[].jobs[]]' > jobs.json
+            node scripts/ci/failure-classes.mjs classify jobs.json \
+              --workflow "$name" --run-id "$id" --run-attempt "$attempt" \
+              --sha "$head_sha" --run-at "$updated" >> new-entries.jsonl
+          done
+          wc -l < new-entries.jsonl | xargs echo "backfill entries:"
+      - name: Merge and publish ledger (serialized, retried, readback-verified)
+        id: record
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+        run: |
+          set -euo pipefail
+
+          if ! gh api "repos/${GH_REPO}/git/refs/heads/ci-failure-ledger" > /dev/null 2>&1; then
+            base_sha="$(gh api "repos/${GH_REPO}/git/refs/heads/main" --jq .object.sha)"
+            gh api "repos/${GH_REPO}/git/refs" -X POST \
+              -f ref=refs/heads/ci-failure-ledger -f sha="$base_sha" > /dev/null
+            echo "created ci-failure-ledger branch at ${base_sha}"
+          fi
+
+          ledger_message() {
+            if [ "${EVENT_NAME}" = "workflow_run" ]; then
+              printf 'ci: record failed run %s (%s)' "$RUN_ID" "$WORKFLOW_NAME"
+            else
+              printf 'ci: backfill missed failed runs'
+            fi
+          }
+
+          upsert() {
+            # PUT one file with a complete JSON body (message+branch+content+sha),
+            # then read it back and verify the remote bytes match ours.
+            local file="$1" path="$2" msg="$3" sha=""
+            sha="$(gh api "repos/${GH_REPO}/contents/${path}?ref=ci-failure-ledger" --jq .sha 2>/dev/null || true)"
+            base64 -w0 "$file" > content.b64
+            jq -Rs --arg msg "$msg" --arg sha "$sha" \
+              '{message: $msg, branch: "ci-failure-ledger", content: .} + (if $sha == "" then {} else {sha: $sha} end)' < content.b64 > body.json
+            gh api "repos/${GH_REPO}/contents/${path}" -X PUT --input body.json > /dev/null
+            # GitHub Contents GET omits .content for blobs >1 MiB. The Git
+            # blob SHA is a stronger readback proof and does not truncate.
+            local remote_sha local_sha
+            remote_sha="$(gh api "repos/${GH_REPO}/contents/${path}?ref=ci-failure-ledger" --jq .sha)"
+            local_sha="$(git hash-object "$file")"
+            if [ "$remote_sha" != "$local_sha" ]; then
+              echo "readback mismatch on ${path}" >&2
+              return 1
+            fi
+          }
+
+          load_remote_ledger() {
+            # Contents GET returns encoding:none above 1 MiB: never interpret
+            # that empty field as an empty ledger. Read the complete Git blob
+            # by its SHA instead, and reject any transport/hash mismatch.
+            local metadata sha
+            if metadata="$(gh api "repos/${GH_REPO}/contents/ci-failures/ledger.jsonl?ref=ci-failure-ledger" 2>ledger-fetch.err)"; then
+              sha="$(printf '%s\n' "$metadata" | jq -er '.sha')"
+              gh api "repos/${GH_REPO}/git/blobs/${sha}" --jq '.content' | base64 -d > ledger/ledger.jsonl
+              if [ "$(git hash-object ledger/ledger.jsonl)" != "$sha" ]; then
+                echo "remote ledger blob hash mismatch" >&2
+                return 1
+              fi
+            elif grep -q 'HTTP 404' ledger-fetch.err; then
+              : > ledger/ledger.jsonl
+            else
+              cat ledger-fetch.err >&2
+              return 1
+            fi
+          }
+
+          merge_publish() {
+            # Re-read the remote ledger so a retried write merges over another
+            # recorder's rows instead of last-writer-wins. appendLedger dedups
+            # on run_id+run_attempt+class, so re-appending is idempotent.
+            load_remote_ledger || return 1
+            node scripts/ci/failure-classes.mjs append ledger/ledger.jsonl new-entries.jsonl > report.json || return 1
+            rc=0
+            node scripts/ci/failure-classes.mjs summary ledger/ledger.jsonl ledger/classes.json || rc=$?
+            if [ "$rc" != "0" ] && [ "$rc" != "2" ]; then return "$rc"; fi
+            upsert ledger/ledger.jsonl ci-failures/ledger.jsonl "$(ledger_message)" || return 1
+            upsert ledger/classes.json ci-failures/classes.json "ci: refresh failure-class summary" || return 1
+          }
+
+          if [ ! -s new-entries.jsonl ]; then
+            # Nothing new to publish. Still reload the class summary so a
+            # previously failed issue step is retried on the next schedule.
+            if meta="$(gh api "repos/${GH_REPO}/contents/ci-failures/classes.json?ref=ci-failure-ledger" 2>classes-fetch.err)"; then
+              printf '%s\n' "$meta" | jq -r '.content' | base64 -d | jq -r '.recurring[]?' > recurring.txt
+            elif grep -q 'HTTP 404' classes-fetch.err; then
+              : > recurring.txt
+            else
+              cat classes-fetch.err >&2
+              exit 1
+            fi
+          else
+            attempt=0
+            until merge_publish; do
+              attempt=$((attempt + 1))
+              if [ "$attempt" -ge 3 ]; then
+                echo "ledger publish failed after ${attempt} attempts" >&2
+                exit 1
+              fi
+              echo "publish conflict/error; retrying with fresh merge (attempt ${attempt})" >&2
+              sleep 3
+            done
+            cat report.json
+            # Reconcile ALL recurring classes on every invocation: a partial
+            # publish or a failed issue step cannot permanently lose a notice.
+            jq -r '.recurring[]' ledger/classes.json > recurring.txt
+          fi
+          printf 'recurring_count=%s\n' "$(wc -l < recurring.txt | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
+      - name: Reconcile tracking issues for all recurring classes
+        if: steps.record.outputs.recurring_count != '0'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          ISSUE_LABEL: ci-failure-class
+          # Closes are content-writing API calls. 1s spacing stays under
+          # GitHub's secondary limit, the wall-clock budget keeps the step
+          # inside its 20-minute job timeout, and the cap leaves the rest of a
+          # large backlog to the next run instead of silently stopping at 30.
+          CLOSE_LIMIT: '200'
+          CLOSE_BUDGET_SECONDS: '600'
+        run: |
+          set -euo pipefail
+          # The label sync workflow may not have run yet; labels.json stays the source.
+          IFS=$'\t' read -r color description < <(jq -er --arg name "$ISSUE_LABEL" \
+            '.[] | select(.name == $name) | [.color, .description] | @tsv' .github/labels.json)
+          gh label create "$ISSUE_LABEL" --repo "$GH_REPO" --color "$color" --description "$description" --force
+          # Full REST list, never issue search (see planIssueActions).
+          gh api "repos/${GH_REPO}/issues?state=all&per_page=100" --paginate \
+            --jq '.[] | select(.pull_request == null) | {number, title, state, user: {login: .user.login}, labels: [.labels[] | {name}]}' \
+            | jq -s . > issues.json
+          node scripts/ci/failure-classes.mjs issue-plan issues.json recurring.txt \
+            --label "$ISSUE_LABEL" --close-limit "$CLOSE_LIMIT" > issue-actions.jsonl
+          planned_closes="$(jq -r 'select(.action == "close") | .number' issue-actions.jsonl | wc -l | tr -d '[:space:]')"
+          echo "planned duplicate closes: ${planned_closes} (limit ${CLOSE_LIMIT}, budget ${CLOSE_BUDGET_SECONDS}s)"
+          if [ -n "$RUN_ID" ]; then
+            observed="run ${RUN_ID} @ ${HEAD_SHA} — ${RUN_URL}"
+          else
+            observed="scheduled ledger reconcile"
+          fi
+          deadline=$((SECONDS + CLOSE_BUDGET_SECONDS))
+          deferred=0
+          failed=0
+          while IFS= read -r row; do
+            action="$(printf '%s' "$row" | jq -r '.action')"
+            case "$action" in
+              create)
+                cls="$(printf '%s' "$row" | jq -r '.class')"
+                title="$(printf '%s' "$row" | jq -r '.title')"
+                body="$(printf 'Failure class %s (CI job + failing step) occurred at least twice.\n\nObserved again: %s\n\nPer AGENTS.md CI failure discipline, the fixing PR must include a solution artifact under .compound-engineering/artifacts/solutions/ (problem_type: ci-failure) and extend the local preflight.' "$cls" "$observed")"
+                gh issue create --repo "$GH_REPO" --title "$title" --body "$body" --label "$ISSUE_LABEL"
+                ;;
+              label)
+                number="$(printf '%s' "$row" | jq -r '.number')"
+                gh issue edit "$number" --repo "$GH_REPO" --add-label "$ISSUE_LABEL"
+                ;;
+              close)
+                number="$(printf '%s' "$row" | jq -r '.number')"
+                canonical="$(printf '%s' "$row" | jq -r '.canonical')"
+                if [ "$SECONDS" -ge "$deadline" ]; then
+                  # Leave the rest of the backlog to the next run instead of
+                  # being killed mid-step by the job timeout.
+                  deferred=$((deferred + 1))
+                  continue
+                fi
+                closed=0
+                for attempt in 1 2; do
+                  if gh issue close "$number" --repo "$GH_REPO" --reason "not planned" \
+                    --comment "Duplicate of #${canonical}. The CI failure ledger keeps one issue per failure class."; then
+                    closed=1
+                    break
+                  fi
+                  echo "close of #${number} failed (attempt ${attempt}); retrying" >&2
+                  sleep 2
+                done
+                if [ "$closed" != 1 ]; then
+                  # One transient failure must not abort the remaining closes.
+                  echo "could not close duplicate #${number}" >&2
+                  failed=$((failed + 1))
+                  continue
+                fi
+                sleep 1
+                ;;
+              *)
+                echo "unknown issue action: ${action}" >&2
+                exit 1
+                ;;
+            esac
+          done < issue-actions.jsonl
+          if [ "$deferred" != 0 ]; then
+            echo "::warning::deferred ${deferred} duplicate closes to the next ledger run (budget ${CLOSE_BUDGET_SECONDS}s, limit ${CLOSE_LIMIT})"
+          fi
+          if [ "$failed" != 0 ]; then
+            echo "failed to close ${failed} duplicate issues" >&2
+            exit 1
+          fi

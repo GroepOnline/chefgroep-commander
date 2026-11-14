@@ -2,6 +2,7 @@ name: Commander publication probe (read-only)
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - .github/workflows/release-publication-probe.yml
       - .github/scripts/probe-release-publication.mjs
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   unit:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -29,20 +30,19 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: '22'
-      - name: Install pinned GitHub CLI
-        run: bash scripts/ci/install-ci-tool.sh gh
-      - name: Prove read-only publication CLI prerequisites on OCI ARC
+      - name: Verify unprivileged OCI unit runner
         shell: bash
         run: |
           set -euo pipefail
           test "$RUNNER_OS" = Linux
           test "$RUNNER_ARCH" = X64
           test ! -e /var/run/docker.sock
-          for tool in gh docker git tar curl; do command -v "$tool" >/dev/null; done
+          command -v node >/dev/null
       - name: Verify collector syntax and negative evidence handling
         run: |
           node --check .github/scripts/probe-release-publication.mjs
@@ -82,4 +82,4 @@ jobs:
           name: commander-publication-probe-${{ github.run_id }}
           path: ${{ runner.temp }}/commander-publication.json
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7

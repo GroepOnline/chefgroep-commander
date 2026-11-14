@@ -1,5 +1,14 @@
 # Architecture
 
+## Product and API navigation
+
+- [Commander Product Vision](PRODUCT-VISION.md) explains intended user value and distribution; it does not authorize any new execution authority.
+- [Control Center Experience](PRODUCT-EXPERIENCE.md) specifies the human web/mobile surface that consumes the canonical gateway.
+- [Delivery and proof gates](PRODUCT-DELIVERY.md) keeps source, CI, published artifacts, runtime and actual ChatGPT-web experience distinct.
+- [Operations runbook](COMMANDER-OPERATIONS.md) identifies how to verify implementation and runtime outcomes.
+
+The existing gateway, daemon, protocol, identity and provider boundaries below remain the source of truth; no independent browser execution engine is permitted.
+
 ## Decision
 
 Commander is not an MCP server with extra helpers. It is a distributed execution system with MCP as one transport facade.
@@ -57,7 +66,7 @@ Responsibilities:
 - audit event persistence;
 - health/metrics endpoint.
 
-Idle mode must be cheap. No Electron/browser runtime and no document-processing stack in the daemon. `commanderd` has no OpenAI dependency.
+Idle mode must be cheap. No Electron/browser runtime and no document-processing stack in the daemon. `commanderd` has no OpenAI dependency. On a host it is a native binary under a systemd service user. NATS, a permissions graph and a root scratch image are outside this process (ADR-0028).
 
 ### 3. Execution primitives
 
@@ -151,6 +160,8 @@ Internal Kater/Herdr/CI callers may use the private gateway directly. Cloudflare
 Tailscale is gateway-to-device / private fleet, never ChatGPT-to-`commanderd`.
 
 `commanderd` has no OpenAI dependency and gets no public inbound port from the OpenAI adapter (or any other ingress adapter). Disabling the OpenAI adapter must not fail Commander health. Pin: `third_party/openai-tunnel-client.lock.json`. This is not a replacement for `commander-gateway`, Tailscale, or the MCP catalog.
+
+The control spine is a serverless graph (`packages/graph`, ADR-0025). A request is a walk: ingress, identity, policy, and, for a device effect, explicit address and route, then a bounded audit envelope. Six of the seven catalog nodes are serverless and cost nothing while idle. The resident minority is `commanderd`. The graph never starts that leaf and never accepts a handler for it. The gateway is the combo host: it walks the spine in-process, then the existing device path performs the handoff. `GET /graph` publishes the catalog. A loopback Worker entry can host the same spine and return a plan without invoking the device. The source agent graph under `docs/graph/` stays evidence; it is not executable and it is not a route table. Four allowlisted module ids may be visited as serverless control steps (ADR-0026). Every walk step is hash-chained, and `commanderd` stays on that chain without being invoked (ADR-0027).
 
 `packages/mcp-cloudflare` is an optional loopback-only Workers tools surface. Contract tools stay authless and report operator facts (identity and the documented `127.0.0.1:18791` gateway bind). `local_action` is a disabled compatibility endpoint: ChefGroep Auth (Authentik OIDC) and both `commander:read` and `commander:execute` are still required, but even an admitted caller cannot execute. Local execution remains disabled until typed actions use the central Commander policy, bounded supervision and audit; there is no subprocess or loopback executor. It rejects non-loopback request URLs, does not front `commander-gateway`, does not proxy device execution, and has `workers.dev` disabled. Any authenticated public Cloudflare ingress remains a separate ADR-0007 adapter.
 
