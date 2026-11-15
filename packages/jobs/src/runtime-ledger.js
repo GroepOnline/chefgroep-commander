@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ensureStateDir } from './paths.js';
 import { parseRuntimeLedger } from './runtime-ledger-schema.js';
+import { emitNotionBridgeReceipt } from './notion-bridge-receipt.js';
 
 const STATE_FILE = 'runtime.json';
 const TASK_STATE = Object.freeze({
@@ -30,10 +31,11 @@ function cleanState(value, fallback = 'failed') {
 }
 
 export class RuntimeLedgerAdapter {
-  constructor({ device_id, persistDir = null } = {}) {
+  constructor({ device_id, persistDir = null, receiptEmitter = emitNotionBridgeReceipt } = {}) {
     this.device_id = device_id;
     this.persistDir = persistDir ? ensureStateDir(persistDir) : null;
     this.file = this.persistDir ? path.join(this.persistDir, STATE_FILE) : null;
+    this.receiptEmitter = typeof receiptEmitter === 'function' ? receiptEmitter : null;
     this.state = this._load();
   }
 
@@ -82,20 +84,23 @@ export class RuntimeLedgerAdapter {
     this.reload();
     const previous = this.state.jobs.find((entry) => entry.job_id === job.job_id);
     const cleanupPending = previous?.cleanup_pending === true || job.cleanup_pending === true;
+    const state = cleanState(job.state || 'running');
+    const resolvedReason = reason ?? (cleanupPending ? (previous?.reason ?? null) : null);
     this._upsert(this.state.jobs, 'job_id', {
       job_id: job.job_id,
       session_id: job.session_id,
       pid: Number.isInteger(job.pid) ? job.pid : null,
       pgid: Number.isInteger(job.pgid) ? job.pgid : null,
-      state: cleanState(job.state || 'running'),
+      state,
       exit_code: Number.isInteger(job.exitCode) ? job.exitCode : null,
       signal: job.signal || null,
       runtime_owner: job.runtime_owner || 'node',
       ...(cleanupPending ? { cleanup_pending: true } : {}),
-      reason: reason ?? (cleanupPending ? (previous?.reason ?? null) : null),
+      reason: resolvedReason,
       updated_at_ms: nowMs(),
     });
     this._save();
+    this.receiptEmitter?.({ kind: 'job', id: job.job_id, state, reason: resolvedReason });
   }
 
   recordTask(task) {
@@ -113,6 +118,7 @@ export class RuntimeLedgerAdapter {
       updated_at_ms: nowMs(),
     });
     this._save();
+    this.receiptEmitter?.({ kind: 'task', id: task.task_id, state: status, reason: task.error || null });
   }
 
   _save() {
