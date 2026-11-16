@@ -1,0 +1,50 @@
+{
+  "generated_at": "2026-11-16T22:23:48.920Z",
+  "totals": {
+    "entries": 5,
+    "classes": 4,
+    "recurring": 1
+  },
+  "classes": [
+    {
+      "class": "merge-gate/Require every mandatory job to succeed",
+      "count": 2,
+      "first": "2026-11-16T22:23:48.872Z",
+      "last": "2026-11-16T22:23:48.872Z",
+      "run_ids": [
+        43879502483,
+        43878326834
+      ]
+    },
+    {
+      "class": "node-tests/Canonical Node test suite",
+      "count": 1,
+      "first": "2026-11-16T22:23:48.872Z",
+      "last": "2026-11-16T22:23:48.872Z",
+      "run_ids": [
+        43879502483
+      ]
+    },
+    {
+      "class": "pr-policy/Reject version drift before expensive jobs",
+      "count": 1,
+      "first": "2026-11-16T22:23:48.872Z",
+      "last": "2026-11-16T22:23:48.872Z",
+      "run_ids": [
+        43668878638
+      ]
+    },
+    {
+      "class": "quality/Agent graph source freshness and generated files",
+      "count": 1,
+      "first": "2026-11-16T22:23:48.872Z",
+      "last": "2026-11-16T22:23:48.872Z",
+      "run_ids": [
+        43878326834
+      ]
+    }
+  ],
+  "recurring": [
+    "merge-gate/Require every mandatory job to succeed"
+  ]
+}
