@@ -1,0 +1,218 @@
+{
+  "generated_at": "2026-11-16T14:04:52.947Z",
+  "totals": {
+    "entries": 254,
+    "classes": 21,
+    "recurring": 16
+  },
+  "classes": [
+    {
+      "class": "merge-gate/Require every mandatory job to succeed",
+      "count": 62,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-16T14:04:52.855Z",
+      "run_ids": [
+        41244126145, 41243811041, 41238848486, 41226129641, 41222512471, 41222332707, 41221459872,
+        41127867843, 41106484231, 41106490960, 41091025942, 41091160116, 41092109821, 41091044881,
+        41091022666, 41091104234, 41091015190, 41091035507, 41060869192, 40995634853, 40995672762,
+        40994541471, 40993294620, 41286129357, 41396831552, 41397054465, 41752127553, 41787420771,
+        41821838791, 41822854271, 41824717249, 41925537322, 41941927442, 42394882844, 42402780931,
+        42418936598, 42445708162, 42465080829, 42544104298, 42552240919, 42552660336, 42559971807,
+        42611067345, 42624505849, 42621394642, 42633922261, 42620501162, 42620221512, 42619977627,
+        42674980123, 43188680486, 43193113693, 43215452034, 43213370624, 43219908488, 43220645528,
+        43225906848, 43233295736, 43246458318, 43878326834, 43879502483
+      ]
+    },
+    {
+      "class": "Analyze (actions)/Archive SARIF artifact",
+      "count": 26,
+      "first": "2026-11-05T05:58:41.310Z",
+      "last": "2026-11-06T00:27:44.913Z",
+      "run_ids": [
+        41976622610, 41978472746, 41984372447, 41991012520, 41990595568, 42016215529, 42072773942,
+        42075185763, 42079710781, 42125621848, 42126652344, 42125728432
+      ]
+    },
+    {
+      "class": "Analyze (javascript-typescript)/Archive SARIF artifact",
+      "count": 26,
+      "first": "2026-11-05T05:58:41.310Z",
+      "last": "2026-11-06T00:27:44.913Z",
+      "run_ids": [
+        41976622610, 41978472746, 41984372447, 41991012520, 41990595568, 42016215529, 42072773942,
+        42075185763, 42079710781, 42125621848, 42126652344, 42125728432
+      ]
+    },
+    {
+      "class": "node-tests/Canonical Node test suite",
+      "count": 22,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-16T14:04:52.855Z",
+      "run_ids": [
+        41238848486, 41106490960, 41091025942, 41091160116, 41092109821, 41091044881, 41091022666,
+        41091104234, 41091015190, 41091035507, 40995672762, 40994541471, 41286129357, 41787420771,
+        41824717249, 41925537322, 41941927442, 42402780931, 42552660336, 42620501162, 43246458318,
+        43879502483
+      ]
+    },
+    {
+      "class": "quality/Agent graph source freshness and generated files",
+      "count": 22,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-16T13:48:07.830Z",
+      "run_ids": [
+        41238848486, 41091025942, 41091160116, 41092109821, 41091044881, 41091022666, 41091104234,
+        41091015190, 41091035507, 40995672762, 41286129357, 41787420771, 41824717249, 41941927442,
+        42402780931, 42544104298, 42552240919, 42611067345, 42621394642, 42619977627, 43188680486,
+        43878326834
+      ]
+    },
+    {
+      "class": "publication/Inspect publication and immutable provenance without publishing",
+      "count": 14,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-12T11:51:31.648Z",
+      "run_ids": [
+        41189378342, 41037265378, 41297457895, 41433184638, 41622449423, 41762858439, 41817077064,
+        42014145647, 42470798056, 42609208854, 42804964196, 43007496822, 43205591919, 43212268072
+      ]
+    },
+    {
+      "class": "Analyze (actions)/Perform CodeQL Analysis",
+      "count": 13,
+      "first": "2026-11-04T01:25:43.575Z",
+      "last": "2026-11-04T09:25:50.497Z",
+      "run_ids": [
+        41753029021, 41754685098, 41755884027, 41757744392, 41760127109, 41766783610, 41768489046,
+        41769706518, 41771071339, 41774078508, 41778900086, 41754319496, 41803737296
+      ]
+    },
+    {
+      "class": "Analyze (javascript-typescript)/Perform CodeQL Analysis",
+      "count": 13,
+      "first": "2026-11-04T01:25:43.575Z",
+      "last": "2026-11-04T09:25:50.497Z",
+      "run_ids": [
+        41753029021, 41754685098, 41755884027, 41757744392, 41760127109, 41766783610, 41768489046,
+        41769706518, 41771071339, 41774078508, 41778900086, 41754319496, 41803737296
+      ]
+    },
+    {
+      "class": "pr-policy/Classify PR scope and size",
+      "count": 13,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-09T14:17:36.516Z",
+      "run_ids": [
+        41244126145, 41243811041, 41060869192, 41396831552, 41397054465, 41752127553, 41775490406,
+        41821838791, 41822854271, 41931142613, 42418936598, 42559971807, 42624505849
+      ]
+    },
+    {
+      "class": "readiness/Verify version synchronization and tag ownership",
+      "count": 10,
+      "first": "2026-11-01T11:38:12.558Z",
+      "last": "2026-11-08T05:51:58.011Z",
+      "run_ids": [
+        41302365052, 41394949624, 41400749131, 41754684984, 41813350416, 41824717237, 41935346208,
+        41978472667, 42411369224, 42452165512
+      ]
+    },
+    {
+      "class": "pr-policy/Reject version drift before expensive jobs",
+      "count": 7,
+      "first": "2026-11-12T12:11:52.410Z",
+      "last": "2026-11-15T02:41:48.945Z",
+      "run_ids": [
+        43215452034, 43219908488, 43220645528, 43225906848, 43289214467, 43314058890, 43668878638
+      ]
+    },
+    {
+      "class": "security/GitHub Actions security audit",
+      "count": 6,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-12T09:42:52.025Z",
+      "run_ids": [41106484231, 41092109821, 40995634853, 42633922261, 42620221512, 43193113693]
+    },
+    {
+      "class": "node-compat/Verify minimum supported Node runtime",
+      "count": 5,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-12T15:04:08.953Z",
+      "run_ids": [40993294620, 42674980123, 43213370624, 43233295736]
+    },
+    {
+      "class": "artifact-smoke/Build one exact-head native artifact",
+      "count": 4,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-01T02:24:24.700Z",
+      "run_ids": [41127867843, 41106490960, 41091044881, 40994541471]
+    },
+    {
+      "class": "security/Dependency vulnerability gate",
+      "count": 4,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-01T02:24:24.700Z",
+      "run_ids": [41226129641, 41222512471, 41222332707, 41221459872]
+    },
+    {
+      "class": "unit/Install pinned GitHub CLI",
+      "count": 2,
+      "first": "2026-11-08T14:24:07.931Z",
+      "last": "2026-11-08T14:24:07.931Z",
+      "run_ids": [42465080853]
+    },
+    {
+      "class": "Analyze (javascript-typescript)/Initialize CodeQL",
+      "count": 1,
+      "first": "2026-11-08T09:53:14.218Z",
+      "last": "2026-11-08T09:53:14.218Z",
+      "run_ids": [42468228247]
+    },
+    {
+      "class": "native/Set up job",
+      "count": 1,
+      "first": "2026-11-07T17:23:15.977Z",
+      "last": "2026-11-07T17:23:15.977Z",
+      "run_ids": [42394882844]
+    },
+    {
+      "class": "publication/Save fail-closed machine-readable receipt",
+      "count": 1,
+      "first": "2026-11-05T10:53:56.531Z",
+      "last": "2026-11-05T10:53:56.531Z",
+      "run_ids": [42014145647]
+    },
+    {
+      "class": "quality/Workflow lint",
+      "count": 1,
+      "first": "2026-11-01T02:24:24.700Z",
+      "last": "2026-11-01T02:24:24.700Z",
+      "run_ids": [41244126145]
+    },
+    {
+      "class": "security/Install pinned security scanners",
+      "count": 1,
+      "first": "2026-11-08T14:24:07.931Z",
+      "last": "2026-11-08T14:24:07.931Z",
+      "run_ids": [42465080829]
+    }
+  ],
+  "recurring": [
+    "merge-gate/Require every mandatory job to succeed",
+    "Analyze (actions)/Archive SARIF artifact",
+    "Analyze (javascript-typescript)/Archive SARIF artifact",
+    "node-tests/Canonical Node test suite",
+    "quality/Agent graph source freshness and generated files",
+    "publication/Inspect publication and immutable provenance without publishing",
+    "Analyze (actions)/Perform CodeQL Analysis",
+    "Analyze (javascript-typescript)/Perform CodeQL Analysis",
+    "pr-policy/Classify PR scope and size",
+    "readiness/Verify version synchronization and tag ownership",
+    "pr-policy/Reject version drift before expensive jobs",
+    "security/GitHub Actions security audit",
+    "node-compat/Verify minimum supported Node runtime",
+    "artifact-smoke/Build one exact-head native artifact",
+    "security/Dependency vulnerability gate",
+    "unit/Install pinned GitHub CLI"
+  ]
+}
