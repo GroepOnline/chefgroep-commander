@@ -66,6 +66,21 @@ PY
   [[ "$("$BIN_DIR/zizmor" --version)" == 'zizmor 0.10.0' ]]
 }
 
+install_jq() {
+  local version=1.7.1 tmp arch checksum
+  case "$(uname -m)" in
+    x86_64) arch=amd64; checksum=5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5 ;;
+    aarch64) arch=arm64; checksum=4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5 ;;
+    *) echo 'unsupported jq tool architecture' >&2; return 1 ;;
+  esac
+  tmp="$(mktemp -d)"
+  fetch "https://github.com/jqlang/jq/releases/download/jq-${version}/jq-linux-${arch}" \
+    "$tmp/jq" "$checksum"
+  install -m 0755 "$tmp/jq" "$BIN_DIR/jq"
+  rm -rf "$tmp"
+  [[ "$("$BIN_DIR/jq" --version)" == "jq-${version}" ]]
+}
+
 install_gh() {
   local version=2.100.0 archive tmp arch checksum asset_id
   case "$(uname -m)" in
@@ -83,12 +98,13 @@ install_gh() {
   [[ "$("$BIN_DIR/gh" --version | head -n1)" == "gh version ${version} "* ]]
 }
 
-[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|gh [...]" >&2; exit 2; }
+[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|jq|gh [...]" >&2; exit 2; }
 for tool in "$@"; do
   case "$tool" in
     actionlint) install_actionlint ;;
     gitleaks) install_gitleaks ;;
     zizmor) install_zizmor ;;
+    jq) install_jq ;;
     gh) install_gh ;;
     *) echo "unsupported CI tool: $tool" >&2; exit 2 ;;
   esac
