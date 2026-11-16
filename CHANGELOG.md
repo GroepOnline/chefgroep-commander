@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Estate consolidation (wave 0)**: add `docs/plans/2026-11-16-estate-consolidation.md`
+  with the live branch/PR audit and the wave plan; work claimed by Devin session
+  `devin-74a784eb` (Linear 1GR-988, Notion "Estate Consolidatie — Plan
+  2026-11-16").
+
 ## 0.3.0
 
 Consolidation release: every valuable unique delta from the recovery/research

@@ -1,0 +1,20 @@
+# Estate Consolidatie — chefgroep-commander (wave 0)
+
+Datum: 2026-11-16 · Claim: Devin sessie `devin-74a784eb` (Devin Cloud VM, free SWE-2)
+Opdracht: Joep, 16-11 — "consolidatie gaan starten voor o.a. chefgroep-marketplace, chefgroep-commander, chefgroep-skills en meer".
+Notion: "Estate Consolidatie — Plan 2026-11-16" onder Registers. Linear: 1GR-988.
+
+## Audit (live, 16-11)
+
+- Open PR's (4): #534 publisher-image-reclaim, #532 publication-probe-gap (1GR-849), #530 repo-config/Linear-section, #528 operator-web-copy.
+- Stale branches (~20, exclusief main): `chore/publisher-image-reclaim` (hoort bij #534), `ci-failure-ledger`, `codex/pr183-review-fixes`, `cursor/1gr-849-publication-probe-gap-9fe8` (#532), `devin/commander-1gr716` (#530), `fix/audit-verify-missing-db`, `fix/ci-admission-base-policy`, `fix/compat-config-boundary`, `fix/deploy-ci-batch`, `fix/golden-vacuum-test`, `fix/ingress-tunnel-release-lock-symlink-20261019`, `fix/jobs-shutdown-epipe`, `fix/operator-web-copy` (#528), `fix/policy-assertservice-wildcard`, `fix/policy-clone-regrant`, `fix/revert-empty-paths`, `fix/sail-app-find-bounded`, `fix/scan-mediums`, `fix/service-scope-seam`, `recovery/arc-oci-ci-cutover-20260927`, `research/self-improve-read-growth-20260929`.
+
+## Plan
+
+1. **Wave 0 (deze PR)**: audit + plan vastleggen, workflow-claim actief. Geen ref-mutaties.
+2. **Wave 1**: open PR's eerst — #528/#530/#532/#534 tot merge-ready brengen of afsluiten met oordeel; daarna pas ref-opschoning (merged/squash-equivalent classificatie, incl. `git cherry` vergelijk tegen main).
+3. **Wave 2**: commander-skill/adapter-consolidatie afstemmen met chefgroep-skills en factory-config (registry-consistentie, één bron per skill).
+
+## Grenzen
+
+Geen force-push, geen merge zonder groene exact-head gates, geen ref-verwijdering zonder classificatie + Joep-go. Workers mergen nooit; dirigent squash-merged alleen onder `docs/adr/2026-08-18-agent-merge-authority.md`.
