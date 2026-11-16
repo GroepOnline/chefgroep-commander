@@ -27,3 +27,7 @@ Verwijderd (16 refs, allemaal patch-equivalent in main via `git cherry`; unieke-
 Hold: `ci-failure-ledger` — bevat unieke `ci-failures/` ledger-data die niet op main staat (pre-push merge-integrity hook heeft deze terecht geblokkeerd). Actie: ledger naar main mergen of archiveren in docs vóór retire.
 
 Bewaard: 4 branches achter open PR's (#528, #530, #532, #534) + deze PR-branch.
+
+## Wave 1b — ledger-hold opgelost (16-11, Joep-go)
+
+`ci-failures/` ledger-data gearchiveerd op deze branch (commit `chore(consolidation): archive ci-failures ledger`); ref `ci-failure-ledger` daarna verwijderd. Eindstand remote: `main` + 4 open-PR branches + deze PR.
