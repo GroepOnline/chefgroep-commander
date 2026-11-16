@@ -18,3 +18,12 @@ Notion: "Estate Consolidatie — Plan 2026-11-16" onder Registers. Linear: 1GR-9
 ## Grenzen
 
 Geen force-push, geen merge zonder groene exact-head gates, geen ref-verwijdering zonder classificatie + Joep-go. Workers mergen nooit; dirigent squash-merged alleen onder `docs/adr/2026-08-18-agent-merge-authority.md`.
+
+## Wave 1 uitgevoerd (16-11, zelfde PR)
+
+Verwijderd (16 refs, allemaal patch-equivalent in main via `git cherry`; unieke-paden-check uitgevoerd — geen verlies):
+`ci-failure-ledger` UITGEZONDERD — zie hold. Verwijderd: `codex/pr183-review-fixes`, `fix/audit-verify-missing-db`, `fix/ci-admission-base-policy`, `fix/compat-config-boundary`, `fix/deploy-ci-batch`, `fix/golden-vacuum-test`, `fix/ingress-tunnel-release-lock-symlink-20261019`, `fix/jobs-shutdown-epipe`, `fix/policy-assertservice-wildcard`, `fix/policy-clone-regrant`, `fix/revert-empty-paths`, `fix/sail-app-find-bounded`, `fix/scan-mediums`, `fix/service-scope-seam`, `recovery/arc-oci-ci-cutover-20260927`, `research/self-improve-read-growth-20260929`.
+
+Hold: `ci-failure-ledger` — bevat unieke `ci-failures/` ledger-data die niet op main staat (pre-push merge-integrity hook heeft deze terecht geblokkeerd). Actie: ledger naar main mergen of archiveren in docs vóór retire.
+
+Bewaard: 4 branches achter open PR's (#528, #530, #532, #534) + deze PR-branch.

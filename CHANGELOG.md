@@ -106,3 +106,4 @@ Genesis bootstrap release.
 - Upstream donor baseline pin: Desktop Commander v0.2.47 (CHE-161, #1).
 - Baseline architecture, security model, and execution roadmap definition (ADR-0001 through ADR-0004).
 - Rollback target: none (Genesis).
+- Wave 1 branch-prune: 16 cherry-verified refs verwijderd; `ci-failure-ledger` hold (unieke ledger-data).
