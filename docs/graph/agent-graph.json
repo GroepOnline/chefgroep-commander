@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "aab158d5c839239a3192d4ca0fc76612af34a1422b4c79fb20f1d57a5d9edffc",
-  "source_files": 177,
-  "test_files": 224,
+  "input_sha256": "bdd9f3927c9e43e4e919c527584a9a2541e20b695623faf9b09928aaa4752083",
+  "source_files": 178,
+  "test_files": 225,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1787,6 +1787,14 @@
       "label": "jobs/node-search-fallback.test.mjs",
       "kind": "test",
       "source": "tests/jobs/node-search-fallback.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/jobs/notion-bridge-receipt.test.mjs",
+      "label": "jobs/notion-bridge-receipt.test.mjs",
+      "kind": "test",
+      "source": "tests/jobs/notion-bridge-receipt.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -5389,6 +5397,22 @@
         {
           "path": "tests/jobs/node-search-fallback.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/jobs/notion-bridge-receipt.test.mjs",
+      "to": "module:packages/jobs",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/jobs/notion-bridge-receipt.test.mjs",
+          "line": 6
+        },
+        {
+          "path": "tests/jobs/notion-bridge-receipt.test.mjs",
+          "line": 7
         }
       ]
     },
