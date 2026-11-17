@@ -13,12 +13,18 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 // Publication, documentation, evidence and release-script changes may be
-// repaired on main without moving the immutable source tag.
+// repaired on main without moving the immutable source tag. Repository
+// metadata (issue/pull-request templates, ignore rules, the root README)
+// likewise never ships in the tagged runtime artifact.
 export const RELEASE_METADATA_PATHS = Object.freeze([
   '.github/workflows/release.yml',
   '.github/workflows/release-artifact.yml',
   '.github/workflows/release-publication-probe.yml',
   '.github/scripts/probe-release-publication.mjs',
+  '.github/ISSUE_TEMPLATE/*',
+  '.github/pull_request_template.md',
+  '.gitignore',
+  'README.md',
   'STRATEGY.md',
   'deploy/ci-runners/README.md',
   '.compound-engineering/artifacts/*',

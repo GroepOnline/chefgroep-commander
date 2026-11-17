@@ -42,3 +42,12 @@ worktrees/
 
 # Husky-generated hook shims (source hooks remain tracked).
 .husky/_/
+
+# Local secrets and environment files; the tracked .env.example stays visible.
+.env
+.env.*
+!.env.example
+
+# Editor and IDE directories, never product source.
+.idea/
+.vscode/
