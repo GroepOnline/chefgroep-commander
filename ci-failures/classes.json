@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-11-16T22:23:48.920Z",
+  "generated_at": "2026-11-17T11:49:50.873Z",
   "totals": {
-    "entries": 5,
-    "classes": 4,
+    "entries": 6,
+    "classes": 5,
     "recurring": 1
   },
   "classes": [
@@ -32,6 +32,15 @@
       "last": "2026-11-16T22:23:48.872Z",
       "run_ids": [
         43668878638
+      ]
+    },
+    {
+      "class": "publication/Inspect publication and immutable provenance without publishing",
+      "count": 1,
+      "first": "2026-11-17T11:49:50.830Z",
+      "last": "2026-11-17T11:49:50.830Z",
+      "run_ids": [
+        44077327829
       ]
     },
     {
