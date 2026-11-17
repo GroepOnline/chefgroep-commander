@@ -156,22 +156,22 @@ function ConnectPage(config) {
 
 function LandingPage(config) {
   return `<section class="welcome"><div class="welcome-copy"><p class="product-name">ChefGroep Commander</p>
-      <h1>Je apparaten.<br>Onder jouw controle.</h1><p class="intro">Verbind je AI-client met je eigen apparaten. Houd overzicht over sessies, volg taken en zie wat er werkelijk is gebeurd.</p>
+      <h1>MCP-toegang tot je eigen apparaten.</h1><p class="intro">Deze console toont de gateway, je apparaten, actieve MCP-sessies, taken en auditgebeurtenissen. Elke waarde komt uit de laatste waarneming.</p>
       <div class="hero-actions">${config.loginEnabled ? `<a class="button primary" href="/app">Open Control Center ${Icon('arrow')}</a>` : ''}<a class="button${config.loginEnabled ? '' : ' primary'}" href="/connect">Clients koppelen ${Icon('connect')}</a></div>
       ${LoginNotice(config)}
     </div><div class="welcome-panel" aria-labelledby="welcome-panel-title"><span class="welcome-mark" aria-hidden="true">${Icon('command')}</span>
-      <h2 id="welcome-panel-title">Eén plek voor je uitvoering.</h2><p>Van de gekozen machine tot de vastgelegde gebeurtenis: houd de context bij je werk.</p>
-      <ul class="welcome-features"><li>${Icon('devices')}<span><strong>Het juiste apparaat</strong>Bekijk identiteit, bereikbaarheid en route.</span></li><li>${Icon('access')}<span><strong>De juiste toegang</strong>Aanmelden en rechten blijven onder jouw beheer.</span></li><li>${Icon('audit')}<span><strong>Een herleidbaar resultaat</strong>Volg sessies, taken en geredigeerde gebeurtenissen.</span></li></ul>
+      <h2 id="welcome-panel-title">Wat deze console toont</h2><p>Dezelfde waarneming als je MCP-client, per onderdeel.</p>
+      <ul class="welcome-features"><li>${Icon('devices')}<span><strong>Gateway</strong>Status, identiteit en bereikbaarheid van deze aansluiting.</span></li><li>${Icon('access')}<span><strong>Apparaten en sessies</strong>Registratie, route en de verbonden client.</span></li><li>${Icon('audit')}<span><strong>Taken en audit</strong>Wat loopt er, en welke gebeurtenissen zijn vastgelegd.</span></li></ul>
     </div></section>
     ${Endpoint(config, { compact: true })}
-    <section class="getting-started" aria-labelledby="getting-started-title"><div><h2 id="getting-started-title">Begin met een verbinding</h2><p>ChatGPT, Claude, Cursor, Codex of een andere MCP-client: je gebruikt dezelfde gateway en dezelfde toegangsregels.</p></div><a class="text-action" href="/connect">Bekijk de stappen ${Icon('arrow')}</a></section>`;
+    <section class="getting-started" aria-labelledby="getting-started-title"><div><h2 id="getting-started-title">Begin met een verbinding</h2><p>ChatGPT, Claude, Cursor, Codex en andere MCP-clients gebruiken dezelfde gateway en dezelfde toegangsregels.</p></div><a class="text-action" href="/connect">Bekijk de stappen ${Icon('arrow')}</a></section>`;
 }
 
 const VIEWS = Object.freeze([
   ['overview', 'Overzicht', 'Systeem en recente activiteit uit één waarneming.'],
   ['devices', 'Apparaten', 'Bekijk geregistreerde apparaten, bereikbaarheid en routes.'],
   ['sessions', 'Sessies', 'Volg de MCP-verbindingen en bijbehorende identiteit.'],
-  ['jobs', 'Taken', 'Bekijk de laatst waargenomen toestand van het werk.'],
+  ['jobs', 'Taken', 'Bekijk de laatst waargenomen status van taken.'],
   ['audit', 'Audit', 'Bekijk gebeurtenissen en hun geredigeerde context.'],
   ['access', 'Toegang', 'Je browsersessie, identityprovider en rechten.'],
 ]);
@@ -340,7 +340,7 @@ export function renderPage({
 <div class="app-shell"><aside class="rail" id="commander-navigation" aria-label="Commander navigatie"><a class="brand" href="/" aria-label="Commander start"><span class="brand-mark">${Icon('command')}</span><span>Commander<small>ChefGroep</small></span></a><button class="button icon-button rail-close" type="button" data-close-navigation aria-label="Navigatie sluiten">${Icon('close')}</button>
     <div class="rail-content"><nav class="primary-navigation" aria-label="${app ? 'Control Center' : 'Hoofdnavigatie'}">${links}</nav>
       ${app ? `<nav class="utility-navigation" aria-label="Verbindingen"><a href="/connect">${Icon('connect')}<span>Clients koppelen</span></a><a href="/">${Icon('home')}<span>Startpagina</span></a></nav>` : ''}
-      <div class="rail-bottom"><span class="rail-boundary">${Icon('access')}<span>${app ? 'Alleen lezen' : 'Expliciete toegang'}</span></span><p>${app ? 'De waarneming blijft verbonden aan de bron en het apparaat.' : 'Jouw client. Jouw apparaten. Jouw toegangsregels.'}</p></div></div>
+      <div class="rail-bottom"><span class="rail-boundary">${Icon('access')}<span>${app ? 'Alleen lezen' : 'Expliciete toegang'}</span></span><p>${app ? 'Deze waarneming komt van deze gateway.' : 'Deze console toont alleen de waarneming. Uitvoering loopt via je MCP-client.'}</p></div></div>
   </aside><button class="nav-backdrop" type="button" data-nav-backdrop hidden aria-label="Navigatie sluiten"></button>
   <div class="main-column"><header class="workspace-header"><div class="header-context"><button class="button icon-button menu-toggle" type="button" data-menu-toggle aria-controls="commander-navigation" aria-expanded="false" aria-label="Navigatie openen">${Icon('menu')}</button><p class="breadcrumb">${app ? 'Control Center <span aria-hidden="true">/</span> <strong data-breadcrumb>Overzicht</strong>' : escape(title)}</p></div><div class="header-actions"><button class="button quiet theme-button" type="button" data-theme-toggle aria-label="Wissel thema">${Icon('moon')}<span data-theme-label>Thema</span></button>${identity}</div></header>
     <main id="main" tabindex="-1">${body}</main><footer class="page-footer"><span>Commander<span class="footer-divider" aria-hidden="true">/</span>${app ? 'Alleen lezen' : 'Apparaten en uitvoering'}</span><span class="footer-endpoint">${escape(config.mcpUrl)}</span></footer>
