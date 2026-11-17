@@ -1,5 +1,5 @@
 ---
-title: SIGTERM receipt file is created before it is written, so a load-starved fixture fails a correct product
+title: A 250 ms SIGKILL grace is shorter than a busy runner schedules a signal handler, so a correct cleanup fails node-compat
 date: 2026-11-12
 category: ci
 module: packages/jobs-native-runner
@@ -7,7 +7,7 @@ problem_type: ci-failure
 component: testing
 severity: medium
 applies_when:
-  - node-compat fails in "native stdin closed-stdin-live is a bounded rejection instead of an unhandled EPIPE"
+  - node-compat fails in "native stdin watchdog-exit" or "native stdin closed-stdin-live is a bounded rejection instead of an unhandled EPIPE"
   - the assertion reports an empty signals.log while the rejection code NATIVE_CLEANUP_PENDING was correct
   - the failure repeats on a shared 2 vCPU runner slot instead of a dedicated host
 tags:
@@ -18,37 +18,50 @@ tags:
   - timing
 ---
 
-# The SIGTERM receipt raced the SIGKILL grace window
+# The SIGTERM receipt raced both the write and the signal handler
 
-Observed 2026-11-12 on PR #529, CI run 43213370624 attempts 1 and 2, job
-`node-compat`, step "Verify minimum supported Node runtime".
-`tests/jobs/native-runner.test.mjs` failed only for `closed-stdin-live`:
+Observed 2026-11-12 on PR #529 (CI run 43213370624, attempts 1 and 2, job
+`node-compat`, step "Verify minimum supported Node runtime") and again on PR
+#534 (run 43233295736, job 131259131847) after the first attempt at a fix.
+`tests/jobs/native-runner.test.mjs` failed with:
 
     AssertionError: The input did not match the regular expression /SIGTERM/. Input: ''
 
 The driver had already rejected with `NATIVE_CLEANUP_PENDING`, so the product
-sent `SIGTERM` and escalated after `KILL_GRACE_MS` (250 ms). Main passed the same
-test twice the same morning, and the focused file passed five consecutive local
-runs on the minimum Node 22.22.1.
+sent `SIGTERM` and escalated after `KILL_GRACE_MS`. Main passed the same test on
+the same morning, and the focused file passed five consecutive local runs on the
+minimum Node 22.22.1.
 
 ## Root cause
 
-The fixture's signal handler used `fs.appendFileSync(signalFile, 'SIGTERM\n')`.
-That creates the file and writes it in two steps. When the shared runner slot
-preempts the handler between `open` and `write` for longer than the 250 ms
-grace, the parent's `SIGKILL` lands first: the file exists, stays empty, and a
-correct cleanup is reported as a false failure. The same synthetic load also
-shows the sibling `early-exit` mode flipping to `NATIVE_CLEANUP_PENDING` when the
-driver itself is starved, so the fixture must never depend on sub-second
-scheduling.
+The first theory was the receipt file only: the fixture used
+`fs.appendFileSync(signalFile, 'SIGTERM\n')`, which creates the file and writes
+it in two steps, so a preemption between `open` and `write` past the grace left
+an empty file. Preopening the receipt and issuing one `fs.writeSync` removed
+that window, but the failure returned in `watchdog-exit` mode: the file existed
+and stayed empty without any handler activity.
+
+The remaining cause is the grace itself. `KILL_GRACE_MS` was 250 ms, while a
+Node controller can only service `SIGTERM` by waking its event loop and running
+a JS handler. On a shared 2 vCPU runner slot that wakeup regularly exceeds
+250 ms, so the product sends `SIGKILL` before the handler can run. The product
+behaves correctly — bounded cleanup with a recorded pending state — and the
+test misreports it as a lost signal.
 
 ## Fix
 
-Open the receipt once at fixture startup and let the handler issue one
-`fs.writeSync`. A write to a regular file is not interruptible by `SIGKILL`, so
-the receipt now means exactly "the handler ran". The assertion is unchanged: the
-file must still contain `SIGTERM` before the process is gone, and no retry,
-sleep or catch was added.
+- Raise `KILL_GRACE_MS` to 1 000 ms, matching `WATCHDOG_SIGKILL_GRACE_MS` in
+  `packages/screen`. A grace shorter than a scheduling delay makes the graceful
+  path unusable in production too.
+- Accept an explicit bounded `killGraceMs` (0–60 000, integer) in
+  `runWithCommanderd` and let the fixture tests pass 2 000 ms. The assertion is
+  unchanged: the receipt must still contain `SIGTERM` before the controller is
+  gone. No retry, sleep or widened match was added.
+- Keep the preopened receipt with one `fs.writeSync`, so once the handler runs
+  the write cannot be interrupted by the escalating `SIGKILL`.
+
+The `early-exit` classification race is a separate defect: it depends on whether
+the driver observes EPIPE before its own watchdog and is tracked in issue #533.
 
 ## Local preflight
 
@@ -58,8 +71,8 @@ Run the focused file under contention rather than alone:
       node --test --test-reporter spec --test-name-pattern="native stdin" \
         tests/jobs/native-runner.test.mjs > /tmp/native-stdin-$i.log 2>&1 &
     done; wait
-    grep -L 'fail 0' /tmp/native-stdin-*.log
+    grep -h '✖ native stdin' /tmp/native-stdin-*.log | sort | uniq -c
 
-An empty result is expected. Any `closed-stdin-live` failure with an empty
-`signals.log` means the receipt regressed to open-then-write. Do not raise
-`KILL_GRACE_MS` or widen the assertion to make the lane pass.
+Receipt failures (`watchdog-exit`, `closed-stdin-live`) must not appear. An
+`early-exit` failure is #533, not a regression in the receipt. Do not lower the
+grace or widen the receipt assertion to make the lane pass.

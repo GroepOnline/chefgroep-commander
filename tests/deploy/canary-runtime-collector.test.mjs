@@ -502,7 +502,9 @@ test('stdio evidence retains a finite error category rather than opaque RPC secr
 
 test(
   'real gateway and exact stdio executable round-trip the workspace on both paths (task-only fixture)',
-  { timeout: 15000 },
+  // Dual real gateway + stdio client regularly needs >15s on shared CI runners
+  // (observed ~24s). Keep the assertion budget; widen only the wall clock.
+  { timeout: 60000 },
   async () => {
     const parent = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-collector-roundtrip-'));
     const workspace = path.join(parent, 'workspace');
