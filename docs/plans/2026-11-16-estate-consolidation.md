@@ -31,3 +31,15 @@ Bewaard: 4 branches achter open PR's (#528, #530, #532, #534) + deze PR-branch.
 ## Wave 1b — ledger-hold opgelost (16-11, Joep-go)
 
 `ci-failures/` ledger-data gearchiveerd op deze branch (commit `chore(consolidation): archive ci-failures ledger`); ref `ci-failure-ledger` daarna verwijderd. Eindstand remote: `main` + 4 open-PR branches + deze PR.
+
+## Wave 1b — open-PR triage (2026-11-17)
+
+Alle vier open PR's staan merge-ready:
+
+- #528 operator-web copy: main gemerged (conflict alleen in gegenereerde graph-artifacts, herbouwd GRAPH_CURRENT), head `c72accc`, merge-gate+node-compat groen, 0 open threads
+- #530 devin/commander-1gr716: zelfde conflict-fix, head `b5934a9`, merge-gate groen
+- #532 publication-probe-gap: zelfde fix, head `79b913f`, merge-gate groen
+- #534 publisher-image-reclaim: was al mergeable+groen
+- Volgorde: #534 eerst landen (de andere drie delen de `0.3.10`-bump), daarna rest her-checken
+
+Geen merges door mij — blijft Joep-besluit (geen merge-authority ADR in repo).
