@@ -60,6 +60,7 @@ if git show-ref --verify --quiet "refs/tags/$TAG"; then
       case "$changed" in
         .github/workflows/release.yml|.github/workflows/release-artifact.yml|\
         .github/workflows/release-publication-probe.yml|.github/scripts/probe-release-publication.mjs|\
+        .github/ISSUE_TEMPLATE/*|.github/pull_request_template.md|.gitignore|README.md|\
         STRATEGY.md|deploy/ci-runners/README.md|.compound-engineering/artifacts/*|\
         .devin/*|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/ci/release-tag-ownership.mjs|scripts/publish-release-images.sh) ;;
         *)

@@ -140,6 +140,16 @@ test('the allowlist mirrors the CI readiness shell case block', () => {
   const patterns = joined.split(')')[0].split('|').filter(Boolean);
   assert.deepEqual([...RELEASE_METADATA_PATHS].sort(), patterns.sort());
   assert.equal(isReleaseMetadataPath('docs/adr/ADR-0099.md'), true);
+  for (const metadata of [
+    'README.md',
+    '.gitignore',
+    '.github/pull_request_template.md',
+    '.github/ISSUE_TEMPLATE/config.yml',
+  ]) {
+    assert.equal(isReleaseMetadataPath(metadata), true, metadata);
+  }
+  assert.equal(isReleaseMetadataPath('scripts/ci/release-tag-ownership.mjs'), true);
+  assert.equal(isReleaseMetadataPath('.compound-engineering/artifacts/solutions/ci/x.md'), true);
   assert.equal(isReleaseMetadataPath('packages/gateway/src/server.mjs'), false);
   assert.deepEqual(productChangesSinceTag(['docs/x.md', 'a.txt']), ['a.txt']);
 });
