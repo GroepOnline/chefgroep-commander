@@ -1,19 +1,20 @@
 {
-  "generated_at": "2026-11-17T11:49:50.873Z",
+  "generated_at": "2026-11-18T02:50:04.975Z",
   "totals": {
-    "entries": 6,
-    "classes": 5,
+    "entries": 8,
+    "classes": 6,
     "recurring": 1
   },
   "classes": [
     {
       "class": "merge-gate/Require every mandatory job to succeed",
-      "count": 2,
+      "count": 3,
       "first": "2026-11-16T22:23:48.872Z",
-      "last": "2026-11-16T22:23:48.872Z",
+      "last": "2026-11-18T02:50:04.933Z",
       "run_ids": [
         43879502483,
-        43878326834
+        43878326834,
+        44225587673
       ]
     },
     {
@@ -50,6 +51,15 @@
       "last": "2026-11-16T22:23:48.872Z",
       "run_ids": [
         43878326834
+      ]
+    },
+    {
+      "class": "security/Dependency vulnerability gate",
+      "count": 1,
+      "first": "2026-11-18T02:50:04.933Z",
+      "last": "2026-11-18T02:50:04.933Z",
+      "run_ids": [
+        44225587673
       ]
     }
   ],
