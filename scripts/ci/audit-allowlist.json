@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "advisories": [
+    {
+      "id": "GHSA-fc5q-39xc-vjpf",
+      "package": "picomatch",
+      "severity": "high",
+      "reason": "CVE-2026-112366 extglob ReDoS. No patched release exists (latest picomatch is 4.0.7 and the 2026-11-17 advisory update extended the range to <=4.0.7); ~10 upstream fix PRs are open and unmerged. Reached indirectly via lint-staged/micromatch/fast-glob/tinyglobby. Approved by Joep 2026-11-18 as a time-boxed exception.",
+      "expires": "2026-12-18"
+    }
+  ]
+}

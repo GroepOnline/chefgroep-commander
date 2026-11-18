@@ -365,8 +365,8 @@ jobs:
           test "$(npm --version)" = "11.9.0"
           # Refuse private/file dependency metadata before contacting npm.
           node --test tests/ci/dependency-audit-provenance.test.mjs
-          npm audit --audit-level=high
-          npm audit --prefix packages/mcp-cloudflare --audit-level=high
+          node scripts/ci/npm-audit-check.mjs
+          node scripts/ci/npm-audit-check.mjs packages/mcp-cloudflare
       - name: Working-tree secret scan
         run: gitleaks dir . --no-banner --redact --exit-code 1
       - name: GitHub Actions security audit
