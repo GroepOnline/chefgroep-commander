@@ -1,21 +1,22 @@
 {
-  "generated_at": "2026-11-18T11:38:44.547Z",
+  "generated_at": "2026-11-18T12:25:19.562Z",
   "totals": {
-    "entries": 11,
+    "entries": 13,
     "classes": 6,
-    "recurring": 3
+    "recurring": 4
   },
   "classes": [
     {
       "class": "merge-gate/Require every mandatory job to succeed",
-      "count": 4,
+      "count": 5,
       "first": "2026-11-16T22:23:48.872Z",
-      "last": "2026-11-18T02:50:36.879Z",
+      "last": "2026-11-18T12:25:19.522Z",
       "run_ids": [
         43879502483,
         43878326834,
         44225587673,
-        44225611319
+        44225611319,
+        44302657056
       ]
     },
     {
@@ -26,6 +27,16 @@
       "run_ids": [
         44077327829,
         44296431081
+      ]
+    },
+    {
+      "class": "quality/Agent graph source freshness and generated files",
+      "count": 2,
+      "first": "2026-11-16T22:23:48.872Z",
+      "last": "2026-11-18T12:25:19.522Z",
+      "run_ids": [
+        43878326834,
+        44302657056
       ]
     },
     {
@@ -55,20 +66,12 @@
       "run_ids": [
         43668878638
       ]
-    },
-    {
-      "class": "quality/Agent graph source freshness and generated files",
-      "count": 1,
-      "first": "2026-11-16T22:23:48.872Z",
-      "last": "2026-11-16T22:23:48.872Z",
-      "run_ids": [
-        43878326834
-      ]
     }
   ],
   "recurring": [
     "merge-gate/Require every mandatory job to succeed",
     "publication/Inspect publication and immutable provenance without publishing",
+    "quality/Agent graph source freshness and generated files",
     "security/Dependency vulnerability gate"
   ]
 }
