@@ -1,22 +1,23 @@
 {
-  "generated_at": "2026-11-18T12:25:19.562Z",
+  "generated_at": "2026-11-18T14:22:52.021Z",
   "totals": {
-    "entries": 13,
-    "classes": 6,
+    "entries": 15,
+    "classes": 7,
     "recurring": 4
   },
   "classes": [
     {
       "class": "merge-gate/Require every mandatory job to succeed",
-      "count": 5,
+      "count": 6,
       "first": "2026-11-16T22:23:48.872Z",
-      "last": "2026-11-18T12:25:19.522Z",
+      "last": "2026-11-18T14:22:51.982Z",
       "run_ids": [
         43879502483,
         43878326834,
         44225587673,
         44225611319,
-        44302657056
+        44302657056,
+        44302773129
       ]
     },
     {
@@ -56,6 +57,15 @@
       "last": "2026-11-16T22:23:48.872Z",
       "run_ids": [
         43879502483
+      ]
+    },
+    {
+      "class": "pr-policy/Classify PR scope and size",
+      "count": 1,
+      "first": "2026-11-18T14:22:51.982Z",
+      "last": "2026-11-18T14:22:51.982Z",
+      "run_ids": [
+        44302773129
       ]
     },
     {
