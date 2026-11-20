@@ -9,10 +9,10 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CANON = ROOT / ".cursor/skills/chefgroep-arena"
-WORKTREES_ROOT = pathlib.Path(
-    os.environ.get("ARENA_WORKTREES_ROOT", "/home/jan/.worktrees")
-)
-GLOB = "commander-pr*/.cursor/skills/chefgroep-arena"
+# Worktrees live in <repo>/worktrees/<purpose> (the retired ~/worktrees root is
+# a sentinel file). Point ARENA_WORKTREES_ROOT elsewhere to audit another host.
+WORKTREES_ROOT = pathlib.Path(os.environ.get("ARENA_WORKTREES_ROOT", ROOT / "worktrees"))
+GLOB = "*/.cursor/skills/chefgroep-arena"
 
 # Behaviour-defining files only. Metadata added after the PR snapshots
 # (CANONICAL_SOURCE.md, icon.svg) is intentionally not required in snapshots.
@@ -39,9 +39,17 @@ def main() -> int:
     if not CANON.is_dir():
         print(f"canonical skill missing: {CANON}")
         return 1
+    if not WORKTREES_ROOT.is_dir():
+        # Fail closed: "found nothing to compare" must never read as "no drift".
+        print(f"worktrees root missing: {WORKTREES_ROOT} (set ARENA_WORKTREES_ROOT)")
+        return 2
     base = digest(CANON)
+    snapshots = sorted(WORKTREES_ROOT.glob(GLOB))
+    if not snapshots:
+        print(f"no worktree copies of the arena skill under {WORKTREES_ROOT}")
+        return 2
     bad = 0
-    for root in sorted(WORKTREES_ROOT.glob(GLOB)):
+    for root in snapshots:
         if not root.is_dir():
             continue
         other = digest(root)
@@ -49,7 +57,7 @@ def main() -> int:
             if base.get(key) != other.get(key):
                 bad += 1
                 print(f"DRIFT {root}: {key} (missing or differs)")
-    print(f"checked canonical ({len(base)} files) against {len(list(WORKTREES_ROOT.glob(GLOB)))} worktree paths; drift={bad}")
+    print(f"checked canonical ({len(base)} files) against {len(snapshots)} worktree paths; drift={bad}")
     return 1 if bad else 0
 
 

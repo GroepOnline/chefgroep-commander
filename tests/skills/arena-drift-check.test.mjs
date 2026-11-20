@@ -30,7 +30,7 @@ function fixture() {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, `canonical ${rel}\n`);
   }
-  const snapshot = path.join(worktrees, 'commander-pr999-20261120/.cursor/skills/chefgroep-arena');
+  const snapshot = path.join(worktrees, 'pr999-fixture/.cursor/skills/chefgroep-arena');
   for (const rel of REQUIRED) {
     const target = path.join(snapshot, rel);
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -66,6 +66,30 @@ test('arena drift check fails and names a divergent file', () => {
     assert.equal(result.status, 1);
     assert.match(result.stdout, /DRIFT/);
     assert.match(result.stdout, /SKILL\.md/);
+  } finally {
+    fs.rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('arena drift check fails closed when the worktrees root is absent', () => {
+  const f = fixture();
+  try {
+    fs.rmSync(f.worktrees, { recursive: true, force: true });
+    const result = run(f.worktrees);
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stdout, /worktrees root missing/);
+  } finally {
+    fs.rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('arena drift check fails closed when no copy is present', () => {
+  const f = fixture();
+  try {
+    fs.rmSync(f.snapshot, { recursive: true, force: true });
+    const result = run(f.worktrees);
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stdout, /no worktree copies/);
   } finally {
     fs.rmSync(f.root, { recursive: true, force: true });
   }
