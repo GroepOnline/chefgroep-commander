@@ -202,8 +202,12 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /scripts\/ci\/install-ci-tool\.sh gitleaks zizmor/);
   assert.match(workflow, /gitleaks dir \./);
   assert.match(workflow, /zizmor --no-online-audits/);
-  assert.match(workflow, /npm audit --audit-level=high/);
-  assert.match(workflow, /npm audit --prefix packages\/mcp-cloudflare --audit-level=high/);
+  assert.match(workflow, /node scripts\/ci\/npm-audit-check\.mjs$/m);
+  assert.match(workflow, /node scripts\/ci\/npm-audit-check\.mjs packages\/mcp-cloudflare/);
+  // The high-severity floor moved into the checker; pin it at the source so a
+  // future edit cannot quietly downgrade the gate to informational output.
+  const auditChecker = fs.readFileSync(path.join(ROOT, 'scripts/ci/npm-audit-check.mjs'), 'utf8');
+  assert.match(auditChecker, /'audit', '--json', '--audit-level=high'/);
   assert.match(workflow, /node --test tests\/ci\/dependency-audit-provenance.test.mjs/);
   assert.match(
     workflow,
@@ -216,7 +220,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /test "\$\(npm --version\)" = "11\.9\.0"/);
   assert.ok(
     workflow.indexOf('node --test tests/ci/dependency-audit-provenance.test.mjs') <
-      workflow.indexOf('npm audit --audit-level=high'),
+      workflow.indexOf('node scripts/ci/npm-audit-check.mjs'),
     'public dependency provenance must be checked before audit egress'
   );
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
