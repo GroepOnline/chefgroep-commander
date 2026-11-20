@@ -49,7 +49,7 @@ export function loadAllowlist(path) {
         severity: e.severity ?? 'high',
         reason: e.reason ?? '',
         expires: e.expires,
-        expired: typeof e.expires === 'string' && e.expires < today,
+        expired: !(typeof e.expires === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.expires) && e.expires >= today),
       },
     ]),
   );
@@ -87,7 +87,11 @@ export function runAudit(dir) {
 
 function main() {
   const dir = process.argv[2] ? join(process.cwd(), process.argv[2]) : repoRoot;
-  const { report } = runAudit(dir);
+  const { report, exitCode } = runAudit(dir);
+  if (report?.error || (exitCode !== 0 && (!report?.vulnerabilities || Object.keys(report.vulnerabilities).length === 0))) {
+    console.error(`npm-audit-check: audit failed (exit=${exitCode}) in ${dir}`);
+    process.exit(2);
+  }
   const ids = collectAdvisoryIds(report);
   if (ids.size === 0) {
     console.log(`npm-audit-check: clean (no high/critical advisories) in ${dir}`);
