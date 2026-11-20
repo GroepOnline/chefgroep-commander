@@ -135,14 +135,33 @@ export function attestationGap(result) {
 export function receiptGap(receipt, tag, sourceSha, image) {
   if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt))
     return 'release image receipt missing or unreadable';
-  const gaps = [];
-  if (receipt.tag !== tag) gaps.push('tag');
-  if (receipt.source_sha !== sourceSha) gaps.push('source');
-  if (receipt.image !== image) gaps.push('image');
-  if (!DIGEST.test(receipt.digest || '')) gaps.push('digest');
-  if (!['linux/amd64', 'linux/arm64'].every((platform) => receipt.platforms?.includes(platform)))
-    gaps.push('platform');
-  return gaps.length ? 'release image receipt missing ' + gaps.join(', ') : null;
+  const missing = [];
+  const invalid = [];
+  const expect = (name, value, valid) => {
+    if (value === undefined || value === null || value === '') missing.push(name);
+    else if (!valid) invalid.push(name);
+  };
+  expect('tag', receipt.tag, receipt.tag === tag);
+  expect('source', receipt.source_sha, receipt.source_sha === sourceSha);
+  expect('image', receipt.image, receipt.image === image);
+  expect(
+    'digest',
+    receipt.digest,
+    typeof receipt.digest === 'string' && DIGEST.test(receipt.digest)
+  );
+  if (!Array.isArray(receipt.platforms)) {
+    (receipt.platforms === undefined || receipt.platforms === null ? missing : invalid).push(
+      'platform'
+    );
+  } else if (
+    !['linux/amd64', 'linux/arm64'].every((platform) => receipt.platforms.includes(platform))
+  ) {
+    invalid.push('platform');
+  }
+  const parts = [];
+  if (missing.length) parts.push('missing ' + missing.join(', '));
+  if (invalid.length) parts.push('invalid ' + invalid.join(', '));
+  return parts.length ? 'release image receipt ' + parts.join('; ') : null;
 }
 export function digestGap(found, tagManifest) {
   if (found?.status === 'present') {

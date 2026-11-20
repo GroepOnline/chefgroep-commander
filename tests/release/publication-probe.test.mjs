@@ -175,6 +175,27 @@ test('image receipt and digest gaps name a missing digest without calling the pu
     ),
     'release image receipt missing digest'
   );
+  assert.equal(
+    receiptGap(
+      {
+        tag: 'v9.9.9',
+        source_sha: source,
+        image,
+        digest,
+        platforms: ['linux/amd64', 'linux/arm64'],
+      },
+      tag,
+      source,
+      image
+    ),
+    'release image receipt invalid tag'
+  );
+  for (const platforms of [{}, 'linux/amd64 linux/arm64', ['linux/amd64']]) {
+    assert.equal(
+      receiptGap({ tag, source_sha: source, image, digest, platforms }, tag, source, image),
+      'release image receipt invalid platform'
+    );
+  }
   assert.equal(receiptGap(null, tag, source, image), 'release image receipt missing or unreadable');
   assert.equal(
     receiptGap(
