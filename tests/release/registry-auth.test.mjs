@@ -176,6 +176,7 @@ test('publication verification binds all artifacts to the dispatch certificate a
   assert.ok(commands.includes(`manifest\ninspect\n${image}@${digest}\n`));
   assert.doesNotMatch(commands, new RegExp(source));
   assert.equal(fs.readdirSync(path.join(root, 'dist/provenance-verification')).length, 5);
+  assert.doesNotMatch(result.stderr, /missing:/);
   assert.ok(
     workflow.indexOf('name: Remove registry authentication') >
       workflow.indexOf('name: Save publication verification')
@@ -185,6 +186,70 @@ test('publication verification binds all artifacts to the dispatch certificate a
     /HOME: \$\{\{ env\.RELEASE_REGISTRY_HOME \}\}/
   );
   assert.match(step('Save publication verification'), /if-no-files-found: error/);
+});
+
+test('provenance verification names a missing attestation or digest and does not echo verifier stderr', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-provenance-gap-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'dist'));
+  fs.mkdirSync(path.join(root, 'bin'));
+  fs.writeFileSync(path.join(root, 'dist/chefgroep-commander-x64.tar.gz'), 'fixture');
+  const trace = path.join(root, 'commands');
+  const image = 'ghcr.io/groeponline/chefgroep-commander';
+  const digest = `sha256:${'c'.repeat(64)}`;
+  const base = {
+    PATH: `${path.join(root, 'bin')}:/usr/bin:/bin`,
+    TRACE: trace,
+    GITHUB_REPOSITORY: 'GroepOnline/chefgroep-commander',
+    MAIN_SHA: 'a'.repeat(40),
+    RELEASE_IMAGE: image,
+  };
+  fs.writeFileSync(
+    path.join(root, 'bin/gh'),
+    '#!/bin/bash\nprintf "%s\\n" "$@" >> "$TRACE"\necho "Error: expected Issuer to be https://token.actions.githubusercontent.com, got https://token.actions.githubusercontent.com/groepteam -- use the flag" >&2\necho "GH_TOKEN=supersecret" >&2\nexit 1\n',
+    { mode: 0o755 }
+  );
+  fs.writeFileSync(path.join(root, 'bin/docker'), '#!/bin/bash\nexit 1\n', { mode: 0o755 });
+  const issuer = shell(
+    'Verify published artifact and image provenance',
+    { ...base, RELEASE_IMAGE_DIGEST: digest },
+    root
+  );
+  assert.notEqual(issuer.status, 0);
+  assert.match(issuer.stderr, /subject: .*chefgroep-commander-x64\.tar\.gz/);
+  assert.match(issuer.stderr, new RegExp('digest: present ' + digest.replace(':', '\\:')));
+  assert.match(
+    issuer.stderr,
+    /missing: attestation expected Issuer to be https:\/\/token\.actions\.githubusercontent\.com, got https:\/\/token\.actions\.githubusercontent\.com\/groepteam/
+  );
+  assert.doesNotMatch(issuer.stderr, /supersecret|use the flag/);
+
+  fs.writeFileSync(
+    path.join(root, 'bin/gh'),
+    '#!/bin/bash\necho "failed to find any attestations for GH_TOKEN=supersecret" >&2\nexit 1\n',
+    { mode: 0o755 }
+  );
+  const absent = shell(
+    'Verify published artifact and image provenance',
+    { ...base, RELEASE_IMAGE_DIGEST: '' },
+    root
+  );
+  assert.notEqual(absent.status, 0);
+  assert.match(absent.stderr, /digest: missing/);
+  assert.match(absent.stderr, /missing: attestation$/m);
+  assert.doesNotMatch(absent.stderr, /supersecret/);
+
+  fs.writeFileSync(path.join(root, 'bin/gh'), '#!/bin/bash\nprintf \'{"verified":true}\\n\'\n', {
+    mode: 0o755,
+  });
+  const manifest = shell(
+    'Verify published artifact and image provenance',
+    { ...base, RELEASE_IMAGE_DIGEST: digest },
+    root
+  );
+  assert.notEqual(manifest.status, 0);
+  assert.match(manifest.stderr, new RegExp('subject: ' + image + '@' + digest));
+  assert.match(manifest.stderr, /missing: image digest manifest/);
 });
 
 test('image publication executes the exact main repair while preserving tagged source and fails closed if absent', (t) => {

@@ -452,11 +452,43 @@ jobs:
             --format json)
           # Certificates bind the protected-main workflow commit; the already
           # checked manifests bind the unchanged release-tag source commit.
+          # Failures name the subject and whether the attestation or the image
+          # digest is missing. Verifier stderr is not copied: it can carry tokens.
+          verify_provenance() {
+            local subject="$1" out="$2" err issuer
+            err="$(mktemp)"
+            if gh attestation verify "$subject" "${policy[@]}" >"$out" 2>"$err"; then
+              rm -f "$err"
+              return 0
+            fi
+            echo "provenance verification failed" >&2
+            echo "subject: ${subject}" >&2
+            if [[ "${RELEASE_IMAGE_DIGEST:-}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "digest: present ${RELEASE_IMAGE_DIGEST}" >&2
+            else
+              echo "digest: missing" >&2
+            fi
+            issuer="$(grep -m1 -oE 'expected Issuer to be https://[^ ,]+, got https://[^ ,]+' "$err" || true)"
+            if [[ -n "$issuer" ]]; then
+              echo "missing: attestation ${issuer}" >&2
+            elif grep -qiE 'no attestations found|failed to find any attestations' "$err"; then
+              echo "missing: attestation" >&2
+            else
+              echo "missing: attestation verification failed" >&2
+            fi
+            rm -f "$err"
+            return 1
+          }
           for artifact in dist/chefgroep-commander-*.tar.gz; do
-            gh attestation verify "$artifact" "${policy[@]}" > "dist/provenance-verification/$(basename "$artifact").json"
+            verify_provenance "$artifact" "dist/provenance-verification/$(basename "$artifact").json"
           done
-          gh attestation verify "oci://$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" "${policy[@]}" > dist/provenance-verification/image.json
-          docker manifest inspect "$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" > dist/provenance-verification/image-index.json
+          verify_provenance "oci://$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" dist/provenance-verification/image.json
+          if ! docker manifest inspect "$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" > dist/provenance-verification/image-index.json; then
+            echo "provenance verification failed" >&2
+            echo "subject: ${RELEASE_IMAGE}@${RELEASE_IMAGE_DIGEST:-missing}" >&2
+            echo "missing: image digest manifest" >&2
+            exit 1
+          fi
       - name: Save publication verification
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
