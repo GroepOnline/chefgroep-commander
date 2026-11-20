@@ -15,14 +15,14 @@ These are product-direction documents. [STRATEGY.md](STRATEGY.md) remains the ne
 
 ## Start here: choose the right workflow
 
-| What you want | Canonical starting point | Acceptance proof |
-| --- | --- | --- |
-| Inspect or execute on an enrolled device | [Operator alpha](docs/ALPHA-DELIVERY.md) + [Operating model](docs/OPERATING-MODEL.md) | Explicit device, policy denial tests and on-target result |
-| ChatGPT App connector | [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#5-client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client |
-| See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md) | Source/digest and honest offline/unknown states |
-| Provision a disposable sandbox | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md) | Real provider/owner/TTL/command/cleanup receipt |
-| Perform consent-bound GUI actions | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface) | Real desktop window/snapshot plus explicit approval |
-| Ship a release or replace the vendor | [Release](docs/RELEASE.md), [canary](docs/CANARY.md) and [migration](docs/MIGRATION.md) | Exact installed/running artifact, canary and rollback |
+| What you want                               | Canonical starting point                                                                                                     | Acceptance proof                                            |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Inspect or execute on an enrolled device    | [Operator alpha](docs/ALPHA-DELIVERY.md) + [Operating model](docs/OPERATING-MODEL.md)                                        | Explicit device, policy denial tests and on-target result   |
+| ChatGPT App connector                       | [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#5-client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client |
+| See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md)                              | Source/digest and honest offline/unknown states             |
+| Provision a disposable sandbox              | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md)                             | Real provider/owner/TTL/command/cleanup receipt             |
+| Perform consent-bound GUI actions           | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface)                                                     | Real desktop window/snapshot plus explicit approval         |
+| Ship a release or replace the vendor        | [Release](docs/RELEASE.md), [canary](docs/CANARY.md) and [migration](docs/MIGRATION.md)                                      | Exact installed/running artifact, canary and rollback       |
 
 The **[Documentation map](docs/COMMANDER-DOCS-INDEX.md)** organizes the architecture, source contracts, operator procedures and product plans. [Commander Operations](docs/COMMANDER-OPERATIONS.md) has tested local commands and the evidence ladder. [Product Vision](docs/PRODUCT-VISION.md) describes the future direction, not a currently shipped SaaS.
 
@@ -42,6 +42,26 @@ npm run check:convergence
 For one changed test file, use `node scripts/local-verify.mjs tests/<suite>/<file>.test.mjs`. Tests that commit inside a temporary Git repository must set `maintenance.auto=false` in that fixture: otherwise detached auto maintenance (Git 2.47+) can still be writing when cleanup runs, which shows up as `ENOTEMPTY` in CI ([solution note](.compound-engineering/artifacts/solutions/ci/git-auto-maintenance-races-fixture-cleanup.md)).
 
 The complete suite is `npm test`; native Rust acceptance is `cargo test --workspace --locked` on approved CI/fleet. Build success is not an installed source/digest match, and health metadata is not a complete ChatGPT-web acceptance. See [Operations](docs/COMMANDER-OPERATIONS.md).
+
+## Build
+
+The Node packages run directly from source; there is no compile or bundle step. Install from the lockfile:
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+```
+
+`--ignore-scripts` also skips `prepare`, so follow it with `npm run prepare` to install the Husky Git hooks (`.husky/pre-commit`, `.husky/pre-push`).
+
+The Cloudflare Worker is a separate dependency tree: `npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund`.
+
+The only compiled artifact is the native `commanderd` daemon, built on approved fleet/CI lanes with the Rust toolchain pinned by `rust-toolchain.toml`:
+
+```sh
+cargo build --release --locked -p commanderd
+```
+
+`bash scripts/cloud-agent-install.sh` runs the complete cloud-agent bootstrap (Node install plus this native build); `npm run doctor:cloud-agent` verifies the result.
 
 ## Purpose
 
