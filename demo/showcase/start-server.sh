@@ -52,8 +52,9 @@ tailscale set --ssh=true || { echo "failed to enable tailscale ssh"; exit 1; }
 if curl -sf -m 2 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
   echo "gateway already listening on 127.0.0.1:$PORT"
 else
+  # Absolute path keeps the cmdline unique enough to identify in cleanup.
   COMMANDER_MCP_TOKEN="$COMMANDER_MCP_TOKEN" COMMANDERD_BIN="$COMMANDERD_BIN" \
-    nohup node server.mjs >> "$LOG" 2>&1 &
+    nohup node "$PWD/server.mjs" >> "$LOG" 2>&1 &
   echo "$!" > "$DEMO_HOME/gateway.pid"
   echo "gateway pid $! — log: $LOG"
 fi

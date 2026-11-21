@@ -18,10 +18,10 @@ One-command reproduction of the recorded demo: a **headless client**
 
 ## Prerequisites
 
-| side              | needs                                                                                                                                                                               |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| server (desktop)  | node ≥ 20, `commanderd` binary (`cargo build --release -p commanderd` or `COMMANDERD_BIN=`), tailscale joined with `--ssh` (the script enables it), a logged-in GUI session on `:0` |
-| client (headless) | tailscale joined (any tag), `ssh`, `curl`, `python3`, node ≥ 20 for `run-demo.mjs`                                                                                                  |
+| side              | needs                                                                                                                                                                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| server (desktop)  | node ≥ 22.22.1 (the gateway imports `node:sqlite`), `curl`, `python3`, `openssl` (token generation), `commanderd` binary (`cargo build --release -p commanderd` or `COMMANDERD_BIN=`), tailscale joined with `--ssh` (the script enables it), a logged-in GUI session on `:0` |
+| client (headless) | tailscale joined (any tag), `ssh`, `curl`, `python3`, node ≥ 20 for `run-demo.mjs`                                                                                                           |
 
 ## Run it
 
@@ -34,7 +34,7 @@ One-command reproduction of the recorded demo: a **headless client**
 
 # 3 — on the client, scripted full walk (all 8 tools)
 COMMANDER_MCP_TOKEN=<token-from-step-1> node demo/showcase/run-demo.mjs
-#     writes ./evidence/<ts>/ with every JSON result, the screenshot and SUMMARY.md
+#     writes demo/showcase/evidence/<ts>/ with every JSON result, the screenshot and SUMMARY.md
 ```
 
 Or let an agent drive it — merge `opencode.mcp.json` into opencode's config
@@ -47,9 +47,9 @@ and paste the prompt from `PROMPT.md`; `devin mcp add` snippet included there.
 | 1     | MCP initialize + tools/list | gateway MCP transport, session handshake, 8-tool surface                     |
 | 2     | machine.devices             | device registry / routing                                                    |
 | 3–6   | machine.run                 | v2 exec path (`executable`+`argv`, stdin, env_overlay)                       |
-| 7–8   | machine.run × GUI           | visual actions: file manager + browser on the remote screen                  |
+| 7–8   | machine.run × GUI           | visual actions: file manager + browser on the remote screen (detached via `setsid --fork`) |
 | 9     | machine.screenshot          | screen capture returned to the client                                        |
-| 10–12 | machine.workspace           | identify/claim/read on a repo root                                           |
+| 10–12 | machine.workspace           | identify/claim/read on a repo root, then release the claim lease             |
 | 13–14 | machine.lease               | acquire/release on a real job_id                                             |
 | 15    | machine.service             | systemd user-unit status (policy-scoped)                                     |
 | 16–17 | machine.task                | agent task run — only when cursor/codex/cline is installed, else honest skip |
@@ -77,8 +77,15 @@ a real error exits non-zero.
 ```bash
 # client
 pkill -f "ssh.*-L.*18080:127.0.0.1:8081"
-# server
-pkill -f "demo/showcase/server.mjs"; rm -rf ~/commander-demo
+# server — the launcher records the pid it started in gateway.pid; only kill
+# it when that pid still belongs to the gateway (pids get recycled)
+pid="$(cat ~/commander-demo/gateway.pid 2>/dev/null)"
+if [ -n "$pid" ] && grep -aq 'demo/showcase/server\.mjs' "/proc/$pid/cmdline" 2>/dev/null; then
+  kill "$pid"
+else
+  pkill -f 'demo/showcase/server\.mjs'
+fi
+rm -rf ~/commander-demo
 ```
 
 Reference recordings (made on chef-free-gcp-01 ↔ this VM, 2026-11-16/17) are

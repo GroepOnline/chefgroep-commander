@@ -187,7 +187,23 @@ const launchGui = async (n, label, bins, arg) => {
       timeout_ms: 8000,
     });
     attempts.push({ bin, response: r });
-    if (!r.isError && !r.error && r.structuredContent?.exit_code === 0) {
+    if (r.error || !Number.isInteger(r.structuredContent?.exit_code) || r.structuredContent.exit_code !== 0) {
+      continue;
+    }
+    // setsid -f returns before the child execs — verify the app is actually
+    // alive (it may still fail on e.g. X auth). xdg-open delegates and exits
+    // legitimately, so its setsid result is the best signal available.
+    if (bin === 'xdg-open') {
+      opened = bin;
+      break;
+    }
+    const alive = await call('machine.run', {
+      device_id: device,
+      executable: '/usr/bin/pgrep',
+      argv: ['-f', `^${binPath}`],
+    });
+    attempts.push({ bin, liveness: alive });
+    if (alive.structuredContent?.exit_code === 0) {
       opened = bin;
       break;
     }
@@ -347,8 +363,10 @@ if (writeJob) {
     argv: ['cursor-agent', 'codex', 'cline'],
   });
   const found = (which.structuredContent?.stdout ?? '').trim();
-  if (which.error || which.isError) {
-    // The probe itself failed (RPC/launch error) — report it, don't skip.
+  // machine.run marks any nonzero exit isError — `which` exits 1 when ANY
+  // requested binary is missing, even when another was found. Only a run
+  // with no exit_code at all (RPC error / failed launch) is a real failure.
+  if (!Number.isInteger(which.structuredContent?.exit_code)) {
     fs.writeFileSync(path.join(out, 'step-16.json'), JSON.stringify(which, null, 2));
     summary.push({ n: 16, label: 'machine.task run', status: 'FAILED' });
     console.log('\n=== step 16: machine.task run → FAILED (which probe errored)');
