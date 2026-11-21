@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   collectAdvisoryIds,
@@ -105,8 +107,8 @@ test('collectAdvisoryIds fails closed on an unrecognised severity', () => {
   assert.equal(ids.get('GHSA-aaaa-1111-bbbb').severity, 'critical');
 });
 
-test('hasUnreadableHighAdvisory flags high+ and unknown severities only', () => {
-  assert.equal(hasUnreadableHighAdvisory(REPORT), true);
+test('hasUnreadableHighAdvisory flags unreadable high+ and unknown severities only', () => {
+  assert.equal(hasUnreadableHighAdvisory(REPORT), false);
   assert.equal(
     hasUnreadableHighAdvisory({
       vulnerabilities: { x: { severity: 'low', via: [{ name: 'x' }] } },
@@ -120,6 +122,59 @@ test('hasUnreadableHighAdvisory flags high+ and unknown severities only', () => 
     true
   );
   assert.equal(hasUnreadableHighAdvisory({ vulnerabilities: {} }), false);
+});
+
+test('unreadable advisories block even alongside readable advisories', () => {
+  for (const via of [[], [{ name: 'unknown' }], [null], ['missing'], [{ url: 42 }]]) {
+    const report = structuredClone(REPORT);
+    report.vulnerabilities.unknown = { severity: 'high', via };
+    assert.ok(collectAdvisoryIds(report).size > 0);
+    assert.equal(hasUnreadableHighAdvisory(report), true);
+  }
+  const report = structuredClone(REPORT);
+  report.vulnerabilities.picomatch.via.push({ name: 'picomatch' });
+  assert.equal(hasUnreadableHighAdvisory(report), true);
+});
+
+test('cyclic advisory references fail closed', () => {
+  assert.equal(
+    hasUnreadableHighAdvisory({
+      vulnerabilities: {
+        a: { severity: 'high', via: ['b'] },
+        b: { severity: 'high', via: ['a'] },
+      },
+    }),
+    true
+  );
+});
+
+test('CLI rejects mixed readable and unreadable reports without rejecting clean reports', () => {
+  const mixed = structuredClone(REPORT);
+  mixed.vulnerabilities.unknown = { severity: 'critical', via: [{ name: 'unknown' }] };
+  for (const [report, status] of [
+    [{ vulnerabilities: {} }, 0],
+    [REPORT, 0],
+    [mixed, 2],
+    [{ error: { code: 'EAUDIT' } }, 2],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), 'audit-cli-'));
+    writeFileSync(
+      join(dir, 'npm'),
+      `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify(report))});\n`,
+      { mode: 0o755 }
+    );
+    const result = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('../../scripts/ci/npm-audit-check.mjs', import.meta.url))],
+      {
+        cwd: dir,
+        env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` },
+        encoding: 'utf8',
+      }
+    );
+    assert.equal(result.status, status, result.stderr);
+    if (report === mixed) assert.match(result.stderr, /no readable id/);
+  }
 });
 
 test('unallowedIds blocks unlisted and expired advisories, passes valid ones', () => {
