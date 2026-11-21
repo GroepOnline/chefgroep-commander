@@ -197,13 +197,40 @@ const launchGui = async (n, label, bins, arg) => {
       opened = bin;
       break;
     }
-    const alive = await call('machine.run', {
-      device_id: device,
-      executable: '/usr/bin/pgrep',
-      argv: ['-f', `^${binPath}`],
-    });
-    attempts.push({ bin, liveness: alive });
-    if (alive.structuredContent?.exit_code === 0) {
+    // Launcher wrappers re-exec (chromium -> /usr/lib/chromium/chromium,
+    // google-chrome -> /opt/google/chrome/chrome), so a ^/usr/bin/<bin> cmdline
+    // match rejects successful handoffs. Our arg (dir/URL) survives exec in
+    // argv — probe for it, retrying while the app comes up, with a basename
+    // fallback for launchers that drop argv.
+    let alive = false;
+    const probes = [];
+    for (let i = 0; i < 3 && !alive; i++) {
+      if (i) {
+        await call('machine.run', {
+          device_id: device,
+          executable: '/usr/bin/sleep',
+          argv: ['1'],
+        });
+      }
+      const p = await call('machine.run', {
+        device_id: device,
+        executable: '/usr/bin/pgrep',
+        argv: ['-f', arg],
+      });
+      probes.push(p);
+      alive = p.structuredContent?.exit_code === 0;
+    }
+    if (!alive) {
+      const p = await call('machine.run', {
+        device_id: device,
+        executable: '/usr/bin/pgrep',
+        argv: ['-f', `(^|/)${bin}( |$)`],
+      });
+      probes.push(p);
+      alive = p.structuredContent?.exit_code === 0;
+    }
+    attempts.push({ bin, liveness: probes });
+    if (alive) {
       opened = bin;
       break;
     }
