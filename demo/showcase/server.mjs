@@ -25,11 +25,15 @@ const home = os.homedir();
 const demoHome = process.env.COMMANDER_DEMO_HOME ?? path.join(home, 'commander-demo');
 const deviceId = process.env.COMMANDER_DEMO_DEVICE ?? `${os.hostname()}-desktop`;
 const port = Number(process.env.COMMANDER_DEMO_PORT ?? 8081);
-const token = process.env.COMMANDER_MCP_TOKEN;
+const token = process.env.COMMANDER_MCP_TOKEN?.trim();
 const commanderd = process.env.COMMANDERD_BIN ?? path.join(repo, 'target', 'release', 'commanderd');
 
-if (!token) {
-  console.error('COMMANDER_MCP_TOKEN is required (generate one: openssl rand -hex 16)');
+// configuredBearerToken() trims again and maps blank input to "no auth" —
+// reject blank or whitespace-bearing tokens here so the gateway never comes
+// up anonymously by accident.
+if (!token || /\s/.test(token)) {
+  console.error('COMMANDER_MCP_TOKEN is required and must not contain whitespace');
+  console.error('(generate one: openssl rand -hex 16)');
   process.exit(2);
 }
 if (!fs.existsSync(commanderd)) {
@@ -78,7 +82,9 @@ const gateway = createGateway({
     ...process.env,
     DISPLAY: process.env.DISPLAY ?? ':0',
     XAUTHORITY: process.env.XAUTHORITY ?? path.join(home, '.Xauthority'),
-    XDG_SESSION_TYPE: process.env.XDG_SESSION_TYPE ?? 'x11',
+    // Never fabricate a session type: XDG_SESSION_TYPE is inherited via
+    // process.env when genuinely set; an unknown session must stay under the
+    // desktop-portal path (ADR-0008), not fall back to native X11 capture.
   },
 });
 const listening = await gateway.listen();

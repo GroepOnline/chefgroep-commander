@@ -2,15 +2,17 @@
 # start-server.sh — run on the VISUAL host (desktop with a GUI session).
 # Starts the showcase commander gateway on loopback and waits for /healthz.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 
 PORT="${COMMANDER_DEMO_PORT:-8081}"
 DEMO_HOME="${COMMANDER_DEMO_HOME:-$HOME/commander-demo}"
 LOG="$DEMO_HOME/gateway.log"
 
-command -v node >/dev/null || { echo "node >= 20 required"; exit 1; }
-node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)' \
-  || { echo "node >= 20 required (found $(node -v))"; exit 1; }
+# The gateway imports node:sqlite — the repo baseline is Node >=22.22.1.
+command -v node >/dev/null || { echo "node >= 22.22.1 required"; exit 1; }
+node -e 'const [a,b,c]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&(b>22||(b===22&&c>=1)))?0:1)' \
+  || { echo "node >= 22.22.1 required (found $(node -v)); the gateway needs node:sqlite"; exit 1; }
+command -v curl >/dev/null || { echo "curl required (healthz probe)"; exit 1; }
 
 COMMANDERD_BIN="${COMMANDERD_BIN:-$PWD/../../target/release/commanderd}"
 if [ ! -x "$COMMANDERD_BIN" ]; then
@@ -23,26 +25,36 @@ fi
 mkdir -p "$DEMO_HOME/state" "$DEMO_HOME/screens"
 chmod 700 "$DEMO_HOME/state" "$DEMO_HOME/screens"  # screenshot gate requires 0700
 
+TOKEN_FILE="$DEMO_HOME/token"
 if [ -z "${COMMANDER_MCP_TOKEN:-}" ]; then
-  COMMANDER_MCP_TOKEN="$(openssl rand -hex 16)"
-  echo "$COMMANDER_MCP_TOKEN" > "$DEMO_HOME/token"
-  chmod 600 "$DEMO_HOME/token"
-  echo "generated token -> $DEMO_HOME/token"
-else
-  echo "$COMMANDER_MCP_TOKEN" > "$DEMO_HOME/token"
-  chmod 600 "$DEMO_HOME/token"
+  # Reuse the saved token: a gateway already running keeps its original
+  # bearerToken in memory, so rotating the file would strand clients.
+  if [ -s "$TOKEN_FILE" ]; then
+    COMMANDER_MCP_TOKEN="$(tr -d '[:space:]' < "$TOKEN_FILE")"
+    echo "reusing token from $TOKEN_FILE"
+  else
+    command -v openssl >/dev/null \
+      || { echo "openssl required to generate a token (or export COMMANDER_MCP_TOKEN)"; exit 1; }
+    COMMANDER_MCP_TOKEN="$(openssl rand -hex 16)"
+    echo "generated token -> $TOKEN_FILE"
+  fi
 fi
+# Write owner-only from creation — no window where the bearer is world-readable.
+( umask 077; printf '%s\n' "$COMMANDER_MCP_TOKEN" > "$TOKEN_FILE" )
+chmod 600 "$TOKEN_FILE"
 
-# tailscale ssh must be ON so headless clients can reach this host.
-if command -v tailscale >/dev/null; then
-  tailscale set --ssh=true 2>/dev/null || true
-fi
+# tailscale ssh must be ON so headless clients can reach this host — without
+# it the tunnel cannot connect, so fail here instead of reporting "server up".
+command -v tailscale >/dev/null \
+  || { echo "tailscale required on the server (clients reach it via tailnet ssh)"; exit 1; }
+tailscale set --ssh=true || { echo "failed to enable tailscale ssh"; exit 1; }
 
 if curl -sf -m 2 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
   echo "gateway already listening on 127.0.0.1:$PORT"
 else
   COMMANDER_MCP_TOKEN="$COMMANDER_MCP_TOKEN" COMMANDERD_BIN="$COMMANDERD_BIN" \
     nohup node server.mjs >> "$LOG" 2>&1 &
+  echo "$!" > "$DEMO_HOME/gateway.pid"
   echo "gateway pid $! — log: $LOG"
 fi
 
