@@ -2,11 +2,12 @@
 // Dependency vulnerability gate with a time-boxed advisory allowlist.
 //
 // Runs `npm audit --json --audit-level=high` in the given directory (default
-// cwd), collects every GHSA advisory id behind high/critical vulnerabilities,
-// and fails unless each id is allowlisted in scripts/ci/audit-allowlist.json
-// with a matching package, a reported severity no higher than the allowlisted
-// ceiling, and a non-expired `expires` date. New or expired advisories fail
-// closed, exactly like a bare `npm audit --audit-level=high` would.
+// cwd), collects every advisory id (GHSA or npm source id) behind
+// high/critical vulnerabilities, and fails unless each id is allowlisted in
+// scripts/ci/audit-allowlist.json with a matching package, a reported severity
+// no higher than the allowlisted ceiling, and a non-expired `expires` date.
+// New, expired, unreadable or unrecognized advisories fail closed, exactly
+// like a bare `npm audit --audit-level=high` would.
 //
 // Usage: node scripts/ci/npm-audit-check.mjs [package-dir]
 import { execFileSync } from 'node:child_process';
@@ -19,27 +20,32 @@ const SEVERITY_ORDER = ['info', 'low', 'moderate', 'high', 'critical'];
 
 export function collectAdvisoryIds(report, minSeverity = 'high') {
   const minRank = SEVERITY_ORDER.indexOf(minSeverity);
-  const ids = new Map(); // ghsa -> { packages: Set, severity: highest reported }
+  const ids = new Map(); // advisory id -> { packages: Set, severity: highest reported }
   const vulns = report?.vulnerabilities ?? {};
   for (const [name, vuln] of Object.entries(vulns)) {
     const vulnRank = SEVERITY_ORDER.indexOf(vuln.severity ?? 'info');
-    if (vulnRank < minRank) continue;
+    // Recognised severities below the bar are skipped; an unrecognised
+    // severity is treated as the highest rank, never as absent.
+    if (vulnRank >= 0 && vulnRank < minRank) continue;
+    const baseRank = vulnRank < 0 ? SEVERITY_ORDER.length - 1 : vulnRank;
     for (const via of vuln.via ?? []) {
       if (typeof via !== 'object' || via === null) continue;
       const url = via.url ?? '';
       const match = url.match(/GHSA-[0-9a-z]+-[0-9a-z]+-[0-9a-z]+/i);
-      const ghsa = match ? match[0] : via.source;
-      if (!ghsa || !/^GHSA-/i.test(ghsa)) continue;
+      // Non-GHSA advisories keep their npm source id: unrecognized entries
+      // stay blockers instead of being silently dropped.
+      const id = match ? match[0] : via.source != null ? String(via.source) : null;
+      if (!id) continue;
       const pkg = typeof via.name === 'string' ? via.name : name;
       // The advisory's own severity is authoritative; a via entry that omits
       // it or carries an unknown value inherits the vulnerability severity,
-      // which the min-rank filter above already validated.
+      // which the rank handling above already validated.
       const viaRank = SEVERITY_ORDER.indexOf(via.severity);
-      const sevRank = viaRank >= 0 ? viaRank : vulnRank;
+      const sevRank = viaRank >= 0 ? viaRank : baseRank;
       const severity = SEVERITY_ORDER[sevRank];
-      const cur = ids.get(ghsa);
+      const cur = ids.get(id);
       if (!cur) {
-        ids.set(ghsa, { packages: new Set([pkg]), severity });
+        ids.set(id, { packages: new Set([pkg]), severity });
       } else {
         cur.packages.add(pkg);
         if (sevRank > SEVERITY_ORDER.indexOf(cur.severity)) cur.severity = severity;
@@ -47,6 +53,15 @@ export function collectAdvisoryIds(report, minSeverity = 'high') {
     }
   }
   return ids;
+}
+
+/** True when a high/critical vulnerability produced no advisory id at all. */
+export function hasUnreadableHighAdvisory(report, minSeverity = 'high') {
+  const minRank = SEVERITY_ORDER.indexOf(minSeverity);
+  return Object.values(report?.vulnerabilities ?? {}).some((vuln) => {
+    const rank = SEVERITY_ORDER.indexOf(vuln.severity ?? 'info');
+    return rank < 0 || rank >= minRank;
+  });
 }
 
 export function loadAllowlist(path) {
@@ -122,14 +137,20 @@ function main() {
   const { report, exitCode } = runAudit(dir);
   if (
     report?.error ||
-    (exitCode !== 0 &&
-      (!report?.vulnerabilities || Object.keys(report.vulnerabilities).length === 0))
+    !report?.vulnerabilities ||
+    typeof report.vulnerabilities !== 'object' ||
+    (exitCode !== 0 && Object.keys(report.vulnerabilities).length === 0)
   ) {
     console.error(`npm-audit-check: audit failed (exit=${exitCode}) in ${dir}`);
     process.exit(2);
   }
   const ids = collectAdvisoryIds(report);
   if (ids.size === 0) {
+    // A high entry whose id cannot be read must block, not read as "clean".
+    if (hasUnreadableHighAdvisory(report)) {
+      console.error(`npm-audit-check: high/critical advisory with no readable id in ${dir}`);
+      process.exit(2);
+    }
     console.log(`npm-audit-check: clean (no high/critical advisories) in ${dir}`);
     return;
   }
