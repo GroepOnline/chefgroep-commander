@@ -4,9 +4,9 @@
 // Runs `npm audit --json --audit-level=high` in the given directory (default
 // cwd), collects every GHSA advisory id behind high/critical vulnerabilities,
 // and fails unless each id is allowlisted in scripts/ci/audit-allowlist.json
-// with a matching package, sufficient severity, and a non-expired `expires`
-// date. New or expired advisories fail closed, exactly like a bare
-// `npm audit --audit-level=high` would.
+// with a matching package, a reported severity no higher than the allowlisted
+// ceiling, and a non-expired `expires` date. New or expired advisories fail
+// closed, exactly like a bare `npm audit --audit-level=high` would.
 //
 // Usage: node scripts/ci/npm-audit-check.mjs [package-dir]
 import { execFileSync } from 'node:child_process';
@@ -19,11 +19,11 @@ const SEVERITY_ORDER = ['info', 'low', 'moderate', 'high', 'critical'];
 
 export function collectAdvisoryIds(report, minSeverity = 'high') {
   const minRank = SEVERITY_ORDER.indexOf(minSeverity);
-  const ids = new Map(); // ghsa -> Set of package names that reach it
+  const ids = new Map(); // ghsa -> { packages: Set, severity: highest reported }
   const vulns = report?.vulnerabilities ?? {};
   for (const [name, vuln] of Object.entries(vulns)) {
-    const rank = SEVERITY_ORDER.indexOf(vuln.severity ?? 'info');
-    if (rank < minRank) continue;
+    const vulnRank = SEVERITY_ORDER.indexOf(vuln.severity ?? 'info');
+    if (vulnRank < minRank) continue;
     for (const via of vuln.via ?? []) {
       if (typeof via !== 'object' || via === null) continue;
       const url = via.url ?? '';
@@ -31,8 +31,19 @@ export function collectAdvisoryIds(report, minSeverity = 'high') {
       const ghsa = match ? match[0] : via.source;
       if (!ghsa || !/^GHSA-/i.test(ghsa)) continue;
       const pkg = typeof via.name === 'string' ? via.name : name;
-      if (!ids.has(ghsa)) ids.set(ghsa, new Set());
-      ids.get(ghsa).add(pkg);
+      // The advisory's own severity is authoritative; a via entry that omits
+      // it or carries an unknown value inherits the vulnerability severity,
+      // which the min-rank filter above already validated.
+      const viaRank = SEVERITY_ORDER.indexOf(via.severity);
+      const sevRank = viaRank >= 0 ? viaRank : vulnRank;
+      const severity = SEVERITY_ORDER[sevRank];
+      const cur = ids.get(ghsa);
+      if (!cur) {
+        ids.set(ghsa, { packages: new Set([pkg]), severity });
+      } else {
+        cur.packages.add(pkg);
+        if (sevRank > SEVERITY_ORDER.indexOf(cur.severity)) cur.severity = severity;
+      }
     }
   }
   return ids;
@@ -49,18 +60,39 @@ export function loadAllowlist(path) {
         severity: e.severity ?? 'high',
         reason: e.reason ?? '',
         expires: e.expires,
-        expired: !(typeof e.expires === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(e.expires) && e.expires >= today),
+        expired: !(
+          typeof e.expires === 'string' &&
+          /^\d{4}-\d{2}-\d{2}$/.test(e.expires) &&
+          e.expires >= today
+        ),
       },
-    ]),
+    ])
   );
 }
 
 export function unallowedIds(ghsaToPkgs, allowlist) {
   const blocked = [];
-  for (const [id, pkgs] of ghsaToPkgs) {
+  for (const [id, info] of ghsaToPkgs) {
     const entry = allowlist.get(id);
-    if (!entry || entry.expired || ![...pkgs].every((p) => entry.packages.has(p))) {
-      blocked.push({ id, pkgs: [...pkgs], reason: entry?.expired ? 'allowlist entry expired' : 'not allowlisted' });
+    const pkgs = [...info.packages];
+    if (!entry || entry.expired || !pkgs.every((p) => entry.packages.has(p))) {
+      blocked.push({
+        id,
+        pkgs,
+        reason: entry?.expired ? 'allowlist entry expired' : 'not allowlisted',
+      });
+      continue;
+    }
+    // The allowlist approves suppression only up to its recorded severity: an
+    // advisory re-rated higher must block again instead of riding the exception.
+    const reportRank = SEVERITY_ORDER.indexOf(info.severity);
+    const allowedRank = SEVERITY_ORDER.indexOf(entry.severity ?? '');
+    if (reportRank < 0 || reportRank > allowedRank) {
+      blocked.push({
+        id,
+        pkgs,
+        reason: `severity ${info.severity ?? 'unknown'} exceeds allowlisted ${entry.severity}`,
+      });
     }
   }
   return blocked;
@@ -88,7 +120,11 @@ export function runAudit(dir) {
 function main() {
   const dir = process.argv[2] ? join(process.cwd(), process.argv[2]) : repoRoot;
   const { report, exitCode } = runAudit(dir);
-  if (report?.error || (exitCode !== 0 && (!report?.vulnerabilities || Object.keys(report.vulnerabilities).length === 0))) {
+  if (
+    report?.error ||
+    (exitCode !== 0 &&
+      (!report?.vulnerabilities || Object.keys(report.vulnerabilities).length === 0))
+  ) {
     console.error(`npm-audit-check: audit failed (exit=${exitCode}) in ${dir}`);
     process.exit(2);
   }
@@ -102,7 +138,9 @@ function main() {
   const allowed = [...ids.keys()].filter((id) => !blocked.some((b) => b.id === id));
   for (const id of allowed) {
     const e = allowlist.get(id);
-    console.log(`npm-audit-check: allowlisted ${id} (expires ${e.expires}) — ${e.reason.slice(0, 120)}`);
+    console.log(
+      `npm-audit-check: allowlisted ${id} (expires ${e.expires}) — ${e.reason.slice(0, 120)}`
+    );
   }
   if (blocked.length) {
     for (const b of blocked) {
@@ -110,7 +148,9 @@ function main() {
     }
     process.exit(1);
   }
-  console.log(`npm-audit-check: ${allowed.length} advisory(ies) allowlisted, gate passed in ${dir}`);
+  console.log(
+    `npm-audit-check: ${allowed.length} advisory(ies) allowlisted, gate passed in ${dir}`
+  );
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) main();

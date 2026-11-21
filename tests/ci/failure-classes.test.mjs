@@ -227,6 +227,37 @@ test('countClasses aggregates per class and recurringClasses applies the second-
   assert.deepEqual(recurringClasses(entries, 3), []);
 });
 
+test('countClasses windows follow run_at, the actual failure time', () => {
+  // ts is the ledger receipt stamp; run_at is when the CI run happened. A
+  // backfilled row is received late but must not stretch the window.
+  const entries = [
+    { class: 'a/b', run_id: 1, ts: '2026-11-01T00:00:00Z', run_at: '2026-10-30T00:00:00Z' },
+    { class: 'a/b', run_id: 2, ts: '2026-11-02T00:00:00Z', run_at: '2026-10-31T00:00:00Z' },
+    { class: 'a/b', run_id: 3, ts: '2026-11-03T00:00:00Z' }, // no run_at: ts fallback
+  ];
+  const [cls] = countClasses(entries);
+  assert.equal(cls.first, '2026-10-30T00:00:00Z');
+  assert.equal(cls.last, '2026-11-03T00:00:00Z');
+});
+
+test('recurringClasses never promotes the merge-gate roll-up', () => {
+  // AGENTS.md: merge-gate is the roll-up, never the class — it fails whenever
+  // any mandatory lane fails, so it stays out of the actionable recurring set.
+  const entries = [
+    { class: 'merge-gate/Require every mandatory job to succeed', run_id: 1 },
+    { class: 'merge-gate/Require every mandatory job to succeed', run_id: 2 },
+    { class: 'q/s', run_id: 1 },
+    { class: 'q/s', run_id: 2 },
+  ];
+  assert.deepEqual(
+    recurringClasses(entries).map((c) => c.class),
+    ['q/s']
+  );
+  // The roll-up still appears in the per-class counts: it is recorded, just
+  // not actionable.
+  assert.equal(countClasses(entries)[0].class, 'merge-gate/Require every mandatory job to succeed');
+});
+
 const ledgerIssue = (number, cls, extra = {}) => ({
   number,
   title: issueTitle(cls),
