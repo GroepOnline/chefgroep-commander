@@ -206,6 +206,43 @@ test('unallowedIds blocks unlisted and expired advisories, passes valid ones', (
   assert.match(expired[0].reason, /expired/);
 });
 
+test('allowlist expiry requires a real calendar date', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'allowlist-calendar-'));
+  const file = join(dir, 'allowlist.json');
+  const cases = [
+    ['2999-01-01', false],
+    ['2996-02-29', false],
+    ['2400-02-29', false],
+    ['2999-02-29', true],
+    ['2100-02-29', true],
+    ['2999-04-31', true],
+    ['2999-00-01', true],
+    ['2999-13-01', true],
+    ['2999-12-32', true],
+    ['2999-01-00', true],
+    ['2999-1-01', true],
+    ['', true],
+    [null, true],
+    [undefined, true],
+    [29990101, true],
+    ['2000-02-29', true],
+  ];
+  writeFileSync(
+    file,
+    JSON.stringify({
+      advisories: cases.map(([expires], index) => ({
+        id: String(index),
+        package: 'pkg',
+        expires,
+      })),
+    })
+  );
+  const entries = loadAllowlist(file);
+  cases.forEach(([expires, expired], index) => {
+    assert.equal(entries.get(String(index)).expired, expired, String(expires));
+  });
+});
+
 test('unallowedIds enforces the allowlisted severity ceiling', () => {
   const dir = mkdtempSync(join(tmpdir(), 'allowlist-sev-'));
   const file = join(dir, 'allowlist.json');

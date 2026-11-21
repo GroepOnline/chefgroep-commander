@@ -82,6 +82,12 @@ export function hasUnreadableHighAdvisory(report, minSeverity = 'high') {
   });
 }
 
+function isCalendarDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 export function loadAllowlist(path) {
   const entries = JSON.parse(readFileSync(path, 'utf8')).advisories ?? [];
   const today = new Date().toISOString().slice(0, 10);
@@ -93,11 +99,7 @@ export function loadAllowlist(path) {
         severity: e.severity ?? 'high',
         reason: e.reason ?? '',
         expires: e.expires,
-        expired: !(
-          typeof e.expires === 'string' &&
-          /^\d{4}-\d{2}-\d{2}$/.test(e.expires) &&
-          e.expires >= today
-        ),
+        expired: !(isCalendarDate(e.expires) && e.expires >= today),
       },
     ])
   );
