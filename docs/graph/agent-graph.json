@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "c221104a9e6e450eb3eda587317503138ac086039e6e5f2eabac7e45dcb5e790",
+  "input_sha256": "370e8a210fbe2de5b007b19d2ffceb2924a835be754d57ef44720bd4c66d643c",
   "source_files": 178,
-  "test_files": 225,
+  "test_files": 226,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -2115,6 +2115,14 @@
       "label": "screen/capture.test.mjs",
       "kind": "test",
       "source": "tests/screen/capture.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/skills/arena-drift-check.test.mjs",
+      "label": "skills/arena-drift-check.test.mjs",
+      "kind": "test",
+      "source": "tests/skills/arena-drift-check.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
