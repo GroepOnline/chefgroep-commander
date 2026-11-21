@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   collectAdvisoryIds,
@@ -105,8 +107,8 @@ test('collectAdvisoryIds fails closed on an unrecognised severity', () => {
   assert.equal(ids.get('GHSA-aaaa-1111-bbbb').severity, 'critical');
 });
 
-test('hasUnreadableHighAdvisory flags high+ and unknown severities only', () => {
-  assert.equal(hasUnreadableHighAdvisory(REPORT), true);
+test('hasUnreadableHighAdvisory flags unreadable high+ and unknown severities only', () => {
+  assert.equal(hasUnreadableHighAdvisory(REPORT), false);
   assert.equal(
     hasUnreadableHighAdvisory({
       vulnerabilities: { x: { severity: 'low', via: [{ name: 'x' }] } },
@@ -120,6 +122,59 @@ test('hasUnreadableHighAdvisory flags high+ and unknown severities only', () => 
     true
   );
   assert.equal(hasUnreadableHighAdvisory({ vulnerabilities: {} }), false);
+});
+
+test('unreadable advisories block even alongside readable advisories', () => {
+  for (const via of [[], [{ name: 'unknown' }], [null], ['missing'], [{ url: 42 }]]) {
+    const report = structuredClone(REPORT);
+    report.vulnerabilities.unknown = { severity: 'high', via };
+    assert.ok(collectAdvisoryIds(report).size > 0);
+    assert.equal(hasUnreadableHighAdvisory(report), true);
+  }
+  const report = structuredClone(REPORT);
+  report.vulnerabilities.picomatch.via.push({ name: 'picomatch' });
+  assert.equal(hasUnreadableHighAdvisory(report), true);
+});
+
+test('cyclic advisory references fail closed', () => {
+  assert.equal(
+    hasUnreadableHighAdvisory({
+      vulnerabilities: {
+        a: { severity: 'high', via: ['b'] },
+        b: { severity: 'high', via: ['a'] },
+      },
+    }),
+    true
+  );
+});
+
+test('CLI rejects mixed readable and unreadable reports without rejecting clean reports', () => {
+  const mixed = structuredClone(REPORT);
+  mixed.vulnerabilities.unknown = { severity: 'critical', via: [{ name: 'unknown' }] };
+  for (const [report, status] of [
+    [{ vulnerabilities: {} }, 0],
+    [REPORT, 0],
+    [mixed, 2],
+    [{ error: { code: 'EAUDIT' } }, 2],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), 'audit-cli-'));
+    writeFileSync(
+      join(dir, 'npm'),
+      `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify(report))});\n`,
+      { mode: 0o755 }
+    );
+    const result = spawnSync(
+      process.execPath,
+      [fileURLToPath(new URL('../../scripts/ci/npm-audit-check.mjs', import.meta.url))],
+      {
+        cwd: dir,
+        env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}` },
+        encoding: 'utf8',
+      }
+    );
+    assert.equal(result.status, status, result.stderr);
+    if (report === mixed) assert.match(result.stderr, /no readable id/);
+  }
 });
 
 test('unallowedIds blocks unlisted and expired advisories, passes valid ones', () => {
@@ -149,6 +204,43 @@ test('unallowedIds blocks unlisted and expired advisories, passes valid ones', (
   );
   assert.equal(expired.length, 1);
   assert.match(expired[0].reason, /expired/);
+});
+
+test('allowlist expiry requires a real calendar date', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'allowlist-calendar-'));
+  const file = join(dir, 'allowlist.json');
+  const cases = [
+    ['2999-01-01', false],
+    ['2996-02-29', false],
+    ['2400-02-29', false],
+    ['2999-02-29', true],
+    ['2100-02-29', true],
+    ['2999-04-31', true],
+    ['2999-00-01', true],
+    ['2999-13-01', true],
+    ['2999-12-32', true],
+    ['2999-01-00', true],
+    ['2999-1-01', true],
+    ['', true],
+    [null, true],
+    [undefined, true],
+    [29990101, true],
+    ['2000-02-29', true],
+  ];
+  writeFileSync(
+    file,
+    JSON.stringify({
+      advisories: cases.map(([expires], index) => ({
+        id: String(index),
+        package: 'pkg',
+        expires,
+      })),
+    })
+  );
+  const entries = loadAllowlist(file);
+  cases.forEach(([expires, expired], index) => {
+    assert.equal(entries.get(String(index)).expired, expired, String(expires));
+  });
 });
 
 test('unallowedIds enforces the allowlisted severity ceiling', () => {
