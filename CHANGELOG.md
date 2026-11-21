@@ -13,6 +13,9 @@
   with the live branch/PR audit and the wave plan; work claimed by Devin session
   `devin-74a784eb` (Linear 1GR-988, Notion "Estate Consolidatie — Plan
   2026-11-16").
+- **Estate consolidation (wave 1)**: 16 cherry-verified stale refs verwijderd;
+  `ci-failures/` ledger-data gearchiveerd op deze branch en de
+  `ci-failure-ledger` ref verwijderd (1GR-988).
 
 ## 0.3.0
 
@@ -113,4 +116,3 @@ Genesis bootstrap release.
 - Upstream donor baseline pin: Desktop Commander v0.2.47 (CHE-161, #1).
 - Baseline architecture, security model, and execution roadmap definition (ADR-0001 through ADR-0004).
 - Rollback target: none (Genesis).
-- Wave 1 branch-prune: 16 cherry-verified refs verwijderd; `ci-failure-ledger` hold (unieke ledger-data).

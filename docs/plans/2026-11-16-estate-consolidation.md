@@ -17,7 +17,7 @@ Notion: "Estate Consolidatie — Plan 2026-11-16" onder Registers. Linear: 1GR-9
 
 ## Grenzen
 
-Geen force-push, geen merge zonder groene exact-head gates, geen ref-verwijdering zonder classificatie + Joep-go. Workers mergen nooit; dirigent squash-merged alleen onder `docs/adr/2026-08-18-agent-merge-authority.md`.
+Geen force-push, geen merge zonder groene exact-head gates, geen ref-verwijdering zonder classificatie + Joep-go. Workers mergen nooit; merges blijven een Joep-besluit (in deze repo bestaat geen merge-authority ADR).
 
 ## Wave 1 uitgevoerd (16-11, zelfde PR)
 
@@ -28,9 +28,11 @@ Hold: `ci-failure-ledger` — bevat unieke `ci-failures/` ledger-data die niet o
 
 Bewaard: 4 branches achter open PR's (#528, #530, #532, #534) + deze PR-branch.
 
+Volgorde-noot: de ref-opschoning (16-11) voltrok vóór de open-PR-triage (17-11), andersom dan Plan-stap 2 voorschreef. De safeguard is materieel wel gevolgd: alleen refs die patch-equivalent in main zijn via `git cherry` én niet aan een open PR hangen werden verwijderd; de open-PR-triage van 17-11 betrof merge-readiness, niet ref-besparing.
+
 ## Wave 1b — ledger-hold opgelost (16-11, Joep-go)
 
-`ci-failures/` ledger-data gearchiveerd op deze branch (commit `chore(consolidation): archive ci-failures ledger`); ref `ci-failure-ledger` daarna verwijderd. Eindstand remote: `main` + 4 open-PR branches + deze PR.
+`ci-failures/` ledger-data gearchiveerd op deze branch (commit `chore(consolidation): archive ci-failures ledger`); ref `ci-failure-ledger` daarna verwijderd. Let op: de `CI failure ledger` workflow draait hourly (`cron '23 * * * *'`, plus per `workflow_run`) en maakt de ref bij een run automatisch opnieuw aan — de remote-eindstand is dus tijdelijk zolang de workflow actief is. Stand ten tijde van schrijven: `main` + 4 open-PR branches + deze PR.
 
 ## Wave 1b — open-PR triage (2026-11-17)
 
