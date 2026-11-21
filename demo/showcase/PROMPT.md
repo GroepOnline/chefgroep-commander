@@ -15,7 +15,11 @@ GUI apps you launch appear on its screen.
 Do these steps in order and show me each result:
 
 1. machine.devices — list devices, remember the device_id.
-2. machine.run — printenv HOME, then mkdir -p ~/Desktop/commander-demo.
+2. machine.run — printenv HOME; probe which of $HOME/Desktop or
+   $HOME/Bureaublad exists (argv is literal — ~ is never shell-expanded, so
+   build every path from the absolute HOME value), then mkdir -p a
+   commander-demo folder under the existing one, falling back to
+   $HOME/commander-demo.
 3. machine.run — write a file hello.txt into that folder via tee + stdin.
 4. machine.run — git init the folder, then open it in a file manager
    (try dolphin, nautilus, xdg-open — env_overlay DISPLAY=":0").

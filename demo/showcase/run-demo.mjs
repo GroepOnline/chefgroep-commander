@@ -4,25 +4,28 @@
 //
 //   COMMANDER_MCP_TOKEN=… node run-demo.mjs [--url http://127.0.0.1:18080/mcp]
 //
-// Writes ./evidence/<timestamp>/{step-NN-*.json, screenshot.png, SUMMARY.md}
-// and exits non-zero on the first *unexpected* failure. Steps that depend on
-// optional host features (agent binaries, specific systemd units, a GUI app)
-// are reported as `skipped` with the reason — an honest skip is not a failure.
+// Writes demo/showcase/evidence/<timestamp>/{step-NN-*.json, screenshot.png,
+// SUMMARY.md} and exits non-zero on the first *unexpected* failure. Steps that
+// depend on optional host features (agent binaries, specific systemd units, a
+// GUI app) are reported as `skipped` — an honest skip is not a failure.
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
+import { fileURLToPath } from 'node:url';
 
 const url = process.argv.includes('--url')
   ? process.argv[process.argv.indexOf('--url') + 1]
   : (process.env.MCP_URL ?? 'http://127.0.0.1:18080/mcp');
-const token = process.env.COMMANDER_MCP_TOKEN;
+const token = process.env.COMMANDER_MCP_TOKEN?.trim();
 if (!token) {
   console.error('set COMMANDER_MCP_TOKEN (see $DEMO_HOME/token on the server)');
   process.exit(2);
 }
 
 const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-const out = path.join(process.cwd(), 'evidence', stamp);
+// Anchor to the script dir, not cwd: the documented repo-root invocation would
+// otherwise drop evidence in <repo>/evidence, which nothing ignores.
+const here = path.dirname(fileURLToPath(import.meta.url));
+const out = path.join(here, 'evidence', stamp);
 fs.mkdirSync(out, { recursive: true });
 
 const summary = [];
@@ -86,7 +89,12 @@ await step(1, 'MCP initialize + tools/list (expect 8 tools)', async () => {
   });
   await rpc('notifications/initialized', {}, true);
   const list = await rpc('tools/list', {});
-  return { init: init.result ?? init, tools: (list.result?.tools ?? []).map((t) => t.name) };
+  const tools = (list.result?.tools ?? []).map((t) => t.name);
+  const error =
+    init.error ??
+    list.error ??
+    (tools.length === 8 ? null : `expected 8 tools, got ${tools.length}`);
+  return { ...(error ? { error } : {}), init: init.result ?? init, tools };
 });
 
 // --- discovery -------------------------------------------------------------
@@ -104,10 +112,30 @@ const homeR = await step(3, 'machine.run printenv HOME (discover server paths)',
   call('machine.run', { device_id: device, executable: '/usr/bin/printenv', argv: ['HOME'] })
 );
 const serverHome = (homeR.structuredContent?.stdout ?? '').trim() || null;
+// server.mjs allowlists the desktop dir that exists at gateway start
+// (~/Desktop or ~/Bureaublad) plus COMMANDER_DEMO_HOME (~/commander-demo),
+// which is always allowed. Probe for an existing desktop dir — argv is
+// literal, ~ is never expanded — and fall back to demo home so workspace
+// steps do not hit POLICY_DENIED on localized or headless hosts.
+let demoBase = serverHome ? `${serverHome}/commander-demo` : null;
+for (const d of ['Desktop', 'Bureaublad']) {
+  if (!serverHome) break;
+  const probe = await call('machine.run', {
+    device_id: device,
+    executable: '/usr/bin/test',
+    argv: ['-d', `${serverHome}/${d}`],
+  });
+  fs.writeFileSync(
+    path.join(out, `probe-desktop-${d.toLowerCase()}.json`),
+    JSON.stringify(probe, null, 2)
+  );
+  if (probe.structuredContent?.exit_code === 0) {
+    demoBase = `${serverHome}/${d}`;
+    break;
+  }
+}
 const demoDir =
-  process.env.SERVER_DEMO_DIR ??
-  (serverHome ? `${serverHome}/Desktop/commander-demo` : null) ??
-  'commander-demo';
+  process.env.SERVER_DEMO_DIR ?? (demoBase ? `${demoBase}/commander-demo` : 'commander-demo');
 console.log(`  server home: ${serverHome}; demo dir: ${demoDir}`);
 
 // --- visible actions --------------------------------------------------------
@@ -129,47 +157,62 @@ await step(6, `machine.run git init in ${demoDir} (workspace-ready)`, () =>
   call('machine.run', { device_id: device, executable: '/usr/bin/git', argv: ['init', demoDir] })
 );
 
-{
-  const openers = ['dolphin', 'nautilus', 'nemo', 'thunar', 'xdg-open'];
+// GUI apps stay alive while their window is open, so machine.run would block
+// on them until the timeout kills the whole process group. Probe -x first,
+// then launch via setsid --fork: the run itself exits immediately and the GUI
+// process lives on in its own session, surviving until the screenshot.
+const launchGui = async (n, label, bins, arg) => {
+  const attempts = [];
   let opened = null;
-  for (const bin of openers) {
+  for (const bin of bins) {
+    const binPath = `/usr/bin/${bin}`;
+    const probe = await call('machine.run', {
+      device_id: device,
+      executable: '/usr/bin/test',
+      argv: ['-x', binPath],
+    });
+    if (probe.structuredContent?.exit_code !== 0) {
+      attempts.push({
+        bin,
+        skipped: probe.error || probe.isError ? 'probe failed' : 'not installed',
+        probe,
+      });
+      continue;
+    }
     const r = await call('machine.run', {
       device_id: device,
-      executable: `/usr/bin/${bin}`,
-      argv: [demoDir],
+      executable: '/usr/bin/setsid',
+      argv: ['--fork', binPath, arg],
       env_overlay: { DISPLAY: ':0' },
       timeout_ms: 8000,
     });
-    if (!r.isError && r.structuredContent?.exit_code === 0) {
+    attempts.push({ bin, response: r });
+    if (!r.isError && !r.error && r.structuredContent?.exit_code === 0) {
       opened = bin;
       break;
     }
   }
-  if (opened)
-    summary.push({ n: 7, label: `open file manager on ${demoDir}`, status: `ok (${opened})` });
-  else skip(7, 'open file manager', `no GUI opener found (tried ${openers.join(', ')})`);
-}
+  fs.writeFileSync(
+    path.join(out, `step-${String(n).padStart(2, '0')}.json`),
+    JSON.stringify({ opened, attempts }, null, 2)
+  );
+  if (opened) summary.push({ n, label, status: `ok (${opened})` });
+  else skip(n, label, `none found/launchable (tried ${bins.join(', ')})`);
+};
 
-{
-  const browsers = ['google-chrome', 'chromium', 'firefox', 'xdg-open'];
-  let opened = null;
-  for (const bin of browsers) {
-    const r = await call('machine.run', {
-      device_id: device,
-      executable: `/usr/bin/${bin}`,
-      argv: ['https://auth.chefgroep.nl/.well-known/openid-configuration'],
-      env_overlay: { DISPLAY: ':0' },
-      timeout_ms: 8000,
-    });
-    if (!r.isError && r.structuredContent?.exit_code === 0) {
-      opened = bin;
-      break;
-    }
-  }
-  if (opened)
-    summary.push({ n: 8, label: 'open browser to auth discovery doc', status: `ok (${opened})` });
-  else skip(8, 'open browser', `no browser found (tried ${browsers.join(', ')})`);
-}
+await launchGui(7, `open file manager on ${demoDir}`, [
+  'dolphin',
+  'nautilus',
+  'nemo',
+  'thunar',
+  'xdg-open',
+], demoDir);
+await launchGui(8, 'open browser to auth discovery doc', [
+  'google-chrome',
+  'chromium',
+  'firefox',
+  'xdg-open',
+], 'https://auth.chefgroep.nl/.well-known/openid-configuration');
 
 // --- screenshots ------------------------------------------------------------
 const shot = await step(9, 'machine.screenshot — capture the desktop', () =>
@@ -201,6 +244,21 @@ await step(12, 'machine.workspace read hello-from-client.txt', () =>
     path: 'hello-from-client.txt',
   })
 );
+
+// The claim lease otherwise stays active for its default TTL and blocks other
+// owners' mutations on this workspace; release it once the reads are done.
+const wsLeaseId = ws.structuredContent?.lease?.lease_id;
+if (wsLeaseId) {
+  await step('12b', 'machine.workspace release claim lease', () =>
+    call('machine.workspace', {
+      device_id: device,
+      action: 'release',
+      root: demoDir,
+      owner_id: 'commander-showcase',
+      lease_id: wsLeaseId,
+    })
+  );
+}
 
 // --- lease on a real job -----------------------------------------------------
 if (writeJob) {
@@ -246,6 +304,7 @@ if (writeJob) {
     })),
   ];
   let done = false;
+  const errors = [];
   for (const { scope, unit } of probes) {
     const r = await call('machine.service', {
       device_id: device,
@@ -265,13 +324,19 @@ if (writeJob) {
       done = true;
       break;
     }
+    errors.push({ scope, unit, response: r });
   }
-  if (!done)
-    skip(
-      15,
-      'machine.service status',
-      'no probe unit found on the host (tried commanderd/dbus/ssh/cron, user+system)'
+  if (!done) {
+    // A missing unit answers cleanly (LoadState=not-found), so reaching here
+    // means every probe hit a policy/controller error — that is a FAILED
+    // read-only check, not an honest skip.
+    fs.writeFileSync(
+      path.join(out, 'step-15.json'),
+      JSON.stringify({ errors }, null, 2)
     );
+    summary.push({ n: 15, label: 'machine.service status', status: 'FAILED' });
+    console.log('\n=== step 15: machine.service status → FAILED (all probes errored)');
+  }
 }
 
 // --- task (agent-type dependent) ----------------------------------------------
@@ -282,7 +347,12 @@ if (writeJob) {
     argv: ['cursor-agent', 'codex', 'cline'],
   });
   const found = (which.structuredContent?.stdout ?? '').trim();
-  if (!found) {
+  if (which.error || which.isError) {
+    // The probe itself failed (RPC/launch error) — report it, don't skip.
+    fs.writeFileSync(path.join(out, 'step-16.json'), JSON.stringify(which, null, 2));
+    summary.push({ n: 16, label: 'machine.task run', status: 'FAILED' });
+    console.log('\n=== step 16: machine.task run → FAILED (which probe errored)');
+  } else if (!found) {
     skip(
       16,
       'machine.task run',
