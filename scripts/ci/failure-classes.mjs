@@ -153,27 +153,41 @@ export function appendLedger(file, entries, ts = new Date().toISOString()) {
 }
 
 // countClasses: class -> {class, count, first, last, run_ids[]}
+// first/last bound the actual failure window: run_at (when the CI run
+// happened) wins over ts (when the ledger workflow received and stamped the
+// entry), so backfilled rows do not stretch the window to receipt time.
 export function countClasses(entries) {
   const byClass = new Map();
   for (const e of entries) {
+    const stamp = e.run_at ?? e.ts ?? null;
     const cur = byClass.get(e.class) ?? {
       class: e.class,
       count: 0,
-      first: e.ts ?? e.run_at,
-      last: e.ts ?? e.run_at,
+      first: stamp,
+      last: stamp,
       run_ids: [],
     };
     cur.count += 1;
-    cur.last = e.ts ?? e.run_at ?? cur.last;
+    if (stamp != null) {
+      if (cur.first == null || stamp < cur.first) cur.first = stamp;
+      if (cur.last == null || stamp > cur.last) cur.last = stamp;
+    }
     if (e.run_id != null && !cur.run_ids.includes(e.run_id)) cur.run_ids.push(e.run_id);
     byClass.set(e.class, cur);
   }
   return [...byClass.values()].sort((a, b) => b.count - a.count || a.class.localeCompare(b.class));
 }
 
+// AGENTS.md "CI failure discipline": `merge-gate` is the roll-up, never the
+// class — it fails whenever any mandatory lane fails, so its entries stay in
+// the ledger but are never promoted to an actionable recurring class.
+const ROLLUP_CLASS_PREFIX = 'merge-gate/';
+
 // AGENTS.md second-time rule: the same CI job + failing step twice.
 export function recurringClasses(entries, threshold = 2) {
-  return countClasses(entries).filter((c) => c.count >= threshold);
+  return countClasses(entries).filter(
+    (c) => c.count >= threshold && !c.class.startsWith(ROLLUP_CLASS_PREFIX)
+  );
 }
 
 export function writeSummary(file, entries) {

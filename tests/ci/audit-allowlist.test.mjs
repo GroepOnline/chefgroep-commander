@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+
+import {
+  collectAdvisoryIds,
+  hasUnreadableHighAdvisory,
+  loadAllowlist,
+  unallowedIds,
+} from '../../scripts/ci/npm-audit-check.mjs';
+
+const REPORT = {
+  vulnerabilities: {
+    picomatch: {
+      severity: 'high',
+      via: [
+        {
+          source: 1100000,
+          name: 'picomatch',
+          url: 'https://github.com/advisories/GHSA-fc5q-39xc-vjpf',
+        },
+      ],
+    },
+    'lint-staged': {
+      severity: 'high',
+      via: ['micromatch'], // string via: advisory lives on the dep entry
+    },
+    micromatch: {
+      severity: 'high',
+      via: [
+        {
+          name: 'picomatch',
+          url: 'https://github.com/advisories/GHSA-fc5q-39xc-vjpf',
+        },
+      ],
+    },
+    'some-low': {
+      severity: 'low',
+      via: [{ name: 'x', url: 'https://github.com/advisories/GHSA-aaaa-1111-bbbb' }],
+    },
+  },
+};
+
+test('collectAdvisoryIds only keeps advisories at or above high', () => {
+  const ids = collectAdvisoryIds(REPORT);
+  assert.deepEqual([...ids.keys()], ['GHSA-fc5q-39xc-vjpf']);
+  const info = ids.get('GHSA-fc5q-39xc-vjpf');
+  assert.ok(info.packages.has('picomatch'));
+  assert.equal(info.severity, 'high');
+});
+
+test('collectAdvisoryIds prefers the advisory severity over the vulnerability severity', () => {
+  const report = {
+    vulnerabilities: {
+      pkg: {
+        severity: 'critical', // bumped by a second, unlisted advisory
+        via: [
+          {
+            name: 'pkg',
+            url: 'https://github.com/advisories/GHSA-aaaa-1111-bbbb',
+            severity: 'high',
+          },
+          {
+            name: 'pkg',
+            url: 'https://github.com/advisories/GHSA-cccc-3333-dddd',
+            severity: 'critical',
+          },
+        ],
+      },
+    },
+  };
+  const ids = collectAdvisoryIds(report);
+  assert.equal(ids.get('GHSA-aaaa-1111-bbbb').severity, 'high');
+  assert.equal(ids.get('GHSA-cccc-3333-dddd').severity, 'critical');
+});
+
+test('collectAdvisoryIds keeps non-GHSA source ids as blockers', () => {
+  const report = {
+    vulnerabilities: {
+      pkg: {
+        severity: 'high',
+        via: [{ source: 1103618, name: 'pkg' }], // numeric npm source, no URL
+      },
+    },
+  };
+  const ids = collectAdvisoryIds(report);
+  assert.deepEqual([...ids.keys()], ['1103618']);
+  const blocked = unallowedIds(ids, new Map());
+  assert.equal(blocked.length, 1);
+  assert.match(blocked[0].reason, /not allowlisted/);
+});
+
+test('collectAdvisoryIds fails closed on an unrecognised severity', () => {
+  const report = {
+    vulnerabilities: {
+      pkg: {
+        severity: 'unexpected-string',
+        via: [{ name: 'pkg', url: 'https://github.com/advisories/GHSA-aaaa-1111-bbbb' }],
+      },
+    },
+  };
+  const ids = collectAdvisoryIds(report);
+  assert.equal(ids.get('GHSA-aaaa-1111-bbbb').severity, 'critical');
+});
+
+test('hasUnreadableHighAdvisory flags high+ and unknown severities only', () => {
+  assert.equal(hasUnreadableHighAdvisory(REPORT), true);
+  assert.equal(
+    hasUnreadableHighAdvisory({
+      vulnerabilities: { x: { severity: 'low', via: [{ name: 'x' }] } },
+    }),
+    false
+  );
+  assert.equal(
+    hasUnreadableHighAdvisory({
+      vulnerabilities: { x: { severity: 'unexpected', via: [] } },
+    }),
+    true
+  );
+  assert.equal(hasUnreadableHighAdvisory({ vulnerabilities: {} }), false);
+});
+
+test('unallowedIds blocks unlisted and expired advisories, passes valid ones', () => {
+  const ids = new Map([
+    ['GHSA-fc5q-39xc-vjpf', { packages: new Set(['picomatch']), severity: 'high' }],
+    ['GHSA-new1-2222-3333', { packages: new Set(['newpkg']), severity: 'high' }],
+  ]);
+  const dir = mkdtempSync(join(tmpdir(), 'allowlist-'));
+  const file = join(dir, 'allowlist.json');
+  writeFileSync(
+    file,
+    JSON.stringify({
+      advisories: [
+        { id: 'GHSA-fc5q-39xc-vjpf', package: 'picomatch', expires: '2999-01-01' },
+        { id: 'GHSA-old1-2222-3333', package: 'oldpkg', expires: '2000-01-01' },
+      ],
+    })
+  );
+  const allowlist = loadAllowlist(file);
+  const blocked = unallowedIds(ids, allowlist);
+  assert.equal(blocked.length, 1);
+  assert.equal(blocked[0].id, 'GHSA-new1-2222-3333');
+  // Expired entries fail closed too
+  const expired = unallowedIds(
+    new Map([['GHSA-old1-2222-3333', { packages: new Set(['oldpkg']), severity: 'high' }]]),
+    allowlist
+  );
+  assert.equal(expired.length, 1);
+  assert.match(expired[0].reason, /expired/);
+});
+
+test('unallowedIds enforces the allowlisted severity ceiling', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'allowlist-sev-'));
+  const file = join(dir, 'allowlist.json');
+  writeFileSync(
+    file,
+    JSON.stringify({
+      advisories: [
+        { id: 'GHSA-sev1-2222-3333', package: 'pkg', severity: 'high', expires: '2999-01-01' },
+      ],
+    })
+  );
+  const allowlist = loadAllowlist(file);
+  const entry = (severity) =>
+    new Map([['GHSA-sev1-2222-3333', { packages: new Set(['pkg']), severity }]]);
+  // At or below the approved ceiling the exception still applies.
+  assert.equal(unallowedIds(entry('high'), allowlist).length, 0);
+  assert.equal(unallowedIds(entry('moderate'), allowlist).length, 0);
+  // Re-rated above the approved severity: the advisory must block again.
+  const blocked = unallowedIds(entry('critical'), allowlist);
+  assert.equal(blocked.length, 1);
+  assert.match(blocked[0].reason, /severity critical exceeds allowlisted high/);
+  // A missing report severity cannot prove it sits within the ceiling.
+  const unknown = unallowedIds(
+    new Map([['GHSA-sev1-2222-3333', { packages: new Set(['pkg']) }]]),
+    allowlist
+  );
+  assert.equal(unknown.length, 1);
+});
+
+test('repo allowlist covers the known picomatch advisory', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { dirname } = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const allowlist = loadAllowlist(join(repoRoot, 'scripts/ci/audit-allowlist.json'));
+  const blocked = unallowedIds(
+    new Map([['GHSA-fc5q-39xc-vjpf', { packages: new Set(['picomatch']), severity: 'high' }]]),
+    allowlist
+  );
+  assert.equal(blocked.length, 0);
+});

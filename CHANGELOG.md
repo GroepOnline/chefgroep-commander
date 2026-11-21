@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Security gate**: `npm audit --audit-level=high` replaced by
+  `scripts/ci/npm-audit-check.mjs` — a deterministic GHSA filter driven by
+  `scripts/ci/audit-allowlist.json` (id, package, expiry, reason). Unblocks the
+  unpatched picomatch advisory GHSA-fc5q-39xc-vjpf (CVE-2026-112366, no released
+  fix) until 2026-12-18 while staying fail-closed for every new or expired
+  advisory. Approved by Joep 2026-11-18 (1GR-1005); regression test
+  `tests/ci/audit-allowlist.test.mjs`.
+- **Estate consolidation (wave 0)**: add `docs/plans/2026-11-16-estate-consolidation.md`
+  with the live branch/PR audit and the wave plan; work claimed by Devin session
+  `devin-74a784eb` (Linear 1GR-988, Notion "Estate Consolidatie — Plan
+  2026-11-16").
+- **Estate consolidation (wave 1)**: 16 cherry-verified stale refs verwijderd;
+  `ci-failures/` ledger-data gearchiveerd op deze branch en de
+  `ci-failure-ledger` ref verwijderd (1GR-988).
+
 ## 0.3.0
 
 Consolidation release: every valuable unique delta from the recovery/research
