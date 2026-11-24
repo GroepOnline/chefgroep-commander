@@ -161,24 +161,20 @@ export class RemoteDeviceRouter {
     let sessionId = this.sessions.get(deviceId) || null;
     if (!sessionId) sessionId = await this.#initialize(deviceId, baseUrl);
 
-    let response = await this.#post(
-      baseUrl,
-      request,
+    let response = await this.#post(baseUrl, request, {
       sessionId,
-      callTimeoutMs,
-      this.sessionVersions.get(deviceId)
-    );
+      timeoutMs: callTimeoutMs,
+      protocolVersion: this.sessionVersions.get(deviceId),
+    });
     if (response.status === 404) {
       this.sessions.delete(deviceId);
       this.sessionVersions.delete(deviceId);
       sessionId = await this.#initialize(deviceId, baseUrl);
-      response = await this.#post(
-        baseUrl,
-        request,
+      response = await this.#post(baseUrl, request, {
         sessionId,
-        callTimeoutMs,
-        this.sessionVersions.get(deviceId)
-      );
+        timeoutMs: callTimeoutMs,
+        protocolVersion: this.sessionVersions.get(deviceId),
+      });
     }
     if (!response.ok) {
       throw new RemoteRouteError(
@@ -262,7 +258,7 @@ export class RemoteDeviceRouter {
         clientInfo: { name: 'chefgroep-commander-router', version: '0.0.0' },
       },
     };
-    const response = await this.#post(baseUrl, init, null);
+    const response = await this.#post(baseUrl, init);
     if (!response.ok) {
       throw new RemoteRouteError(
         `cannot initialize remote device ${deviceId}: HTTP ${response.status}`,
@@ -296,9 +292,7 @@ export class RemoteDeviceRouter {
   #post(
     baseUrl,
     body,
-    sessionId,
-    timeoutMs = this.timeoutMs,
-    protocolVersion = this.protocolVersion
+    { sessionId = null, timeoutMs = this.timeoutMs, protocolVersion = this.protocolVersion } = {}
   ) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
