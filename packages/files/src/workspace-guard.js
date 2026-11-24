@@ -64,24 +64,10 @@ export function gitChildEnv() {
 }
 
 function git(root, args, { allowFailure = false } = {}) {
-  // Inspection must not run repository-configured hooks, emit host trace2
-  // daemon callbacks, or refresh the index.
+  // Inspection must not run repository-configured hooks or refresh the index.
   const result = spawnSync(
     'git',
-    [
-      '--no-optional-locks',
-      '-c',
-      'core.fsmonitor=false',
-      '-c',
-      'trace2.eventtarget=',
-      '-c',
-      'trace2.normaltarget=',
-      '-c',
-      'trace2.perftarget=',
-      '-C',
-      root,
-      ...args,
-    ],
+    ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', root, ...args],
     {
       encoding: args.includes('-z') ? null : 'utf8',
       maxBuffer: 8 * 1024 * 1024,
