@@ -117,10 +117,24 @@ test('secret key detection strips authorization/credential-style env names', () 
     'SIGNING_SECRET',
     'TLS_PRIVATE_KEY',
     'GPG_PASSPHRASE',
+    'COMMANDER_OAUTH_SERVICE_TOKEN_FILE',
+    'COMMANDER_BEARER_TOKEN_FILE',
   ]) {
     assert.equal(looksLikeSecretKey(key), true, key);
   }
-  for (const key of ['PATH', 'HOME', 'NODE_ENV', 'SSH_AUTH_SOCK', 'XDG_RUNTIME_DIR', 'MONKEY']) {
+  for (const key of [
+    'PATH',
+    'HOME',
+    'NODE_ENV',
+    'SSH_AUTH_SOCK',
+    'XDG_RUNTIME_DIR',
+    'MONKEY',
+    'AUTHORIZATION_SERVER',
+    'COMMANDER_OAUTH_AUTHORIZATION_SERVER',
+    'COMMANDER_OAUTH_TOKEN_URL',
+    'COMMANDER_OAUTH_JWKS_URL',
+    'COMMANDER_OAUTH_INTROSPECTION_URL',
+  ]) {
     assert.equal(looksLikeSecretKey(key), false, key);
   }
   assert.deepEqual(
@@ -136,6 +150,53 @@ test('secret key detection strips authorization/credential-style env names', () 
     stripUngrantedSecrets({ HTTP_AUTHORIZATION: 'Bearer abc' }, ['HTTP_AUTHORIZATION']),
     { HTTP_AUTHORIZATION: 'Bearer abc' },
   );
+});
+
+test('stripUngrantedSecrets keeps OAuth endpoints and drops credentials', () => {
+  const env = {
+    COMMANDER_OAUTH_RESOURCE: 'https://commander.example.test',
+    COMMANDER_OAUTH_AUTHORIZATION_SERVER: 'https://auth.example.test/application/o/commander',
+    COMMANDER_OAUTH_TOKEN_URL: 'https://auth.example.test/oauth/token',
+    COMMANDER_OAUTH_PLANE: 'internal',
+    GITHUB_TOKEN: 'ghp_should-not-reach-child',
+    OPENAI_API_KEY: 'sk-should-not-reach-child',
+  };
+  assert.deepEqual(stripUngrantedSecrets(env), {
+    COMMANDER_OAUTH_RESOURCE: 'https://commander.example.test',
+    COMMANDER_OAUTH_AUTHORIZATION_SERVER: 'https://auth.example.test/application/o/commander',
+    COMMANDER_OAUTH_TOKEN_URL: 'https://auth.example.test/oauth/token',
+    COMMANDER_OAUTH_PLANE: 'internal',
+  });
+  assert.equal(
+    stripUngrantedSecrets(env, ['GITHUB_TOKEN']).GITHUB_TOKEN,
+    'ghp_should-not-reach-child',
+  );
+});
+
+test('a scrubbed child keeps OAuth endpoints and never sees credentials', async () => {
+  await withJob(async ({ supervisor, session, device_id }) => {
+    const { result } = await supervisor.run({
+      device_id,
+      session_id: session.session_id,
+      executable: process.execPath,
+      args: [
+        '-e',
+        "process.stdout.write([process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER, process.env.COMMANDER_OAUTH_TOKEN_URL, process.env.GITHUB_TOKEN].map((v) => v || 'ABSENT').join('|'))",
+      ],
+      envOverlay: {
+        COMMANDER_OAUTH_AUTHORIZATION_SERVER: 'https://auth.example.test/application/o/commander',
+        COMMANDER_OAUTH_TOKEN_URL: 'https://auth.example.test/oauth/token',
+        GITHUB_TOKEN: 'ghp_should-never-reach-child',
+      },
+      wait: 'exit',
+      timeoutMs: 5000,
+    });
+    assert.equal(result.status, 'exited');
+    assert.equal(
+      result.stdout,
+      'https://auth.example.test/application/o/commander|https://auth.example.test/oauth/token|ABSENT',
+    );
+  }, Policy.trusted());
 });
 
 test('sandboxed policy cannot inject secrets even with a broker', async () => {
