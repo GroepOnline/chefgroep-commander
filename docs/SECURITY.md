@@ -78,6 +78,8 @@ Audit events record principal, device, session, action, result, timestamps and m
 
 Default child environments should be constructed from an allowlist, not copied from the daemon's complete environment. Secret material should enter jobs only when a capability explicitly permits it.
 
+Name-based filtering (`packages/policy/src/secrets.js`) is the second layer, applied to an explicitly supplied environment or overlay. It must classify by what a variable *holds*, not by what its name mentions: OAuth issuer, token, JWKS and introspection endpoints are public metadata and stay visible to children, while `*_TOKEN_FILE` paths stay filtered because they point at credential material. A filter that swallows `COMMANDER_OAUTH_AUTHORIZATION_SERVER` removes the all-or-nothing OAuth configuration from every scrubbed child.
+
 Preferred secret injection methods:
 
 - short-lived environment entry scoped to one job;

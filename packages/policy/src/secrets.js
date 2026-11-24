@@ -20,9 +20,20 @@ const NON_SECRET_ENV = new Set([
 const SECRET_KEY_RE =
   /(?:TOKEN|SECRET|PASSWORD|PASSPHRASE|API_KEY|AUTHORIZATION|CREDENTIALS?|(?:^|_)KEY$)/i;
 
+// Name-based filtering classifies a variable by its *name*, so names that only
+// mention a credential concept must be exempt when the value is public
+// metadata. OAuth issuer, token, JWKS and introspection endpoints are advertised
+// to clients (see `/.well-known/oauth-protected-resource`); treating them as
+// secrets stripped the whole all-or-nothing OAuth configuration from scrubbed
+// child environments. `*_TOKEN_FILE` stays filtered on purpose: it points at
+// credential material rather than describing a public endpoint.
+const PUBLIC_METADATA_KEY_RE =
+  /(?:^|_)(?:AUTHORIZATION_SERVER|AUTHORIZATION_ENDPOINT|AUTHORIZATION_URL|TOKEN_URL|JWKS_URL|INTROSPECTION_URL)$/i;
+
 export function looksLikeSecretKey(key) {
   if (!key) return false;
   if (NON_SECRET_ENV.has(key)) return false;
+  if (PUBLIC_METADATA_KEY_RE.test(key)) return false;
   return SECRET_KEY_RE.test(key);
 }
 
