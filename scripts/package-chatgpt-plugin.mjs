@@ -173,6 +173,14 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
     mcpServers: { commander: server },
   });
+  // Antigravity (AGY) & Gemini plugin MCP config (no credentials or static tokens).
+  write('mcp_config.json', {
+    mcpServers: {
+      commander: {
+        serverUrl: url.href,
+      },
+    },
+  });
   fs.mkdirSync(path.join(root, '.codex-plugin'), { mode: 0o700 });
   write('.codex-plugin/plugin.json', {
     ...identity,
@@ -193,7 +201,8 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     '## Packaged files',
     '',
     '- `plugin.json` — portable plugin manifest',
-    '- `mcp.json` — Streamable HTTP MCP wiring',
+    '- `mcp.json` — Streamable HTTP MCP wiring (ChatGPT, Claude, Cursor, Codex)',
+    '- `mcp_config.json` — Antigravity (AGY) / Gemini plugin MCP wiring',
     '- `.codex-plugin/plugin.json` — Codex compatibility manifest',
     ...(registeredAppId
       ? [`- \`.app.json\` — registered OpenAI app mapping (app ID ${registeredAppId})`]

@@ -80,7 +80,15 @@ export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
 export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
 const DEFAULT_SCREEN_RETENTION_MS = 15 * 60_000;
 const MAX_SCREEN_RETENTION_MS = 24 * 60 * 60_000;
-const CHATGPT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com'];
+const DEFAULT_MCP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const DEFAULT_MAX_MCP_SESSIONS = 512;
+export const TRUSTED_WEB_CLIENT_ORIGINS = Object.freeze([
+  'https://chatgpt.com',
+  'https://chat.openai.com',
+  'https://gemini.google.com',
+  'https://aistudio.google.com',
+  'https://claude.ai',
+]);
 const SCREENSHOT_ERROR_MESSAGES = Object.freeze({
   PORTAL_DENIED: 'desktop portal denied screen capture',
   CANCELLED: 'screen capture was cancelled',
@@ -415,12 +423,47 @@ function parseMcpHost(hostHeader) {
   }
 }
 
+export function parseAllowedOrigins(raw) {
+  if (raw == null) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(',');
+  const out = [];
+  for (const item of items) {
+    const trimmed = String(item ?? '').trim();
+    if (!trimmed) continue;
+    let url;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      throw new Error(`Invalid allowed origin: ${trimmed}`);
+    }
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      url.origin !== trimmed
+    ) {
+      throw new Error(
+        `Allowed origin must be a bare HTTPS origin without credentials, path, query or fragment: ${trimmed}`
+      );
+    }
+    if (!out.includes(url.origin)) out.push(url.origin);
+  }
+  return out;
+}
+
 /**
  * Browser Origin is an extra CSRF/DNS-rebinding boundary, not a substitute for MCP
  * authentication. Non-browser clients can omit Origin. An anonymous loopback
  * gateway must also reject non-loopback Host authorities even without Origin.
  */
-export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback = false } = {}) {
+export function mcpBrowserOriginAllowed(
+  origin,
+  hostHeader,
+  { anonymousLoopback = false, allowedOrigins = [] } = {}
+) {
   const requestHost = parseMcpHost(hostHeader);
   if (
     anonymousLoopback &&
@@ -429,7 +472,7 @@ export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback 
     return false;
   if (origin === undefined) return true;
   if (typeof origin !== 'string') return false;
-  if (CHATGPT_ORIGINS.includes(origin)) return true;
+  if (TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)) return true;
   if (!requestHost) return false;
   try {
     const browser = new URL(origin);
@@ -445,10 +488,14 @@ export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback 
   }
 }
 
-function corsHeaders(origin) {
-  const allow = CHATGPT_ORIGINS.includes(origin) ? origin : CHATGPT_ORIGINS[0];
+function corsHeaders(origin, allowedOrigins = []) {
+  const allow =
+    TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)
+      ? origin
+      : TRUSTED_WEB_CLIENT_ORIGINS[0];
   return {
     'Access-Control-Allow-Origin': allow,
+    Vary: 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers':
       'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
@@ -982,6 +1029,28 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
+  const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
+  const mcpSessionTtlMs =
+    Number.isInteger(options.mcpSessionTtlMs) && options.mcpSessionTtlMs > 0
+      ? options.mcpSessionTtlMs
+      : DEFAULT_MCP_SESSION_TTL_MS;
+  const maxMcpSessions =
+    Number.isInteger(options.maxMcpSessions) && options.maxMcpSessions > 0
+      ? options.maxMcpSessions
+      : DEFAULT_MAX_MCP_SESSIONS;
+  const sessionNow = typeof options.now === 'function' ? options.now : Date.now;
+
+  function pruneMcpSessions(nowMs = sessionNow()) {
+    for (const [sid, session] of mcpSessions) {
+      const last = session.lastSeen ?? session.created ?? 0;
+      if (nowMs - last >= mcpSessionTtlMs) mcpSessions.delete(sid);
+    }
+    while (mcpSessions.size >= maxMcpSessions) {
+      const oldest = mcpSessions.keys().next().value;
+      if (oldest === undefined) break;
+      mcpSessions.delete(oldest);
+    }
+  }
 
   function requestMeta(identity, fromCache, cacheRedacted = false) {
     return {
@@ -1088,7 +1157,7 @@ export function createGateway(options) {
         },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; ChatGPT does not connect directly to any fleet host.',
+          'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; MCP clients (ChatGPT, Gemini, Claude, Antigravity, Cursor, Codex, etc.) do not connect directly to any fleet host.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -1099,7 +1168,14 @@ export function createGateway(options) {
     }
     if (method === 'tools/list') {
       const catalog = toolsList({ targetFabric, targetExecutionEnabled });
-      if (appSurface) catalog.tools.push(appSurface.tool);
+      if (appSurface) {
+        catalog.tools = catalog.tools.map((tool) =>
+          tool.name === 'machine.devices' && appSurface.devicesMeta
+            ? { ...tool, _meta: { ...(tool._meta || {}), ...appSurface.devicesMeta } }
+            : tool
+        );
+        catalog.tools.push(appSurface.tool);
+      }
       if (oauth) {
         catalog.tools = catalog.tools.map((tool) => {
           // Mixed-action tools conservatively request execute too. Per-call
@@ -2007,7 +2083,7 @@ export function createGateway(options) {
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '';
     const headers = {
-      ...corsHeaders(origin),
+      ...corsHeaders(origin, allowedOrigins),
       'MCP-Protocol-Version': DEFAULT_MCP_PROTOCOL_VERSION,
     };
     const url = new URL(req.url || '/', `http://${host}`);
@@ -2016,6 +2092,7 @@ export function createGateway(options) {
       url.pathname === '/mcp' &&
       !mcpBrowserOriginAllowed(req.headers.origin, req.headers.host, {
         anonymousLoopback: !authConfigured,
+        allowedOrigins,
       })
     ) {
       res.writeHead(403, {
@@ -2205,15 +2282,20 @@ export function createGateway(options) {
     const requestedSession = req.headers['mcp-session-id'];
     function resolveOwnedSession() {
       const sessionId = requestedSession ? String(requestedSession) : null;
+      const nowMs = sessionNow();
       const session = mcpSessions.get(sessionId);
-      if (!session) {
+      if (session && nowMs - (session.lastSeen ?? session.created ?? 0) >= mcpSessionTtlMs) {
+        mcpSessions.delete(sessionId);
+      }
+      const active = mcpSessions.get(sessionId);
+      if (!active) {
         res.writeHead(sessionId ? 404 : 400, { ...headers, 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' })
         );
         return null;
       }
-      if (!sameGatewayIdentity(session.identity, identity)) {
+      if (!sameGatewayIdentity(active.identity, identity)) {
         authFailure(
           new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token')
         );
@@ -2222,14 +2304,15 @@ export function createGateway(options) {
       // The negotiated version belongs to the authenticated MCP session, not
       // to a server-wide default or to an independently negotiated remote hop.
       const requestVersion = req.headers['mcp-protocol-version'];
-      if (requestVersion !== undefined && requestVersion !== session.protocolVersion) {
+      if (requestVersion !== undefined && requestVersion !== active.protocolVersion) {
         res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({ error: 'MCP-Protocol-Version does not match the initialized session' })
         );
         return null;
       }
-      headers['MCP-Protocol-Version'] = session.protocolVersion;
+      active.lastSeen = nowMs;
+      headers['MCP-Protocol-Version'] = active.protocolVersion;
       return sessionId;
     }
 
@@ -2302,7 +2385,14 @@ export function createGateway(options) {
       }
       sessionId = crypto.randomUUID();
       const protocolVersion = negotiateMcpProtocolVersion(msg.params?.protocolVersion);
-      mcpSessions.set(sessionId, { created: Date.now(), identity, protocolVersion });
+      const nowMs = sessionNow();
+      pruneMcpSessions(nowMs);
+      mcpSessions.set(sessionId, {
+        created: nowMs,
+        lastSeen: nowMs,
+        identity,
+        protocolVersion,
+      });
       headers['MCP-Protocol-Version'] = protocolVersion;
     } else {
       sessionId = resolveOwnedSession();

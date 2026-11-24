@@ -7,11 +7,15 @@
     <style>
       :root {
         color-scheme: light dark;
-        font:
-          14px/1.5 system-ui,
-          sans-serif;
-        color: light-dark(#202522, #e8eeea);
-        background: light-dark(#fafbf9, #191d1a);
+        font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
+        color: var(--color-text-primary, light-dark(#202522, #e8eeea));
+        background: var(--color-background-primary, light-dark(#fafbf9, #191d1a));
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
       }
       * {
         box-sizing: border-box;
@@ -141,20 +145,46 @@
         let latest = null;
         let ready = false;
         let busy = false;
+        let canCallServerTools = true;
+        function applyHostContext(ctx) {
+          if (!ctx || typeof ctx !== 'object') return;
+          const root = document.documentElement;
+          if (!root) return;
+          if (ctx.theme === 'light' || ctx.theme === 'dark') {
+            if (root.dataset) root.dataset.theme = ctx.theme;
+          }
+          const vars = ctx.styles?.variables;
+          if (vars && typeof vars === 'object' && root.style?.setProperty) {
+            for (const [key, val] of Object.entries(vars)) {
+              if (typeof key === 'string' && key.startsWith('--') && typeof val === 'string') {
+                root.style.setProperty(key, val);
+              }
+            }
+          }
+        }
+        function reportSize() {
+          const h = document.body?.scrollHeight;
+          if (typeof h === 'number' && h > 0) {
+            notify('ui/notifications/size-changed', { height: h });
+          }
+        }
         function status(text, error = false) {
           get('status').textContent = text;
           get('status').dataset.error = String(error);
         }
         function controls() {
-          get('refresh').disabled = !ready || !latest || busy;
+          get('refresh').disabled = !ready || !latest || busy || !canCallServerTools;
         }
         function render(result) {
           const value = result?.structuredContent;
           if (result?.isError || !value?.workspace || typeof value.device_id !== 'string') {
             status(
-              latest ? 'Inspection failed. The displayed snapshot may be out of date.' : 'Workspace could not be inspected. Ask Commander to check access and the selected device.',
+              latest
+                ? 'Inspection failed. The displayed snapshot may be out of date.'
+                : 'Workspace could not be inspected. Ask Commander to check access and the selected device.',
               true
             );
+            reportSize();
             return;
           }
           const w = value.workspace;
@@ -173,6 +203,7 @@
           get('workspace').hidden = false;
           status('Read-only snapshot. Refresh to check for changes.');
           controls();
+          reportSize();
         }
         function notify(method, params) {
           window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
@@ -191,6 +222,10 @@
         window.addEventListener('message', (event) => {
           if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
           const message = event.data;
+          if (message.method === 'ping' && message.id !== undefined) {
+            window.parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*');
+            return;
+          }
           const item = pending.get(message.id);
           if (item) {
             clearTimeout(item.timer);
@@ -199,10 +234,18 @@
             else item.resolve(message.result);
             return;
           }
-          if (message.method === 'ui/notifications/tool-result') render(message.params);
+          if (message.method === 'ui/notifications/tool-input') {
+            status('Inspecting workspace…');
+          } else if (message.method === 'ui/notifications/tool-cancelled') {
+            status('Workspace inspection was cancelled.', true);
+          } else if (message.method === 'ui/notifications/host-context-changed') {
+            applyHostContext(message.params);
+          } else if (message.method === 'ui/notifications/tool-result') {
+            render(message.params);
+          }
         });
         get('refresh').addEventListener('click', async () => {
-          if (!ready || !latest || busy) return;
+          if (!ready || !latest || busy || !canCallServerTools) return;
           busy = true;
           controls();
           status('Refreshing workspace…');
@@ -225,10 +268,15 @@
           appCapabilities: {},
           protocolVersion: '2026-01-26',
         })
-          .then(() => {
+          .then((initResult) => {
             ready = true;
+            if (initResult?.hostCapabilities?.serverTools === false) {
+              canCallServerTools = false;
+            }
+            applyHostContext(initResult?.hostContext);
             notify('ui/notifications/initialized', {});
             controls();
+            reportSize();
           })
           .catch(() =>
             status(

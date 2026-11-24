@@ -2,11 +2,13 @@ import { readFileSync } from 'node:fs';
 import { createOperatorWeb, operatorSnapshot } from './web-app.mjs';
 
 export const WORKSPACE_UI_URI = 'ui://commander/workspace-v1.html';
+export const DEVICES_UI_URI = 'ui://commander/devices-v1.html';
 export const WORKSPACE_INSPECT_TOOL = 'machine.workspace.inspect';
 
 export function annotateTool(tool) {
   const inventory = tool.name === 'machine.devices';
-  const bounded = inventory || ['machine.workspace', 'machine.lease', 'machine.screenshot'].includes(tool.name);
+  const bounded =
+    inventory || ['machine.workspace', 'machine.lease', 'machine.screenshot'].includes(tool.name);
   return {
     ...tool,
     annotations: {
@@ -43,12 +45,33 @@ export function createAppSurface({ bearerToken, authConfigured = false, domain }
     origin = url.origin;
   }
   const html = readFileSync(new URL('../ui/workspace.html', import.meta.url), 'utf8');
+  const devicesHtml = readFileSync(new URL('../ui/devices.html', import.meta.url), 'utf8');
   const resource = {
     uri: WORKSPACE_UI_URI,
     name: 'commander-workspace',
     title: 'Commander workspace',
     description: 'Read-only workspace identity and change state on an explicitly selected device.',
     mimeType: 'text/html;profile=mcp-app',
+  };
+  const devicesResource = {
+    uri: DEVICES_UI_URI,
+    name: 'commander-devices',
+    title: 'Commander devices',
+    description:
+      'Read-only fleet device inventory and route eligibility known to this central Commander gateway.',
+    mimeType: 'text/html;profile=mcp-app',
+  };
+  const devicesMeta = {
+    ui: { resourceUri: DEVICES_UI_URI, visibility: ['model', 'app'] },
+    'ui/resourceUri': DEVICES_UI_URI,
+    'com.google.antigravity/ui': {
+      entrypoints: [
+        { type: 'aux_pane', title: 'Commander Devices' },
+        { type: 'global', title: 'Commander Devices' },
+      ],
+    },
+    'openai/toolInvocation/invoking': 'Loading Commander devices',
+    'openai/toolInvocation/invoked': 'Commander devices loaded',
   };
   const tool = {
     name: WORKSPACE_INSPECT_TOOL,
@@ -92,32 +115,55 @@ export function createAppSurface({ bearerToken, authConfigured = false, domain }
     },
     _meta: {
       ui: { resourceUri: WORKSPACE_UI_URI, visibility: ['model', 'app'] },
+      'ui/resourceUri': WORKSPACE_UI_URI,
       'openai/toolInvocation/invoking': 'Inspecting workspace',
       'openai/toolInvocation/invoked': 'Workspace inspected',
     },
   };
   return {
     tool,
-    resources: [resource],
+    devicesMeta,
+    resources: [resource, devicesResource],
     read(uri) {
-      if (uri !== WORKSPACE_UI_URI) return null;
-      return {
-        contents: [
-          {
-            ...resource,
-            text: html,
-            _meta: {
-              ui: {
-                prefersBorder: true,
-                csp: { connectDomains: [], resourceDomains: [] },
-                ...(origin ? { domain: origin } : {}),
+      if (uri === WORKSPACE_UI_URI) {
+        return {
+          contents: [
+            {
+              ...resource,
+              text: html,
+              _meta: {
+                ui: {
+                  prefersBorder: true,
+                  csp: { connectDomains: [], resourceDomains: [] },
+                  ...(origin ? { domain: origin } : {}),
+                },
+                'openai/widgetDescription':
+                  'Commander workspace identity and change state. Refresh is read-only and requires the same device and workspace.',
               },
-              'openai/widgetDescription':
-                'Commander workspace identity and change state. Refresh is read-only and requires the same device and workspace.',
             },
-          },
-        ],
-      };
+          ],
+        };
+      }
+      if (uri === DEVICES_UI_URI) {
+        return {
+          contents: [
+            {
+              ...devicesResource,
+              text: devicesHtml,
+              _meta: {
+                ui: {
+                  prefersBorder: false,
+                  csp: { connectDomains: [], resourceDomains: [] },
+                  ...(origin ? { domain: origin } : {}),
+                },
+                'openai/widgetDescription':
+                  'Read-only Commander device inventory and route eligibility. Refresh reads gateway inventory without probing hosts.',
+              },
+            },
+          ],
+        };
+      }
+      return null;
     },
   };
 }

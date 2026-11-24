@@ -9,7 +9,10 @@ import { createGateway } from '../../packages/gateway/src/server.mjs';
 const URI = 'ui://commander/workspace-v1.html';
 const TOKEN = 'app-test-token';
 function git(root, ...args) {
-  const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', root, ...args], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_TRACE2: '0', GIT_TRACE2_EVENT: '0', GIT_TRACE2_PERF: '0' },
+  });
   assert.equal(r.status, 0, r.stderr);
   return r.stdout.trim();
 }
@@ -87,7 +90,8 @@ test('app inspector reports actual workspace state and cannot mutate or escape p
   const { rpc, root } = await setup(t);
   const result = (await rpc('tools/call', inspect(root))).body.result;
   assert.equal(result.structuredContent.device_id, 'dev-app');
-  const normalized = (await rpc('tools/call', inspect(root, { device_id: ' dev-app ' }))).body.result;
+  const normalized = (await rpc('tools/call', inspect(root, { device_id: ' dev-app ' }))).body
+    .result;
   assert.equal(normalized.structuredContent.device_id, 'dev-app');
   assert.equal(result.structuredContent.workspace.head_sha, git(root, 'rev-parse', 'HEAD'));
   assert.equal(result.structuredContent.workspace.dirty, false);
@@ -223,17 +227,31 @@ test('read-only workspace inspection cannot execute a repository fsmonitor hook'
 
 test('remote tool errors cannot be relabeled as a successful workspace inspection', async (t) => {
   const remoteRouter = {
-    size: 1, has: device => device === 'dev-remote',
+    size: 1,
+    has: (device) => device === 'dev-remote',
     async forward(_device, msg) {
-      return { jsonrpc: '2.0', id: msg.id, result: {
-        isError: true,
-        content: [{ type: 'text', text: 'private backend diagnostic' }],
-        structuredContent: { workspace: { workspace_id: `ws_${'a'.repeat(32)}`, root: '/remote', head_sha: 'b'.repeat(40), dirty: false, fingerprint: 'c'.repeat(64) } },
-      } };
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        result: {
+          isError: true,
+          content: [{ type: 'text', text: 'private backend diagnostic' }],
+          structuredContent: {
+            workspace: {
+              workspace_id: `ws_${'a'.repeat(32)}`,
+              root: '/remote',
+              head_sha: 'b'.repeat(40),
+              dirty: false,
+              fingerprint: 'c'.repeat(64),
+            },
+          },
+        },
+      };
     },
   };
   const { rpc } = await setup(t, { remoteRouter });
-  const result = (await rpc('tools/call', inspect('/remote', { device_id: 'dev-remote' }))).body.result;
+  const result = (await rpc('tools/call', inspect('/remote', { device_id: 'dev-remote' }))).body
+    .result;
   assert.equal(result.isError, true);
   assert.equal(result.structuredContent, undefined);
   assert.equal(JSON.stringify(result).includes('private backend diagnostic'), false);
@@ -242,13 +260,32 @@ test('remote tool errors cannot be relabeled as a successful workspace inspectio
 test('legacy remote targets reject read-only inspection without identify fallback', async (t) => {
   const actions = [];
   const remoteRouter = {
-    size: 1, has: device => device === 'dev-legacy',
+    size: 1,
+    has: (device) => device === 'dev-legacy',
     async forward(_device, msg) {
       actions.push(msg.params.arguments.action);
       if (msg.params.arguments.action === 'identify') {
-        return { jsonrpc: '2.0', id: msg.id, result: { structuredContent: { workspace: { workspace_id: `ws_${'a'.repeat(32)}`, root: '/legacy', head_sha: 'b'.repeat(40), dirty: false, fingerprint: 'c'.repeat(64) } } } };
+        return {
+          jsonrpc: '2.0',
+          id: msg.id,
+          result: {
+            structuredContent: {
+              workspace: {
+                workspace_id: `ws_${'a'.repeat(32)}`,
+                root: '/legacy',
+                head_sha: 'b'.repeat(40),
+                dirty: false,
+                fingerprint: 'c'.repeat(64),
+              },
+            },
+          },
+        };
       }
-      return { jsonrpc: '2.0', id: msg.id, error: { code: -32602, message: 'unsupported workspace action' } };
+      return {
+        jsonrpc: '2.0',
+        id: msg.id,
+        error: { code: -32602, message: 'unsupported workspace action' },
+      };
     },
   };
   const { rpc } = await setup(t, { remoteRouter });

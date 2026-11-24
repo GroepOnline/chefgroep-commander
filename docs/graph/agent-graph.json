@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "590326c4b62b7873d8900eca259ad6e8940f8afc52522ba7189ec889a30f2f32",
+  "input_sha256": "ae3e6992fb3b183b9da4ed9de4cfb4951b436da85b791d132f8e61bf49a36fc9",
   "source_files": 178,
-  "test_files": 227,
+  "test_files": 228,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1323,6 +1323,14 @@
       "label": "gateway/forward-auth-adapter.test.mjs",
       "kind": "test",
       "source": "tests/gateway/forward-auth-adapter.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/gemini-agy-compat.test.mjs",
+      "label": "gateway/gemini-agy-compat.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/gemini-agy-compat.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2972,7 +2980,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 513
+          "line": 560
         }
       ]
     },
@@ -2984,7 +2992,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 567
+          "line": 614
         }
       ]
     },
@@ -2996,7 +3004,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 583
+          "line": 630
         }
       ]
     },
@@ -3008,7 +3016,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 519
+          "line": 566
         }
       ]
     },
@@ -3020,7 +3028,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 669
+          "line": 716
         }
       ]
     },
@@ -3032,7 +3040,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 649
+          "line": 696
         }
       ]
     },
@@ -3044,7 +3052,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 683
+          "line": 730
         }
       ]
     },
@@ -3056,11 +3064,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 601
+          "line": 648
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1150
+          "line": 1226
         }
       ]
     },
@@ -4285,6 +4293,26 @@
         {
           "path": "tests/gateway/forward-auth-adapter.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/gemini-agy-compat.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/gemini-agy-compat.test.mjs",
+          "line": 7
+        },
+        {
+          "path": "tests/gateway/gemini-agy-compat.test.mjs",
+          "line": 13
+        },
+        {
+          "path": "tests/gateway/gemini-agy-compat.test.mjs",
+          "line": 14
         }
       ]
     },
