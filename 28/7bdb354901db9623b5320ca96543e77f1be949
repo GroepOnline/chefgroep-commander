@@ -1,0 +1,24 @@
+docs/graph/agent-graph.html
+  h_1ef368c051bbc1 28
+docs/graph/agent-graph.json
+  h_1ef368c051bbc1 4
+packages/files/src/workspace-guard.js
+  h_1ef368c051bbc1 67,70
+tests/files/workspace-inspection-hooks.test.mjs
+  h_1ef368c051bbc1 10-13,22,36-43,48-60,70-73,79-86,104-106,113-119,133-135,141-143,145-150,153-166
+wiki/Agent-Graph.md
+  h_1ef368c051bbc1 3
+wiki/Code-Graph.md
+  h_1ef368c051bbc1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "287bdb354901db9623b5320ca96543e77f1be949",
+  "prompts": {},
+  "humans": {
+    "h_1ef368c051bbc1": {
+      "author": "chefgroep <chefadmin@chefgroep.online>"
+    }
+  }
+}
