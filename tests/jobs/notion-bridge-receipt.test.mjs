@@ -13,7 +13,10 @@ test('emitNotionBridgeReceipt skips when NOTION_BRIDGE_URL is unset or state is 
     return { ok: true };
   };
   assert.equal(
-    emitNotionBridgeReceipt({ kind: 'job', id: 'j-1', state: 'exited' }, { bridgeUrl: '', fetchImpl }),
+    emitNotionBridgeReceipt(
+      { kind: 'job', id: 'j-1', state: 'exited' },
+      { bridgeUrl: '', fetchImpl }
+    ),
     false
   );
   assert.equal(
@@ -74,7 +77,7 @@ test('RuntimeLedgerAdapter emits receipt for terminal job and task', () => {
   });
   adapter.recordJob({ job_id: 'job-1', session_id: 's-1', state: 'running' });
   adapter.recordJob({ job_id: 'job-1', session_id: 's-1', state: 'exited', exitCode: 0 });
-  adapter.recordTask({ task_id: 'task-1', status: 'failed', error: 'bad_exit' });
+  adapter.recordTask({ task_id: 'task-1', session_id: 's-1', status: 'failed', error: 'bad_exit' });
 
   assert.equal(events.length, 3);
   assert.equal(events[1].kind, 'job');

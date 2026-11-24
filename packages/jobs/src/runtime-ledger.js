@@ -105,11 +105,15 @@ export class RuntimeLedgerAdapter {
 
   recordTask(task) {
     if (!this.file || !task?.task_id) return;
+    const sessionId = task.evidence?.session_id || task.session_id;
+    if (typeof sessionId !== 'string' || !sessionId) {
+      throw new Error('runtime ledger task requires a non-empty string session_id');
+    }
     this.reload();
     const status = TASK_STATE[task.status] || cleanState(task.status);
     this._upsert(this.state.tasks, 'task_id', {
       task_id: task.task_id,
-      session_id: task.evidence?.session_id || task.session_id || null,
+      session_id: sessionId,
       job_id: task.evidence?.job_id || task.job_id || null,
       agent_type: task.agent_type || null,
       cwd: task.cwd || null,
@@ -118,7 +122,12 @@ export class RuntimeLedgerAdapter {
       updated_at_ms: nowMs(),
     });
     this._save();
-    this.receiptEmitter?.({ kind: 'task', id: task.task_id, state: status, reason: task.error || null });
+    this.receiptEmitter?.({
+      kind: 'task',
+      id: task.task_id,
+      state: status,
+      reason: task.error || null,
+    });
   }
 
   _save() {
