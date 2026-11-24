@@ -1,0 +1,30 @@
+docs/graph/agent-graph.html
+  h_1ef368c051bbc1 28
+docs/graph/agent-graph.json
+  h_1ef368c051bbc1 4,5331,5343,5355
+packages/jobs/src/runtime-ledger.js
+  h_1ef368c051bbc1 108-111,116,125-130
+packages/jobs/src/supervisor.js
+  h_1ef368c051bbc1 229-232,234-240,438-450,454-465,469-494,504-521,530-549,554-565,568-582,587-602,605-633,645-654,656-666,679-701,704-726,731-758,763-797,800-833,843-853,856-877,881-892,895-910,913-929,935-960,963-993,1012-1020,1046-1060,1063-1080,1123-1147,1150-1179,1214-1219,1223-1229,1316,1337,1359,1628,1655,1663,1691,1694-1695,1716-1722,1724,1730,1773,1935-1937,1939-1942,1944-1945,1947,1965
+tests/jobs/group-kill.test.mjs
+  h_1ef368c051bbc1 2,33-37,62-66,80,104-176
+tests/jobs/notion-bridge-receipt.test.mjs
+  h_1ef368c051bbc1 16-19,80
+tests/jobs/runtime-ledger.test.mjs
+  h_1ef368c051bbc1 243-256
+wiki/Agent-Graph.md
+  h_1ef368c051bbc1 3
+wiki/Code-Graph.md
+  h_1ef368c051bbc1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8095b9a91cc77b707900b416314e717a5451dcf",
+  "prompts": {},
+  "humans": {
+    "h_1ef368c051bbc1": {
+      "author": "chefgroep <chefadmin@chefgroep.online>"
+    }
+  }
+}
