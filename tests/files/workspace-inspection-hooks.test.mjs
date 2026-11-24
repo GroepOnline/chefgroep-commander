@@ -17,7 +17,19 @@ function git(root, ...args) {
 
 async function repository(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-inspection-hooks-'));
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const isolatedHome = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-inspection-home-'));
+  const previousHome = process.env.HOME;
+  const previousXdg = process.env.XDG_CONFIG_HOME;
+  process.env.HOME = isolatedHome;
+  process.env.XDG_CONFIG_HOME = isolatedHome;
+  t.after(async () => {
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    if (previousXdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previousXdg;
+    await fs.rm(isolatedHome, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true });
+  });
   git(root, 'init', '-q');
   git(root, 'config', 'maintenance.auto', 'false');
   git(root, 'config', 'user.email', 'test@example.invalid');
