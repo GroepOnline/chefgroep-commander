@@ -29,16 +29,16 @@ async function waitUntil(fn, { timeoutMs = 1500, intervalMs = 25 } = {}) {
 
 test('timeout kills the full process group (no leftover sleepers)', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-kill-'));
-  const device_id = newId('dev');
+  const deviceId = newId('dev');
   const supervisor = new JobSupervisor({
-    device_id,
+    device_id: deviceId,
     host: 'test',
     policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
-  const session = supervisor.openSession({ device_id, cwd });
+  const session = supervisor.openSession({ device_id: deviceId, cwd });
   try {
     const job = supervisor.spawnSync({
-      device_id,
+      device_id: deviceId,
       session_id: session.session_id,
       command: 'sleep 30 & sleep 30 & wait',
       wait: 'exit',
@@ -58,16 +58,16 @@ test('timeout kills the full process group (no leftover sleepers)', async () => 
 
 test('cancel kills the process group', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-cancel-'));
-  const device_id = newId('dev');
+  const deviceId = newId('dev');
   const supervisor = new JobSupervisor({
-    device_id,
+    device_id: deviceId,
     host: 'test',
     policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
-  const session = supervisor.openSession({ device_id, cwd });
+  const session = supervisor.openSession({ device_id: deviceId, cwd });
   try {
     const job = supervisor.spawnSync({
-      device_id,
+      device_id: deviceId,
       session_id: session.session_id,
       command: 'sleep 20',
       wait: 'exit',
@@ -76,7 +76,11 @@ test('cancel kills the process group', async () => {
     const waiting = supervisor.waitFor(job, { wait: 'exit', timeoutMs: 8000 });
     await new Promise((r) => setTimeout(r, 80));
     assert.equal(
-      supervisor.cancel({ device_id, session_id: session.session_id, job_id: job.job_id }),
+      supervisor.cancel({
+        device_id: deviceId,
+        session_id: session.session_id,
+        job_id: job.job_id,
+      }),
       true
     );
     await waiting.catch(() => {});
@@ -104,17 +108,17 @@ test('IsolatedSession timeout still rejects and uses the shared kill helper', as
 
 test('cancel refuses to signal a recycled pgid once the leader exits while inherited pipes stay open (JT-03)', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-jt03-'));
-  const device_id = newId('dev');
+  const deviceId = newId('dev');
   const supervisor = new JobSupervisor({
-    device_id,
+    device_id: deviceId,
     host: 'test',
     policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
-  const session = supervisor.openSession({ device_id, cwd });
+  const session = supervisor.openSession({ device_id: deviceId, cwd });
   try {
     // Leader exits immediately while a setsid grandchild holds stdout open for 250ms.
     const job = supervisor.spawnSync({
-      device_id,
+      device_id: deviceId,
       session_id: session.session_id,
       executable: process.execPath,
       args: [
@@ -132,7 +136,7 @@ test('cancel refuses to signal a recycled pgid once the leader exits while inher
     job.pgid = process.pid;
     assert.equal(
       supervisor.cancel(
-        { device_id, session_id: session.session_id, job_id: job.job_id },
+        { device_id: deviceId, session_id: session.session_id, job_id: job.job_id },
         { signal: 0, killDelayMs: 0 }
       ),
       false
@@ -146,13 +150,13 @@ test('cancel refuses to signal a recycled pgid once the leader exits while inher
 
 test('adopt() attaches a fresh per-request budget lease rather than gateway-lifetime policy', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-jobs-adopt-'));
-  const device_id = newId('dev');
+  const deviceId = newId('dev');
   const supervisor = new JobSupervisor({
-    device_id,
+    device_id: deviceId,
     host: 'test',
     policy: Policy.trusted({ capabilities: ['process.shell'], budgets: { wallTimeMs: 5000 } }),
   });
-  const session = supervisor.openSession({ device_id, cwd });
+  const session = supervisor.openSession({ device_id: deviceId, cwd });
   const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300)'], {
     cwd,
     detached: process.platform !== 'win32',
@@ -161,7 +165,7 @@ test('adopt() attaches a fresh per-request budget lease rather than gateway-life
   try {
     const job = supervisor.adopt({
       child,
-      device_id,
+      device_id: deviceId,
       session_id: session.session_id,
       command: 'adopted-node',
       cwd,
