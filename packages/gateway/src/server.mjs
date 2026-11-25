@@ -80,7 +80,15 @@ export const MAX_MCP_IMAGE_DATA_CHARS = 8 * 1024 * 1024;
 export const SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS = 40_000;
 const DEFAULT_SCREEN_RETENTION_MS = 15 * 60_000;
 const MAX_SCREEN_RETENTION_MS = 24 * 60 * 60_000;
-const CHATGPT_ORIGINS = ['https://chatgpt.com', 'https://chat.openai.com'];
+const DEFAULT_MCP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const DEFAULT_MAX_MCP_SESSIONS = 512;
+export const TRUSTED_WEB_CLIENT_ORIGINS = Object.freeze([
+  'https://chatgpt.com',
+  'https://chat.openai.com',
+  'https://gemini.google.com',
+  'https://aistudio.google.com',
+  'https://claude.ai',
+]);
 const SCREENSHOT_ERROR_MESSAGES = Object.freeze({
   PORTAL_DENIED: 'desktop portal denied screen capture',
   CANCELLED: 'screen capture was cancelled',
@@ -415,12 +423,47 @@ function parseMcpHost(hostHeader) {
   }
 }
 
+export function parseAllowedOrigins(raw) {
+  if (raw == null) return [];
+  const items = Array.isArray(raw) ? raw : String(raw).split(',');
+  const out = [];
+  for (const item of items) {
+    const trimmed = String(item ?? '').trim();
+    if (!trimmed) continue;
+    let url;
+    try {
+      url = new URL(trimmed);
+    } catch {
+      throw new Error(`Invalid allowed origin: ${trimmed}`);
+    }
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      url.origin !== trimmed
+    ) {
+      throw new Error(
+        `Allowed origin must be a bare HTTPS origin without credentials, path, query or fragment: ${trimmed}`
+      );
+    }
+    if (!out.includes(url.origin)) out.push(url.origin);
+  }
+  return out;
+}
+
 /**
  * Browser Origin is an extra CSRF/DNS-rebinding boundary, not a substitute for MCP
  * authentication. Non-browser clients can omit Origin. An anonymous loopback
  * gateway must also reject non-loopback Host authorities even without Origin.
  */
-export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback = false } = {}) {
+export function mcpBrowserOriginAllowed(
+  origin,
+  hostHeader,
+  { anonymousLoopback = false, allowedOrigins = [] } = {}
+) {
   const requestHost = parseMcpHost(hostHeader);
   if (
     anonymousLoopback &&
@@ -429,7 +472,7 @@ export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback 
     return false;
   if (origin === undefined) return true;
   if (typeof origin !== 'string') return false;
-  if (CHATGPT_ORIGINS.includes(origin)) return true;
+  if (TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)) return true;
   if (!requestHost) return false;
   try {
     const browser = new URL(origin);
@@ -445,10 +488,14 @@ export function mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback 
   }
 }
 
-function corsHeaders(origin) {
-  const allow = CHATGPT_ORIGINS.includes(origin) ? origin : CHATGPT_ORIGINS[0];
+function corsHeaders(origin, allowedOrigins = []) {
+  const allow =
+    TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)
+      ? origin
+      : TRUSTED_WEB_CLIENT_ORIGINS[0];
   return {
     'Access-Control-Allow-Origin': allow,
+    Vary: 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers':
       'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
@@ -982,6 +1029,28 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
+  const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
+  const mcpSessionTtlMs =
+    Number.isInteger(options.mcpSessionTtlMs) && options.mcpSessionTtlMs > 0
+      ? options.mcpSessionTtlMs
+      : DEFAULT_MCP_SESSION_TTL_MS;
+  const maxMcpSessions =
+    Number.isInteger(options.maxMcpSessions) && options.maxMcpSessions > 0
+      ? options.maxMcpSessions
+      : DEFAULT_MAX_MCP_SESSIONS;
+  const sessionNow = typeof options.now === 'function' ? options.now : Date.now;
+
+  function pruneMcpSessions(nowMs = sessionNow()) {
+    for (const [sid, session] of mcpSessions) {
+      const last = session.lastSeen ?? session.created ?? 0;
+      if (nowMs - last >= mcpSessionTtlMs) mcpSessions.delete(sid);
+    }
+    while (mcpSessions.size >= maxMcpSessions) {
+      const oldest = mcpSessions.keys().next().value;
+      if (oldest === undefined) break;
+      mcpSessions.delete(oldest);
+    }
+  }
 
   function requestMeta(identity, fromCache, cacheRedacted = false) {
     return {
@@ -1088,7 +1157,7 @@ export function createGateway(options) {
         },
         serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
         instructions:
-          'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; ChatGPT does not connect directly to any fleet host.',
+          'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; MCP clients (ChatGPT, Gemini, Claude, Antigravity, Cursor, Codex, etc.) do not connect directly to any fleet host.',
       });
     }
     if (method === 'notifications/initialized' || method === 'initialized') {
@@ -1099,7 +1168,14 @@ export function createGateway(options) {
     }
     if (method === 'tools/list') {
       const catalog = toolsList({ targetFabric, targetExecutionEnabled });
-      if (appSurface) catalog.tools.push(appSurface.tool);
+      if (appSurface) {
+        catalog.tools = catalog.tools.map((tool) =>
+          tool.name === 'machine.devices' && appSurface.devicesMeta
+            ? { ...tool, _meta: { ...(tool._meta || {}), ...appSurface.devicesMeta } }
+            : tool
+        );
+        catalog.tools.push(appSurface.tool);
+      }
       if (oauth) {
         catalog.tools = catalog.tools.map((tool) => {
           // Mixed-action tools conservatively request execute too. Per-call
@@ -2007,7 +2083,7 @@ export function createGateway(options) {
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '';
     const headers = {
-      ...corsHeaders(origin),
+      ...corsHeaders(origin, allowedOrigins),
       'MCP-Protocol-Version': DEFAULT_MCP_PROTOCOL_VERSION,
     };
     const url = new URL(req.url || '/', `http://${host}`);
@@ -2016,6 +2092,7 @@ export function createGateway(options) {
       url.pathname === '/mcp' &&
       !mcpBrowserOriginAllowed(req.headers.origin, req.headers.host, {
         anonymousLoopback: !authConfigured,
+        allowedOrigins,
       })
     ) {
       res.writeHead(403, {
@@ -2205,15 +2282,20 @@ export function createGateway(options) {
     const requestedSession = req.headers['mcp-session-id'];
     function resolveOwnedSession() {
       const sessionId = requestedSession ? String(requestedSession) : null;
+      const nowMs = sessionNow();
       const session = mcpSessions.get(sessionId);
-      if (!session) {
+      if (session && nowMs - (session.lastSeen ?? session.created ?? 0) >= mcpSessionTtlMs) {
+        mcpSessions.delete(sessionId);
+      }
+      const active = mcpSessions.get(sessionId);
+      if (!active) {
         res.writeHead(sessionId ? 404 : 400, { ...headers, 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({ error: sessionId ? 'unknown session' : 'missing Mcp-Session-Id' })
         );
         return null;
       }
-      if (!sameGatewayIdentity(session.identity, identity)) {
+      if (!sameGatewayIdentity(active.identity, identity)) {
         authFailure(
           new GatewayAuthenticationError('session identity mismatch', 403, 'invalid_token')
         );
@@ -2222,14 +2304,15 @@ export function createGateway(options) {
       // The negotiated version belongs to the authenticated MCP session, not
       // to a server-wide default or to an independently negotiated remote hop.
       const requestVersion = req.headers['mcp-protocol-version'];
-      if (requestVersion !== undefined && requestVersion !== session.protocolVersion) {
+      if (requestVersion !== undefined && requestVersion !== active.protocolVersion) {
         res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
         res.end(
           JSON.stringify({ error: 'MCP-Protocol-Version does not match the initialized session' })
         );
         return null;
       }
-      headers['MCP-Protocol-Version'] = session.protocolVersion;
+      active.lastSeen = nowMs;
+      headers['MCP-Protocol-Version'] = active.protocolVersion;
       return sessionId;
     }
 
@@ -2276,75 +2359,147 @@ export function createGateway(options) {
       return;
     }
 
+    const isBatch = Array.isArray(msg);
+    const batch = isBatch ? msg : [msg];
+    const rpcObject = (item) => item && !Array.isArray(item) && typeof item === 'object';
+    const hasId = (item) => Object.prototype.hasOwnProperty.call(item, 'id');
+    const rpcKind = (item) => {
+      if (!rpcObject(item)) return 'invalid';
+      if (typeof item.method === 'string') return hasId(item) ? 'request' : 'notification';
+      if ('result' in item || 'error' in item) return 'response';
+      return 'invalid';
+    };
+    const requests = batch.filter((item) => rpcKind(item) === 'request');
+    const initializeRequests = requests.filter((item) => item.method === 'initialize');
+    const initializeMessage = initializeRequests[0] || null;
+
+    if (isBatch && batch.length === 0) {
+      res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(jsonRpcError(null, -32600, 'Invalid Request')));
+      return;
+    }
+
     if (identity.kind === 'oauth') {
       const catalog = toolsList({ targetFabric, targetExecutionEnabled }).tools;
       if (appSurface) catalog.push(appSurface.tool);
-      const scopes = requiredOAuthScopes(msg, catalog);
-      if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
-        const error = new GatewayAuthenticationError(
-          scopes ? 'insufficient scope' : 'unsupported OAuth operation',
-          403,
-          'insufficient_scope'
-        );
-        error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
-        authFailure(error);
-        return;
+      for (const item of batch) {
+        if (!['request', 'notification'].includes(rpcKind(item))) continue;
+        const scopes = requiredOAuthScopes(item, catalog);
+        if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
+          const error = new GatewayAuthenticationError(
+            scopes ? 'insufficient scope' : 'unsupported OAuth operation',
+            403,
+            'insufficient_scope'
+          );
+          error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
+          authFailure(error);
+          return;
+        }
       }
     }
 
-    const isInitialize = msg.method === 'initialize';
     let sessionId;
-    if (isInitialize) {
+    if (initializeMessage) {
       if (requestedSession !== undefined) {
         res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'initialize must not include Mcp-Session-Id' }));
         return;
       }
+      const protocolVersion = negotiateMcpProtocolVersion(
+        initializeMessage.params?.protocolVersion
+      );
+      if (isBatch && protocolVersion !== '2025-03-26') {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify(jsonRpcError(null, -32600, 'JSON-RPC batching requires MCP 2025-03-26'))
+        );
+        return;
+      }
       sessionId = crypto.randomUUID();
-      const protocolVersion = negotiateMcpProtocolVersion(msg.params?.protocolVersion);
-      mcpSessions.set(sessionId, { created: Date.now(), identity, protocolVersion });
+      const nowMs = sessionNow();
+      pruneMcpSessions(nowMs);
+      mcpSessions.set(sessionId, {
+        created: nowMs,
+        lastSeen: nowMs,
+        identity,
+        protocolVersion,
+      });
       headers['MCP-Protocol-Version'] = protocolVersion;
     } else {
       sessionId = resolveOwnedSession();
       if (!sessionId) return;
-    }
-
-    let body;
-    try {
-      if (
-        msg.method === 'tools/call' &&
-        (identity.kind === 'oauth' ||
-          msg.params?.name === 'target.prepare' ||
-          msg.params?.name === 'target.execute')
-      ) {
-        taskSupervisor.auditStore?.append({
-          type: 'gateway.request',
-          action: msg.params.name,
-          // The tool handler has not yet authorized this specific action.
-          // Record receipt only: SPACE can fail OAuth or ownership admission.
-          status: 'requested',
-          principal: identity.principal?.id ?? 'anonymous',
-          device_id: deviceId,
-          session_id: `mcp_${sessionId}`,
-          job_id: `request_${crypto.randomUUID()}`,
-          redacted_summary:
-            identity.kind === 'oauth'
-              ? 'OAuth tool request received; tool-level admission pending'
-              : 'Gateway tool request received; tool-level admission pending',
-        });
+      if (isBatch && mcpSessions.get(sessionId)?.protocolVersion !== '2025-03-26') {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify(jsonRpcError(null, -32600, 'JSON-RPC batching requires MCP 2025-03-26'))
+        );
+        return;
       }
-      body = await handleRpc(msg, sessionId, identity);
-    } catch (err) {
-      observability.captureError('gateway_rpc');
-      body = jsonRpcError(msg.id ?? null, -32603, err.message);
     }
 
-    if (body?.notification) {
+    async function processRpc(item) {
+      const kind = rpcKind(item);
+      if (kind === 'invalid') return jsonRpcError(item?.id ?? null, -32600, 'Invalid Request');
+      if (kind !== 'request') return null;
+      if (item.method === 'initialize' && item !== initializeMessage) {
+        return jsonRpcError(
+          item.id ?? null,
+          -32600,
+          'Only one initialize request is accepted per batch'
+        );
+      }
+      try {
+        if (
+          item.method === 'tools/call' &&
+          (identity.kind === 'oauth' ||
+            item.params?.name === 'target.prepare' ||
+            item.params?.name === 'target.execute')
+        ) {
+          taskSupervisor.auditStore?.append({
+            type: 'gateway.request',
+            action: item.params.name,
+            // The tool handler has not yet authorized this specific action.
+            // Record receipt only: SPACE can fail OAuth or ownership admission.
+            status: 'requested',
+            principal: identity.principal?.id ?? 'anonymous',
+            device_id: deviceId,
+            session_id: `mcp_${sessionId}`,
+            job_id: `request_${crypto.randomUUID()}`,
+            redacted_summary:
+              identity.kind === 'oauth'
+                ? 'OAuth tool request received; tool-level admission pending'
+                : 'Gateway tool request received; tool-level admission pending',
+          });
+        }
+        return await handleRpc(item, sessionId, identity);
+      } catch (err) {
+        observability.captureError('gateway_rpc');
+        // CWE-209: unexpected handler exceptions must not echo err.message
+        // (paths, driver errors) across the MCP boundary. Intentional,
+        // policy-driven errors are returned as JSON-RPC replies inside
+        // handleRpc and never reach this catch.
+        return jsonRpcError(item.id ?? null, -32603, 'Internal error');
+      }
+    }
+
+    // JSON-RPC batches are unordered. Process initialize first when present so
+    // the rest of the batch can use the freshly allocated MCP session.
+    const ordered = initializeMessage
+      ? [initializeMessage, ...batch.filter((item) => item !== initializeMessage)]
+      : batch;
+    const replies = [];
+    for (const item of ordered) {
+      const reply = await processRpc(item);
+      if (reply && !reply.notification) replies.push(reply);
+    }
+
+    if (replies.length === 0) {
       res.writeHead(202, { ...headers, 'Mcp-Session-Id': sessionId });
       res.end();
       return;
     }
 
+    const body = isBatch ? replies : replies[0];
     res.writeHead(200, {
       ...headers,
       'Content-Type': 'application/json',

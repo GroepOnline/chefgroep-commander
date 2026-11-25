@@ -297,14 +297,20 @@ test('OAuth MCP sessions fail closed during introspection outages and recover wi
 
   state = 'execute';
   assert.equal((await request(f.url, { token, session, body: listTools })).status, 200);
-  assert.equal((await request(f.url, { token, session, body: callTool('machine.run') })).status, 200);
+  assert.equal(
+    (await request(f.url, { token, session, body: callTool('machine.run') })).status,
+    200
+  );
   const reconnected = await request(f.url, { token, body: initialize });
   assert.equal(reconnected.status, 200);
   const newSession = reconnected.headers.get('mcp-session-id');
   assert.ok(newSession);
   assert.notEqual(newSession, session);
   assert.equal((await request(f.url, { token, session: newSession, body: listTools })).status, 200);
-  assert.equal((await request(f.url, { token, session: newSession, body: callTool('machine.run') })).status, 200);
+  assert.equal(
+    (await request(f.url, { token, session: newSession, body: callTool('machine.run') })).status,
+    200
+  );
 });
 
 test('session ownership is enforced for POST, GET, DELETE and static credentials', async (t) => {
@@ -968,17 +974,26 @@ test('JWKS authentication enforces optional not-before NumericDate claims', asyn
 test('OAuth accepts case-insensitive Bearer schemes without changing token bytes', async () => {
   const seen = [];
   const token = 'Opaque.Case-Sensitive_token~+/=';
-  const auth = createOAuthAuthenticator(oauthOptions({
-    fetchImpl: async (_url, init) => {
-      seen.push(JSON.parse(init.body).token);
-      return Response.json(active());
-    },
-  }));
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      fetchImpl: async (_url, init) => {
+        seen.push(JSON.parse(init.body).token);
+        return Response.json(active());
+      },
+    })
+  );
   for (const scheme of ['Bearer', 'bearer', 'BEARER', 'bEaReR  ']) {
     assert.equal((await auth.authenticate(`${scheme} ${token}`)).sub, 'alice');
   }
   assert.deepEqual(seen, [token, token, token, token]);
-  for (const invalid of ['Bearer\tsample', 'Bearer a b', 'Bearer sample\n', 'Bearer a,b', 'Bearer a=b', 'Bearer é']) {
+  for (const invalid of [
+    'Bearer\tsample',
+    'Bearer a b',
+    'Bearer sample\n',
+    'Bearer a,b',
+    'Bearer a=b',
+    'Bearer é',
+  ]) {
     await assert.rejects(auth.authenticate(invalid), { status: 401 });
   }
   assert.equal(seen.length, 4, 'malformed credentials never reach introspection');
@@ -987,21 +1002,26 @@ test('OAuth accepts case-insensitive Bearer schemes without changing token bytes
 test('validated identities expose actual token expiry without changing session ownership', async () => {
   const seconds = Math.floor(Date.now() / 1000);
   const claims = active('alice', 'commander:read', { exp: seconds + 90, expiresAt: 1 });
-  const introspection = createOAuthAuthenticator(oauthOptions({
-    fetchImpl: async () => Response.json(claims),
-  }));
+  const introspection = createOAuthAuthenticator(
+    oauthOptions({
+      fetchImpl: async () => Response.json(claims),
+    })
+  );
   const introspected = await introspection.authenticate('Bearer sample');
   assert.equal(introspected.expiresAt, claims.exp * 1000);
 
   const pair = rsaJwkPair();
   const jwt = createOAuthAuthenticator({
-    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
     jwks: { keys: [pair.jwk] },
   });
-  const signed = await jwt.authenticate(`Bearer ${signRs256(
-    jwtClaims('alice', { exp: seconds + 120, expiresAt: 1 }),
-    pair.privateKey, { kid: pair.kid },
-  )}`);
+  const signed = await jwt.authenticate(
+    `Bearer ${signRs256(jwtClaims('alice', { exp: seconds + 120, expiresAt: 1 }), pair.privateKey, {
+      kid: pair.kid,
+    })}`
+  );
   assert.equal(signed.expiresAt, (seconds + 120) * 1000);
   assert.equal(sameGatewayIdentity(introspected, signed), true);
   assert.equal(sameGatewayIdentity(introspected, { ...signed, sub: 'bob' }), false);
@@ -1019,12 +1039,17 @@ test('JWT verification only admits a unique signing key with verification usage'
     [pair.jwk, { ...pair.jwk }],
   ]) {
     const auth = createOAuthAuthenticator({
-      resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal', jwks: { keys },
+      resource: RESOURCE,
+      authorizationServer: ISSUER,
+      plane: 'internal',
+      jwks: { keys },
     });
     await assert.rejects(auth.authenticate(`Bearer ${token}`), { status: 401 });
   }
   const auth = createOAuthAuthenticator({
-    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
     jwks: { keys: [null, { ...pair.jwk, use: 'enc' }, { ...pair.jwk, key_ops: ['verify'] }] },
   });
   assert.equal((await auth.authenticate(`Bearer ${token}`)).sub, 'alice');
@@ -1034,9 +1059,14 @@ test('JWT critical extensions and malformed tokens are rejected before JWKS egre
   const pair = rsaJwkPair();
   let calls = 0;
   const auth = createOAuthAuthenticator({
-    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
     jwksUrl: `${ISSUER}/jwks.json`,
-    fetchImpl: async () => { calls += 1; return Response.json({ keys: [pair.jwk] }); },
+    fetchImpl: async () => {
+      calls += 1;
+      return Response.json({ keys: [pair.jwk] });
+    },
   });
   const headers = [
     { crit: ['delegation'], delegation: 'unsupported' },
@@ -1053,7 +1083,8 @@ test('JWT critical extensions and malformed tokens are rejected before JWKS egre
   assert.equal(calls, 0);
   // Unmarked private headers do not select new egress or change authorization.
   const ordinary = signRs256(jwtClaims(), pair.privateKey, {
-    kid: pair.kid, header: { unrelated: 'ignored', jku: 'https://untrusted.example/keys' },
+    kid: pair.kid,
+    header: { unrelated: 'ignored', jku: 'https://untrusted.example/keys' },
   });
   assert.equal((await auth.authenticate(`Bearer ${ordinary}`)).sub, 'alice');
   assert.equal(calls, 1);
@@ -1067,8 +1098,11 @@ test('JWKS cache shares initial fetch and refreshes once for a newly rotated sig
   let calls = 0;
   let keys = [oldKey.jwk];
   const auth = createOAuthAuthenticator({
-    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
-    jwksUrl: `${ISSUER}/jwks.json`, now: () => clock,
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`,
+    now: () => clock,
     fetchImpl: async (_url, init) => {
       calls += 1;
       assert.equal(init.redirect, 'error');
@@ -1083,7 +1117,9 @@ test('JWKS cache shares initial fetch and refreshes once for a newly rotated sig
   await Promise.all(Array.from({ length: 3 }, () => auth.authenticate(`Bearer ${oldToken}`)));
   assert.equal(calls, 1);
   keys = [oldKey.jwk, newKey.jwk];
-  const rotated = await Promise.all(Array.from({ length: 3 }, () => auth.authenticate(`Bearer ${newToken}`)));
+  const rotated = await Promise.all(
+    Array.from({ length: 3 }, () => auth.authenticate(`Bearer ${newToken}`))
+  );
   assert.ok(rotated.every((identity) => identity.sub === 'alice'));
   assert.equal(calls, 2, 'one early refresh admits the rotated key');
   for (let i = 0; i < 3; i += 1) {
@@ -1101,11 +1137,13 @@ test('failed signing-key refresh never authorizes an unknown key or extends cach
   let clock = Date.now();
   let failed = false;
   const auth = createOAuthAuthenticator({
-    resource: RESOURCE, authorizationServer: ISSUER, plane: 'internal',
-    jwksUrl: `${ISSUER}/jwks.json`, now: () => clock,
-    fetchImpl: async () => failed
-      ? new Response('unavailable', { status: 503 })
-      : Response.json({ keys: [oldKey.jwk] }),
+    resource: RESOURCE,
+    authorizationServer: ISSUER,
+    plane: 'internal',
+    jwksUrl: `${ISSUER}/jwks.json`,
+    now: () => clock,
+    fetchImpl: async () =>
+      failed ? new Response('unavailable', { status: 503 }) : Response.json({ keys: [oldKey.jwk] }),
   });
   const oldToken = signRs256(jwtClaims(), oldKey.privateKey, { kid: oldKey.kid });
   const newToken = signRs256(jwtClaims(), newKey.privateKey, { kid: newKey.kid });
@@ -1115,4 +1153,30 @@ test('failed signing-key refresh never authorizes an unknown key or extends cach
   assert.equal((await auth.authenticate(`Bearer ${oldToken}`)).sub, 'alice');
   clock += 60_001;
   await assert.rejects(auth.authenticate(`Bearer ${oldToken}`), { status: 503 });
+});
+
+test('unexpected handler errors return a generic JSON-RPC error, never err.message', async (t) => {
+  // The workspace file engine is built per authenticated request; a throwing
+  // withPolicy makes every handleRpc call throw an unexpected error, which
+  // the /mcp boundary must translate to the generic -32603 'Internal error'
+  // instead of echoing the raw message (CWE-209).
+  const explodingEngine = {
+    policy: { lease: () => ({}) },
+    withPolicy: () => {
+      throw new Error('INTERNAL-DETAIL /etc/chefgroep/secret-path');
+    },
+  };
+  const fx = await fixture(t, { workspaceFileEngine: explodingEngine });
+  const session = await fx.start();
+  const res = await request(fx.url, {
+    token: 'alice',
+    session,
+    body: { jsonrpc: '2.0', id: 'boom', method: 'ping' },
+  });
+  assert.equal(res.status, 200);
+  const reply = await res.json();
+  assert.equal(reply.id, 'boom');
+  assert.equal(reply.error.code, -32603);
+  assert.equal(reply.error.message, 'Internal error');
+  assert.equal(reply.error.message.includes('INTERNAL-DETAIL'), false);
 });

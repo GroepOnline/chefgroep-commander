@@ -322,6 +322,9 @@ try {
     targetExecutionEnabled: spaceCommandsEnabled,
     appUi: enabled(process.env.COMMANDER_APP_UI),
     appDomain: process.env.COMMANDER_APP_DOMAIN,
+    allowedOrigins: process.env.COMMANDER_ALLOWED_ORIGINS
+      ? csvConfig(process.env.COMMANDER_ALLOWED_ORIGINS, 'COMMANDER_ALLOWED_ORIGINS')
+      : [],
     connectUi: process.env.COMMANDER_CONNECT_UI === '0' ? false : true,
     webTokenEndpoint: process.env.COMMANDER_OAUTH_TOKEN_URL || null,
     webClientId: process.env.COMMANDER_WEB_CLIENT_ID || null,

@@ -226,9 +226,18 @@ const LOADER_BASENAME = /^(?:ld\.so|ld-|ld64\.so|dyld)/;
 // and man's pager selection. Exact tokens and attached-value prefixes.
 const ARGV_SHELL_TOKENS = new Map([
   ['find', { tokens: new Set(['-exec', '-execdir', '-ok', '-okdir']) }],
-  ['tar', { tokens: new Set(['--to-command']), prefixes: ['--to-command=', '--checkpoint-action=exec'] }],
+  [
+    'tar',
+    { tokens: new Set(['--to-command']), prefixes: ['--to-command=', '--checkpoint-action=exec'] },
+  ],
   ['ip', { tokens: new Set(['exec']) }],
-  ['man', { tokens: new Set(['-P', '--pager', '-H', '--html']), prefixes: ['-P', '--pager=', '-H', '--html='] }],
+  [
+    'man',
+    {
+      tokens: new Set(['-P', '--pager', '-H', '--html']),
+      prefixes: ['-P', '--pager=', '-H', '--html='],
+    },
+  ],
 ]);
 // Wrappers whose operands are consumed before the command operand.
 const WRAPPER_POSITIONALS = {
@@ -426,17 +435,63 @@ const WRAPPER_OPTIONS = {
   }),
   toybox: wrapperOptions({ flags: ['-h', '--help', '--version', '--list'] }),
   time: wrapperOptions({
-    flags: ['-v', '--verbose', '-q', '--quiet', '-p', '--portability', '-a', '--append', '-V', '--version', '--help'],
+    flags: [
+      '-v',
+      '--verbose',
+      '-q',
+      '--quiet',
+      '-p',
+      '--portability',
+      '-a',
+      '--append',
+      '-V',
+      '--version',
+      '--help',
+    ],
     values: ['-f', '--format', '-o', '--output'],
   }),
   taskset: wrapperOptions({
-    flags: ['-a', '--all-tasks', '-p', '--pid', '-c', '--cpu-list', '-h', '--help', '-V', '--version'],
+    flags: [
+      '-a',
+      '--all-tasks',
+      '-p',
+      '--pid',
+      '-c',
+      '--cpu-list',
+      '-h',
+      '--help',
+      '-V',
+      '--version',
+    ],
   }),
   chrt: wrapperOptions({
     flags: [
-      '-b', '--batch', '-d', '--deadline', '-f', '--fifo', '-i', '--idle',
-      '-o', '--other', '-r', '--rr', '-R', '--reset-on-fork', '-a', '--all-tasks',
-      '-m', '--max', '-p', '--pid', '-v', '--verbose', '-h', '--help', '-V', '--version',
+      '-b',
+      '--batch',
+      '-d',
+      '--deadline',
+      '-f',
+      '--fifo',
+      '-i',
+      '--idle',
+      '-o',
+      '--other',
+      '-r',
+      '--rr',
+      '-R',
+      '--reset-on-fork',
+      '-a',
+      '--all-tasks',
+      '-m',
+      '--max',
+      '-p',
+      '--pid',
+      '-v',
+      '--verbose',
+      '-h',
+      '--help',
+      '-V',
+      '--version',
     ],
     values: ['-T', '--sched-runtime', '-P', '--sched-period', '-D', '--sched-deadline'],
   }),
@@ -446,8 +501,24 @@ const WRAPPER_OPTIONS = {
   }),
   flock: wrapperOptions({
     flags: [
-      '-s', '--shared', '-x', '-e', '--exclusive', '-u', '--unlock', '-n',
-      '--nonblock', '-o', '--close', '-F', '--no-fork', '--verbose', '-h', '--help', '-V', '--version',
+      '-s',
+      '--shared',
+      '-x',
+      '-e',
+      '--exclusive',
+      '-u',
+      '--unlock',
+      '-n',
+      '--nonblock',
+      '-o',
+      '--close',
+      '-F',
+      '--no-fork',
+      '--verbose',
+      '-h',
+      '--help',
+      '-V',
+      '--version',
     ],
     values: ['-w', '--timeout', '-E', '--conflict-exit-code'],
     // -c runs its value as a `sh -c` command string, not an operand.
@@ -456,34 +527,110 @@ const WRAPPER_OPTIONS = {
   prlimit: wrapperOptions({
     flags: ['--noheadings', '--raw', '-v', '--verbose', '-h', '--help', '-V', '--version'],
     values: [
-      '-p', '--pid', '-o', '--output', '--as', '--core', '--cpu', '--data',
-      '--fsize', '--locks', '--memlock', '--msgqueue', '--nice', '--nofile',
-      '--nproc', '--rss', '--rtprio', '--rttime', '--sigpending', '--stack',
+      '-p',
+      '--pid',
+      '-o',
+      '--output',
+      '--as',
+      '--core',
+      '--cpu',
+      '--data',
+      '--fsize',
+      '--locks',
+      '--memlock',
+      '--msgqueue',
+      '--nice',
+      '--nofile',
+      '--nproc',
+      '--rss',
+      '--rtprio',
+      '--rttime',
+      '--sigpending',
+      '--stack',
     ],
   }),
   setpriv: wrapperOptions({
     flags: [
-      '-d', '--dump', '--nnp', '--no-new-privs', '--clear-groups', '--keep-groups',
-      '--init-groups', '--reset-env', '-h', '--help', '-V', '--version',
+      '-d',
+      '--dump',
+      '--nnp',
+      '--no-new-privs',
+      '--clear-groups',
+      '--keep-groups',
+      '--init-groups',
+      '--reset-env',
+      '-h',
+      '--help',
+      '-V',
+      '--version',
     ],
     values: [
-      '--ambient-caps', '--inh-caps', '--bounding-set', '--ruid', '--euid',
-      '--rgid', '--egid', '--reuid', '--regid', '--groups', '--securebits',
-      '--pdeathsig', '--selinux-label', '--apparmor-profile', '--env',
+      '--ambient-caps',
+      '--inh-caps',
+      '--bounding-set',
+      '--ruid',
+      '--euid',
+      '--rgid',
+      '--egid',
+      '--reuid',
+      '--regid',
+      '--groups',
+      '--securebits',
+      '--pdeathsig',
+      '--selinux-label',
+      '--apparmor-profile',
+      '--env',
     ],
   }),
   capsh: wrapperOptions({
     flags: [
-      '--current', '--has-ambient', '--has-no-new-privs', '--license', '--modes',
-      '--no-new-privs', '--noamb', '--noenv', '--print', '--quiet', '--strict',
-      '--dropall', '-h', '--help', '-v', '--verbose',
+      '--current',
+      '--has-ambient',
+      '--has-no-new-privs',
+      '--license',
+      '--modes',
+      '--no-new-privs',
+      '--noamb',
+      '--noenv',
+      '--print',
+      '--quiet',
+      '--strict',
+      '--dropall',
+      '-h',
+      '--help',
+      '-v',
+      '--verbose',
     ],
     values: [
-      '--addamb', '--cap-uid', '--caps', '--chroot', '--decode', '--delamb',
-      '--drop', '--explain', '--forkfor', '--gid', '--groups', '--has-a',
-      '--has-b', '--has-i', '--has-p', '--iab', '--inh', '--inmode', '--is-uid',
-      '--is-gid', '--keep', '--killit', '--secbits', '--suggest', '--supports',
-      '--uid', '--user', '--raise', '--lower',
+      '--addamb',
+      '--cap-uid',
+      '--caps',
+      '--chroot',
+      '--decode',
+      '--delamb',
+      '--drop',
+      '--explain',
+      '--forkfor',
+      '--gid',
+      '--groups',
+      '--has-a',
+      '--has-b',
+      '--has-i',
+      '--has-p',
+      '--iab',
+      '--inh',
+      '--inmode',
+      '--is-uid',
+      '--is-gid',
+      '--keep',
+      '--killit',
+      '--secbits',
+      '--suggest',
+      '--supports',
+      '--uid',
+      '--user',
+      '--raise',
+      '--lower',
     ],
     optional: ['--mode'],
     // --shell selects the interpreter used by `--` command execution.
@@ -495,9 +642,28 @@ const WRAPPER_OPTIONS = {
   }),
   runuser: wrapperOptions({
     flags: ['-m', '-p', '--preserve-environment', '-h', '--help', '-V', '--version'],
-    values: ['-u', '--user', '-w', '--whitelist-environment', '-g', '--group', '-G', '--supp-group'],
+    values: [
+      '-u',
+      '--user',
+      '-w',
+      '--whitelist-environment',
+      '-g',
+      '--group',
+      '-G',
+      '--supp-group',
+    ],
     // The su-compatible options only exist without -u; each lands in a shell.
-    dynamic: ['-c', '--command', '--session-command', '-s', '--shell', '-f', '--fast', '-l', '--login'],
+    dynamic: [
+      '-c',
+      '--command',
+      '--session-command',
+      '-s',
+      '--shell',
+      '-f',
+      '--fast',
+      '-l',
+      '--login',
+    ],
   }),
   doas: wrapperOptions({
     flags: ['-n', '-S', '-v', '-k', '-L', '-N', '-d', '-h', '--help'],
@@ -510,42 +676,161 @@ const WRAPPER_OPTIONS = {
   }),
   run0: wrapperOptions({
     flags: [
-      '--user', '--system', '-h', '--help', '--version', '-q', '--quiet',
-      '-v', '--verbose', '-t', '--pty', '-P', '--pipe', '-G', '--collect',
-      '-l', '--lightweight', '--same-dir', '-d', '-r', '--remain-after-exit',
-      '--no-ask-password', '--no-block',
+      '--user',
+      '--system',
+      '-h',
+      '--help',
+      '--version',
+      '-q',
+      '--quiet',
+      '-v',
+      '--verbose',
+      '-t',
+      '--pty',
+      '-P',
+      '--pipe',
+      '-G',
+      '--collect',
+      '-l',
+      '--lightweight',
+      '--same-dir',
+      '-d',
+      '-r',
+      '--remain-after-exit',
+      '--no-ask-password',
+      '--no-block',
     ],
     values: [
-      '--uid', '--gid', '--nice', '-E', '--setenv', '-D', '--chdir',
-      '--description', '-u', '--unit', '-p', '--property', '-M', '--machine',
-      '-H', '--host', '--slice', '--background', '--shell-prompt-prefix',
-      '--set-credential', '--load-credential', '--import-credential', '--json',
+      '--uid',
+      '--gid',
+      '--nice',
+      '-E',
+      '--setenv',
+      '-D',
+      '--chdir',
+      '--description',
+      '-u',
+      '--unit',
+      '-p',
+      '--property',
+      '-M',
+      '--machine',
+      '-H',
+      '--host',
+      '--slice',
+      '--background',
+      '--shell-prompt-prefix',
+      '--set-credential',
+      '--load-credential',
+      '--import-credential',
+      '--json',
     ],
   }),
   setarch: wrapperOptions({
     flags: [
-      '-B', '--32bit', '-F', '--fdpic-funcptrs', '-I', '--short-inode',
-      '-L', '--addr-compat-layout', '-R', '--addr-no-randomize', '-S',
-      '--whole-seconds', '-T', '--sticky-timeouts', '-X', '--read-implies-exec',
-      '-Z', '--mmap-page-zero', '-3', '--3gb', '--4gb', '--uname-2.6',
-      '-v', '--verbose', '-h', '--help', '-V', '--version',
+      '-B',
+      '--32bit',
+      '-F',
+      '--fdpic-funcptrs',
+      '-I',
+      '--short-inode',
+      '-L',
+      '--addr-compat-layout',
+      '-R',
+      '--addr-no-randomize',
+      '-S',
+      '--whole-seconds',
+      '-T',
+      '--sticky-timeouts',
+      '-X',
+      '--read-implies-exec',
+      '-Z',
+      '--mmap-page-zero',
+      '-3',
+      '--3gb',
+      '--4gb',
+      '--uname-2.6',
+      '-v',
+      '--verbose',
+      '-h',
+      '--help',
+      '-V',
+      '--version',
     ],
   }),
   strace: wrapperOptions({
     flags: [
-      '-a', '-A', '-c', '-C', '-d', '-D', '-f', '-h', '-i', '-k', '-q', '-r',
-      '-t', '-T', '-v', '-V', '-w', '-x', '-y', '-z', '-Z', '--seccomp-bpf',
-      '--daemonize', '--follow-forks', '--failed-only', '--raw', '--quiet',
-      '--absolute-timestamps', '--relative-timestamps', '--stack-traces',
-      '--no-abbrev', '--output-separately', '--debug', '--help', '--version',
+      '-a',
+      '-A',
+      '-c',
+      '-C',
+      '-d',
+      '-D',
+      '-f',
+      '-h',
+      '-i',
+      '-k',
+      '-q',
+      '-r',
+      '-t',
+      '-T',
+      '-v',
+      '-V',
+      '-w',
+      '-x',
+      '-y',
+      '-z',
+      '-Z',
+      '--seccomp-bpf',
+      '--daemonize',
+      '--follow-forks',
+      '--failed-only',
+      '--raw',
+      '--quiet',
+      '--absolute-timestamps',
+      '--relative-timestamps',
+      '--stack-traces',
+      '--no-abbrev',
+      '--output-separately',
+      '--debug',
+      '--help',
+      '--version',
     ],
     values: [
-      '-e', '-E', '-o', '-O', '-p', '-P', '-s', '-S', '-u', '-U', '-I', '-b',
-      '-n', '-X', '--trace', '--env', '--output', '--attach', '--trace-path',
-      '--overhead', '--sort-by', '--interruptible', '--detach-on',
-      '--syscall-number', '--const-print-style', '--inject', '--fault',
-      '--signal', '--read', '--columns', '--output-append-mode', '--user',
-      '--string-limit', '--kvm',
+      '-e',
+      '-E',
+      '-o',
+      '-O',
+      '-p',
+      '-P',
+      '-s',
+      '-S',
+      '-u',
+      '-U',
+      '-I',
+      '-b',
+      '-n',
+      '-X',
+      '--trace',
+      '--env',
+      '--output',
+      '--attach',
+      '--trace-path',
+      '--overhead',
+      '--sort-by',
+      '--interruptible',
+      '--detach-on',
+      '--syscall-number',
+      '--const-print-style',
+      '--inject',
+      '--fault',
+      '--signal',
+      '--read',
+      '--columns',
+      '--output-append-mode',
+      '--user',
+      '--string-limit',
+      '--kvm',
     ],
     optional: ['--status', '--decode-fds', '--decode-pids'],
   }),
@@ -555,40 +840,157 @@ const WRAPPER_OPTIONS = {
   }),
   nsenter: wrapperOptions({
     flags: [
-      '-a', '--all', '-F', '--no-fork', '-Z', '--follow-context',
-      '--preserve-credentials', '-h', '--help', '-V', '--version',
+      '-a',
+      '--all',
+      '-F',
+      '--no-fork',
+      '-Z',
+      '--follow-context',
+      '--preserve-credentials',
+      '-h',
+      '--help',
+      '-V',
+      '--version',
     ],
     values: ['-t', '--target', '-S', '--setuid', '-G', '--setgid', '--wdns'],
-    optional: ['-m', '--mount', '-u', '--uts', '-i', '--ipc', '-n', '--net', '-p', '--pid', '-C', '--cgroup', '-U', '--user', '-T', '--time', '-r', '--root', '-w', '--wd'],
+    optional: [
+      '-m',
+      '--mount',
+      '-u',
+      '--uts',
+      '-i',
+      '--ipc',
+      '-n',
+      '--net',
+      '-p',
+      '--pid',
+      '-C',
+      '--cgroup',
+      '-U',
+      '--user',
+      '-T',
+      '--time',
+      '-r',
+      '--root',
+      '-w',
+      '--wd',
+    ],
   }),
   unshare: wrapperOptions({
     flags: [
-      '-f', '--fork', '-r', '--map-root-user', '-c', '--map-current-user',
-      '--map-auto', '--keep-caps', '-h', '--help', '-V', '--version',
+      '-f',
+      '--fork',
+      '-r',
+      '--map-root-user',
+      '-c',
+      '--map-current-user',
+      '--map-auto',
+      '--keep-caps',
+      '-h',
+      '--help',
+      '-V',
+      '--version',
     ],
     values: [
-      '-R', '--root', '-w', '--wd', '-S', '--setuid', '-G', '--setgid',
-      '--monotonic', '--boottime', '--map-user', '--map-group', '--map-users',
-      '--map-groups', '--propagation', '--setgroups',
+      '-R',
+      '--root',
+      '-w',
+      '--wd',
+      '-S',
+      '--setuid',
+      '-G',
+      '--setgid',
+      '--monotonic',
+      '--boottime',
+      '--map-user',
+      '--map-group',
+      '--map-users',
+      '--map-groups',
+      '--propagation',
+      '--setgroups',
     ],
     optional: [
-      '-m', '--mount', '-u', '--uts', '-i', '--ipc', '-n', '--net', '-p',
-      '--pid', '-U', '--user', '-C', '--cgroup', '-T', '--time', '--kill-child',
+      '-m',
+      '--mount',
+      '-u',
+      '--uts',
+      '-i',
+      '--ipc',
+      '-n',
+      '--net',
+      '-p',
+      '--pid',
+      '-U',
+      '--user',
+      '-C',
+      '--cgroup',
+      '-T',
+      '--time',
+      '--kill-child',
       '--mount-proc',
     ],
   }),
   'start-stop-daemon': wrapperOptions({
     flags: [
-      '-b', '--background', '-m', '--make-pidfile', '-o', '--oknodo', '-q',
-      '--quiet', '-R', '--remove-pidfile', '-S', '--start', '-K', '--stop',
-      '-T', '--test', '-t', '--no-close', '--status', '-v', '--verbose',
-      '--notify-await', '-H', '--help', '-V', '--version',
+      '-b',
+      '--background',
+      '-m',
+      '--make-pidfile',
+      '-o',
+      '--oknodo',
+      '-q',
+      '--quiet',
+      '-R',
+      '--remove-pidfile',
+      '-S',
+      '--start',
+      '-K',
+      '--stop',
+      '-T',
+      '--test',
+      '-t',
+      '--no-close',
+      '--status',
+      '-v',
+      '--verbose',
+      '--notify-await',
+      '-H',
+      '--help',
+      '-V',
+      '--version',
     ],
     values: [
-      '-p', '--pidfile', '-u', '--user', '-n', '--name', '-s', '--signal',
-      '-r', '--retry', '-c', '--chuid', '-g', '--group', '-d', '--chdir',
-      '-C', '--chroot', '-N', '--nicelevel', '-I', '--iosched', '-k', '--umask',
-      '-O', '--output', '-P', '--pid', '--ppid', '--procsched', '--notify-timeout',
+      '-p',
+      '--pidfile',
+      '-u',
+      '--user',
+      '-n',
+      '--name',
+      '-s',
+      '--signal',
+      '-r',
+      '--retry',
+      '-c',
+      '--chuid',
+      '-g',
+      '--group',
+      '-d',
+      '--chdir',
+      '-C',
+      '--chroot',
+      '-N',
+      '--nicelevel',
+      '-I',
+      '--iosched',
+      '-k',
+      '--umask',
+      '-O',
+      '--output',
+      '-P',
+      '--pid',
+      '--ppid',
+      '--procsched',
+      '--notify-timeout',
     ],
     // --exec/--startas name the program instead of a command operand.
     dynamic: ['-x', '--exec', '-a', '--startas'],
@@ -607,8 +1009,15 @@ const WRAPPER_OPTIONS = {
   }),
   'dbus-launch': wrapperOptions({
     flags: [
-      '--sh-syntax', '--csh-syntax', '--auto-syntax', '--exit-with-session',
-      '--close-stderr', '--binary-syntax', '-h', '--help', '--version',
+      '--sh-syntax',
+      '--csh-syntax',
+      '--auto-syntax',
+      '--exit-with-session',
+      '--close-stderr',
+      '--binary-syntax',
+      '-h',
+      '--help',
+      '--version',
     ],
     values: ['--autolaunch', '--config-file'],
   }),
@@ -634,13 +1043,41 @@ const WRAPPER_OPTIONS = {
   }),
   numactl: wrapperOptions({
     flags: [
-      '-l', '--localalloc', '-s', '--show', '-H', '--hardware', '-a', '--all',
-      '-v', '--verbose', '-V', '--version', '-h', '--dump', '--dump-nodes',
+      '-l',
+      '--localalloc',
+      '-s',
+      '--show',
+      '-H',
+      '--hardware',
+      '-a',
+      '--all',
+      '-v',
+      '--verbose',
+      '-V',
+      '--version',
+      '-h',
+      '--dump',
+      '--dump-nodes',
     ],
     values: [
-      '-i', '--interleave', '-m', '--membind', '-N', '--cpunodebind', '-C',
-      '--physcpubind', '-p', '--preferred', '-L', '--length', '-o', '--offset',
-      '-f', '--file', '--shmmode', '--shm',
+      '-i',
+      '--interleave',
+      '-m',
+      '--membind',
+      '-N',
+      '--cpunodebind',
+      '-C',
+      '--physcpubind',
+      '-p',
+      '--preferred',
+      '-L',
+      '--length',
+      '-o',
+      '--offset',
+      '-f',
+      '--file',
+      '--shmmode',
+      '--shm',
     ],
   }),
   cpulimit: wrapperOptions({
@@ -683,19 +1120,63 @@ const WRAPPER_OPTIONS = {
   ghostty: wrapperOptions({ dynamic: ['-e', '--command'] }),
   'systemd-run': wrapperOptions({
     flags: [
-      '--scope', '--user', '--system', '--wait', '--collect', '-G', '--pipe',
-      '-P', '--pty', '-t', '--quiet', '-q', '--no-ask-password', '--no-block',
-      '--remain-after-exit', '-r', '--same-dir', '-d', '--send-sighup',
-      '--slice-inherit', '-v', '--verbose', '-h', '--help', '--version',
+      '--scope',
+      '--user',
+      '--system',
+      '--wait',
+      '--collect',
+      '-G',
+      '--pipe',
+      '-P',
+      '--pty',
+      '-t',
+      '--quiet',
+      '-q',
+      '--no-ask-password',
+      '--no-block',
+      '--remain-after-exit',
+      '-r',
+      '--same-dir',
+      '-d',
+      '--send-sighup',
+      '--slice-inherit',
+      '-v',
+      '--verbose',
+      '-h',
+      '--help',
+      '--version',
     ],
     values: [
-      '-u', '--unit', '-p', '--property', '-E', '--setenv', '-M', '--machine',
-      '-H', '--host', '--uid', '--gid', '--nice', '--description', '--slice',
-      '--service-type', '--working-directory', '--on-active', '--on-boot',
-      '--on-calendar', '--on-clock-change', '--on-startup',
-      '--on-timezone-change', '--on-unit-active', '--on-unit-inactive',
-      '--path-property', '--socket-property', '--timer-property',
-      '--shell-prompt-prefix', '--json',
+      '-u',
+      '--unit',
+      '-p',
+      '--property',
+      '-E',
+      '--setenv',
+      '-M',
+      '--machine',
+      '-H',
+      '--host',
+      '--uid',
+      '--gid',
+      '--nice',
+      '--description',
+      '--slice',
+      '--service-type',
+      '--working-directory',
+      '--on-active',
+      '--on-boot',
+      '--on-calendar',
+      '--on-clock-change',
+      '--on-startup',
+      '--on-timezone-change',
+      '--on-unit-active',
+      '--on-unit-inactive',
+      '--path-property',
+      '--socket-property',
+      '--timer-property',
+      '--shell-prompt-prefix',
+      '--json',
     ],
     // -S/--shell invokes an interactive shell, not a command operand.
     dynamic: ['-S', '--shell'],
@@ -730,12 +1211,22 @@ const WRAPPER_OPTIONS = {
   's6-setsid': wrapperOptions({ flags: ['-i', '-s', '-g', '-q', '-w', '-f', '-d', '-D'] }),
   ldso: wrapperOptions({
     flags: [
-      '--list', '--verify', '--inhibit-cache', '--help', '--version', '--usage',
+      '--list',
+      '--verify',
+      '--inhibit-cache',
+      '--help',
+      '--version',
+      '--usage',
       '--list-diagnostics',
     ],
     values: [
-      '--library-path', '--inhibit-rpath', '--audit', '--preload', '--argv0',
-      '--glibc-hwcaps-prepend', '--glibc-hwcaps-mask',
+      '--library-path',
+      '--inhibit-rpath',
+      '--audit',
+      '--preload',
+      '--argv0',
+      '--glibc-hwcaps-prepend',
+      '--glibc-hwcaps-mask',
     ],
   }),
 };
@@ -822,9 +1313,7 @@ function dispatchedCommand(wrapper, args, { aliased = false } = {}) {
     if (a[i] === '-') return AMBIGUOUS_DISPATCH;
     // Only -u/--user mode dispatches a command operand; the su-compatible
     // form runs a shell and hands it the remaining arguments.
-    const hasUser = a
-      .slice(0, i)
-      .some((t) => /^-u($|\S)|^--user($|=)/.test(String(t)));
+    const hasUser = a.slice(0, i).some((t) => /^-u($|\S)|^--user($|=)/.test(String(t)));
     if (!hasUser) return AMBIGUOUS_DISPATCH;
   } else if (wrapper === 'runcon') {
     // A leading context operand only exists without -c/-u/-r/-t/-l.
@@ -845,11 +1334,7 @@ function dispatchedCommand(wrapper, args, { aliased = false } = {}) {
   for (let n = 0; n < positionals && i < a.length; n++) i++;
   // flock uniquely honors -c/--command after the file operand, running the
   // rest as a shell command string; other post-operand tokens are the command.
-  if (
-    wrapper === 'flock' &&
-    i < a.length &&
-    (a[i] === '-c' || a[i] === '--command')
-  )
+  if (wrapper === 'flock' && i < a.length && (a[i] === '-c' || a[i] === '--command'))
     return AMBIGUOUS_DISPATCH;
   if (i < a.length) return [a[i], a.slice(i + 1)];
   // Bare sudo implies a shell, as do the launchers whose missing operand
@@ -871,9 +1356,7 @@ export function invocationRequiresShellCapability(executable, args = []) {
     if (shellTokens) {
       const hit = argv.some((arg) => {
         const s = String(arg);
-        return (
-          shellTokens.tokens?.has(s) || shellTokens.prefixes?.some((p) => s.startsWith(p))
-        );
+        return shellTokens.tokens?.has(s) || shellTokens.prefixes?.some((p) => s.startsWith(p));
       });
       return hit || inputCanAppendArgs;
     }
@@ -1142,6 +1625,7 @@ export class JobSupervisor {
       onData,
       exitCode: null,
       signal: null,
+      leaderExited: false,
       exited: false,
       timeoutKilled: false,
       policy: activePolicy,
@@ -1168,6 +1652,7 @@ export class JobSupervisor {
     cwd,
     timeoutMs = null,
     onData = null,
+    policy: requestPolicy = null,
   } = {}) {
     assertDeviceAffinity(device_id || this.device_id, this.device_id);
     if (!session_id) throw new AffinityError('session_id is required to adopt a job');
@@ -1175,6 +1660,7 @@ export class JobSupervisor {
     if (!session) throw new AffinityError(`unknown session ${session_id} on this device`);
     if (!child) throw new Error('adopt requires a child process');
 
+    const activePolicy = requestPolicy ?? this.leasePolicy();
     const jid = job_id || newId('job');
     const pid = child.pid ?? null;
     const proto = createJob({
@@ -1202,8 +1688,11 @@ export class JobSupervisor {
       onData,
       exitCode: null,
       signal: null,
+      leaderExited: false,
       exited: false,
       timeoutKilled: false,
+      policy: activePolicy,
+      budgetMs: activePolicy.remainingWallTimeMs(),
     };
     this.jobs.set(jid, job);
     if (pid != null) this.pidIndex.set(pid, jid);
@@ -1224,12 +1713,21 @@ export class JobSupervisor {
     child.stdin?.on('error', () => {
       // EPIPE when the child exits before stdin is consumed; 'close' records the exit.
     });
+    child.on('exit', (code, signal) => {
+      // Once the leader process exits, the OS may recycle its pid/pgid even
+      // while inherited stdio pipes remain open in a setsid grandchild.
+      job.leaderExited = true;
+      job.exitCode = code;
+      job.signal = signal;
+    });
     child.on('error', (error) => {
+      job.leaderExited = true;
       job.exited = true;
       job.state = 'failed';
       this.runtimeLedger?.recordJob(job, error instanceof Error ? error.message : 'child_error');
     });
     child.on('close', (code, signal) => {
+      job.leaderExited = true;
       job.exited = true;
       job.exitCode = code;
       job.signal = signal;
@@ -1272,7 +1770,7 @@ export class JobSupervisor {
         clearInterval(timer);
         if (decision.kill) {
           job.timeoutKilled = true;
-          killProcessGroup(job.pgid, 'SIGKILL');
+          if (!job.leaderExited && !job.exited) killProcessGroup(job.pgid, 'SIGKILL');
         }
         try {
           resolve(this._result(job, decision));
@@ -1434,13 +1932,19 @@ export class JobSupervisor {
     const job = typeof args === 'string' ? this.jobs.get(args) : this.resolveHandle(args);
     // A terminal job remains queryable and durably recorded, but its former
     // process-group id is no longer authority to signal anything.  In
-    // particular, an OS may reuse that id after the child exits.
-    if (!job || job.exited) return false;
+    // particular, an OS may reuse that id after the leader exits, even if
+    // inherited stdio pipes keep 'close' pending.
+    if (!job || job.leaderExited || job.exited) return false;
     const ok = killProcessGroup(job.pgid, signal);
+    if (ok) {
+      job.state = 'cancelled';
+      this.runtimeLedger?.recordJob(job);
+    }
     if (killDelayMs > 0) {
-      setTimeout(() => {
-        if (!job.exited) killProcessGroup(job.pgid, 'SIGKILL');
+      const timer = setTimeout(() => {
+        if (!job.leaderExited && !job.exited) killProcessGroup(job.pgid, 'SIGKILL');
       }, killDelayMs);
+      timer.unref?.();
     }
     return ok;
   }
@@ -1458,7 +1962,7 @@ export class JobSupervisor {
   forgetLiveJobs({ kill = true } = {}) {
     if (kill) {
       for (const job of this.jobs.values()) {
-        if (!job.exited) {
+        if (!job.leaderExited && !job.exited) {
           job.state = 'cancelled';
           this.runtimeLedger?.recordJob(job, 'supervisor_dispose');
           killProcessGroup(job.pgid, 'SIGKILL');

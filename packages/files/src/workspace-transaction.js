@@ -61,10 +61,7 @@ async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal 
       );
     }
     if (kind === 'file' && !stat.isFile()) {
-      throw new WorkspaceTransactionError(
-        'workspace path is not a file',
-        'WORKSPACE_INVALID_PATH'
-      );
+      throw new WorkspaceTransactionError('workspace path is not a file', 'WORKSPACE_INVALID_PATH');
     }
     if (kind === 'dir' && !stat.isDirectory()) {
       throw new WorkspaceTransactionError(
@@ -139,14 +136,28 @@ async function readSearchFile(file) {
 }
 
 function trackedCandidates(root) {
-  const result = spawnSync('git', ['-C', root, 'ls-files', '-co', '--exclude-standard', '-z'], {
-    encoding: null,
-    maxBuffer: 8 * 1024 * 1024,
-    windowsHide: true,
-    // Same allowlist as workspace-guard inspection: no service credentials or
-    // ambient GIT_* repository/config routing may reach the child.
-    env: gitChildEnv(),
-  });
+  const result = spawnSync(
+    'git',
+    [
+      '--no-optional-locks',
+      '-c',
+      'core.fsmonitor=false',
+      '-C',
+      root,
+      'ls-files',
+      '-co',
+      '--exclude-standard',
+      '-z',
+    ],
+    {
+      encoding: null,
+      maxBuffer: 8 * 1024 * 1024,
+      windowsHide: true,
+      // Same allowlist as workspace-guard inspection: no service credentials or
+      // ambient GIT_* repository/config routing may reach the child.
+      env: gitChildEnv(),
+    }
+  );
   if (result.error || result.status !== 0)
     throw new WorkspaceTransactionError('git file inventory failed', 'WORKSPACE_GIT_FAILED');
   return result.stdout.toString('utf8').split('\0').filter(Boolean).sort();

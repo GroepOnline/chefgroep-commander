@@ -240,3 +240,17 @@ test('a stale ledger writer cannot overwrite newly corrupt persistence', async (
     await fs.rm(persistDir, { recursive: true, force: true });
   }
 });
+
+test('recordTask fails closed without session_id instead of writing schema-invalid null', async () => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-task-session-'));
+  try {
+    const ledger = new RuntimeLedgerAdapter({ device_id: 'dev_task', persistDir });
+    assert.throws(
+      () => ledger.recordTask({ task_id: 'task_missing_session', status: 'running' }),
+      /session_id/
+    );
+    assert.doesNotThrow(() => new RuntimeLedgerAdapter({ device_id: 'dev_task', persistDir }));
+  } finally {
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
