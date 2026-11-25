@@ -2405,7 +2405,9 @@ export function createGateway(options) {
         res.end(JSON.stringify({ error: 'initialize must not include Mcp-Session-Id' }));
         return;
       }
-      const protocolVersion = negotiateMcpProtocolVersion(initializeMessage.params?.protocolVersion);
+      const protocolVersion = negotiateMcpProtocolVersion(
+        initializeMessage.params?.protocolVersion
+      );
       if (isBatch && protocolVersion !== '2025-03-26') {
         res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
         res.end(
@@ -2472,7 +2474,11 @@ export function createGateway(options) {
         return await handleRpc(item, sessionId, identity);
       } catch (err) {
         observability.captureError('gateway_rpc');
-        return jsonRpcError(item.id ?? null, -32603, err.message);
+        // CWE-209: unexpected handler exceptions must not echo err.message
+        // (paths, driver errors) across the MCP boundary. Intentional,
+        // policy-driven errors are returned as JSON-RPC replies inside
+        // handleRpc and never reach this catch.
+        return jsonRpcError(item.id ?? null, -32603, 'Internal error');
       }
     }
 
