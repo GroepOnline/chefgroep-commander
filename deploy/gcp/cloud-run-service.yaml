@@ -1,0 +1,63 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: chefgroep-commander-gateway
+  annotations:
+    run.googleapis.com/ingress: all
+spec:
+  template:
+    metadata:
+      annotations:
+        autoscaling.knative.dev/minScale: '0'
+        autoscaling.knative.dev/maxScale: '4'
+        run.googleapis.com/execution-environment: gen2
+    spec:
+      containerConcurrency: 80
+      timeoutSeconds: 300
+      serviceAccountName: COMMANDER_RUN_SERVICE_ACCOUNT
+      containers:
+        - image: REGION-docker.pkg.dev/PROJECT_ID/commander/chefgroep-commander:IMMUTABLE_TAG
+          ports:
+            - name: http1
+              containerPort: 8080
+          env:
+            - name: COMMANDER_MANAGED_CONTAINER_BIND
+              value: '1'
+            - name: COMMANDER_DEVICE_ID
+              value: cloud-run-gateway
+            - name: COMMANDER_APP_UI
+              value: '1'
+            - name: COMMANDER_BEARER_TOKEN_FILE
+              value: /run/secrets/commander-bearer/token
+            - name: COMMANDER_CWD
+              value: /tmp/commander-workspace
+            - name: COMMANDER_ALLOWED_DIRS
+              value: /tmp/commander-workspace
+          volumeMounts:
+            - name: commander-bearer
+              mountPath: /run/secrets/commander-bearer
+              readOnly: true
+          resources:
+            limits:
+              cpu: '1'
+              memory: 512Mi
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 30
+            failureThreshold: 3
+      volumes:
+        - name: commander-bearer
+          secret:
+            secretName: commander-gateway-bearer
+            items:
+              - key: latest
+                path: token

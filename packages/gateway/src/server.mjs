@@ -182,13 +182,22 @@ export function assertRemoteBindAuthenticated(bind, mechanisms = {}) {
   throw error;
 }
 
-/** Loopback, or the configured tailnet fleet host. Never 0.0.0.0. */
+/**
+ * Loopback, the configured tailnet fleet host, or an explicitly opted-in
+ * managed container bind (`0.0.0.0` / `::`, e.g. Cloud Run behind a platform
+ * HTTPS ingress). Managed container binds still fail closed in
+ * `assertRemoteBindAuthenticated` unless bearer or OAuth auth is configured.
+ */
 export function resolveGatewayBind(options = {}, env = {}) {
   const fleetHost = String(options.fleetHost ?? env.COMMANDER_FLEET_HOST ?? '').trim();
   const explicit = options.host == null ? '' : String(options.host).trim();
-  const host = explicit || fleetHost || '127.0.0.1';
-  if (isPublicWildcard(host)) throw bindRefused(host);
+  const allowManagedContainerBind = options.allowManagedContainerBind === true;
+  const host = explicit || fleetHost || (allowManagedContainerBind ? '0.0.0.0' : '127.0.0.1');
   if (isPublicWildcard(fleetHost)) throw bindRefused(fleetHost);
+  if (allowManagedContainerBind && (host === '0.0.0.0' || host === '::')) {
+    return { host, fleetHost };
+  }
+  if (isPublicWildcard(host)) throw bindRefused(host);
   if (isLoopback(host)) return { host, fleetHost };
   if (fleetHost && host === fleetHost && isTailnetAddress(host)) return { host, fleetHost };
   throw bindRefused(host);
