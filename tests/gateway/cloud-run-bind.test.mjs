@@ -93,6 +93,46 @@ test('authenticated managed container bind serves /healthz and Gemini/AGY MCP', 
   assert.equal(init.headers.get('vary'), 'Origin');
 });
 
+test('managed container bind on :: serves requests without crashing', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-cloud-run',
+    host: '::',
+    port: 0,
+    allowManagedContainerBind: true,
+    bearerToken: 'cloud-run-test-bearer',
+  });
+  const listening = await gw.listen();
+  t.after(() => gw.close());
+
+  // A bare IPv6 bind address must be bracketed before it is a URL authority;
+  // an unbracketed `http://::` base made `new URL(req.url, base)` throw on
+  // every request, which rejects the async handler and kills the process.
+  const parsed = new URL(listening.healthUrl);
+  assert.equal(parsed.hostname, '[::]');
+
+  const health = await fetch(`http://[::1]:${listening.port}/healthz`);
+  assert.equal(health.status, 200);
+  const healthJson = await health.json();
+  assert.equal(healthJson.device_id, 'dev-cloud-run');
+  assert.equal(healthJson.auth_required, true);
+
+  const unauth = await fetch(`http://[::1]:${listening.port}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-11-25',
+        capabilities: {},
+        clientInfo: { name: 't', version: '1' },
+      },
+    }),
+  });
+  assert.equal(unauth.status, 401);
+});
+
 test('deploy/gcp/cloud-run-service.yaml is valid, fail-closed, and secret-free', () => {
   const raw = fs.readFileSync(
     new URL('../../deploy/gcp/cloud-run-service.yaml', import.meta.url),

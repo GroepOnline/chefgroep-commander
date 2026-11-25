@@ -125,6 +125,11 @@ function isPublicWildcard(host) {
   return host === '0.0.0.0' || host === '::' || host === '*';
 }
 
+/** A bare IPv6 literal needs brackets before it can sit in a URL authority. */
+function urlAuthorityHost(host) {
+  return host.startsWith('[') || net.isIP(host) !== 6 ? host : `[${host}]`;
+}
+
 /** CGNAT 100.64.0.0/10 or Tailscale IPv6 fd7a:115c:a1e0::/48. Not hostnames, wildcards, or IPv4-mapped forms. */
 export function isTailnetAddress(host) {
   if (typeof host !== 'string' || host.includes('%') || host.includes('/')) return false;
@@ -2095,7 +2100,7 @@ export function createGateway(options) {
       ...corsHeaders(origin, allowedOrigins),
       'MCP-Protocol-Version': DEFAULT_MCP_PROTOCOL_VERSION,
     };
-    const url = new URL(req.url || '/', `http://${host}`);
+    const url = new URL(req.url || '/', `http://${urlAuthorityHost(host)}`);
 
     if (
       url.pathname === '/mcp' &&
@@ -2587,8 +2592,8 @@ export function createGateway(options) {
               resolve({
                 host: addr.address,
                 port: addr.port,
-                url: `http://${addr.address}:${addr.port}/mcp`,
-                healthUrl: `http://${addr.address}:${addr.port}/healthz`,
+                url: `http://${urlAuthorityHost(addr.address)}:${addr.port}/mcp`,
+                healthUrl: `http://${urlAuthorityHost(addr.address)}:${addr.port}/healthz`,
               }),
             (err) => void onError(err)
           );
