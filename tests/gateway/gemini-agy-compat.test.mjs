@@ -299,6 +299,109 @@ test('gateway bounds mcpSessions by TTL and max capacity (GA-04)', async (t) => 
   assert.ok(s2);
 });
 
+test('2025-03-26 streamable HTTP accepts JSON-RPC batches without dropping requests', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-batch',
+    bearerToken: TOKEN,
+  });
+  const { url } = await gw.listen();
+  t.after(() => gw.close());
+
+  const initBatch = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${TOKEN}`,
+    },
+    body: JSON.stringify([
+      {
+        jsonrpc: '2.0',
+        id: 'init',
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'batch-client', version: '1' },
+        },
+      },
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+    ]),
+  });
+  assert.equal(initBatch.status, 200);
+  const sessionId = initBatch.headers.get('mcp-session-id');
+  assert.ok(sessionId);
+  const initReplies = await initBatch.json();
+  assert.equal(Array.isArray(initReplies), true);
+  assert.equal(initReplies.length, 1);
+  assert.equal(initReplies[0].id, 'init');
+  assert.equal(initReplies[0].result.protocolVersion, '2025-03-26');
+
+  const rpcBatch = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${TOKEN}`,
+      'mcp-session-id': sessionId,
+      'mcp-protocol-version': '2025-03-26',
+    },
+    body: JSON.stringify([
+      { jsonrpc: '2.0', id: 'ping', method: 'ping' },
+      { jsonrpc: '2.0', id: 'tools', method: 'tools/list' },
+    ]),
+  });
+  assert.equal(rpcBatch.status, 200);
+  const replies = await rpcBatch.json();
+  assert.deepEqual(
+    replies.map((reply) => reply.id),
+    ['ping', 'tools']
+  );
+  assert.ok(Array.isArray(replies[1].result.tools));
+
+  const notificationOnly = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${TOKEN}`,
+      'mcp-session-id': sessionId,
+      'mcp-protocol-version': '2025-03-26',
+    },
+    body: JSON.stringify([{ jsonrpc: '2.0', method: 'notifications/initialized' }]),
+  });
+  assert.equal(notificationOnly.status, 202);
+  assert.equal(await notificationOnly.text(), '');
+
+  const modernInit = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${TOKEN}`,
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 'modern-init',
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'modern-client', version: '1' },
+      },
+    }),
+  });
+  const modernSession = modernInit.headers.get('mcp-session-id');
+  const modernBatch = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${TOKEN}`,
+      'mcp-session-id': modernSession,
+      'mcp-protocol-version': '2025-06-18',
+    },
+    body: JSON.stringify([{ jsonrpc: '2.0', id: 'ping', method: 'ping' }]),
+  });
+  assert.equal(modernBatch.status, 400);
+  assert.match((await modernBatch.json()).error.message, /requires MCP 2025-03-26/);
+});
+
 test('RemoteDeviceRouter enforces redirect: error and bounded response size (GA-03)', async () => {
   let seenInit = null;
   const router = new RemoteDeviceRouter({

@@ -2359,32 +2359,61 @@ export function createGateway(options) {
       return;
     }
 
+    const isBatch = Array.isArray(msg);
+    const batch = isBatch ? msg : [msg];
+    const rpcObject = (item) => item && !Array.isArray(item) && typeof item === 'object';
+    const hasId = (item) => Object.prototype.hasOwnProperty.call(item, 'id');
+    const rpcKind = (item) => {
+      if (!rpcObject(item)) return 'invalid';
+      if (typeof item.method === 'string') return hasId(item) ? 'request' : 'notification';
+      if ('result' in item || 'error' in item) return 'response';
+      return 'invalid';
+    };
+    const requests = batch.filter((item) => rpcKind(item) === 'request');
+    const initializeRequests = requests.filter((item) => item.method === 'initialize');
+    const initializeMessage = initializeRequests[0] || null;
+
+    if (isBatch && batch.length === 0) {
+      res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(jsonRpcError(null, -32600, 'Invalid Request')));
+      return;
+    }
+
     if (identity.kind === 'oauth') {
       const catalog = toolsList({ targetFabric, targetExecutionEnabled }).tools;
       if (appSurface) catalog.push(appSurface.tool);
-      const scopes = requiredOAuthScopes(msg, catalog);
-      if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
-        const error = new GatewayAuthenticationError(
-          scopes ? 'insufficient scope' : 'unsupported OAuth operation',
-          403,
-          'insufficient_scope'
-        );
-        error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
-        authFailure(error);
-        return;
+      for (const item of batch) {
+        if (!['request', 'notification'].includes(rpcKind(item))) continue;
+        const scopes = requiredOAuthScopes(item, catalog);
+        if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
+          const error = new GatewayAuthenticationError(
+            scopes ? 'insufficient scope' : 'unsupported OAuth operation',
+            403,
+            'insufficient_scope'
+          );
+          error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
+          authFailure(error);
+          return;
+        }
       }
     }
 
-    const isInitialize = msg.method === 'initialize';
     let sessionId;
-    if (isInitialize) {
+    if (initializeMessage) {
       if (requestedSession !== undefined) {
         res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ error: 'initialize must not include Mcp-Session-Id' }));
         return;
       }
+      const protocolVersion = negotiateMcpProtocolVersion(initializeMessage.params?.protocolVersion);
+      if (isBatch && protocolVersion !== '2025-03-26') {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify(jsonRpcError(null, -32600, 'JSON-RPC batching requires MCP 2025-03-26'))
+        );
+        return;
+      }
       sessionId = crypto.randomUUID();
-      const protocolVersion = negotiateMcpProtocolVersion(msg.params?.protocolVersion);
       const nowMs = sessionNow();
       pruneMcpSessions(nowMs);
       mcpSessions.set(sessionId, {
@@ -2397,44 +2426,74 @@ export function createGateway(options) {
     } else {
       sessionId = resolveOwnedSession();
       if (!sessionId) return;
-    }
-
-    let body;
-    try {
-      if (
-        msg.method === 'tools/call' &&
-        (identity.kind === 'oauth' ||
-          msg.params?.name === 'target.prepare' ||
-          msg.params?.name === 'target.execute')
-      ) {
-        taskSupervisor.auditStore?.append({
-          type: 'gateway.request',
-          action: msg.params.name,
-          // The tool handler has not yet authorized this specific action.
-          // Record receipt only: SPACE can fail OAuth or ownership admission.
-          status: 'requested',
-          principal: identity.principal?.id ?? 'anonymous',
-          device_id: deviceId,
-          session_id: `mcp_${sessionId}`,
-          job_id: `request_${crypto.randomUUID()}`,
-          redacted_summary:
-            identity.kind === 'oauth'
-              ? 'OAuth tool request received; tool-level admission pending'
-              : 'Gateway tool request received; tool-level admission pending',
-        });
+      if (isBatch && mcpSessions.get(sessionId)?.protocolVersion !== '2025-03-26') {
+        res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify(jsonRpcError(null, -32600, 'JSON-RPC batching requires MCP 2025-03-26'))
+        );
+        return;
       }
-      body = await handleRpc(msg, sessionId, identity);
-    } catch (err) {
-      observability.captureError('gateway_rpc');
-      body = jsonRpcError(msg.id ?? null, -32603, err.message);
     }
 
-    if (body?.notification) {
+    async function processRpc(item) {
+      const kind = rpcKind(item);
+      if (kind === 'invalid') return jsonRpcError(item?.id ?? null, -32600, 'Invalid Request');
+      if (kind !== 'request') return null;
+      if (item.method === 'initialize' && item !== initializeMessage) {
+        return jsonRpcError(
+          item.id ?? null,
+          -32600,
+          'Only one initialize request is accepted per batch'
+        );
+      }
+      try {
+        if (
+          item.method === 'tools/call' &&
+          (identity.kind === 'oauth' ||
+            item.params?.name === 'target.prepare' ||
+            item.params?.name === 'target.execute')
+        ) {
+          taskSupervisor.auditStore?.append({
+            type: 'gateway.request',
+            action: item.params.name,
+            // The tool handler has not yet authorized this specific action.
+            // Record receipt only: SPACE can fail OAuth or ownership admission.
+            status: 'requested',
+            principal: identity.principal?.id ?? 'anonymous',
+            device_id: deviceId,
+            session_id: `mcp_${sessionId}`,
+            job_id: `request_${crypto.randomUUID()}`,
+            redacted_summary:
+              identity.kind === 'oauth'
+                ? 'OAuth tool request received; tool-level admission pending'
+                : 'Gateway tool request received; tool-level admission pending',
+          });
+        }
+        return await handleRpc(item, sessionId, identity);
+      } catch (err) {
+        observability.captureError('gateway_rpc');
+        return jsonRpcError(item.id ?? null, -32603, err.message);
+      }
+    }
+
+    // JSON-RPC batches are unordered. Process initialize first when present so
+    // the rest of the batch can use the freshly allocated MCP session.
+    const ordered = initializeMessage
+      ? [initializeMessage, ...batch.filter((item) => item !== initializeMessage)]
+      : batch;
+    const replies = [];
+    for (const item of ordered) {
+      const reply = await processRpc(item);
+      if (reply && !reply.notification) replies.push(reply);
+    }
+
+    if (replies.length === 0) {
       res.writeHead(202, { ...headers, 'Mcp-Session-Id': sessionId });
       res.end();
       return;
     }
 
+    const body = isBatch ? replies : replies[0];
     res.writeHead(200, {
       ...headers,
       'Content-Type': 'application/json',
