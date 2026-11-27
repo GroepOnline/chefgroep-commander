@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "81df51f9640d96e7b12ea09aba58941ed4211cefd20eb278c7fd513f614cf7b1",
+  "input_sha256": "75748e91c44cbd97ce52e89261e173ca1246b47a18cb9971280d6b1a40f1f431",
   "source_files": 178,
-  "test_files": 228,
+  "test_files": 229,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1275,6 +1275,14 @@
       "label": "gateway/chatgpt-sites-bridge.test.mjs",
       "kind": "test",
       "source": "tests/gateway/chatgpt-sites-bridge.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/cloud-run-bind.test.mjs",
+      "label": "gateway/cloud-run-bind.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/cloud-run-bind.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2980,7 +2988,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 560
+          "line": 574
         }
       ]
     },
@@ -2992,7 +3000,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 614
+          "line": 628
         }
       ]
     },
@@ -3004,7 +3012,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 630
+          "line": 644
         }
       ]
     },
@@ -3016,7 +3024,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 566
+          "line": 580
         }
       ]
     },
@@ -3028,7 +3036,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 716
+          "line": 730
         }
       ]
     },
@@ -3040,7 +3048,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 696
+          "line": 710
         }
       ]
     },
@@ -3052,7 +3060,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 730
+          "line": 744
         }
       ]
     },
@@ -3064,11 +3072,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 648
+          "line": 662
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1226
+          "line": 1240
         }
       ]
     },
@@ -4177,6 +4185,18 @@
         {
           "path": "tests/gateway/catalog-parity.test.mjs",
           "line": 9
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/cloud-run-bind.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/cloud-run-bind.test.mjs",
+          "line": 5
         }
       ]
     },

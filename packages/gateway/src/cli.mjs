@@ -117,8 +117,9 @@ const identity = getLocalIdentity();
 const deviceId = process.env.COMMANDER_DEVICE_ID || identity.device_id;
 const cwd = path.resolve(process.env.COMMANDER_CWD || process.cwd());
 const fleetHost = String(process.env.COMMANDER_FLEET_HOST || '').trim();
-const host = process.env.COMMANDER_HOST || '127.0.0.1';
-const port = positivePort(process.env.COMMANDER_PORT);
+const allowManagedContainerBind = enabled(process.env.COMMANDER_MANAGED_CONTAINER_BIND);
+const host = process.env.COMMANDER_HOST || (allowManagedContainerBind ? '0.0.0.0' : '127.0.0.1');
+const port = positivePort(process.env.COMMANDER_PORT || process.env.PORT);
 const allowedDirectories = (process.env.COMMANDER_ALLOWED_DIRS || cwd)
   .split(path.delimiter)
   .map((value) => value.trim())
@@ -145,7 +146,10 @@ if (
   bearerFileConfigured &&
   !incomingBearerToken &&
   !isRemoteGatewayBind(
-    resolveGatewayBind({ host, ...(fleetHost ? { fleetHost } : {}) }, process.env)
+    resolveGatewayBind(
+      { host, ...(fleetHost ? { fleetHost } : {}), allowManagedContainerBind },
+      process.env
+    )
   )
 ) {
   throw new GatewayAuthError('bearer token must not be empty');
@@ -304,6 +308,7 @@ try {
     deviceId,
     cwd,
     host,
+    allowManagedContainerBind,
     ...(fleetHost ? { fleetHost } : {}),
     ...(process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER
       ? { oauthAuthorizationServer: process.env.COMMANDER_OAUTH_AUTHORIZATION_SERVER }
