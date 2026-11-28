@@ -1,0 +1,16 @@
+packages/gateway/src/server.mjs
+  h_1ef368c051bbc1 1172-1175
+tests/gateway/release-identity.test.mjs
+  h_1ef368c051bbc1 10,21,42,57-74,78,91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "49dcee9274b5c83adaaf799cea27a5425d0c4b83",
+  "prompts": {},
+  "humans": {
+    "h_1ef368c051bbc1": {
+      "author": "chefgroep <chefadmin@chefgroep.online>"
+    }
+  }
+}
