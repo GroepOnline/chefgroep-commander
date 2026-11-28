@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { readGatewayReleaseIdentity } from '../../packages/gateway/src/release-identity.mjs';
 
-function fixture(parent, sha) {
+function fixture(parent, sha, version = '0.2.3') {
   const release = path.join(parent, sha);
   fs.cpSync(path.resolve('packages'), path.join(release, 'packages'), { recursive: true });
   fs.writeFileSync(path.join(release, 'package.json'), '{"type":"module"}');
@@ -18,7 +18,7 @@ function fixture(parent, sha) {
   const manifest = {
     product: 'chefgroep-commander',
     schema_version: 2,
-    version: '0.2.3',
+    version,
     git_sha: sha,
     commanderd_path: 'bin/commanderd',
     commanderd_sha256: createHash('sha256').update(contents).digest('hex'),
@@ -39,7 +39,7 @@ test('health keeps the loaded release identity across a current symlink switch u
   let gateway;
   try {
     const old = fixture(root, 'a'.repeat(40));
-    const next = fixture(root, 'b'.repeat(40));
+    const next = fixture(root, 'b'.repeat(40), '0.2.4');
     const current = path.join(root, 'current');
     fs.symlinkSync(old.release, current);
     const options = {
@@ -54,9 +54,28 @@ test('health keeps the loaded release identity across a current symlink switch u
     gateway = oldModule.createGateway(options);
     let address = await gateway.listen();
     const health = async () => (await fetch(address.healthUrl)).json();
+    const handshakeVersion = async () => {
+      const response = await fetch(address.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
+        }),
+      });
+      assert.equal(response.status, 200);
+      return (await response.json()).result.serverInfo.version;
+    };
+    assert.equal(await handshakeVersion(), old.manifest.version);
     assert.equal((await health()).release.source_sha, old.manifest.git_sha);
     fs.unlinkSync(current);
     fs.symlinkSync(next.release, current);
+    assert.equal(await handshakeVersion(), old.manifest.version);
     assert.equal((await health()).release.source_sha, old.manifest.git_sha);
     assert.notEqual(
       (await health()).release.source_sha,
@@ -69,6 +88,7 @@ test('health keeps the loaded release identity across a current symlink switch u
     gateway = nextModule.createGateway(options);
     address = await gateway.listen();
     assert.equal((await health()).release.source_sha, next.manifest.git_sha);
+    assert.equal(await handshakeVersion(), next.manifest.version);
   } finally {
     await gateway?.close();
     fs.rmSync(root, { recursive: true, force: true });
