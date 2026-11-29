@@ -1169,7 +1169,10 @@ export function createGateway(options) {
           tools: { listChanged: false },
           ...(appSurface ? { resources: { listChanged: false } } : {}),
         },
-        serverInfo: { name: 'chefgroep-commander-gateway', version: '0.0.0' },
+        serverInfo: {
+          name: 'chefgroep-commander-gateway',
+          version: releaseIdentity?.version ?? '0.0.0',
+        },
         instructions:
           'ChefGroep Commander. Use machine.devices to discover known device IDs, then ask the user to select an explicit device_id for execution. A configured route is not proof of reachability. Treat structuredContent as protocol truth; never scrape content text for PID, status, or addresses. This central gateway can route multiple devices; MCP clients (ChatGPT, Gemini, Claude, Antigravity, Cursor, Codex, etc.) do not connect directly to any fleet host.',
       });
