@@ -35,11 +35,22 @@ test('Cursor environment is repo-managed and boots the native gateway loopback-o
   assert.doesNotMatch(gateway, /0\.0\.0\.0/);
 });
 
-test('Cloud install stays on Node 22 and fails closed if sanitized PATH lacks FTS5', () => {
+test('Cloud install stays on Node 22 and keeps the helper runtime repo-scoped', () => {
   assert.doesNotMatch(install, /nvm install --lts/);
   assert.match(install, /nvm install 22/);
+  assert.match(install, /node22-bin/);
   assert.match(install, /sanitized_node_has_fts5/);
-  assert.match(install, /ERROR: sanitized subprocess PATH node .*SQLite FTS5/);
+  assert.match(install, /ERROR: runtime-qualified helper PATH node .*SQLite FTS5/);
+  assert.doesNotMatch(install, /\/usr\/local\/bin\/\$name/);
+});
+
+test('Devin blueprint keeps the Node 22 lane repo-scoped', () => {
+  const blueprint = fs.readFileSync(path.join(ROOT, '.devin/blueprint.yaml'), 'utf8');
+  assert.match(blueprint, /node22-bin/);
+  assert.match(blueprint, /--node-only/);
+  assert.doesNotMatch(blueprint, /\.local\/bin\/node/);
+  assert.doesNotMatch(blueprint, /hostedtoolcache\/node\/\*\/x64\/bin/);
+  assert.doesNotMatch(blueprint, /export PATH="\$HOME\/\.local\/bin:\$PATH"/);
 });
 
 test('Cloud install clears system Git LFS filters so workspace inspect can run', () => {
@@ -50,9 +61,10 @@ test('Cloud install clears system Git LFS filters so workspace inspect can run',
   assert.match(doctor, /git-inspection-filters/);
 });
 
-test('Cloud doctor enforces engines.node 22.22.1+ on ambient and sanitized PATH', () => {
+test('Cloud doctor enforces engines.node 22.22.1+ on ambient and runtime-qualified helper PATH', () => {
   const doctor = fs.readFileSync(doctorPath, 'utf8');
   assert.match(doctor, /expected Node 22\.22\.1\+/);
+  assert.match(doctor, /path\.dirname\(process\.execPath\)/);
   assert.doesNotMatch(doctor, /22\.13\+/);
 });
 
@@ -113,14 +125,18 @@ test('portable CE skill sync fails closed when HEAD differs from PIN', () => {
   fs.mkdirSync(bin, { recursive: true });
   fs.mkdirSync(home, { recursive: true });
   const stub = path.join(bin, 'git');
-  fs.writeFileSync(stub, `#!/usr/bin/env bash
+  fs.writeFileSync(
+    stub,
+    `#!/usr/bin/env bash
 set -e
 case " $* " in
   *" clone "*) mkdir -p "$HOME/.cache/compound-engineering-plugin/.git" "$HOME/.cache/compound-engineering-plugin/skills/ce-one" "$HOME/.cache/compound-engineering-plugin/skills/lfg" ;;
   *" rev-parse HEAD "*) echo 0000000000000000000000000000000000000000 ;;
   *) exit 0 ;;
 esac
-`, { mode: 0o700 });
+`,
+    { mode: 0o700 }
+  );
   try {
     const result = spawnSync('bash', [path.join(ROOT, 'scripts/sync-ce-portable-skills.sh')], {
       cwd: ROOT,

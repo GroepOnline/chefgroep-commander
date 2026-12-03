@@ -3,6 +3,11 @@ import { spawn } from 'node:child_process';
 import { RepositoryPolicyError, requireRepositoryPolicy } from './repository-policy.js';
 
 const MAX_LEASE_MS = 15 * 60 * 1000;
+const SYSTEM_HELPER_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+function helperPath() {
+  return `${path.dirname(process.execPath)}:${SYSTEM_HELPER_PATH}`;
+}
 
 export class WorkloadGrantError extends Error {
   constructor(message) {
@@ -12,8 +17,12 @@ export class WorkloadGrantError extends Error {
 }
 
 export class WorkloadGrantBroker {
-  async lease() { throw new WorkloadGrantError('WorkloadGrantBroker.lease not implemented'); }
-  async release() { throw new WorkloadGrantError('WorkloadGrantBroker.release not implemented'); }
+  async lease() {
+    throw new WorkloadGrantError('WorkloadGrantBroker.lease not implemented');
+  }
+  async release() {
+    throw new WorkloadGrantError('WorkloadGrantBroker.release not implemented');
+  }
 }
 
 function requiredText(value, name) {
@@ -47,11 +56,12 @@ export function validateGitGrant(lease, { now = Date.now() } = {}) {
 
 export function requireGrantBroker(broker) {
   if (!broker || typeof broker.lease !== 'function' || typeof broker.release !== 'function') {
-    throw new WorkloadGrantError('private repository materialization requires a workload grant broker');
+    throw new WorkloadGrantError(
+      'private repository materialization requires a workload grant broker'
+    );
   }
   return broker;
 }
-
 
 function authorizedRepository(policy, repoUrl) {
   try {
@@ -82,7 +92,7 @@ function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 }
       stdio: ['pipe', 'pipe', 'pipe'],
       env: {
         ...env,
-        PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+        PATH: helperPath(),
       },
     });
     let stdout = '';
@@ -104,7 +114,9 @@ function runHelper(command, args, { input = null, env = {}, timeoutMs = 10_000 }
     child.once('close', (code, signal) => {
       clearTimeout(timer);
       if (code !== 0) {
-        reject(new WorkloadGrantError(`workload grant helper failed (${signal || `exit-${code}`})`));
+        reject(
+          new WorkloadGrantError(`workload grant helper failed (${signal || `exit-${code}`})`)
+        );
         return;
       }
       resolve(stdout);
@@ -141,9 +153,11 @@ export class CommandWorkloadGrantBroker extends WorkloadGrantBroker {
     const repository = authorizedRepository(this.repositoryPolicy, context?.repository);
     let parsed;
     try {
-      const raw = await runHelper(this.command, [
-        'lease', '--repository', repository, '--ttl-seconds', String(this.ttlSeconds),
-      ], { env: this.env, timeoutMs: this.timeoutMs });
+      const raw = await runHelper(
+        this.command,
+        ['lease', '--repository', repository, '--ttl-seconds', String(this.ttlSeconds)],
+        { env: this.env, timeoutMs: this.timeoutMs }
+      );
       parsed = JSON.parse(raw);
     } catch (error) {
       if (error instanceof WorkloadGrantError) throw error;
@@ -189,7 +203,9 @@ export class CommandWorkloadGrantBroker extends WorkloadGrantBroker {
   async #revokeToken(token) {
     try {
       await runHelper(this.command, ['release'], {
-        input: JSON.stringify({ token }), env: this.env, timeoutMs: this.timeoutMs,
+        input: JSON.stringify({ token }),
+        env: this.env,
+        timeoutMs: this.timeoutMs,
       });
     } catch {
       throw new WorkloadGrantError('workload grant could not be revoked');

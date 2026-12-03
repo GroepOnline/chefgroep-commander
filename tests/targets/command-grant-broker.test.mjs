@@ -16,7 +16,7 @@ async function fixture() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-grant-helper-'));
   const helper = path.join(dir, 'grant-helper');
   const log = path.join(dir, 'calls.jsonl');
-  const source = `#!${process.execPath}
+  const source = `#!/usr/bin/env node
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const log = process.env.TEST_GRANT_LOG;
@@ -27,7 +27,7 @@ if (process.env.TEST_GRANT_FAIL === '1') {
 }
 
 if (args[0] === 'lease') {
-  write({ kind: 'lease', args });
+  write({ kind: 'lease', args, path: process.env.PATH });
   const expires = new Date(Date.now() + 5 * 60_000).toISOString();
   console.log(JSON.stringify({
     lease_id: 'lease-helper-1',
@@ -61,7 +61,7 @@ async function invalidLeaseFixture({ expiresAt = 'invalid' } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-grant-invalid-'));
   const helper = path.join(dir, 'grant-helper');
   const log = path.join(dir, 'calls.jsonl');
-  const source = `#!${process.execPath}
+  const source = `#!/usr/bin/env node
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const log = process.env.TEST_GRANT_LOG;
@@ -105,8 +105,13 @@ test('command broker leases and revokes without token in argv', async () => {
     await broker.release(lease.lease_id);
     const rows = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
     assert.deepEqual(rows[0].args, [
-      'lease', '--repository', 'ExampleOrg/ExampleRepo', '--ttl-seconds', '600',
+      'lease',
+      '--repository',
+      'ExampleOrg/ExampleRepo',
+      '--ttl-seconds',
+      '600',
     ]);
+    assert.equal(rows[0].path.split(':')[0], path.dirname(process.execPath));
     assert.equal(JSON.stringify(rows[0]).includes(SECRET), false);
     assert.deepEqual(rows[1].args, ['release']);
     assert.equal(rows[1].input.token, SECRET);
@@ -127,7 +132,7 @@ test('command broker rejects and revokes grants with additional write permission
       broker.lease(['grant://github/read-only'], {
         repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
       }),
-      /mis-scoped credential/,
+      /mis-scoped credential/
     );
     const rows = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
     assert.deepEqual(rows[1].args, ['release']);
@@ -140,12 +145,16 @@ test('command broker rejects and revokes grants with additional write permission
 test('command broker fails before helper for unsupported grants', async () => {
   const { dir, helper, log } = await fixture();
   try {
-    const broker = new CommandWorkloadGrantBroker({ repositoryPolicy, command: helper, env: { TEST_GRANT_LOG: log } });
+    const broker = new CommandWorkloadGrantBroker({
+      repositoryPolicy,
+      command: helper,
+      env: { TEST_GRANT_LOG: log },
+    });
     await assert.rejects(
       broker.lease(['grant://github/write'], {
         repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
       }),
-      WorkloadGrantError,
+      WorkloadGrantError
     );
     await assert.rejects(fs.access(log));
   } finally {
@@ -166,7 +175,9 @@ test('command broker never repeats helper stderr secrets', async () => {
       await broker.lease(['grant://github/read-only'], {
         repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
       });
-    } catch (error) { failure = error; }
+    } catch (error) {
+      failure = error;
+    }
     assert.ok(failure instanceof WorkloadGrantError);
     assert.equal(String(failure.message).includes(SECRET), false);
   } finally {
@@ -187,7 +198,7 @@ test('command broker revokes a helper token when lease expiry validation fails',
       broker.lease(['grant://github/read-only'], {
         repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
       }),
-      WorkloadGrantError,
+      WorkloadGrantError
     );
     const rows = (await fs.readFile(log, 'utf8')).trim().split('\n').map(JSON.parse);
     assert.deepEqual(rows[1].args, ['release']);
@@ -198,15 +209,20 @@ test('command broker revokes a helper token when lease expiry validation fails',
 });
 test('command broker requires an explicit absolute helper path', () => {
   assert.throws(
-    () => new CommandWorkloadGrantBroker({ repositoryPolicy, command: 'company-control-github-grant' }),
-    WorkloadGrantError,
+    () =>
+      new CommandWorkloadGrantBroker({ repositoryPolicy, command: 'company-control-github-grant' }),
+    WorkloadGrantError
   );
 });
 
 test('command broker keeps a failed release retryable by lease id', async () => {
   const { dir, helper, log } = await fixture();
   try {
-    const broker = new CommandWorkloadGrantBroker({ repositoryPolicy, command: helper, env: { TEST_GRANT_LOG: log } });
+    const broker = new CommandWorkloadGrantBroker({
+      repositoryPolicy,
+      command: helper,
+      env: { TEST_GRANT_LOG: log },
+    });
     const lease = await broker.lease(['grant://github/read-only'], {
       repository: 'https://github.com/ExampleOrg/ExampleRepo.git',
     });
@@ -231,7 +247,9 @@ test('mapped lease revoke failures remain retryable and are not misclassified as
   try {
     // Mode-switching helper: first invocation of `release` fails, second succeeds.
     const modeHelper = path.join(dir, 'mode-helper');
-    await fs.writeFile(modeHelper, `#!${process.execPath}
+    await fs.writeFile(
+      modeHelper,
+      `#!${process.execPath}
 import fs from 'node:fs';
 const counterFile = process.env.MODE_COUNTER_FILE;
 if (process.argv[2] === 'lease') {
@@ -252,7 +270,9 @@ if (process.argv[2] === 'release') {
   process.exit(0);
 }
 process.exit(3);
-`, { mode: 0o700 });
+`,
+      { mode: 0o700 }
+    );
     const counterFile = path.join(dir, 'counter');
     await fs.writeFile(counterFile, '0');
     const broker = new CommandWorkloadGrantBroker({
@@ -285,7 +305,12 @@ process.exit(3);
 test('command broker sweepOrphans returns 0 and is a safe no-op without orphans', async () => {
   const { dir, helper } = await fixture();
   try {
-    const broker = new CommandWorkloadGrantBroker({ repositoryPolicy, command: helper, env: {}, ttlSeconds: 600 });
+    const broker = new CommandWorkloadGrantBroker({
+      repositoryPolicy,
+      command: helper,
+      env: {},
+      ttlSeconds: 600,
+    });
     assert.equal(await broker.sweepOrphans(), 0);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
