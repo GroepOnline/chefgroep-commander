@@ -61,6 +61,8 @@
     "@opentelemetry/core": "2.10.0",
     "braces": "$braces",
     "@grpc/grpc-js": "1.14.5",
-    "follow-redirects": "1.16.2"
+    "follow-redirects": "1.16.2",
+    "tar": "8.1.0",
+    "ws": "8.23.1"
   }
 }
