@@ -32,7 +32,13 @@ from source checkout and task branches.
 `.devcontainer/devcontainer.json` pins Node 22.22.1 and Rust 1.98.0 (the
 `rust-toolchain.toml` channel) for Codespaces and fleet hosts with a container
 runtime. It is not for the laptop `joep` lane, which runs no Docker. The
-container forwards no ports: the gateway stays loopback-only.
+container explicitly uses the non-root `vscode` development user and forwards no
+ports by default. Its dependency setup uses the npm lockfile without lifecycle
+scripts. Developers who explicitly want local Git hooks can run `npm run prepare`
+after reviewing the checkout. The base and feature references are not content-
+pinned; record actual versions when comparing with CI. Do not mount the host
+engine socket or pass registry/production credentials into the workspace. For
+runtime validation use the separate [isolated image smoke](CONTAINERS.md).
 
 ## Runtime is separate from source
 

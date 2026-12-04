@@ -73,7 +73,7 @@ netstat -tlnp | grep desktopcommander  # Moet niets returnen
 
 **Test Procedure:**
 
-1. Configureer ChatGPT Developer Mode connector met alpha endpoint
+1. Configureer de geregistreerde private plugin in de beoogde ChatGPT-werkruimte (of een aantoonbaar ondersteunde bestaande legacy-koppeling) met het goedgekeurde alpha-endpoint; zie [ChatGPT App](CHATGPT-APP.md).
 2. Test MCP `initialize` en `tools/list`
 3. Voer bounded workspace actie uit (bijv. file read)
 4. Verifieer workspace inspectie card werkt
@@ -135,7 +135,7 @@ CHE-199 is complete alleen als alle criteria zijn voldaan:
 
 ✅ **Echte ChatGPT attachment werkt**
 
-- ChatGPT Developer Mode connector functioneert
+- De geregistreerde plugin werkt in de beoogde ChatGPT-werkruimte (inclusief toestemming, tool discovery, inspectie en intrekking)
 - Workspace inspectie card werkt
 - Bounded acties slagen
 - Denial policies werken

@@ -111,7 +111,10 @@ registry write (at least 1 GiB remaining). Failed or malformed disk observations
 stop publication. Both image probes must still pass before any registry write.
 Node-cache prewarming avoids repeating `setup-node`'s temporary download/extraction
 overhead and persistent tool-cache growth; it does not substitute for these image
-capacity checks. Normal publication performs no image/container/volume cleanup.
+capacity checks. The publish job's final reclamation step is restricted to the
+trusted publisher's expected private endpoint: it can prune unused images and
+builder cache there. It does not prune containers or volumes. Do not apply this
+cleanup to a shared, production or development engine.
 
 Publication refuses to replace existing semver image tags, including architecture
 tags from a partial cut. A partial registry publication requires an explicit reviewed

@@ -1,90 +1,83 @@
-# Deploying ChefGroep Commander Gateway on Google Cloud Run (`gcloud`)
+# Commander Gateway on Google Cloud Run
 
-This runbook documents the **fail-closed, source-aligned contract** for running the stateless `chefgroep-commander` Streamable HTTP MCP gateway on Google Cloud Run behind Google's managed HTTPS ingress.
+[The Cloud Run manifest](../deploy/gcp/cloud-run-service.yaml) is an isolated
+deployment reference, not evidence of a running service. It uses the verified
+[release OCI image](CONTAINERS.md), not the development container or an enrolled
+device. Cloud Run supports Linux x86_64; confirm `linux/amd64` in the release index.
+Use an approved project, region and disposable workspace.
 
-> A declarative manifest or validated command is not proof of a live deployment. Record project, region, service URL, image digest, and authenticated MCP canary results separately after deployment.
+## Bind, identity and state
 
-## Security & Bind Contract
+- The gateway defaults to loopback elsewhere. On managed Cloud Run,
+  `COMMANDER_MANAGED_CONTAINER_BIND=1` permits the container to listen on the
+  configured port (`COMMANDER_PORT`, then injected `PORT`, then 18791).
+  The managed bind refuses to listen without a configured auth path.
+- Choose either a non-empty Secret Manager token mounted at
+  `COMMANDER_BEARER_TOKEN_FILE` for a service-to-service pilot, or validated
+  OAuth configuration for per-user MCP access. Review issuer, resource, JWKS
+  or introspection and allowed scopes. Do not put credential values in YAML,
+  client ZIPs, command-line arguments or chat.
+- Cloud Run ingress, Cloud Run invoker IAM and Commander auth are distinct
+  layers. The template's `ingress: all` and mounted bearer are examples to review,
+  not permission to grant anonymous invocation. Choose the least permissive
+  ingress/IAM combination the approved client can actually use. A service
+  bearer is not evidence of per-user OAuth.
+- The gateway is not the owner of durable device process state, but legacy
+  MCP session IDs are held in process memory. Request routing, restart and
+  scale events can lose a session. [Cloud Run session affinity](https://docs.cloud.google.com/run/docs/configuring/session-affinity)
+  is best-effort, not correctness or durability. The template permits multiple
+  instances. For a bounded pilot render a single-instance maximum, verify
+  reconnect/reinitialize across replacement, and do not claim HA or endorse
+  scaling the legacy route before a multi-instance acceptance run.
+- Cloud Run's local filesystem, including `/tmp`, is ephemeral. Check that
+  `COMMANDER_CWD` actually exists and is writable by the image's non-root
+  account for the intended disposable test. Do not claim persistent workspace,
+  job or fleet state from that directory.
 
-- By default, `commander-gateway` refuses `0.0.0.0` (ADR-0006).
-- On Cloud Run, set `COMMANDER_MANAGED_CONTAINER_BIND=1`. The CLI then binds `0.0.0.0` on `COMMANDER_PORT` (falling back to Cloud Run's injected `PORT`, then `18791`).
-- **Fail-closed authentication**: `COMMANDER_MANAGED_CONTAINER_BIND=1` is classified as a remote bind and **refuses to listen** (`REMOTE_BIND_AUTH_REQUIRED`) unless either:
-  - `COMMANDER_BEARER_TOKEN_FILE` points to a non-empty mounted Secret Manager volume (e.g. `/run/secrets/commander-bearer/token`), **or**
-  - OAuth 2.1 (`COMMANDER_OAUTH_AUTHORIZATION_SERVER` + JWKS/introspection) is configured.
-- Never place tokens in container environment variables, YAML specs, or git.
-- Keep `COMMANDER_APP_UI=1` enabled to serve MCP Apps (`ui://commander/workspace-v1.html` and `ui://commander/devices-v1.html`) with strict CSP for Google Gemini WebApp, Antigravity (AGY), Claude, and ChatGPT.
+## Prepare and validate the rendered service
 
-## Validated 4-Step `gcloud` Deployment Workflow
+1. Use a dedicated service account and minimum IAM. For mounted credentials,
+   scope Secret Manager access to the approved secret and pin an explicit
+   secret version instead of the template's `latest`. Keep reader identity, OAuth
+   policy and image pull authorization separate.
+2. Set the image to the verified Artifact Registry reference by `@sha256:…`.
+   Check its recorded source identity and attestations against the approved
+   release, not merely the image name.
+3. Verify project, service, region, invoker, ingress, scale, rollback revision
+   and previous digest with the authorized owner. Run the Cloud Run validation
+   command for the rendered file. Dry-run is not approval or deployment.
 
-Replace `<PROJECT_ID>`, `<REGION>` (e.g. `europe-west4`), `<SERVICE_ACCOUNT>`, and `<IMAGE_DIGEST>` with your real values. Ensure the Cloud Run Admin API (`run.googleapis.com`) and Secret Manager API (`secretmanager.googleapis.com`) are explicitly approved and enabled in `<PROJECT_ID>`.
-
-### Step 1: Leaf-Level Syntax Validation
-
-```bash
-gcloud help run services replace
-gcloud help run deploy
-```
-
-### Step 2: Prepare Manifest & Verify Parameters
-
-Copy `deploy/gcp/cloud-run-service.yaml` to a working file and replace the placeholders:
-
-- `COMMANDER_RUN_SERVICE_ACCOUNT` → dedicated least-privilege service account with `roles/secretmanager.secretAccessor` on `commander-gateway-bearer` only
-- `REGION-docker.pkg.dev/PROJECT_ID/commander/chefgroep-commander:IMMUTABLE_TAG` → pinned Artifact Registry image digest (`@sha256:...`)
-- Optionally add `COMMANDER_OAUTH_AUTHORIZATION_SERVER`, `COMMANDER_OAUTH_RESOURCE`, `COMMANDER_OAUTH_JWKS_URL`, and `COMMANDER_ALLOWED_ORIGINS` (comma-separated bare HTTPS origins).
-
-### Step 3: Mandatory Dry-Run Validation
-
-Always validate the manifest against Cloud Run before applying:
-
-```bash
-gcloud run services replace /path/to/rendered-cloud-run-service.yaml \
-  --project=<PROJECT_ID> \
-  --region=<REGION> \
-  --dry-run \
-  --quiet
-```
-
-### Step 4: Apply & Verify
-
-After the dry-run passes and deployment is explicitly authorized:
-
-```bash
-gcloud run services replace /path/to/rendered-cloud-run-service.yaml \
-  --project=<PROJECT_ID> \
-  --region=<REGION> \
-  --quiet
-```
-
-Verify the deployed service URL (with data reduction):
+With `RENDERED_MANIFEST`, `PROJECT_ID`, and `REGION` set to the verified values:
 
 ```bash
-gcloud run services list \
-  --project=<PROJECT_ID> \
-  --region=<REGION> \
-  --filter="metadata.name:chefgroep-commander-gateway" \
-  --limit=1 \
-  --format="json(metadata.name,status.url,status.latestReadyRevisionName)" \
-  --quiet
+gcloud run services replace "$RENDERED_MANIFEST" \
+  --project="$PROJECT_ID" --region="$REGION" --dry-run
 ```
 
-## Connecting Gemini WebApp & Antigravity (AGY)
+Apply the same reviewed manifest without `--dry-run` only under explicit
+deployment authorization for that target. Read back the active revision,
+its digest and the access policy before starting acceptance. Keep the old
+revision/digest and rollback procedure available.
 
-1. Point your MCP client at `https://<CLOUD_RUN_URL>/mcp`.
-2. Generate a credential-free Antigravity / Gemini / ChatGPT / Codex plugin bundle:
+## Acceptance from the intended client
 
-```bash
-node scripts/package-chatgpt-plugin.mjs \
-  --mcp-url https://<CLOUD_RUN_URL>/mcp \
-  --out ~/.gemini/config/plugins/chefgroep-commander
-```
+1. Record the exact service URL, authorized ingress/IAM route, active revision,
+   source SHA and image digest. A health response is only a health check.
+2. For the public-facing OAuth protocol contract **on an approved test route**,
+   the repository's `scripts/ci/verify-public-mcp.mjs` can verify discovery
+   and, with the authorized test credential file, tool listing. It does not
+   prove your actual client consent, transport selection, device authorization
+   or UI widget. For routes with an additional Cloud Run invoker boundary,
+   validate that boundary separately rather than changing IAM for the probe.
+3. Test authenticated read-only tool discovery and explicit workspace inspection
+   from the actual authorized client. Check rejection without the applicable
+   grant, reinitialize after replacement, and verify rollback before promotion.
+   Any later write requires separate approval and policy.
+4. Accept Gemini/Antigravity or ChatGPT separately in the intended client; [ChatGPT
+   App](CHATGPT-APP.md) and [Operations](COMMANDER-OPERATIONS.md#5-client-acceptance-ladder)
+   define evidence. The repository's `chatgpt-app-canary.mjs` is **loopback-only**;
+   do not point it at a Cloud Run URL or claim it proves actual ChatGPT attachment.
 
-3. Run the protocol canary against the authenticated endpoint (reading the token from `COMMANDER_MCP_TOKEN`, never CLI args):
-
-```bash
-node scripts/chatgpt-app-canary.mjs \
-  --url https://<CLOUD_RUN_URL>/mcp \
-  --device-id cloud-run-gateway \
-  --root /tmp/commander-workspace \
-  --out /tmp/cloud-run-canary.json
-```
+References: [gcloud services replace](https://docs.cloud.google.com/sdk/gcloud/reference/run/services/replace),
+[Cloud Run secrets](https://docs.cloud.google.com/run/docs/configuring/services/secrets),
+[Cloud Run container runtime contract](https://docs.cloud.google.com/run/docs/container-contract).

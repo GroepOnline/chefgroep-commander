@@ -1,5 +1,7 @@
 # Cursor Cloud execution prompt — Commander bootstrap
 
+> Historical design prompt, not a current acceptance or deployment procedure. Where this prompt says *stateless*, it means the gateway does not own durable device execution state; current legacy MCP sessions are held in process memory. See [Architecture](ARCHITECTURE.md) and [Operations](COMMANDER-OPERATIONS.md).
+
 You are the lead engineer for `GroepOnline/chefgroep-commander`.
 
 Your job is not to make a cosmetic privacy fork of Desktop Commander. Build the evidence-backed bootstrap for a first-party ChefGroep distributed execution substrate that can later replace it.

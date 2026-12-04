@@ -67,6 +67,7 @@ Never turn a failed test green by weakening gates. `queued` is not `passed` and 
 | Source | PR and exact commit tree/tests | Remote runtime assumption |
 | CI | Required named check-runs and review on exact head | Prior green branch |
 | Release | Tag, pinned tarball digest, native binary digest and provenance | GitHub release title |
+| Isolated OCI smoke | Verified image digest, local native smoke and recorded platform | Deployment, enrolled device ownership or user OAuth |
 | Installed | Installer artifact digest, resolved release path and manifest SHA | `current` symlink |
 | Running | Live `/healthz.release` version+source_sha+commanderd_sha256, adapter health and real device response | Installed files alone |
 | Cutover | Vendor stopped on authorized canary, first-party parity and executed rollback | Source-only compatibility |
@@ -77,11 +78,11 @@ Resolve the actual device and approved endpoint from owning inventory. Do not in
 ## 5. Client acceptance ladder
 
 1. Verify HTTPS/TLS from the intended client network, then protected-resource metadata and 401 challenge.
-2. Confirm exact OAuth issuer/resource/audience/JWKS, granted read vs execute scopes, expiration and explicit principal.
-3. Initialize real Streamable HTTP MCP and inspect listed tools with a real authenticated call.
-4. Select a named **enrolled device** and read-only workspace; run one bounded action with a real audit/result and no implicit target fallback.
-5. In **ordinary ChatGPT web**, authorize the registered first-party Commander App and repeat discovery/inspect/bounded execution. Then revoke and verify subsequent effect denial.
-6. Record app resource identity (not secrets), source/runtime digest, time and correlation ID. If step 5 is human-only and not executable with available tools, state that as remaining acceptance — not as proof.
+2. Confirm exact issuer/resource/audience, JWKS signature validation or authenticated introspection, granted read vs execute scopes, expiration, and explicit principal.
+3. Connect from the real authenticated client and inspect listed tools. Record the negotiated protocol; a legacy initialize test does not establish current-spec conformance.
+4. Select a named enrolled device explicitly. Verify read-only inventory/workspace inspection and matching evidence without an implicit target or vendor fallback.
+5. In ordinary ChatGPT web, authorize the first-party plugin and repeat discovery and inspection. Revoke and verify denial. Where the workspace and Commander policy both allow it, separately prove one bounded write with explicit approval, an audit receipt and cleanup.
+6. Record UTC time, client/workspace type, exact source and image/native digest, resource identity, protocol version, action class, outcome and redacted audit category. Exclude credential values, authorization codes, raw transcripts and workspace contents. Mark inaccessible human-only steps as unverified.
 
 See [ChatGPT App](CHATGPT-APP.md) and its canonical app-ID packaging tests.
 

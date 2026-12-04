@@ -169,7 +169,7 @@ The control spine is a serverless graph (`packages/graph`, ADR-0025). A request 
 
 | Client                             | MCP transport                                   | Ingress                                                                                                                |
 | ---------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| ChatGPT (Developer Mode connector) | Streamable HTTP `POST /mcp` on the gateway      | Optional OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel, or direct HTTPS. Never vendor `mcp.desktopcommander.app`. |
+| ChatGPT web (workspace Plugins or supported legacy app) | Streamable HTTP `POST /mcp` on the gateway      | Optional OpenAI Secure MCP Tunnel, Cloudflare Access/Tunnel, or direct HTTPS. Never vendor `mcp.desktopcommander.app`. |
 | Cursor / Codex (laptop)            | stdio `mcp-compat` **or** the same HTTP gateway | Stdio is local-only compatibility. Remote HTTP uses the connect URL on `/connect`.                                     |
 | Kater / Herdr / CI                 | HTTP MCP to gateway (private)                   | Compact adapter; no 30 native tools.                                                                                   |
 

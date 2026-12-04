@@ -11,6 +11,8 @@
 | Understand human alpha acceptance                      | [Operator Alpha](ALPHA-DELIVERY.md)             |
 | Connect the real first-party ChatGPT App               | [ChatGPT App](CHATGPT-APP.md)                   |
 | Inspect fleet releases and real run evidence           | [Fleet Visibility](FLEET-VISIBILITY.md)         |
+| Choose a dev, local smoke, release or pilot container | [Containers](CONTAINERS.md) |
+| Evaluate a managed gateway pilot | [Cloud Run reference](GCLOUD-CLOUD-RUN.md) |
 | Cut an exact artifact                                  | [Release](RELEASE.md)                           |
 | Prove vendor-off canary and rollback                   | [Canary](CANARY.md)                             |
 | Migrate installed fleet                                | [Migration](MIGRATION.md)                       |
@@ -43,10 +45,10 @@
 
 ## Ownership and trust reminder
 
-- **Runtime:** commanderd per device, stateless gateway, typed protocol and capability policy.
+- **Runtime:** commanderd per device, gateway with per-process legacy MCP sessions, typed protocol and capability policy.
 - **Presentation:** existing operator-web, optional first-party ChatGPT MCP App and CLI; no second execution engine.
 - **Providers:** fresh disposable targets through optional target fabric; not existing enrolled fleet devices.
 - **Integrations:** ChefFactory, Status, Auth, Brain, ChefShare, Herdr and Kater remain optional external owners/adapters.
 - **Release truth:** source -> check/review -> artifact -> installed -> running -> actual user action. Never skip a proof layer.
 
-The three new reusable ChatGPT operator skills are being reviewed in [chefgroep-skills #134](https://github.com/GroepOnline/chefgroep-skills/pull/134); their presence in Git is not installation into a user's ChatGPT library.
+The ChatGPT operator skills submission is tracked in [chefgroep-skills #134](https://github.com/GroepOnline/chefgroep-skills/pull/134); their presence in Git is not installation into a user's ChatGPT library.

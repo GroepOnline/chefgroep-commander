@@ -5,8 +5,9 @@
     "ghcr.io/devcontainers/features/node:1": { "version": "22.22.1" },
     "ghcr.io/devcontainers/features/rust:1": { "version": "1.98.0", "profile": "minimal" }
   },
+  "remoteUser": "vscode",
   "containerEnv": {
     "DESKTOP_COMMANDER_DISABLE_TELEMETRY": "1"
   },
-  "postCreateCommand": "npm ci --ignore-scripts --no-audit --no-fund && npm run prepare"
+  "postCreateCommand": "npm ci --ignore-scripts --no-audit --no-fund"
 }

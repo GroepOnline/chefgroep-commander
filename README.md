@@ -22,6 +22,7 @@ These are product-direction documents. [STRATEGY.md](STRATEGY.md) remains the ne
 | See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md)                              | Source/digest and honest offline/unknown states             |
 | Provision a disposable sandbox              | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md)                             | Real provider/owner/TTL/command/cleanup receipt             |
 | Perform consent-bound GUI actions           | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface)                                                     | Real desktop window/snapshot plus explicit approval         |
+| Develop or smoke-test in an isolated container | [Containers](docs/CONTAINERS.md) plus [Workspace](docs/WORKSPACE.md#dev-container) | Verified image digest and local smoke receipt; not deployment |
 | Ship a release or replace the vendor        | [Release](docs/RELEASE.md), [canary](docs/CANARY.md) and [migration](docs/MIGRATION.md)                                      | Exact installed/running artifact, canary and rollback       |
 
 The **[Documentation map](docs/COMMANDER-DOCS-INDEX.md)** organizes the architecture, source contracts, operator procedures and product plans. [Commander Operations](docs/COMMANDER-OPERATIONS.md) has tested local commands and the evidence ladder. [Product Vision](docs/PRODUCT-VISION.md) describes the future direction, not a currently shipped SaaS.
@@ -71,7 +72,7 @@ Target properties:
 
 - zero unexpected external telemetry or hosted-vendor callbacks;
 - one lightweight always-on daemon per persistent device;
-- stateless central gateway, durable device-local session/job state;
+- central gateway with per-process legacy MCP sessions and durable device-local job state;
 - persistent PTY sessions with cwd/env continuity;
 - one-call execution with streaming and bounded autonomous task mode;
 - structured results instead of consumers parsing terminal text;
