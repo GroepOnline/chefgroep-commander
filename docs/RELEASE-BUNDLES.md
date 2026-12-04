@@ -7,7 +7,7 @@ image, publish a release, resolve dependencies, or register a ChatGPT app.
 
 ## Inputs and version authority
 
-`package.json` at the exact tagged commit is the version SSOT (currently `0.3.7`).
+`package.json` at the exact tagged commit is the version authority.
 The explicit `v<version>` tag must resolve to the supplied full commit SHA. A dirty
 working copy cannot replace immutable source documentation or its graph.
 
@@ -25,9 +25,12 @@ needed for this tool. Tests additionally use `unzip`.
 Child tools receive only PATH, HOME, the temporary directory and fixed locale/tar
 settings, not the caller's service-secret environment.
 
+Set `RELEASE_TAG`, `RELEASE_SHA`, and `PRIVATE_DIST` for the independently verified
+artifact before running either command; set `IMAGE_DIGEST` to the verified sha256 digest for finalization.
+
 ```sh
 node scripts/package-release-companions.mjs --mode=prepare \
-  --tag=v0.3.6 --sha=<full-tagged-commit-sha> --dist=<private-input-directory>
+  --tag="$RELEASE_TAG" --sha="$RELEASE_SHA" --dist="$PRIVATE_DIST"
 ```
 
 The command adds four Web/MCP tarballs (one per role and architecture), a plugin
@@ -68,8 +71,8 @@ the expected registry digest through its verified provenance/registry evidence,
 
 ```sh
 node scripts/package-release-companions.mjs --mode=finalize \
-  --tag=v0.3.6 --sha=<full-tagged-commit-sha> --dist=<private-input-directory> \
-  --image-digest=sha256:<independently-verified-64-hex-digest>
+  --tag="$RELEASE_TAG" --sha="$RELEASE_SHA" --dist="$PRIVATE_DIST" \
+  --image-digest="$IMAGE_DIGEST"
 ```
 
 Finalization requires the current publisher's schema-v1 OCI receipt: `source_sha`,

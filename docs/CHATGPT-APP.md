@@ -98,33 +98,9 @@ The output directory must not already exist. The package includes portable
 hooks or vendor endpoints. Its version follows the source package; generating
 it is not release publication, installation, authentication or submission.
 
-## ChatGPT Sites hosted path
-
-As of 2026-10-01, OpenAI supports hosting an MCP server on a ChatGPT Site and
-creating an associated plugin from that Site. Prefer this path for the private
-Commander ChatGPT alpha because it removes a ChatGPT-specific hosting dependency
-without moving Commander policy, device routing, leases, budgets or audit state
-into Sites.
-
-The repo includes `integrations/chatgpt-sites-commander`, generated from the
-official `@openai/create-sites` scaffold. Its `/mcp` route is a thin server-side
-proxy to the existing governed Commander gateway. Configure the Site runtime
-with `COMMANDER_UPSTREAM_MCP_URL` and the hosted secret
-`COMMANDER_UPSTREAM_AUTHORIZATION`; never put the bearer in source,
-`.openai/hosting.json`, the plugin package or browser-visible code.
-
-While that bridge uses one upstream service identity, keep both the Site and its
-plugin owner-only. Do not share it to a workspace or publicly: every recipient
-would otherwise act through the same Commander principal. Team/public rollout
-requires per-user authorization at the Commander boundary. Business and
-Enterprise can share Site-hosted plugins when workspace permissions and Site
-access are configured; personal/Pro Site-hosted plugins cannot currently be
-directly shared with other ChatGPT users.
-
-Sites is a gradual rollout. Build and local verification do not prove that the
-account can create/publish the Site. The Site owner must perform the first
-publish; save and inspect a version before deployment because every Sites
-deployment URL is a production deployment.
+For the optional ChatGPT Sites bridge and its owner-only limitations, see
+[Optional Sites bridge](#optional-sites-bridge). Packaging alone does not deploy
+or connect that bridge.
 
 The package also carries ten curated first-party skills under `skills/`:
 workspace ownership, bounded files, typed execution, jobs/services, agent tasks,
@@ -142,18 +118,27 @@ lists the packaged files, the validated endpoint URL and package version, and
 installation plus connect-acceptance steps; it states that the package is generated
 but not submitted, deployed or accepted, and it never contains credentials.
 
+For [public plugin submission](https://developers.openai.com/plugins/deploy/submission),
+build a separate ZIP without app references (including `.app.json`) or lifecycle
+hooks. Set up the remote MCP server in the review dashboard. A private install,
+a Codex compatibility bundle, and directory approval are distinct outcomes.
+
 ### MCP protocol version negotiation
 
-The Streamable HTTP `initialize` handshake answers the client's requested
-`protocolVersion` when the gateway supports it. Supported versions, newest
-first: `2025-11-25` (observed on the real ChatGPT client, recorded in the
-chefgroep-auth evidence note `docs/evidence/chatgpt-protocol-proof-2026-09-11.md`)
-and `2025-06-18` (the previous fixed constant). A missing or unknown version
-still receives `2025-06-18`, exactly as before. Negotiation binds the session and subsequent HTTP response headers; remote
-hops independently negotiate their own MCP protocol version. This is not live ChatGPT verification — connection,
-consent and execution evidence remain tracked under issue #55. See
-[ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) for the OAuth
-resource-server side of the same contract.
+The gateway's legacy Streamable HTTP handshake supports `2025-11-25`,
+`2025-06-18`, and `2025-03-26`. It returns the requested supported version or
+defaults to `2025-06-18` if it is absent or unsupported. The negotiated version
+binds the session and subsequent HTTP response headers. Remote MCP hops
+negotiate their own versions.
+
+[MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28)
+uses a stateless protocol and optional `server/discover`. Support for that
+specification is not established by the legacy handshake. Keep legacy-client
+compatibility and verify the newer protocol separately. None of the negotiated
+versions proves live ChatGPT user consent or a successful tool run (issue #55).
+See [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) for resource-server
+authorization.
+
 
 ## Browser WebMCP (separate from remote MCP)
 
@@ -189,14 +174,17 @@ or authorize a Site publication.
 
 ## Private ChatGPT connection and acceptance
 
-The Sites path above is preferred for the private alpha. Developer Mode and a
-private Secure MCP Tunnel remain valid fallbacks where Sites is unavailable.
-Configure gateway bearer delivery at the trusted ingress. Do not label a
-protected service `noauth` or put bearer values in a plugin package. For direct
-public per-user access, implement and verify the documented OAuth 2.1 path before
-claiming public readiness. The gateway's optional OAuth introspection adapter is
-available; a static bearer deployment does not become OAuth by enabling the app
-view. See [ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) and
+Use the [current private custom MCP plugin flow](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt)
+in a permitted workspace: Plugins → Add custom MCP server. Select the approved
+authenticated HTTPS endpoint or private Secure MCP Tunnel. The current flow
+does not require Developer Mode. Verify the actual workspace, installed plugin,
+and authorized user separately from the gateway's OAuth behavior.
+
+Prefer direct per-user OAuth for acceptance. Keep the optional Sites bridge
+owner-only while it uses a shared upstream identity. Do not label a protected
+service `noauth` or package a bearer token. A static bearer deployment does
+not become OAuth by enabling the app view. See
+[ADR-0015](adr/ADR-0015-optional-oauth-introspection.md) and
 [gateway configuration](../packages/gateway/README.md).
 
 An OAuth deployment sets `COMMANDER_OAUTH_RESOURCE`,
