@@ -69,6 +69,17 @@ revision/digest and rollback procedure available.
    prove your actual client consent, transport selection, device authorization
    or UI widget. For routes with an additional Cloud Run invoker boundary,
    validate that boundary separately rather than changing IAM for the probe.
+
+   Set `COMMANDER_MCP_URL` to the approved full HTTPS MCP URL. For discovery
+   and authenticated tool listing, set `COMMANDER_MCP_TOKEN_FILE` to a private
+   file containing a short-lived test credential with only the required scopes:
+
+   ```bash
+   node scripts/ci/verify-public-mcp.mjs "$COMMANDER_MCP_URL" \
+     --token-file "$COMMANDER_MCP_TOKEN_FILE"
+   ```
+
+   Omit `--token-file` and its value for discovery-only verification.
 3. Test authenticated read-only tool discovery and explicit workspace inspection
    from the actual authorized client. Check rejection without the applicable
    grant, reinitialize after replacement, and verify rollback before promotion.

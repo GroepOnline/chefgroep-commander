@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" width="1200" height="720" role="img" aria-labelledby="cmd-title cmd-desc">
+  <title id="cmd-title">ChefGroep Commander Architecture</title>
+  <desc id="cmd-desc">Distributed execution substrate connecting agent harnesses through ingress adapters and Commander Gateway to enrolled fleet devices (commanderd over Tailscale) and provisioned ephemeral targets (Daytona), with ChefShare evidence and Brain semantic refs. Legacy MCP sessions are held in gateway process memory; instance replacement or routing to a different instance requires reconnecting.</desc>
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#14b8a6"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#f59e0b"/>
+    </marker>
+    <style>
+      .bg { fill: #0b1120; }
+      .panel { fill: #111827; stroke: #1f2937; stroke-width: 1.5; }
+      .box { fill: #0f172a; stroke: #334155; stroke-width: 1.4; }
+      .box-teal { fill: #0f172a; stroke: #0d9488; stroke-width: 1.6; }
+      .box-amber { fill: #0f172a; stroke: #d97706; stroke-width: 1.6; }
+      .box-sky { fill: #0f172a; stroke: #0284c7; stroke-width: 1.6; }
+      .h1 { font: 700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f8fafc; }
+      .sub { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94a3b8; }
+      .sec { font: 700 11px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; letter-spacing: 0.08em; }
+      .title { font: 600 13.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #f1f5f9; }
+      .meta { font: 400 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #94a3b8; }
+      .tag { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #5eead4; }
+      .tag-amber { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #fcd34d; }
+      .tag-sky { font: 600 10.5px ui-monospace, SFMono-Regular, Menlo, monospace; fill: #7dd3fc; }
+      .line { stroke: #64748b; stroke-width: 1.6; fill: none; }
+      .line-teal { stroke: #14b8a6; stroke-width: 1.8; fill: none; }
+      .line-amber { stroke: #f59e0b; stroke-width: 1.8; fill: none; }
+      .line-dash { stroke: #475569; stroke-width: 1.4; stroke-dasharray: 5 4; fill: none; }
+    </style>
+  </defs>
+
+  <rect width="1200" height="720" class="bg"/>
+
+  <text x="36" y="42" class="h1">ChefGroep Commander — Distributed Execution Architecture</text>
+  <text x="36" y="62" class="sub">Model-agnostic first-party execution substrate: central gateway with instance-local legacy MCP sessions, device-local daemon, capability-based policy</text>
+
+  <rect x="36" y="84" width="1128" height="82" rx="8" class="panel"/>
+  <text x="52" y="104" class="sec">1. HARNESSES &amp; CLIENTS (NO EMBEDDED LLM INSIDE COMMANDER)</text>
+
+  <rect x="52" y="114" width="176" height="40" rx="5" class="box"/>
+  <text x="140" y="131" text-anchor="middle" class="title">ChatGPT App</text>
+  <text x="140" y="146" text-anchor="middle" class="meta">SEP-1865 MCP Apps</text>
+
+  <rect x="240" y="114" width="176" height="40" rx="5" class="box"/>
+  <text x="328" y="131" text-anchor="middle" class="title">Gemini WebApp / AGY</text>
+  <text x="328" y="146" text-anchor="middle" class="meta">CLIENTS-GEMINI-AGY</text>
+
+  <rect x="428" y="114" width="176" height="40" rx="5" class="box"/>
+  <text x="516" y="131" text-anchor="middle" class="title">Cursor &amp; Codex</text>
+  <text x="516" y="146" text-anchor="middle" class="meta">stdio / HTTP MCP</text>
+
+  <rect x="616" y="114" width="176" height="40" rx="5" class="box"/>
+  <text x="704" y="131" text-anchor="middle" class="title">Devin &amp; Pi</text>
+  <text x="704" y="146" text-anchor="middle" class="meta">docs/DEVIN.md</text>
+
+  <rect x="804" y="114" width="168" height="40" rx="5" class="box"/>
+  <text x="888" y="131" text-anchor="middle" class="title">Kater Overlay</text>
+  <text x="888" y="146" text-anchor="middle" class="meta">adapter facade</text>
+
+  <rect x="984" y="114" width="164" height="40" rx="5" class="box"/>
+  <text x="1066" y="131" text-anchor="middle" class="title">ChefApp / Operator</text>
+  <text x="1066" y="146" text-anchor="middle" class="meta">operator-web UI</text>
+
+  <line x1="600" y1="166" x2="600" y2="192" class="line" marker-end="url(#arr)"/>
+
+  <rect x="36" y="194" width="1128" height="78" rx="8" class="panel"/>
+  <text x="52" y="214" class="sec">2. INGRESS ADAPTERS &amp; MANAGED EDGES (ADR-0006 / ADR-0007)</text>
+
+  <rect x="52" y="224" width="210" height="36" rx="5" class="box-sky"/>
+  <text x="157" y="240" text-anchor="middle" class="title">stdio &amp; Direct HTTP</text>
+  <text x="157" y="254" text-anchor="middle" class="meta">mcp-compat · direct gateway</text>
+
+  <rect x="274" y="224" width="214" height="36" rx="5" class="box-sky"/>
+  <text x="381" y="240" text-anchor="middle" class="title">OpenAI Secure Tunnel</text>
+  <text x="381" y="254" text-anchor="middle" class="meta">ingress-openai-tunnel</text>
+
+  <rect x="500" y="224" width="214" height="36" rx="5" class="box-sky"/>
+  <text x="607" y="240" text-anchor="middle" class="title">Cloudflare edge/access</text>
+  <text x="607" y="254" text-anchor="middle" class="meta">optional ADR-0007 adapter</text>
+
+  <rect x="726" y="224" width="214" height="36" rx="5" class="box-sky"/>
+  <text x="833" y="240" text-anchor="middle" class="title">Google Cloud Run</text>
+  <text x="833" y="254" text-anchor="middle" class="meta">managed HTTPS gateway bind</text>
+
+  <rect x="952" y="224" width="196" height="36" rx="5" class="box-sky"/>
+  <text x="1050" y="240" text-anchor="middle" class="title">Task / Streamable HTTP</text>
+  <text x="1050" y="254" text-anchor="middle" class="meta">packages/ingress</text>
+
+  <line x1="600" y1="272" x2="600" y2="298" class="line-teal" marker-end="url(#arr-teal)"/>
+
+  <rect x="36" y="300" width="1128" height="106" rx="8" class="panel"/>
+  <text x="52" y="320" class="sec">3. CENTRAL CONTROL PLANE — packages/gateway (NODE 22 RUNTIME LANE)</text>
+  <text x="1148" y="320" text-anchor="end" class="tag">ZERO DURABLE SESSION STATE IN GATEWAY</text>
+
+  <rect x="52" y="332" width="208" height="58" rx="5" class="box-teal"/>
+  <text x="156" y="352" text-anchor="middle" class="title">Auth &amp; OAuth Introspection</text>
+  <text x="156" y="368" text-anchor="middle" class="meta">ADR-0015 / ADR-0017</text>
+  <text x="156" y="382" text-anchor="middle" class="meta">signed execution leases</text>
+
+  <rect x="272" y="332" width="214" height="58" rx="5" class="box-teal"/>
+  <text x="379" y="352" text-anchor="middle" class="title">Capability Policy Engine</text>
+  <text x="379" y="368" text-anchor="middle" class="meta">packages/policy</text>
+  <text x="379" y="382" text-anchor="middle" class="meta">budgets &amp; grants (not regex)</text>
+
+  <rect x="498" y="332" width="214" height="58" rx="5" class="box-teal"/>
+  <text x="605" y="352" text-anchor="middle" class="title">Target Contract &amp; Fabric</text>
+  <text x="605" y="368" text-anchor="middle" class="meta">packages/targets + jobs</text>
+  <text x="605" y="382" text-anchor="middle" class="meta">explicit device / pool routing</text>
+
+  <rect x="724" y="332" width="206" height="58" rx="5" class="box-teal"/>
+  <text x="827" y="352" text-anchor="middle" class="title">Protocol &amp; Tasks</text>
+  <text x="827" y="368" text-anchor="middle" class="meta">packages/protocol + tasks</text>
+  <text x="827" y="382" text-anchor="middle" class="meta">versioned v1 / control v2</text>
+
+  <rect x="942" y="332" width="206" height="58" rx="5" class="box-teal"/>
+  <text x="1045" y="352" text-anchor="middle" class="title">Tamper-Evident Audit</text>
+  <text x="1045" y="368" text-anchor="middle" class="meta">packages/audit + graph</text>
+  <text x="1045" y="382" text-anchor="middle" class="meta">FTS redaction &amp; provenance</text>
+
+  <path d="M 460 406 L 460 426 L 315 426 L 315 446" class="line-teal" marker-end="url(#arr-teal)"/>
+  <path d="M 740 406 L 740 426 L 885 426 L 885 446" class="line-amber" marker-end="url(#arr-amber)"/>
+
+  <rect x="36" y="448" width="552" height="156" rx="8" class="panel"/>
+  <text x="52" y="468" class="sec">4A. ENROLLED FLEET DEVICE (PRIVATE OVER TAILSCALE)</text>
+  <text x="572" y="468" text-anchor="end" class="tag">EXPLICIT DEVICE ROUTING</text>
+
+  <rect x="52" y="480" width="252" height="108" rx="5" class="box-teal"/>
+  <text x="178" y="500" text-anchor="middle" class="title">commanderd (Native Rust)</text>
+  <text x="178" y="516" text-anchor="middle" class="meta">crates/commanderd + protocol</text>
+  <text x="66" y="538" class="meta">• Durable device-local session/job state</text>
+  <text x="66" y="555" class="meta">• Persistent PTY (cwd/env continuity)</text>
+  <text x="66" y="572" class="meta">• Release-SHA-bound health evidence</text>
+
+  <rect x="316" y="480" width="256" height="108" rx="5" class="box"/>
+  <text x="444" y="500" text-anchor="middle" class="title">Host Execution &amp; GUI Surfaces</text>
+  <text x="444" y="516" text-anchor="middle" class="meta">files · execution-workspace · screen</text>
+  <text x="330" y="538" class="meta">• Transactional file mutation &amp; revert</text>
+  <text x="330" y="555" class="meta">• Consent-bound GUI (packages/computer)</text>
+  <text x="330" y="572" class="meta">• Auth-gated screenshot hops (ADR-0016)</text>
+
+  <rect x="612" y="448" width="552" height="156" rx="8" class="panel"/>
+  <text x="628" y="468" class="sec">4B. PROVISIONED EPHEMERAL TARGET (PROVIDER-NEUTRAL)</text>
+  <text x="1148" y="468" text-anchor="end" class="tag-amber">SEPARATELY PROVISIONED COMPUTE</text>
+
+  <rect x="628" y="480" width="252" height="108" rx="5" class="box-amber"/>
+  <text x="754" y="500" text-anchor="middle" class="title">Daytona Sandbox Provider</text>
+  <text x="754" y="516" text-anchor="middle" class="meta">deploy/daytona/ · ADR-0009 / 0012</text>
+  <text x="642" y="538" class="meta">• Disposable isolated sandbox compute</text>
+  <text x="642" y="555" class="meta">• Provider / owner / TTL / cleanup receipt</text>
+  <text x="642" y="572" class="meta">• Browser &amp; desktop profile support</text>
+
+  <rect x="892" y="480" width="256" height="108" rx="5" class="box"/>
+  <text x="1020" y="500" text-anchor="middle" class="title">Same Target Execution Contract</text>
+  <text x="1020" y="516" text-anchor="middle" class="meta">commanderd / task runtime</text>
+  <text x="906" y="538" class="meta">• Identical structured JSON results</text>
+  <text x="906" y="555" class="meta">• Deterministic policy placement</text>
+  <text x="906" y="572" class="meta">• Not a wrapper around fleet servers</text>
+
+  <line x1="315" y1="604" x2="315" y2="634" class="line-dash" marker-end="url(#arr)"/>
+  <line x1="885" y1="604" x2="885" y2="634" class="line-dash" marker-end="url(#arr)"/>
+
+  <rect x="36" y="636" width="552" height="58" rx="8" class="box-sky"/>
+  <text x="56" y="658" class="title">ChefShare — Snapshots &amp; Evidence Store</text>
+  <text x="56" y="676" class="meta">packages/evidence · immutable snapshots, canary/release proofs</text>
+
+  <rect x="612" y="636" width="552" height="58" rx="8" class="box-sky"/>
+  <text x="632" y="658" class="title">Brain — Semantic Event References</text>
+  <text x="632" y="676" class="meta">Redacted refs only · no secrets in shell history, FTS or Brain</text>
+</svg>
