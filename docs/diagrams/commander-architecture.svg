@@ -165,9 +165,9 @@
 
   <rect x="36" y="636" width="552" height="58" rx="8" class="box-sky"/>
   <text x="56" y="658" class="title">ChefShare — Snapshots &amp; Evidence Store</text>
-  <text x="56" y="676" class="meta">packages/evidence · immutable workspace snapshots, canary &amp; release proofs (ADR-0005)</text>
+  <text x="56" y="676" class="meta">packages/evidence · immutable snapshots, canary/release proofs</text>
 
   <rect x="612" y="636" width="552" height="58" rx="8" class="box-sky"/>
   <text x="632" y="658" class="title">Brain — Semantic Event References</text>
-  <text x="632" y="676" class="meta">Redacted semantic references only · zero secrets persisted in shell history, FTS, or Brain</text>
+  <text x="632" y="676" class="meta">Redacted refs only · no secrets in shell history, FTS or Brain</text>
 </svg>
