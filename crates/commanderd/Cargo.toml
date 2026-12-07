@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 chefgroep-commander-protocol = { path = "../protocol" }
-getrandom = "0.3.4"
+getrandom = "0.4.3"
 libc.workspace = true
 regex.workspace = true
 serde.workspace = true
