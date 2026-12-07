@@ -28,12 +28,12 @@ jobs:
     outputs:
       source_sha: ${{ steps.identity.outputs.source_sha }}
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22.23.2'
       - name: Resolve and admit immutable source before both builds
@@ -92,7 +92,7 @@ jobs:
     steps:
       # v5.1.0 writes http.extraheader directly. Checkout v6+ includeIf.gitdir
       # skips credentials when runner _work is a symlink (actions/checkout#2393).
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.preflight.outputs.source_sha }}
           persist-credentials: false
@@ -105,7 +105,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse 'HEAD^{commit}')" = "$SOURCE_SHA"
           echo "SOURCE_SHA=$SOURCE_SHA" >> "$GITHUB_ENV"
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22.23.2'
           # Cache verified npm downloads, never installed runtime bytes.
@@ -207,7 +207,7 @@ jobs:
             COMMANDER_INSTALL_ROOT="$RUNNER_TEMP/commander-artifact-install" \
             XDG_CONFIG_HOME="$RUNNER_TEMP/commander-artifact-config" \
             deploy/linux/install-artifact.sh --artifact="$ARTIFACT" --sha256="$hash" --expected-sha="$SOURCE_SHA" --require-native --verify-target="$NATIVE_TARGET"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: chefgroep-commander-${{ github.event.pull_request.head.sha || github.sha }}-${{ matrix.target }}
           path: dist/*
@@ -234,7 +234,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -264,7 +264,7 @@ jobs:
             echo "SOURCE_SHA=$SOURCE_SHA"
             echo "MAIN_SHA=$DISPATCH_SHA"
           } >> "$GITHUB_ENV"
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '22.23.2'
       - name: Verify publication tag against protected main before tag checkout
@@ -279,7 +279,7 @@ jobs:
         run: node scripts/check-version-sync.mjs
       - name: Install pinned GitHub CLI
         run: scripts/ci/install-ci-tool.sh gh
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: chefgroep-commander-${{ github.sha }}-*
           merge-multiple: true
@@ -490,7 +490,7 @@ jobs:
             exit 1
           fi
       - name: Save publication verification
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: commander-publication-verification-${{ github.run_id }}
           path: dist/provenance-verification/*.json
