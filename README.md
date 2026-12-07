@@ -110,6 +110,30 @@ Do **not** retire or overwrite the current vendor installation before the runtim
 
 ![ChefGroep Commander Architecture](docs/diagrams/commander-architecture.svg)
 
+Text equivalent:
+
+```text
+ChatGPT / Cursor / Codex / Pi / Kater / ChefApp / other harness
+                         |
+              MCP / task adapters
+              (stdio | HTTP)
+                         |
+             commander-gateway
+              auth + policy
+                         |
+              target contract
+                /                \
+      existing fleet device    provisioned target
+                               (e.g. Daytona)
+                \                /
+                  commanderd/task
+                         |
+                   host runtime
+
+Snapshots/evidence -> ChefShare
+Semantic event refs -> Brain
+```
+
 A Daytona sandbox is separately provisioned compute. It is not a sandbox wrapper around existing ChefGroep servers. Existing device execution remains explicitly addressed; provisioned targets use the provider-neutral target fabric. Generalized placement/pools may be added as deterministic policy/scheduling and do not require an LLM inside Commander.
 
 ## Initial documents

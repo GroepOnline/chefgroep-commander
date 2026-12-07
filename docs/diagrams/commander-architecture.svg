@@ -35,11 +35,9 @@
 
   <rect width="1200" height="720" class="bg"/>
 
-  <!-- Header -->
   <text x="36" y="42" class="h1">ChefGroep Commander — Distributed Execution Architecture</text>
   <text x="36" y="62" class="sub">Model-agnostic first-party execution substrate: stateless central gateway, device-local commanderd daemon, capability-based policy, provider-neutral targets</text>
 
-  <!-- LAYER 1: Harnesses & Clients -->
   <rect x="36" y="84" width="1128" height="82" rx="8" class="panel"/>
   <text x="52" y="104" class="sec">1. HARNESSES &amp; CLIENTS (NO EMBEDDED LLM INSIDE COMMANDER)</text>
 
@@ -67,37 +65,33 @@
   <text x="1066" y="131" text-anchor="middle" class="title">ChefApp / Operator</text>
   <text x="1066" y="146" text-anchor="middle" class="meta">operator-web UI</text>
 
-  <!-- Connector 1 -> 2 -->
   <line x1="600" y1="166" x2="600" y2="192" class="line" marker-end="url(#arr)"/>
 
-  <!-- LAYER 2: Ingress & Protocol Adapters -->
   <rect x="36" y="194" width="1128" height="78" rx="8" class="panel"/>
-  <text x="52" y="214" class="sec">2. INGRESS ADAPTERS &amp; MCP FACADE (ADR-0006 / ADR-0007)</text>
+  <text x="52" y="214" class="sec">2. INGRESS ADAPTERS &amp; MANAGED EDGES (ADR-0006 / ADR-0007)</text>
 
   <rect x="52" y="224" width="210" height="36" rx="5" class="box-sky"/>
   <text x="157" y="240" text-anchor="middle" class="title">stdio &amp; Direct HTTP</text>
-  <text x="157" y="254" text-anchor="middle" class="meta">packages/mcp-compat</text>
+  <text x="157" y="254" text-anchor="middle" class="meta">mcp-compat · direct gateway</text>
 
   <rect x="274" y="224" width="214" height="36" rx="5" class="box-sky"/>
   <text x="381" y="240" text-anchor="middle" class="title">OpenAI Secure Tunnel</text>
   <text x="381" y="254" text-anchor="middle" class="meta">ingress-openai-tunnel</text>
 
   <rect x="500" y="224" width="214" height="36" rx="5" class="box-sky"/>
-  <text x="607" y="240" text-anchor="middle" class="title">Cloudflare Worker</text>
-  <text x="607" y="254" text-anchor="middle" class="meta">packages/mcp-cloudflare</text>
+  <text x="607" y="240" text-anchor="middle" class="title">Cloudflare edge/access</text>
+  <text x="607" y="254" text-anchor="middle" class="meta">optional ADR-0007 adapter</text>
 
   <rect x="726" y="224" width="214" height="36" rx="5" class="box-sky"/>
   <text x="833" y="240" text-anchor="middle" class="title">Google Cloud Run</text>
-  <text x="833" y="254" text-anchor="middle" class="meta">fail-closed managed bind</text>
+  <text x="833" y="254" text-anchor="middle" class="meta">managed HTTPS gateway bind</text>
 
   <rect x="952" y="224" width="196" height="36" rx="5" class="box-sky"/>
   <text x="1050" y="240" text-anchor="middle" class="title">Task / Streamable HTTP</text>
   <text x="1050" y="254" text-anchor="middle" class="meta">packages/ingress</text>
 
-  <!-- Connector 2 -> 3 -->
   <line x1="600" y1="272" x2="600" y2="298" class="line-teal" marker-end="url(#arr-teal)"/>
 
-  <!-- LAYER 3: Stateless Control Plane -->
   <rect x="36" y="300" width="1128" height="106" rx="8" class="panel"/>
   <text x="52" y="320" class="sec">3. STATELESS CENTRAL CONTROL PLANE — packages/gateway (NODE 22 RUNTIME LANE)</text>
   <text x="1148" y="320" text-anchor="end" class="tag">ZERO DURABLE SESSION STATE IN GATEWAY</text>
@@ -127,11 +121,9 @@
   <text x="1045" y="368" text-anchor="middle" class="meta">packages/audit + graph</text>
   <text x="1045" y="382" text-anchor="middle" class="meta">FTS redaction &amp; provenance</text>
 
-  <!-- Connectors 3 -> 4 (Split into Enrolled Fleet vs Provisioned Targets) -->
   <path d="M 460 406 L 460 426 L 315 426 L 315 446" class="line-teal" marker-end="url(#arr-teal)"/>
   <path d="M 740 406 L 740 426 L 885 426 L 885 446" class="line-amber" marker-end="url(#arr-amber)"/>
 
-  <!-- LAYER 4A: Existing Enrolled Fleet Device -->
   <rect x="36" y="448" width="552" height="156" rx="8" class="panel"/>
   <text x="52" y="468" class="sec">4A. ENROLLED FLEET DEVICE (PRIVATE OVER TAILSCALE)</text>
   <text x="572" y="468" text-anchor="end" class="tag">EXPLICIT DEVICE ROUTING</text>
@@ -150,7 +142,6 @@
   <text x="330" y="555" class="meta">• Consent-bound GUI (packages/computer)</text>
   <text x="330" y="572" class="meta">• Auth-gated screenshot hops (ADR-0016)</text>
 
-  <!-- LAYER 4B: Provisioned Ephemeral Target -->
   <rect x="612" y="448" width="552" height="156" rx="8" class="panel"/>
   <text x="628" y="468" class="sec">4B. PROVISIONED EPHEMERAL TARGET (PROVIDER-NEUTRAL)</text>
   <text x="1148" y="468" text-anchor="end" class="tag-amber">SEPARATELY PROVISIONED COMPUTE</text>
@@ -169,11 +160,9 @@
   <text x="906" y="555" class="meta">• Deterministic policy placement</text>
   <text x="906" y="572" class="meta">• Not a wrapper around fleet servers</text>
 
-  <!-- Connectors 4 -> 5 -->
   <line x1="315" y1="604" x2="315" y2="634" class="line-dash" marker-end="url(#arr)"/>
   <line x1="885" y1="604" x2="885" y2="634" class="line-dash" marker-end="url(#arr)"/>
 
-  <!-- LAYER 5: Evidence & Semantic Memory Sinks -->
   <rect x="36" y="636" width="552" height="58" rx="8" class="box-sky"/>
   <text x="56" y="658" class="title">ChefShare — Snapshots &amp; Evidence Store</text>
   <text x="56" y="676" class="meta">packages/evidence · immutable workspace snapshots, canary &amp; release proofs (ADR-0005)</text>
