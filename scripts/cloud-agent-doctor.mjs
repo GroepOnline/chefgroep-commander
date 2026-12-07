@@ -132,21 +132,28 @@ function checkCargo() {
 }
 
 function checkGitFilters() {
-  const probe = run('git', ['config', '--null', '--name-only', '--list']);
+  const probe = run('git', ['config', '--null', '--show-scope', '--name-only', '--list']);
   if (probe.status !== 0) {
     return fail(
       'git-inspection-filters',
       (probe.stderr || probe.stdout || `exit ${probe.status}`).trim()
     );
   }
-  const keys = String(probe.stdout || '')
+  const entries = String(probe.stdout || '')
     .split('\0')
     .filter(Boolean);
-  const filters = keys.filter((key) => /^filter\..*\.(clean|process)$/s.test(key));
-  if (filters.length > 0) {
-    return fail('git-inspection-filters', `executable git filters present: ${filters.join(', ')}`);
+  const filters = [];
+  for (let index = 0; index + 1 < entries.length; index += 2) {
+    const scope = entries[index];
+    const key = entries[index + 1];
+    if ((scope === 'local' || scope === 'worktree') && /^filter\..*\.(clean|process)$/s.test(key)) {
+      filters.push(`${scope}:${key}`);
+    }
   }
-  pass('git-inspection-filters', 'no executable clean/process filters');
+  if (filters.length > 0) {
+    return fail('git-inspection-filters', `repository executable git filters present: ${filters.join(', ')}`);
+  }
+  pass('git-inspection-filters', 'no repository executable clean/process filters');
 }
 
 function checkDependencies() {

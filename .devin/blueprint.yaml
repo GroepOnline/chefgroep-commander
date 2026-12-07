@@ -1,11 +1,11 @@
 # ChefGroep Commander - Devin Cloud repository blueprint
 # Migrates the settings-managed repo blueprint into git (SSOT). Keeps its
-# behaviors: LFS filter unset, FTS5 node assurance, mcp-cloudflare install,
+# behaviors: repository Git-filter validation, FTS5 node assurance, mcp-cloudflare install,
 # filters+doctor on maintenance. Uses a repo-scoped Node 22 lane instead of
 # mutating shared runtimes. No cross-repo network, no daemons, no deploys.
 runs-on: default
 initialize:
-  - name: Disable executable git clean/process filters
+  - name: Validate repository git filter scope
     run: |
       set -euo pipefail
       cd "$(git rev-parse --show-toplevel)"
