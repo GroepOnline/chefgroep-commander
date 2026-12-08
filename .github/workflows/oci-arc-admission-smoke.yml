@@ -14,8 +14,8 @@ jobs:
   admission-smoke:
     if: github.ref == 'refs/heads/main'
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 8
     steps:
       - name: Prove isolated x64 ephemeral worker
