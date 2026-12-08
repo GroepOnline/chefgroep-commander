@@ -49,7 +49,97 @@ export function readSkillFiles(directory) {
   return files;
 }
 
-export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) {
+// The direct DCR variant deliberately uses the OpenAI server-level extension.
+// Keep the unextended portable wiring and existing CIMD compatibility mode
+// unchanged. Never infer an issuer or register an OAuth client while packaging.
+function httpsMetadataUrl(value, label) {
+  if (
+    typeof value !== 'string' ||
+    !value.startsWith('https://') ||
+    value.includes(String.fromCharCode(92)) ||
+    /[\s\x00-\x1f\x7f]/.test(value)
+  ) {
+    throw new Error(label + ' must be an HTTPS URL');
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(label + ' must be an HTTPS URL');
+  }
+  if (
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    value.includes('?') ||
+    value.includes('#')
+  ) {
+    throw new Error(label + ' must be HTTPS without credentials, query or fragment');
+  }
+  if (url.href !== value && !(url.pathname === '/' && url.origin === value)) {
+    throw new Error(label + ' must be a canonical HTTPS URL');
+  }
+  return url;
+}
+
+function advertises(value, item) {
+  return (
+    Array.isArray(value) &&
+    value.every((entry) => typeof entry === 'string') &&
+    value.includes(item)
+  );
+}
+
+function directDcrAuth(resource, metadata) {
+  const protectedResource = metadata?.protectedResource;
+  const issuerMetadata = metadata?.authorizationServer;
+  if (protectedResource?.resource !== resource) {
+    throw new Error('DCR protected-resource metadata must match the exact MCP resource');
+  }
+  const issuer = issuerMetadata?.issuer;
+  const issuerUrl = httpsMetadataUrl(issuer, 'DCR issuer');
+  if (
+    !Array.isArray(protectedResource.authorization_servers) ||
+    protectedResource.authorization_servers.length !== 1 ||
+    protectedResource.authorization_servers[0] !== issuer
+  ) {
+    throw new Error('DCR issuer must match the protected-resource authorization server');
+  }
+  if (!advertises(protectedResource.scopes_supported, 'commander:read')) {
+    throw new Error('DCR resource must advertise commander:read');
+  }
+  if (
+    !advertises(issuerMetadata.code_challenge_methods_supported, 'S256') ||
+    !advertises(issuerMetadata.token_endpoint_auth_methods_supported, 'none') ||
+    !advertises(issuerMetadata.grant_types_supported, 'authorization_code')
+  ) {
+    throw new Error(
+      'DCR issuer must advertise authorization code, S256 and public-client token auth'
+    );
+  }
+  const endpoint = (field) => {
+    const raw = issuerMetadata[field];
+    const url = httpsMetadataUrl(raw, 'DCR ' + field);
+    // This explicit ChefAuth-compatible mode supports same-origin endpoints.
+    // A different endpoint origin needs separate review, not a guessed route.
+    if (url.origin !== issuerUrl.origin) {
+      throw new Error('DCR ' + field + ' must belong to the issuer origin');
+    }
+    return raw;
+  };
+  return {
+    type: 'oauth',
+    authorizationServerBase: issuer,
+    authorizationUrl: endpoint('authorization_endpoint'),
+    tokenUrl: endpoint('token_endpoint'),
+    registrationUrl: endpoint('registration_endpoint'),
+    resource,
+    client: { mode: 'dcr' },
+    defaultScopes: ['commander:read'],
+  };
+}
+
+export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth, oauthMetadata } = {}) {
   const url = new URL(mcpUrl);
   if (
     url.protocol !== 'https:' ||
@@ -70,9 +160,16 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     typeof appId === 'string' && appId.startsWith('plugin_')
       ? appId.slice('plugin_'.length)
       : appId;
-  if (oauth !== undefined && oauth !== 'cimd') {
-    throw new Error('OAuth mode must be cimd when explicitly set');
+  if (oauth !== undefined && oauth !== 'cimd' && oauth !== 'dcr') {
+    throw new Error('OAuth mode must be cimd or dcr when explicitly set');
   }
+  if (oauthMetadata !== undefined && oauth !== 'dcr') {
+    throw new Error('OAuth metadata is only accepted with explicit DCR mode');
+  }
+  if (oauth === 'dcr' && registeredAppId !== undefined) {
+    throw new Error('DCR direct wiring must not also declare a registered app ID');
+  }
+  const dcrAuth = oauth === 'dcr' ? directDcrAuth(url.href, oauthMetadata) : undefined;
   if (
     registeredAppId !== undefined &&
     (typeof registeredAppId !== 'string' ||
@@ -167,8 +264,14 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
       fs.writeFileSync(destination, file.content, { flag: 'wx', mode: 0o600 });
     }
   }
-  // Closed schema: streamable-http entries allow only type, url and headers.
-  const server = { type: 'streamable-http', url: url.href };
+  // Plain and legacy CIMD packages preserve the closed portable server schema.
+  // The explicitly requested DCR variant uses OpenAI's documented server-level
+  // extension and is not a strict vendor-neutral Agent Plugins document.
+  const server = {
+    type: 'streamable-http',
+    url: url.href,
+    ...(dcrAuth ? { extensions: { 'com.openai': { auth: dcrAuth } } } : {}),
+  };
   write('mcp.json', {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
     mcpServers: { commander: server },
@@ -215,6 +318,13 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
     `- MCP URL: ${url.href} (as written in \`mcp.json\`)`,
     `- Package version: ${version} (follows the source package; generating is not a release)`,
     ...(oauth === 'cimd' ? ['- OAuth: CIMD with commander:read and commander:execute scopes'] : []),
+    ...(dcrAuth
+      ? [
+          '- OAuth: DCR with commander:read as the only default scope',
+          '- Direct OpenAI server-level extension; not a strict vendor-neutral MCP manifest.',
+          '- Packaging does not register a client or grant OAuth access.',
+        ]
+      : []),
     '',
     '## Install and connect (private Developer Mode)',
     '',
@@ -252,15 +362,22 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth } = {}) 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
-    if (
-      (args.length !== 4 && args.length !== 5) ||
-      args[0] !== '--mcp-url' ||
-      args[2] !== '--out' ||
-      (args.length === 5 && args[4] !== '--oauth-cimd')
-    ) {
+    const cimd = args.length === 5 && args[4] === '--oauth-cimd';
+    const dcr = args.length === 7 && args[4] === '--oauth-dcr' && args[5] === '--oauth-metadata';
+    if (args[0] !== '--mcp-url' || args[2] !== '--out' || !(args.length === 4 || cimd || dcr)) {
       throw new Error(
-        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY [--oauth-cimd]'
+        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY [--oauth-cimd | --oauth-dcr --oauth-metadata FILE]'
       );
+    }
+    let oauthMetadata;
+    if (dcr) {
+      // Only the validated public metadata fields are written to the package.
+      // Do not echo a malformed input file (it may contain untrusted content).
+      try {
+        oauthMetadata = JSON.parse(fs.readFileSync(args[6], 'utf8'));
+      } catch {
+        throw new Error('DCR OAuth metadata must be a readable JSON file');
+      }
     }
     console.log(
       JSON.stringify(
@@ -269,7 +386,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
           output: args[3],
           appId: process.env.COMMANDER_OPENAI_APP_ID,
           sourceSha: process.env.COMMANDER_RELEASE_SOURCE_SHA,
-          oauth: args[4] === '--oauth-cimd' ? 'cimd' : undefined,
+          oauth: dcr ? 'dcr' : cimd ? 'cimd' : undefined,
+          oauthMetadata,
         })
       )
     );

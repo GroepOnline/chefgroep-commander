@@ -93,6 +93,13 @@ node scripts/package-chatgpt-plugin.mjs \
   --out /existing/parent/commander-plugin
 ```
 
+For a direct OpenAI DCR configuration, use the opt-in `--oauth-dcr
+--oauth-metadata FILE` variant documented in
+[the ChefAuth resource runbook](ops/chefgroep-auth-commander-resource.md).
+It validates the exact resource/issuer and requests only `commander:read`
+by default. It is separate from the existing registered Marketplace app
+and is not proof of account registration, user consent or invocation.
+
 The output directory must not already exist. The package includes portable
 `plugin.json`, `mcp.json` and a Codex compatibility manifest, without credentials,
 hooks or vendor endpoints. Its version follows the source package; generating
