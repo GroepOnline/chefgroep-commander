@@ -89,7 +89,7 @@ export function classify(pr, files) {
     files.reduce((sum, f) => sum + f.additions + f.deletions, 0) === lines;
   const reviewLines = hasPerFileCounts
     ? files.reduce(
-        (sum, f) => (isLockfile(f.filename) ? sum : sum + f.additions + f.deletions),
+        (sum, f) => (isLockfile(f.filename) && (!f.previous_filename || isLockfile(f.previous_filename)) ? sum : sum + f.additions + f.deletions),
         0
       )
     : lines;
@@ -102,7 +102,7 @@ export function classify(pr, files) {
   if (big && !approved)
     return {
       lane: 'oversize',
-      reason: 'split or approve ' + n + ' files / ' + lines + ' lines / ' + commits + ' commits',
+      reason: 'split or approve ' + n + ' files / ' + reviewLines + ' lines / ' + commits + ' commits',
     };
   return {
     lane: paths.every(isDocs) ? 'docs' : 'code',
