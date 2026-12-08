@@ -59,6 +59,7 @@
   },
   "overrides": {
     "@opentelemetry/core": "2.10.0",
+    "@opentelemetry/instrumentation-http": "0.222.0",
     "braces": "$braces",
     "@grpc/grpc-js": "1.14.5",
     "follow-redirects": "1.16.2",
