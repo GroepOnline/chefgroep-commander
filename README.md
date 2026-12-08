@@ -19,6 +19,8 @@ These are product-direction documents. [STRATEGY.md](STRATEGY.md) remains the ne
 | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
 | Inspect or execute on an enrolled device    | [Operator alpha](docs/ALPHA-DELIVERY.md) + [Operating model](docs/OPERATING-MODEL.md)                                        | Explicit device, policy denial tests and on-target result   |
 | ChatGPT App connector                       | [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#5-client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client |
+| Gemini WebApp & Antigravity (AGY)           | [docs/CLIENTS-GEMINI-AGY.md](docs/CLIENTS-GEMINI-AGY.md)                                                                     | SEP-1865 MCP Apps & multi-client compatibility (`#559`)     |
+| Deploy managed gateway on Cloud Run         | [docs/GCLOUD-CLOUD-RUN.md](docs/GCLOUD-CLOUD-RUN.md)                                                                         | Fail-closed container bind, manifest & health probe (`#560`)|
 | See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md)                              | Source/digest and honest offline/unknown states             |
 | Provision a disposable sandbox              | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md)                             | Real provider/owner/TTL/command/cleanup receipt             |
 | Perform consent-bound GUI actions           | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface)                                                     | Real desktop window/snapshot plus explicit approval         |
@@ -105,6 +107,10 @@ Pinned donor: Desktop Commander MCP **0.2.47** (`9bd8422dd676d5ab93d977bcdcafb3e
 Do **not** retire or overwrite the current vendor installation before the runtime acceptance/retirement gates prove the complete first-party replacement and rollback contract.
 
 ## Architecture
+
+![ChefGroep Commander Architecture](docs/diagrams/commander-architecture.svg)
+
+Text equivalent:
 
 ```text
 ChatGPT / Cursor / Codex / Pi / Kater / ChefApp / other harness
