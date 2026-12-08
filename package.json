@@ -43,7 +43,10 @@
     "test:app": "node scripts/local-verify.mjs tests/gateway/app-surface.test.mjs tests/gateway/app-widget.test.mjs tests/gateway/app-package.test.mjs tests/gateway/chatgpt-sites-bridge.test.mjs tests/ci/local-verify.test.mjs",
     "bench:commanderd": "node scripts/bench-commanderd.mjs",
     "test:graph": "node --test --test-reporter spec tests/graph/*.test.mjs",
-    "check:reconcile": "node .cursor/skills/verify-commanderd-reconcile/helpers/check.mjs"
+    "check:reconcile": "node .cursor/skills/verify-commanderd-reconcile/helpers/check.mjs",
+    "dev": "node scripts/commander-dev.mjs dev",
+    "health": "node scripts/commander-dev.mjs health",
+    "smoke:e2e": "node scripts/commander-dev.mjs smoke"
   },
   "devDependencies": {
     "husky": "^9.1.7",
