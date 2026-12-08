@@ -62,7 +62,7 @@ async function runSmoke() {
     deviceId: 'local-dev',
     cwd: persistDir,
     persistDir,
-    authToken: token,
+    bearerToken: token,
   });
   try {
     const addr = await gw.listen();
@@ -71,7 +71,7 @@ async function runSmoke() {
 
     // 1. Strict /healthz check
     const health = await checkHealth(baseUrl);
-    if (!health.body || health.body.service !== 'chefgroep-commander-gateway') {
+    if (!health.ok || !health.body || health.body.service !== 'chefgroep-commander-gateway') {
       throw new Error(`Unexpected /healthz payload: ${JSON.stringify(health.body)}`);
     }
 
@@ -161,7 +161,7 @@ async function runDev() {
     deviceId: process.env.COMMANDER_DEVICE_ID || 'local-dev',
     cwd: ROOT,
     persistDir,
-    authToken: token,
+    bearerToken: token,
   });
   await gw.listen();
   const port = gw.server.address().port;
