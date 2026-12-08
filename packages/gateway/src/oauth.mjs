@@ -140,6 +140,9 @@ function verificationKey(parsed, jwks) {
   const keys = Array.isArray(jwks?.keys)
     ? jwks.keys.filter((key) => key && typeof key === 'object' && !Array.isArray(key))
     : [];
+  if (parsed.header.kid === '') {
+    throw new GatewayAuthenticationError('unauthorized');
+  }
   const identified = parsed.header.kid !== undefined
     ? keys.filter((key) => key.kid === parsed.header.kid)
     : keys;
@@ -147,6 +150,7 @@ function verificationKey(parsed, jwks) {
     throw new UnknownSigningKeyError('unauthorized');
   }
   const candidates = identified.filter((key) =>
+    key.d === undefined &&
     (parsed.header.alg === 'RS256' ? key.kty === 'RSA' : key.kty === 'EC' && key.crv === 'P-256') &&
     (key.alg === undefined || key.alg === parsed.header.alg) &&
     (key.use === undefined || key.use === 'sig') &&
@@ -174,17 +178,22 @@ function claimsFromJwt(token, parsed, jwks, { resourceHref, issuer, plane, now }
   const exp = payload.exp;
   const nowSeconds = Math.floor(now() / 1000);
   if (
+    !Number.isSafeInteger(nowSeconds) ||
     payload.iss !== issuer ||
     !audienceMatches(payload.aud, resourceHref) ||
     payload.plane !== plane ||
     typeof payload.sub !== 'string' ||
+    payload.sub.trim().length === 0 ||
+    payload.sub !== payload.sub.trim() ||
     !Number.isSafeInteger(exp) ||
     exp <= nowSeconds ||
-    (payload.nbf !== undefined && (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
+    (payload.nbf !== undefined && (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds)) ||
+    (payload.iat !== undefined && (!Number.isSafeInteger(payload.iat) || payload.iat > nowSeconds)) ||
+    (payload.scope !== undefined && typeof payload.scope !== 'string')
   ) {
     throw new GatewayAuthenticationError('unauthorized');
   }
-  const scope = typeof payload.scope === 'string' ? payload.scope : '';
+  const scope = payload.scope ?? '';
   return identityFromClaims(
     {
       active: true,

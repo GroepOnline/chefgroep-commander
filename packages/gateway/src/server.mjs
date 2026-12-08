@@ -2127,14 +2127,28 @@ export function createGateway(options) {
     }
 
     if (url.pathname === '/healthz' && req.method === 'GET') {
-      const runtime = runtimeHealthSnapshot({
-        deviceId,
-        persistDir: options.persistDir || null,
-        nativeCommanderdPath,
-        startupError: runtimeStartupError,
-        nativeProbe: nativeCommanderdProbe,
+      let runtime;
+      try {
+        runtime = runtimeHealthSnapshot({
+          deviceId,
+          persistDir: options.persistDir || null,
+          nativeCommanderdPath,
+          startupError: runtimeStartupError,
+          nativeProbe: nativeCommanderdProbe,
+        });
+      } catch {
+        runtime = {
+          ok: false,
+          status: 'unhealthy',
+          execution_mode: 'compatibility',
+          degraded_reasons: ['runtime_health_probe_failed'],
+        };
+      }
+      res.writeHead(runtime.ok ? 200 : 503, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
       });
-      res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
           ok: runtime.ok,
@@ -2532,18 +2546,29 @@ export function createGateway(options) {
     runtimeClosing = (async () => {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
-      await Promise.all(
+      const serverResults = await Promise.allSettled(
         [server, ...extraServers].map(
           (item) =>
             new Promise((resolve, reject) => {
+              item.closeIdleConnections?.();
               item.close((err) =>
                 err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()
               );
+              item.closeAllConnections?.();
             })
         )
       );
-      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
-      taskSupervisor.dispose?.();
+      const disposerResults = await Promise.allSettled([
+        taskRunner.dispose?.(),
+        nativeRunClient?.close?.(),
+        Promise.resolve().then(() => taskSupervisor.dispose?.()),
+      ]);
+      mcpSessions.clear();
+      const failures = [...serverResults, ...disposerResults]
+        .filter((r) => r.status === 'rejected')
+        .map((r) => r.reason);
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, 'gateway runtime close failed');
     })();
     return runtimeClosing;
   }

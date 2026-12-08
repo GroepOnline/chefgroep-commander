@@ -67,12 +67,23 @@ pub fn run_stdio(state_path: PathBuf, device_id: String) -> io::Result<()> {
         },
     )?;
 
+    let mut shut_down = false;
+    let mut loop_err: Option<io::Error> = None;
+
     for line in stdin.lock().lines() {
-        let line = line?;
+        let line = match line {
+            Ok(line) => line,
+            Err(err) => {
+                loop_err = Some(err);
+                break;
+            }
+        };
         if line.trim().is_empty() {
             continue;
         }
-        let response = match serde_json::from_str::<SupervisorRequest>(&line) {
+        let parsed = serde_json::from_str::<SupervisorRequest>(&line);
+        let is_shutdown = matches!(&parsed, Ok(req) if req.action == "shutdown");
+        let response = match parsed {
             Ok(request) => handle_request(&mut supervisor, request),
             Err(error) => SupervisorResponse {
                 id: Value::Null,
@@ -83,11 +94,23 @@ pub fn run_stdio(state_path: PathBuf, device_id: String) -> io::Result<()> {
                 error: Some(format!("invalid request: {error}")),
             },
         };
-        write_json_line(&mut output, &response)?;
+        if let Err(err) = write_json_line(&mut output, &response) {
+            loop_err = Some(err);
+            break;
+        }
+        if is_shutdown {
+            shut_down = true;
+            break;
+        }
     }
 
-    supervisor.shutdown_all();
-    Ok(())
+    if !shut_down {
+        supervisor.shutdown_all();
+    }
+    match loop_err {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
 }
 
 fn handle_request(
