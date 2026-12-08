@@ -4,6 +4,8 @@
 
 ChefGroep Commander is a private, first-party distributed execution substrate for secure local and remote machine control. It starts from the workflows proven by Desktop Commander MCP, but is intentionally designed to outgrow the upstream implementation rather than remain a cosmetic privacy fork.
 
+![ChefGroep Commander Architecture](docs/diagrams/chefgroep-commander-architecture.svg)
+
 ## Product direction and user experience
 
 - **[Complete product vision](docs/PRODUCT-VISION.md):** north star, target users, execution architecture, trust boundaries, feature families, distribution and commercial hypotheses.
