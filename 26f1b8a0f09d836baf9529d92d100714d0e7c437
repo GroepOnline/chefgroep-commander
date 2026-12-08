@@ -1,0 +1,28 @@
+docs/CHATGPT-APP.md
+  h_1ef368c051bbc1 96-102
+docs/graph/agent-graph.html
+  h_1ef368c051bbc1 28
+docs/graph/agent-graph.json
+  h_1ef368c051bbc1 4,3603
+docs/ops/chefgroep-auth-commander-resource.md
+  h_1ef368c051bbc1 13-24,69-74,77,80-95,100,131-132
+scripts/package-chatgpt-plugin.mjs
+  h_1ef368c051bbc1 52-142,163-170,172,267-274,321-327,365-367,369,372-381,389-390
+tests/gateway/app-package.test.mjs
+  h_1ef368c051bbc1 307-538
+wiki/Agent-Graph.md
+  h_1ef368c051bbc1 3
+wiki/Code-Graph.md
+  h_1ef368c051bbc1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26f1b8a0f09d836baf9529d92d100714d0e7c437",
+  "prompts": {},
+  "humans": {
+    "h_1ef368c051bbc1": {
+      "author": "chefgroep <chefadmin@chefgroep.online>"
+    }
+  }
+}

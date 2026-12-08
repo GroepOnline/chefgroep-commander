@@ -1,0 +1,30 @@
+deploy/gcp/cloud-run-service.yaml
+  h_1ef368c051bbc1 1-63
+docs/GCLOUD-CLOUD-RUN.md
+  h_1ef368c051bbc1 1-90
+docs/graph/agent-graph.html
+  h_1ef368c051bbc1 28
+docs/graph/agent-graph.json
+  h_1ef368c051bbc1 4,6,1281-1288,2991,3003,3015,3027,3039,3051,3063,3075,3079,4191-4202
+packages/gateway/src/cli.mjs
+  h_1ef368c051bbc1 120-122,149-152,311
+packages/gateway/src/server.mjs
+  h_1ef368c051bbc1 185-190,194-195,197-200
+tests/gateway/cloud-run-bind.test.mjs
+  h_1ef368c051bbc1 1-113
+wiki/Agent-Graph.md
+  h_1ef368c051bbc1 3,91,95
+wiki/Code-Graph.md
+  h_1ef368c051bbc1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f3583a33647134a710c5f5f4950a190601758fb0",
+  "prompts": {},
+  "humans": {
+    "h_1ef368c051bbc1": {
+      "author": "chefgroep <chefadmin@chefgroep.online>"
+    }
+  }
+}

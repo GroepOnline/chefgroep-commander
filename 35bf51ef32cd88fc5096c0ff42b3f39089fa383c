@@ -1,0 +1,33 @@
+packages/policy/src/secrets.js
+  s_317ca89ca0c83c::t_52c416df4ca79c 23-32,36
+tests/policy/secrets.test.mjs
+  s_317ca89ca0c83c::t_a84e8efd6158fb 155-175,200-201
+  s_317ca89ca0c83c::t_89b716664f0efd 120-121,125-137
+  s_317ca89ca0c83c::t_2a5f221dea3521 176-199
+docs/SECURITY.md
+  s_317ca89ca0c83c::t_2cddea39f3fa5b 81-82
+docs/graph/agent-graph.html
+  s_317ca89ca0c83c::t_90c024c2fcd387 28
+docs/graph/agent-graph.json
+  s_317ca89ca0c83c::t_b5e43f8a40218a 4
+wiki/Agent-Graph.md
+  s_317ca89ca0c83c::t_43e83416ead8b2 3
+wiki/Code-Graph.md
+  s_317ca89ca0c83c::t_3d8ddda87f3c72 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "35bf51ef32cd88fc5096c0ff42b3f39089fa383c",
+  "prompts": {},
+  "sessions": {
+    "s_317ca89ca0c83c": {
+      "agent_id": {
+        "tool": "pi",
+        "id": "01a20c40-4daa-720d-ab17-3d6872f1ebe8",
+        "model": "deepseek-v4.1-flash-1017"
+      },
+      "human_author": "MisterWanted <chef-gh@chefgroep.nl>"
+    }
+  }
+}
