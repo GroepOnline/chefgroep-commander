@@ -359,6 +359,35 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth, oauthMe
   };
 }
 
+const MAX_OAUTH_METADATA_BYTES = 64 * 1024;
+
+function readOAuthMetadataFile(rawPath) {
+  if (typeof rawPath !== 'string' || !rawPath.trim() || rawPath.includes('\0')) {
+    throw new Error('DCR OAuth metadata must be a readable JSON file');
+  }
+  const resolved = path.resolve(rawPath);
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+  let fd;
+  try {
+    fd = fs.openSync(resolved, flags);
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile() || stat.size > MAX_OAUTH_METADATA_BYTES) {
+      throw new Error('DCR OAuth metadata must be a readable JSON file');
+    }
+    return JSON.parse(fs.readFileSync(fd, 'utf8'));
+  } catch {
+    throw new Error('DCR OAuth metadata must be a readable JSON file');
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Ignore descriptor close errors on already-failed reads.
+      }
+    }
+  }
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = process.argv.slice(2);
@@ -373,11 +402,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (dcr) {
       // Only the validated public metadata fields are written to the package.
       // Do not echo a malformed input file (it may contain untrusted content).
-      try {
-        oauthMetadata = JSON.parse(fs.readFileSync(args[6], 'utf8'));
-      } catch {
-        throw new Error('DCR OAuth metadata must be a readable JSON file');
-      }
+      oauthMetadata = readOAuthMetadataFile(args[6]);
     }
     console.log(
       JSON.stringify(
