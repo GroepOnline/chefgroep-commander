@@ -401,3 +401,26 @@ test('non-lockfile code changes above 2000 lines still fail closed as oversize',
   ]);
   assert.equal(verdict.lane, 'oversize');
 });
+
+test('renaming a non-lockfile into a lockfile cannot bypass the oversize cap', () => {
+  const verdict = classify(pr(1, 2005, 0, 1), [
+    {
+      filename: 'package-lock.json',
+      previous_filename: 'packages/gateway/src/server.mjs',
+      status: 'renamed',
+      additions: 2005,
+      deletions: 0,
+    },
+  ]);
+  assert.equal(verdict.lane, 'oversize');
+  assert.match(verdict.reason, /2005 lines/);
+});
+
+test('oversize reason reports reviewLines instead of raw lockfile lines', () => {
+  const verdict = classify(pr(2, 3500, 0, 1), [
+    { filename: 'packages/gateway/src/server.mjs', status: 'modified', additions: 2001, deletions: 0 },
+    { filename: 'package-lock.json', status: 'modified', additions: 1499, deletions: 0 },
+  ]);
+  assert.equal(verdict.lane, 'oversize');
+  assert.match(verdict.reason, /2001 lines/);
+});
