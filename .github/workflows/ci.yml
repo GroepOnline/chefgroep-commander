@@ -225,9 +225,9 @@ jobs:
           retention-days: 30
 
   node-compat:
-    # Both runner slots share two vCPUs. Avoid competing full Node suites.
-    needs: [pr-policy, node-tests]
-    if: always() && !cancelled() && needs.pr-policy.result == 'success' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.pr-policy.outputs.lane == 'docs' || (needs.pr-policy.outputs.lane == 'code' && needs.node-tests.result == 'success'))
+    # Ephemeral OCI ARC pods isolate CPU per job; run node-compat in parallel with node-tests (-226s critical path).
+    needs: [pr-policy, quality, security]
+    if: always() && !cancelled() && needs.pr-policy.result == 'success' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.pr-policy.outputs.lane == 'docs' || (needs.pr-policy.outputs.lane == 'code' && needs.quality.result == 'success' && needs.security.result == 'success'))
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
