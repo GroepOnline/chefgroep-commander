@@ -29,7 +29,7 @@ permissions:
 
 concurrency:
   group: commander-graph-refresh
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   refresh:
@@ -40,8 +40,8 @@ jobs:
     # OCI cutover (#143): the retired 'heavy' Azure Spot lane no longer exists;
     # main-only work rides the same repo-scoped ephemeral pool as other trusted CI.
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
