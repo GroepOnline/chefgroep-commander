@@ -357,7 +357,7 @@ test('release artifacts build isolated after admission and publish only from the
   // pinned Zig backend; the trusted publisher host never builds.
   assert.match(
     build,
-    /^    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci\s*$/m
+    /^    runs-on:\n      group: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP \|\| 'commander-ci-ephemeral' \}\}\n      labels: \$\{\{ vars\.COMMANDER_CI_RUNNER_GROUP == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' \|\| 'commander-ci-oci' \}\}\s*$/m
   );
   // Full release builds are explicit; PR/main source verification remains CI.
   assert.doesNotMatch(artifactWorkflow, /^  pull_request:\s*$/m);

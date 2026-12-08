@@ -323,7 +323,7 @@ test('nightly publication and PR unit jobs use isolated OCI ARC instead of paid 
     'utf8'
   );
   const selector =
-    '    runs-on:\n      group: commander-ci-ephemeral\n      labels: commander-ci-oci';
+    '    runs-on:\n      group: ${{ vars.COMMANDER_CI_RUNNER_GROUP || \'commander-ci-ephemeral\' }}\n      labels: ${{ vars.COMMANDER_CI_RUNNER_GROUP == \'chefgroep-ci-ephemeral\' && \'chefgroep-ci-oci\' || \'commander-ci-oci\' }}';
   assert.equal(workflow.split(selector).length - 1, 2);
   assert.doesNotMatch(workflow, /runs-on: ubuntu-(?:latest|24\.04)/);
   assert.match(workflow, /Verify unprivileged OCI unit runner/);
