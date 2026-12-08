@@ -1,0 +1,32 @@
+Cargo.lock
+  h_ff96ab4e26192c 105,107,141,143,153,155,164,166
+README.md
+  h_ff96ab4e26192c 22-23,111-114
+docs/diagrams/commander-architecture.svg
+  h_ff96ab4e26192c 1-173
+docs/graph/agent-graph.html
+  h_ff96ab4e26192c 28
+docs/graph/agent-graph.json
+  h_ff96ab4e26192c 4,2431,2443,2455,2575,2587
+integrations/chatgpt-sites-commander/package-lock.json
+  h_ff96ab4e26192c 4676-4678
+package-lock.json
+  h_ff96ab4e26192c 18-19,2021-2023,2028-2029,2041,2146-2148,2308-2310,2314,2353-2355,2464-2466
+package.json
+  h_ff96ab4e26192c 50-51
+wiki/Agent-Graph.md
+  h_ff96ab4e26192c 3
+wiki/Code-Graph.md
+  h_ff96ab4e26192c 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ba12740b52a8a13f1c31acd4062f3ec44d010be",
+  "prompts": {},
+  "humans": {
+    "h_ff96ab4e26192c": {
+      "author": "MisterWanted <chef-gh@chefgroep.nl>"
+    }
+  }
+}
