@@ -375,3 +375,29 @@ test('a PR head or base change during pagination cannot emit a docs receipt', as
     mock.mock.restore();
   }
 });
+
+test('lockfile diff lines do not trigger oversize on grouped dependency PRs', () => {
+  const verdict = classify(pr(2, 1241, 1034, 1), [
+    {
+      filename: 'integrations/chatgpt-sites-commander/package.json',
+      status: 'modified',
+      additions: 11,
+      deletions: 11,
+    },
+    {
+      filename: 'integrations/chatgpt-sites-commander/package-lock.json',
+      status: 'modified',
+      additions: 1230,
+      deletions: 1023,
+    },
+  ]);
+  assert.equal(verdict.lane, 'code');
+});
+
+test('non-lockfile code changes above 2000 lines still fail closed as oversize', () => {
+  const verdict = classify(pr(2, 2005, 0, 1), [
+    { filename: 'packages/gateway/src/server.mjs', status: 'modified', additions: 2001, deletions: 0 },
+    { filename: 'package-lock.json', status: 'modified', additions: 4, deletions: 0 },
+  ]);
+  assert.equal(verdict.lane, 'oversize');
+});

@@ -6,6 +6,9 @@ import { resolve } from 'node:path';
 const MAX_FILES = 50,
   MAX_LINES = 2000,
   MAX_COMMITS = 20;
+export function isLockfile(p) {
+  return typeof p === 'string' && /(^|\/)(package-lock\.json|Cargo\.lock)$/.test(p);
+}
 export function isDocs(p) {
   if (typeof p !== 'string' || !p) return false;
   const name = p.split('/').at(-1);
@@ -72,7 +75,25 @@ export function classify(pr, files) {
       paths.push(file.previous_filename);
     }
   }
-  const big = n > MAX_FILES || lines > MAX_LINES || commits > MAX_COMMITS;
+  const hasPerFileCounts =
+    files.length > 0 &&
+    files.every(
+      (f) =>
+        f &&
+        typeof f === 'object' &&
+        Number.isSafeInteger(f.additions) &&
+        f.additions >= 0 &&
+        Number.isSafeInteger(f.deletions) &&
+        f.deletions >= 0
+    ) &&
+    files.reduce((sum, f) => sum + f.additions + f.deletions, 0) === lines;
+  const reviewLines = hasPerFileCounts
+    ? files.reduce(
+        (sum, f) => (isLockfile(f.filename) ? sum : sum + f.additions + f.deletions),
+        0
+      )
+    : lines;
+  const big = n > MAX_FILES || reviewLines > MAX_LINES || commits > MAX_COMMITS;
   if (!Array.isArray(pr.labels)) throw Error('missing PR labels');
   const labels = pr.labels.map((l) => (typeof l === 'string' ? l : l?.name));
   const approved =
@@ -175,6 +196,8 @@ export async function main(env = process.env) {
             filename: f?.filename,
             status: f?.status,
             previous_filename: f?.previous_filename,
+            additions: f?.additions,
+            deletions: f?.deletions,
           }))
         );
       }
