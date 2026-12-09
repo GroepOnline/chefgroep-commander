@@ -32,8 +32,8 @@ const RESOLVED = Object.freeze({
   sharp: '0.35.5',
   tinypool: '2.1.2',
   undici: '7.30.1',
-  vite: '8.3.5',
-  ws: '8.21.0',
+  vite: '8.4.1',
+  ws: '8.23.1',
 });
 
 const bare = (version) => String(version).replace(/^[~^]/, '');
@@ -63,7 +63,7 @@ test('chatgpt site manifest pins the audited-clean versions', () => {
     bare(manifest.dependencies['react-server-dom-webpack']),
     RESOLVED['react-server-dom-webpack']
   );
-  assert.equal(bare(manifest.dependencies.vinext), '1.4.3');
+  assert.equal(bare(manifest.dependencies.vinext), '1.4.7');
   assert.equal(bare(manifest.devDependencies.vite), RESOLVED.vite);
   for (const name of ['image-size', 'sharp', 'tinypool', 'undici', 'ws']) {
     assert.equal(manifest.overrides?.[name], RESOLVED[name], name);
