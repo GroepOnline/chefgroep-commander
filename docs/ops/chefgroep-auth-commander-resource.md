@@ -73,7 +73,11 @@ variant reads at most 64 KiB of public JSON from standard input with two objects
 `protectedResource` (the resource's public discovery response) and
 `authorizationServer` (the advertised issuer's public discovery response).
 
+Run from the repository root. Create the parent directory, not the package
+directory: the generator refuses to overwrite an existing package.
+
 ```sh
+mkdir -p ./dist
 node scripts/package-chatgpt-plugin.mjs --mcp-url https://YOUR_APPROVED_HOST/mcp --out ./dist/new-commander-dcr-plugin --oauth-dcr --oauth-metadata-stdin < ./verified-public-oauth-metadata.json
 ```
 
