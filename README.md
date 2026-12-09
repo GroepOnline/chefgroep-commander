@@ -4,6 +4,19 @@
 
 ChefGroep Commander is a private, first-party distributed execution substrate for secure local and remote machine control. It starts from the workflows proven by Desktop Commander MCP, but is intentionally designed to outgrow the upstream implementation rather than remain a cosmetic privacy fork.
 
+![Commander architecture: clients, gateway, execution targets and source graph](docs/diagrams/chefgroep-commander-architecture.svg)
+
+<details>
+<summary>Text description of the architecture diagram</summary>
+
+Clients such as ChatGPT and Codex reach the gateway over MCP HTTP or a stdio adapter. The operator web UI and the ChatGPT Site are separate entry points. The gateway checks the caller’s permissions and selected device before routing work. The eight machine tools shown are `machine.devices`, `machine.run`, `machine.job`, `machine.lease`, `machine.task`, `machine.service`, `machine.workspace` and `machine.screenshot`. Configured gateways can advertise additional target tools.
+
+The Rust `commanderd` daemon owns execution on an enrolled machine. Disposable targets have a separate provider, expiry and cleanup path. The audit and evidence packages record outcomes; a source diagram alone does not establish a deployed version or a successful job.
+
+The diagram’s December 8 source snapshot has 300 nodes and 303 edges across 178 source files and 229 test files. The [generated graph](wiki/Agent-Graph.md) and [code map](wiki/Code-Graph.md) track the current tree. CI checks the generated files for drift.
+
+</details>
+
 ## Product direction and user experience
 
 - **[Complete product vision](docs/PRODUCT-VISION.md):** north star, target users, execution architecture, trust boundaries, feature families, distribution and commercial hypotheses.
