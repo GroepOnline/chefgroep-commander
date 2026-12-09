@@ -4,7 +4,18 @@
 
 ChefGroep Commander is a private, first-party distributed execution substrate for secure local and remote machine control. It starts from the workflows proven by Desktop Commander MCP, but is intentionally designed to outgrow the upstream implementation rather than remain a cosmetic privacy fork.
 
-![ChefGroep Commander Architecture](docs/diagrams/chefgroep-commander-architecture.svg)
+![Commander architecture: clients, gateway, execution targets and source graph](docs/diagrams/chefgroep-commander-architecture.svg)
+
+<details>
+<summary>Text description of the architecture diagram</summary>
+
+Clients such as ChatGPT and Codex reach the gateway over MCP HTTP or a stdio adapter. The operator web UI and the ChatGPT Site are separate entry points. The gateway checks the caller’s permissions and selected device before routing work. The eight machine tools shown are `machine.devices`, `machine.run`, `machine.job`, `machine.lease`, `machine.task`, `machine.service`, `machine.workspace` and `machine.screenshot`. Configured gateways can advertise additional target tools.
+
+The Rust `commanderd` daemon owns execution on an enrolled machine. Disposable targets have a separate provider, expiry and cleanup path. The audit and evidence packages record outcomes; a source diagram alone does not establish a deployed version or a successful job.
+
+The diagram’s December 8 source snapshot has 300 nodes and 303 edges across 178 source files and 229 test files. The [generated graph](wiki/Agent-Graph.md) and [code map](wiki/Code-Graph.md) track the current tree. CI checks the generated files for drift.
+
+</details>
 
 ## Product direction and user experience
 
@@ -17,16 +28,16 @@ These are product-direction documents. [STRATEGY.md](STRATEGY.md) remains the ne
 
 ## Start here: choose the right workflow
 
-| What you want                               | Canonical starting point                                                                                                     | Acceptance proof                                            |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| Inspect or execute on an enrolled device    | [Operator alpha](docs/ALPHA-DELIVERY.md) + [Operating model](docs/OPERATING-MODEL.md)                                        | Explicit device, policy denial tests and on-target result   |
-| ChatGPT App connector                       | [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#5-client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client |
-| Gemini WebApp & Antigravity (AGY)           | [docs/CLIENTS-GEMINI-AGY.md](docs/CLIENTS-GEMINI-AGY.md)                                                                     | SEP-1865 MCP Apps & multi-client compatibility (`#559`)     |
-| Deploy managed gateway on Cloud Run         | [docs/GCLOUD-CLOUD-RUN.md](docs/GCLOUD-CLOUD-RUN.md)                                                                         | Fail-closed container bind, manifest & health probe (`#560`)|
-| See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md)                              | Source/digest and honest offline/unknown states             |
-| Provision a disposable sandbox              | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md)                             | Real provider/owner/TTL/command/cleanup receipt             |
-| Perform consent-bound GUI actions           | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface)                                                     | Real desktop window/snapshot plus explicit approval         |
-| Ship a release or replace the vendor        | [Release](docs/RELEASE.md), [canary](docs/CANARY.md) and [migration](docs/MIGRATION.md)                                      | Exact installed/running artifact, canary and rollback       |
+| What you want                               | Canonical starting point                                                                                                     | Acceptance proof                                             |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Inspect or execute on an enrolled device    | [Operator alpha](docs/ALPHA-DELIVERY.md) + [Operating model](docs/OPERATING-MODEL.md)                                        | Explicit device, policy denial tests and on-target result    |
+| ChatGPT App connector                       | [docs/CHATGPT-APP.md](docs/CHATGPT-APP.md) + [client E2E checklist](docs/COMMANDER-OPERATIONS.md#5-client-acceptance-ladder) | Real OAuth/discovery/action/revoke from the intended client  |
+| Gemini WebApp & Antigravity (AGY)           | [docs/CLIENTS-GEMINI-AGY.md](docs/CLIENTS-GEMINI-AGY.md)                                                                     | SEP-1865 MCP Apps & multi-client compatibility (`#559`)      |
+| Deploy managed gateway on Cloud Run         | [docs/GCLOUD-CLOUD-RUN.md](docs/GCLOUD-CLOUD-RUN.md)                                                                         | Fail-closed container bind, manifest & health probe (`#560`) |
+| See fleet health, jobs and release identity | [Fleet visibility](docs/FLEET-VISIBILITY.md) + [Product Experience](docs/PRODUCT-EXPERIENCE.md)                              | Source/digest and honest offline/unknown states              |
+| Provision a disposable sandbox              | [Target model](docs/OPERATING-MODEL.md) + [public demo gates](docs/PUBLIC-PRODUCT-DEMO-GRANT.md)                             | Real provider/owner/TTL/command/cleanup receipt              |
+| Perform consent-bound GUI actions           | [Computer capability](docs/PRODUCT-EXPERIENCE.md#6-the-computer-surface)                                                     | Real desktop window/snapshot plus explicit approval          |
+| Ship a release or replace the vendor        | [Release](docs/RELEASE.md), [canary](docs/CANARY.md) and [migration](docs/MIGRATION.md)                                      | Exact installed/running artifact, canary and rollback        |
 
 The **[Documentation map](docs/COMMANDER-DOCS-INDEX.md)** organizes the architecture, source contracts, operator procedures and product plans. [Commander Operations](docs/COMMANDER-OPERATIONS.md) has tested local commands and the evidence ladder. [Product Vision](docs/PRODUCT-VISION.md) describes the future direction, not a currently shipped SaaS.
 

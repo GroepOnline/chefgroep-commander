@@ -51,7 +51,7 @@
   <rect x="762" y="28" width="86" height="48" rx="8" fill="#111827" stroke="#1e293b" stroke-width="1"/>
   <rect x="762" y="28" width="86" height="3" rx="1.5" fill="#0284c7"/>
   <text x="805.2" y="51" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700" fill="#f8fafc">8</text>
-  <text x="805.2" y="66" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="600" fill="#94a3b8" letter-spacing="0.6">MCP TOOLS</text>
+  <text x="805.2" y="66" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="600" fill="#94a3b8" letter-spacing="0.6">MACHINE TOOLS</text>
   <rect x="36" y="104" width="292" height="584" rx="10" fill="#111827" stroke="#1e293b" stroke-width="1.2"/>
   <circle cx="52" cy="122" r="4" fill="#0284c7"/>
   <text x="64" y="126" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#e2e8f0" letter-spacing="0.9">1. CLIENTS &amp; ENTRY SURFACES</text>
@@ -76,9 +76,9 @@
   <rect x="246" y="289" width="56" height="16" rx="8" fill="#0d9488" fill-opacity="0.16" stroke="#0d9488" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="274.0" y="300" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#0d9488">INGRESS</text>
   <text x="66" y="318" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">MCP HTTP / stdio surface</text>
-  <text x="66" y="333" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/ingress` · `mcp-cloudflare</text>
+  <text x="66" y="333" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/ingress · mcp-cloudflare</text>
   <text x="66" y="348" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/ingress-openai-tunnel</text>
-  <text x="66" y="363" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`packages/mcp-compat` (OAuth 2.1)</text>
+  <text x="66" y="363" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">packages/mcp-compat (OAuth 2.1)</text>
   <g filter="url(#soft-shadow)">
     <rect x="52" y="404" width="260" height="134" rx="7" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
     <rect x="52" y="404" width="4" height="134" rx="2" fill="#10b981"/>
@@ -86,7 +86,7 @@
   <text x="66" y="425" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Portable Commander Plugin</text>
   <rect x="234" y="413" width="68" height="16" rx="8" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="268.0" y="424" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#10b981">10 SKILLS</text>
-  <text x="66" y="442" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`packages/plugin/skills/` (10 skills)</text>
+  <text x="66" y="442" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">packages/plugin/skills/ (10 skills)</text>
   <text x="66" y="457" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">connect · desktop · execution · files</text>
   <text x="66" y="472" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">jobs · release · targets · tasks</text>
   <text x="66" y="487" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">webmcp · workspace</text>
@@ -98,7 +98,7 @@
   <text x="66" y="573" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Operator Web &amp; ChatGPT Site</text>
   <rect x="240" y="561" width="62" height="16" rx="8" fill="#8b5cf6" fill-opacity="0.16" stroke="#8b5cf6" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="271.0" y="572" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#8b5cf6">SURFACES</text>
-  <text x="66" y="590" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`packages/operator-web` (Control UI)</text>
+  <text x="66" y="590" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">packages/operator-web (Control UI)</text>
   <text x="66" y="605" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">integrations/chatgpt-sites-commander</text>
   <text x="66" y="620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Cursor MCP &amp; cloud env configs</text>
   <text x="66" y="635" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Devin MCP project example (opt-in)</text>
@@ -110,12 +110,12 @@
     <rect x="384" y="140" width="392" height="114" rx="7" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
     <rect x="384" y="140" width="4" height="114" rx="2" fill="#8b5cf6"/>
   </g>
-  <text x="398" y="161" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">packages/gateway — MCP Tool Surface (8 Tools)</text>
+  <text x="398" y="161" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">packages/gateway — Machine tool surface</text>
   <rect x="710" y="149" width="56" height="16" rx="8" fill="#8b5cf6" fill-opacity="0.16" stroke="#8b5cf6" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="738.0" y="160" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#8b5cf6">8 TOOLS</text>
-  <text x="398" y="178" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">machine.devices` · `machine.run` · `machine.job</text>
-  <text x="398" y="193" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">machine.lease` · `machine.task` · `machine.service</text>
-  <text x="398" y="208" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">machine.workspace` · `machine.screenshot</text>
+  <text x="398" y="178" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">machine.devices · machine.run · machine.job</text>
+  <text x="398" y="193" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">machine.lease · machine.task · machine.service</text>
+  <text x="398" y="208" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">machine.workspace · machine.screenshot</text>
   <text x="398" y="223" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Imports: protocol · policy · audit · files · jobs · screen · tasks</text>
   <g filter="url(#soft-shadow)">
     <rect x="384" y="268" width="188" height="114" rx="7" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
@@ -148,8 +148,8 @@
   <text x="534.0" y="416" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#0284c7">RUNTIME</text>
   <text x="398" y="434" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/execution</text>
   <text x="398" y="449" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">execution-workspace</text>
-  <text x="398" y="464" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/jobs` · `tasks</text>
-  <text x="398" y="479" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/files` · `targets</text>
+  <text x="398" y="464" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/jobs · tasks</text>
+  <text x="398" y="479" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">packages/files · targets</text>
   <g filter="url(#soft-shadow)">
     <rect x="588" y="396" width="188" height="112" rx="7" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
     <rect x="588" y="396" width="4" height="112" rx="2" fill="#0d9488"/>
@@ -172,10 +172,10 @@
   <text x="398" y="595" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Deterministic Graph &amp; Merge Gate</text>
   <rect x="704" y="583" width="62" height="16" rx="8" fill="#d97706" fill-opacity="0.16" stroke="#d97706" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="735.0" y="594" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#d97706">VERIFIED</text>
-  <text x="398" y="612" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">scripts/generate-agent-graph.mjs` -&gt; `agent-graph.json</text>
-  <text x="398" y="627" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`wiki/Agent-Graph.md` · `wiki/Code-Graph.md` (178 src, 229 tests)</text>
-  <text x="398" y="642" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Workflows: `ci` (8 jobs: native, node-tests, security, merge-gate)</text>
-  <text x="398" y="657" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">and `graph-refresh` (drift-checked SHA-256 fingerprint)</text>
+  <text x="398" y="612" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">scripts/generate-agent-graph.mjs -&gt; agent-graph.json</text>
+  <text x="398" y="627" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">wiki/Agent-Graph.md · wiki/Code-Graph.md (178 src, 229 tests)</text>
+  <text x="398" y="642" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Workflows: ci (8 jobs: native, node-tests, security, merge-gate)</text>
+  <text x="398" y="657" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">and graph-refresh (drift-checked SHA-256 fingerprint)</text>
   <rect x="832" y="104" width="332" height="584" rx="10" fill="#111827" stroke="#1e293b" stroke-width="1.2"/>
   <circle cx="848" cy="122" r="4" fill="#10b981"/>
   <text x="860" y="126" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700" fill="#e2e8f0" letter-spacing="0.9">4. RUST DAEMON &amp; TARGETS</text>
@@ -187,11 +187,11 @@
   <text x="862" y="161" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">crates/commanderd (Rust Daemon)</text>
   <rect x="1070" y="149" width="68" height="16" rx="8" fill="#10b981" fill-opacity="0.16" stroke="#10b981" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="1104.0" y="160" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#10b981">RUST 2021</text>
-  <text x="862" y="178" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">crates/commanderd/src/main.rs` + `lib.rs</text>
-  <text x="862" y="193" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">runtime.rs` · `process.rs` · `supervise.rs</text>
-  <text x="862" y="208" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">search.rs` · `snapshot.rs</text>
-  <text x="862" y="223" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Startup quarantine (`startup_quarantine.rs`)</text>
-  <text x="862" y="238" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Depends on `crates/protocol` (wire schema)</text>
+  <text x="862" y="178" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">crates/commanderd/src/main.rs + lib.rs</text>
+  <text x="862" y="193" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">runtime.rs · process.rs · supervise.rs</text>
+  <text x="862" y="208" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">search.rs · snapshot.rs</text>
+  <text x="862" y="223" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Startup quarantine (startup_quarantine.rs)</text>
+  <text x="862" y="238" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Depends on crates/protocol (wire schema)</text>
   <g filter="url(#soft-shadow)">
     <rect x="848" y="298" width="300" height="114" rx="7" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
     <rect x="848" y="298" width="4" height="114" rx="2" fill="#0284c7"/>
@@ -199,8 +199,8 @@
   <text x="862" y="319" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Enrolled Fleet &amp; Linux Hosts</text>
   <rect x="1094" y="307" width="44" height="16" rx="8" fill="#0284c7" fill-opacity="0.16" stroke="#0284c7" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="1116.0" y="318" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#0284c7">FLEET</text>
-  <text x="862" y="336" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`deploy/linux/` systemd daemon units</text>
-  <text x="862" y="351" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`deploy/ci-runners/` self-hosted runners</text>
+  <text x="862" y="336" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">deploy/linux/ systemd daemon units</text>
+  <text x="862" y="351" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">deploy/ci-runners/ self-hosted runners</text>
   <text x="862" y="366" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Tailscale private transport &amp; mTLS/leases</text>
   <text x="862" y="381" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Explicit host targeting (no implicit exec)</text>
   <g filter="url(#soft-shadow)">
@@ -210,9 +210,9 @@
   <text x="862" y="447" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Managed Cloud &amp; Sandboxes</text>
   <rect x="1070" y="435" width="68" height="16" rx="8" fill="#0d9488" fill-opacity="0.16" stroke="#0d9488" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="1104.0" y="446" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#0d9488">CLOUD/BOX</text>
-  <text x="862" y="464" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`deploy/gcp/` Cloud Run managed gateway</text>
-  <text x="862" y="479" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`deploy/daytona/` disposable sandboxes</text>
-  <text x="862" y="494" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">`deploy/container/` fail-closed images</text>
+  <text x="862" y="464" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">deploy/gcp/ Cloud Run managed gateway</text>
+  <text x="862" y="479" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">deploy/daytona/ disposable sandboxes</text>
+  <text x="862" y="494" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">deploy/container/ fail-closed images</text>
   <text x="862" y="509" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">TTL + owner + cleanup receipt contract</text>
   <g filter="url(#soft-shadow)">
     <rect x="848" y="554" width="300" height="118" rx="7" fill="#0f172a" stroke="#1e293b" stroke-width="1"/>
@@ -221,8 +221,8 @@
   <text x="862" y="575" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="12" font-weight="700" fill="#f8fafc">Release, Canary &amp; Rollback</text>
   <rect x="1076" y="563" width="62" height="16" rx="8" fill="#d97706" fill-opacity="0.16" stroke="#d97706" stroke-opacity="0.5" stroke-width="0.8"/>
   <text x="1107.0" y="574" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9" font-weight="700" fill="#d97706">DELIVERY</text>
-  <text x="862" y="592" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">docs/RELEASE.md` · `docs/CANARY.md</text>
-  <text x="862" y="607" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">upstream.lock.json` · `Cargo.lock</text>
+  <text x="862" y="592" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">docs/RELEASE.md · docs/CANARY.md</text>
+  <text x="862" y="607" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="9.8" fill="#94a3b8">upstream.lock.json · Cargo.lock</text>
   <text x="862" y="622" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Source state != artifact != live fleet</text>
   <text x="862" y="637" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="10.5" fill="#cbd5e1">Repo Cursor skills: arena + verify-*</text>
   <path d="M 328 198 L 368 198" stroke="#0284c7" stroke-width="2" fill="none" marker-end="url(#arr-sky)"/>
