@@ -40,6 +40,14 @@ test('the retired private braces patch is replaced by its official registry rele
     braces.integrity,
     'sha512-yQbXgO/OSZVD2IsiLlro+7Hf6Q18EJrKSEsdoMzKePKXct3gvD8oLcOQdIzGupr5Fj+EDe8gO/lxc1BzfMpxvA=='
   );
-  assert.equal(lock.packages['node_modules/micromatch'].dependencies.braces, '^3.0.3');
+  const micromatch = lock.packages['node_modules/micromatch'];
+  if (micromatch) {
+    assert.equal(micromatch.dependencies.braces, '^3.0.3');
+  } else {
+    const consumers = Object.entries(lock.packages)
+      .filter(([, entry]) => entry.dependencies?.micromatch !== undefined)
+      .map(([location]) => location);
+    assert.deepEqual(consumers, [], 'micromatch may only be absent when no dependency consumes it');
+  }
   assert.equal(existsSync(new URL('patched-deps/braces-3.0.4-chef.0.tgz', root)), false);
 });
