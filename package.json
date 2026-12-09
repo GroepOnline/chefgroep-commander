@@ -55,7 +55,7 @@
     "yaml": "^2.9.0"
   },
   "dependencies": {
-    "@daytona/sdk": "0.207.0",
+    "@daytona/sdk": "0.238.0",
     "@sentry/node": "10.76.2",
     "braces": "3.0.3",
     "posthog-node": "5.38.0"

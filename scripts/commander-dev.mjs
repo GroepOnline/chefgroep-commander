@@ -2,8 +2,8 @@
 /**
  * 1-command local DevEx entrypoint for ChefGroep Commander:
  *   node scripts/commander-dev.mjs dev    -> starts loopback gateway with ephemeral dev token
- *   node scripts/commander-dev.mjs health -> strict JSON /healthz check (exits non-zero if degraded/unhealthy)
- *   node scripts/commander-dev.mjs smoke  -> boots ephemeral gateway, runs initialize -> /healthz -> tools/list -> machine.run -> clean shutdown
+ *   node scripts/commander-dev.mjs health -> check Commander identity and gateway/runtime ok flags
+ *   node scripts/commander-dev.mjs smoke  -> boots ephemeral gateway, checks /healthz, initializes MCP, lists tools and jobs, then closes the session
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,7 +26,11 @@ async function checkHealth(baseUrl) {
   } catch {
     throw new Error(`/healthz returned non-JSON (HTTP ${res.status})`);
   }
-  const ok = res.ok && body?.ok === true && body?.runtime?.ok === true;
+  const ok =
+    res.ok &&
+    body?.service === 'chefgroep-commander-gateway' &&
+    body.ok === true &&
+    body.runtime?.ok === true;
   return { status: res.status, ok, body };
 }
 
@@ -71,7 +75,7 @@ async function runSmoke() {
 
     // 1. Strict /healthz check
     const health = await checkHealth(baseUrl);
-    if (!health.ok || !health.body || health.body.service !== 'chefgroep-commander-gateway') {
+    if (!health.ok) {
       throw new Error(`Unexpected /healthz payload: ${JSON.stringify(health.body)}`);
     }
 
@@ -105,7 +109,7 @@ async function runSmoke() {
       throw new Error(`Missing core tools in tools/list: ${toolNames.join(', ')}`);
     }
 
-    // 4. Exercise real MCP tool dispatch: machine.job (list) + machine.workspace (list)
+    // 4. List jobs through MCP without starting a command or touching the workspace.
     const jobsRes = await mcpPost(
       baseUrl,
       {
@@ -154,7 +158,8 @@ async function runSmoke() {
 async function runDev() {
   const persistDir = path.join(ROOT, '.commander-dev');
   fs.mkdirSync(persistDir, { recursive: true });
-  const token = process.env.COMMANDER_MCP_TOKEN || crypto.randomBytes(24).toString('hex');
+  const configuredToken = process.env.COMMANDER_MCP_TOKEN;
+  const token = configuredToken || crypto.randomBytes(24).toString('hex');
   const gw = createGateway({
     host: DEFAULT_HOST,
     port: DEFAULT_PORT,
@@ -167,7 +172,11 @@ async function runDev() {
   const port = gw.server.address().port;
   console.log(`Commander gateway ready: http://${DEFAULT_HOST}:${port}/mcp`);
   console.log(`Health endpoint:         http://${DEFAULT_HOST}:${port}/healthz`);
-  console.log(`Dev bearer token set:    ${process.env.COMMANDER_MCP_TOKEN ? 'from env' : 'ephemeral (generated)'}`);
+  console.log(
+    configuredToken
+      ? 'Using COMMANDER_MCP_TOKEN from the environment.'
+      : 'Using a private temporary token. To connect an MCP client, set COMMANDER_MCP_TOKEN in both environments and restart dev.'
+  );
   const shutdown = async () => {
     await gw.close();
     process.exit(0);

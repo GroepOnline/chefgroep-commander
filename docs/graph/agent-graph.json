@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "89141a24b532d5cfc78ceedc61f893a13e97a89bc3d79b4304ac899e75365d5a",
+  "input_sha256": "6d833c696a6b1a62ca6f2be4e0347fdd89a2cc78089b673d7eb9119894f0f533",
   "source_files": 178,
-  "test_files": 229,
+  "test_files": 230,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -651,6 +651,14 @@
       "label": "ci/codeql-upload-gate.test.mjs",
       "kind": "test",
       "source": "tests/ci/codeql-upload-gate.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/commander-dev-health.test.mjs",
+      "label": "ci/commander-dev-health.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/commander-dev-health.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2428,7 +2436,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 76
         }
       ]
     },
@@ -2440,7 +2448,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 157
+          "line": 163
         }
       ]
     },
@@ -2452,7 +2460,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 76
         }
       ]
     },
@@ -2572,7 +2580,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 76
         }
       ]
     },
@@ -2584,7 +2592,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 76
         }
       ]
     },
