@@ -108,6 +108,10 @@ function directDcrAuth(resource, metadata) {
   if (!advertises(protectedResource.scopes_supported, 'commander:read')) {
     throw new Error('DCR resource must advertise commander:read');
   }
+  // This ChefAuth profile requires positive evidence on both ends of the grant.
+  if (!advertises(issuerMetadata.scopes_supported, 'commander:read')) {
+    throw new Error('DCR issuer must advertise commander:read');
+  }
   if (
     !advertises(issuerMetadata.code_challenge_methods_supported, 'S256') ||
     !advertises(issuerMetadata.token_endpoint_auth_methods_supported, 'none') ||
@@ -361,30 +365,19 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth, oauthMe
 
 const MAX_OAUTH_METADATA_BYTES = 64 * 1024;
 
-function readOAuthMetadataFile(rawPath) {
-  if (typeof rawPath !== 'string' || !rawPath.trim() || rawPath.includes('\0')) {
-    throw new Error('DCR OAuth metadata must be a readable JSON file');
-  }
-  const resolved = path.resolve(rawPath);
-  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
-  let fd;
+async function readOAuthMetadataStdin() {
+  const chunks = [];
+  let size = 0;
   try {
-    fd = fs.openSync(resolved, flags);
-    const stat = fs.fstatSync(fd);
-    if (!stat.isFile() || stat.size > MAX_OAUTH_METADATA_BYTES) {
-      throw new Error('DCR OAuth metadata must be a readable JSON file');
+    if (process.stdin.isTTY) throw new Error();
+    for await (const chunk of process.stdin) {
+      size += chunk.length;
+      if (size > MAX_OAUTH_METADATA_BYTES) throw new Error();
+      chunks.push(chunk);
     }
-    return JSON.parse(fs.readFileSync(fd, 'utf8'));
+    return JSON.parse(Buffer.concat(chunks, size).toString('utf8'));
   } catch {
-    throw new Error('DCR OAuth metadata must be a readable JSON file');
-  } finally {
-    if (fd !== undefined) {
-      try {
-        fs.closeSync(fd);
-      } catch {
-        // Ignore descriptor close errors on already-failed reads.
-      }
-    }
+    throw new Error('Supply public JSON metadata on stdin (maximum 64 KiB)');
   }
 }
 
@@ -392,17 +385,18 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const args = process.argv.slice(2);
     const cimd = args.length === 5 && args[4] === '--oauth-cimd';
-    const dcr = args.length === 7 && args[4] === '--oauth-dcr' && args[5] === '--oauth-metadata';
+    const dcr =
+      args.length === 6 && args[4] === '--oauth-dcr' && args[5] === '--oauth-metadata-stdin';
     if (args[0] !== '--mcp-url' || args[2] !== '--out' || !(args.length === 4 || cimd || dcr)) {
       throw new Error(
-        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY [--oauth-cimd | --oauth-dcr --oauth-metadata FILE]'
+        'Usage: package-chatgpt-plugin.mjs --mcp-url https://HOST/mcp --out NEW_DIRECTORY [--oauth-cimd | --oauth-dcr --oauth-metadata-stdin]'
       );
     }
     let oauthMetadata;
     if (dcr) {
       // Only the validated public metadata fields are written to the package.
       // Do not echo a malformed input file (it may contain untrusted content).
-      oauthMetadata = readOAuthMetadataFile(args[6]);
+      oauthMetadata = await readOAuthMetadataStdin();
     }
     console.log(
       JSON.stringify(

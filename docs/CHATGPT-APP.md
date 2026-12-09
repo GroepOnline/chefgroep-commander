@@ -11,6 +11,24 @@ This document describes a **supported source contract**, not evidence that a hum
 
 Current work is tracked by [#55](https://github.com/GroepOnline/chefgroep-commander/issues/55), [#191](https://github.com/GroepOnline/chefgroep-commander/issues/191) and registered app-ID normalization [PR #223](https://github.com/GroepOnline/chefgroep-commander/pull/223). Consult their **live** statuses. End-to-end runbook: [Commander Operations](COMMANDER-OPERATIONS.md). Product UI behavior: [Product Experience](PRODUCT-EXPERIENCE.md).
 
+## No browser setup URL
+
+A registered MCP URL is a protocol endpoint, not an installation or browser
+setup link. A ChatGPT development app can have a website and an MCP URL but
+still offer no browser setup URL. Neither packaging nor publishing that
+development binding changes its hostname, runs OAuth consent, or admits a
+production resource. The operator console at `/app` is a separate browser
+surface, not a ChatGPT connector setup page.
+
+For a cutover, verify the approved production hostname resolves and serves
+the gateway, the anonymous MCP challenge points to its own protected-resource
+metadata, and **both** that resource and the expected production issuer
+advertise `commander:read`. A successful development probe cannot substitute
+for these checks. Only then update the existing app binding through its owner,
+test consent and one read-only `machine.devices` call in ordinary ChatGPT web,
+and verify revocation denies the next call before broader distribution.
+See [the resource contract](ops/chefgroep-auth-commander-resource.md).
+
 ## One ChatGPT connection, multiple Commander devices
 
 The ChatGPT integration terminates at the **central Commander gateway**, not at
@@ -94,7 +112,7 @@ node scripts/package-chatgpt-plugin.mjs \
 ```
 
 For a direct OpenAI DCR configuration, use the opt-in `--oauth-dcr
---oauth-metadata FILE` variant documented in
+--oauth-metadata-stdin` variant documented in
 [the ChefAuth resource runbook](ops/chefgroep-auth-commander-resource.md).
 It validates the exact resource/issuer and requests only `commander:read`
 by default. It is separate from the existing registered Marketplace app

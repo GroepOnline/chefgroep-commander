@@ -399,6 +399,24 @@ test('DCR metadata fails closed before creating any package', (t) => {
     ],
     [
       (m) => {
+        m.authorizationServer.scopes_supported = ['profile:read', 'mcp:read'];
+      },
+      /issuer must advertise commander:read/,
+    ],
+    [
+      (m) => {
+        delete m.authorizationServer.scopes_supported;
+      },
+      /issuer must advertise commander:read/,
+    ],
+    [
+      (m) => {
+        m.authorizationServer.scopes_supported = [];
+      },
+      /issuer must advertise commander:read/,
+    ],
+    [
+      (m) => {
         m.authorizationServer.code_challenge_methods_supported = ['plain'];
       },
       /S256/,
@@ -510,8 +528,6 @@ test('packager CLI accepts explicit DCR metadata without changing other modes', 
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-dcr-cli-'));
   t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
   const output = path.join(parent, 'plugin');
-  const metadataPath = path.join(parent, 'metadata.json');
-  fs.writeFileSync(metadataPath, JSON.stringify(dcrMetadata()), { mode: 0o600 });
   const script = fileURLToPath(
     new URL('../../scripts/package-chatgpt-plugin.mjs', import.meta.url)
   );
@@ -528,10 +544,21 @@ test('packager CLI accepts explicit DCR metadata without changing other modes', 
   const missing = spawnSync(process.execPath, args, { encoding: 'utf8', env });
   assert.notEqual(missing.status, 0);
   assert.equal(fs.existsSync(output), false);
-  const run = spawnSync(process.execPath, [...args, '--oauth-metadata', metadataPath], {
-    encoding: 'utf8',
-    env,
-  });
+  const metadata = JSON.stringify(dcrMetadata());
+  const cli = (input) =>
+    spawnSync(process.execPath, [...args, '--oauth-metadata-stdin'], {
+      input,
+      encoding: 'utf8',
+      env,
+    });
+  for (const input of ['not-json-never-log-this', metadata.padEnd(65537, ' ')]) {
+    const rejected = cli(input);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /public JSON metadata/);
+    assert.doesNotMatch(rejected.stderr, /not-json-never-log-this/);
+    assert.equal(fs.existsSync(output), false);
+  }
+  const run = cli(metadata.padEnd(65536, ' '));
   assert.equal(run.status, 0, run.stderr);
   const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
   assert.equal(mcp.mcpServers.commander.extensions['com.openai'].auth.client.mode, 'dcr');

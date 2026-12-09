@@ -69,16 +69,18 @@ Never configure both.
 The first-party package generator defaults to plain Streamable HTTP wiring.
 Select an OAuth variant only after checking the exact protected-resource and
 authorization-server metadata. The current ChefAuth-compatible direct DCR
-variant requires an explicitly supplied JSON file with two objects:
+variant reads at most 64 KiB of public JSON from standard input with two objects:
 `protectedResource` (the resource's public discovery response) and
 `authorizationServer` (the advertised issuer's public discovery response).
 
 ```sh
-node scripts/package-chatgpt-plugin.mjs --mcp-url https://YOUR_APPROVED_HOST/mcp --out ./dist/new-commander-dcr-plugin --oauth-dcr --oauth-metadata ./verified-public-oauth-metadata.json
+node scripts/package-chatgpt-plugin.mjs --mcp-url https://YOUR_APPROVED_HOST/mcp --out ./dist/new-commander-dcr-plugin --oauth-dcr --oauth-metadata-stdin < ./verified-public-oauth-metadata.json
 ```
 
 The metadata must name the exact MCP resource, exactly one matching HTTPS
-issuer, and `commander:read`. The issuer must advertise authorization-code
+issuer, and `commander:read`. For this Commander profile the issuer itself must
+also advertise `commander:read`; resource-side scopes alone cannot establish
+that a development or production issuer can grant it. The issuer must advertise authorization-code
 grants, S256, public-client token authentication and same-origin HTTPS
 authorization, token and registration endpoints. The package includes only
 the validated metadata fields, with `client.mode=dcr` and
