@@ -273,6 +273,9 @@ export class RemoteDeviceRouter {
   }
 
   async #ensureSession(deviceId, baseUrl) {
+    // A late 404 can arrive after another caller has installed a fresh session.
+    const cached = this.sessions.get(deviceId);
+    if (cached) return cached;
     const existing = this.initializing.get(deviceId);
     if (existing) return existing;
     const flight = this.#initialize(deviceId, baseUrl);
@@ -316,7 +319,10 @@ export class RemoteDeviceRouter {
       }
       const initialized = await this.#readJson(post.response, deviceId);
       if (initialized.error) {
-        throw new RemoteRouteError('remote device rejected MCP initialize', 'REMOTE_PROTOCOL_ERROR');
+        throw new RemoteRouteError(
+          'remote device rejected MCP initialize',
+          'REMOTE_PROTOCOL_ERROR'
+        );
       }
       const negotiatedVersion = initialized.result?.protocolVersion || this.protocolVersion;
       if (!isSupportedMcpProtocolVersion(negotiatedVersion)) {
@@ -371,7 +377,10 @@ export class RemoteDeviceRouter {
       if (error?.name === 'AbortError') {
         throw new RemoteRouteError(`remote device ${deviceId} timed out`, 'REMOTE_TIMEOUT');
       }
-      throw new RemoteRouteError(`remote device ${deviceId} unreachable`, 'REMOTE_DEVICE_UNAVAILABLE');
+      throw new RemoteRouteError(
+        `remote device ${deviceId} unreachable`,
+        'REMOTE_DEVICE_UNAVAILABLE'
+      );
     }
   }
 }

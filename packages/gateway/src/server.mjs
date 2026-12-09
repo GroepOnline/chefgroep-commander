@@ -2559,8 +2559,8 @@ export function createGateway(options) {
         )
       );
       const disposerResults = await Promise.allSettled([
-        taskRunner.dispose?.(),
-        nativeRunClient?.close?.(),
+        Promise.resolve().then(() => taskRunner.dispose?.()),
+        Promise.resolve().then(() => nativeRunClient?.close?.()),
         Promise.resolve().then(() => taskSupervisor.dispose?.()),
       ]);
       mcpSessions.clear();

@@ -94,12 +94,13 @@ pub fn run_stdio(state_path: PathBuf, device_id: String) -> io::Result<()> {
                 error: Some(format!("invalid request: {error}")),
             },
         };
+        // handle_request already completed shutdown, even if the peer drops its reply.
+        shut_down = is_shutdown;
         if let Err(err) = write_json_line(&mut output, &response) {
             loop_err = Some(err);
             break;
         }
-        if is_shutdown {
-            shut_down = true;
+        if shut_down {
             break;
         }
     }

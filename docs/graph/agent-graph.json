@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "18849156634967ab9b1092364b7efda0a2ad45328997c516187e283a38996c40",
+  "input_sha256": "8494407978a75957766c5fd484415f839b8a6fa0a5ad36b289f4056b3b849f44",
   "source_files": 178,
-  "test_files": 229,
+  "test_files": 230,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1475,6 +1475,14 @@
       "label": "gateway/run-audit.test.mjs",
       "kind": "test",
       "source": "tests/gateway/run-audit.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "label": "gateway/runtime-close-retry.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/runtime-close-retry.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4701,6 +4709,22 @@
         {
           "path": "tests/gateway/run-audit.test.mjs",
           "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 4
+        },
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 5
         }
       ]
     },
