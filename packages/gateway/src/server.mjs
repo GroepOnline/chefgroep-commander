@@ -1043,6 +1043,7 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
+  let runtimeClosing;
   const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
   const mcpSessionTtlMs =
     Number.isInteger(options.mcpSessionTtlMs) && options.mcpSessionTtlMs > 0
@@ -1453,6 +1454,11 @@ export function createGateway(options) {
         addr = requireDeviceAddress(args);
       } catch (err) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
+      }
+      // Force-closing sockets does not cancel a suspended handler. Stop here
+      // before it can admit work into a runtime that is being disposed.
+      if (runtimeClosing) {
+        return jsonRpcError(id, -32000, 'Gateway is shutting down', { code: 'GATEWAY_CLOSING' });
       }
       if (addr.device_id !== deviceId) {
         if (name === 'machine.screenshot') {
@@ -2127,14 +2133,28 @@ export function createGateway(options) {
     }
 
     if (url.pathname === '/healthz' && req.method === 'GET') {
-      const runtime = runtimeHealthSnapshot({
-        deviceId,
-        persistDir: options.persistDir || null,
-        nativeCommanderdPath,
-        startupError: runtimeStartupError,
-        nativeProbe: nativeCommanderdProbe,
+      let runtime;
+      try {
+        runtime = runtimeHealthSnapshot({
+          deviceId,
+          persistDir: options.persistDir || null,
+          nativeCommanderdPath,
+          startupError: runtimeStartupError,
+          nativeProbe: nativeCommanderdProbe,
+        });
+      } catch {
+        runtime = {
+          ok: false,
+          status: 'unhealthy',
+          execution_mode: 'compatibility',
+          degraded_reasons: ['runtime_health_probe_failed'],
+        };
+      }
+      res.writeHead(runtime.ok ? 200 : 503, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
       });
-      res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
           ok: runtime.ok,
@@ -2367,6 +2387,12 @@ export function createGateway(options) {
       return;
     }
 
+    if (runtimeClosing) {
+      res.writeHead(503, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'Gateway is shutting down', code: 'GATEWAY_CLOSING' }));
+      return;
+    }
+
     let msg;
     try {
       msg = JSON.parse(raw || '{}');
@@ -2526,24 +2552,34 @@ export function createGateway(options) {
   });
 
   const extraServers = [];
-  let runtimeClosing;
   function closeRuntime() {
     if (runtimeClosing) return runtimeClosing;
     runtimeClosing = (async () => {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
-      await Promise.all(
+      const serverResults = await Promise.allSettled(
         [server, ...extraServers].map(
           (item) =>
             new Promise((resolve, reject) => {
+              item.closeIdleConnections?.();
               item.close((err) =>
                 err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()
               );
+              item.closeAllConnections?.();
             })
         )
       );
-      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
-      taskSupervisor.dispose?.();
+      const disposerResults = await Promise.allSettled([
+        Promise.resolve().then(() => taskRunner.dispose?.()),
+        Promise.resolve().then(() => nativeRunClient?.close?.()),
+        Promise.resolve().then(() => taskSupervisor.dispose?.()),
+      ]);
+      mcpSessions.clear();
+      const failures = [...serverResults, ...disposerResults]
+        .filter((r) => r.status === 'rejected')
+        .map((r) => r.reason);
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, 'gateway runtime close failed');
     })();
     return runtimeClosing;
   }
