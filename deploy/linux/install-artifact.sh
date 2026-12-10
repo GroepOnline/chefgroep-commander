@@ -307,14 +307,42 @@ fi
 if [[ "$SCOPE" == system || "$SCOPE" == conflict ]]; then
   echo "user_unit=skipped"
 else
-  install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
   # Publish the check-only pair on activation, never on a stage-only install.
-  # Older artifacts lack this optional feature. Preserve existing opt-ins:
-  # installing unit definitions must not enable, disable or start the timer.
+  # Older artifacts lack this optional feature. Preserve operator masks and
+  # existing opt-ins; refuse unexpected unit drift before activating a release.
   update_units="$RELEASE/deploy/linux/chefgroep-commander-update-check"
   if (( ACTIVATE == 1 )) && [[ -f "$update_units.timer" && -f "$update_units.service" && -x "$RELEASE/deploy/linux/update.sh" && -f "$RELEASE/deploy/linux/check-update.mjs" ]]; then
-    install -m 0644 "$update_units.service" "$update_units.timer" "$UNIT_ROOT/"
+    validate_update_unit_target() {
+      local source="$1" target="$UNIT_ROOT/${1##*/}"
+      if [[ -L "$target" ]]; then
+        [[ "$(readlink -- "$target")" == /dev/null ]] && return 0
+      elif [[ ! -e "$target" ]]; then
+        return 0
+      elif [[ -f "$target" ]] && cmp -s -- "$source" "$target"; then
+        return 0
+      fi
+      echo "refusing to overwrite operator-managed update unit: $target" >&2
+      return 1
+    }
+    # Preflight both paths before touching either unit or the daemon definition.
+    for source in "$update_units.service" "$update_units.timer"; do
+      validate_update_unit_target "$source" || exit 1
+    done
+    for source in "$update_units.service" "$update_units.timer"; do
+      target="$UNIT_ROOT/${source##*/}"
+      validate_update_unit_target "$source" || exit 1
+      [[ ! -e "$target" && ! -L "$target" ]] || continue
+      temporary_unit="$(mktemp "$UNIT_ROOT/.commander-update-unit.XXXXXX")"
+      # Atomic create-if-absent: do not replace a mask or unit installed concurrently.
+      if ! install -m 0644 -- "$source" "$temporary_unit" || ! ln -T -- "$temporary_unit" "$target"; then
+        rm -f -- "$temporary_unit"
+        echo "unable to install update unit without replacing existing path: $target" >&2
+        exit 1
+      fi
+      rm -f -- "$temporary_unit"
+    done
   fi
+  install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
 fi
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then
   cat > "$CONFIG_ROOT/env" <<ENV

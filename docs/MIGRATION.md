@@ -120,8 +120,10 @@ Rationale: Commander's release contract is immutable artifacts with explicit
 canary/rollback promotion (`docs/RELEASE.md`, `docs/CANARY.md`); a device
 silently chasing `releases/latest` would bypass both. The opt-in daily
 `chefgroep-commander-update-check.timer` (deployed disabled) only *checks* and
-logs. User-scope artifact activation installs both unit files without changing
-the timer's enablement. To opt in to daily checks on that account, run
+logs. User-scope activation installs missing unit files only when the artifact
+contains the complete update-check feature; existing masks and identical units
+are preserved. Unexpected unit drift blocks activation without overwriting
+operator files. Timer enablement is unchanged. To opt in to daily checks on that account, run
 `systemctl --user daemon-reload` then
 `systemctl --user enable --now chefgroep-commander-update-check.timer`.
 Staging an artifact alone does not install these units; hosts owned by a system
