@@ -57,3 +57,17 @@ rollout. No installed Commander service was modified or restarted.
 
 Primary bridge contract:
 https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
+
+## Independent review follow-up
+
+Two additional tests reject malformed JSON-RPC responses carrying an error key,
+including `error: null` combined with a result. The bridge never treats these as
+a successful initialization. The focused set now contains 38 passing tests.
+
+The full pre-push run exposed a pre-existing reporter-test false positive:
+its broad `/complete/` regex matched that word in the checkout path inside the
+valid header's `root` field. The assertion now parses JSON and requires exactly
+one `header` record while retaining the prohibition on captured stdout. This
+checks the intended complete-event invariant independently of checkout naming.
+The failed broad run was stopped to correct that known defect; it is not green
+evidence. The normal pre-push gate is rerun for the corrected head.

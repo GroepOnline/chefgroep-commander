@@ -281,7 +281,7 @@
           if (item) {
             clearTimeout(item.timer);
             pending.delete(message.id);
-            if (message.error) item.reject(new Error('Commander request failed'));
+            if (Object.hasOwn(message, 'error')) item.reject(new Error('Commander request failed'));
             else item.resolve(message.result);
             return;
           }

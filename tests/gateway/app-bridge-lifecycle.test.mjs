@@ -123,6 +123,24 @@ for (const name of ['workspace', 'devices']) {
     }
   });
 
+  test(`${name}: malformed error envelopes never resolve initialization as success`, async (t) => {
+    for (const fields of [
+      { error: null },
+      { error: null, result: { protocolVersion, hostCapabilities: { serverTools: {} } } },
+    ]) {
+      const w = view(t, name);
+      w.message({ jsonrpc: '2.0', id: w.sent[0].id, ...fields });
+      await flush();
+      assert.equal(w.element('refresh').disabled, true);
+      assert.equal(
+        w.sent.some((item) => item.method === 'ui/notifications/initialized'),
+        false
+      );
+      assert.match(w.element('status').textContent, /conversation/);
+      assert.equal(w.timers.size, 0);
+    }
+  });
+
   test(`${name}: host requests cannot resolve an app request with the same ID`, async (t) => {
     const w = view(t, name);
     w.message({ jsonrpc: '2.0', id: w.sent[0].id, method: 'unknown/host-request' });
