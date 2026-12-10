@@ -1,0 +1,245 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+
+const protocolVersion = '2026-01-26';
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+function view(t, name) {
+  const html = fs.readFileSync(
+    new URL(`../../packages/gateway/ui/${name}.html`, import.meta.url),
+    'utf8'
+  );
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const sent = [];
+  const timers = new Map();
+  const listeners = new Map();
+  const elements = new Map();
+  const styles = new Map();
+  let nextTimer = 0;
+  const parent = { postMessage: (message) => sent.push(message) };
+  const window = {
+    parent,
+    addEventListener: (event, fn) => listeners.set(event, fn),
+    removeEventListener: (event, fn) => {
+      if (listeners.get(event) === fn) listeners.delete(event);
+    },
+  };
+  const element = (id) => {
+    if (!elements.has(id))
+      elements.set(id, {
+        textContent: '',
+        dataset: {},
+        hidden: true,
+        disabled: true,
+        children: [],
+        appendChild(child) {
+          this.children.push(child);
+        },
+        addEventListener: (event, fn) => listeners.set(`${id}:${event}`, fn),
+      });
+    return elements.get(id);
+  };
+  vm.runInNewContext(script, {
+    window,
+    document: {
+      getElementById: element,
+      createElement: (tag) => ({
+        tag,
+        textContent: '',
+        children: [],
+        appendChild(child) {
+          this.children.push(child);
+        },
+      }),
+      documentElement: {
+        dataset: {},
+        style: { setProperty: (key, value) => styles.set(key, value) },
+      },
+      body: { scrollHeight: 240 },
+    },
+    setTimeout: (fn) => {
+      const id = ++nextTimer;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  t.after(() => timers.clear());
+  const message = (data, source = parent) => listeners.get('message')?.({ source, data });
+  const result = () =>
+    message({
+      jsonrpc: '2.0',
+      method: 'ui/notifications/tool-result',
+      params: {
+        structuredContent:
+          name === 'workspace'
+            ? {
+                device_id: 'chosen-device',
+                workspace: {
+                  root: '/work/repo',
+                  workspace_id: 'ws_test',
+                  fingerprint: 'b'.repeat(64),
+                  head_sha: 'a'.repeat(40),
+                  dirty: false,
+                },
+              }
+            : {
+                devices: [
+                  { device_id: 'chosen-device', route_eligibility: 'eligible', health: 'unknown' },
+                ],
+              },
+      },
+    });
+  const initialize = async (hostCapabilities = { serverTools: {} }, hostContext = {}) => {
+    message({
+      jsonrpc: '2.0',
+      id: sent[0].id,
+      result: { protocolVersion, hostCapabilities, hostContext },
+    });
+    await flush();
+  };
+  return { sent, timers, listeners, element, message, result, initialize, styles, html };
+}
+
+for (const name of ['workspace', 'devices']) {
+  test(`${name}: refresh requires a positively advertised serverTools capability`, async (t) => {
+    for (const hostCapabilities of [
+      {},
+      { serverTools: false },
+      { serverTools: true },
+      { serverTools: [] },
+      { serverTools: null },
+    ]) {
+      const w = view(t, name);
+      await w.initialize(hostCapabilities);
+      w.result();
+      assert.equal(w.element('refresh').disabled, true);
+      await w.listeners.get('refresh:click')();
+      assert.equal(
+        w.sent.some((item) => item.method === 'tools/call'),
+        false
+      );
+    }
+  });
+
+  test(`${name}: host requests cannot resolve an app request with the same ID`, async (t) => {
+    const w = view(t, name);
+    w.message({ jsonrpc: '2.0', id: w.sent[0].id, method: 'unknown/host-request' });
+    await flush();
+    assert.equal(w.timers.size, 1);
+    assert.equal(
+      w.sent.some((item) => item.method === 'ui/notifications/initialized'),
+      false
+    );
+    await w.initialize();
+    w.result();
+    assert.equal(w.element('refresh').disabled, false);
+    assert.equal(w.timers.size, 0);
+  });
+
+  test(`${name}: teardown cancels initialization and acknowledges the host once`, async (t) => {
+    const w = view(t, name);
+    const initId = w.sent[0].id;
+    w.message({ jsonrpc: '2.0', id: initId, method: 'ui/resource-teardown', params: {} });
+    await flush();
+    assert.equal(w.timers.size, 0);
+    assert.equal(w.listeners.has('message'), false);
+    assert.equal(w.element('refresh').disabled, true);
+    assert.deepEqual(JSON.parse(JSON.stringify(w.sent.at(-1))), {
+      jsonrpc: '2.0',
+      id: initId,
+      result: {},
+    });
+    assert.equal(
+      w.sent.some((item) => item.method === 'ui/notifications/initialized'),
+      false
+    );
+  });
+
+  test(`${name}: teardown releases an in-flight refresh and ignores late replies`, async (t) => {
+    const w = view(t, name);
+    await w.initialize();
+    w.result();
+    w.message({ jsonrpc: '2.0', id: 'foreign', method: 'ui/resource-teardown', params: {} }, {});
+    assert.equal(w.listeners.has('message'), true);
+    const click = w.listeners.get('refresh:click')();
+    const request = w.sent.at(-1);
+    assert.equal(request.method, 'tools/call');
+    assert.equal(
+      request.params.name,
+      name === 'workspace' ? 'machine.workspace.inspect' : 'machine.devices'
+    );
+    assert.equal(w.timers.size, 1);
+    w.message({ jsonrpc: '2.0', id: request.id, method: 'ui/resource-teardown', params: {} });
+    await click;
+    assert.equal(w.timers.size, 0);
+    assert.equal(w.element('refresh').disabled, true);
+    assert.equal(w.element(name === 'workspace' ? 'workspace' : 'devices-section').hidden, true);
+    const count = w.sent.length;
+    w.message({ jsonrpc: '2.0', id: request.id, result: {} });
+    w.result();
+    await flush();
+    assert.equal(w.sent.length, count);
+  });
+
+  test(`${name}: pagehide cleans pending calls without sending an unsolicited response`, async (t) => {
+    const w = view(t, name);
+    w.listeners.get('pagehide')();
+    await flush();
+    assert.equal(w.timers.size, 0);
+    assert.equal(w.listeners.has('message'), false);
+    assert.equal(w.sent.length, 1);
+  });
+
+  test(`${name}: unsupported protocol leaves the conversation fallback usable`, async (t) => {
+    const w = view(t, name);
+    w.message({
+      jsonrpc: '2.0',
+      id: w.sent[0].id,
+      result: { protocolVersion: '1900-01-01', hostCapabilities: { serverTools: {} } },
+    });
+    await flush();
+    assert.equal(w.element('refresh').disabled, true);
+    assert.match(w.element('status').textContent, /conversation/);
+    assert.equal(
+      w.sent.some((item) => item.method === 'ui/notifications/initialized'),
+      false
+    );
+    assert.equal(w.timers.size, 0);
+  });
+
+  test(`${name}: valid mobile safe areas update and invalid values are ignored`, async (t) => {
+    const w = view(t, name);
+    await w.initialize({}, { safeAreaInsets: { top: 24, right: 0, bottom: 34, left: 0 } });
+    assert.equal(w.styles.get('--commander-safe-top'), '24px');
+    assert.equal(w.styles.get('--commander-safe-bottom'), '34px');
+    w.message({
+      jsonrpc: '2.0',
+      method: 'ui/notifications/host-context-changed',
+      params: { safeAreaInsets: { top: -1, right: Infinity, bottom: 'url(secret)', left: 12 } },
+    });
+    assert.equal(w.styles.get('--commander-safe-top'), '24px');
+    assert.equal(w.styles.get('--commander-safe-right'), '0px');
+    assert.equal(w.styles.get('--commander-safe-bottom'), '34px');
+    assert.equal(w.styles.get('--commander-safe-left'), '12px');
+    assert.match(w.html, /env\(safe-area-inset-bottom/);
+  });
+}
+
+test('workspace: malformed refresh is reported as stale instead of silently appearing current', async (t) => {
+  const w = view(t, 'workspace');
+  await w.initialize();
+  w.result();
+  const click = w.listeners.get('refresh:click')();
+  w.message({
+    jsonrpc: '2.0',
+    id: w.sent.at(-1).id,
+    result: {
+      structuredContent: { device_id: 'chosen-device', workspace: { root: {}, dirty: false } },
+    },
+  });
+  await click;
+  assert.match(w.element('status').textContent, /invalid data.*out of date/);
+  assert.equal(w.element('root').textContent, '/work/repo');
+});

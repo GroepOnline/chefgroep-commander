@@ -7,7 +7,7 @@ description: Connect ChatGPT to an approved Commander MCP endpoint with explicit
 
 ## Trigger
 
-Use when the user wants to attach ChatGPT or another remote MCP client to Commander.
+Use when the user wants to attach a client to Commander, inspect its advertised capabilities, or recover a missing tool or inline app.
 
 ## Do not use
 
@@ -26,9 +26,26 @@ Require an approved HTTPS gateway serving Streamable HTTP /mcp, configured authe
 2. Authenticate the single central gateway, then call the read-only `machine.devices`
    tool if advertised. Present its exact device IDs and recorded health, distinguishing
    `eligible`, `ineligible`, `unverified` and unrouted entries. Ask for an explicit
-   device_id and workspace root before any device operation: no machine is implicitly
-   selected, and the gateway's host is not necessarily the execution target. A
-   configured route is not proof of online status or an authorization grant.
+   device_id and workspace root when this task has not already selected them. Reuse
+   that explicit choice without asking again; no machine is implicitly selected, and
+   the gateway's host is not necessarily the execution target. A configured route
+   is not proof of online status or an authorization grant.
+
+3. Match the user's task to the advertised capability using the bundled
+   [capability map](references/capabilities.md). Use the existing registered app
+   when one is already attached; do not create a duplicate connection merely
+   because the package contains an HTTPS endpoint.
+
+4. Check `resources/list` when supported. An MCP App view requires its advertised
+   `ui://` resource, successful `resources/read`, host UI support and a completed
+   `ui/initialize` handshake. Use the same tool's text or structured result when
+   the host cannot render an inline view. Browser WebMCP is a separate surface.
+
+5. Make one harmless authenticated read on the selected device and root before
+   device work. Preserve its exact failure if denied. A read scope does not grant
+   execution; use the existing consent route if the requested task needs more.
+   Report the connected identity, observed tools/resources, read result and any
+   missing capability. Do not equate catalogue declarations with runtime access.
 
 ## Pitfalls
 

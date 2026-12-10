@@ -22,7 +22,10 @@
       }
       body {
         margin: 0;
-        padding: 20px;
+        padding: calc(20px + max(env(safe-area-inset-top, 0px), var(--commander-safe-top, 0px)))
+          calc(20px + max(env(safe-area-inset-right, 0px), var(--commander-safe-right, 0px)))
+          calc(20px + max(env(safe-area-inset-bottom, 0px), var(--commander-safe-bottom, 0px)))
+          calc(20px + max(env(safe-area-inset-left, 0px), var(--commander-safe-left, 0px)));
       }
       header {
         display: flex;
@@ -96,7 +99,10 @@
       }
       @media (max-width: 360px) {
         body {
-          padding: 12px;
+          padding: calc(12px + max(env(safe-area-inset-top, 0px), var(--commander-safe-top, 0px)))
+            calc(12px + max(env(safe-area-inset-right, 0px), var(--commander-safe-right, 0px)))
+            calc(12px + max(env(safe-area-inset-bottom, 0px), var(--commander-safe-bottom, 0px)))
+            calc(12px + max(env(safe-area-inset-left, 0px), var(--commander-safe-left, 0px)));
         }
         dl {
           grid-template-columns: 64px minmax(0, 1fr);
@@ -145,13 +151,24 @@
         let latest = null;
         let ready = false;
         let busy = false;
-        let canCallServerTools = true;
+        let canCallServerTools = false;
+        let disposed = false;
+        const protocolVersion = '2026-01-26';
         function applyHostContext(ctx) {
           if (!ctx || typeof ctx !== 'object') return;
           const root = document.documentElement;
           if (!root) return;
           if (ctx.theme === 'light' || ctx.theme === 'dark') {
             if (root.dataset) root.dataset.theme = ctx.theme;
+          }
+          const insets = ctx.safeAreaInsets;
+          if (insets && typeof insets === 'object' && root.style?.setProperty) {
+            for (const side of ['top', 'right', 'bottom', 'left']) {
+              const value = insets[side];
+              if (Number.isFinite(value) && value >= 0) {
+                root.style.setProperty(`--commander-safe-${side}`, `${Math.min(value, 4096)}px`);
+              }
+            }
           }
           const vars = ctx.styles?.variables;
           if (vars && typeof vars === 'object' && root.style?.setProperty) {
@@ -164,7 +181,7 @@
         }
         function reportSize() {
           const h = document.body?.scrollHeight;
-          if (typeof h === 'number' && h > 0) {
+          if (ready && !disposed && typeof h === 'number' && h > 0) {
             notify('ui/notifications/size-changed', { height: h });
           }
         }
@@ -176,6 +193,7 @@
           get('refresh').disabled = !ready || !latest || busy || !canCallServerTools;
         }
         function render(result) {
+          if (disposed) return;
           const value = result?.structuredContent;
           if (result?.isError || !value?.workspace || typeof value.device_id !== 'string') {
             status(
@@ -188,7 +206,14 @@
             return;
           }
           const w = value.workspace;
-          if (typeof w.root !== 'string' || typeof w.dirty !== 'boolean') return;
+          if (typeof w.root !== 'string' || !w.root.trim() || typeof w.dirty !== 'boolean') {
+            status(
+              'Inspection returned invalid data. The displayed snapshot may be out of date.',
+              true
+            );
+            reportSize();
+            return;
+          }
           latest = value;
           for (const [id, text] of Object.entries({
             device: value.device_id,
@@ -209,6 +234,7 @@
           window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
         }
         function request(method, params) {
+          if (disposed) return Promise.reject(new Error('Commander view closed'));
           return new Promise((resolve, reject) => {
             const id = ++sequence;
             const timer = setTimeout(() => {
@@ -219,14 +245,39 @@
             window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
           });
         }
-        window.addEventListener('message', (event) => {
+        function dispose() {
+          if (disposed) return;
+          disposed = true;
+          ready = false;
+          busy = false;
+          get('workspace').hidden = true;
+          latest = null;
+          controls();
+          for (const item of pending.values()) {
+            clearTimeout(item.timer);
+            item.reject(new Error('Commander view closed'));
+          }
+          pending.clear();
+          window.removeEventListener('message', onHostMessage);
+        }
+        function onHostMessage(event) {
+          if (disposed) return;
           if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
           const message = event.data;
           if (message.method === 'ping' && message.id !== undefined) {
             window.parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*');
             return;
           }
-          const item = pending.get(message.id);
+          if (message.method === 'ui/resource-teardown' && message.id !== undefined) {
+            dispose();
+            window.parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*');
+            return;
+          }
+          // Host requests have independent IDs and must never resolve an app request.
+          const isResponse =
+            message.method === undefined &&
+            (Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error'));
+          const item = isResponse ? pending.get(message.id) : undefined;
           if (item) {
             clearTimeout(item.timer);
             pending.delete(message.id);
@@ -243,9 +294,11 @@
           } else if (message.method === 'ui/notifications/tool-result') {
             render(message.params);
           }
-        });
+        }
+        window.addEventListener('message', onHostMessage);
+        window.addEventListener('pagehide', dispose);
         get('refresh').addEventListener('click', async () => {
-          if (!ready || !latest || busy || !canCallServerTools) return;
+          if (disposed || !ready || !latest || busy || !canCallServerTools) return;
           busy = true;
           controls();
           status('Refreshing workspace…');
@@ -257,6 +310,7 @@
               })
             );
           } catch {
+            if (disposed) return;
             status('Refresh failed. The displayed snapshot may be out of date.', true);
           } finally {
             busy = false;
@@ -266,24 +320,31 @@
         request('ui/initialize', {
           appInfo: { name: 'commander-workspace', version: '1.0.0' },
           appCapabilities: {},
-          protocolVersion: '2026-01-26',
+          protocolVersion,
         })
           .then((initResult) => {
-            ready = true;
-            if (initResult?.hostCapabilities?.serverTools === false) {
-              canCallServerTools = false;
+            if (disposed) return;
+            if (initResult?.protocolVersion !== protocolVersion) {
+              throw new Error('Unsupported Commander UI protocol');
             }
+            const serverTools = initResult?.hostCapabilities?.serverTools;
+            canCallServerTools =
+              serverTools !== null &&
+              typeof serverTools === 'object' &&
+              !Array.isArray(serverTools);
+            ready = true;
             applyHostContext(initResult?.hostContext);
             notify('ui/notifications/initialized', {});
             controls();
             reportSize();
           })
-          .catch(() =>
+          .catch(() => {
+            if (disposed) return;
             status(
               'The workspace view could not connect. The tool result remains available in the conversation.',
               true
-            )
-          );
+            );
+          });
       })();
     </script>
   </body>
