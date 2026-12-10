@@ -1,0 +1,42 @@
+docs/evidence/2026-12-10-mcp-app-lifecycle.md
+  h_1ef368c051bbc1 10,12-16,18-30,32-39,46-47,50-72,76-81,83-87,91-94
+docs/graph/agent-graph.html
+  h_1ef368c051bbc1 28
+docs/graph/agent-graph.json
+  h_1ef368c051bbc1 4
+docs/showcase/commander-mcp-apps/README.md
+  h_1ef368c051bbc1 1-45
+docs/showcase/commander-mcp-apps/render-evidence.json
+  h_1ef368c051bbc1 1-86
+docs/showcase/commander-mcp-apps/render-preview.mjs
+  h_1ef368c051bbc1 1-219
+packages/gateway/ui/devices.html
+  h_1ef368c051bbc1 230,263
+packages/gateway/ui/workspace.html
+  h_1ef368c051bbc1 209-218,271,304
+packages/plugin/skills/commander-connect/SKILL.md
+  h_1ef368c051bbc1 18,28-31,48-50,60-61,70
+packages/plugin/skills/commander-connect/references/capabilities.md
+  h_1ef368c051bbc1 49-57,62-63
+packages/plugin/skills/commander-connect/references/verification.md
+  h_1ef368c051bbc1 15
+tests/ci/test-timing-events.test.mjs
+  h_1ef368c051bbc1 177-179,408-413
+tests/gateway/app-bridge-lifecycle.test.mjs
+  h_1ef368c051bbc1 19,60,103,167,212,233-255,274-310,315-326,329-331
+wiki/Agent-Graph.md
+  h_1ef368c051bbc1 3
+wiki/Code-Graph.md
+  h_1ef368c051bbc1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "048729696c6f73a8b26d9b20e8b66e6822c38393",
+  "prompts": {},
+  "humans": {
+    "h_1ef368c051bbc1": {
+      "author": "chefgroep <chefadmin@chefgroep.online>"
+    }
+  }
+}
