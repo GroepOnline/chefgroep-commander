@@ -1764,10 +1764,21 @@ export class JobSupervisor {
 
     return new Promise((resolve, reject) => {
       let settled = false;
+      let timer = null;
+      const cleanup = () => {
+        if (timer !== null) {
+          clearInterval(timer);
+          timer = null;
+        }
+        job.child?.stdout?.off('data', tick);
+        job.child?.stderr?.off('data', tick);
+        job.child?.off('close', tick);
+        job.child?.off('error', tick);
+      };
       const finish = (decision) => {
         if (settled) return;
         settled = true;
-        clearInterval(timer);
+        cleanup();
         if (decision.kill) {
           job.timeoutKilled = true;
           if (!job.leaderExited && !job.exited) killProcessGroup(job.pgid, 'SIGKILL');
@@ -1797,19 +1808,21 @@ export class JobSupervisor {
           });
         } catch (err) {
           settled = true;
-          clearInterval(timer);
+          cleanup();
           reject(err);
           return;
         }
         if (decision.done) finish(decision);
       };
 
-      const timer = setInterval(tick, 25);
-      job.child.stdout?.on('data', tick);
-      job.child.stderr?.on('data', tick);
-      job.child.on('close', tick);
-      job.child.on('error', tick);
       tick();
+      if (!settled) {
+        timer = setInterval(tick, 25);
+        job.child?.stdout?.on('data', tick);
+        job.child?.stderr?.on('data', tick);
+        job.child?.on('close', tick);
+        job.child?.on('error', tick);
+      }
     });
   }
 

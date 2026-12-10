@@ -120,6 +120,7 @@ export class RemoteDeviceRouter {
     this.routes = new Map();
     this.sessions = new Map();
     this.sessionVersions = new Map();
+    this.initializing = new Map();
     for (const [deviceId, route] of Object.entries(routes)) {
       this.routes.set(deviceId, normalizeBaseUrl(route));
     }
@@ -156,33 +157,50 @@ export class RemoteDeviceRouter {
       }
     }
 
+    if (
+      options.timeoutMs !== undefined &&
+      (!Number.isFinite(options.timeoutMs) || options.timeoutMs <= 0)
+    ) {
+      throw new RemoteRouteError('invalid remote timeout', 'INVALID_TIMEOUT');
+    }
     const callTimeoutMs = options.timeoutMs ?? this.timeoutMs;
 
     let sessionId = this.sessions.get(deviceId) || null;
-    if (!sessionId) sessionId = await this.#initialize(deviceId, baseUrl);
+    if (!sessionId) sessionId = await this.#ensureSession(deviceId, baseUrl);
 
-    let response = await this.#post(baseUrl, request, {
+    let post = await this.#post(baseUrl, request, deviceId, {
       sessionId,
       timeoutMs: callTimeoutMs,
       protocolVersion: this.sessionVersions.get(deviceId),
     });
-    if (response.status === 404) {
-      this.sessions.delete(deviceId);
-      this.sessionVersions.delete(deviceId);
-      sessionId = await this.#initialize(deviceId, baseUrl);
-      response = await this.#post(baseUrl, request, {
-        sessionId,
-        timeoutMs: callTimeoutMs,
-        protocolVersion: this.sessionVersions.get(deviceId),
-      });
+    try {
+      if (post.response.status === 404) {
+        await post.response.body?.cancel?.().catch(() => {});
+        post.cleanup();
+        this.#invalidateSession(deviceId, sessionId);
+        sessionId = await this.#ensureSession(deviceId, baseUrl);
+        post = await this.#post(baseUrl, request, deviceId, {
+          sessionId,
+          timeoutMs: callTimeoutMs,
+          protocolVersion: this.sessionVersions.get(deviceId),
+        });
+      }
+      if (!post.response.ok) {
+        await post.response.body?.cancel?.().catch(() => {});
+        throw new RemoteRouteError(
+          `remote device ${deviceId} returned HTTP ${post.response.status}`,
+          'REMOTE_DEVICE_UNAVAILABLE'
+        );
+      }
+      return await this.#readJson(post.response, deviceId);
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new RemoteRouteError(`remote device ${deviceId} timed out`, 'REMOTE_TIMEOUT');
+      }
+      throw error;
+    } finally {
+      post.cleanup();
     }
-    if (!response.ok) {
-      throw new RemoteRouteError(
-        `remote device ${deviceId} returned HTTP ${response.status}`,
-        'REMOTE_DEVICE_UNAVAILABLE'
-      );
-    }
-    return this.#readJson(response, deviceId);
   }
 
   async #readJson(response, deviceId) {
@@ -247,7 +265,31 @@ export class RemoteDeviceRouter {
     return response.json();
   }
 
-  async #initialize(deviceId, baseUrl) {
+  #invalidateSession(deviceId, expectedSessionId) {
+    if (this.sessions.get(deviceId) === expectedSessionId) {
+      this.sessions.delete(deviceId);
+      this.sessionVersions.delete(deviceId);
+    }
+  }
+
+  async #ensureSession(deviceId, baseUrl) {
+    // A late 404 can arrive after another caller has installed a fresh session.
+    const cached = this.sessions.get(deviceId);
+    if (cached) return cached;
+    const existing = this.initializing.get(deviceId);
+    if (existing) return existing;
+    const flight = this.#initialize(deviceId, baseUrl);
+    this.initializing.set(deviceId, flight);
+    try {
+      return await flight;
+    } finally {
+      if (this.initializing.get(deviceId) === flight) {
+        this.initializing.delete(deviceId);
+      }
+    }
+  }
+
+  async #initialize(deviceId, baseUrl, timeoutMs = this.timeoutMs) {
     const init = {
       jsonrpc: '2.0',
       id: `route-init-${deviceId}`,
@@ -258,44 +300,61 @@ export class RemoteDeviceRouter {
         clientInfo: { name: 'chefgroep-commander-router', version: '0.0.0' },
       },
     };
-    const response = await this.#post(baseUrl, init);
-    if (!response.ok) {
-      throw new RemoteRouteError(
-        `cannot initialize remote device ${deviceId}: HTTP ${response.status}`,
-        'REMOTE_DEVICE_UNAVAILABLE'
-      );
+    const post = await this.#post(baseUrl, init, deviceId, { timeoutMs });
+    try {
+      if (!post.response.ok) {
+        await post.response.body?.cancel?.().catch(() => {});
+        throw new RemoteRouteError(
+          `cannot initialize remote device ${deviceId}: HTTP ${post.response.status}`,
+          'REMOTE_DEVICE_UNAVAILABLE'
+        );
+      }
+      const sessionId = post.response.headers.get('mcp-session-id');
+      if (!sessionId) {
+        await post.response.body?.cancel?.().catch(() => {});
+        throw new RemoteRouteError(
+          `remote device ${deviceId} did not return Mcp-Session-Id`,
+          'REMOTE_PROTOCOL_ERROR'
+        );
+      }
+      const initialized = await this.#readJson(post.response, deviceId);
+      if (initialized.error) {
+        throw new RemoteRouteError(
+          'remote device rejected MCP initialize',
+          'REMOTE_PROTOCOL_ERROR'
+        );
+      }
+      const negotiatedVersion = initialized.result?.protocolVersion || this.protocolVersion;
+      if (!isSupportedMcpProtocolVersion(negotiatedVersion)) {
+        throw new RemoteRouteError(
+          'remote device returned unsupported MCP protocol version',
+          'REMOTE_PROTOCOL_ERROR'
+        );
+      }
+      // Each downstream MCP session negotiates independently from ChatGPT.
+      this.sessionVersions.set(deviceId, negotiatedVersion);
+      this.sessions.set(deviceId, sessionId);
+      return sessionId;
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        throw new RemoteRouteError(`remote device ${deviceId} timed out`, 'REMOTE_TIMEOUT');
+      }
+      throw error;
+    } finally {
+      post.cleanup();
     }
-    const sessionId = response.headers.get('mcp-session-id');
-    if (!sessionId) {
-      throw new RemoteRouteError(
-        `remote device ${deviceId} did not return Mcp-Session-Id`,
-        'REMOTE_PROTOCOL_ERROR'
-      );
-    }
-    const initialized = await this.#readJson(response, deviceId);
-    if (initialized.error) {
-      throw new RemoteRouteError('remote device rejected MCP initialize', 'REMOTE_PROTOCOL_ERROR');
-    }
-    const negotiatedVersion = initialized.result?.protocolVersion || this.protocolVersion;
-    if (!isSupportedMcpProtocolVersion(negotiatedVersion)) {
-      throw new RemoteRouteError(
-        'remote device returned unsupported MCP protocol version',
-        'REMOTE_PROTOCOL_ERROR'
-      );
-    }
-    // Each downstream MCP session negotiates independently from ChatGPT.
-    this.sessionVersions.set(deviceId, negotiatedVersion);
-    this.sessions.set(deviceId, sessionId);
-    return sessionId;
   }
 
-  #post(
+  async #post(
     baseUrl,
     body,
+    deviceId,
     { sessionId = null, timeoutMs = this.timeoutMs, protocolVersion = this.protocolVersion } = {}
   ) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    timer.unref?.();
+    const cleanup = () => clearTimeout(timer);
     const headers = {
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream',
@@ -303,12 +362,25 @@ export class RemoteDeviceRouter {
     };
     if (sessionId) headers['mcp-session-id'] = sessionId;
     if (this.bearerToken) headers.authorization = `Bearer ${this.bearerToken}`;
-    return this.fetchImpl(`${baseUrl}/mcp`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      redirect: 'error',
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timer));
+    try {
+      const response = await this.fetchImpl(`${baseUrl}/mcp`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      return { response, cleanup };
+    } catch (error) {
+      cleanup();
+      if (error instanceof RemoteRouteError) throw error;
+      if (error?.name === 'AbortError') {
+        throw new RemoteRouteError(`remote device ${deviceId} timed out`, 'REMOTE_TIMEOUT');
+      }
+      throw new RemoteRouteError(
+        `remote device ${deviceId} unreachable`,
+        'REMOTE_DEVICE_UNAVAILABLE'
+      );
+    }
   }
 }

@@ -213,3 +213,29 @@ fn startup_quarantine_persists_and_blocks_fresh_work() {
     );
     client.finish();
 }
+
+#[test]
+fn shutdown_acknowledgement_ends_the_protocol_before_the_next_request() {
+    let dir = Directory(std::env::temp_dir().join(format!(
+        "commander-shutdown-{}-{}",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
+    )));
+    fs::create_dir_all(&dir.0).unwrap();
+    let mut client = Client::start(&dir.0.join("state.json"));
+    assert_eq!(client.read()["event"], "ready");
+    client
+        .input
+        .as_mut()
+        .unwrap()
+        .write_all(b"{\"id\":1,\"action\":\"shutdown\"}\n{\"id\":2,\"action\":\"runtime\"}\n")
+        .unwrap();
+    let response = client.read();
+    assert_eq!(response["id"], 1);
+    assert_eq!(response["ok"], true);
+    assert!(matches!(
+        client.lines.recv_timeout(Duration::from_secs(5)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    ));
+    client.finish();
+}
