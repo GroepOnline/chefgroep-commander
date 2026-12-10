@@ -308,6 +308,13 @@ if [[ "$SCOPE" == system || "$SCOPE" == conflict ]]; then
   echo "user_unit=skipped"
 else
   install -m 0644 "$RELEASE/deploy/linux/chefgroep-commander.service" "$UNIT_ROOT/chefgroep-commander.service"
+  # Publish the check-only pair on activation, never on a stage-only install.
+  # Older artifacts lack this optional feature. Preserve existing opt-ins:
+  # installing unit definitions must not enable, disable or start the timer.
+  update_units="$RELEASE/deploy/linux/chefgroep-commander-update-check"
+  if (( ACTIVATE == 1 )) && [[ -f "$update_units.timer" && -f "$update_units.service" && -x "$RELEASE/deploy/linux/update.sh" && -f "$RELEASE/deploy/linux/check-update.mjs" ]]; then
+    install -m 0644 "$update_units.service" "$update_units.timer" "$UNIT_ROOT/"
+  fi
 fi
 if [[ ! -f "$CONFIG_ROOT/env" ]]; then
   cat > "$CONFIG_ROOT/env" <<ENV

@@ -113,11 +113,17 @@ The target host never needs a GitHub token: an authenticated control plane fetch
   --activate`. Rollback stays `rollback.sh`.
 
 **Auto-update is opt-in and off by default.** `--apply` additionally requires
-`COMMANDER_AUTO_UPDATE=1` in the Commander env file (or a one-shot `--confirm`).
+the caller to export `COMMANDER_AUTO_UPDATE=1` (or pass a one-shot `--confirm`).
+The apply script activates the release on disk; it does not restart the running
+daemon. Follow the canary runbook to verify running identity separately.
 Rationale: Commander's release contract is immutable artifacts with explicit
 canary/rollback promotion (`docs/RELEASE.md`, `docs/CANARY.md`); a device
 silently chasing `releases/latest` would bypass both. The opt-in daily
 `chefgroep-commander-update-check.timer` (deployed disabled) only *checks* and
-logs; enabling it is the "afvinkje" for awareness without surrendering
-promotion control. The daemon itself never phones GitHub — the README's
+logs. User-scope artifact activation installs both unit files without changing
+the timer's enablement. To opt in to daily checks on that account, run
+`systemctl --user daemon-reload` then
+`systemctl --user enable --now chefgroep-commander-update-check.timer`.
+Staging an artifact alone does not install these units; hosts owned by a system
+unit do not get a second user-level schedule. The daemon itself never phones GitHub — the README's
 zero-unexpected-callback property is unchanged.
