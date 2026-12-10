@@ -1,9 +1,10 @@
 # Commander in ChatGPT
 
 The existing Streamable HTTP gateway has an optional MCP Apps workspace view.
-The inline card shows the selected device, workspace root, commit, dirty state
-and fingerprint. Refresh performs a read-only inspection. The same tools remain
-usable from clients that do not render UI.
+The workspace card shows the selected device, workspace root, commit, dirty state
+and fingerprint. The devices card shows the gateway's known inventory and route
+eligibility. Each card refreshes only its associated read-only tool. The same tools
+remain usable from clients that do not render UI.
 
 ## Actual ChatGPT web acceptance
 
@@ -78,10 +79,35 @@ The existing mixed-mode tools keep their names and schemas. Their annotations
 remain conservative across every available action. Mutation still goes through
 normal Commander capabilities, owner leases, fingerprints and task budgets.
 
-The resource is `ui://commander/workspace-v1.html` with MIME type
+The resources are `ui://commander/workspace-v1.html` and
+`ui://commander/devices-v1.html`, both with MIME type
 `text/html;profile=mcp-app`. Initialization advertises resources only while the
 feature is enabled. Resource reads pass through normal MCP authentication and
 accept only the registered URI. No filesystem resource URI is resolved.
+
+### MCP Apps bridge lifecycle
+
+Both standalone views negotiate UI protocol `2026-01-26` before enabling
+interaction. The host must positively advertise the `serverTools` capability;
+absence leaves the original tool result usable but disables refresh. Unknown
+protocol versions keep the conversation fallback. Host requests and app replies
+use separate ID spaces: a host request never settles an app request even if their
+IDs collide. Parent-frame identity is checked before accepting messages.
+
+The `ui/resource-teardown` request is acknowledged after pending request timers
+are cleared, pending calls rejected and controls disabled. `pagehide` performs
+the same cleanup without an unsolicited response. Late replies cannot revive the
+view. Host theme and finite, non-negative safe-area insets update dynamically;
+long device IDs wrap inside the mobile inventory table.
+
+The bundled `commander-connect` capability reference covers all eight base tools,
+the optional workspace inspector and two target tools, both UI resources, and
+the separate browser WebMCP route. These are source contracts; live deployment,
+account consent and real-host visual acceptance still require their own evidence.
+The focused regression suite is `tests/gateway/app-bridge-lifecycle.test.mjs`.
+
+Primary protocol reference:
+https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
 
 ## Package a configured endpoint
 
