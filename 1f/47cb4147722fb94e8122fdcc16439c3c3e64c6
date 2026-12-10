@@ -1,0 +1,40 @@
+docs/CHATGPT-APP.md
+  h_1ef368c051bbc1 4-7,82-83,88-111
+docs/evidence/2026-12-10-mcp-app-lifecycle.md
+  h_1ef368c051bbc1 1-59
+docs/graph/agent-graph.html
+  h_1ef368c051bbc1 28
+docs/graph/agent-graph.json
+  h_1ef368c051bbc1 4,6,1233-1240
+packages/gateway/ui/devices.html
+  h_1ef368c051bbc1 25-28,72,80,89-94,125-127,135-143,155,167,205,216-232,239-248,265-267,269,281,291,294-296,298-303,309-310,314-315
+packages/gateway/ui/workspace.html
+  h_1ef368c051bbc1 25-28,102-105,154-156,164-172,184,196,209-216,237,248-264,271-280,297-299,301,313,323,326-328,330-335,341-342,346-347
+packages/plugin/skills/commander-connect/SKILL.md
+  h_1ef368c051bbc1 10,29-48
+packages/plugin/skills/commander-connect/references/capabilities.md
+  h_1ef368c051bbc1 1-70
+tests/gateway/app-bridge-lifecycle.test.mjs
+  h_1ef368c051bbc1 1-245
+tests/gateway/app-package.test.mjs
+  h_1ef368c051bbc1 33-37
+tests/gateway/app-widget.test.mjs
+  h_1ef368c051bbc1 17-21,74-78,90-94
+tests/gateway/gemini-agy-compat.test.mjs
+  h_1ef368c051bbc1 177-181,219-220
+wiki/Agent-Graph.md
+  h_1ef368c051bbc1 3,91
+wiki/Code-Graph.md
+  h_1ef368c051bbc1 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f47cb4147722fb94e8122fdcc16439c3c3e64c6",
+  "prompts": {},
+  "humans": {
+    "h_1ef368c051bbc1": {
+      "author": "chefgroep <chefadmin@chefgroep.online>"
+    }
+  }
+}
