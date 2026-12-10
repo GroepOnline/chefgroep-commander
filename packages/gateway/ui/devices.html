@@ -227,6 +227,7 @@
           }
           pending.clear();
           window.removeEventListener('message', onHostMessage);
+          window.removeEventListener('pagehide', dispose);
         }
         function onHostMessage(event) {
           if (disposed) return;
@@ -259,6 +260,7 @@
             status('Device inventory load was cancelled.', true);
           } else if (message.method === 'ui/notifications/host-context-changed') {
             applyHostContext(message.params);
+            reportSize();
           } else if (message.method === 'ui/notifications/tool-result') {
             render(message.params);
           }

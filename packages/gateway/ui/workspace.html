@@ -206,7 +206,16 @@
             return;
           }
           const w = value.workspace;
-          if (typeof w.root !== 'string' || !w.root.trim() || typeof w.dirty !== 'boolean') {
+          if (
+            typeof w.root !== 'string' ||
+            !w.root.trim() ||
+            typeof w.dirty !== 'boolean' ||
+            typeof w.workspace_id !== 'string' ||
+            !w.workspace_id.trim() ||
+            typeof w.fingerprint !== 'string' ||
+            !w.fingerprint.trim() ||
+            (w.head_sha !== null && (typeof w.head_sha !== 'string' || !w.head_sha.trim()))
+          ) {
             status(
               'Inspection returned invalid data. The displayed snapshot may be out of date.',
               true
@@ -259,6 +268,7 @@
           }
           pending.clear();
           window.removeEventListener('message', onHostMessage);
+          window.removeEventListener('pagehide', dispose);
         }
         function onHostMessage(event) {
           if (disposed) return;
@@ -291,6 +301,7 @@
             status('Workspace inspection was cancelled.', true);
           } else if (message.method === 'ui/notifications/host-context-changed') {
             applyHostContext(message.params);
+            reportSize();
           } else if (message.method === 'ui/notifications/tool-result') {
             render(message.params);
           }

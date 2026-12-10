@@ -1,0 +1,86 @@
+{
+  "browser": "156.0.8078.129",
+  "protocolVersion": "2026-01-26",
+  "previews": [
+    {
+      "view": "workspace",
+      "viewport": {
+        "width": 960,
+        "height": 620
+      },
+      "theme": "light",
+      "screenshot": "workspace-desktop.png",
+      "sourcePath": "packages/gateway/ui/workspace.html",
+      "sourceSha256": "208d2fc8364e9fb0c6291430602ed37f70dd1ef748824f8a1dd9a4d929f6e2b0",
+      "checks": [
+        "host initialization",
+        "explicit tool refresh",
+        "safe-area layout and dynamic resize",
+        "no horizontal overflow",
+        "teardown acknowledgment and hidden snapshot",
+        "no page errors",
+        "no network requests"
+      ]
+    },
+    {
+      "view": "workspace",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "dark",
+      "screenshot": "workspace-mobile.png",
+      "sourcePath": "packages/gateway/ui/workspace.html",
+      "sourceSha256": "208d2fc8364e9fb0c6291430602ed37f70dd1ef748824f8a1dd9a4d929f6e2b0",
+      "checks": [
+        "host initialization",
+        "explicit tool refresh",
+        "safe-area layout and dynamic resize",
+        "no horizontal overflow",
+        "teardown acknowledgment and hidden snapshot",
+        "no page errors",
+        "no network requests"
+      ]
+    },
+    {
+      "view": "devices",
+      "viewport": {
+        "width": 960,
+        "height": 620
+      },
+      "theme": "light",
+      "screenshot": "devices-desktop.png",
+      "sourcePath": "packages/gateway/ui/devices.html",
+      "sourceSha256": "fcf0a2829f22beef11ddf57dc751c8f59898f8ff108d2fb8c19d4c9b8f7bb4f6",
+      "checks": [
+        "host initialization",
+        "explicit tool refresh",
+        "safe-area layout and dynamic resize",
+        "no horizontal overflow",
+        "teardown acknowledgment and hidden snapshot",
+        "no page errors",
+        "no network requests"
+      ]
+    },
+    {
+      "view": "devices",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "theme": "dark",
+      "screenshot": "devices-mobile.png",
+      "sourcePath": "packages/gateway/ui/devices.html",
+      "sourceSha256": "fcf0a2829f22beef11ddf57dc751c8f59898f8ff108d2fb8c19d4c9b8f7bb4f6",
+      "checks": [
+        "host initialization",
+        "explicit tool refresh",
+        "safe-area layout and dynamic resize",
+        "no horizontal overflow",
+        "teardown acknowledgment and hidden snapshot",
+        "no page errors",
+        "no network requests"
+      ]
+    }
+  ]
+}

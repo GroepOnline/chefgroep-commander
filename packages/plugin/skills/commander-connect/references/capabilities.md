@@ -46,21 +46,21 @@ not separate execution authority or proof of a functioning Antigravity account.
 
 ## Diagnose the missing layer
 
-| Observation                                | Next check                                                                                                                                                                    |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `401` or OAuth challenge                   | Inspect the advertised resource metadata and existing connection's grant. Preserve resource/issuer equality; never paste credentials into package files.                      |
-| Discovery succeeds; execution denied       | Check the requested action's scope and device/workspace policy. Do not route the request to another device or downgrade authentication.                                       |
-| Tool missing from `tools/list`             | Compare the live runtime source and enabled optional provider/App features. Refresh the existing connection after an authorized server change; do not create a duplicate app. |
-| Tool returns data; no inline card          | Check advertised UI metadata, resource read and host MCP Apps support. Use text/structured content while reporting UI acceptance separately.                                  |
-| Card displays but refresh disabled         | Check `ui/initialize` protocol and the host's `serverTools` capability. The original tool result remains available in the conversation.                                       |
-| Recorded device appears but is unreachable | Inventory is last-known routing data. Use the selected device's harmless read to establish reachability; report the actual denial or transport failure.                       |
-| Tool timeout after an effect               | Read back operation/job state using its stable request identity before retrying. Do not interpret a timeout as proof of failure.                                              |
+| Observation                                | Next check                                                                                                                                                                                                                                               |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401` or OAuth challenge                   | Verify the protected resource matches the gateway's resource identity and the authorization-server issuer matches its discovery metadata. Resource and issuer may use different origins; preserve the existing grant.                                    |
+| Discovery succeeds; execution denied       | Check the requested action's scope and device/workspace policy. Do not route the request to another device or downgrade authentication.                                                                                                                  |
+| Tool missing from `tools/list`             | Compare the live runtime source and enabled optional provider/App features. Refresh the existing connection after an authorized server change; do not create a duplicate app.                                                                            |
+| Tool returns data; no inline card          | Check advertised UI metadata, resource read and host MCP Apps support. Use text/structured content while reporting UI acceptance separately.                                                                                                             |
+| Card displays but refresh disabled         | Check `ui/initialize` protocol and the host's `serverTools` capability. The original tool result remains available in the conversation.                                                                                                                  |
+| Recorded device appears but is unreachable | Inventory is last-known routing data. Use the selected device's harmless read to establish reachability; report the actual denial or transport failure.                                                                                                  |
+| Tool timeout after an effect               | When a job_id was returned, read it with machine.job get on the same device/session. Retain the request_id for reconciliation; it is not a supported job lookup key. Without a known job, report the outcome as unknown and do not duplicate the effect. |
 
 ## Acceptance evidence
 
 Record the existing connection identity, source/runtime identity when returned,
-observation time, advertised tool/resource names, and the one selected-device
-read. Add separate outcomes for resource retrieval, host handshake, refresh and
+observation time, advertised tool/resource names and an authenticated gateway
+read. For device-targeted work, include the explicit target and its harmless read. Add separate outcomes for resource retrieval, host handshake, refresh and
 teardown when the intended host is available. Redact secrets and private contents.
 Protocol fixtures prove source behavior; they do not prove account consent,
 mobile rendering, a fleet rollout or successful revocation.

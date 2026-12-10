@@ -174,7 +174,9 @@ test('native stream identifies entryfiles despite helpers, identical titles, nes
   assert.equal(
     main(['--events', path.join(dir, 'events.jsonl'), '--json', json, '--summary', summary], {
       root: dir,
-      log: () => {},
+      log: () => {
+        // This fixture intentionally suppresses console output.
+      },
     }),
     0
   );
@@ -403,7 +405,12 @@ test('postprocessor rejects corrupt events without fallback or touching outputs;
   assert.equal(readFileSync(output, 'utf8'), 'preserve output');
   assert.equal(readFileSync(summary, 'utf8'), 'preserve summary');
   assert.throws(() =>
-    main(['--events', path.join(dir, 'missing'), '--json', output], { root: dir, log: () => {} })
+    main(['--events', path.join(dir, 'missing'), '--json', output], {
+      root: dir,
+      log: () => {
+        // This fixture intentionally suppresses console output.
+      },
+    })
   );
   symlinkSync(input, path.join(dir, 'symlink'));
   linkSync(input, path.join(dir, 'hardlink'));
