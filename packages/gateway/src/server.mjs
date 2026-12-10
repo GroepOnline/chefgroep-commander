@@ -1043,6 +1043,7 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
+  let runtimeClosing;
   const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
   const mcpSessionTtlMs =
     Number.isInteger(options.mcpSessionTtlMs) && options.mcpSessionTtlMs > 0
@@ -1453,6 +1454,11 @@ export function createGateway(options) {
         addr = requireDeviceAddress(args);
       } catch (err) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
+      }
+      // Force-closing sockets does not cancel a suspended handler. Stop here
+      // before it can admit work into a runtime that is being disposed.
+      if (runtimeClosing) {
+        return jsonRpcError(id, -32000, 'Gateway is shutting down', { code: 'GATEWAY_CLOSING' });
       }
       if (addr.device_id !== deviceId) {
         if (name === 'machine.screenshot') {
@@ -2381,6 +2387,12 @@ export function createGateway(options) {
       return;
     }
 
+    if (runtimeClosing) {
+      res.writeHead(503, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'Gateway is shutting down', code: 'GATEWAY_CLOSING' }));
+      return;
+    }
+
     let msg;
     try {
       msg = JSON.parse(raw || '{}');
@@ -2540,7 +2552,6 @@ export function createGateway(options) {
   });
 
   const extraServers = [];
-  let runtimeClosing;
   function closeRuntime() {
     if (runtimeClosing) return runtimeClosing;
     runtimeClosing = (async () => {

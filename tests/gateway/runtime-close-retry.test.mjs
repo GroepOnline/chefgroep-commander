@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import os from 'node:os';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { RemoteDeviceRouter } from '../../packages/gateway/src/remote-router.mjs';
@@ -93,5 +94,25 @@ test('gateway clears sessions and settles every disposer once, even after synchr
     await assert.rejects(gateway.close(), checkFailure);
   }
   assert.deepEqual(disposed, ['runner', 'native', 'supervisor']);
+  assert.equal(gateway.sessionCount(), 0);
+});
+
+test('gateway does not admit a buffered initialization after close starts', async () => {
+  const gateway = createGateway({ deviceId: 'dev_teardown', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const req = new PassThrough();
+  req.method = 'POST';
+  req.url = '/mcp';
+  req.headers = { host: '127.0.0.1', 'content-type': 'application/json', accept: 'application/json' };
+  req.socket = { localAddress: '127.0.0.1', remoteAddress: '127.0.0.1' };
+  const reply = Promise.withResolvers();
+  let status;
+  gateway.server.emit('request', req, {
+    writeHead(code) { status = code; },
+    end() { reply.resolve(status); },
+  });
+  const closed = gateway.close();
+  req.end(Buffer.from(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })));
+  await closed;
+  assert.equal(await reply.promise, 503);
   assert.equal(gateway.sessionCount(), 0);
 });
