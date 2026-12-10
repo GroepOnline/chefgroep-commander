@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "cf56b5fd3c53610fc0613949636888f32a91dbf53ed6c1f093a7c369bea22d25",
+  "input_sha256": "1a377a2111ace5835e07daa1a0b6277631282bf1dad79d9f740c7abf0d3a29ec",
   "source_files": 178,
-  "test_files": 229,
+  "test_files": 231,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1231,6 +1231,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/app-bridge-lifecycle.test.mjs",
+      "label": "gateway/app-bridge-lifecycle.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/app-bridge-lifecycle.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/app-package.test.mjs",
       "label": "gateway/app-package.test.mjs",
       "kind": "test",
@@ -1475,6 +1483,14 @@
       "label": "gateway/run-audit.test.mjs",
       "kind": "test",
       "source": "tests/gateway/run-audit.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "label": "gateway/runtime-close-retry.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/runtime-close-retry.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3076,7 +3092,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1243
+          "line": 1244
         }
       ]
     },
@@ -4701,6 +4717,22 @@
         {
           "path": "tests/gateway/run-audit.test.mjs",
           "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 6
         }
       ]
     },

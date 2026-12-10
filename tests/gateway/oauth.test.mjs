@@ -1074,6 +1074,7 @@ test('JWT critical extensions and malformed tokens are rejected before JWKS egre
     { crit: null },
     { b64: false },
     { kid: 42 },
+    { kid: '' },
   ];
   for (const header of headers) {
     const token = signRs256(jwtClaims(), pair.privateKey, { kid: pair.kid, header });

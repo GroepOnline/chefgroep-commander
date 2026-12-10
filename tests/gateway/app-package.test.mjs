@@ -30,7 +30,11 @@ test('plugin packaging emits only first-party remote wiring and preserves existi
   for (const name of PLUGIN_SKILLS) {
     const skill = path.join(output, 'skills', name, 'SKILL.md');
     assert.match(fs.readFileSync(skill, 'utf8'), new RegExp(`^---\\nname: ${name}\\n`));
-    for (const relative of ['references/verification.md', 'agents/openai.yaml']) {
+    for (const relative of [
+      'references/verification.md',
+      'agents/openai.yaml',
+      ...(name === 'commander-connect' ? ['references/capabilities.md'] : []),
+    ]) {
       const source = new URL(`../../packages/plugin/skills/${name}/${relative}`, import.meta.url);
       assert.deepEqual(
         fs.readFileSync(path.join(output, 'skills', name, relative)),
