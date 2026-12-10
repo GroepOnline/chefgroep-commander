@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "2b86b70602d7866f9b131001485d9998c8b69feba126e8ed6b05252b924c2a1d",
+  "input_sha256": "1a9abd496791265217a20551c85e104ee6767bc896209cd0d4492d43ac453f33",
   "source_files": 178,
-  "test_files": 230,
+  "test_files": 231,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1227,6 +1227,14 @@
       "label": "files/workspace-transaction.test.mjs",
       "kind": "test",
       "source": "tests/files/workspace-transaction.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/app-bridge-lifecycle.test.mjs",
+      "label": "gateway/app-bridge-lifecycle.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/app-bridge-lifecycle.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
