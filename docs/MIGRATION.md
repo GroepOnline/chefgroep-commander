@@ -123,8 +123,11 @@ silently chasing `releases/latest` would bypass both. The opt-in daily
 logs. User-scope activation installs missing unit files only when the artifact
 contains the complete update-check feature; existing masks and identical units
 are preserved. Unexpected unit drift blocks activation without overwriting
-operator files. Timer enablement is unchanged. To opt in to daily checks on that account, run
-`systemctl --user daemon-reload` then
+operator files. Timer enablement is unchanged. When activation preserved a
+mask, first run `systemctl --user unmask chefgroep-commander-update-check.service
+chefgroep-commander-update-check.timer` and rerun activation so the missing unit
+files are installed. To opt in to daily checks on that account, then run
+`systemctl --user daemon-reload` and
 `systemctl --user enable --now chefgroep-commander-update-check.timer`.
 Staging an artifact alone does not install these units; hosts owned by a system
 unit do not get a second user-level schedule. The daemon itself never phones GitHub — the README's
