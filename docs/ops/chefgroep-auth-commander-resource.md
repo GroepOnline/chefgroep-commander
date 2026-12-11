@@ -10,18 +10,18 @@ belong in git or chat.
 The public MCP URL is one string. It is the OAuth resource, the ChatGPT/Cursor
 connector URL, and the `aud` of every Commander access token.
 
-| Place | Variable or field | Example shape |
-| ----- | ----------------- | ------------- |
-| ChefGroep Auth | `COMMANDER_RESOURCE_URL` | `https://<public-host>/mcp` |
-| ChefGroep Auth resource id | `commander` (from `src/server/config.ts` when that env is set) | internal plane only |
-| ChefGroep Auth scopes | `commander:read`, `commander:execute` | already defined when the resource is registered |
-| Commander gateway | `COMMANDER_OAUTH_RESOURCE` | identical to `COMMANDER_RESOURCE_URL` |
-| Commander gateway | `COMMANDER_OAUTH_AUTHORIZATION_SERVER` | Auth origin, currently `https://auth.chefgroep.online` for the internal plane |
-| Commander gateway | `COMMANDER_OAUTH_INTROSPECTION_URL` | `{issuer}/v1/introspect` |
-| Commander gateway | `COMMANDER_OAUTH_SERVICE_TOKEN_FILE` | private file mode `0600` matching Auth `SERVICE_KEY_COMMANDER` (or the legacy `SERVICE_KEYS.commander` entry) |
-| Commander gateway | `COMMANDER_OAUTH_PLANE` | `internal` |
-| Commander browser | `COMMANDER_WEB_CLIENT_ID` | the exact owner-admitted interactive client id |
-| Commander browser | `COMMANDER_APP_DOMAIN` | the exact public HTTPS browser origin registered in the callback |
+| Place                      | Variable or field                                              | Example shape                                                                                                 |
+| -------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| ChefGroep Auth             | `COMMANDER_RESOURCE_URL`                                       | `https://<public-host>/mcp`                                                                                   |
+| ChefGroep Auth resource id | `commander` (from `src/server/config.ts` when that env is set) | internal plane only                                                                                           |
+| ChefGroep Auth scopes      | `commander:read`, `commander:execute`                          | already defined when the resource is registered                                                               |
+| Commander gateway          | `COMMANDER_OAUTH_RESOURCE`                                     | identical to `COMMANDER_RESOURCE_URL`                                                                         |
+| Commander gateway          | `COMMANDER_OAUTH_AUTHORIZATION_SERVER`                         | Auth origin, currently `https://auth.chefgroep.online` for the internal plane                                 |
+| Commander gateway          | `COMMANDER_OAUTH_INTROSPECTION_URL`                            | `{issuer}/v1/introspect`                                                                                      |
+| Commander gateway          | `COMMANDER_OAUTH_SERVICE_TOKEN_FILE`                           | private file mode `0600` matching Auth `SERVICE_KEY_COMMANDER` (or the legacy `SERVICE_KEYS.commander` entry) |
+| Commander gateway          | `COMMANDER_OAUTH_PLANE`                                        | `internal`                                                                                                    |
+| Commander browser          | `COMMANDER_WEB_CLIENT_ID`                                      | the exact owner-admitted interactive client id                                                                |
+| Commander browser          | `COMMANDER_APP_DOMAIN`                                         | the exact public HTTPS browser origin registered in the callback                                              |
 
 Do not put credentials, query strings or fragments on the resource URL. The
 development value historically used with Auth is
@@ -66,26 +66,44 @@ Never configure both.
 
 ## Packaged OAuth configuration for ChatGPT and Codex
 
-The first-party package generator defaults to plain Streamable HTTP wiring because
-existing deployments can use an ingress-managed bearer instead of OAuth. For a
-Commander endpoint with protected-resource metadata and ChefGroep Auth as its
-issuer, generate an explicitly scoped CIMD package:
+The first-party package generator defaults to plain Streamable HTTP wiring.
+Select an OAuth variant only after checking the exact protected-resource and
+authorization-server metadata. The current ChefAuth-compatible direct DCR
+variant reads at most 64 KiB of public JSON from standard input with two objects:
+`protectedResource` (the resource's public discovery response) and
+`authorizationServer` (the advertised issuer's public discovery response).
+
+Run from the repository root. Create the parent directory, not the package
+directory: the generator refuses to overwrite an existing package.
 
 ```sh
-node scripts/package-chatgpt-plugin.mjs --mcp-url https://commander-dev.chefgroep.online/mcp --out ./dist/new-commander-oauth-plugin --oauth-cimd
+mkdir -p ./dist
+node scripts/package-chatgpt-plugin.mjs --mcp-url https://YOUR_APPROVED_HOST/mcp --out ./dist/new-commander-dcr-plugin --oauth-dcr --oauth-metadata-stdin < ./verified-public-oauth-metadata.json
 ```
 
-`--oauth-cimd` adds OpenAI OAuth metadata to portable `mcp.json` with
-`auth.type=oauth`, `auth.client.mode=cimd`, `baseScopes=[commander:read]`, and
-`defaultScopes=[commander:read, commander:execute]`. It does not include a
-credential or change a gateway's runtime. Without the flag the generator
-preserves legacy wiring. Never request the union of issuer-wide scopes: the
-Commander resource accepts only its own scopes.
+The metadata must name the exact MCP resource, exactly one matching HTTPS
+issuer, and `commander:read`. For this Commander profile the issuer itself must
+also advertise `commander:read`; resource-side scopes alone cannot establish
+that a development or production issuer can grant it. The issuer must advertise authorization-code
+grants, S256, public-client token authentication and same-origin HTTPS
+authorization, token and registration endpoints. The package includes only
+the validated metadata fields, with `client.mode=dcr` and
+`defaultScopes=[commander:read]` in the OpenAI-specific server extension.
+It does not register an OAuth client, authorize a user, or deploy a gateway.
+This OpenAI-specific direct variant is not a strict vendor-neutral Agent
+Plugins manifest. Do not use it alongside a registered app ID or substitute
+it for the existing Marketplace app binding. Keep the metadata file free of
+credentials; it is not copied into the package.
+
+The legacy `--oauth-cimd` option preserves the existing plugin-level OpenAI
+compatibility overlay with read/execute defaults. Use it only where the actual
+issuer and client support CIMD. It does not add a server-level extension to
+the portable MCP file. Never request the union of issuer-wide scopes.
 
 ChefGroep Auth development includes the Codex client-ID and ephemeral loopback
 redirect support from
 [Auth PR #141](https://github.com/GroepOnline/chefgroep-auth/pull/141).
-ChatGPT Web has a *different* stable CIMD client and HTTPS redirect. The Auth
+ChatGPT Web has a _different_ stable CIMD client and HTTPS redirect. The Auth
 development preflight (`scripts/verify-codex-dev-authorize.py` in the Auth repo)
 checks a consent redirect but cannot prove user SSO, token exchange, MCP
 `initialize`, `tools/list`, or connected remote device routes. In a Codex app,
@@ -116,8 +134,8 @@ edge.
    the Auth origin.
 2. `POST /mcp` without a token is 401 with `WWW-Authenticate` containing
    `resource_metadata`.
-3. ChatGPT (once Auth still allows its CIMD id) can complete PKCE and call
-   `initialize`.
+3. ChatGPT (with a valid, explicitly admitted or dynamically registered client)
+   can complete PKCE and call `initialize`; verify the actual user consent.
 4. Operator `/` renders Dutch connect copy with that same MCP URL.
 
 Static bearer may remain configured for machine callers. It is a different
