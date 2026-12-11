@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "df838913947f25f9b600b92588682146046b748c521d5ba8b19a4a0a895e080d",
+  "input_sha256": "41eaabfd4f4ebcca54b43a949f3616b3181869ea3d2cc80ed131a9e0e903177e",
   "source_files": 178,
-  "test_files": 231,
+  "test_files": 232,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -651,6 +651,14 @@
       "label": "ci/codeql-upload-gate.test.mjs",
       "kind": "test",
       "source": "tests/ci/codeql-upload-gate.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/commander-dev-health.test.mjs",
+      "label": "ci/commander-dev-health.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/commander-dev-health.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2432,7 +2440,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 10
+          "line": 12
         }
       ]
     },
@@ -2444,7 +2452,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 89
         }
       ]
     },
@@ -2456,7 +2464,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 157
+          "line": 176
         }
       ]
     },
@@ -2468,7 +2476,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 12
         }
       ]
     },
@@ -2588,7 +2596,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 89
         }
       ]
     },
@@ -2600,7 +2608,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 89
         }
       ]
     },
