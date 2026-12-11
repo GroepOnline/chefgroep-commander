@@ -1,7 +1,8 @@
 # ChefGroep Commander - Devin Cloud repository blueprint
 # Migrates the settings-managed repo blueprint into git (SSOT). Keeps its
 # behaviors: LFS filter unset, FTS5 node assurance, mcp-cloudflare install,
-# filters+doctor on maintenance. No cross-repo network, no daemons, no deploys.
+# filters+doctor on maintenance. Uses a repo-scoped Node 22 lane instead of
+# mutating shared runtimes. No cross-repo network, no daemons, no deploys.
 runs-on: default
 initialize:
   - name: Disable executable git clean/process filters
@@ -9,44 +10,29 @@ initialize:
       set -euo pipefail
       cd "$(git rev-parse --show-toplevel)"
       bash scripts/cloud-agent-install.sh --git-filters-only
-  - name: Ensure the default node provides SQLite FTS5
+  - name: Prepare the repo-scoped Node 22 lane
     run: |
       set -euo pipefail
-      fts5_probe() {
-        "$1" -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")' >/dev/null 2>&1
-      }
-      if ! fts5_probe "$(command -v node)"; then
-        # The org blueprint installs an FTS5-capable Node at hostedtoolcache.
-        for candidate in /opt/hostedtoolcache/node/22.22.1/x64/bin/node "$HOME"/.local/bin/node; do
-          if [ -x "$candidate" ] && fts5_probe "$candidate"; then
-            mkdir -p "$HOME/.local/bin"
-            ln -sf "$candidate" "$HOME/.local/bin/node"
-            ln -sf "$(dirname "$candidate")/npm" "$HOME/.local/bin/npm" 2>/dev/null || true
-            ln -sf "$(dirname "$candidate")/npx" "$HOME/.local/bin/npx" 2>/dev/null || true
-            export PATH="$HOME/.local/bin:$PATH"
-            break
-          fi
-        done
-      fi
-      fts5_probe "$(command -v node)" || { echo "no FTS5-capable node on PATH" >&2; exit 1; }
-      node --version
-      if [ -n "${ENVRC:-}" ]; then printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$ENVRC"; fi
+      cd "$(git rev-parse --show-toplevel)"
+      bash scripts/cloud-agent-install.sh --node-only
   - name: Install jq >=1.7 (required by the repo test and prepush gates)
     run: |
       set -euo pipefail
-      mkdir -p "$HOME/.local/bin"
-      export PATH="$HOME/.local/bin:$PATH"
+      tools_bin="$HOME/.local/share/chefgroep-commander/tools-bin"
+      mkdir -p "$tools_bin"
+      export PATH="$tools_bin:$PATH"
       if ! jq --version 2>/dev/null | grep -qE '^jq-1\.(7|8|9|[0-9]{2,})'; then
-        curl -fsSL --retry 3 --connect-timeout 15 https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -o "$HOME/.local/bin/jq"
-        chmod +x "$HOME/.local/bin/jq"
+        curl -fsSL --retry 3 --connect-timeout 15 https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -o "$tools_bin/jq"
+        chmod +x "$tools_bin/jq"
       fi
       jq --version
-      if [ -n "${ENVRC:-}" ]; then printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$ENVRC"; fi
+      if [ -n "${ENVRC:-}" ]; then printf '%s\n' 'export PATH="$HOME/.local/share/chefgroep-commander/tools-bin:$PATH"' >> "$ENVRC"; fi
   - name: Install Node dependencies from the lockfiles
     run: |
       set -euo pipefail
       cd "$(git rev-parse --show-toplevel)"
-      node -e 'const m=process.versions.node.split(".").map(Number); if (m[0]<22||(m[0]===22&&m[1]<22)||(m[0]===22&&m[1]===22&&m[2]<1)) process.exit(2)'
+      export PATH="$HOME/.local/share/chefgroep-commander/node22-bin:$PATH"
+      node -e 'const m=process.versions.node.split(".").map(Number); if (m[0]!==22||m[1]<22||(m[1]===22&&m[2]<1)) process.exit(2)'
       HUSKY=0 npm ci --ignore-scripts --no-audit --no-fund
       npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       # --ignore-scripts skipped `prepare`: reinstall the Husky hooks explicitly
@@ -60,23 +46,41 @@ initialize:
       if [ -f rust-toolchain.toml ] && command -v rustup >/dev/null 2>&1; then
         rustup show
         cargo fetch --locked
+        cargo build --release --locked -p commanderd
       elif [ -f rust-toolchain.toml ]; then
         echo "rust-toolchain.toml present but rustup/cargo is missing" >&2
         exit 1
       fi
-maintenance:
-  - name: Restore FTS5 node path, filters and doctor without installs or network
+  - name: Validate the prepared cloud agent runtime
     run: |
       set -euo pipefail
-      export PATH="$HOME/.local/bin:$PATH"
-      if [ -n "${ENVRC:-}" ]; then
-        printf '%s\n' 'export PATH="$HOME/.local/bin:$PATH"' >> "$ENVRC"
-      fi
       cd "$(git rev-parse --show-toplevel)"
+      export PATH="$HOME/.local/share/chefgroep-commander/node22-bin:$PATH"
+      node scripts/cloud-agent-doctor.mjs --build
+maintenance:
+  - name: Restore the repo-scoped Node lane and git filters without network
+    run: |
+      set -euo pipefail
+      cd "$(git rev-parse --show-toplevel)"
+      lane="$HOME/.local/share/chefgroep-commander/node22-bin"
+      if [ ! -x "$lane/node" ]; then
+        echo "missing Commander Node 22 lane; rerun repository initialize" >&2
+        exit 1
+      fi
+      export PATH="$lane:$PATH"
+      node -e 'const m=process.versions.node.split(".").map(Number); if (m[0]!==22||m[1]<22||(m[1]===22&&m[2]<1)) process.exit(2)'
       bash scripts/cloud-agent-install.sh --git-filters-only
       node -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")'
       node --version
+      node scripts/cloud-agent-doctor.mjs --build
 knowledge:
+  - name: node
+    contents: |
+      Commander requires Node 22.22.1+ with node:sqlite FTS5. In shared
+      multi-repo cloud images, do not rewrite /opt/hostedtoolcache or assume
+      bare `node` is Node 22; other repositories can require another major.
+      Use the repo-scoped lane for Commander commands:
+      export PATH="$HOME/.local/share/chefgroep-commander/node22-bin:$PATH"
   - name: lint
     contents: |
       npm run lint (ESLint + repo policy checks). npm run typecheck and

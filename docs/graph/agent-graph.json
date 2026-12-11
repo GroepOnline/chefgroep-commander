@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "75748e91c44cbd97ce52e89261e173ca1246b47a18cb9971280d6b1a40f1f431",
+  "input_sha256": "1a9abd496791265217a20551c85e104ee6767bc896209cd0d4492d43ac453f33",
   "source_files": 178,
-  "test_files": 229,
+  "test_files": 231,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1231,6 +1231,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/app-bridge-lifecycle.test.mjs",
+      "label": "gateway/app-bridge-lifecycle.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/app-bridge-lifecycle.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/app-package.test.mjs",
       "label": "gateway/app-package.test.mjs",
       "kind": "test",
@@ -1475,6 +1483,14 @@
       "label": "gateway/run-audit.test.mjs",
       "kind": "test",
       "source": "tests/gateway/run-audit.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "label": "gateway/runtime-close-retry.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/runtime-close-retry.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2428,7 +2444,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 68
+          "line": 70
         }
       ]
     },
@@ -2440,7 +2456,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 151
+          "line": 157
         }
       ]
     },
@@ -2452,7 +2468,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 68
+          "line": 70
         }
       ]
     },
@@ -2572,7 +2588,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 68
+          "line": 70
         }
       ]
     },
@@ -2584,7 +2600,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 68
+          "line": 70
         }
       ]
     },
@@ -3076,7 +3092,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1240
+          "line": 1244
         }
       ]
     },
@@ -4701,6 +4717,22 @@
         {
           "path": "tests/gateway/run-audit.test.mjs",
           "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 6
         }
       ]
     },

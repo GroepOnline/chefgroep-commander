@@ -43,37 +43,55 @@ if [ "${1:-}" = "--git-filters-only" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 1. Ensure the default `node` on PATH has SQLite FTS5.
+# 1. Ensure Commander's Node 22 lane has SQLite FTS5.
 #
 # Commander's audit store (packages/audit) and embedded search rely on the
 # node:sqlite FTS5 virtual table. Cursor's bundled /exec-daemon/node is built
 # without FTS5, and at agent runtime it is the first `node` on PATH, so tests
 # and the gateway audit path fail with "no such module: fts5". An official Node
-# build (installed via nvm) does include FTS5.
+# build does include FTS5.
 #
-# /usr/local/cargo/bin is the first PATH entry and precedes /exec-daemon (and it
-# is writable), so a node/npm/npx shim there becomes the default `node` for
-# agents without editing the platform-managed PATH. The shim is created
-# UNCONDITIONALLY (whenever an FTS5-capable build exists): during an environment
-# build the install phase can already resolve to the nvm build, but a freshly
-# booted agent resolves bare `node` to /exec-daemon/node, so the shim must be
-# baked into the snapshot regardless of what `node` resolves to right now.
+# The selected runtime is linked into a repo-scoped lane under the user's home
+# directory and prepended only for this install process. Do not rewrite shared
+# versioned toolchains or mirror Node into /usr/local/bin: multi-repo cloud
+# images can contain other repositories that require a different Node major.
+# Cursor's single-repo image is the one exception that still needs a global
+# /usr/local/cargo/bin shim, because its committed start command puts that
+# directory first on PATH before the doctor runs.
 # ---------------------------------------------------------------------------
 node_has_fts5() {
   "$1" -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")' >/dev/null 2>&1
 }
 
+node_is_supported() {
+  if [ -z "${1:-}" ] || [ ! -x "$1" ]; then
+    return 1
+  fi
+  "$1" -e 'const [major,minor,patch]=process.versions.node.split(".").map(Number);process.exit(major===22&&(minor>22||(minor===22&&patch>=1))?0:1)' >/dev/null 2>&1 &&
+    node_has_fts5 "$1"
+}
+
 find_fts5_node() {
-  local nvm_dir="${NVM_DIR:-$HOME/.nvm}" candidate
+  local nvm_dir="${NVM_DIR:-$HOME/.nvm}" candidate current_node
   # Stay on Node 22, matching the repo's CI/runtime compatibility lane. Do not
-  # silently drift to a newer LTS just because Cursor updates its base image.
+  # silently drift to a newer LTS just because the base image does.
   while IFS= read -r candidate; do
-    [ -x "$candidate" ] || continue
-    if node_has_fts5 "$candidate"; then
+    if node_is_supported "$candidate"; then
       echo "$candidate"
       return 0
     fi
   done < <(find "$nvm_dir/versions/node" -mindepth 3 -maxdepth 3 -type f -path '*/v22.*/bin/node' -print 2>/dev/null | sort -Vr)
+  for candidate in /opt/hostedtoolcache/node/22.*/x64/bin/node; do
+    if node_is_supported "$candidate"; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  current_node="$(command -v node 2>/dev/null || true)"
+  if node_is_supported "$current_node"; then
+    echo "$current_node"
+    return 0
+  fi
   return 1
 }
 
@@ -81,11 +99,11 @@ ensure_fts5_node() {
   local found
   found="$(find_fts5_node || true)"
   if [ -n "$found" ]; then echo "$found"; return 0; fi
-  # Resilience against base-image drift: if no nvm-managed build has FTS5,
-  # install an official Node via nvm (needs egress to nodejs.org) and re-check.
+  # Resilience against base-image drift: if no usable build exists, install an
+  # official Node via nvm (needs egress to nodejs.org) and re-check.
   local nvm_dir="${NVM_DIR:-$HOME/.nvm}"
   if [ -s "$nvm_dir/nvm.sh" ]; then
-    echo "No FTS5-capable Node found; installing one via nvm..." >&2
+    echo "No FTS5-capable Node 22 found; installing one via nvm..." >&2
     # shellcheck disable=SC1091
     . "$nvm_dir/nvm.sh" >/dev/null 2>&1 || true
     nvm install 22 >/dev/null 2>&1 || true
@@ -93,67 +111,86 @@ ensure_fts5_node() {
   find_fts5_node || true
 }
 
+link_node_tools() {
+  local target_dir="$1" name
+  for name in node npm npx corepack; do
+    [ -e "$node_bin_dir/$name" ] || continue
+    if [ -w "$target_dir" ]; then
+      ln -sf "$node_bin_dir/$name" "$target_dir/$name"
+    elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+      sudo ln -sf "$node_bin_dir/$name" "$target_dir/$name"
+    else
+      return 1
+    fi
+  done
+}
+
+lane_dir="$HOME/.local/share/chefgroep-commander/node22-bin"
 shim_dir="/usr/local/cargo/bin"
 fts5_node="$(ensure_fts5_node)"
 if [ -z "${fts5_node:-}" ]; then
-  # Nothing to shim to. Only fatal if the current default also lacks FTS5.
-  if ! node_has_fts5 "$(command -v node)"; then
-    echo "ERROR: no FTS5-capable Node.js build found (needed by node:sqlite audit/search)." >&2
-    exit 1
-  fi
-else
-  node_bin_dir="$(dirname "$fts5_node")"
-  if [ -w "$shim_dir" ]; then
-    ln -sf "$node_bin_dir/node" "$shim_dir/node"
-    ln -sf "$node_bin_dir/npm" "$shim_dir/npm"
-    ln -sf "$node_bin_dir/npx" "$shim_dir/npx"
-    [ -e "$node_bin_dir/corepack" ] && ln -sf "$node_bin_dir/corepack" "$shim_dir/corepack"
-    hash -r || true
-  elif ! node_has_fts5 "$(command -v node)"; then
-    echo "ERROR: FTS5 node found at $fts5_node but shim dir $shim_dir is not writable." >&2
-    exit 1
-  fi
+  echo "ERROR: no supported Node 22.22.1+ build with SQLite FTS5 found." >&2
+  exit 1
+fi
+resolved_node="$(readlink -f "$fts5_node" 2>/dev/null || true)"
+if [ -n "$resolved_node" ] && [ -x "$resolved_node" ]; then
+  fts5_node="$resolved_node"
 fi
 
-if ! node_has_fts5 "$(command -v node)"; then
-  echo "ERROR: default node ($(command -v node), $(node -v)) still lacks SQLite FTS5." >&2
+node_bin_dir="$(dirname "$fts5_node")"
+if [ -L "$lane_dir" ]; then
+  rm -f "$lane_dir"
+fi
+mkdir -p "$lane_dir"
+link_node_tools "$lane_dir" || {
+  echo "ERROR: could not prepare repo-scoped Node lane $lane_dir." >&2
+  exit 1
+}
+export PATH="$lane_dir:$PATH"
+hash -r || true
+
+if [ -d /exec-daemon ] || [ "${COMMANDER_CLOUD_AGENT_GLOBAL_NODE_SHIM:-}" = 1 ]; then
+  if [ ! -d "$shim_dir" ] && ! mkdir -p "$shim_dir" 2>/dev/null; then
+    if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+      sudo mkdir -p "$shim_dir"
+    else
+      echo "ERROR: Cursor requires a writable global Node shim dir at $shim_dir." >&2
+      exit 1
+    fi
+  fi
+  link_node_tools "$shim_dir" || {
+    echo "ERROR: Cursor requires a writable global Node shim dir at $shim_dir." >&2
+    exit 1
+  }
+fi
+
+if ! node_is_supported "$(command -v node)"; then
+  echo "ERROR: default node ($(command -v node), $(node -v)) is not supported Node 22 with SQLite FTS5." >&2
   exit 1
 fi
 echo "node: $(command -v node) $(node -v) (SQLite FTS5 available)"
 
 # ---------------------------------------------------------------------------
-# 1b. Mirror the FTS5 node into a system bin dir on the sanitized subprocess
-# PATH. packages/targets spawns workload-grant helpers (`#!/usr/bin/env node`)
-# with a scrubbed PATH of /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:
-# /sbin:/bin (packages/targets/src/grants.js). /usr/local/cargo/bin is not on
-# that list, so without a node there those helpers fail with exit-127 and the
-# tests/targets grant-broker suite fails. /usr/local/bin is on that PATH.
+# 1b. Verify the same runtime is visible to sanitized workload-grant helpers.
+# packages/targets prepends dirname(process.execPath) to the fixed system PATH
+# for those helpers, so no Node mirror in /usr/local/bin is required or desired.
 # ---------------------------------------------------------------------------
-if [ -n "${fts5_node:-}" ]; then
-  mirror_dir_node="$(dirname "$fts5_node")"
-  mirror_into_usr_local_bin() {
-    local name
-    for name in node npm npx; do
-      [ -e "$mirror_dir_node/$name" ] || continue
-      if [ -w /usr/local/bin ]; then
-        ln -sf "$mirror_dir_node/$name" "/usr/local/bin/$name"
-      elif command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
-        sudo ln -sf "$mirror_dir_node/$name" "/usr/local/bin/$name"
-      fi
-    done
-  }
-  mirror_into_usr_local_bin || true
-fi
-sanitized_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+system_helper_path="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+sanitized_path="$node_bin_dir:$system_helper_path"
 sanitized_node_has_fts5() {
   env -i PATH="$sanitized_path" node -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")' >/dev/null 2>&1
 }
 
 if ! sanitized_node_has_fts5; then
-  echo "ERROR: sanitized subprocess PATH node must provide SQLite FTS5 for packages/targets grant helpers." >&2
+  echo "ERROR: runtime-qualified helper PATH node must provide SQLite FTS5 for packages/targets grant helpers." >&2
   exit 1
 fi
 echo "sanitized node: $(env -i PATH="$sanitized_path" sh -c 'command -v node') $(env -i PATH="$sanitized_path" node -v) (SQLite FTS5 available)"
+
+if [ "${1:-}" = "--node-only" ]; then
+  echo "ChefGroep Commander Node lane complete: $lane_dir"
+  exit 0
+fi
 
 # ---------------------------------------------------------------------------
 # 2. Install Node dependencies from the lockfile.

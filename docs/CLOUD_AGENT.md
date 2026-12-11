@@ -11,7 +11,7 @@ Feature branches that change dependencies or `rust-toolchain.toml` should rerun 
 ## Required invariants
 
 1. The default agent Node is Node 22.22.1+ and supports SQLite FTS5 through `node:sqlite`.
-2. The sanitized helper PATH used by `packages/targets` also resolves Node 22.22.1+ with FTS5.
+2. Workload-grant helpers launched by `packages/targets` resolve the same Node 22.22.1+ runtime with FTS5, without requiring a shared system Node shim.
 3. `npm ci` has completed from the committed lockfile.
 4. `cargo metadata --locked` succeeds with the branch-selected toolchain.
 5. `target/release/commanderd` exists and is executable after install.
@@ -60,11 +60,13 @@ Do not export `COMMANDER_*` variables globally before `npm test`. Gateway servic
 
 ## Node and FTS5
 
-Cursor's `/exec-daemon/node` may not include SQLite FTS5. The install therefore selects an official nvm-managed Node 22 build, mirrors it into `/usr/local/cargo/bin` for the normal agent PATH, and mirrors Node/npm/npx into `/usr/local/bin` for the sanitized helper PATH.
+Cursor's `/exec-daemon/node` may not include SQLite FTS5. The install therefore selects an official Node 22 build, links it into the repo-scoped lane `~/.local/share/chefgroep-commander/node22-bin`, and uses that lane for the install process. On Cursor's single-repo image it also mirrors the lane into `/usr/local/cargo/bin` because `.cursor/environment.json` puts that directory first during every boot. It does not mirror Node into `/usr/local/bin` or rewrite shared versioned toolchains; multi-repo cloud images can contain repositories that require another Node major.
+
+`packages/targets` prepends `dirname(process.execPath)` to the fixed system PATH used for workload-grant helpers. Helpers with `#!/usr/bin/env node` therefore resolve the exact runtime that launched Commander, while the user-managed ambient PATH stays scrubbed.
 
 The install deliberately targets the Commander-supported Node 22 line instead of `--lts`. The compatibility authority is currently **>=22.22.1 plus an explicit SQLite FTS5 probe**; a version string alone is not sufficient. This keeps Cloud Agents aligned with the CI/runtime contract even if another Node build lacks the required SQLite features.
 
-A missing or non-FTS5 Node on either PATH is a hard failure. Do not downgrade it to a warning; `packages/audit`, embedded search, and target grant helpers depend on this behavior.
+A missing or non-FTS5 Node on the agent or helper runtime path is a hard failure. Do not downgrade it to a warning; `packages/audit`, embedded search, and target grant helpers depend on this behavior.
 
 ## Native gateway
 

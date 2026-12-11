@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const requireBuild = process.argv.includes('--build');
-const sanitizedPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+const systemHelperPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+const sanitizedPath = `${path.dirname(process.execPath)}:${systemHelperPath}`;
 const MIN_NODE = { major: 22, minor: 22, patch: 1 };
 const checks = [];
 

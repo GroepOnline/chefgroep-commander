@@ -722,7 +722,7 @@ test('corrupt startup persistence keeps health alive and local execution fail-cl
   try {
     const healthResponse = await fetch(url.replace(/\/mcp$/, '/healthz'));
     const health = await healthResponse.json();
-    assert.equal(healthResponse.status, 200);
+    assert.equal(healthResponse.status, 503);
     assert.equal(health.status, 'unhealthy');
     assert.equal(health.runtime.persistence.runtime_ledger, 'corrupt');
     assert.ok(health.runtime.degraded_reasons.includes('runtime_initialization_failed'));
@@ -765,7 +765,7 @@ test('parseable-invalid startup persistence keeps health alive and local executi
   try {
     const healthResponse = await fetch(url.replace(/\/mcp$/, '/healthz'));
     const health = await healthResponse.json();
-    assert.equal(healthResponse.status, 200);
+    assert.equal(healthResponse.status, 503);
     assert.equal(health.ok, false);
     assert.equal(health.status, 'unhealthy');
     assert.equal(health.runtime.persistence.runtime_ledger, 'invalid');
