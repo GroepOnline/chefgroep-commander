@@ -53,9 +53,9 @@
   },
   "dependencies": {
     "@daytona/sdk": "0.238.0",
-    "@sentry/node": "10.76.2",
+    "@sentry/node": "11.23.0",
     "braces": "3.0.3",
-    "posthog-node": "5.38.0"
+    "posthog-node": "6.3.0"
   },
   "overrides": {
     "@opentelemetry/core": "2.10.0",
