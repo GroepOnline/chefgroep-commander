@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
+import { gitChildEnv } from '../packages/files/src/workspace-guard.js';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
@@ -132,7 +133,9 @@ function checkCargo() {
 }
 
 function checkGitFilters() {
-  const probe = run('git', ['config', '--null', '--show-scope', '--name-only', '--list']);
+  const probe = run('git', ['config', '--null', '--show-scope', '--name-only', '--list'], {
+    env: gitChildEnv(),
+  });
   if (probe.status !== 0) {
     return fail(
       'git-inspection-filters',

@@ -22,8 +22,13 @@ cd "$repo_root"
 # a different host configuration.
 # ---------------------------------------------------------------------------
 assert_safe_repository_git_filters() {
-  local config_entries
-  if ! config_entries="$(git config --show-scope --name-only --list 2>/dev/null)"; then
+  local config_entries key
+  local -a inspection_env=()
+  # Match workspace-guard's gitChildEnv before the repo Node runtime is installed.
+  for key in PATH HOME USER LOGNAME LANG LANGUAGE LC_ALL LC_CTYPE TZ TMPDIR SystemRoot SYSTEMROOT WINDIR COMSPEC PATHEXT TEMP TMP USERPROFILE HOMEDRIVE HOMEPATH; do
+    if [[ -v "$key" ]]; then inspection_env+=("$key=${!key}"); fi
+  done
+  if ! config_entries="$(env -i "${inspection_env[@]}" git config --show-scope --name-only --list 2>/dev/null)"; then
     echo "ERROR: unable to read git configuration; refusing unsafe workspace inspection." >&2
     return 1
   fi
