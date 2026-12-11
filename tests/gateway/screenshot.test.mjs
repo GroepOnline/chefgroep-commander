@@ -1224,6 +1224,13 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
           },
         };
       }
+      if (mode === 'hop-denied') {
+        return {
+          jsonrpc: '2.0',
+          id: message.id,
+          result: { isError: true, content: [], _meta: { 'mcp/www_authenticate': [secret] } },
+        };
+      }
       if (mode === 'invalid-result') {
         return {
           jsonrpc: '2.0',
@@ -1296,6 +1303,14 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
     assert.equal(portal.json.error.data.code, 'PORTAL_DENIED');
     assert.equal(portal.json.error.data.details, undefined);
     assert.equal(JSON.stringify(portal.json).includes(secret), false);
+
+    const denied = await post(url, initialized.sessionId, {
+      jsonrpc: '2.0', id: 29, method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'hop-denied' } },
+    });
+    assert.equal(denied.json.error.code, -32002);
+    assert.deepEqual(denied.json.error.data, { code: 'REMOTE_DEVICE_UNAVAILABLE' });
+    assert.equal(JSON.stringify(denied.json).includes(secret), false);
 
     const invalid = await post(url, initialized.sessionId, {
       jsonrpc: '2.0', id: 27, method: 'tools/call',
