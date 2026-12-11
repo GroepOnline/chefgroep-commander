@@ -201,7 +201,12 @@ test('OAuth discovery advertises conservative tool scopes and the ChatGPT compat
       params: { name: 'machine.run', arguments: { device_id: 'oauth-device' } },
     },
   });
-  assert.equal(denied.status, 403);
+  assert.equal(denied.status, 200);
+  const deniedBody = await denied.json();
+  assert.equal(deniedBody.id, 3);
+  assert.equal(deniedBody.result.isError, true);
+  assert.match(deniedBody.result._meta['mcp/www_authenticate'][0], /insufficient_scope/);
+  assert.match(deniedBody.result._meta['mcp/www_authenticate'][0], /resource_metadata=/);
 });
 
 test('static bearer discovery does not claim OAuth or unauthenticated access', async (t) => {
@@ -278,10 +283,11 @@ test('OAuth MCP sessions fail closed during introspection outages and recover wi
     (await request(f.url, { token, session, body: callTool('machine.devices') })).status,
     200
   );
-  assert.equal(
-    (await request(f.url, { token, session, body: callTool('machine.run') })).status,
-    403
-  );
+  const deniedRun = await request(f.url, { token, session, body: callTool('machine.run') });
+  assert.equal(deniedRun.status, 200);
+  const deniedRunBody = await deniedRun.json();
+  assert.equal(deniedRunBody.result.isError, true);
+  assert.match(deniedRunBody.result._meta['mcp/www_authenticate'][0], /insufficient_scope/);
 
   state = 'revoked';
   assert.equal((await request(f.url, { token, session, body: listTools })).status, 401);
@@ -438,6 +444,26 @@ test('read scope admits explicit readonly actions and rejects mutation before ro
     ['machine.task', 'start'],
     ['machine.job', 'cancel'],
     ['machine.lease', 'acquire'],
+  ]) {
+    const res = await request(f.url, {
+      token: 'reader',
+      session,
+      body: {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name, arguments: { device_id: 'remote-device', action } },
+      },
+    });
+    assert.equal(res.status, 200, `${name}/${action}`);
+    const body = await res.json();
+    assert.equal(body.id, 2, `${name}/${action}`);
+    assert.equal(body.result.isError, true, `${name}/${action}`);
+    assert.ok(Array.isArray(body.result._meta?.['mcp/www_authenticate']), `${name}/${action}`);
+    assert.match(body.result._meta['mcp/www_authenticate'][0], /insufficient_scope/);
+    assert.match(body.result._meta['mcp/www_authenticate'][0], /resource_metadata=/);
+  }
+  for (const [name, action] of [
     ['machine.workspace', 'unknown'],
     ['unknown.tool'],
   ]) {
@@ -455,6 +481,67 @@ test('read scope admits explicit readonly actions and rejects mutation before ro
     assert.match(res.headers.get('www-authenticate'), /insufficient_scope/);
   }
   assert.equal(forwarded.length, readonly.length);
+});
+
+test('tools/call insufficient scope returns JSON-RPC _meta["mcp/www_authenticate"] while non-tools/call and unauthenticated retain HTTP 401/403', async (t) => {
+  const f = await fixture(t, {
+    response: (token) => {
+      if (token === 'reader') return active('reader', 'commander:read');
+      if (token === 'no-read') return active('reader', 'commander:execute');
+      return { active: false };
+    },
+  });
+
+  // Unauthenticated request retains HTTP 401 with WWW-Authenticate header.
+  const unauth = await request(f.url, { body: initialize });
+  assert.equal(unauth.status, 401);
+  assert.match(unauth.headers.get('www-authenticate'), /resource_metadata=/);
+
+  // Token missing base commander:read retains HTTP 403.
+  const noRead = await request(f.url, { token: 'no-read', body: initialize });
+  assert.equal(noRead.status, 403);
+  assert.match(noRead.headers.get('www-authenticate'), /insufficient_scope/);
+
+  const session = await f.start('reader');
+
+  // tools/call with commander:read calling an execute tool returns HTTP 200 JSON-RPC
+  // tool-level challenge in _meta["mcp/www_authenticate"].
+  const toolDenied = await request(f.url, {
+    token: 'reader',
+    session,
+    body: {
+      jsonrpc: '2.0',
+      id: 42,
+      method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'oauth-device' } },
+    },
+  });
+  assert.equal(toolDenied.status, 200);
+  const toolBody = await toolDenied.json();
+  assert.equal(toolBody.jsonrpc, '2.0');
+  assert.equal(toolBody.id, 42);
+  assert.equal(toolBody.result.isError, true);
+  assert.equal(toolBody.result.content[0].type, 'text');
+  assert.match(toolBody.result.content[0].text, /commander:execute/);
+  const challenges = toolBody.result._meta?.['mcp/www_authenticate'];
+  assert.ok(Array.isArray(challenges) && challenges.length === 1);
+  assert.match(challenges[0], /insufficient_scope/);
+  assert.match(challenges[0], /resource_metadata=/);
+  assert.match(challenges[0], /scope="commander:read commander:execute"/);
+
+  // Non-tools/call method outside OAuth scope retains HTTP 403.
+  const nonToolDenied = await request(f.url, {
+    token: 'reader',
+    session,
+    body: {
+      jsonrpc: '2.0',
+      id: 43,
+      method: 'prompts/list',
+      params: {},
+    },
+  });
+  assert.equal(nonToolDenied.status, 403);
+  assert.match(nonToolDenied.headers.get('www-authenticate'), /insufficient_scope/);
 });
 
 test('introspection denies wrong resource, plane, expiry and malformed active results', async () => {
