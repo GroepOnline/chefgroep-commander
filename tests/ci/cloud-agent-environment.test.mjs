@@ -53,12 +53,36 @@ test('Devin blueprint keeps the Node 22 lane repo-scoped', () => {
   assert.doesNotMatch(blueprint, /export PATH="\$HOME\/\.local\/bin:\$PATH"/);
 });
 
-test('Cloud install clears system Git LFS filters so workspace inspect can run', () => {
-  assert.match(install, /disable_system_git_filters/);
+test('Cloud install validates repository Git filters without requiring host system config writes', () => {
+  assert.match(install, /assert_safe_repository_git_filters/);
   assert.match(install, /--git-filters-only/);
-  assert.match(install, /filter\.lfs\.clean/);
+  assert.match(install, /--show-scope --name-only --list/);
+  assert.match(install, /local\|worktree/);
+  assert.doesNotMatch(install, /git config --system --unset-all/);
   const doctor = fs.readFileSync(doctorPath, 'utf8');
   assert.match(doctor, /git-inspection-filters/);
+  assert.match(doctor, /--show-scope/);
+});
+
+test('git filter gate passes global LFS and fails closed on repository filters', (t) => {
+  for (const scope of ['global', 'local']) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), `commander-filter-${scope}-`));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    fs.copyFileSync(installPath, path.join(root, 'scripts/cloud-agent-install.sh'));
+    fs.chmodSync(path.join(root, 'scripts/cloud-agent-install.sh'), 0o755);
+    assert.equal(spawnSync('git', ['init', '-q', root]).status, 0);
+    const home = path.join(root, 'home');
+    fs.mkdirSync(path.join(home, 'xdg'), { recursive: true });
+    const env = { PATH: process.env.PATH ?? '', HOME: home, XDG_CONFIG_HOME: path.join(home, 'xdg') };
+    if (scope === 'global') {
+      fs.writeFileSync(path.join(home, '.gitconfig'), '[filter "lfs"]\n  clean = git-lfs clean -- %f\n  process = git-lfs filter-process\n');
+    } else {
+      assert.equal(spawnSync('git', ['-C', root, 'config', 'filter.lfs.clean', 'cat'], { env }).status, 0);
+    }
+    const result = spawnSync('bash', [path.join(root, 'scripts/cloud-agent-install.sh'), '--git-filters-only'], { env, encoding: 'utf8' });
+    assert.equal(result.status, scope === 'global' ? 0 : 1, `${scope}: ${result.stderr}${result.stdout}`);
+  }
 });
 
 test('Cloud doctor enforces engines.node 22.22.1+ on ambient and runtime-qualified helper PATH', () => {

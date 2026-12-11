@@ -13,31 +13,34 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
 # ---------------------------------------------------------------------------
-# 0. Disable executable Git filters in the effective config.
+# 0. Reject executable Git filters in repository config.
 #
-# packages/files workspace inspection rejects filter.*.clean/process,
-# including system Git LFS. Cursor's image ships LFS in /etc/gitconfig, which
-# makes `npm test`, pre-commit, and machine.workspace fail on Cloud Agents.
-# Clearing those system keys is host-state reconciliation, not a weakening of
-# the inspector: a workspace that still defines its own filters is rejected.
+# packages/files workspace inspection rejects filter.*.clean/process only when
+# the repository itself defines them (local or worktree scope). System/global
+# Git LFS filters are host configuration and must not fail cloud setup; shared
+# images can make /etc/gitconfig read-only, and other repositories may rely on
+# a different host configuration.
 # ---------------------------------------------------------------------------
-disable_system_git_filters() {
-  local key
-  for key in filter.lfs.clean filter.lfs.smudge filter.lfs.process filter.lfs.required; do
-    git config --system --unset-all "$key" >/dev/null 2>&1 || true
-    if command -v sudo >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
-      sudo git config --system --unset-all "$key" >/dev/null 2>&1 || true
-    fi
+assert_safe_repository_git_filters() {
+  local config_entries key
+  local -a inspection_env=()
+  # Match workspace-guard's gitChildEnv before the repo Node runtime is installed.
+  for key in PATH HOME USER LOGNAME LANG LANGUAGE LC_ALL LC_CTYPE TZ TMPDIR SystemRoot SYSTEMROOT WINDIR COMSPEC PATHEXT TEMP TMP USERPROFILE HOMEDRIVE HOMEPATH; do
+    if [[ -v "$key" ]]; then inspection_env+=("$key=${!key}"); fi
   done
-  if git config --null --name-only --list 2>/dev/null | tr '\0' '\n' | grep -qE '^filter\..*\.(clean|process)$'; then
-    echo "ERROR: effective git config still has executable clean/process filters (workspace inspect would fail)." >&2
-    git config --null --name-only --list 2>/dev/null | tr '\0' '\n' | grep -E '^filter\.' >&2 || true
+  if ! config_entries="$(env -i "${inspection_env[@]}" git config --show-scope --name-only --list 2>/dev/null)"; then
+    echo "ERROR: unable to read git configuration; refusing unsafe workspace inspection." >&2
     return 1
   fi
-  echo "git filters: no executable clean/process filters in effective config"
+  if printf '%s\n' "$config_entries" | grep -qE '^(local|worktree)[[:space:]]+filter\..*\.(clean|process)$'; then
+    echo "ERROR: repository git config has executable clean/process filters (workspace inspect would fail)." >&2
+    printf '%s\n' "$config_entries" | grep -E '^(local|worktree)[[:space:]]+filter\.' >&2 || true
+    return 1
+  fi
+  echo "git filters: no repository executable clean/process filters"
 }
 
-disable_system_git_filters
+assert_safe_repository_git_filters
 if [ "${1:-}" = "--git-filters-only" ]; then
   exit 0
 fi
