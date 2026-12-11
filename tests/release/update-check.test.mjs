@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { ALL_INACTIVE_SERVICE_SCOPE_FIXTURE, writeInstallerArtifact } from '../deploy/fixtures/installer-artifact.mjs';
 import {
   parseTag, compareSemver, readInstalledVersion, decideUpdate, pickAssets, hostNativeTarget,
 } from '../../deploy/linux/check-update.mjs';
@@ -102,3 +103,102 @@ test('update check timer does not start a login shell', () => {
   assert.match(unit, /^ExecStart=%h\/\.local\/share\/chefgroep-commander\/current\/deploy\/linux\/update\.sh --check$/m);
   assert.match(unit, /^SuccessExitStatus=3$/m);
 });
+
+test('activated user artifact supplies a disabled, runnable check-only timer', { skip: !hostNativeTarget() }, (t) => {
+  const root = fileURLToPath(new URL('../..', import.meta.url));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-installed-awareness-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const built = writeInstallerArtifact({ root, dir: home, sha: 'b'.repeat(40), manifest: { version: '0.3.8' } });
+  const units = path.join(home, '.config/systemd/user');
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  const target = hostNativeTarget();
+  assert.ok(target, 'fixture requires a supported Linux target');
+  const name = `chefgroep-commander-101e59f68860-${target}.tar.gz`;
+  const release = { tag_name: 'v0.3.9', assets: [name, `${name}.sha256`].map((name) => ({ name })) };
+  const env = {
+    PATH: `${bin}:${path.dirname(process.execPath)}:/usr/bin:/bin`,
+    HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'),
+    COMMANDER_TEST_ISOLATED: '1', COMMANDER_SERVICE_SCOPE_FIXTURE: ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+    COMMANDER_AUTO_UPDATE: '1', FAKE_RELEASE: JSON.stringify(release),
+  };
+  fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$HOME/gh.log"\nprintf "%s\\n" "$FAKE_RELEASE"\n', { mode: 0o700 });
+  fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho "$*" >> "$HOME/systemctl.log"; exit 1\n', { mode: 0o700 });
+  const args = [path.join(root, 'deploy/linux/install-artifact.sh'), `--artifact=${built.artifact}`, `--sha256=${built.hash}`, '--apply'];
+  const unitName = 'chefgroep-commander-update-check';
+  const unit = (ext) => path.join(units, `${unitName}.${ext}`);
+  const stage = spawnSync('bash', args, { env, encoding: 'utf8' });
+  assert.equal(stage.status, 0, stage.stderr);
+  assert.equal(fs.existsSync(unit('timer')), false, 'stage-only must not touch the running schedule');
+  const active = spawnSync('bash', [...args, '--activate'], { env, encoding: 'utf8' });
+  assert.equal(active.status, 0, active.stderr);
+  for (const ext of ['service', 'timer']) {
+    assert.equal(fs.readFileSync(unit(ext), 'utf8'), fs.readFileSync(path.join(root, 'deploy/linux', `${unitName}.${ext}`), 'utf8'));
+  }
+  assert.equal(fs.existsSync(path.join(units, 'timers.target.wants', `${unitName}.timer`)), false);
+  assert.equal(fs.existsSync(path.join(home, 'systemctl.log')), false);
+  const exec = fs.readFileSync(unit('service'), 'utf8').match(/^ExecStart=(%h\/\S+) (--check)$/m);
+  assert.ok(exec, 'installed service must invoke only the check');
+  const check = spawnSync(exec[1].replace('%h', home), [exec[2]], { env, encoding: 'utf8' });
+  assert.equal(check.status, 3, check.stderr);
+  assert.equal(JSON.parse(check.stdout).assets.tarball.name, name);
+  assert.equal(fs.readFileSync(path.join(home, 'gh.log'), 'utf8').trim(), 'api repos/GroepOnline/chefgroep-commander/releases/latest');
+  // The operator owns timer enablement. Re-activation must preserve an existing opt-in.
+  const wants = path.join(units, 'timers.target.wants');
+  fs.mkdirSync(wants);
+  const optedIn = path.join(wants, `${unitName}.timer`);
+  fs.symlinkSync(`../${unitName}.timer`, optedIn);
+  const again = spawnSync('bash', [...args, '--activate'], { env, encoding: 'utf8' });
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(fs.readlinkSync(optedIn), `../${unitName}.timer`);
+  assert.equal(fs.existsSync(path.join(home, 'systemctl.log')), false);
+});
+
+for (const kind of ['mask', 'custom-timer', 'custom-service', 'symlink']) {
+  test('activation preserves operator-controlled check units: ' + kind, { skip: !hostNativeTarget() }, (t) => {
+    const root = fileURLToPath(new URL('../..', import.meta.url));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-operator-unit-'));
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const built = writeInstallerArtifact({ root, dir: home, sha: 'c'.repeat(40) });
+    const units = path.join(home, '.config/systemd/user');
+    fs.mkdirSync(units, { recursive: true });
+    const bin = path.join(home, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\necho unexpected >> "$HOME/systemctl.log"; exit 1\n', { mode: 0o700 });
+    fs.writeFileSync(path.join(bin, 'gh'), '#!/bin/sh\necho unexpected >> "$HOME/gh.log"; exit 1\n', { mode: 0o700 });
+    const env = {
+      PATH: bin + ':' + path.dirname(process.execPath) + ':/usr/bin:/bin',
+      HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'),
+      COMMANDER_TEST_ISOLATED: '1', COMMANDER_SERVICE_SCOPE_FIXTURE: ALL_INACTIVE_SERVICE_SCOPE_FIXTURE,
+    };
+    const name = 'chefgroep-commander-update-check';
+    const timer = path.join(units, name + '.timer');
+    const service = path.join(units, name + '.service');
+    const target = kind === 'custom-service' ? service : timer;
+    const custom = '[Unit]\nDescription=Operator controlled\n';
+    const external = path.join(home, 'operator-unit');
+    if (kind === 'mask') fs.symlinkSync('/dev/null', target);
+    else if (kind === 'symlink') {
+      fs.writeFileSync(external, custom);
+      fs.symlinkSync(external, target);
+    } else fs.writeFileSync(target, custom);
+    const args = [path.join(root, 'deploy/linux/install-artifact.sh'), '--artifact=' + built.artifact, '--sha256=' + built.hash, '--apply', '--activate'];
+    const result = spawnSync('bash', args, { env, encoding: 'utf8' });
+    if (kind === 'mask') {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(fs.readlinkSync(timer), '/dev/null');
+      assert.ok(fs.existsSync(service), 'missing companion service must be installed');
+    } else {
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stderr, /refusing to overwrite operator-managed update unit/);
+      if (kind === 'symlink') {
+        assert.equal(fs.readlinkSync(target), external);
+        assert.equal(fs.readFileSync(external, 'utf8'), custom);
+      } else assert.equal(fs.readFileSync(target, 'utf8'), custom);
+      assert.equal(fs.existsSync(target === timer ? service : timer), false, 'preflight must not partially install the pair');
+      assert.equal(fs.existsSync(path.join(home, '.local/share/chefgroep-commander/current')), false);
+    }
+    assert.equal(fs.existsSync(path.join(home, 'systemctl.log')), false);
+    assert.equal(fs.existsSync(path.join(home, 'gh.log')), false);
+  });
+}

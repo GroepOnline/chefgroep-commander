@@ -137,6 +137,9 @@ test('install-artifact --apply on a system unit stages a release and skips the u
     assert.equal(fs.existsSync(path.join(layout.installRoot, 'releases', sha, 'release-manifest.json')), true);
     assert.equal(fs.existsSync(path.join(layout.home, '.config', 'systemd', 'user', 'chefgroep-commander.service')), false);
     assert.equal(fs.readFileSync(layout.envFile, 'utf8'), layout.envBody);
+    for (const ext of ['service', 'timer']) {
+      assert.equal(fs.existsSync(path.join(layout.home, '.config/systemd/user', `chefgroep-commander-update-check.${ext}`)), false);
+    }
     assert.equal(fs.readFileSync(layout.envFile, 'utf8').includes('COMMANDER_COMMANDERD_BIN='), false);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
