@@ -398,12 +398,6 @@ function sanitizeForwardedScreenshot(id, body, args) {
     const code = TYPED_CAPTURE_CODE_RE.test(typed) ? typed : 'SCREEN_CAPTURE_FAILED';
     return jsonRpcError(id, -32006, screenshotErrorMessage(code), { code });
   }
-  // The remote challenge belongs to the gateway hop, not the local caller.
-  if (body.result?.isError === true && body.result._meta?.['mcp/www_authenticate']) {
-    return jsonRpcError(id, -32002, 'Remote device unavailable', {
-      code: 'REMOTE_DEVICE_UNAVAILABLE',
-    });
-  }
   if (body.result) {
     try {
       const result = {
@@ -1488,6 +1482,12 @@ export function createGateway(options) {
                   timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
                 })
               : await hopRouter.forward(addr.device_id, msg);
+          // The remote challenge belongs to the gateway hop, not the local caller.
+          if (forwarded?.result?.isError === true && forwarded.result._meta?.['mcp/www_authenticate']) {
+            return jsonRpcError(id, -32002, 'Remote device unavailable', {
+              code: 'REMOTE_DEVICE_UNAVAILABLE',
+            });
+          }
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
           if (err instanceof GatewayForwardAuthError) {
