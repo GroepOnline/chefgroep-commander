@@ -505,7 +505,7 @@ test('CI validates pull requests without unsafe trigger or credential persistenc
 
 test('CodeQL prepares pinned Node before TypeScript extraction', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
-  const setup = codeql.indexOf('uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020');
+  const setup = codeql.indexOf('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
   const initialize = codeql.indexOf('uses: github/codeql-action/init@');
   assert.ok(setup >= 0 && setup < initialize, 'Node must be available before CodeQL extraction');
   assert.match(codeql.slice(setup, initialize), /node-version: '22\.23\.2'/);
