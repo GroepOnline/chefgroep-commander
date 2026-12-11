@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "ddb12ede631451eceb3d7f6bfcc9d43c369a6e3a4d3c8c905610f49773e855eb",
+  "input_sha256": "31118944602462ef03491b36947a34a026ca7a12e7949a8b79c9ac59de1553ff",
   "source_files": 178,
   "test_files": 232,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -3624,7 +3624,7 @@
       "evidence": [
         {
           "path": "scripts/package-chatgpt-plugin.mjs",
-          "line": 174
+          "line": 281
         }
       ]
     },
