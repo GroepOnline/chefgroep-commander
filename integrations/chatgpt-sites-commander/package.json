@@ -20,7 +20,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.70.2",
-    "@cloudflare/workers-types": "^5.20261104.1",
+    "@cloudflare/workers-types": "^5.20261201.1",
     "@openai/sites-vite-plugin": "0.2.0",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "22.20.7",
@@ -30,11 +30,11 @@
     "@vitejs/plugin-rsc": "^0.5.41",
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
-    "oxlint-tsgolint": "^7.0.2005",
+    "oxlint-tsgolint": "^7.0.2009",
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "^8.4.1",
-    "wrangler": "^4.157.0"
+    "wrangler": "^4.168.0"
   },
   "overrides": {
     "image-size": "2.0.3",
