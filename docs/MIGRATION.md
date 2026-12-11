@@ -126,7 +126,17 @@ are preserved. Unexpected unit drift blocks activation without overwriting
 operator files. Timer enablement is unchanged. When activation preserved a
 mask, first run `systemctl --user unmask chefgroep-commander-update-check.service
 chefgroep-commander-update-check.timer` and rerun activation so the missing unit
-files are installed. To opt in to daily checks on that account, then run
+files are installed.
+
+Before opting in, make sure `gh` can read this private repository from the
+user service, not just from your terminal. The service runs `update.sh --check`
+directly: a `GH_TOKEN` or `GITHUB_TOKEN` exported only in an interactive shell
+is not inherited. Use an existing `gh` login available noninteractively to the
+service account, or have your credential manager supply a read-only release
+credential through the unit’s optional `~/.config/chefgroep-commander/env`
+file. Keep that file readable only by its owner; never put tokens in the unit
+or repository. Without service authentication, the result is `unknown`, not
+“up to date.” To opt in to daily checks on that account, run
 `systemctl --user daemon-reload` and
 `systemctl --user enable --now chefgroep-commander-update-check.timer`.
 Staging an artifact alone does not install these units; hosts owned by a system
