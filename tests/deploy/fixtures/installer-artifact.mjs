@@ -27,6 +27,10 @@ export const ALL_INACTIVE_SERVICE_SCOPE_FIXTURE = JSON.stringify({
 // env, and the mode-sensitive executable/service pair used by reuse checks).
 const DEPLOY_FILES = [
   'chefgroep-commander.service',
+  'chefgroep-commander-update-check.service',
+  'chefgroep-commander-update-check.timer',
+  'update.sh',
+  'check-update.mjs',
   'doctor.sh',
   'ensure-runtime-env.mjs',
 ];
