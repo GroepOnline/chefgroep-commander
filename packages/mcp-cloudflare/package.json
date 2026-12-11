@@ -15,20 +15,20 @@
     "test": "node --test --test-reporter spec ../../tests/ingress/mcp-cloudflare.test.mjs"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.1",
-    "@modelcontextprotocol/server": "2.3.1",
-    "agents": "0.29.0",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.34.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "wrangler": "4.152.0"
+    "wrangler": "4.170.0"
   },
   "overrides": {
     "@hono/node-server": "2.1.6",
     "@modelcontextprotocol/client": "2.3.1",
     "@modelcontextprotocol/core": "2.3.1",
-    "@modelcontextprotocol/sdk": "1.32.1",
-    "@modelcontextprotocol/server": "2.3.1",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/server": "2.4.0",
     "hono": "4.13.16",
     "body-parser": "2.4.0",
     "fast-uri": "3.1.9",
