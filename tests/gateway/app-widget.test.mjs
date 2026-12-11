@@ -14,7 +14,11 @@ function widget(t) {
   const elements = new Map();
   const listeners = new Map();
   const parent = { postMessage: (message) => sent.push(message) };
-  const window = { parent, addEventListener: (name, fn) => listeners.set(name, fn) };
+  const window = {
+    parent,
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: (name) => listeners.delete(name),
+  };
   const element = (id) => {
     if (!elements.has(id))
       elements.set(id, {
@@ -67,7 +71,11 @@ test('widget initializes the standard host bridge and renders only parent result
   assert.equal(w.sent[0].method, 'ui/initialize');
   w.result(workspace, {});
   assert.equal(w.element('workspace').hidden, true);
-  w.message({ jsonrpc: '2.0', id: w.sent[0].id, result: {} });
+  w.message({
+    jsonrpc: '2.0',
+    id: w.sent[0].id,
+    result: { protocolVersion: '2026-01-26', hostCapabilities: { serverTools: {} } },
+  });
   await flush();
   assert.equal(w.sent[1].method, 'ui/notifications/initialized');
   w.result(workspace);
@@ -79,7 +87,11 @@ test('widget initializes the standard host bridge and renders only parent result
 
 test('widget refresh calls only the read-only inspector and reports failed refresh as stale', async (t) => {
   const w = widget(t);
-  w.message({ jsonrpc: '2.0', id: w.sent[0].id, result: {} });
+  w.message({
+    jsonrpc: '2.0',
+    id: w.sent[0].id,
+    result: { protocolVersion: '2026-01-26', hostCapabilities: { serverTools: {} } },
+  });
   await flush();
   w.result(workspace);
   const click = w.listeners.get('refresh:click')();
