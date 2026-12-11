@@ -2422,6 +2422,7 @@ export function createGateway(options) {
       return;
     }
 
+    let oauthToolChallenges = null;
     if (identity.kind === 'oauth') {
       const catalog = toolsList({ targetFabric, targetExecutionEnabled }).tools;
       if (appSurface) catalog.push(appSurface.tool);
@@ -2429,12 +2430,18 @@ export function createGateway(options) {
         if (!['request', 'notification'].includes(rpcKind(item))) continue;
         const scopes = requiredOAuthScopes(item, catalog);
         if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
+          const scopeString = (scopes || ['commander:read', 'commander:execute']).join(' ');
+          if (scopes && item.method === 'tools/call' && rpcKind(item) === 'request') {
+            if (!oauthToolChallenges) oauthToolChallenges = new Map();
+            oauthToolChallenges.set(item, scopeString);
+            continue;
+          }
           const error = new GatewayAuthenticationError(
             scopes ? 'insufficient scope' : 'unsupported OAuth operation',
             403,
             'insufficient_scope'
           );
-          error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
+          error.scope = scopeString;
           authFailure(error);
           return;
         }
@@ -2490,6 +2497,22 @@ export function createGateway(options) {
           -32600,
           'Only one initialize request is accepted per batch'
         );
+      }
+      const missingToolScope = oauthToolChallenges?.get(item);
+      if (missingToolScope) {
+        const toolName = typeof item.params?.name === 'string' ? item.params.name : 'tool';
+        return jsonRpcResult(item.id, {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Insufficient scope for ${toolName}: requires ${missingToolScope}`,
+            },
+          ],
+          _meta: {
+            'mcp/www_authenticate': [oauth.challenge('insufficient_scope', missingToolScope)],
+          },
+        });
       }
       try {
         if (
