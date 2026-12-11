@@ -1043,6 +1043,7 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
+  let runtimeClosing;
   const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
   const mcpSessionTtlMs =
     Number.isInteger(options.mcpSessionTtlMs) && options.mcpSessionTtlMs > 0
@@ -1454,6 +1455,11 @@ export function createGateway(options) {
       } catch (err) {
         return jsonRpcError(id, -32602, err.message, { code: err.code });
       }
+      // Force-closing sockets does not cancel a suspended handler. Stop here
+      // before it can admit work into a runtime that is being disposed.
+      if (runtimeClosing) {
+        return jsonRpcError(id, -32000, 'Gateway is shutting down', { code: 'GATEWAY_CLOSING' });
+      }
       if (addr.device_id !== deviceId) {
         if (name === 'machine.screenshot') {
           // ADR-0016: screen.capture is trusted-only, so its hop authenticates the
@@ -1476,6 +1482,12 @@ export function createGateway(options) {
                   timeoutMs: SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
                 })
               : await hopRouter.forward(addr.device_id, msg);
+          // The remote challenge belongs to the gateway hop, not the local caller.
+          if (forwarded?.result?.isError === true && forwarded.result._meta?.['mcp/www_authenticate']) {
+            return jsonRpcError(id, -32002, 'Remote device unavailable', {
+              code: 'REMOTE_DEVICE_UNAVAILABLE',
+            });
+          }
           return sanitizeForwarded ? sanitizeForwarded(id, forwarded, args) : forwarded;
         } catch (err) {
           if (err instanceof GatewayForwardAuthError) {
@@ -2127,14 +2139,28 @@ export function createGateway(options) {
     }
 
     if (url.pathname === '/healthz' && req.method === 'GET') {
-      const runtime = runtimeHealthSnapshot({
-        deviceId,
-        persistDir: options.persistDir || null,
-        nativeCommanderdPath,
-        startupError: runtimeStartupError,
-        nativeProbe: nativeCommanderdProbe,
+      let runtime;
+      try {
+        runtime = runtimeHealthSnapshot({
+          deviceId,
+          persistDir: options.persistDir || null,
+          nativeCommanderdPath,
+          startupError: runtimeStartupError,
+          nativeProbe: nativeCommanderdProbe,
+        });
+      } catch {
+        runtime = {
+          ok: false,
+          status: 'unhealthy',
+          execution_mode: 'compatibility',
+          degraded_reasons: ['runtime_health_probe_failed'],
+        };
+      }
+      res.writeHead(runtime.ok ? 200 : 503, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
       });
-      res.writeHead(200, { ...headers, 'Content-Type': 'application/json' });
       res.end(
         JSON.stringify({
           ok: runtime.ok,
@@ -2367,6 +2393,12 @@ export function createGateway(options) {
       return;
     }
 
+    if (runtimeClosing) {
+      res.writeHead(503, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify({ error: 'Gateway is shutting down', code: 'GATEWAY_CLOSING' }));
+      return;
+    }
+
     let msg;
     try {
       msg = JSON.parse(raw || '{}');
@@ -2396,6 +2428,7 @@ export function createGateway(options) {
       return;
     }
 
+    let oauthToolChallenges = null;
     if (identity.kind === 'oauth') {
       const catalog = toolsList({ targetFabric, targetExecutionEnabled }).tools;
       if (appSurface) catalog.push(appSurface.tool);
@@ -2403,12 +2436,18 @@ export function createGateway(options) {
         if (!['request', 'notification'].includes(rpcKind(item))) continue;
         const scopes = requiredOAuthScopes(item, catalog);
         if (!scopes || scopes.some((scope) => !identity.scopes.includes(scope))) {
+          const scopeString = (scopes || ['commander:read', 'commander:execute']).join(' ');
+          if (scopes && item.method === 'tools/call' && rpcKind(item) === 'request') {
+            if (!oauthToolChallenges) oauthToolChallenges = new Map();
+            oauthToolChallenges.set(item, scopeString);
+            continue;
+          }
           const error = new GatewayAuthenticationError(
             scopes ? 'insufficient scope' : 'unsupported OAuth operation',
             403,
             'insufficient_scope'
           );
-          error.scope = (scopes || ['commander:read', 'commander:execute']).join(' ');
+          error.scope = scopeString;
           authFailure(error);
           return;
         }
@@ -2464,6 +2503,22 @@ export function createGateway(options) {
           -32600,
           'Only one initialize request is accepted per batch'
         );
+      }
+      const missingToolScope = oauthToolChallenges?.get(item);
+      if (missingToolScope) {
+        const toolName = typeof item.params?.name === 'string' ? item.params.name : 'tool';
+        return jsonRpcResult(item.id, {
+          isError: true,
+          content: [
+            {
+              type: 'text',
+              text: `Insufficient scope for ${toolName}: requires ${missingToolScope}`,
+            },
+          ],
+          _meta: {
+            'mcp/www_authenticate': [oauth.challenge('insufficient_scope', missingToolScope)],
+          },
+        });
       }
       try {
         if (
@@ -2526,24 +2581,34 @@ export function createGateway(options) {
   });
 
   const extraServers = [];
-  let runtimeClosing;
   function closeRuntime() {
     if (runtimeClosing) return runtimeClosing;
     runtimeClosing = (async () => {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
-      await Promise.all(
+      const serverResults = await Promise.allSettled(
         [server, ...extraServers].map(
           (item) =>
             new Promise((resolve, reject) => {
+              item.closeIdleConnections?.();
               item.close((err) =>
                 err && err.code !== 'ERR_SERVER_NOT_RUNNING' ? reject(err) : resolve()
               );
+              item.closeAllConnections?.();
             })
         )
       );
-      await Promise.all([taskRunner.dispose?.(), nativeRunClient?.close?.()]);
-      taskSupervisor.dispose?.();
+      const disposerResults = await Promise.allSettled([
+        Promise.resolve().then(() => taskRunner.dispose?.()),
+        Promise.resolve().then(() => nativeRunClient?.close?.()),
+        Promise.resolve().then(() => taskSupervisor.dispose?.()),
+      ]);
+      mcpSessions.clear();
+      const failures = [...serverResults, ...disposerResults]
+        .filter((r) => r.status === 'rejected')
+        .map((r) => r.reason);
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, 'gateway runtime close failed');
     })();
     return runtimeClosing;
   }

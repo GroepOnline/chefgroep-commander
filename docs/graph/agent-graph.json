@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "71f50d3e8579fd701f6a69bc16133a64bfc0b2b9d9159d8eca422277a8cb1652",
+  "input_sha256": "41eaabfd4f4ebcca54b43a949f3616b3181869ea3d2cc80ed131a9e0e903177e",
   "source_files": 178,
-  "test_files": 229,
+  "test_files": 232,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -655,6 +655,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/commander-dev-health.test.mjs",
+      "label": "ci/commander-dev-health.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/commander-dev-health.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/commanderd-staging.test.mjs",
       "label": "ci/commanderd-staging.test.mjs",
       "kind": "test",
@@ -1231,6 +1239,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/app-bridge-lifecycle.test.mjs",
+      "label": "gateway/app-bridge-lifecycle.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/app-bridge-lifecycle.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/app-package.test.mjs",
       "label": "gateway/app-package.test.mjs",
       "kind": "test",
@@ -1475,6 +1491,14 @@
       "label": "gateway/run-audit.test.mjs",
       "kind": "test",
       "source": "tests/gateway/run-audit.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "label": "gateway/runtime-close-retry.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/runtime-close-retry.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2416,7 +2440,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 10
+          "line": 12
         }
       ]
     },
@@ -2428,7 +2452,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 89
         }
       ]
     },
@@ -2440,7 +2464,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 157
+          "line": 176
         }
       ]
     },
@@ -2452,7 +2476,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 12
         }
       ]
     },
@@ -2572,7 +2596,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 89
         }
       ]
     },
@@ -2584,7 +2608,7 @@
       "evidence": [
         {
           "path": "README.md",
-          "line": 70
+          "line": 89
         }
       ]
     },
@@ -3076,7 +3100,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1243
+          "line": 1244
         }
       ]
     },
@@ -3600,7 +3624,7 @@
       "evidence": [
         {
           "path": "scripts/package-chatgpt-plugin.mjs",
-          "line": 174
+          "line": 281
         }
       ]
     },
@@ -4701,6 +4725,22 @@
         {
           "path": "tests/gateway/run-audit.test.mjs",
           "line": 8
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/runtime-close-retry.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/runtime-close-retry.test.mjs",
+          "line": 6
         }
       ]
     },
