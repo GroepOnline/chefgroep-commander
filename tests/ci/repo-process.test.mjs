@@ -103,6 +103,7 @@ test('label sync retains private checkout read access alongside label writes', (
   assert.deepEqual(workflow.on.push.branches, ['main']);
   assert.equal(workflow.on.pull_request, undefined);
   assert.equal(workflow.on.pull_request_target, undefined);
+  assert.equal(workflow.concurrency['cancel-in-progress'], true);
   const checkout = workflow.jobs.sync.steps.find((step) =>
     step.uses?.startsWith('actions/checkout@')
   );

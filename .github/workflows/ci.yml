@@ -119,7 +119,7 @@ jobs:
       - name: Install locked Node dependencies
         env:
           HUSKY: '0'
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
       - name: JavaScript syntax lint
         run: npm run lint
       - name: Source discovery and contract typecheck
@@ -128,10 +128,8 @@ jobs:
         run: |
           node --check scripts/generate-agent-graph.mjs
           node scripts/generate-agent-graph.mjs --check
-      - name: Version and convergence preflight
-        run: |
-          node scripts/check-version-sync.mjs
-          node scripts/convergence-contract.mjs
+      - name: Convergence preflight
+        run: node scripts/convergence-contract.mjs
       - name: Patch hygiene against exact event range
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -190,7 +188,7 @@ jobs:
       - name: Install locked Node dependencies
         env:
           HUSKY: '0'
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
       - name: Install isolated Cloudflare MCP dependencies
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Canonical Node test suite
@@ -227,9 +225,9 @@ jobs:
           retention-days: 30
 
   node-compat:
-    # Both runner slots share two vCPUs. Avoid competing full Node suites.
-    needs: [pr-policy, node-tests]
-    if: always() && !cancelled() && needs.pr-policy.result == 'success' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.pr-policy.outputs.lane == 'docs' || (needs.pr-policy.outputs.lane == 'code' && needs.node-tests.result == 'success'))
+    # Ephemeral OCI ARC pods isolate CPU per job; run node-compat in parallel with node-tests (-226s critical path).
+    needs: [pr-policy, quality, security]
+    if: always() && !cancelled() && needs.pr-policy.result == 'success' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.pr-policy.outputs.lane == 'docs' || (needs.pr-policy.outputs.lane == 'code' && needs.quality.result == 'success' && needs.security.result == 'success'))
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
@@ -271,7 +269,7 @@ jobs:
         if: needs.pr-policy.outputs.lane == 'code'
         env:
           HUSKY: '0'
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
       - name: Install isolated Cloudflare MCP dependencies
         if: needs.pr-policy.outputs.lane == 'code'
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund

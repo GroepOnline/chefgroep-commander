@@ -65,6 +65,20 @@ jobs:
           set -euo pipefail
           # The ephemeral OCI image ships no GitHub CLI; installed in the prior step.
           gh --version
+          create_pr() {
+            gh pr create --repo "$GH_REPO" --base main --head "$BRANCH" \
+              --title "docs(graph): refresh source-derived Commander graph" \
+              --body 'Deterministically regenerated agent/module/tool/CI graph from current main. Review generated output and the static-source evidence before merging. This PR does not prove live connectivity, deployment, or release readiness. CI checks must run on its exact head; PRs created with GITHUB_TOKEN might require an authorized non-bot trigger.' \
+              --draft
+          }
+          ensure_pr() {
+            PR_NUMBER="$(gh pr list --repo "$GH_REPO" --state open --head "$BRANCH" --json number --jq '.[0].number // empty')"
+            if [ -n "$PR_NUMBER" ]; then
+              echo "Graph PR already open: #${PR_NUMBER}"
+            else
+              create_pr
+            fi
+          }
           node scripts/generate-agent-graph.mjs
           node scripts/generate-agent-graph.mjs --check
           git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
@@ -76,6 +90,7 @@ jobs:
           BRANCH="automation/commander-graph-${DIGEST}"
           if git -c credential.helper='!gh auth git-credential' ls-remote --exit-code --heads origin "refs/heads/${BRANCH}" >/dev/null; then
             echo "Graph branch already exists: ${BRANCH}; refusing to overwrite it."
+            ensure_pr
             exit 0
           fi
           git config user.name 'github-actions[bot]'
@@ -83,7 +98,4 @@ jobs:
           git checkout -b "$BRANCH"
           git commit -m "docs(graph): refresh source-derived agent and dependency graphs"
           git -c credential.helper='!gh auth git-credential' push origin "$BRANCH"
-          gh pr create --repo "$GH_REPO" --base main --head "$BRANCH" \
-            --title "docs(graph): refresh source-derived Commander graph" \
-            --body 'Deterministically regenerated agent/module/tool/CI graph from current main. Review generated output and the static-source evidence before merging. This PR does not prove live connectivity, deployment, or release readiness. CI checks must run on its exact head; PRs created with GITHUB_TOKEN might require an authorized non-bot trigger.' \
-            --draft
+          ensure_pr

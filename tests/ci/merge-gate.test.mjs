@@ -261,13 +261,13 @@ test('node compatibility gate proves the SQLite FTS5 capability Commander requir
   assert.match(compat, /FTS5_OK/);
 });
 
-test('full Node suites serialize and a skipped compatibility suite still blocks the merge gate', () => {
+test('parallel Node compatibility gate runs after quality+security and a skipped compatibility suite still blocks the merge gate', () => {
   const compat = jobBlock(workflow, 'node-compat');
-  // The compatibility suite runs after the primary suite, never beside it.
-  assert.match(compat, /^    needs: \[pr-policy, node-tests\]\s*$/m);
-  // A failed primary suite skips the compatibility rerun; the merge gate
+  // Ephemeral OCI ARC pods isolate CPU per job, so node-compat runs in parallel with node-tests.
+  assert.match(compat, /^    needs: \[pr-policy, quality, security\]\s*$/m);
+  // A failed quality/security gate skips the compatibility rerun; the merge gate
   // treats that skipped result as a block, so the PR still cannot merge.
-  assert.match(compat, /needs\.node-tests\.result == 'success'/);
+  assert.match(compat, /needs\.quality\.result == 'success' && needs\.security\.result == 'success'/);
   assert.match(compat, /needs\.pr-policy\.result == 'success'/);
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'code'/);
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'docs'/);
