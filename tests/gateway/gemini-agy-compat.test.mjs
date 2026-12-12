@@ -174,7 +174,11 @@ test('workspace MCP App widget handles ping, host theming, tool-input/cancelled,
     style: { setProperty: (k, v) => styles.set(k, v) },
   };
   const parent = { postMessage: (message) => sent.push(message) };
-  const window = { parent, addEventListener: (name, fn) => listeners.set(name, fn) };
+  const window = {
+    parent,
+    addEventListener: (name, fn) => listeners.set(name, fn),
+    removeEventListener: (name) => listeners.delete(name),
+  };
   const element = (id) => {
     if (!elements.has(id)) {
       elements.set(id, {
@@ -212,7 +216,8 @@ test('workspace MCP App widget handles ping, host theming, tool-input/cancelled,
     jsonrpc: '2.0',
     id: sent[0].id,
     result: {
-      hostCapabilities: { serverTools: false },
+      protocolVersion: '2026-01-26',
+      hostCapabilities: {},
       hostContext: {
         theme: 'dark',
         styles: { variables: { '--color-background-primary': '#111111' } },

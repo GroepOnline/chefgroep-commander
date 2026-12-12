@@ -34,6 +34,11 @@ most 1 MiB and cancelled on overflow, even without `Content-Length`. Responses
 remain streamed. Egress is only to the configured HTTPS `/mcp` URL, with
 redirects rejected and request/response headers allowlisted.
 
+## Local preview of the Sites bridge
+
+[See the locally rendered bridge landing page](docs/sites-bridge-landing-preview.png).
+This is an informational page for the private integration, not the Commander product UI, a hosted deployment, or proof that ChatGPT can sign in or call Commander.
+
 ## Local verification
 
 Requirements are the official Sites baseline: Node 22.13+ and Vite 8.

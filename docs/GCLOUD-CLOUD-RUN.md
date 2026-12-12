@@ -68,23 +68,47 @@ gcloud run services list \
   --quiet
 ```
 
-## Connecting Gemini WebApp & Antigravity (AGY)
+## Verify the intended remote MCP ingress
 
-1. Point your MCP client at `https://<CLOUD_RUN_URL>/mcp`.
-2. Generate a credential-free Antigravity / Gemini / ChatGPT / Codex plugin bundle:
+A Cloud Run service URL is not the public MCP resource unless its exact URL was
+admitted by the issuer. The sample manifest mounts a static bearer; that alone
+does not configure OAuth discovery or human consent.
+
+For the existing internal Commander app, keep its identity and configured URL.
+After the route owner has admitted the release and the stable hostname, run the
+credential-free preflight from the matching Commander checkout:
+
+```bash
+npm run verify:remote-mcp -- --internal-read-discovery
+```
+
+This checks `https://commander.chefgroep.online/mcp` against
+`https://auth.chefgroep.online`; it does not contact a substituted Cloud Run
+hostname. It checks discovery and anonymous denial, not consent or a device
+operation. For the actual client, use the redirect shown by the existing app,
+grant only `commander:read`, perform one authorized read, revoke the grant, and
+verify the next read is denied. Record the service revision/image digest and
+that client outcome separately. Do not register a second app or repoint dev.
+
+For a **different, separately admitted** gateway, the generic command below
+checks its own exact HTTPS resource and advertised read/execute metadata. It
+does not establish that the internal app or a Gemini client is connected.
+
+```bash
+npm run verify:remote-mcp -- https://<ADMITTED_GATEWAY_HOST>/mcp
+```
+
+If you need a separate, local Gemini/Antigravity client bundle for that
+admitted gateway, the existing packager remains available:
 
 ```bash
 node scripts/package-chatgpt-plugin.mjs \
-  --mcp-url https://<CLOUD_RUN_URL>/mcp \
+  --mcp-url https://<ADMITTED_GATEWAY_HOST>/mcp \
   --out ~/.gemini/config/plugins/chefgroep-commander
 ```
 
-3. Run the protocol canary against the authenticated endpoint (reading the token from `COMMANDER_MCP_TOKEN`, never CLI args):
+Packaging does not register a client, publish the app, or verify a connection.
 
-```bash
-node scripts/chatgpt-app-canary.mjs \
-  --url https://<CLOUD_RUN_URL>/mcp \
-  --device-id cloud-run-gateway \
-  --root /tmp/commander-workspace \
-  --out /tmp/cloud-run-canary.json
-```
+Do not pass either external URL to `scripts/chatgpt-app-canary.mjs`: its
+protocol client is deliberately limited to loopback HTTP. Use that canary
+against a local fixture only; it is not a remote browser acceptance test.

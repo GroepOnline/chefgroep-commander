@@ -36,7 +36,11 @@ service callers; it represents a different identity from OAuth users.
 The adapter requires `active: true`, a nonempty `sub`, matching `plane` and `aud`,
 a space-delimited `scope`, and an unexpired integer `exp` in Unix seconds. It
 introspects each request without caching success. Unavailable introspection returns
-503; invalid tokens return 401; insufficient scope returns 403. Discovery and the
+503; invalid tokens return 401. A request rejected for insufficient scope at the
+HTTP layer returns 403. If an authenticated `tools/call` reaches tool-specific scope
+validation, a denial instead returns HTTP 200 with `result.isError: true` and a
+challenge in `result._meta["mcp/www_authenticate"]`. Clients must check the tool
+result before treating HTTP 200 as success. Discovery and the
 401/403 challenge advertise the resource's protected-resource metadata URL at both
 `/.well-known/oauth-protected-resource` and `/.well-known/oauth-protected-resource/mcp`.
 

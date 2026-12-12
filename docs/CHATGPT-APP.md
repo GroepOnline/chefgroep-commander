@@ -1,15 +1,34 @@
 # Commander in ChatGPT
 
 The existing Streamable HTTP gateway has an optional MCP Apps workspace view.
-The inline card shows the selected device, workspace root, commit, dirty state
-and fingerprint. Refresh performs a read-only inspection. The same tools remain
-usable from clients that do not render UI.
+The workspace card shows the selected device, workspace root, commit, dirty state
+and fingerprint. The devices card shows the gateway's known inventory and route
+eligibility. Each card refreshes only its associated read-only tool. The same tools
+remain usable from clients that do not render UI.
 
 ## Actual ChatGPT web acceptance
 
 This document describes a **supported source contract**, not evidence that a human has successfully connected from an ordinary ChatGPT web conversation. The required ladder is: (1) verified HTTPS origin and OAuth protected-resource metadata, (2) matching issuer, signature verification (JWKS or the configured introspection path), audience and token scope, (3) authenticated MCP initialize/tool discovery, (4) explicit-device workspace inspection and bounded effect, (5) **real ChatGPT web consent, tool run, result, revoke and denied follow-up**. Record each layer against the exact source/runtime identity. A local mock, URL returning 200, advertised tool list or generated plugin package is not layer (5).
 
 Current work is tracked by [#55](https://github.com/GroepOnline/chefgroep-commander/issues/55), [#191](https://github.com/GroepOnline/chefgroep-commander/issues/191) and registered app-ID normalization [PR #223](https://github.com/GroepOnline/chefgroep-commander/pull/223). Consult their **live** statuses. End-to-end runbook: [Commander Operations](COMMANDER-OPERATIONS.md). Product UI behavior: [Product Experience](PRODUCT-EXPERIENCE.md).
+
+## No browser setup URL
+
+A registered MCP URL is a protocol endpoint, not an installation or browser
+setup link. A ChatGPT development app can have a website and an MCP URL but
+still offer no browser setup URL. Neither packaging nor publishing that
+development binding changes its hostname, runs OAuth consent, or admits a
+production resource. The operator console at `/app` is a separate browser
+surface, not a ChatGPT connector setup page.
+
+For a cutover, verify the approved production hostname resolves and serves
+the gateway, the anonymous MCP challenge points to its own protected-resource
+metadata, and **both** that resource and the expected production issuer
+advertise `commander:read`. A successful development probe cannot substitute
+for these checks. Only then update the existing app binding through its owner,
+test consent and one read-only `machine.devices` call in ordinary ChatGPT web,
+and verify revocation denies the next call before broader distribution.
+See [the resource contract](ops/chefgroep-auth-commander-resource.md).
 
 ## One ChatGPT connection, multiple Commander devices
 
@@ -78,10 +97,35 @@ The existing mixed-mode tools keep their names and schemas. Their annotations
 remain conservative across every available action. Mutation still goes through
 normal Commander capabilities, owner leases, fingerprints and task budgets.
 
-The resource is `ui://commander/workspace-v1.html` with MIME type
+The resources are `ui://commander/workspace-v1.html` and
+`ui://commander/devices-v1.html`, both with MIME type
 `text/html;profile=mcp-app`. Initialization advertises resources only while the
 feature is enabled. Resource reads pass through normal MCP authentication and
 accept only the registered URI. No filesystem resource URI is resolved.
+
+### MCP Apps bridge lifecycle
+
+Both standalone views negotiate UI protocol `2026-01-26` before enabling
+interaction. The host must positively advertise the `serverTools` capability;
+absence leaves the original tool result usable but disables refresh. Unknown
+protocol versions keep the conversation fallback. Host requests and app replies
+use separate ID spaces: a host request never settles an app request even if their
+IDs collide. Parent-frame identity is checked before accepting messages.
+
+The `ui/resource-teardown` request is acknowledged after pending request timers
+are cleared, pending calls rejected and controls disabled. `pagehide` performs
+the same cleanup without an unsolicited response. Late replies cannot revive the
+view. Host theme and finite, non-negative safe-area insets update dynamically;
+long device IDs wrap inside the mobile inventory table.
+
+The bundled `commander-connect` capability reference covers all eight base tools,
+the optional workspace inspector and two target tools, both UI resources, and
+the separate browser WebMCP route. These are source contracts; live deployment,
+account consent and real-host visual acceptance still require their own evidence.
+The focused regression suite is `tests/gateway/app-bridge-lifecycle.test.mjs`.
+
+Primary protocol reference:
+https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
 
 ## Package a configured endpoint
 
@@ -92,6 +136,13 @@ node scripts/package-chatgpt-plugin.mjs \
   --mcp-url https://YOUR_APPROVED_HOST/mcp \
   --out /existing/parent/commander-plugin
 ```
+
+For a direct OpenAI DCR configuration, use the opt-in `--oauth-dcr
+--oauth-metadata-stdin` variant documented in
+[the ChefAuth resource runbook](ops/chefgroep-auth-commander-resource.md).
+It validates the exact resource/issuer and requests only `commander:read`
+by default. It is separate from the existing registered Marketplace app
+and is not proof of account registration, user consent or invocation.
 
 The output directory must not already exist. The package includes portable
 `plugin.json`, `mcp.json` and a Codex compatibility manifest, without credentials,

@@ -12,6 +12,6 @@ Read the source revision of [`docs/CHATGPT-APP.md`](https://github.com/GroepOnli
 
 ## Runtime evidence
 
-Record the connection identity, advertised tools and explicit selected device/root. Verify an authenticated read and preserve any denial; package generation or app mapping alone is not live acceptance.
+Record the connection identity, advertised tools/resources and an authenticated capability or inventory read. For device-targeted work, also record the explicit selected device/root and harmless target read. Preserve any denial; package generation or app mapping alone is not live acceptance.
 
 Use tool names and required fields discovered from the authenticated connection. Keep credentials, full terminal dumps and private file contents out of the evidence. When live access is unavailable, report only source verification and the concrete missing connection or capability.

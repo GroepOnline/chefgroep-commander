@@ -51,3 +51,6 @@ worktrees/
 # Editor and IDE directories, never product source.
 .idea/
 .vscode/
+
+# Local DevEx gateway runtime state.
+.commander-dev/

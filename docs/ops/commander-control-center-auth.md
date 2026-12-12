@@ -127,6 +127,20 @@ The `ownerRepo` field records declared provenance, not verified repository
 ownership. A disabled client fails closed; the current API has no documented
 reenable operation.
 
+### Internal read-only pilot: preflight and acceptance
+
+After the ingress owner records the approved origin, immutable release and rollback target, run this from outside the ingress:
+
+```sh
+npm run verify:remote-mcp -- --internal-read-discovery
+```
+
+This credential-free preflight pins `https://commander.chefgroep.online/mcp` to `https://auth.chefgroep.online`. It checks gateway identity, both protected-resource metadata endpoints, internal authorization and token endpoints, advertised `commander:read`, PKCE and anonymous denial. It makes no client registration and accepts no token file. A pass establishes discovery, not a read grant or production deployment. The existing dev command and route are unchanged.
+
+For client acceptance, open the **existing** private Commander app in its intended ChatGPT workspace. Copy its exact redirect URI from that app’s admin page; neither the MCP URL nor a guessed callback is a browser setup link. With a read-only pilot user, complete consent on the internal issuer, initialize and list tools, select one admitted device and make one read-only call. Revoke that grant, then verify the same read is denied. Record the app ID, issuer, audience, returned scope, release identity and result, never tokens or authorization codes.
+
+If the pilot fails, stop new enrollment. Restore only the approved stable ingress/app configuration from its recorded preimage, revoke the pilot grant and recheck anonymous denial. Keep the existing dev hostname, route, clients and grants untouched.
+
 ## 3. Configure the gateway
 
 The plan's `commander_env` contains only nonsecret values:

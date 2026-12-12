@@ -127,7 +127,8 @@ function parseOAuthJwt(token) {
     !['RS256', 'ES256'].includes(parsed.header.alg) ||
     parsed.header.crit !== undefined ||
     parsed.header.b64 === false ||
-    (parsed.header.kid !== undefined && typeof parsed.header.kid !== 'string')
+    (parsed.header.kid !== undefined &&
+      (typeof parsed.header.kid !== 'string' || !parsed.header.kid))
   ) {
     // No critical JOSE extensions or unencoded JWT payloads are supported.
     // Reject these locally, before any request to the configured key endpoint.
@@ -140,17 +141,20 @@ function verificationKey(parsed, jwks) {
   const keys = Array.isArray(jwks?.keys)
     ? jwks.keys.filter((key) => key && typeof key === 'object' && !Array.isArray(key))
     : [];
-  const identified = parsed.header.kid !== undefined
-    ? keys.filter((key) => key.kid === parsed.header.kid)
-    : keys;
+  const identified =
+    parsed.header.kid !== undefined ? keys.filter((key) => key.kid === parsed.header.kid) : keys;
   if (parsed.header.kid !== undefined && identified.length === 0) {
     throw new UnknownSigningKeyError('unauthorized');
   }
-  const candidates = identified.filter((key) =>
-    (parsed.header.alg === 'RS256' ? key.kty === 'RSA' : key.kty === 'EC' && key.crv === 'P-256') &&
-    (key.alg === undefined || key.alg === parsed.header.alg) &&
-    (key.use === undefined || key.use === 'sig') &&
-    (key.key_ops === undefined || (Array.isArray(key.key_ops) && key.key_ops.includes('verify')))
+  const candidates = identified.filter(
+    (key) =>
+      key.d === undefined &&
+      (parsed.header.alg === 'RS256'
+        ? key.kty === 'RSA'
+        : key.kty === 'EC' && key.crv === 'P-256') &&
+      (key.alg === undefined || key.alg === parsed.header.alg) &&
+      (key.use === undefined || key.use === 'sig') &&
+      (key.key_ops === undefined || (Array.isArray(key.key_ops) && key.key_ops.includes('verify')))
   );
   // Key order must not select authority. Ignore encryption-only keys and refuse
   // ambiguous signing keys instead of accepting whichever appears first.
@@ -174,17 +178,24 @@ function claimsFromJwt(token, parsed, jwks, { resourceHref, issuer, plane, now }
   const exp = payload.exp;
   const nowSeconds = Math.floor(now() / 1000);
   if (
+    !Number.isSafeInteger(nowSeconds) ||
     payload.iss !== issuer ||
     !audienceMatches(payload.aud, resourceHref) ||
     payload.plane !== plane ||
     typeof payload.sub !== 'string' ||
+    payload.sub.trim().length === 0 ||
+    payload.sub !== payload.sub.trim() ||
     !Number.isSafeInteger(exp) ||
     exp <= nowSeconds ||
-    (payload.nbf !== undefined && (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds))
+    (payload.nbf !== undefined &&
+      (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds)) ||
+    (payload.iat !== undefined &&
+      (!Number.isSafeInteger(payload.iat) || payload.iat > nowSeconds)) ||
+    (payload.scope !== undefined && typeof payload.scope !== 'string')
   ) {
     throw new GatewayAuthenticationError('unauthorized');
   }
-  const scope = typeof payload.scope === 'string' ? payload.scope : '';
+  const scope = payload.scope ?? '';
   return identityFromClaims(
     {
       active: true,
@@ -379,12 +390,12 @@ export function createOAuthAuthenticator(options) {
     async authenticate(header) {
       // HTTP authentication schemes are case-insensitive; credential bytes are
       // not. Accept RFC 6750 token syntax and its one-or-more ASCII spaces.
-      const credentials = typeof header === 'string'
-        ? /^Bearer +([A-Za-z0-9._~+\/-]+=*)$/i.exec(header)
-        : null;
-      const token = credentials && credentials[0].length === header.length && credentials[1].length <= 8192
-        ? credentials[1]
-        : null;
+      const credentials =
+        typeof header === 'string' ? /^Bearer +([A-Za-z0-9._~+\/-]+=*)$/i.exec(header) : null;
+      const token =
+        credentials && credentials[0].length === header.length && credentials[1].length <= 8192
+          ? credentials[1]
+          : null;
       if (!token) throw new GatewayAuthenticationError('unauthorized');
       if (hasIntrospection) {
         return introspect(token);
@@ -393,19 +404,23 @@ export function createOAuthAuthenticator(options) {
         const parsed = parseOAuthJwt(token);
         const cached = jwksCache && jwksCache.expiresAt > now() ? jwksCache : null;
         const jwks = cached ? cached.jwks : await refreshJwks();
-        const verify = (keys) => claimsFromJwt(token, parsed, keys, {
-          resourceHref: resource.href,
-          issuer: options.authorizationServer,
-          plane: options.plane,
-          now,
-        });
+        const verify = (keys) =>
+          claimsFromJwt(token, parsed, keys, {
+            resourceHref: resource.href,
+            issuer: options.authorizationServer,
+            plane: options.plane,
+            now,
+          });
         try {
           return verify(jwks);
         } catch (error) {
           if (
             !(error instanceof UnknownSigningKeyError) ||
-            !cached || !options.jwksUrl || options.jwks != null
-          ) throw error;
+            !cached ||
+            !options.jwksUrl ||
+            options.jwks != null
+          )
+            throw error;
           if (jwksCache !== cached) return verify(jwksCache.jwks);
           // Recover a changed kid before the normal TTL, sharing the request
           // across clients. Arbitrary unknown kids cannot force one fetch each.
