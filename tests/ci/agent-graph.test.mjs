@@ -131,6 +131,8 @@ test('CI has a source check and a review-only refresh workflow, never writes pro
   assert.match(refresh, /node scripts\/generate-agent-graph\.mjs\n/);
   assert.match(refresh, /gh pr create/);
   assert.match(refresh, /persist-credentials: false/);
+  assert.match(refresh, /cancel-in-progress: false/);
+  assert.match(refresh, /gh pr list --repo "\$GH_REPO" --state open --head "\$BRANCH"/);
   assert.match(refresh, /--base main --head/);
   assert.match(refresh, /'\.devin\/mcp_config\.example\.json'/);
   assert.match(refresh, /'docs\/DEVIN\.md'/);
