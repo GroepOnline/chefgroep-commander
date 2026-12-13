@@ -389,7 +389,12 @@ setTimeout(() => process.exit(3), 10000).unref();
         );
         const sourceUrl = new URL('../../packages/jobs/src/native-runner.js', import.meta.url).href;
         const program = `
+import { mock } from 'node:test';
 import { runWithCommanderd } from ${JSON.stringify(sourceUrl)};
+// A starved driver can observe an expired watchdog before a real pipe error.
+// Pin only the early-exit clock; both watchdog cases still run in real time.
+const earlyExit = ${mode === 'early-exit'};
+if (earlyExit) mock.timers.enable({ apis: ['setTimeout'] });
 try {
   await runWithCommanderd({
     commanderdPath: ${JSON.stringify(binary)},
@@ -404,10 +409,14 @@ try {
 } catch (error) {
   console.log(JSON.stringify({ outcome: 'rejected', code: error.code,
     cleanup_pending: error.cleanup_pending === true, message: error.message }));
+} finally {
+  if (earlyExit) mock.timers.reset();
 }
 `;
         driver = spawn(process.execPath, ['--input-type=module', '--eval', program], {
           stdio: ['ignore', 'pipe', 'pipe'],
+          // Keep the driver bounded independently of its mocked clock.
+          timeout: mode === 'early-exit' ? 12_000 : 0,
         });
         let stdout = '';
         let stderr = '';
