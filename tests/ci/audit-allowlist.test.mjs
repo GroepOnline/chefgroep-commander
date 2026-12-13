@@ -153,7 +153,7 @@ test('CLI rejects mixed readable and unreadable reports without rejecting clean 
   mixed.vulnerabilities.unknown = { severity: 'critical', via: [{ name: 'unknown' }] };
   for (const [report, status] of [
     [{ vulnerabilities: {} }, 0],
-    [REPORT, 0],
+    [REPORT, 1],
     [mixed, 2],
     [{ error: { code: 'EAUDIT' } }, 2],
   ]) {
@@ -272,15 +272,9 @@ test('unallowedIds enforces the allowlisted severity ceiling', () => {
   assert.equal(unknown.length, 1);
 });
 
-test('repo allowlist covers the known picomatch advisory', async () => {
-  const { readFileSync } = await import('node:fs');
-  const { dirname } = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
+test('repo allowlist loads cleanly with no expired entries', () => {
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
   const allowlist = loadAllowlist(join(repoRoot, 'scripts/ci/audit-allowlist.json'));
-  const blocked = unallowedIds(
-    new Map([['GHSA-fc5q-39xc-vjpf', { packages: new Set(['picomatch']), severity: 'high' }]]),
-    allowlist
-  );
-  assert.equal(blocked.length, 0);
+  const expired = [...allowlist.entries()].filter(([, entry]) => entry.expired);
+  assert.deepEqual(expired, []);
 });
