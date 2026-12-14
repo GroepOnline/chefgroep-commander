@@ -41,6 +41,45 @@ function stepBlock(job, name) {
   return job.slice(start, nextStep < 0 ? job.length : bodyStart + nextStep);
 }
 
+function prStateScript() {
+  const gate = jobBlock(workflow, 'merge-gate');
+  const resolve = stepBlock(gate, 'Resolve live PR state');
+  const script = resolve.match(/          script: \|\n([\s\S]*)/)?.[1] ?? '';
+  return script
+    .split('\n')
+    .map((line) => line.replace(/^ {12}/, ''))
+    .join('\n');
+}
+
+async function runPrStateScript({ state, liveHead, triggeredHead }) {
+  const outputs = {};
+  const warnings = [];
+  const core = {
+    setOutput(name, value) {
+      outputs[name] = value;
+    },
+    warning(message) {
+      warnings.push(message);
+    },
+  };
+  const github = {
+    rest: {
+      pulls: {
+        async get() {
+          return { data: { state, head: { sha: liveHead } } };
+        },
+      },
+    },
+  };
+  const context = {
+    payload: { pull_request: { number: 611, head: { sha: triggeredHead } } },
+    repo: { owner: 'GroepOnline', repo: 'chefgroep-commander' },
+  };
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  await new AsyncFunction('github', 'core', 'context', prStateScript())(github, core, context);
+  return { outputs, warnings };
+}
+
 function assertOciFallbackSelector(block, label) {
   assert.match(
     block,
@@ -197,7 +236,7 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   assert.equal(run({ ...successful, POLICY_LANE: 'mystery' }).status, 1);
 });
 
-test('merge-gate re-reads the live PR head before accepting dependency evidence', () => {
+test('merge-gate re-reads the live PR head before accepting dependency evidence', async () => {
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
   assert.doesNotMatch(gate, /^    if: .*!cancelled\(\)/m);
@@ -222,6 +261,17 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
   );
   const dependencyValidation = gate.indexOf('name: Require every mandatory job to succeed');
   assert.ok(resolve >= 0 && reject > resolve && dependencyValidation > reject);
+
+  const head = 'a'.repeat(40);
+  for (const [state, expected] of [
+    ['closed', 'inactive'],
+    ['open', 'true'],
+    ['', 'error'],
+    ['unknown', 'error'],
+  ]) {
+    const { outputs } = await runPrStateScript({ state, liveHead: head, triggeredHead: head });
+    assert.equal(outputs.admission, expected, `state ${JSON.stringify(state)}`);
+  }
 });
 
 test('CI runs canonical quality, full test and Rust verification commands', () => {

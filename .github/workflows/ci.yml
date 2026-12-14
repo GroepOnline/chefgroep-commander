@@ -468,8 +468,10 @@ jobs:
               const liveHead = pr.head?.sha || '';
               core.setOutput('state', pr.state || '');
               core.setOutput('live_head', liveHead);
-              if ((pr.state || '') !== 'open') {
+              if ((pr.state || '') === 'closed') {
                 admission = 'inactive';
+              } else if ((pr.state || '') !== 'open') {
+                admission = 'error';
               } else if (!triggeredHead || !liveHead) {
                 admission = 'error';
               } else if (liveHead !== triggeredHead) {
