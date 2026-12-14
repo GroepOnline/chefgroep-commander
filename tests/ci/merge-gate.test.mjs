@@ -75,7 +75,9 @@ async function runPrStateScript({ state, liveHead, triggeredHead }) {
     payload: { pull_request: { number: 611, head: { sha: triggeredHead } } },
     repo: { owner: 'GroepOnline', repo: 'chefgroep-commander' },
   };
-  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const AsyncFunction = Object.getPrototypeOf(async function asyncNoop() {
+    // Intentionally empty prototype probe.
+  }).constructor;
   await new AsyncFunction('github', 'core', 'context', prStateScript())(github, core, context);
   return { outputs, warnings };
 }
