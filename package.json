@@ -50,15 +50,15 @@
   },
   "devDependencies": {
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.3",
-    "prettier": "^3.10.1",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.2",
     "yaml": "^2.9.0"
   },
   "dependencies": {
     "@daytona/sdk": "0.238.0",
     "@sentry/node": "10.76.2",
     "braces": "3.0.3",
-    "posthog-node": "6.3.0"
+    "posthog-node": "6.7.0"
   },
   "overrides": {
     "@opentelemetry/core": "2.10.0",
