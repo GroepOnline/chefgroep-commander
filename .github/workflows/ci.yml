@@ -28,7 +28,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   # Stable per PR/ref/event so a new revision cancels superseded OCI work
@@ -447,6 +446,9 @@ jobs:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - name: Resolve live PR state
         id: pr_state

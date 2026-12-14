@@ -74,10 +74,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
-  assert.match(
-    gate,
-    /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m
-  );
+  assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
   assert.match(
     gate,
     /^    needs: \[pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
@@ -105,7 +102,8 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
       step.run.includes('git checkout "$POLICY_BASE_SHA" -- .github/scripts/pr-policy.mjs')
   );
   const classifyIndex = steps.findIndex(
-    (step) => typeof step.run === 'string' && step.run.trim() === 'node .github/scripts/pr-policy.mjs'
+    (step) =>
+      typeof step.run === 'string' && step.run.trim() === 'node .github/scripts/pr-policy.mjs'
   );
   assert.ok(pinIndex >= 0, 'base policy checkout step must exist');
   assert.ok(classifyIndex >= 0, 'classification step must exist');
@@ -140,10 +138,7 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   // superseded queued run from accepting stale dependency evidence.
   // Draft PRs skip every lane, so the gate skips too instead of reading each
   // skipped mandatory job as a block.
-  assert.match(
-    gate,
-    /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m
-  );
+  assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
   const requireStep = stepBlock(gate, 'Require every mandatory job to succeed');
   assert.ok(requireStep, 'merge-gate dependency validation step must exist');
@@ -206,6 +201,7 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
   assert.doesNotMatch(gate, /^    if: .*!cancelled\(\)/m);
+  assert.match(gate, /^    permissions:\n      contents: read\n      pull-requests: read\s*$/m);
   assert.match(gate, /name: Resolve live PR state/);
   assert.match(gate, /actions\/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3/);
   assert.match(gate, /core\.setOutput\('triggered_head', triggeredHead\)/);
@@ -221,7 +217,9 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
   );
 
   const resolve = gate.indexOf('name: Resolve live PR state');
-  const reject = gate.indexOf('name: Reject inactive or superseded PR heads before dependency evidence');
+  const reject = gate.indexOf(
+    'name: Reject inactive or superseded PR heads before dependency evidence'
+  );
   const dependencyValidation = gate.indexOf('name: Require every mandatory job to succeed');
   assert.ok(resolve >= 0 && reject > resolve && dependencyValidation > reject);
 });
@@ -307,7 +305,10 @@ test('parallel Node compatibility gate runs after quality+security and a skipped
   assert.match(compat, /^    needs: \[pr-policy, quality, security\]\s*$/m);
   // A failed quality/security gate skips the compatibility rerun; the merge gate
   // treats that skipped result as a block, so the PR still cannot merge.
-  assert.match(compat, /needs\.quality\.result == 'success' && needs\.security\.result == 'success'/);
+  assert.match(
+    compat,
+    /needs\.quality\.result == 'success' && needs\.security\.result == 'success'/
+  );
   assert.match(compat, /needs\.pr-policy\.result == 'success'/);
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'code'/);
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'docs'/);
@@ -534,7 +535,7 @@ test('pull-request CI never routes native execution through a generic heavy lane
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {
   assert.match(workflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(workflow, /pull_request_target/);
-  assert.match(workflow, /^permissions:\n  contents: read\s*$/m);
+  assert.match(workflow, /^permissions:\n  contents: read\n\nconcurrency:/m);
   assert.doesNotMatch(workflow, /persist-credentials:\s*true/);
   assert.doesNotMatch(workflow, /^\s+cache:\s*npm\s*$/m);
 
