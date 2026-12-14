@@ -435,18 +435,78 @@ jobs:
 
   merge-gate:
     name: merge-gate
-    # Failed dependencies must still produce a red gate, but a superseded run
-    # must release its concurrency slot without waiting for another OCI runner.
+    # Failed dependencies must still produce a red gate. always(), not
+    # !cancelled(): a skipped required check can satisfy branch protection, so
+    # even a cancelled or superseded run must start this lightweight aggregator.
+    # The live-head check below fails before dependency evidence is accepted.
     # Draft PRs skip every lane; a skipped mandatory job is not gate evidence,
     # so the gate skips too (matches chefgroep-os).
-    if: always() && !cancelled() && github.event.pull_request.draft != true
+    if: always() && github.event.pull_request.draft != true
     needs: [pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 5
     steps:
+      - name: Resolve live PR state
+        id: pr_state
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const triggeredHead = context.payload.pull_request?.head?.sha || '';
+            core.setOutput('triggered_head', triggeredHead);
+            let admission = 'error';
+            try {
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.payload.pull_request.number,
+              });
+              const liveHead = pr.head?.sha || '';
+              core.setOutput('state', pr.state || '');
+              core.setOutput('live_head', liveHead);
+              if ((pr.state || '') !== 'open') {
+                admission = 'inactive';
+              } else if (!triggeredHead || !liveHead) {
+                admission = 'error';
+              } else if (liveHead !== triggeredHead) {
+                admission = 'superseded';
+              } else {
+                admission = 'true';
+              }
+            } catch (error) {
+              core.warning(`pr state lookup failed, fail closed: ${error.message}`);
+              core.setOutput('state', '');
+            }
+            core.setOutput('admission', admission);
+      - name: Reject inactive or superseded PR heads before dependency evidence
+        if: github.event_name == 'pull_request'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ADMISSION: ${{ steps.pr_state.outputs.admission }}
+          LIVE_HEAD: ${{ steps.pr_state.outputs.live_head }}
+          TRIGGERED_HEAD: ${{ steps.pr_state.outputs.triggered_head }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" && "$ADMISSION" = "inactive" ]]; then
+            echo "::notice::merge-gate: PR is closed or merged; admission no longer applies"
+            exit 0
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && ( -z "$LIVE_HEAD" || -z "$TRIGGERED_HEAD" || "$ADMISSION" = "error" ) ]]; then
+            echo "::error::merge-gate: live/triggered PR head unknown; fail closed without evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && ( "$ADMISSION" = "superseded" || "$LIVE_HEAD" != "$TRIGGERED_HEAD" ) ]]; then
+            echo "::notice::merge-gate: live PR head superseded this triggered head; fail fast without evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && "$ADMISSION" != "true" ]]; then
+            echo "::error::merge-gate: unexpected PR admission state '$ADMISSION'; fail closed without evidence"
+            exit 1
+          fi
       - name: Require every mandatory job to succeed
+        if: github.event_name != 'pull_request' || steps.pr_state.outputs.admission != 'inactive'
         env:
           POLICY_RESULT: ${{ needs.pr-policy.result }}
           POLICY_LANE: ${{ needs.pr-policy.outputs.lane }}

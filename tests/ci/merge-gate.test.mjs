@@ -28,6 +28,19 @@ function jobBlock(source, id) {
   return jobs.slice(start, nextJob < 0 ? jobs.length : bodyStart + nextJob);
 }
 
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stepBlock(job, name) {
+  const start = job.search(new RegExp(`^      - name: ${escapeRegExp(name)}\\s*$`, 'm'));
+  if (start < 0) return '';
+  const bodyStart = job.indexOf('\n', start) + 1;
+  const remainder = job.slice(bodyStart);
+  const nextStep = remainder.search(/^      - name: /m);
+  return job.slice(start, nextStep < 0 ? job.length : bodyStart + nextStep);
+}
+
 function assertOciFallbackSelector(block, label) {
   assert.match(
     block,
@@ -63,7 +76,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   assert.match(gate, /^    name: merge-gate\s*$/m);
   assert.match(
     gate,
-    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
+    /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m
   );
   assert.match(
     gate,
@@ -122,16 +135,19 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
 
 test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
   const gate = jobBlock(workflow, 'merge-gate');
-  // This condition remains true after failure/skipping, unlike success();
-  // cancellation alone must not enqueue an always() job holding the PR slot.
+  // This condition remains true after failure, skipping and cancellation,
+  // unlike success(). The live-head admission below is what prevents a
+  // superseded queued run from accepting stale dependency evidence.
   // Draft PRs skip every lane, so the gate skips too instead of reading each
   // skipped mandatory job as a block.
   assert.match(
     gate,
-    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
+    /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m
   );
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
-  const script = gate
+  const requireStep = stepBlock(gate, 'Require every mandatory job to succeed');
+  assert.ok(requireStep, 'merge-gate dependency validation step must exist');
+  const script = requireStep
     .match(/^        run: \|\n([\s\S]*)$/m)?.[1]
     .split('\n')
     .map((line) => line.replace(/^          /, ''))
@@ -184,6 +200,30 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   );
   // An unknown lane fails closed instead of skipping the matrix silently.
   assert.equal(run({ ...successful, POLICY_LANE: 'mystery' }).status, 1);
+});
+
+test('merge-gate re-reads the live PR head before accepting dependency evidence', () => {
+  const gate = jobBlock(workflow, 'merge-gate');
+  assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
+  assert.doesNotMatch(gate, /^    if: .*!cancelled\(\)/m);
+  assert.match(gate, /name: Resolve live PR state/);
+  assert.match(gate, /actions\/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3/);
+  assert.match(gate, /core\.setOutput\('triggered_head', triggeredHead\)/);
+  assert.match(gate, /core\.setOutput\('live_head', liveHead\)/);
+  assert.match(gate, /admission = 'superseded'/);
+  assert.match(gate, /name: Reject inactive or superseded PR heads before dependency evidence/);
+  assert.match(gate, /live\/triggered PR head unknown; fail closed without evidence/);
+  assert.match(gate, /live PR head superseded this triggered head; fail fast without evidence/);
+  assert.match(gate, /name: Require every mandatory job to succeed/);
+  assert.match(
+    gate,
+    /if: github\.event_name != 'pull_request' \|\| steps\.pr_state\.outputs\.admission != 'inactive'/
+  );
+
+  const resolve = gate.indexOf('name: Resolve live PR state');
+  const reject = gate.indexOf('name: Reject inactive or superseded PR heads before dependency evidence');
+  const dependencyValidation = gate.indexOf('name: Require every mandatory job to succeed');
+  assert.ok(resolve >= 0 && reject > resolve && dependencyValidation > reject);
 });
 
 test('CI runs canonical quality, full test and Rust verification commands', () => {
