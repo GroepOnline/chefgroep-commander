@@ -155,6 +155,12 @@ test('node-tests uses three exact built-in shards with unique timing artifacts',
   assert.ok(node.includes('Canonical Node test suite (shard ${{ matrix.shard }}/3)'));
   assert.match(node, /Restart persistence race regression\n        if: matrix\.shard == 1/);
   assert.ok(node.includes('node-tests-timing-shard-${{ matrix.shard }}-attempt'));
+  assert.ok(
+    node.includes(
+      'COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml'
+    )
+  );
+  assert.ok(!node.includes('$RUNNER_TEMP/node-tests-junit.xml'));
 
   const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal((rootPackage.scripts.test.match(/--test-shard=/g) || []).length, 1);

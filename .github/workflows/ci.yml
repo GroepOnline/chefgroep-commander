@@ -257,7 +257,7 @@ jobs:
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
       - name: Canonical Node test suite (shard ${{ matrix.shard }}/3)
         env:
-          COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit.xml
+          COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml
         run: npm test
       - name: Restart persistence race regression
         if: matrix.shard == 1
@@ -271,8 +271,8 @@ jobs:
       - name: Test timing report
         if: ${{ !cancelled() }}
         run: |
-          node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-tests-junit.xml" \
-            --events "$RUNNER_TEMP/node-tests-junit.xml.events.jsonl" \
+          node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-tests-junit-shard-${{ matrix.shard }}-3.xml" \
+            --events "$RUNNER_TEMP/node-tests-junit-shard-${{ matrix.shard }}-3.xml.events.jsonl" \
             --title 'node-tests timing' --file-budget-seconds 150 \
             --summary "$GITHUB_STEP_SUMMARY" --json "$RUNNER_TEMP/node-tests-timing.json" \
             || echo '::warning title=Test timing::timing report failed; see this step log'
@@ -283,8 +283,8 @@ jobs:
         with:
           name: node-tests-timing-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/node-tests-junit.xml
-            ${{ runner.temp }}/node-tests-junit.xml.events.jsonl
+            ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml
+            ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml.events.jsonl
             ${{ runner.temp }}/node-tests-timing.json
           if-no-files-found: ignore
           retention-days: 30
@@ -500,8 +500,9 @@ jobs:
 
   merge-gate:
     name: merge-gate
-    # Failed dependencies must still produce a red gate, but a superseded run
-    # must release its concurrency slot without waiting for another OCI runner.
+    # Failed dependencies must still produce a red gate. `pr-policy` rejects a
+    # superseded head before the expensive lanes; this final readback prevents
+    # a replacement after job start from becoming admission evidence.
     # Draft PRs skip the expensive lanes, while this cheap aggregator stays
     # terminal-red so a skipped required check is never merge admission.
     if: always() && !cancelled()

@@ -256,6 +256,7 @@ test('canonical reporter defaults to a regular file and preserves custom paths a
     // This is a fresh npm invocation, not a child in the parent's test protocol.
     delete env.NODE_TEST_CONTEXT;
     delete env.COMMANDER_TEST_JUNIT;
+    delete env.COMMANDER_TEST_SHARD;
     for (const destination of [undefined, '', path.join(dir, 'custom report.xml')]) {
       if (destination === undefined) delete env.COMMANDER_TEST_JUNIT;
       else env.COMMANDER_TEST_JUNIT = destination;
