@@ -41,14 +41,28 @@ function extractManifest(tarball) {
   assert.fail('release-manifest.json not in tarball');
 }
 
+// The import and manifest assertions only read the archive. Share the first
+// real build within this test file, never across jobs or determinism inputs.
+const fresh = { env: { COMMANDER_RUNTIME_DEPS_CACHE: '0' } };
+const firstDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-source-first-'));
+test.after(() => fs.rmSync(firstDir, { recursive: true, force: true }));
+let first;
+
+function firstSourceProfile() {
+  if (!first) {
+    const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
+    const built = run('bash', [BUILD, sha, firstDir], fresh);
+    assert.equal(built.status, 0, built.stderr || built.stdout);
+    first = { sha, file: artifactTarball(firstDir) };
+  }
+  return first;
+}
+
 test('isolated unpacked source artifact can import the gateway', () => {
-  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-unpacked-gateway-out-'));
+  const { file } = firstSourceProfile();
   const unpacked = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-unpacked-gateway-'));
   try {
-    const built = run('bash', [BUILD, sha, out]);
-    assert.equal(built.status, 0, built.stderr || built.stdout);
-    const extracted = run('tar', ['-xzf', artifactTarball(out), '-C', unpacked]);
+    const extracted = run('tar', ['-xzf', file, '-C', unpacked]);
     assert.equal(extracted.status, 0, extracted.stderr);
     for (const filename of [
       'openai-tunnel-client.lock.json',
@@ -78,42 +92,32 @@ test('isolated unpacked source artifact can import the gateway', () => {
     );
     assert.equal(imported.status, 0, imported.stderr || imported.stdout);
   } finally {
-    fs.rmSync(out, { recursive: true, force: true });
     fs.rmSync(unpacked, { recursive: true, force: true });
   }
 });
 
 buildTest('source-profile artifact manifest carries package.json version', () => {
-  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-ver-'));
-  try {
-    const built = run('bash', [BUILD, sha, out]);
-    assert.equal(built.status, 0, built.stderr || built.stdout);
-    const { entry, manifest } = extractManifest(artifactTarball(out));
-    assert.equal(entry, './release-manifest.json');
-    assert.equal(manifest.version, packageVersionAt(sha));
-    assert.equal(manifest.schema_version, 1);
-    assert.equal(manifest.product, 'chefgroep-commander');
-  } finally {
-    fs.rmSync(out, { recursive: true, force: true });
-  }
+  const { sha, file } = firstSourceProfile();
+  const { entry, manifest } = extractManifest(file);
+  assert.equal(entry, './release-manifest.json');
+  assert.equal(manifest.git_sha, sha);
+  assert.equal(manifest.version, packageVersionAt(sha));
+  assert.equal(manifest.schema_version, 1);
+  assert.equal(manifest.product, 'chefgroep-commander');
 });
 
 buildTest('two source-profile builds of HEAD produce identical .sha256 files', () => {
-  const sha = run('git', ['rev-parse', 'HEAD']).stdout.trim();
-  const a = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-det-a-'));
+  const { sha, file } = firstSourceProfile();
   const b = fs.mkdtempSync(path.join(os.tmpdir(), 'cmdr-manifest-det-b-'));
-  const fresh = { env: { COMMANDER_RUNTIME_DEPS_CACHE: '0' } };
   try {
-    const first = run('bash', [BUILD, sha, a], fresh);
-    assert.equal(first.status, 0, first.stderr || first.stdout);
     const second = run('bash', [BUILD, sha, b], fresh);
     assert.equal(second.status, 0, second.stderr || second.stdout);
-    const hashA = fs.readFileSync(`${artifactTarball(a)}.sha256`);
-    const hashB = fs.readFileSync(`${artifactTarball(b)}.sha256`);
+    const secondFile = artifactTarball(b);
+    assert.notEqual(file, secondFile);
+    const hashA = fs.readFileSync(`${file}.sha256`);
+    const hashB = fs.readFileSync(`${secondFile}.sha256`);
     assert.deepEqual(hashA, hashB);
   } finally {
-    fs.rmSync(a, { recursive: true, force: true });
     fs.rmSync(b, { recursive: true, force: true });
   }
 });

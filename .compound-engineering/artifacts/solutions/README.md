@@ -22,3 +22,4 @@ Learnings:
 - `ci/canary-roundtrip-timeout-under-shared-runners.md` — dual gateway+stdio canary needs a 60s wall clock; 15s cancels a correct pass around 24s on shared runners
 - `ci/release-identity-worker-dependency-copies.md` — exclude installed Worker dependencies when copying gateway release fixtures; verify contents instead of imposing a flaky timing threshold
 - `ci/native-provenance-fixture-dependencies.md` — use isolated minimal npm manifests for backend provenance only; keep full exact-head determinism and native smoke
+- `ci/legacy-machine-task-status-race.md` — hold the fake task through the running observation, then wait for a bounded terminal status
