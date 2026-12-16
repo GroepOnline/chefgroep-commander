@@ -164,9 +164,11 @@ jobs:
     # on the shared 2-vCPU spot runner. Installs now reuse one locked
     # production tree. The current 1941-test suite has a complete measured
     # timing artifact of 26m19s plus checkout/setup, and the same runner class
-    # cancelled a still-progressing suite at the 30 minute job cap. 40 minutes
-    # keeps a finite hang bound without skipping tests or assertions.
-    timeout-minutes: 40
+    # cancelled a still-progressing suite at the 30 minute job cap. The exact
+    # 40 minute run then finished all tests but was cancelled while finalizing
+    # the timing-artifact upload, so 45 minutes keeps a finite hang bound with
+    # reporting headroom without skipping tests or assertions.
+    timeout-minutes: 45
     env:
       COMMANDER_TEST_ISOLATED: '1'
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'

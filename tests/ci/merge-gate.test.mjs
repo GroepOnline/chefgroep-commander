@@ -91,6 +91,14 @@ test('pr-policy timeout covers measured cold-runner admission work', () => {
   );
 });
 
+test('node-tests timeout covers measured suite plus reporting headroom', () => {
+  const parsed = parseYaml(workflow);
+  assert.ok(
+    parsed.jobs['node-tests']['timeout-minutes'] >= 45,
+    'node-tests must not cancel after the suite completes while timing artifacts are still uploading'
+  );
+});
+
 test('node-compat timeout covers the measured shared-runner floor', () => {
   const parsed = parseYaml(workflow);
   assert.ok(
