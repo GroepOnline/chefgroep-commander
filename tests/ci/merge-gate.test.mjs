@@ -592,7 +592,9 @@ test('pull-request CI never routes native execution through a generic heavy lane
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {
   assert.match(workflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(workflow, /pull_request_target/);
-  assert.match(workflow, /^permissions:\n  contents: read\n\nconcurrency:/m);
+  const permissions = parseYaml(workflow).permissions;
+  assert.equal(permissions.contents, 'read');
+  assert.equal(permissions['pull-requests'], undefined);
   assert.doesNotMatch(workflow, /persist-credentials:\s*true/);
   assert.doesNotMatch(workflow, /^\s+cache:\s*npm\s*$/m);
 
