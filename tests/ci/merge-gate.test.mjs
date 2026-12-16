@@ -91,6 +91,14 @@ test('pr-policy timeout covers measured cold-runner admission work', () => {
   );
 });
 
+test('node-compat timeout covers the measured shared-runner floor', () => {
+  const parsed = parseYaml(workflow);
+  assert.ok(
+    parsed.jobs['node-compat']['timeout-minutes'] >= 40,
+    'node-compat must not cancel at 20m while the shared-runner suite is still progressing'
+  );
+});
+
 test('pr-policy checks out the base policy before classifying the PR', () => {
   const parsed = parseYaml(workflow);
   const steps = parsed.jobs['pr-policy'].steps;
