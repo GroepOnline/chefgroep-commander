@@ -161,16 +161,17 @@ jobs:
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
-    # Repeated npm ci inside deploy/release tests, and a per-file stat walk
-    # that stalled behind cmp(1), cancelled this job at 15m and again at 30m
-    # on the shared 2-vCPU spot runner. Installs now reuse one locked
-    # production tree. The suite has since grown to 1748 tests and measured
-    # 18m50s (1130s) plus checkout/setup on this runner, so a 20 minute cap
-    # cancelled a fully green run. 30 minutes keeps a hang bound while giving
-    # the measured suite real headroom.
+    # Node's built-in file shard keeps the canonical inventory exact while
+    # splitting the otherwise serial 2-vCPU file queue across three ephemeral
+    # runners. 30 minutes remains a hang bound, not the expected runtime.
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       COMMANDER_TEST_ISOLATED: '1'
+      COMMANDER_TEST_SHARD: ${{ matrix.shard }}/3
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
       # Fleet runner images inject a Datadog APM agent through ld.so.preload.
       # Its host-less unix-socket polls trip the egress interceptor after the
@@ -195,11 +196,12 @@ jobs:
         run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
       - name: Install isolated Cloudflare MCP dependencies
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
-      - name: Canonical Node test suite
+      - name: Canonical Node test suite (shard ${{ matrix.shard }}/3)
         env:
           COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit.xml
         run: npm test
       - name: Restart persistence race regression
+        if: matrix.shard == 1
         run: |
           for attempt in 1 2 3 4 5; do
             echo "restart regression attempt $attempt"
@@ -220,7 +222,7 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: node-tests-timing-attempt-${{ github.run_attempt }}
+          name: node-tests-timing-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/node-tests-junit.xml
             ${{ runner.temp }}/node-tests-junit.xml.events.jsonl

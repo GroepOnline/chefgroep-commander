@@ -140,6 +140,24 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   }
 });
 
+test('node-tests uses three exact built-in shards with unique timing artifacts', () => {
+  const node = jobBlock(workflow, 'node-tests');
+  const matrix = node
+    .match(/matrix:\n\s+shard: \[([^\]]+)\]/)?.[1]
+    .split(',')
+    .map((value) => value.trim());
+  assert.deepEqual(matrix, ['1', '2', '3']);
+  assert.match(node, /fail-fast: false/);
+  assert.ok(node.includes('COMMANDER_TEST_SHARD: ${{ matrix.shard }}/3'));
+  assert.ok(node.includes('Canonical Node test suite (shard ${{ matrix.shard }}/3)'));
+  assert.match(node, /Restart persistence race regression\n        if: matrix\.shard == 1/);
+  assert.ok(node.includes('node-tests-timing-shard-${{ matrix.shard }}-attempt'));
+
+  const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal((rootPackage.scripts.test.match(/--test-shard=/g) || []).length, 1);
+  assert.ok(rootPackage.scripts.test.includes('--test-shard="${COMMANDER_TEST_SHARD:-1/1}"'));
+});
+
 test('pr-policy checks out the base policy before classifying the PR', () => {
   const parsed = parseYaml(workflow);
   const steps = parsed.jobs['pr-policy'].steps;

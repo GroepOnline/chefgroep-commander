@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "af0edaaa1a5d7a7b1490bed9fdfe7f0cdc778ed669f28adaad10bbe79f4f4804",
+  "input_sha256": "1fdc5218a8de172ef0b2712c0c32136b57a646d03064ec096e5d489210a5f7a4",
   "source_files": 178,
-  "test_files": 232,
+  "test_files": 233,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -731,6 +731,14 @@
       "label": "ci/native-gateway-smoke.test.mjs",
       "kind": "test",
       "source": "tests/ci/native-gateway-smoke.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/node-test-shard.test.mjs",
+      "label": "ci/node-test-shard.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/node-test-shard.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -6328,7 +6336,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 377
+          "line": 379
         }
       ]
     },
@@ -6340,7 +6348,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 440
+          "line": 442
         }
       ]
     },
@@ -6352,7 +6360,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 302
+          "line": 304
         }
       ]
     },
@@ -6364,7 +6372,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 231
+          "line": 233
         }
       ]
     },
@@ -6412,7 +6420,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 337
+          "line": 339
         }
       ]
     },
