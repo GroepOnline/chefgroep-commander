@@ -114,9 +114,14 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     /POLICY_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/
   );
 
+  assert.match(
+    workflow,
+    /^    types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]\s*$/m
+  );
+
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
-  assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
   assert.match(
     gate,
     /^    needs: \[pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
@@ -173,14 +178,15 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
   );
 });
 
-test('merge-gate keeps cancelled runs fail-closed on every non-success dependency', () => {
+test('merge-gate blocks non-success dependencies without re-entering cancelled runs', () => {
   const gate = jobBlock(workflow, 'merge-gate');
-  // This condition remains true after failure, skipping and cancellation,
-  // unlike success(). The live-head admission below is what prevents a
-  // superseded queued run from accepting stale dependency evidence.
-  // Draft PRs skip every lane, so the gate skips too instead of reading each
-  // skipped mandatory job as a block.
-  assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
+  // always() keeps failed or skipped dependencies fail-closed, while
+  // !cancelled() prevents a superseded workflow cancellation from queueing
+  // this aggregator on the shared runner pool. The live-head admission below
+  // is defence in depth for an already-running gate.
+  // Draft PRs skip every expensive lane, but this cheap aggregate stays
+  // terminal-red instead of becoming pass-equivalent skipped evidence.
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
   const requireStep = stepBlock(gate, 'Require every mandatory job to succeed');
   assert.ok(requireStep, 'merge-gate dependency validation step must exist');
@@ -241,14 +247,20 @@ test('merge-gate keeps cancelled runs fail-closed on every non-success dependenc
 
 test('merge-gate re-reads the live PR head before accepting dependency evidence', async () => {
   const gate = jobBlock(workflow, 'merge-gate');
-  assert.match(gate, /^    if: always\(\) && github\.event\.pull_request\.draft != true\s*$/m);
-  assert.doesNotMatch(gate, /^    if: .*!cancelled\(\)/m);
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
+  assert.match(gate, /^    if: .*!cancelled\(\)/m);
   assert.match(gate, /^    permissions:\n      contents: read\n      pull-requests: read\s*$/m);
   assert.match(gate, /name: Resolve live PR state/);
   assert.match(gate, /actions\/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3/);
   assert.match(gate, /core\.setOutput\('triggered_head', triggeredHead\)/);
   assert.match(gate, /core\.setOutput\('live_head', liveHead\)/);
   assert.match(gate, /admission = 'superseded'/);
+  assert.match(gate, /name: Reject draft pull request before dependency evidence/);
+  assert.match(
+    gate,
+    /github\.event_name == 'pull_request' && github\.event\.pull_request\.draft == true/
+  );
+  assert.match(gate, /draft PR is not admitted; ready_for_review reruns exact validation/);
   assert.match(gate, /name: Reject inactive or superseded PR heads before dependency evidence/);
   assert.match(gate, /live\/triggered PR head unknown; fail closed without evidence/);
   assert.match(gate, /live PR head superseded this triggered head; fail fast without evidence/);
