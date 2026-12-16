@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "15e6c23924a3c02e314c54f50864068bfbb6acc80633ee3dc2458552840bf851",
+  "input_sha256": "2ef2f411d8d74d8b95960edf11d57da73dad4f6e746952f7fd8608a30fdd5662",
   "source_files": 178,
   "test_files": 232,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2692,7 +2692,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 87
+          "line": 90
         }
       ]
     },
@@ -2704,7 +2704,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 87
+          "line": 90
         }
       ]
     },
@@ -6328,7 +6328,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 372
+          "line": 375
         }
       ]
     },
@@ -6340,7 +6340,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 435
+          "line": 438
         }
       ]
     },
@@ -6352,7 +6352,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 297
+          "line": 300
         }
       ]
     },
@@ -6364,7 +6364,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 226
+          "line": 229
         }
       ]
     },
@@ -6376,7 +6376,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 152
+          "line": 155
         }
       ]
     },
@@ -6400,7 +6400,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 87
+          "line": 90
         }
       ]
     },
@@ -6412,7 +6412,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 332
+          "line": 335
         }
       ]
     },

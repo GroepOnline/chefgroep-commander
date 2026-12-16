@@ -105,6 +105,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   ]);
 
   const policy = jobBlock(workflow, 'pr-policy');
+  assert.match(policy, /^    permissions:\n      contents: read\n      pull-requests: read\s*$/m);
   assert.match(policy, /^    outputs:\n      lane: \$\{\{ steps\.scope\.outputs\.lane \}\}\s*$/m);
   // The gate must run the base-branch policy, not the PR head's copy —
   // otherwise a PR could rewrite its own admission classifier (self-certifying).
@@ -172,7 +173,7 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
   );
 });
 
-test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
+test('merge-gate keeps cancelled runs fail-closed on every non-success dependency', () => {
   const gate = jobBlock(workflow, 'merge-gate');
   // This condition remains true after failure, skipping and cancellation,
   // unlike success(). The live-head admission below is what prevents a
@@ -251,11 +252,9 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
   assert.match(gate, /name: Reject inactive or superseded PR heads before dependency evidence/);
   assert.match(gate, /live\/triggered PR head unknown; fail closed without evidence/);
   assert.match(gate, /live PR head superseded this triggered head; fail fast without evidence/);
+  assert.match(gate, /PR is closed or merged; fail closed without admission evidence/);
   assert.match(gate, /name: Require every mandatory job to succeed/);
-  assert.match(
-    gate,
-    /if: github\.event_name != 'pull_request' \|\| steps\.pr_state\.outputs\.admission != 'inactive'/
-  );
+  assert.doesNotMatch(stepBlock(gate, 'Require every mandatory job to succeed'), /^        if: /m);
 
   const resolve = gate.indexOf('name: Resolve live PR state');
   const reject = gate.indexOf(
@@ -265,14 +264,20 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
   assert.ok(resolve >= 0 && reject > resolve && dependencyValidation > reject);
 
   const head = 'a'.repeat(40);
-  for (const [state, expected] of [
-    ['closed', 'inactive'],
-    ['open', 'true'],
-    ['', 'error'],
-    ['unknown', 'error'],
+  const supersededHead = 'b'.repeat(40);
+  for (const [state, liveHead, triggeredHead, expected] of [
+    ['closed', head, head, 'inactive'],
+    ['open', head, head, 'true'],
+    ['open', supersededHead, head, 'superseded'],
+    ['', head, head, 'error'],
+    ['unknown', head, head, 'error'],
+    ['open', '', head, 'error'],
+    ['open', head, '', 'error'],
   ]) {
-    const { outputs } = await runPrStateScript({ state, liveHead: head, triggeredHead: head });
+    const { outputs } = await runPrStateScript({ state, liveHead, triggeredHead });
     assert.equal(outputs.admission, expected, `state ${JSON.stringify(state)}`);
+    assert.equal(outputs.live_head, liveHead);
+    assert.equal(outputs.triggered_head, triggeredHead);
   }
 });
 
