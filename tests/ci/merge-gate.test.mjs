@@ -28,6 +28,60 @@ function jobBlock(source, id) {
   return jobs.slice(start, nextJob < 0 ? jobs.length : bodyStart + nextJob);
 }
 
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stepBlock(job, name) {
+  const start = job.search(new RegExp(`^      - name: ${escapeRegExp(name)}\\s*$`, 'm'));
+  if (start < 0) return '';
+  const bodyStart = job.indexOf('\n', start) + 1;
+  const remainder = job.slice(bodyStart);
+  const nextStep = remainder.search(/^      - name: /m);
+  return job.slice(start, nextStep < 0 ? job.length : bodyStart + nextStep);
+}
+
+function prStateScript(jobId = 'merge-gate') {
+  const job = jobBlock(workflow, jobId);
+  const resolve = stepBlock(job, 'Resolve live PR state');
+  const script = resolve.match(/          script: \|\n([\s\S]*)/)?.[1] ?? '';
+  return script
+    .split('\n')
+    .map((line) => line.replace(/^ {12}/, ''))
+    .join('\n');
+}
+
+async function runPrStateScript({ state, liveHead, triggeredHead, jobId = 'merge-gate' }) {
+  const outputs = {};
+  const warnings = [];
+  const core = {
+    setOutput(name, value) {
+      outputs[name] = value;
+    },
+    warning(message) {
+      warnings.push(message);
+    },
+  };
+  const github = {
+    rest: {
+      pulls: {
+        async get() {
+          return { data: { state, head: { sha: liveHead } } };
+        },
+      },
+    },
+  };
+  const context = {
+    payload: { pull_request: { number: 611, head: { sha: triggeredHead } } },
+    repo: { owner: 'GroepOnline', repo: 'chefgroep-commander' },
+  };
+  const AsyncFunction = Object.getPrototypeOf(async function asyncNoop() {
+    // Intentionally empty prototype probe.
+  }).constructor;
+  await new AsyncFunction('github', 'core', 'context', prStateScript(jobId))(github, core, context);
+  return { outputs, warnings };
+}
+
 function assertOciFallbackSelector(block, label) {
   assert.match(
     block,
@@ -51,6 +105,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   ]);
 
   const policy = jobBlock(workflow, 'pr-policy');
+  assert.match(policy, /^    permissions:\n      contents: read\n      pull-requests: read\s*$/m);
   assert.match(policy, /^    outputs:\n      lane: \$\{\{ steps\.scope\.outputs\.lane \}\}\s*$/m);
   // The gate must run the base-branch policy, not the PR head's copy —
   // otherwise a PR could rewrite its own admission classifier (self-certifying).
@@ -59,12 +114,17 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     /POLICY_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/
   );
 
+  assert.deepEqual(parseYaml(workflow).on.pull_request.types, [
+    'opened',
+    'synchronize',
+    'reopened',
+    'ready_for_review',
+    'converted_to_draft',
+  ]);
+
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
-  assert.match(
-    gate,
-    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
-  );
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
   assert.match(
     gate,
     /^    needs: \[pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
@@ -83,6 +143,38 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   }
 });
 
+test('node-tests uses three exact built-in shards with unique timing artifacts', () => {
+  const node = jobBlock(workflow, 'node-tests');
+  const matrix = node
+    .match(/matrix:\n\s+shard: \[([^\]]+)\]/)?.[1]
+    .split(',')
+    .map((value) => value.trim());
+  assert.deepEqual(matrix, ['1', '2', '3']);
+  assert.match(node, /fail-fast: false/);
+  assert.ok(node.includes('COMMANDER_TEST_SHARD: ${{ matrix.shard }}/3'));
+  assert.ok(node.includes('Canonical Node test suite (shard ${{ matrix.shard }}/3)'));
+  assert.match(node, /Restart persistence race regression\n        if: matrix\.shard == 1/);
+  assert.ok(node.includes('node-tests-timing-shard-${{ matrix.shard }}-attempt'));
+  assert.ok(
+    node.includes(
+      'COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml'
+    )
+  );
+  assert.ok(!node.includes('$RUNNER_TEMP/node-tests-junit.xml'));
+
+  const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal((rootPackage.scripts.test.match(/--test-shard=/g) || []).length, 1);
+  assert.ok(rootPackage.scripts.test.includes('--test-shard="${COMMANDER_TEST_SHARD:-1/1}"'));
+  const shardPath =
+    'node-tests-junit${COMMANDER_TEST_SHARD:+-shard-${COMMANDER_TEST_SHARD%/*}-${COMMANDER_TEST_SHARD#*/}}.xml';
+  assert.equal(
+    (rootPackage.scripts.test.match(/node-tests-junit\$\{COMMANDER_TEST_SHARD/g) || []).length,
+    2
+  );
+  assert.ok(rootPackage.scripts.test.includes(shardPath));
+  assert.ok(rootPackage.scripts.test.includes(`${shardPath}}.events.jsonl`));
+});
+
 test('pr-policy checks out the base policy before classifying the PR', () => {
   const parsed = parseYaml(workflow);
   const steps = parsed.jobs['pr-policy'].steps;
@@ -92,7 +184,8 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
       step.run.includes('git checkout "$POLICY_BASE_SHA" -- .github/scripts/pr-policy.mjs')
   );
   const classifyIndex = steps.findIndex(
-    (step) => typeof step.run === 'string' && step.run.trim() === 'node .github/scripts/pr-policy.mjs'
+    (step) =>
+      typeof step.run === 'string' && step.run.trim() === 'node .github/scripts/pr-policy.mjs'
   );
   assert.ok(pinIndex >= 0, 'base policy checkout step must exist');
   assert.ok(classifyIndex >= 0, 'classification step must exist');
@@ -120,18 +213,44 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
   );
 });
 
-test('merge-gate releases cancelled runs but still fails closed on every non-success dependency', () => {
-  const gate = jobBlock(workflow, 'merge-gate');
-  // This condition remains true after failure/skipping, unlike success();
-  // cancellation alone must not enqueue an always() job holding the PR slot.
-  // Draft PRs skip every lane, so the gate skips too instead of reading each
-  // skipped mandatory job as a block.
-  assert.match(
-    gate,
-    /^    if: always\(\) && !cancelled\(\) && github\.event\.pull_request\.draft != true\s*$/m
+test('pr-policy rejects superseded heads before expensive dependency jobs', async () => {
+  const policy = jobBlock(workflow, 'pr-policy');
+  assert.match(policy, /name: Resolve live PR state/);
+  assert.match(policy, /name: Reject inactive or superseded PR heads before dependency evidence/);
+  assert.match(policy, /stop before expensive dependency evidence/);
+  assert.equal(prStateScript('pr-policy'), prStateScript('merge-gate'));
+
+  const forkReject = policy.indexOf('name: Reject fork PRs before privileged runner checkout');
+  const resolve = policy.indexOf('name: Resolve live PR state');
+  const reject = policy.indexOf(
+    'name: Reject inactive or superseded PR heads before dependency evidence'
   );
+  const checkout = policy.indexOf('- uses: actions/checkout@');
+  assert.ok(forkReject >= 0 && resolve > forkReject && reject > resolve && checkout > reject);
+
+  const head = 'a'.repeat(40);
+  const { outputs } = await runPrStateScript({
+    state: 'open',
+    liveHead: 'b'.repeat(40),
+    triggeredHead: head,
+    jobId: 'pr-policy',
+  });
+  assert.equal(outputs.admission, 'superseded');
+});
+
+test('merge-gate blocks non-success dependencies without re-entering cancelled runs', () => {
+  const gate = jobBlock(workflow, 'merge-gate');
+  // always() keeps failed or skipped dependencies fail-closed, while
+  // !cancelled() prevents a superseded workflow cancellation from queueing
+  // this aggregator on the shared runner pool. The live-head admission below
+  // is defence in depth for an already-running gate.
+  // Draft PRs skip every expensive lane, but this cheap aggregate stays
+  // terminal-red instead of becoming pass-equivalent skipped evidence.
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
   assert.match(workflow, /^  cancel-in-progress: true\s*$/m);
-  const script = gate
+  const requireStep = stepBlock(gate, 'Require every mandatory job to succeed');
+  assert.ok(requireStep, 'merge-gate dependency validation step must exist');
+  const script = requireStep
     .match(/^        run: \|\n([\s\S]*)$/m)?.[1]
     .split('\n')
     .map((line) => line.replace(/^          /, ''))
@@ -184,6 +303,54 @@ test('merge-gate releases cancelled runs but still fails closed on every non-suc
   );
   // An unknown lane fails closed instead of skipping the matrix silently.
   assert.equal(run({ ...successful, POLICY_LANE: 'mystery' }).status, 1);
+});
+
+test('merge-gate re-reads the live PR head before accepting dependency evidence', async () => {
+  const gate = jobBlock(workflow, 'merge-gate');
+  assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
+  assert.match(gate, /^    if: .*!cancelled\(\)/m);
+  assert.match(gate, /^    permissions:\n      contents: read\n      pull-requests: read\s*$/m);
+  assert.match(gate, /name: Resolve live PR state/);
+  assert.match(gate, /actions\/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3/);
+  assert.match(gate, /core\.setOutput\('triggered_head', triggeredHead\)/);
+  assert.match(gate, /core\.setOutput\('live_head', liveHead\)/);
+  assert.match(gate, /admission = 'superseded'/);
+  assert.match(gate, /name: Reject draft pull request before dependency evidence/);
+  assert.match(
+    gate,
+    /github\.event_name == 'pull_request' && github\.event\.pull_request\.draft == true/
+  );
+  assert.match(gate, /draft PR is not admitted; ready_for_review reruns exact validation/);
+  assert.match(gate, /name: Reject inactive or superseded PR heads before admission evidence/);
+  assert.match(gate, /live\/triggered PR head unknown; fail closed without evidence/);
+  assert.match(gate, /live PR head superseded this triggered head; fail fast without evidence/);
+  assert.match(gate, /PR is closed or merged; fail closed without admission evidence/);
+  assert.match(gate, /name: Require every mandatory job to succeed/);
+  assert.doesNotMatch(stepBlock(gate, 'Require every mandatory job to succeed'), /^        if: /m);
+
+  const resolve = gate.indexOf('name: Resolve live PR state');
+  const reject = gate.indexOf(
+    'name: Reject inactive or superseded PR heads before admission evidence'
+  );
+  const dependencyValidation = gate.indexOf('name: Require every mandatory job to succeed');
+  assert.ok(resolve >= 0 && reject > resolve && dependencyValidation > reject);
+
+  const head = 'a'.repeat(40);
+  const supersededHead = 'b'.repeat(40);
+  for (const [state, liveHead, triggeredHead, expected] of [
+    ['closed', head, head, 'inactive'],
+    ['open', head, head, 'true'],
+    ['open', supersededHead, head, 'superseded'],
+    ['', head, head, 'error'],
+    ['unknown', head, head, 'error'],
+    ['open', '', head, 'error'],
+    ['open', head, '', 'error'],
+  ]) {
+    const { outputs } = await runPrStateScript({ state, liveHead, triggeredHead });
+    assert.equal(outputs.admission, expected, `state ${JSON.stringify(state)}`);
+    assert.equal(outputs.live_head, liveHead);
+    assert.equal(outputs.triggered_head, triggeredHead);
+  }
 });
 
 test('CI runs canonical quality, full test and Rust verification commands', () => {
@@ -267,7 +434,10 @@ test('parallel Node compatibility gate runs after quality+security and a skipped
   assert.match(compat, /^    needs: \[pr-policy, quality, security\]\s*$/m);
   // A failed quality/security gate skips the compatibility rerun; the merge gate
   // treats that skipped result as a block, so the PR still cannot merge.
-  assert.match(compat, /needs\.quality\.result == 'success' && needs\.security\.result == 'success'/);
+  assert.match(
+    compat,
+    /needs\.quality\.result == 'success' && needs\.security\.result == 'success'/
+  );
   assert.match(compat, /needs\.pr-policy\.result == 'success'/);
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'code'/);
   assert.match(compat, /needs\.pr-policy\.outputs\.lane == 'docs'/);
@@ -494,7 +664,9 @@ test('pull-request CI never routes native execution through a generic heavy lane
 test('CI validates pull requests without unsafe trigger or credential persistence', () => {
   assert.match(workflow, /^  pull_request:\s*$/m);
   assert.doesNotMatch(workflow, /pull_request_target/);
-  assert.match(workflow, /^permissions:\n  contents: read\s*$/m);
+  const permissions = parseYaml(workflow).permissions;
+  assert.equal(permissions.contents, 'read');
+  assert.equal(permissions['pull-requests'], undefined);
   assert.doesNotMatch(workflow, /persist-credentials:\s*true/);
   assert.doesNotMatch(workflow, /^\s+cache:\s*npm\s*$/m);
 

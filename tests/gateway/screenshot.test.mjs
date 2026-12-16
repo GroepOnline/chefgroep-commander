@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import {
   SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
 } from '../../packages/gateway/src/server.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
-import { captureScreen } from '../../packages/screen/src/index.js';
+import { captureScreen, reconcileScreenshotRetention } from '../../packages/screen/src/index.js';
 import { PROTOCOL_ID, SCHEMA_VERSION } from '../../packages/protocol/src/index.js';
 
 async function post(url, sessionId, body, bearerToken = null) {
@@ -31,18 +32,42 @@ async function post(url, sessionId, body, bearerToken = null) {
 }
 
 async function init(url, bearerToken = null) {
-  return post(url, null, {
-    jsonrpc: '2.0',
-    id: 1,
-    method: 'initialize',
-    params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test' } },
-  }, bearerToken);
+  return post(
+    url,
+    null,
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test' } },
+    },
+    bearerToken
+  );
+}
+
+async function waitForMissing(filePath, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      await fs.stat(filePath);
+    } catch (error) {
+      if (error?.code === 'ENOENT') return;
+      throw error;
+    }
+    if (Date.now() >= deadline) {
+      throw new Error(`timed out waiting for ${filePath} to be removed`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
 }
 
 test('machine.screenshot requires trusted screen.capture and authenticated gateway access', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-'));
   const imagePath = path.join(dir, 'shot.png');
-  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('gateway')]);
+  const image = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('gateway'),
+  ]);
   await fs.writeFile(imagePath, image);
   const sha256 = crypto.createHash('sha256').update(image).digest('hex');
   const screenPolicy = Policy.trusted({
@@ -70,15 +95,20 @@ test('machine.screenshot requires trusted screen.capture and authenticated gatew
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0',
-      id: 2,
-      method: 'tools/call',
-      params: {
-        name: 'machine.screenshot',
-        arguments: { device_id: 'dev-screen' },
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'machine.screenshot',
+          arguments: { device_id: 'dev-screen' },
+        },
       },
-    }, bearerToken);
+      bearerToken
+    );
     const result = shot.json.result.structuredContent;
     assert.equal(result.device_id, 'dev-screen');
     assert.equal(result.protocol, PROTOCOL_ID);
@@ -98,13 +128,18 @@ test('machine.screenshot requires trusted screen.capture and authenticated gatew
   }
 });
 
-
 test('machine.screenshot fails closed when captured file integrity changes before embedding', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-integrity-'));
   const imagePath = path.join(dir, 'shot.png');
-  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('payload')]);
+  const image = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('payload'),
+  ]);
   await fs.writeFile(imagePath, image);
-  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  const screenPolicy = Policy.trusted({
+    principal: { id: 'test-screen', kind: 'test' },
+    capabilities: ['screen.capture'],
+  });
   const fakeCapture = async () => ({
     path: imagePath,
     mime_type: 'image/png',
@@ -114,14 +149,29 @@ test('machine.screenshot fails closed when captured file integrity changes befor
     captured_at: '2026-08-27T10:00:00.000Z',
   });
   const bearerToken = 'screen-integrity-token-123456';
-  const gw = createGateway({ deviceId: 'dev-screen-integrity', cwd: os.tmpdir(), host: '127.0.0.1', screenPolicy, screenCapture: fakeCapture, bearerToken, screenRetentionMs: 60_000 });
+  const gw = createGateway({
+    deviceId: 'dev-screen-integrity',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy,
+    screenCapture: fakeCapture,
+    bearerToken,
+    screenRetentionMs: 60_000,
+  });
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 3, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-integrity' } },
-    }, bearerToken);
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-integrity' } },
+      },
+      bearerToken
+    );
     assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_INTEGRITY_FAILED');
     await assert.rejects(fs.stat(imagePath), { code: 'ENOENT' });
   } finally {
@@ -130,19 +180,29 @@ test('machine.screenshot fails closed when captured file integrity changes befor
   }
 });
 
-
 test('machine.screenshot fails closed when capture is enabled without gateway bearer auth', async () => {
-  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  const screenPolicy = Policy.trusted({
+    principal: { id: 'test-screen', kind: 'test' },
+    capabilities: ['screen.capture'],
+  });
   let called = false;
   const gw = createGateway({
-    deviceId: 'dev-screen-noauth', cwd: os.tmpdir(), host: '127.0.0.1', screenPolicy,
-    screenCapture: async () => { called = true; throw new Error('must not run'); },
+    deviceId: 'dev-screen-noauth',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    screenPolicy,
+    screenCapture: async () => {
+      called = true;
+      throw new Error('must not run');
+    },
   });
   const { url } = await gw.listen();
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 4, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-noauth' } },
     });
     assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_AUTH_REQUIRED');
@@ -156,7 +216,9 @@ test('machine.screenshot routes an explicit remote device before local screen po
   let forwarded = null;
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-remote'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-remote';
+    },
     async forward(deviceId, message) {
       forwarded = { deviceId, message };
       return {
@@ -203,10 +265,17 @@ test('machine.screenshot routes an explicit remote device before local screen po
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 5, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
-    }, bearerToken);
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 5,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
+      },
+      bearerToken
+    );
     assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote');
     assert.equal(shot.json.result.structuredContent.protocol, PROTOCOL_ID);
     assert.equal(forwarded.deviceId, 'dev-screen-remote');
@@ -221,7 +290,10 @@ test('machine.screenshot rejects unauthenticated remote forward when capture aut
   const hasCalls = [];
   const remoteRouter = {
     size: 1,
-    has(deviceId) { hasCalls.push(deviceId); return deviceId === 'dev-screen-remote-noauth'; },
+    has(deviceId) {
+      hasCalls.push(deviceId);
+      return deviceId === 'dev-screen-remote-noauth';
+    },
     async forward(deviceId, message) {
       forwardCalled = true;
       return { jsonrpc: '2.0', id: message.id, result: { content: [], isError: false } };
@@ -237,7 +309,9 @@ test('machine.screenshot rejects unauthenticated remote forward when capture aut
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 50, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 50,
+      method: 'tools/call',
       params: {
         name: 'machine.screenshot',
         arguments: { device_id: 'dev-screen-remote-noauth' },
@@ -257,10 +331,16 @@ test('machine.screenshot authenticates the caller before route lookup: anonymous
   const hasCalls = [];
   let forwardCalled = false;
   let captureCalled = false;
-  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  const screenPolicy = Policy.trusted({
+    principal: { id: 'test-screen', kind: 'test' },
+    capabilities: ['screen.capture'],
+  });
   const remoteRouter = {
     size: 1,
-    has(deviceId) { hasCalls.push(deviceId); return deviceId === 'dev-screen-remote-known'; },
+    has(deviceId) {
+      hasCalls.push(deviceId);
+      return deviceId === 'dev-screen-remote-known';
+    },
     async forward(deviceId, message) {
       forwardCalled = true;
       return { jsonrpc: '2.0', id: message.id, result: { content: [], isError: false } };
@@ -272,32 +352,50 @@ test('machine.screenshot authenticates the caller before route lookup: anonymous
     host: '127.0.0.1',
     remoteRouter,
     screenPolicy,
-    screenCapture: async () => { captureCalled = true; throw new Error('must not run'); },
+    screenCapture: async () => {
+      captureCalled = true;
+      throw new Error('must not run');
+    },
   });
   const { url } = await gw.listen();
   try {
     const initialized = await init(url);
     for (const device_id of ['dev-screen-remote-known', 'dev-screen-remote-missing']) {
       const shot = await post(url, initialized.sessionId, {
-        jsonrpc: '2.0', id: 53, method: 'tools/call',
+        jsonrpc: '2.0',
+        id: 53,
+        method: 'tools/call',
         params: { name: 'machine.screenshot', arguments: { device_id } },
       });
       assert.equal(shot.json.error.code, -32007, device_id);
       assert.equal(shot.json.error.data.code, 'SCREEN_CAPTURE_AUTH_REQUIRED', device_id);
-      assert.equal(shot.json.error.message, 'screen capture requires gateway bearer authentication');
+      assert.equal(
+        shot.json.error.message,
+        'screen capture requires gateway bearer authentication'
+      );
     }
     assert.deepEqual(hasCalls, []);
     assert.equal(forwardCalled, false);
     assert.equal(captureCalled, false);
     // Other tools keep UNKNOWN_DEVICE ahead of the hop gate; their forward still refuses.
     const run = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 54, method: 'tools/call',
-      params: { name: 'machine.run', arguments: { device_id: 'dev-screen-remote-missing', command: 'true' } },
+      jsonrpc: '2.0',
+      id: 54,
+      method: 'tools/call',
+      params: {
+        name: 'machine.run',
+        arguments: { device_id: 'dev-screen-remote-missing', command: 'true' },
+      },
     });
     assert.equal(run.json.error.data.code, 'UNKNOWN_DEVICE');
     const runKnown = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 55, method: 'tools/call',
-      params: { name: 'machine.run', arguments: { device_id: 'dev-screen-remote-known', command: 'true' } },
+      jsonrpc: '2.0',
+      id: 55,
+      method: 'tools/call',
+      params: {
+        name: 'machine.run',
+        arguments: { device_id: 'dev-screen-remote-known', command: 'true' },
+      },
     });
     assert.equal(runKnown.json.error.data.code, 'GATEWAY_AUTH_REQUIRED');
     assert.equal(forwardCalled, false);
@@ -311,11 +409,19 @@ test('machine.screenshot returns UNKNOWN_DEVICE for an authenticated caller with
   let forwardCalled = false;
   let captureCalled = false;
   let measureCalled = false;
-  const screenPolicy = Policy.trusted({ principal: { id: 'test-screen', kind: 'test' }, capabilities: ['screen.capture'] });
+  const screenPolicy = Policy.trusted({
+    principal: { id: 'test-screen', kind: 'test' },
+    capabilities: ['screen.capture'],
+  });
   const remoteRouter = {
     size: 1,
-    has(deviceId) { hasCalls.push(deviceId); return deviceId === 'dev-screen-remote-known'; },
-    routeFor(deviceId) { return deviceId === 'dev-screen-remote-known' ? 'https://remote.example' : null; },
+    has(deviceId) {
+      hasCalls.push(deviceId);
+      return deviceId === 'dev-screen-remote-known';
+    },
+    routeFor(deviceId) {
+      return deviceId === 'dev-screen-remote-known' ? 'https://remote.example' : null;
+    },
     async forward(deviceId, message) {
       forwardCalled = true;
       return { jsonrpc: '2.0', id: message.id, result: { content: [], isError: false } };
@@ -329,16 +435,32 @@ test('machine.screenshot returns UNKNOWN_DEVICE for an authenticated caller with
     remoteRouter,
     bearerToken,
     screenPolicy,
-    screenCapture: async () => { captureCalled = true; throw new Error('must not run'); },
-    measureScreenshots: async () => { measureCalled = true; return { files: 0, bytes: 0 }; },
+    screenCapture: async () => {
+      captureCalled = true;
+      throw new Error('must not run');
+    },
+    measureScreenshots: async () => {
+      measureCalled = true;
+      return { files: 0, bytes: 0 };
+    },
   });
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 56, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote-missing' } },
-    }, bearerToken);
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 56,
+        method: 'tools/call',
+        params: {
+          name: 'machine.screenshot',
+          arguments: { device_id: 'dev-screen-remote-missing' },
+        },
+      },
+      bearerToken
+    );
     assert.equal(shot.response.status, 200);
     assert.equal(shot.json.error.code, -32001);
     assert.equal(shot.json.error.data.code, 'UNKNOWN_DEVICE');
@@ -356,7 +478,9 @@ test('machine.screenshot forwards remote device with bearer and no local screenP
   let forwarded = null;
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-remote-bearer'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-remote-bearer';
+    },
     async forward(deviceId, message, options) {
       forwarded = { deviceId, message, options };
       return {
@@ -403,13 +527,20 @@ test('machine.screenshot forwards remote device with bearer and no local screenP
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 51, method: 'tools/call',
-      params: {
-        name: 'machine.screenshot',
-        arguments: { device_id: 'dev-screen-remote-bearer' },
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 51,
+        method: 'tools/call',
+        params: {
+          name: 'machine.screenshot',
+          arguments: { device_id: 'dev-screen-remote-bearer' },
+        },
       },
-    }, bearerToken);
+      bearerToken
+    );
     assert.equal(shot.json.result.structuredContent.device_id, 'dev-screen-remote-bearer');
     assert.equal(forwarded.deviceId, 'dev-screen-remote-bearer');
     assert.equal(forwarded.message.params.name, 'machine.screenshot');
@@ -424,7 +555,9 @@ test('machine.screenshot forwards remote device without bearer when screenRequir
   let forwarded = null;
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-remote-open'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-remote-open';
+    },
     async forward(deviceId, message) {
       forwarded = { deviceId, message };
       return {
@@ -471,7 +604,9 @@ test('machine.screenshot forwards remote device without bearer when screenRequir
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 52, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 52,
+      method: 'tools/call',
       params: {
         name: 'machine.screenshot',
         arguments: { device_id: 'dev-screen-remote-open' },
@@ -487,7 +622,10 @@ test('machine.screenshot forwards remote device without bearer when screenRequir
 test('machine.screenshot consumes capture rate limit and live file budget', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-budget-'));
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
-  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('budget')]);
+  const image = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('budget'),
+  ]);
   const imagePath = path.join(dir, 'shot.png');
   await fs.writeFile(imagePath, image);
   const sha256 = crypto.createHash('sha256').update(image).digest('hex');
@@ -516,19 +654,32 @@ test('machine.screenshot consumes capture rate limit and live file budget', asyn
   const rateUrl = (await rateGw.listen()).url;
   try {
     const initialized = await init(rateUrl, bearerToken);
-    const first = await post(rateUrl, initialized.sessionId, {
-      jsonrpc: '2.0',
-      id: 6,
-      method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-rate', include_image: false } },
-    }, bearerToken);
+    const first = await post(
+      rateUrl,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 6,
+        method: 'tools/call',
+        params: {
+          name: 'machine.screenshot',
+          arguments: { device_id: 'dev-screen-rate', include_image: false },
+        },
+      },
+      bearerToken
+    );
     assert.equal(first.json.result.structuredContent.device_id, 'dev-screen-rate');
-    const second = await post(rateUrl, initialized.sessionId, {
-      jsonrpc: '2.0',
-      id: 7,
-      method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-rate' } },
-    }, bearerToken);
+    const second = await post(
+      rateUrl,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 7,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-rate' } },
+      },
+      bearerToken
+    );
     assert.equal(second.json.error.data.code, 'POLICY_DENIED');
     assert.match(second.json.error.message, /screen capture rate limit/);
   } finally {
@@ -559,12 +710,17 @@ test('machine.screenshot consumes capture rate limit and live file budget', asyn
   const diskUrl = (await diskGw.listen()).url;
   try {
     const initialized = await init(diskUrl, bearerToken);
-    const denied = await post(diskUrl, initialized.sessionId, {
-      jsonrpc: '2.0',
-      id: 8,
-      method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-disk' } },
-    }, bearerToken);
+    const denied = await post(
+      diskUrl,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 8,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-disk' } },
+      },
+      bearerToken
+    );
     assert.equal(denied.json.error.data.code, 'POLICY_DENIED');
     assert.match(denied.json.error.message, /capture file budget/);
     assert.equal(captureCalled, false);
@@ -602,10 +758,20 @@ test('machine.screenshot enforces disk budget in the default managed output dire
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, 'screen-default-budget-token-123456');
-    const denied = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 9, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-default-budget' } },
-    }, 'screen-default-budget-token-123456');
+    const denied = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 9,
+        method: 'tools/call',
+        params: {
+          name: 'machine.screenshot',
+          arguments: { device_id: 'dev-screen-default-budget' },
+        },
+      },
+      'screen-default-budget-token-123456'
+    );
     assert.equal(denied.json.error.data.code, 'POLICY_DENIED');
     assert.match(denied.json.error.message, /capture file budget/);
     assert.equal(captureCalled, false);
@@ -618,7 +784,10 @@ test('machine.screenshot enforces disk budget in the default managed output dire
 test('gateway listen deletes expired screenshots and keeps live ones for TTL re-arm', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-rearm-'));
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('rearm')]);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('rearm'),
+  ]);
   const expired = path.join(dir, 'screen-1-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
   const live = path.join(dir, 'screen-2-11111111-2222-3333-4444-555555555555.png');
   await fs.writeFile(expired, png);
@@ -653,7 +822,12 @@ test('gateway listen deletes expired screenshots and keeps live ones for TTL re-
 
 test('gateway listen still serves healthz when screenshot retention reconcile fails', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-open-'));
-  if (process.platform !== 'win32') await fs.chmod(dir, 0o755);
+  if (process.platform !== 'win32') {
+    await fs.chmod(dir, 0o755);
+    await assert.rejects(reconcileScreenshotRetention(dir, { olderThanMs: 60_000 }), {
+      code: 'INSECURE_OUTPUT_DIR',
+    });
+  }
   const gw = createGateway({
     deviceId: 'dev-screen-open-dir',
     cwd: os.tmpdir(),
@@ -676,6 +850,27 @@ test('gateway listen still serves healthz when screenshot retention reconcile fa
     assert.equal((await health.json()).ok, true);
   } finally {
     await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('fake X11 printf fixture writes PNG magic bytes', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-fake-x11-bytes-'));
+  const marker = path.join(dir, 'x11-called');
+  const helper = await executable(
+    dir,
+    'fake-x11',
+    `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`
+  );
+  const output = path.join(dir, 'shot.png');
+  try {
+    const result = spawnSync(helper, ['-f', output], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      [...(await fs.readFile(output)).subarray(0, 8)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    );
+  } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
@@ -706,14 +901,14 @@ test('mcpImagePayloadFits sums UTF-8 bytes across image blocks', () => {
       { type: 'text', text: '{}' },
       { type: 'image', mimeType: 'image/png', data: underEach },
     ]),
-    true,
+    true
   );
   assert.equal(
     mcpImagePayloadFits([
       { type: 'image', mimeType: 'image/png', data: underEach },
       { type: 'image', mimeType: 'image/png', data: underEach },
     ]),
-    false,
+    false
   );
   const fourByteChar = '😀';
   const utf8Heavy = fourByteChar.repeat(2_097_153);
@@ -721,7 +916,7 @@ test('mcpImagePayloadFits sums UTF-8 bytes across image blocks', () => {
   assert.equal(Buffer.byteLength(utf8Heavy, 'utf8') > MAX_MCP_IMAGE_DATA_CHARS, true);
   assert.equal(
     mcpImagePayloadFits([{ type: 'image', mimeType: 'image/png', data: utf8Heavy }]),
-    false,
+    false
   );
   assert.equal(mcpImagePayloadFits([]), true);
   assert.equal(mcpImagePayloadFits(null), true);
@@ -731,7 +926,10 @@ test('machine.screenshot omits image when encoded size exceeds 8 MiB', async () 
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-cap-'));
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
   const imagePath = path.join(dir, 'shot.png');
-  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('small')]);
+  const image = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('small'),
+  ]);
   await fs.writeFile(imagePath, image);
   const sha256 = crypto.createHash('sha256').update(image).digest('hex');
   const claimedBytes = 6_291_457;
@@ -755,15 +953,25 @@ test('machine.screenshot omits image when encoded size exceeds 8 MiB', async () 
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 20, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-cap' } },
-    }, bearerToken);
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 20,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-cap' } },
+      },
+      bearerToken
+    );
     const result = shot.json.result.structuredContent;
     assert.equal(result.image_included, false);
     assert.equal(result.image_omit_reason, 'encoded_size_cap');
     assert.equal(result.file_ref.path, imagePath);
-    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+    assert.equal(
+      shot.json.result.content.some((item) => item.type === 'image'),
+      false
+    );
     assert.equal(shot.json.result.content[0].text, JSON.stringify(result));
     assert.equal((await fs.stat(imagePath)).isFile(), true);
   } finally {
@@ -775,7 +983,10 @@ test('machine.screenshot omits image when encoded size exceeds 8 MiB', async () 
 test('machine.screenshot include_image false omits without measuring size', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-declined-'));
   const imagePath = path.join(dir, 'shot.png');
-  const image = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('declined')]);
+  const image = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('declined'),
+  ]);
   await fs.writeFile(imagePath, image);
   const sha256 = crypto.createHash('sha256').update(image).digest('hex');
   const bearerToken = 'screen-declined-token-123456';
@@ -798,18 +1009,28 @@ test('machine.screenshot include_image false omits without measuring size', asyn
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 21, method: 'tools/call',
-      params: {
-        name: 'machine.screenshot',
-        arguments: { device_id: 'dev-screen-declined', include_image: false },
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: {
+          name: 'machine.screenshot',
+          arguments: { device_id: 'dev-screen-declined', include_image: false },
+        },
       },
-    }, bearerToken);
+      bearerToken
+    );
     const result = shot.json.result.structuredContent;
     assert.equal(result.image_included, false);
     assert.equal(result.image_omit_reason, 'caller_declined');
     assert.equal(result.file_ref.path, imagePath);
-    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+    assert.equal(
+      shot.json.result.content.some((item) => item.type === 'image'),
+      false
+    );
   } finally {
     await gw.close();
     await fs.rm(dir, { recursive: true, force: true });
@@ -823,10 +1044,14 @@ test('machine.screenshot RPC errors never include helper secrets or fs paths', a
   const portal = await executable(
     dir,
     'fake-gjs',
-    `printf '%s\\n' '{"ok":false,"code":"PORTAL_DENIED","message":"${secret}","uri":"file:///${secret}","outputPath":"/${secret}"}'; printf '${secret}' >&2`,
+    `printf '%s\\n' '{"ok":false,"code":"PORTAL_DENIED","message":"${secret}","uri":"file:///${secret}","outputPath":"/${secret}"}'; printf '${secret}' >&2`
   );
   const marker = path.join(dir, 'x11-called');
-  const x11 = await executable(dir, 'fake-x11', `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`);
+  const x11 = await executable(
+    dir,
+    'fake-x11',
+    `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`
+  );
   const bearerToken = 'screen-secret-token-1234567890';
   const gw = createGateway({
     deviceId: 'dev-screen-secret',
@@ -834,24 +1059,37 @@ test('machine.screenshot RPC errors never include helper secrets or fs paths', a
     host: '127.0.0.1',
     screenPolicy: trustedPolicy('test-screen-secret'),
     screenOutputDir: dir,
-    screenCapture: (opts) => captureScreen({
-      ...opts,
-      filename: 'consent.png',
-      backend: 'auto',
-      gjsBinary: portal,
-      x11Binary: x11,
-      env: { ...process.env, XDG_SESSION_TYPE: 'wayland', DISPLAY: ':99', WAYLAND_DISPLAY: 'wayland-0' },
-    }),
+    screenCapture: (opts) =>
+      captureScreen({
+        ...opts,
+        filename: 'consent.png',
+        backend: 'auto',
+        gjsBinary: portal,
+        x11Binary: x11,
+        env: {
+          ...process.env,
+          XDG_SESSION_TYPE: 'wayland',
+          DISPLAY: ':99',
+          WAYLAND_DISPLAY: 'wayland-0',
+        },
+      }),
     bearerToken,
     screenRetentionMs: 60_000,
   });
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 22, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-secret' } },
-    }, bearerToken);
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-secret' } },
+      },
+      bearerToken
+    );
     const body = JSON.stringify(shot.json);
     assert.equal(shot.json.error.code, -32006);
     assert.equal(shot.json.error.data.code, 'PORTAL_DENIED');
@@ -885,10 +1123,17 @@ test('machine.screenshot maps missing capture path to -32006 without leaking it'
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 23, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-missing' } },
-    }, bearerToken);
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 23,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-missing' } },
+      },
+      bearerToken
+    );
     assert.equal(shot.json.error.code, -32006);
     assert.notEqual(shot.json.error.code, -32603);
     assert.equal(JSON.stringify(shot.json).includes(secretPath), false);
@@ -919,10 +1164,17 @@ test('machine.screenshot maps measure failures to -32006 without Node err.messag
   const { url } = await gw.listen();
   try {
     const initialized = await init(url, bearerToken);
-    const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 24, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-measure' } },
-    }, bearerToken);
+    const shot = await post(
+      url,
+      initialized.sessionId,
+      {
+        jsonrpc: '2.0',
+        id: 24,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-measure' } },
+      },
+      bearerToken
+    );
     assert.equal(shot.json.error.code, -32006);
     assert.equal(JSON.stringify(shot.json).includes(secretPath), false);
   } finally {
@@ -937,7 +1189,9 @@ test('machine.screenshot omits when summed image UTF-8 payload exceeds cap', asy
   const remotePath = '/var/lib/chefgroep-commander/screens/summed.png';
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-summed'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-summed';
+    },
     async forward(deviceId, message) {
       return {
         jsonrpc: '2.0',
@@ -987,14 +1241,19 @@ test('machine.screenshot omits when summed image UTF-8 payload exceeds cap', asy
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 29, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 29,
+      method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-summed' } },
     });
     const result = shot.json.result.structuredContent;
     assert.equal(result.image_included, false);
     assert.equal(result.image_omit_reason, 'encoded_size_cap');
     assert.equal(result.file_ref.path, remotePath);
-    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+    assert.equal(
+      shot.json.result.content.some((item) => item.type === 'image'),
+      false
+    );
   } finally {
     await gw.close();
   }
@@ -1004,7 +1263,9 @@ test('machine.screenshot omits claimed-oversize payload even without an image bl
   const remotePath = '/var/lib/chefgroep-commander/screens/claimed.png';
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-claimed'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-claimed';
+    },
     async forward(_deviceId, message) {
       return {
         jsonrpc: '2.0',
@@ -1050,14 +1311,19 @@ test('machine.screenshot omits claimed-oversize payload even without an image bl
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 31, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 31,
+      method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-claimed' } },
     });
     const result = shot.json.result.structuredContent;
     assert.equal(result.image_included, false);
     assert.equal(result.image_omit_reason, 'encoded_size_cap');
     assert.equal(result.file_ref.path, remotePath);
-    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+    assert.equal(
+      shot.json.result.content.some((item) => item.type === 'image'),
+      false
+    );
   } finally {
     await gw.close();
   }
@@ -1067,7 +1333,9 @@ test('machine.screenshot keeps caller_declined when include_image is false on cl
   const remotePath = '/var/lib/chefgroep-commander/screens/declined.png';
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-declined'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-declined';
+    },
     async forward(_deviceId, message) {
       return {
         jsonrpc: '2.0',
@@ -1114,7 +1382,9 @@ test('machine.screenshot keeps caller_declined when include_image is false on cl
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 32, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 32,
+      method: 'tools/call',
       params: {
         name: 'machine.screenshot',
         arguments: { device_id: 'dev-screen-declined', include_image: false },
@@ -1133,7 +1403,9 @@ test('machine.screenshot preserves a forwarded caller_declined omit on claimed o
   const remotePath = '/var/lib/chefgroep-commander/screens/predeclined.png';
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-predeclined'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-predeclined';
+    },
     async forward(_deviceId, message) {
       return {
         jsonrpc: '2.0',
@@ -1180,14 +1452,19 @@ test('machine.screenshot preserves a forwarded caller_declined omit on claimed o
   try {
     const initialized = await init(url);
     const shot = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 33, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 33,
+      method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-predeclined' } },
     });
     const result = shot.json.result.structuredContent;
     assert.equal(result.image_included, false);
     assert.equal(result.image_omit_reason, 'caller_declined');
     assert.equal(result.file_ref.path, remotePath);
-    assert.equal(shot.json.result.content.some((item) => item.type === 'image'), false);
+    assert.equal(
+      shot.json.result.content.some((item) => item.type === 'image'),
+      false
+    );
   } finally {
     await gw.close();
   }
@@ -1199,7 +1476,9 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
   const remotePath = '/var/lib/chefgroep-commander/screens/kept.png';
   const remoteRouter = {
     size: 1,
-    has(deviceId) { return deviceId === 'dev-screen-remote'; },
+    has(deviceId) {
+      return deviceId === 'dev-screen-remote';
+    },
     async forward(_deviceId, message) {
       const mode = message.params?.arguments?.mode;
       if (mode === 'rpc-32603') {
@@ -1220,7 +1499,10 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
           error: {
             code: -32006,
             message: secret,
-            data: { code: 'PORTAL_DENIED', details: { outputPath: secret, uri: secret, backend: secret } },
+            data: {
+              code: 'PORTAL_DENIED',
+              details: { outputPath: secret, uri: secret, backend: secret },
+            },
           },
         };
       }
@@ -1289,15 +1571,25 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
   try {
     const initialized = await init(url);
     const dumped = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 25, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'rpc-32603' } },
+      jsonrpc: '2.0',
+      id: 25,
+      method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-remote', mode: 'rpc-32603' },
+      },
     });
     assert.equal(dumped.json.error.code, -32006);
     assert.equal(JSON.stringify(dumped.json).includes(secret), false);
 
     const portal = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 26, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'rpc-32006' } },
+      jsonrpc: '2.0',
+      id: 26,
+      method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-remote', mode: 'rpc-32006' },
+      },
     });
     assert.equal(portal.json.error.code, -32006);
     assert.equal(portal.json.error.data.code, 'PORTAL_DENIED');
@@ -1305,30 +1597,45 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
     assert.equal(JSON.stringify(portal.json).includes(secret), false);
 
     const denied = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 29, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'hop-denied' } },
+      jsonrpc: '2.0',
+      id: 29,
+      method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-remote', mode: 'hop-denied' },
+      },
     });
     assert.equal(denied.json.error.code, -32002);
     assert.deepEqual(denied.json.error.data, { code: 'REMOTE_DEVICE_UNAVAILABLE' });
     assert.equal(JSON.stringify(denied.json).includes(secret), false);
 
     const invalid = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 27, method: 'tools/call',
-      params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote', mode: 'invalid-result' } },
+      jsonrpc: '2.0',
+      id: 27,
+      method: 'tools/call',
+      params: {
+        name: 'machine.screenshot',
+        arguments: { device_id: 'dev-screen-remote', mode: 'invalid-result' },
+      },
     });
     assert.equal(invalid.json.error.code, -32006);
     assert.equal(invalid.json.error.data.code, 'SCREEN_CAPTURE_FAILED');
     assert.equal(JSON.stringify(invalid.json).includes(secret), false);
 
     const oversized = await post(url, initialized.sessionId, {
-      jsonrpc: '2.0', id: 28, method: 'tools/call',
+      jsonrpc: '2.0',
+      id: 28,
+      method: 'tools/call',
       params: { name: 'machine.screenshot', arguments: { device_id: 'dev-screen-remote' } },
     });
     const result = oversized.json.result.structuredContent;
     assert.equal(result.image_included, false);
     assert.equal(result.image_omit_reason, 'encoded_size_cap');
     assert.equal(result.file_ref.path, remotePath);
-    assert.equal(oversized.json.result.content.some((item) => item.type === 'image'), false);
+    assert.equal(
+      oversized.json.result.content.some((item) => item.type === 'image'),
+      false
+    );
   } finally {
     await gw.close();
   }
@@ -1337,12 +1644,19 @@ test('machine.screenshot sanitizes forwarded JSON-RPC errors and oversize images
 test('gateway listen re-arm unlinks a managed screenshot when remaining TTL elapses', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-timer-'));
   if (process.platform !== 'win32') await fs.chmod(dir, 0o700);
-  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('ttl')]);
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from('ttl'),
+  ]);
   const live = path.join(dir, 'screen-9-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.png');
   await fs.writeFile(live, png);
   const now = Date.now();
   const remainingMs = 250;
-  await fs.utimes(live, new Date(now - (60_000 - remainingMs)), new Date(now - (60_000 - remainingMs)));
+  await fs.utimes(
+    live,
+    new Date(now - (60_000 - remainingMs)),
+    new Date(now - (60_000 - remainingMs))
+  );
   const gw = createGateway({
     deviceId: 'dev-screen-timer',
     cwd: os.tmpdir(),
@@ -1357,8 +1671,7 @@ test('gateway listen re-arm unlinks a managed screenshot when remaining TTL elap
   });
   try {
     await gw.listen();
-    await new Promise((resolve) => setTimeout(resolve, remainingMs + 500));
-    await assert.rejects(fs.stat(live), { code: 'ENOENT' });
+    await waitForMissing(live, remainingMs + 5000);
   } finally {
     await gw.close();
     await fs.rm(dir, { recursive: true, force: true });
