@@ -143,6 +143,30 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   }
 });
 
+test('pr-policy timeout covers measured cold-runner admission work', () => {
+  const parsed = parseYaml(workflow);
+  assert.ok(
+    parsed.jobs['pr-policy']['timeout-minutes'] >= 5,
+    'cold OCI admission must not cancel after its measured three-minute floor'
+  );
+});
+
+test('node-tests keeps a finite timeout above its sharded measured floor', () => {
+  const parsed = parseYaml(workflow);
+  assert.ok(
+    parsed.jobs['node-tests']['timeout-minutes'] >= 40,
+    'sharded node-tests must retain a finite hang bound with cleanup and reporting headroom'
+  );
+});
+
+test('node-compat timeout covers the measured shared-runner floor', () => {
+  const parsed = parseYaml(workflow);
+  assert.ok(
+    parsed.jobs['node-compat']['timeout-minutes'] >= 40,
+    'node-compat must not cancel at 20m while the shared-runner suite is still progressing'
+  );
+});
+
 test('node-tests uses three exact built-in shards with unique timing artifacts', () => {
   const node = jobBlock(workflow, 'node-tests');
   const matrix = node
