@@ -123,7 +123,10 @@ function buildProvenance(sha, dir, env) {
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim();
   }
-  git('init', '-q');
+  // An alternate object directory must use the source checkout's hash format.
+  const format = run('git', ['rev-parse', '--show-object-format']);
+  assert.equal(format.status, 0, format.stderr);
+  git('init', '-q', `--object-format=${format.stdout.trim()}`);
   assert.equal(git('rev-parse', '--show-toplevel'), fs.realpathSync(source));
   git('read-tree', sha);
   const { name, version } = JSON.parse(git('show', `${sha}:package.json`));

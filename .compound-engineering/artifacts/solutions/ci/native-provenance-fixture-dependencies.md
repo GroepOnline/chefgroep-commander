@@ -33,3 +33,8 @@ After both CI installs run
 Use the primary Node lane; compatibility deliberately skips expensive
 builds. Verify all fourteen cases, including host and incomplete-Zig
 rejection and the absence of installed modules in the provenance fixture.
+
+Initialize the temporary repository with the source checkout's object
+format. Otherwise a different user default makes its alternate objects
+unreadable. On a SHA-1 checkout, repeat the three provenance cases with
+`GIT_DEFAULT_HASH=sha256` to exercise this isolation boundary.
