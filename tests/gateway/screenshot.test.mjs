@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,7 +13,7 @@ import {
   SCREENSHOT_REMOTE_FORWARD_TIMEOUT_MS,
 } from '../../packages/gateway/src/server.mjs';
 import { Policy } from '../../packages/policy/src/index.js';
-import { captureScreen } from '../../packages/screen/src/index.js';
+import { captureScreen, reconcileScreenshotRetention } from '../../packages/screen/src/index.js';
 import { PROTOCOL_ID, SCHEMA_VERSION } from '../../packages/protocol/src/index.js';
 
 async function post(url, sessionId, body, bearerToken = null) {
@@ -821,7 +822,12 @@ test('gateway listen deletes expired screenshots and keeps live ones for TTL re-
 
 test('gateway listen still serves healthz when screenshot retention reconcile fails', async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-gw-screen-open-'));
-  if (process.platform !== 'win32') await fs.chmod(dir, 0o755);
+  if (process.platform !== 'win32') {
+    await fs.chmod(dir, 0o755);
+    await assert.rejects(reconcileScreenshotRetention(dir, { olderThanMs: 60_000 }), {
+      code: 'INSECURE_OUTPUT_DIR',
+    });
+  }
   const gw = createGateway({
     deviceId: 'dev-screen-open-dir',
     cwd: os.tmpdir(),
@@ -844,6 +850,27 @@ test('gateway listen still serves healthz when screenshot retention reconcile fa
     assert.equal((await health.json()).ok, true);
   } finally {
     await gw.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('fake X11 printf fixture writes PNG magic bytes', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-fake-x11-bytes-'));
+  const marker = path.join(dir, 'x11-called');
+  const helper = await executable(
+    dir,
+    'fake-x11',
+    `touch "${marker}"; printf '\\211PNG\\r\\n\\032\\nX11' > "$2"`
+  );
+  const output = path.join(dir, 'shot.png');
+  try {
+    const result = spawnSync(helper, ['-f', output], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      [...(await fs.readFile(output)).subarray(0, 8)],
+      [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    );
+  } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
 });

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -74,7 +74,10 @@ test('timing numbers reject blank, nonfinite and overflowing evidence but keep z
   }
   assert.equal(parseJunit(xml(['<testcase name="x" time="0"/>']))[0].seconds, 0);
   for (const seconds of [NaN, Infinity, -1, '1']) {
-    assert.throws(() => summarize([{ name: 'x', file: '/f', seconds }]), /invalid testcase seconds/);
+    assert.throws(
+      () => summarize([{ name: 'x', file: '/f', seconds }]),
+      /invalid testcase seconds/
+    );
   }
   assert.throws(
     () => summarize([{ name: 'x', file: '/f', seconds: 1e308 }]),
@@ -85,18 +88,27 @@ test('timing numbers reject blank, nonfinite and overflowing evidence but keep z
     /outside the supported finite range/
   );
   for (const budget of ['Infinity', '-Infinity', '1e309']) {
-    assert.throws(() => parseArgs(['a.xml', '--file-budget-seconds', budget]), /--file-budget-seconds/);
+    assert.throws(
+      () => parseArgs(['a.xml', '--file-budget-seconds', budget]),
+      /--file-budget-seconds/
+    );
   }
 });
 
 test('equal file timings use locale-independent ordering regardless of input order', () => {
   const cases = ['a', 'Z', 'A'].map((name) => ({
-    name, file: `${root}/tests/${name}.test.mjs`, seconds: 1,
+    name,
+    file: `${root}/tests/${name}.test.mjs`,
+    seconds: 1,
   }));
   const expected = ['tests/A.test.mjs', 'tests/Z.test.mjs', 'tests/a.test.mjs'];
-  assert.deepEqual(summarize(cases, { root }).by_file.map((entry) => entry.file), expected);
   assert.deepEqual(
-    summarize([...cases].reverse(), { root }).by_file.map((entry) => entry.file), expected
+    summarize(cases, { root }).by_file.map((entry) => entry.file),
+    expected
+  );
+  assert.deepEqual(
+    summarize([...cases].reverse(), { root }).by_file.map((entry) => entry.file),
+    expected
   );
 });
 
@@ -228,9 +240,12 @@ test('canonical reporter defaults to a regular file and preserves custom paths a
   try {
     const packageFile = new URL('../../package.json', import.meta.url);
     const command = JSON.parse(readFileSync(packageFile, 'utf8')).scripts.test;
-    const prefix = command.split(' tests/golden/')[0]
-      .replace('./scripts/ci/test-timing-events.mjs',
-        fileURLToPath(new URL('../../scripts/ci/test-timing-events.mjs', import.meta.url)));
+    const prefix = command
+      .split(' tests/golden/')[0]
+      .replace(
+        './scripts/ci/test-timing-events.mjs',
+        fileURLToPath(new URL('../../scripts/ci/test-timing-events.mjs', import.meta.url))
+      );
     assert.notEqual(prefix, command, 'exercise the canonical reporter command prefix');
     writeFileSync(
       path.join(dir, 'package.json'),
@@ -246,24 +261,46 @@ test('canonical reporter defaults to a regular file and preserves custom paths a
       else env.COMMANDER_TEST_JUNIT = destination;
       writeFileSync(fixtureFile, "import test from 'node:test'; test('fixture passes', () => {});");
       const result = spawnSync('npm', ['test', '--prefix', dir], {
-        env, encoding: 'utf8', timeout: 20_000,
+        env,
+        encoding: 'utf8',
+        timeout: 20_000,
       });
       assert.equal(result.status, 0, result.stderr);
       assert.match(result.stdout, /fixture passes/);
       const report = readFileSync(destination || path.join(dir, 'node-tests-junit.xml'), 'utf8');
       assert.match(report, /<testsuites\b/);
       assert.match(report, /name="fixture passes"/);
-      const events = readFileSync(`${destination || path.join(dir, 'node-tests-junit.xml')}.events.jsonl`, 'utf8');
+      const events = readFileSync(
+        `${destination || path.join(dir, 'node-tests-junit.xml')}.events.jsonl`,
+        'utf8'
+      );
       assert.match(events, /"type":"complete"/);
       assert.match(events, /"type":"summary"/);
     }
     delete env.COMMANDER_TEST_JUNIT;
+    env.COMMANDER_TEST_SHARD = '2/3';
+    writeFileSync(fixtureFile, "import test from 'node:test'; test('fixture passes', () => {});");
+    rmSync(path.join(dir, 'node-tests-junit.xml'), { force: true });
+    rmSync(path.join(dir, 'node-tests-junit.xml.events.jsonl'), { force: true });
+    const sharded = spawnSync('npm', ['test', '--prefix', dir], {
+      env,
+      encoding: 'utf8',
+      timeout: 20_000,
+    });
+    assert.equal(sharded.status, 0, sharded.stderr);
+    const shardReport = path.join(dir, 'node-tests-junit-shard-2-3.xml');
+    assert.equal(existsSync(shardReport), true);
+    assert.equal(existsSync(`${shardReport}.events.jsonl`), true);
+    assert.equal(existsSync(path.join(dir, 'node-tests-junit.xml')), false);
+    delete env.COMMANDER_TEST_SHARD;
     writeFileSync(
       fixtureFile,
       "import test from 'node:test'; test('fixture fails', () => { throw new Error('expected'); });"
     );
     const failed = spawnSync('npm', ['test', '--prefix', dir], {
-      env, encoding: 'utf8', timeout: 20_000,
+      env,
+      encoding: 'utf8',
+      timeout: 20_000,
     });
     assert.equal(failed.status, 1);
     assert.match(readFileSync(path.join(dir, 'node-tests-junit.xml'), 'utf8'), /<failure\b/);

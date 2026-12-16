@@ -15,8 +15,14 @@ import { validateSummaryTiming } from './test-timing-events.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // Deliberately recognize the current canonical command, not arbitrary shell syntax.
+const SHARDED_JUNIT =
+  '${COMMANDER_TEST_JUNIT:-node-tests-junit${COMMANDER_TEST_SHARD:+-shard-${COMMANDER_TEST_SHARD%/*}-${COMMANDER_TEST_SHARD#*/}}.xml}';
 const PREFIX =
-  'DD_TRACE_ENABLED=false node --test --test-shard="${COMMANDER_TEST_SHARD:-1/1}" --test-reporter spec --test-reporter-destination stdout --test-reporter junit --test-reporter-destination "${COMMANDER_TEST_JUNIT:-node-tests-junit.xml}" --test-reporter ./scripts/ci/test-timing-events.mjs --test-reporter-destination "${COMMANDER_TEST_JUNIT:-node-tests-junit.xml}.events.jsonl" ';
+  'DD_TRACE_ENABLED=false node --test --test-shard="${COMMANDER_TEST_SHARD:-1/1}" --test-reporter spec --test-reporter-destination stdout --test-reporter junit --test-reporter-destination "' +
+  SHARDED_JUNIT +
+  '" --test-reporter ./scripts/ci/test-timing-events.mjs --test-reporter-destination "' +
+  SHARDED_JUNIT +
+  '.events.jsonl" ';
 const SUFFIX = ' && npm run check:convergence';
 
 function safePath(file) {

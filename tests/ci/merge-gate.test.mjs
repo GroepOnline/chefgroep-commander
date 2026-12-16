@@ -41,9 +41,9 @@ function stepBlock(job, name) {
   return job.slice(start, nextStep < 0 ? job.length : bodyStart + nextStep);
 }
 
-function prStateScript() {
-  const gate = jobBlock(workflow, 'merge-gate');
-  const resolve = stepBlock(gate, 'Resolve live PR state');
+function prStateScript(jobId = 'merge-gate') {
+  const job = jobBlock(workflow, jobId);
+  const resolve = stepBlock(job, 'Resolve live PR state');
   const script = resolve.match(/          script: \|\n([\s\S]*)/)?.[1] ?? '';
   return script
     .split('\n')
@@ -51,7 +51,7 @@ function prStateScript() {
     .join('\n');
 }
 
-async function runPrStateScript({ state, liveHead, triggeredHead }) {
+async function runPrStateScript({ state, liveHead, triggeredHead, jobId = 'merge-gate' }) {
   const outputs = {};
   const warnings = [];
   const core = {
@@ -78,7 +78,7 @@ async function runPrStateScript({ state, liveHead, triggeredHead }) {
   const AsyncFunction = Object.getPrototypeOf(async function asyncNoop() {
     // Intentionally empty prototype probe.
   }).constructor;
-  await new AsyncFunction('github', 'core', 'context', prStateScript())(github, core, context);
+  await new AsyncFunction('github', 'core', 'context', prStateScript(jobId))(github, core, context);
   return { outputs, warnings };
 }
 
@@ -114,10 +114,13 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     /POLICY_BASE_SHA: \$\{\{ github\.event\.pull_request\.base\.sha \|\| github\.sha \}\}/
   );
 
-  assert.match(
-    workflow,
-    /^    types: \[opened, synchronize, reopened, ready_for_review, converted_to_draft\]\s*$/m
-  );
+  assert.deepEqual(parseYaml(workflow).on.pull_request.types, [
+    'opened',
+    'synchronize',
+    'reopened',
+    'ready_for_review',
+    'converted_to_draft',
+  ]);
 
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
@@ -156,6 +159,14 @@ test('node-tests uses three exact built-in shards with unique timing artifacts',
   const rootPackage = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal((rootPackage.scripts.test.match(/--test-shard=/g) || []).length, 1);
   assert.ok(rootPackage.scripts.test.includes('--test-shard="${COMMANDER_TEST_SHARD:-1/1}"'));
+  const shardPath =
+    'node-tests-junit${COMMANDER_TEST_SHARD:+-shard-${COMMANDER_TEST_SHARD%/*}-${COMMANDER_TEST_SHARD#*/}}.xml';
+  assert.equal(
+    (rootPackage.scripts.test.match(/node-tests-junit\$\{COMMANDER_TEST_SHARD/g) || []).length,
+    2
+  );
+  assert.ok(rootPackage.scripts.test.includes(shardPath));
+  assert.ok(rootPackage.scripts.test.includes(`${shardPath}}.events.jsonl`));
 });
 
 test('pr-policy checks out the base policy before classifying the PR', () => {
@@ -194,6 +205,31 @@ test('pr-policy checks out the base policy before classifying the PR', () => {
     steps[restoreIndex].env?.POLICY_HEAD_SHA,
     '${{ github.event.pull_request.head.sha || github.sha }}'
   );
+});
+
+test('pr-policy rejects superseded heads before expensive dependency jobs', async () => {
+  const policy = jobBlock(workflow, 'pr-policy');
+  assert.match(policy, /name: Resolve live PR state/);
+  assert.match(policy, /name: Reject inactive or superseded PR heads before dependency evidence/);
+  assert.match(policy, /stop before expensive dependency evidence/);
+  assert.equal(prStateScript('pr-policy'), prStateScript('merge-gate'));
+
+  const forkReject = policy.indexOf('name: Reject fork PRs before privileged runner checkout');
+  const resolve = policy.indexOf('name: Resolve live PR state');
+  const reject = policy.indexOf(
+    'name: Reject inactive or superseded PR heads before dependency evidence'
+  );
+  const checkout = policy.indexOf('- uses: actions/checkout@');
+  assert.ok(forkReject >= 0 && resolve > forkReject && reject > resolve && checkout > reject);
+
+  const head = 'a'.repeat(40);
+  const { outputs } = await runPrStateScript({
+    state: 'open',
+    liveHead: 'b'.repeat(40),
+    triggeredHead: head,
+    jobId: 'pr-policy',
+  });
+  assert.equal(outputs.admission, 'superseded');
 });
 
 test('merge-gate blocks non-success dependencies without re-entering cancelled runs', () => {
@@ -279,7 +315,7 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
     /github\.event_name == 'pull_request' && github\.event\.pull_request\.draft == true/
   );
   assert.match(gate, /draft PR is not admitted; ready_for_review reruns exact validation/);
-  assert.match(gate, /name: Reject inactive or superseded PR heads before dependency evidence/);
+  assert.match(gate, /name: Reject inactive or superseded PR heads before admission evidence/);
   assert.match(gate, /live\/triggered PR head unknown; fail closed without evidence/);
   assert.match(gate, /live PR head superseded this triggered head; fail fast without evidence/);
   assert.match(gate, /PR is closed or merged; fail closed without admission evidence/);
@@ -288,7 +324,7 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
 
   const resolve = gate.indexOf('name: Resolve live PR state');
   const reject = gate.indexOf(
-    'name: Reject inactive or superseded PR heads before dependency evidence'
+    'name: Reject inactive or superseded PR heads before admission evidence'
   );
   const dependencyValidation = gate.indexOf('name: Require every mandatory job to succeed');
   assert.ok(resolve >= 0 && reject > resolve && dependencyValidation > reject);
