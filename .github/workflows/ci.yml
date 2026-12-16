@@ -224,8 +224,10 @@ jobs:
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     # Node's built-in file shard keeps the canonical inventory exact while
     # splitting the otherwise serial 2-vCPU file queue across three ephemeral
-    # runners. 30 minutes remains a hang bound, not the expected runtime.
-    timeout-minutes: 30
+    # runners. A fully green shard completed its tests and artifact upload just
+    # as the former 30 minute ceiling cancelled cleanup on the shared runner;
+    # 40 minutes remains a hang bound, not the expected runtime.
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

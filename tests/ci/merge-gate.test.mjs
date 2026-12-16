@@ -154,8 +154,8 @@ test('pr-policy timeout covers measured cold-runner admission work', () => {
 test('node-tests keeps a finite timeout above its sharded measured floor', () => {
   const parsed = parseYaml(workflow);
   assert.ok(
-    parsed.jobs['node-tests']['timeout-minutes'] >= 30,
-    'sharded node-tests must retain a finite hang bound with reporting headroom'
+    parsed.jobs['node-tests']['timeout-minutes'] >= 40,
+    'sharded node-tests must retain a finite hang bound with cleanup and reporting headroom'
   );
 });
 
