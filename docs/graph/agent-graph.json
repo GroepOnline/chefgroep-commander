@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "57c4ede259223e32a470e62a1ca65c5746dad03f70c486cb93419692b4ddd97b",
+  "input_sha256": "352fcafe8f1a6fb192052980c10ec894ca6ae5d165d60c591d5b2889f50373b5",
   "source_files": 178,
   "test_files": 232,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -6328,7 +6328,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 375
+          "line": 376
         }
       ]
     },
@@ -6340,7 +6340,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 438
+          "line": 439
         }
       ]
     },
@@ -6352,7 +6352,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 300
+          "line": 301
         }
       ]
     },
@@ -6412,7 +6412,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 335
+          "line": 336
         }
       ]
     },
