@@ -11,9 +11,9 @@ import {
 // Shared by tests/deploy/native-artifact-*.test.mjs. Each file runs in its own
 // node --test process, so the installer artifact cache below is per file.
 export const root = process.cwd();
-export function run(command, args, env = {}) {
+export function run(command, args, env = {}, cwd = root) {
   return spawnSync(command, args, {
-    cwd: root,
+    cwd,
     encoding: 'utf8',
     env: {
       ...process.env,
@@ -97,10 +97,70 @@ export function installerArtifact(sha, dir, nativeTarget = target()) {
   fs.writeFileSync(binary, cached.binary, { mode: 0o755 });
   return { artifact, binary, hash: cached.hash };
 }
-export function buildNativeZig(sha, dir, nativeTarget = target(), overrides = {}) {
+
+// Host and Zig tests exercise the real builder and installer with a stub
+// binary. Only the two npm manifests differ from the requested tree: these
+// cases test provenance, not another full dependency install and extraction.
+// The two independent deterministic builds still package the full SHA.
+function buildProvenance(sha, dir, env) {
+  const source = path.join(dir, 'source');
+  fs.mkdirSync(source);
+  const objects = run('git', ['rev-parse', '--git-path', 'objects']);
+  assert.equal(objects.status, 0, objects.stderr);
+  // Read the original objects, but keep the fixture index and new objects
+  // under the test's own temporary directory. No checkout or network.
+  const localVars = run('git', ['rev-parse', '--local-env-vars']);
+  assert.equal(localVars.status, 0, localVars.stderr);
+  const inputs = Object.fromEntries(
+    localVars.stdout
+      .trim()
+      .split('\n')
+      .map((key) => [key, undefined])
+  );
+  inputs.GIT_ALTERNATE_OBJECT_DIRECTORIES = path.resolve(root, objects.stdout.trim());
+  function git(...args) {
+    const result = run('git', args, inputs, source);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  }
+  git('init', '-q');
+  assert.equal(git('rev-parse', '--show-toplevel'), fs.realpathSync(source));
+  git('read-tree', sha);
+  const { name, version } = JSON.parse(git('show', `${sha}:package.json`));
+  const pkg = { name, version, private: true };
+  const lock = { name, version, lockfileVersion: 3, requires: true, packages: { '': pkg } };
+  fs.writeFileSync(path.join(source, 'package.json'), JSON.stringify(pkg));
+  fs.writeFileSync(path.join(source, 'package-lock.json'), JSON.stringify(lock));
+  git('add', '--', 'package.json', 'package-lock.json');
+  const fixtureSha = git(
+    '-c',
+    'user.name=Commander Test',
+    '-c',
+    'user.email=commander-test@example.invalid',
+    'commit-tree',
+    git('write-tree'),
+    '-p',
+    sha,
+    '-m',
+    'native provenance fixture'
+  );
+  assert.deepEqual(git('diff', '--name-only', sha, fixtureSha).split('\n').sort(), [
+    'package-lock.json',
+    'package.json',
+  ]);
   const binary = fakeBinary(dir);
-  const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
-    COMMANDER_NATIVE_BINARY: binary,
+  const result = run(
+    'bash',
+    [path.join(root, 'scripts/build-release-artifact.sh'), fixtureSha, dir],
+    { ...inputs, ...env, COMMANDER_NATIVE_BINARY: binary, COMMANDER_RUNTIME_DEPS_CACHE: '0' },
+    source
+  );
+  assert.equal(result.status, 0, result.stderr);
+  return { ...artifactInfo(dir), binary, fixtureSha };
+}
+
+export function buildNativeZig(sha, dir, nativeTarget = target(), overrides = {}) {
+  return buildProvenance(sha, dir, {
     COMMANDER_NATIVE_TARGET: nativeTarget,
     COMMANDER_RUSTC_VERSION: 'rustc 1.98.0 test',
     COMMANDER_CARGO_VERSION: 'cargo 1.98.0 test',
@@ -111,19 +171,13 @@ export function buildNativeZig(sha, dir, nativeTarget = target(), overrides = {}
     COMMANDER_NATIVE_ZIG_TARGET: `${nativeTarget}.2.36`,
     ...overrides,
   });
-  assert.equal(result.status, 0, result.stderr);
-  return { ...artifactInfo(dir), binary };
 }
 export function buildNativeHost(sha, dir, nativeTarget = target()) {
-  const binary = fakeBinary(dir);
-  const result = run('bash', ['scripts/build-release-artifact.sh', sha, dir], {
-    COMMANDER_NATIVE_BINARY: binary,
+  return buildProvenance(sha, dir, {
     COMMANDER_NATIVE_TARGET: nativeTarget,
     COMMANDER_RUSTC_VERSION: 'rustc host test',
     COMMANDER_CARGO_VERSION: 'cargo host test',
     COMMANDER_GLIBC_REQUIRED: '2.17',
     COMMANDER_NATIVE_BUILD_BACKEND: 'host',
   });
-  assert.equal(result.status, 0, result.stderr);
-  return { ...artifactInfo(dir), binary };
 }
