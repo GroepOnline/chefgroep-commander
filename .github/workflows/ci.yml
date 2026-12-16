@@ -40,11 +40,13 @@ concurrency:
 
 jobs:
   pr-policy:
-    # One cheap read-only admission check before any large build or test.
+    # One cheap read-only admission check before any large build or test. Keep a
+    # finite five-minute ceiling: cold OCI admission hit the former three-minute
+    # cap after checkout, policy tests, version sync and release ownership checks.
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
-    timeout-minutes: 3
+    timeout-minutes: 5
     outputs:
       lane: ${{ steps.scope.outputs.lane }}
     steps:

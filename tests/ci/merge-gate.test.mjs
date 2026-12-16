@@ -83,6 +83,14 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   }
 });
 
+test('pr-policy timeout covers measured cold-runner admission work', () => {
+  const parsed = parseYaml(workflow);
+  assert.ok(
+    parsed.jobs['pr-policy']['timeout-minutes'] >= 5,
+    'cold OCI admission must not cancel after its measured three-minute floor'
+  );
+});
+
 test('pr-policy checks out the base policy before classifying the PR', () => {
   const parsed = parseYaml(workflow);
   const steps = parsed.jobs['pr-policy'].steps;
