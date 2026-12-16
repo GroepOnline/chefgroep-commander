@@ -10,7 +10,9 @@ on:
     # covered by the next synchronize push. An oversize exception therefore
     # needs a commit push once the label and OVERSIZE-JUSTIFICATION body line
     # are in place. workflow_dispatch provides separate validation only.
-    types: [opened, synchronize, reopened, ready_for_review]
+    # converted_to_draft is intentional: the replacement draft run is cheap
+    # and terminal-red while cancellation frees the expensive non-draft lanes.
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   # Manual fallback: dispatch this exact branch on the admitted shared OCI
   # pool when the dedicated commander-ci-ephemeral queue is unavailable.
   # PR runs select the fallback only with an explicit repository variable;
@@ -28,7 +30,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 concurrency:
   # Stable per PR/ref/event so a new revision cancels superseded OCI work
@@ -43,6 +44,9 @@ jobs:
     # One cheap read-only admission check before any large build or test. Keep a
     # finite five-minute ceiling: cold OCI admission hit the former three-minute
     # cap after checkout, policy tests, version sync and release ownership checks.
+    permissions:
+      contents: read
+      pull-requests: read
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
@@ -55,6 +59,65 @@ jobs:
         run: |
           echo "Fork PR payloads cannot execute on ChefGroep OCI runners" >&2
           false
+      - name: Resolve live PR state
+        id: pr_state
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const triggeredHead = context.payload.pull_request?.head?.sha || '';
+            core.setOutput('triggered_head', triggeredHead);
+            let admission = 'error';
+            try {
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.payload.pull_request.number,
+              });
+              const liveHead = pr.head?.sha || '';
+              core.setOutput('state', pr.state || '');
+              core.setOutput('live_head', liveHead);
+              if ((pr.state || '') === 'closed') {
+                admission = 'inactive';
+              } else if ((pr.state || '') !== 'open') {
+                admission = 'error';
+              } else if (!triggeredHead || !liveHead) {
+                admission = 'error';
+              } else if (liveHead !== triggeredHead) {
+                admission = 'superseded';
+              } else {
+                admission = 'true';
+              }
+            } catch (error) {
+              core.warning(`pr state lookup failed, fail closed: ${error.message}`);
+              core.setOutput('state', '');
+            }
+            core.setOutput('admission', admission);
+      - name: Reject inactive or superseded PR heads before dependency evidence
+        if: github.event_name == 'pull_request'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ADMISSION: ${{ steps.pr_state.outputs.admission }}
+          LIVE_HEAD: ${{ steps.pr_state.outputs.live_head }}
+          TRIGGERED_HEAD: ${{ steps.pr_state.outputs.triggered_head }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" && "$ADMISSION" = "inactive" ]]; then
+            echo "::error::pr-policy: PR is closed or merged; fail closed without admission evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && ( -z "$LIVE_HEAD" || -z "$TRIGGERED_HEAD" || "$ADMISSION" = "error" ) ]]; then
+            echo "::error::pr-policy: live/triggered PR head unknown; fail closed without evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && ( "$ADMISSION" = "superseded" || "$LIVE_HEAD" != "$TRIGGERED_HEAD" ) ]]; then
+            echo "::notice::pr-policy: live PR head superseded this triggered head; stop before expensive dependency evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && "$ADMISSION" != "true" ]]; then
+            echo "::error::pr-policy: unexpected PR admission state '$ADMISSION'; fail closed without evidence"
+            exit 1
+          fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -159,18 +222,17 @@ jobs:
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
-    # Repeated npm ci inside deploy/release tests, and a per-file stat walk
-    # that stalled behind cmp(1), cancelled this job at 15m and again at 30m
-    # on the shared 2-vCPU spot runner. Installs now reuse one locked
-    # production tree. The current 1941-test suite has a complete measured
-    # timing artifact of 26m19s plus checkout/setup, and the same runner class
-    # cancelled a still-progressing suite at the 30 minute job cap. The exact
-    # 40 minute run then finished all tests but was cancelled while finalizing
-    # the timing-artifact upload, so 45 minutes keeps a finite hang bound with
-    # reporting headroom without skipping tests or assertions.
-    timeout-minutes: 45
+    # Node's built-in file shard keeps the canonical inventory exact while
+    # splitting the otherwise serial 2-vCPU file queue across three ephemeral
+    # runners. 30 minutes remains a hang bound, not the expected runtime.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       COMMANDER_TEST_ISOLATED: '1'
+      COMMANDER_TEST_SHARD: ${{ matrix.shard }}/3
       DESKTOP_COMMANDER_DISABLE_TELEMETRY: '1'
       # Fleet runner images inject a Datadog APM agent through ld.so.preload.
       # Its host-less unix-socket polls trip the egress interceptor after the
@@ -195,11 +257,12 @@ jobs:
         run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
       - name: Install isolated Cloudflare MCP dependencies
         run: npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
-      - name: Canonical Node test suite
+      - name: Canonical Node test suite (shard ${{ matrix.shard }}/3)
         env:
-          COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit.xml
+          COMMANDER_TEST_JUNIT: ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml
         run: npm test
       - name: Restart persistence race regression
+        if: matrix.shard == 1
         run: |
           for attempt in 1 2 3 4 5; do
             echo "restart regression attempt $attempt"
@@ -210,8 +273,8 @@ jobs:
       - name: Test timing report
         if: ${{ !cancelled() }}
         run: |
-          node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-tests-junit.xml" \
-            --events "$RUNNER_TEMP/node-tests-junit.xml.events.jsonl" \
+          node scripts/ci/test-timing-report.mjs "$RUNNER_TEMP/node-tests-junit-shard-${{ matrix.shard }}-3.xml" \
+            --events "$RUNNER_TEMP/node-tests-junit-shard-${{ matrix.shard }}-3.xml.events.jsonl" \
             --title 'node-tests timing' --file-budget-seconds 150 \
             --summary "$GITHUB_STEP_SUMMARY" --json "$RUNNER_TEMP/node-tests-timing.json" \
             || echo '::warning title=Test timing::timing report failed; see this step log'
@@ -220,10 +283,10 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: node-tests-timing-attempt-${{ github.run_attempt }}
+          name: node-tests-timing-shard-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
           path: |
-            ${{ runner.temp }}/node-tests-junit.xml
-            ${{ runner.temp }}/node-tests-junit.xml.events.jsonl
+            ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml
+            ${{ runner.temp }}/node-tests-junit-shard-${{ matrix.shard }}-3.xml.events.jsonl
             ${{ runner.temp }}/node-tests-timing.json
           if-no-files-found: ignore
           retention-days: 30
@@ -238,8 +301,8 @@ jobs:
     # Minimum Node patch. The three expensive deploy/artifact builds are
     # skipped here (see COMMANDER_TEST_SKIP_EXPENSIVE_BUILDS below); node-tests
     # keeps the full suite on 22.23.2. A still-progressing compat run cancelled
-    # at the 20 minute cap on the shared 2-vCPU runner, so keep the same finite
-    # 40 minute bound as the full suite instead of skipping coverage.
+    # at the 20 minute cap on the shared 2-vCPU runner, so keep a finite
+    # 40 minute bound instead of skipping coverage.
     timeout-minutes: 40
     env:
       COMMANDER_TEST_ISOLATED: '1'
@@ -440,17 +503,85 @@ jobs:
 
   merge-gate:
     name: merge-gate
-    # Failed dependencies must still produce a red gate, but a superseded run
-    # must release its concurrency slot without waiting for another OCI runner.
-    # Draft PRs skip every lane; a skipped mandatory job is not gate evidence,
-    # so the gate skips too (matches chefgroep-os).
-    if: always() && !cancelled() && github.event.pull_request.draft != true
+    # Failed dependencies must still produce a red gate. `pr-policy` rejects a
+    # superseded head before the expensive lanes; this final readback prevents
+    # a replacement after job start from becoming admission evidence.
+    # Draft PRs skip the expensive lanes, while this cheap aggregator stays
+    # terminal-red so a skipped required check is never merge admission.
+    if: always() && !cancelled()
     needs: [pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke]
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - name: Resolve live PR state
+        id: pr_state
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const triggeredHead = context.payload.pull_request?.head?.sha || '';
+            core.setOutput('triggered_head', triggeredHead);
+            let admission = 'error';
+            try {
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: context.payload.pull_request.number,
+              });
+              const liveHead = pr.head?.sha || '';
+              core.setOutput('state', pr.state || '');
+              core.setOutput('live_head', liveHead);
+              if ((pr.state || '') === 'closed') {
+                admission = 'inactive';
+              } else if ((pr.state || '') !== 'open') {
+                admission = 'error';
+              } else if (!triggeredHead || !liveHead) {
+                admission = 'error';
+              } else if (liveHead !== triggeredHead) {
+                admission = 'superseded';
+              } else {
+                admission = 'true';
+              }
+            } catch (error) {
+              core.warning(`pr state lookup failed, fail closed: ${error.message}`);
+              core.setOutput('state', '');
+            }
+            core.setOutput('admission', admission);
+      - name: Reject draft pull request before dependency evidence
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft == true
+        run: |
+          echo "::error::merge-gate: draft PR is not admitted; ready_for_review reruns exact validation"
+          exit 1
+      - name: Reject inactive or superseded PR heads before admission evidence
+        if: github.event_name == 'pull_request'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ADMISSION: ${{ steps.pr_state.outputs.admission }}
+          LIVE_HEAD: ${{ steps.pr_state.outputs.live_head }}
+          TRIGGERED_HEAD: ${{ steps.pr_state.outputs.triggered_head }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "pull_request" && "$ADMISSION" = "inactive" ]]; then
+            echo "::error::merge-gate: PR is closed or merged; fail closed without admission evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && ( -z "$LIVE_HEAD" || -z "$TRIGGERED_HEAD" || "$ADMISSION" = "error" ) ]]; then
+            echo "::error::merge-gate: live/triggered PR head unknown; fail closed without evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && ( "$ADMISSION" = "superseded" || "$LIVE_HEAD" != "$TRIGGERED_HEAD" ) ]]; then
+            echo "::notice::merge-gate: live PR head superseded this triggered head; fail fast without evidence"
+            exit 1
+          fi
+          if [[ "$EVENT_NAME" == "pull_request" && "$ADMISSION" != "true" ]]; then
+            echo "::error::merge-gate: unexpected PR admission state '$ADMISSION'; fail closed without evidence"
+            exit 1
+          fi
       - name: Require every mandatory job to succeed
         env:
           POLICY_RESULT: ${{ needs.pr-policy.result }}
