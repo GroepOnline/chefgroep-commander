@@ -6,12 +6,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildTest } from '../helpers.mjs';
 import {
+  root,
   run,
   target,
   artifactInfo,
   buildNative,
   buildNativeZig,
   buildNativeHost,
+  composeAlternateObjectDirectories,
 } from './native-artifact-helpers.mjs';
 
 buildTest(
@@ -165,6 +167,20 @@ buildTest('native artifact rejects incomplete zig provenance', () => {
   } finally {
     for (const dir of [out, home]) fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('provenance fixtures preserve inherited alternate object stores', () => {
+  const objectDir = composeAlternateObjectDirectories('.git/objects', '/opt/shared-objects');
+  assert.equal(
+    objectDir,
+    `${path.resolve(root, '.git/objects')}${path.delimiter}/opt/shared-objects`
+  );
+
+  const relative = composeAlternateObjectDirectories('.git/objects', 'shared-objects');
+  assert.equal(
+    relative,
+    `${path.resolve(root, '.git/objects')}${path.delimiter}${path.resolve(root, 'shared-objects')}`
+  );
 });
 
 test('artifact workflow is locked to exact-head native build and strict installer verification', () => {

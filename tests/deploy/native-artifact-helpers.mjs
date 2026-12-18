@@ -98,6 +98,18 @@ export function installerArtifact(sha, dir, nativeTarget = target()) {
   return { artifact, binary, hash: cached.hash };
 }
 
+export function composeAlternateObjectDirectories(
+  objectsPath,
+  inherited = process.env.GIT_ALTERNATE_OBJECT_DIRECTORIES
+) {
+  const entries = [path.resolve(root, objectsPath)];
+  for (const entry of String(inherited ?? '').split(path.delimiter)) {
+    if (!entry) continue;
+    entries.push(path.isAbsolute(entry) ? entry : path.resolve(root, entry));
+  }
+  return entries.join(path.delimiter);
+}
+
 // Host and Zig tests exercise the real builder and installer with a stub
 // binary. Only the two npm manifests differ from the requested tree: these
 // cases test provenance, not another full dependency install and extraction.
@@ -117,7 +129,9 @@ function buildProvenance(sha, dir, env) {
       .split('\n')
       .map((key) => [key, undefined])
   );
-  inputs.GIT_ALTERNATE_OBJECT_DIRECTORIES = path.resolve(root, objects.stdout.trim());
+  inputs.GIT_ALTERNATE_OBJECT_DIRECTORIES = composeAlternateObjectDirectories(
+    objects.stdout.trim()
+  );
   function git(...args) {
     const result = run('git', args, inputs, source);
     assert.equal(result.status, 0, result.stderr);
