@@ -1,19 +1,35 @@
 #!/usr/bin/env node
 // Offline inventory reconciliation and native-summary validation; never executes tests.
-import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { validateSummaryTiming } from './test-timing-events.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const compare = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+const compare = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // Deliberately recognize the current canonical command, not arbitrary shell syntax.
-const PREFIX = 'DD_TRACE_ENABLED=false node --test --test-reporter spec --test-reporter-destination stdout --test-reporter junit --test-reporter-destination "${COMMANDER_TEST_JUNIT:-node-tests-junit.xml}" --test-reporter ./scripts/ci/test-timing-events.mjs --test-reporter-destination "${COMMANDER_TEST_JUNIT:-node-tests-junit.xml}.events.jsonl" ';
+const SHARDED_JUNIT =
+  '${COMMANDER_TEST_JUNIT:-node-tests-junit${COMMANDER_TEST_SHARD:+-shard-${COMMANDER_TEST_SHARD%/*}-${COMMANDER_TEST_SHARD#*/}}.xml}';
+const PREFIX =
+  'DD_TRACE_ENABLED=false node --test --test-shard="${COMMANDER_TEST_SHARD:-1/1}" --test-reporter spec --test-reporter-destination stdout --test-reporter junit --test-reporter-destination "' +
+  SHARDED_JUNIT +
+  '" --test-reporter ./scripts/ci/test-timing-events.mjs --test-reporter-destination "' +
+  SHARDED_JUNIT +
+  '.events.jsonl" ';
 const SUFFIX = ' && npm run check:convergence';
 
 function safePath(file) {
-  return typeof file === 'string' &&
-    /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(file);
+  return (
+    typeof file === 'string' &&
+    /^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+$/.test(file)
+  );
 }
 
 export function inventoryFromTree(root = ROOT) {
@@ -25,7 +41,8 @@ export function inventoryFromTree(root = ROOT) {
   // Reuse the directory-glob grammar from tests/ci/test-glob-coverage.test.mjs,
   // extended only for scripts/ci and the existing explicit workspace-contract file.
   // A whole-string allowlist avoids a second, partial shell tokenizer.
-  const operand = '(?:(?:tests/[A-Za-z0-9_-]+|scripts/ci)/\\*\\.test\\.mjs|scripts/workspace-contract\\.test\\.cjs)';
+  const operand =
+    '(?:(?:tests/[A-Za-z0-9_-]+|scripts/ci)/\\*\\.test\\.mjs|scripts/workspace-contract\\.test\\.cjs)';
   if (!new RegExp(`^${operand}(?: ${operand})*$`).test(operands)) {
     throw new Error('unsupported canonical test operands');
   }
@@ -36,14 +53,17 @@ export function inventoryFromTree(root = ROOT) {
   for (const pattern of operands.split(' ')) {
     const matches = pattern.includes('*')
       ? readdirSync(path.join(root, path.posix.dirname(pattern)))
-        .filter((name) => !name.startsWith('.') && name.endsWith('.test.mjs'))
-        .map((name) => `${path.posix.dirname(pattern)}/${name}`)
+          .filter((name) => !name.startsWith('.') && name.endsWith('.test.mjs'))
+          .map((name) => `${path.posix.dirname(pattern)}/${name}`)
       : [pattern];
     if (!matches.length) throw new Error('canonical test glob matched no files');
     for (const file of matches) {
       const absolute = path.join(root, file);
-      if (!safePath(file) || !statSync(absolute).isFile() ||
-          realpathSync(absolute) !== path.join(realRoot, file)) {
+      if (
+        !safePath(file) ||
+        !statSync(absolute).isFile() ||
+        realpathSync(absolute) !== path.join(realRoot, file)
+      ) {
         throw new Error('unsafe canonical test file');
       }
       files.push(file);
@@ -56,8 +76,12 @@ export function inventoryFromTree(root = ROOT) {
 }
 
 export function planShards(timing, inventory, count) {
-  if (!Array.isArray(inventory) || !inventory.length ||
-      inventory.some((file) => !safePath(file)) || new Set(inventory).size !== inventory.length) {
+  if (
+    !Array.isArray(inventory) ||
+    !inventory.length ||
+    inventory.some((file) => !safePath(file)) ||
+    new Set(inventory).size !== inventory.length
+  ) {
     throw new Error('invalid inventory');
   }
   if (!Number.isSafeInteger(count) || count < 1 || count > inventory.length) {
@@ -99,11 +123,14 @@ export function planShards(timing, inventory, count) {
   }
   const load = native ? 'summed_file_harness_seconds' : 'summed_testcase_seconds';
   const shards = Array.from({ length: count }, (_, index) => ({
-    index, [load]: 0, files: [],
+    index,
+    [load]: 0,
+    files: [],
   }));
   for (const row of rows) {
     const shard = shards.reduce((best, candidate) =>
-      candidate[load] < best[load] ? candidate : best);
+      candidate[load] < best[load] ? candidate : best
+    );
     shard[load] += row.seconds;
     if (!Number.isFinite(shard[load])) throw new Error('shard timing overflow');
     shard.files.push(row);
@@ -112,7 +139,9 @@ export function planShards(timing, inventory, count) {
     schema_version: native ? 2 : 1,
     ...(native ? { metric: timing.metric } : {}),
     status: 'advisory offline/local-only dry-run; never routing or test selection',
-    validation_scope: native ? 'native summary structure and per-file inventory reconciliation' : 'per-file inventory reconciliation only',
+    validation_scope: native
+      ? 'native summary structure and per-file inventory reconciliation'
+      : 'per-file inventory reconciliation only',
     limitations: [
       'No certified CI evidence, successful complete CI run, provenance or source fingerprint match is certified.',
       native
@@ -129,7 +158,8 @@ export function planShards(timing, inventory, count) {
 
 function identity(file) {
   const absolute = path.resolve(file);
-  return existsSync(absolute) ? realpathSync(absolute)
+  return existsSync(absolute)
+    ? realpathSync(absolute)
     : path.join(realpathSync(path.dirname(absolute)), path.basename(absolute));
 }
 
@@ -137,8 +167,12 @@ export function main(argv = process.argv.slice(2)) {
   const options = {};
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i];
-    if (!['--input', '--shards', '--output'].includes(key) || options[key] !== undefined ||
-        !argv[i + 1] || argv[i + 1].startsWith('--')) {
+    if (
+      !['--input', '--shards', '--output'].includes(key) ||
+      options[key] !== undefined ||
+      !argv[i + 1] ||
+      argv[i + 1].startsWith('--')
+    ) {
       throw new Error('usage: --input timing.json --shards N [--output plan.json|-]');
     }
     options[key] = argv[i + 1];
@@ -149,14 +183,20 @@ export function main(argv = process.argv.slice(2)) {
   const input = options['--input'];
   const output = options['--output'] ?? '-';
   if (output !== '-') {
-    if (identity(input) === identity(output) ||
-        (existsSync(output) && statSync(input).dev === statSync(output).dev &&
-         statSync(input).ino === statSync(output).ino)) {
+    if (
+      identity(input) === identity(output) ||
+      (existsSync(output) &&
+        statSync(input).dev === statSync(output).dev &&
+        statSync(input).ino === statSync(output).ino)
+    ) {
       throw new Error('input/output collision');
     }
   }
-  const plan = planShards(JSON.parse(readFileSync(input, 'utf8')),
-    inventoryFromTree(), Number(options['--shards']));
+  const plan = planShards(
+    JSON.parse(readFileSync(input, 'utf8')),
+    inventoryFromTree(),
+    Number(options['--shards'])
+  );
   const json = `${JSON.stringify(plan, null, 2)}\n`;
   // Nothing touches output until all reconciliation and serialization succeeds.
   if (output === '-') process.stdout.write(json);
