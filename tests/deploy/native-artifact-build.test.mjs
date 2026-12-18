@@ -6,12 +6,14 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildTest } from '../helpers.mjs';
 import {
+  root,
   run,
   target,
   artifactInfo,
   buildNative,
   buildNativeZig,
   buildNativeHost,
+  composeAlternateObjectDirectories,
 } from './native-artifact-helpers.mjs';
 
 buildTest(
@@ -33,6 +35,8 @@ buildTest(
       const manifest = JSON.parse(
         fs.readFileSync(path.join(unpack, 'release-manifest.json'), 'utf8')
       );
+      assert.equal(manifest.git_sha, sha);
+      assert.ok(fs.existsSync(path.join(unpack, 'node_modules')));
       assert.equal(manifest.schema_version, 2);
       assert.equal(manifest.artifact_format, 'runtime-native-tar-gzip-v2');
       assert.equal(manifest.native_target, nativeTarget);
@@ -66,6 +70,15 @@ buildTest('native artifact accepts pinned zig provenance without a container ima
     const manifest = JSON.parse(
       fs.readFileSync(path.join(unpack, 'release-manifest.json'), 'utf8')
     );
+    assert.equal(manifest.git_sha, built.fixtureSha);
+    assert.notEqual(built.fixtureSha, sha);
+    const modules = path.join(unpack, 'node_modules');
+    assert.deepEqual(
+      fs.existsSync(modules)
+        ? fs.readdirSync(modules).filter((entry) => entry !== '.package-lock.json')
+        : [],
+      []
+    );
     assert.equal(manifest.native_build_backend, 'zig');
     assert.equal(manifest.native_build_image, null);
     assert.equal(manifest.native_zig_version, '0.16.0');
@@ -77,7 +90,7 @@ buildTest('native artifact accepts pinned zig provenance without a container ima
         'deploy/linux/install-artifact.sh',
         `--artifact=${built.artifact}`,
         `--sha256=${built.hash}`,
-        `--expected-sha=${sha}`,
+        `--expected-sha=${built.fixtureSha}`,
         '--require-native',
       ],
       { HOME: home }
@@ -105,6 +118,7 @@ buildTest(
           'deploy/linux/install-artifact.sh',
           `--artifact=${built.artifact}`,
           `--sha256=${built.hash}`,
+          `--expected-sha=${built.fixtureSha}`,
         ],
         { HOME: home }
       );
@@ -116,6 +130,7 @@ buildTest(
           'deploy/linux/install-artifact.sh',
           `--artifact=${built.artifact}`,
           `--sha256=${built.hash}`,
+          `--expected-sha=${built.fixtureSha}`,
           '--require-native',
         ],
         { HOME: home }
@@ -142,6 +157,7 @@ buildTest('native artifact rejects incomplete zig provenance', () => {
         'deploy/linux/install-artifact.sh',
         `--artifact=${built.artifact}`,
         `--sha256=${built.hash}`,
+        `--expected-sha=${built.fixtureSha}`,
         '--require-native',
       ],
       { HOME: home }
@@ -151,6 +167,20 @@ buildTest('native artifact rejects incomplete zig provenance', () => {
   } finally {
     for (const dir of [out, home]) fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('provenance fixtures preserve inherited alternate object stores', () => {
+  const objectDir = composeAlternateObjectDirectories('.git/objects', '/opt/shared-objects');
+  assert.equal(
+    objectDir,
+    `${path.resolve(root, '.git/objects')}${path.delimiter}/opt/shared-objects`
+  );
+
+  const relative = composeAlternateObjectDirectories('.git/objects', 'shared-objects');
+  assert.equal(
+    relative,
+    `${path.resolve(root, '.git/objects')}${path.delimiter}${path.resolve(root, 'shared-objects')}`
+  );
 });
 
 test('artifact workflow is locked to exact-head native build and strict installer verification', () => {
@@ -241,7 +271,7 @@ buildTest('artifact builder normalizes symbolic refs to immutable git SHA', () =
     const result = run('bash', ['scripts/build-release-artifact.sh', 'HEAD', out]);
     assert.equal(result.status, 0, result.stderr);
     const info = artifactInfo(out);
-    const extract = run('tar', ['-xzf', info.artifact, '-C', unpack]);
+    const extract = run('tar', ['-xzf', info.artifact, '-C', unpack, './release-manifest.json']);
     assert.equal(extract.status, 0, extract.stderr);
     const manifest = JSON.parse(
       fs.readFileSync(path.join(unpack, 'release-manifest.json'), 'utf8')

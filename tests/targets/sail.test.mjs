@@ -348,7 +348,7 @@ test('Sail command deadline cancels an unresponsive command', async () => {
     return proc;
   };
   await assert.rejects(
-    fabric.executeCommand(target, { command: ['sleep', '10'], timeout_ms: 5 }),
+    fabric.executeCommand(target, { command: ['sleep', '10'], timeout_ms: 50 }),
     /deadline/
   );
   assert.deepEqual(
