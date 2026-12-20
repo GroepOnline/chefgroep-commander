@@ -77,7 +77,14 @@ test('machine.task runs through TaskRunner, JobSupervisor and MCP policy', async
 test('machine.task start/status/cancel preserves legacy queue semantics without a queue', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-task-life-gw-'));
   const fakeAgent = path.join(cwd, 'fake-agent');
-  await fs.writeFile(fakeAgent, '#!/bin/sh\nsleep 0.2\nprintf async-ok\n', { mode: 0o700 });
+  // Keep the fake agent running until the status check has actually observed it.
+  const hold = path.join(cwd, 'hold');
+  await fs.writeFile(hold, '');
+  await fs.writeFile(
+    fakeAgent,
+    '#!/bin/sh\nwhile [ -f hold ]; do sleep 0.025; done\nprintf async-ok\n',
+    { mode: 0o700 }
+  );
   const gw = createGateway({
     deviceId: 'dev-life',
     cwd,
@@ -101,34 +108,34 @@ test('machine.task start/status/cancel preserves legacy queue semantics without 
         task_id: 'task_async',
         agent_type: 'cursor',
         prompt: 'go',
+        timeout_ms: 10000,
         cwd,
       },
     });
     assert.equal(start.body.result.structuredContent.status, 'running');
     assert.match(start.body.result.structuredContent.evidence.job_id, /^job_/);
 
-    const running = await rpc(url, sid, 12, 'tools/call', {
-      name: 'machine.task',
-      arguments: {
-        device_id: 'dev-life',
-        action: 'status',
-        task_id: 'task_async',
-      },
-    });
-    assert.equal(running.body.result.structuredContent.status, 'running');
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    const done = await rpc(url, sid, 13, 'tools/call', {
-      name: 'machine.task',
-      arguments: {
-        device_id: 'dev-life',
-        action: 'status',
-        task_id: 'task_async',
-      },
-    });
-    assert.equal(done.body.result.structuredContent.status, 'done');
-    assert.equal(done.body.result.structuredContent.result.stdout, 'async-ok');
+    async function taskStatus(id) {
+      const status = await rpc(url, sid, id, 'tools/call', {
+        name: 'machine.task',
+        arguments: { device_id: 'dev-life', action: 'status', task_id: 'task_async' },
+      });
+      return status.body.result.structuredContent;
+    }
+    assert.equal((await taskStatus(12)).status, 'running');
+    await fs.unlink(hold);
+    const deadline = performance.now() + 5000;
+    let done;
+    let id = 100;
+    do {
+      done = await taskStatus(id++);
+      if (done.status !== 'running') break;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    } while (performance.now() < deadline);
+    assert.equal(done.status, 'done');
+    assert.equal(done.result.stdout, 'async-ok');
 
-    await fs.writeFile(fakeAgent, '#!/bin/sh\nsleep 5\n', { mode: 0o700 });
+    await fs.writeFile(hold, '');
     const startCancel = await rpc(url, sid, 14, 'tools/call', {
       name: 'machine.task',
       arguments: {
@@ -137,6 +144,7 @@ test('machine.task start/status/cancel preserves legacy queue semantics without 
         task_id: 'task_cancel',
         agent_type: 'cursor',
         prompt: 'stop me',
+        timeout_ms: 10000,
         cwd,
       },
     });

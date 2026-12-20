@@ -9,7 +9,12 @@ import { readGatewayReleaseIdentity } from '../../packages/gateway/src/release-i
 
 function fixture(parent, sha, version = '0.2.3') {
   const release = path.join(parent, sha);
-  fs.cpSync(path.resolve('packages'), path.join(release, 'packages'), { recursive: true });
+  // CI installs Worker dependencies below packages/. They are not gateway source.
+  fs.cpSync(path.resolve('packages'), path.join(release, 'packages'), {
+    recursive: true,
+    filter: (source) => path.basename(source) !== 'node_modules',
+  });
+  assert.equal(fs.existsSync(path.join(release, 'packages/mcp-cloudflare/node_modules')), false);
   fs.writeFileSync(path.join(release, 'package.json'), '{"type":"module"}');
   fs.mkdirSync(path.join(release, 'bin'));
   const binary = path.join(release, 'bin/commanderd');
@@ -65,7 +70,11 @@ test('health keeps the loaded release identity across a current symlink switch u
           jsonrpc: '2.0',
           id: 1,
           method: 'initialize',
-          params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } },
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {},
+            clientInfo: { name: 'test', version: '0' },
+          },
         }),
       });
       assert.equal(response.status, 200);
