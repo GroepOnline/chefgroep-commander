@@ -248,7 +248,8 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth, oauthMe
     repository: 'https://github.com/GroepOnline/chefgroep-commander',
     extensions: { 'com.openai': openai },
   });
-  if (registeredAppId) write('.app.json', { apps: { commander: { id: registeredAppId } } });
+  if (registeredAppId)
+    write('.app.json', { apps: { commander: { id: registeredAppId, required: true } } });
   if (sourceSha)
     write('release-manifest.json', {
       schema_version: 1,
@@ -293,6 +294,7 @@ export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth, oauthMe
     ...identity,
     author: { name: 'ChefGroep' },
     skills: './skills/',
+    ...(registeredAppId ? { onboardingSkill: './skills/commander-connect/SKILL.md' } : {}),
     mcpServers: './mcp.json',
     ...openai,
   });
