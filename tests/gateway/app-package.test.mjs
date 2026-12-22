@@ -573,3 +573,12 @@ test('packager CLI accepts explicit DCR metadata without changing other modes', 
   const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
   assert.equal(mcp.mcpServers.commander.extensions['com.openai'].auth.client.mode, 'dcr');
 });
+
+test('rejects development gateway before writing a package', () => {
+  for (const host of ['commander-dev.chefgroep.online', 'COMMANDER-DEV.chefgroep.online.']) {
+    assert.throws(
+      () => packagePlugin({ mcpUrl: `https://${host}/mcp` }),
+      /development gateway/
+    );
+  }
+});
