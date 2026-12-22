@@ -145,6 +145,9 @@ function directDcrAuth(resource, metadata) {
 
 export function packagePlugin({ mcpUrl, output, appId, sourceSha, oauth, oauthMetadata } = {}) {
   const url = new URL(mcpUrl);
+  if (url.hostname.replace(/\.$/, '') === 'commander-dev.chefgroep.online') {
+    throw new Error('Commander development gateway cannot be packaged');
+  }
   if (
     url.protocol !== 'https:' ||
     url.username ||
