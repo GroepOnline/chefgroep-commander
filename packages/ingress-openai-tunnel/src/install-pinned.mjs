@@ -39,19 +39,54 @@ export function verifyBufferSha256(buffer, expected) {
   return actual;
 }
 
+function validatedHttpsDownloadUrl(rawUrl) {
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw Object.assign(new Error('invalid pinned download URL'), { code: 'INVALID_DOWNLOAD_URL' });
+  }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.pathname.includes('/latest/')) {
+    throw Object.assign(new Error('refusing unsafe pinned download URL'), { code: 'INVALID_DOWNLOAD_URL' });
+  }
+  return `${parsed.origin}${parsed.pathname}${parsed.search}`;
+}
+
+function safeArtifactName(name) {
+  if (typeof name !== 'string' || path.basename(name) !== name || !/^[A-Za-z0-9._-]+$/.test(name)) {
+    throw Object.assign(new Error('invalid pinned artifact filename'), { code: 'INVALID_ARTIFACT_NAME' });
+  }
+  return name;
+}
+
 export async function installPinned({ destDir, apply = false, fetchImpl = fetch, ...rest } = {}) {
   const plan = planPinnedInstall(rest);
   if (!apply) return { ...plan, applied: false };
-  const dest = destDir || path.join(os.homedir(), '.local/share/chefgroep-commander/libexec');
-  fs.mkdirSync(dest, { recursive: true });
-  const zipPath = path.join(dest, plan.artifact.name);
-  const response = await fetchImpl(plan.artifact.url);
+  const dest = path.resolve(
+    destDir || path.join(os.homedir(), '.local/share/chefgroep-commander/libexec')
+  );
+  fs.mkdirSync(dest, { recursive: true, mode: 0o700 });
+  const artifactName = safeArtifactName(plan.artifact.name);
+  const zipPath = path.join(dest, artifactName);
+  const downloadUrl = validatedHttpsDownloadUrl(plan.artifact.url);
+  const response = await fetchImpl(downloadUrl);
   if (!response.ok) {
     throw Object.assign(new Error(`download failed: HTTP ${response.status}`), { code: 'DOWNLOAD_FAILED' });
   }
   const buffer = Buffer.from(await response.arrayBuffer());
   verifyBufferSha256(buffer, plan.artifact.sha256);
-  fs.writeFileSync(zipPath, buffer, { mode: 0o600 });
+  const tmpPath = path.join(dest, `.${artifactName}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
+  try {
+    fs.writeFileSync(tmpPath, buffer, { flag: 'wx', mode: 0o600 });
+    fs.renameSync(tmpPath, zipPath);
+  } catch (err) {
+    try {
+      fs.unlinkSync(tmpPath);
+    } catch {
+      // Ignore temp cleanup errors.
+    }
+    throw err;
+  }
   return { ...plan, applied: true, archive: zipPath };
 }
 

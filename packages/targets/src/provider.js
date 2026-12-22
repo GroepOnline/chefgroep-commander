@@ -36,6 +36,24 @@ function requiredText(value, name) {
   return value.trim();
 }
 
+function resolveWorkspaceRepository(workspace, repositoryPolicy) {
+  if (!Object.hasOwn(workspace, 'repo_url') || workspace.repo_url == null) {
+    return { url: null, identity: null };
+  }
+  const rawRepoUrl = requiredText(workspace.repo_url, 'workspace.repo_url');
+  try {
+    const policy = requireRepositoryPolicy(repositoryPolicy);
+    const authorized = policy.authorize(rawRepoUrl);
+    return {
+      url: requiredText(authorized?.url, 'repository policy url'),
+      identity: requiredText(authorized?.identity, 'repository policy identity'),
+    };
+  } catch (error) {
+    if (error instanceof RepositoryPolicyError) throw new TargetPolicyError(error.message);
+    throw error;
+  }
+}
+
 function normalizeWorkspace(value, { repositoryPolicy = null } = {}) {
   if (value == null) return null;
   if (typeof value !== 'object' || Array.isArray(value)) {
@@ -52,19 +70,9 @@ function normalizeWorkspace(value, { repositoryPolicy = null } = {}) {
   if (!['700', '750', '755'].includes(mode)) {
     throw new TargetPolicyError('workspace.mode must be 700, 750, or 755');
   }
-  let repoUrl = null;
-  let repositoryIdentity = null;
-  if (value.repo_url != null) {
-    const rawRepoUrl = requiredText(value.repo_url, 'workspace.repo_url');
-    try {
-      const authorized = requireRepositoryPolicy(repositoryPolicy).authorize(rawRepoUrl);
-      repoUrl = requiredText(authorized?.url, 'repository policy url');
-      repositoryIdentity = requiredText(authorized?.identity, 'repository policy identity');
-    } catch (error) {
-      if (error instanceof RepositoryPolicyError) throw new TargetPolicyError(error.message);
-      throw error;
-    }
-  }
+  const resolvedRepo = resolveWorkspaceRepository(value, repositoryPolicy);
+  const repoUrl = resolvedRepo.url;
+  const repositoryIdentity = resolvedRepo.identity;
   const branch = value.branch == null ? null : requiredText(value.branch, 'workspace.branch');
   if (branch && !/^[A-Za-z0-9._/-]+$/.test(branch)) {
     throw new TargetPolicyError('workspace.branch contains unsupported characters');

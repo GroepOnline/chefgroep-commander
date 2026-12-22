@@ -1,6 +1,7 @@
 import http from 'node:http';
 import net from 'node:net';
 import { createObservability } from './observability.mjs';
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
@@ -1554,14 +1555,21 @@ export function createGateway(options) {
             } else if (!mcpImageFits(shot.bytes)) {
               omitReason = SCREENSHOT_OMIT_REASON.encoded_size_cap;
             } else {
-              const stat = await fs.stat(shot.path);
-              if (stat.size !== shot.bytes) {
-                throw new ScreenCaptureError(
-                  'captured image changed before embedding',
-                  'SCREEN_CAPTURE_INTEGRITY_FAILED'
-                );
+              const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+              const shotHandle = await fs.open(shot.path, openFlags);
+              let bytes;
+              try {
+                const stat = await shotHandle.stat();
+                if (!stat.isFile() || stat.size !== shot.bytes) {
+                  throw new ScreenCaptureError(
+                    'captured image changed before embedding',
+                    'SCREEN_CAPTURE_INTEGRITY_FAILED'
+                  );
+                }
+                bytes = await shotHandle.readFile();
+              } finally {
+                await shotHandle.close();
               }
-              const bytes = await fs.readFile(shot.path);
               if (sha256hex(bytes) !== shot.sha256) {
                 throw new ScreenCaptureError(
                   'captured image hash changed before embedding',

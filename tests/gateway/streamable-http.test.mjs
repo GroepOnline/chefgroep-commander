@@ -423,7 +423,7 @@ test('ChatGPT-shaped Streamable HTTP: initialize, list, run with device affinity
     assert.equal(init.json.result.serverInfo.name, 'chefgroep-commander-gateway');
     assert.equal(init.json.result.protocolVersion, '2025-06-18');
     assert.match(init.json.result.instructions, /structuredContent.*protocol truth/i);
-    assert.match(init.res.headers.get('access-control-allow-origin'), /chatgpt\.com/);
+    assert.match(init.res.headers.get('access-control-allow-origin'), /^https:\/\/chatgpt\.com$/);
 
     const missingSid = await mcp(url, {
       body: { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },

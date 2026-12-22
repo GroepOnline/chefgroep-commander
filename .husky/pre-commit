@@ -1,3 +1,10 @@
+# Block accidental direct commits to main (override only with ALLOW_MAIN_COMMIT=1).
+current_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+if [ "$current_branch" = "main" ] && [ "${ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+  echo "pre-commit: direct commits to 'main' are blocked. Create a feature/fix branch first." >&2
+  exit 1
+fi
+
 # Format staged source first, then regenerate from the formatted content.
 npx lint-staged
 # Check native evidence against Git's final commit index, including --only/-a.
@@ -16,6 +23,7 @@ git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/age
 # otherwise those fixture git commands can target the parent worktree/index.
 unset $(git rev-parse --local-env-vars)
 
+node scripts/ci/check-repo-hygiene.mjs
 npm run typecheck
 
 # The full suite runs in .husky/pre-push (scripts/prepush.mjs) and in CI, not on every commit.
