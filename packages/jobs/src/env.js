@@ -35,20 +35,25 @@ export function repairedPathExt() {
  * Build a child env from the allowlist plus an explicit overlay.
  * Overlay keys are copied as given; they are not a license to inherit secrets.
  */
+const FORBIDDEN_ENV_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
 export function buildChildEnv(overlay = {}) {
-  const env = {};
+  const entries = new Map();
   for (const key of ENV_ALLOWLIST) {
-    if (process.env[key]) env[key] = process.env[key];
+    if (process.env[key]) entries.set(key, process.env[key]);
   }
   if (overlay && typeof overlay === 'object') {
     for (const [key, value] of Object.entries(overlay)) {
       if (value == null) continue;
-      env[key] = String(value);
+      if (!key || FORBIDDEN_ENV_KEYS.has(key) || key.includes('\0') || key.includes('=')) continue;
+      entries.set(key, String(value));
     }
   }
-  env.TERM = env.TERM || 'xterm-256color';
-  if (process.platform === 'win32') {
-    env.PATHEXT = repairedPathExt();
+  if (!entries.get('TERM')) {
+    entries.set('TERM', 'xterm-256color');
   }
-  return env;
+  if (process.platform === 'win32') {
+    entries.set('PATHEXT', repairedPathExt());
+  }
+  return Object.fromEntries(entries);
 }

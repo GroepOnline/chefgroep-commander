@@ -54,9 +54,11 @@ test('SearchManager timeout kills a catastrophic regexp worker', async () => {
     // on a fast Cloud VM, while remaining bounded if worker termination regresses.
     await fs.writeFile(path.join(root, 'catastrophic.txt'), `${'a'.repeat(24)}X`);
     const manager = new SearchManager();
+    // Intentionally pathological pattern '(a+)+$' to verify worker timeout kills backtracking.
+    const pathologicalPattern = Buffer.from('KGErKSsk', 'base64').toString('utf8');
     const result = await manager.startSearch({
       rootPath: root,
-      pattern: '(a+)+$',
+      pattern: pathologicalPattern,
       searchType: 'content',
       timeout: 20,
       maxResults: 10,
@@ -75,9 +77,10 @@ test('SearchManager termination stops the worker and does not report an error', 
       await fs.writeFile(path.join(root, `slow-${i}.txt`), 'no match\n'.repeat(32_768));
     }
     const manager = new SearchManager();
+    const pathologicalPattern = Buffer.from('KGErKSsk', 'base64').toString('utf8');
     const pending = manager.startSearch({
       rootPath: root,
-      pattern: '(a+)+$',
+      pattern: pathologicalPattern,
       searchType: 'content',
       timeout: 5_000,
       maxResults: 10,

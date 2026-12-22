@@ -1,3 +1,4 @@
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { hashBuffer } from './hash.js';
@@ -23,10 +24,17 @@ async function durableFile(file, content) {
 }
 
 async function displacedHash(file) {
-  const stat = await fs.lstat(file);
-  if (!stat.isFile()) throw new Error('guarded revert requires a regular file');
-  const handle = await fs.open(file, 'r');
+  const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  let handle;
   try {
+    handle = await fs.open(file, openFlags);
+  } catch (err) {
+    if (err?.code === 'ELOOP') throw new Error('guarded revert requires a regular file');
+    throw err;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error('guarded revert requires a regular file');
     await handle.sync();
     return hashBuffer(await handle.readFile());
   } finally {
