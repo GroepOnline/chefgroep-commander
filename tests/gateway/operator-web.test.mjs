@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
   createSnapshotController,
@@ -8,10 +9,13 @@ import {
   trustedAccountUrl,
 } from '../../packages/operator-web/src/snapshot.mjs';
 import {
+  DataPanel,
+  DataTable,
   filterRows,
   mountCopyActions,
   operatorView,
   snapshotFacts,
+  TABLES,
 } from '../../packages/operator-web/src/components.mjs';
 import { clearAuthenticatedState } from '../../packages/operator-web/src/app.mjs';
 import { renderPage } from '../../packages/operator-web/src/pages.mjs';
@@ -569,4 +573,198 @@ test('account rendering escapes identity and only offers same-issuer HTTPS manag
   assert.match(html, /href="https:\/\/identity\.example\/connections"/);
   assert.match(html, /Uitloggen bij Commander/);
   assert.match(html, /data-authenticated-identity/);
+});
+
+function createMockDom() {
+  class MockText {
+    constructor(value) {
+      this.nodeType = 3;
+      this.textContent = String(value);
+    }
+  }
+  class MockElement {
+    constructor(tag) {
+      this.nodeType = 1;
+      this.tagName = tag.toUpperCase();
+      this.className = '';
+      this.dataset = {};
+      this.attributes = new Map();
+      this.children = [];
+      this.listeners = new Map();
+    }
+    set textContent(value) {
+      this.children = value === '' ? [] : [new MockText(value)];
+    }
+    get textContent() {
+      return this.children.map((child) => child.textContent).join('');
+    }
+    append(...nodes) {
+      this.children.push(...nodes);
+    }
+    replaceChildren(...nodes) {
+      this.children = [...nodes];
+    }
+    setAttribute(name, value) {
+      this.attributes.set(name, String(value));
+    }
+    getAttribute(name) {
+      return this.attributes.get(name) ?? null;
+    }
+    hasAttribute(name) {
+      return this.attributes.has(name);
+    }
+    removeAttribute(name) {
+      this.attributes.delete(name);
+    }
+    addEventListener(name, callback) {
+      this.listeners.set(name, callback);
+    }
+    closest() {
+      return null;
+    }
+    querySelectorAll(selector) {
+      const results = [];
+      const matches = (node) => {
+        if (node.nodeType !== 1) return false;
+        if (selector === 'button.row-action') {
+          return (
+            node.tagName === 'BUTTON' && node.className.split(/\s+/).includes('row-action')
+          );
+        }
+        if (selector === 'span.sr-only') {
+          return node.tagName === 'SPAN' && node.className.split(/\s+/).includes('sr-only');
+        }
+        return false;
+      };
+      const walk = (node) => {
+        for (const child of node.children) {
+          if (matches(child)) results.push(child);
+          if (child.nodeType === 1) walk(child);
+        }
+      };
+      walk(this);
+      return results;
+    }
+  }
+  return {
+    createElement: (tag) => new MockElement(tag),
+    createTextNode: (value) => new MockText(value),
+  };
+}
+
+test('brand and account links derive accessible names from visible DOM text and sr-only suffixes', async () => {
+  for (const page of ['home', 'connect', 'app']) {
+    const html = renderPage({
+      page,
+      origin: 'https://commander.example',
+      mcpUrl: 'https://commander.example/mcp',
+      loginEnabled: true,
+      ...(page === 'app'
+        ? { user: { sub: 'operator' }, csrf: 'csrf-fixture', account: account() }
+        : {}),
+    });
+    const brandMatch = html.match(/<a class="brand"[^>]*>[\s\S]*?<\/a>/);
+    assert.ok(brandMatch, `brand link must render on ${page}`);
+    assert.doesNotMatch(brandMatch[0], /aria-label=/);
+    assert.match(brandMatch[0], /<span>Commander<small>ChefGroep<\/small><\/span>/);
+
+    if (page === 'app') {
+      const accountMatch = html.match(/<a class="account-link"[^>]*>[\s\S]*?<\/a>/);
+      assert.ok(accountMatch, 'account link must render on /app');
+      assert.doesNotMatch(accountMatch[0], /aria-label=/);
+      assert.match(
+        accountMatch[0],
+        /<span class="account-label"><strong data-account-subject>operator<\/strong><span>Browsersessie<\/span><\/span><span class="sr-only">[^<]*toegang[^<]*<\/span>/
+      );
+    }
+  }
+
+  const css = await readFile(
+    new URL('../../packages/operator-web/src/operator.css', import.meta.url),
+    'utf8'
+  );
+  const mobileBlock = css.match(/@media \(max-width: 1050px\) \{[\s\S]*?\n\}/);
+  assert.ok(mobileBlock);
+  assert.doesNotMatch(mobileBlock[0], /\.account-label\s*\{\s*display:\s*none;/);
+  assert.match(
+    mobileBlock[0],
+    /\.account-label\s*\{[^}]*position:\s*absolute;[^}]*clip-path:\s*inset\(50%\);/
+  );
+});
+
+test('DataTable and DataPanel row buttons use Bekijken plus unique sr-only identifiers across all four tables', () => {
+  const document = createMockDom();
+  const data = snapshot({
+    devices: [
+      { device_id: 'dev-1', health: 'healthy', lifecycle: 'active', route: 'local' },
+      { device_id: 'dev-2', health: 'stale', lifecycle: 'active', route: 'remote' },
+    ],
+    sessions: [
+      { session_id: 'sess-1', kind: 'oauth', sub: 'operator', created: '2026-09-24T12:00:00Z' },
+      { session_id: 'sess-2', kind: 'oauth', sub: 'operator', created: '2026-09-24T12:01:00Z' },
+    ],
+    jobs: [
+      { job_id: 'job-1', state: 'running', device_id: 'dev-1', session_id: 'sess-1' },
+      { job_id: 'job-2', state: 'completed', device_id: 'dev-1', session_id: 'sess-1' },
+    ],
+    audit: [
+      {
+        audit_id: 'aud-1',
+        device_id: 'dev-1',
+        ts: '2026-09-24T12:00:00Z',
+        action: 'exec',
+        status: 'ok',
+        redacted_summary: 'first',
+      },
+      {
+        audit_id: 'aud-2',
+        device_id: 'dev-1',
+        ts: '2026-09-24T12:01:00Z',
+        action: 'exec',
+        status: 'ok',
+        redacted_summary: 'second',
+      },
+    ],
+  });
+
+  const expected = {
+    devices: ['Bekijken dev-1', 'Bekijken dev-2'],
+    sessions: ['Bekijken sess-1', 'Bekijken sess-2'],
+    jobs: ['Bekijken job-1', 'Bekijken job-2'],
+    audit: ['Bekijken aud-1', 'Bekijken aud-2'],
+  };
+
+  for (const name of Object.keys(TABLES)) {
+    const host = document.createElement('div');
+    const panel = DataPanel(document, host, name, { onInspect: () => {} });
+    panel.show(data);
+    const buttons = host.querySelectorAll('button.row-action');
+    assert.equal(buttons.length, 2, `${name} should render two row action buttons`);
+    for (const button of buttons) {
+      assert.equal(button.hasAttribute('aria-label'), false, `${name} button must not use aria-label`);
+      assert.equal(button.children[0].textContent, 'Bekijken');
+      assert.equal(button.querySelectorAll('span.sr-only').length, 1);
+    }
+    assert.deepEqual(
+      buttons.map((button) => button.textContent),
+      expected[name]
+    );
+  }
+
+  // Fallback resolution when identity is omitted prioritizes job_id/audit_id/session_id over device_id.
+  const fallbackTable = DataTable(
+    document,
+    TABLES.jobs.columns,
+    [
+      { job_id: 'job-99', device_id: 'dev-1', state: 'running', session_id: 'sess-1' },
+      { audit_id: 'aud-99', device_id: 'dev-1', state: 'ok', session_id: 'sess-1' },
+      { ts: '2026-09-24T12:05:00Z', state: 'ok' },
+    ],
+    'Fallback',
+    () => {}
+  );
+  assert.deepEqual(
+    fallbackTable.querySelectorAll('button.row-action').map((button) => button.textContent),
+    ['Bekijken job-99', 'Bekijken aud-99', 'Bekijken 2026-09-24T12:05:00Z']
+  );
 });

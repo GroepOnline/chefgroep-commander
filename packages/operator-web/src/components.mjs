@@ -152,7 +152,7 @@ export function filterRows(name, rows, { query = '', status } = {}) {
   });
 }
 
-export function DataTable(document, columns, rows, label, onInspect = null) {
+export function DataTable(document, columns, rows, label, onInspect = null, identity = null) {
   const wrapper = element(document, 'div', 'table-scroll');
   wrapper.tabIndex = 0;
   wrapper.setAttribute('role', 'region');
@@ -191,11 +191,18 @@ export function DataTable(document, columns, rows, label, onInspect = null) {
       const td = element(document, 'td', 'row-actions');
       td.dataset.label = 'Details';
       td.setAttribute('role', 'cell');
-      const button = element(document, 'button', 'button quiet row-action', 'Bekijken');
+      const button = element(document, 'button', 'button quiet row-action');
       button.type = 'button';
       const reference =
-        row.device_id || row.job_id || row.session_id || row.audit_id || row.ts || '';
-      button.setAttribute('aria-label', `Bekijk details ${reference}`.trim());
+        (identity && row[identity]) ||
+        row.job_id ||
+        row.audit_id ||
+        row.session_id ||
+        row.device_id ||
+        row.ts ||
+        '';
+      button.append(document.createTextNode('Bekijken'));
+      if (reference) button.append(element(document, 'span', 'sr-only', ` ${reference}`));
       button.addEventListener('click', () => onInspect(row));
       td.append(button);
       tr.append(td);
@@ -262,7 +269,8 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
             definition.columns,
             rows,
             definition.title,
-            onInspect && ((row) => onInspect(name, row))
+            onInspect && ((row) => onInspect(name, row)),
+            definition.identity
           )
         : EmptyState(
             document,
