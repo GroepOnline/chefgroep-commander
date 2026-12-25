@@ -7,6 +7,81 @@ function toBuffer(chunk) {
   return Buffer.from(String(chunk ?? ''), 'utf8');
 }
 
+function detachSlice(buf, start) {
+  const slice = start === 0 ? buf : buf.subarray(start);
+  if (slice.length > 0 && slice.buffer.byteLength > slice.length * 2) {
+    const copy = Buffer.allocUnsafeSlow(slice.length);
+    slice.copy(copy);
+    return copy;
+  }
+  return slice;
+}
+
+class ChunkQueue {
+  constructor() {
+    this.chunks = [];
+    this.head = 0;
+    this.totalBytes = 0;
+  }
+
+  clear() {
+    this.chunks = [];
+    this.head = 0;
+    this.totalBytes = 0;
+  }
+
+  append(buf, maxBytes) {
+    if (maxBytes <= 0) {
+      this.clear();
+      return;
+    }
+    if (buf.length >= maxBytes) {
+      const tail = detachSlice(buf, buf.length - maxBytes);
+      this.chunks = [tail];
+      this.head = 0;
+      this.totalBytes = tail.length;
+      return;
+    }
+
+    this.chunks.push(buf);
+    this.totalBytes += buf.length;
+
+    let excess = this.totalBytes - maxBytes;
+    while (excess > 0 && this.head < this.chunks.length) {
+      const front = this.chunks[this.head];
+      if (front.length <= excess) {
+        this.chunks[this.head] = undefined;
+        this.head += 1;
+        this.totalBytes -= front.length;
+        excess -= front.length;
+      } else {
+        this.chunks[this.head] = detachSlice(front, excess);
+        this.totalBytes -= excess;
+        excess = 0;
+      }
+    }
+
+    if (this.head >= this.chunks.length) {
+      this.chunks = [];
+      this.head = 0;
+    } else if (this.head >= 64 && this.head * 2 >= this.chunks.length) {
+      this.chunks = this.chunks.slice(this.head);
+      this.head = 0;
+    }
+  }
+
+  toBuffer() {
+    if (this.totalBytes === 0) return Buffer.alloc(0);
+    const activeLen = this.chunks.length - this.head;
+    if (activeLen === 1) return this.chunks[this.head];
+    const active = this.head === 0 ? this.chunks : this.chunks.slice(this.head);
+    const merged = Buffer.concat(active, this.totalBytes);
+    this.chunks = [merged];
+    this.head = 0;
+    return merged;
+  }
+}
+
 /**
  * Byte ring with absolute cursors. Evicts from the front when over cap.
  * Cursors never decrease. MCP windows use protocol boundWindow / blob refs.
@@ -14,8 +89,8 @@ function toBuffer(chunk) {
 export class OutputRing {
   constructor({ maxBytes = DEFAULT_RING_BYTES } = {}) {
     this.maxBytes = maxBytes;
-    this.stdoutBuf = Buffer.alloc(0);
-    this.stderrBuf = Buffer.alloc(0);
+    this._stdout = new ChunkQueue();
+    this._stderr = new ChunkQueue();
     this.stdoutCursor = 0;
     this.stderrCursor = 0;
     this.lastOutputAt = null;
@@ -27,19 +102,19 @@ export class OutputRing {
     this.lastOutputAt = Date.now();
     if (stream === 'stderr') {
       this.stderrCursor += buf.length;
-      this.stderrBuf = trimFront(Buffer.concat([this.stderrBuf, buf]), this.maxBytes);
+      this._stderr.append(buf, this.maxBytes);
     } else {
       this.stdoutCursor += buf.length;
-      this.stdoutBuf = trimFront(Buffer.concat([this.stdoutBuf, buf]), this.maxBytes);
+      this._stdout.append(buf, this.maxBytes);
     }
   }
 
   stdoutString() {
-    return this.stdoutBuf.toString('utf8');
+    return this._stdout.toBuffer().toString('utf8');
   }
 
   stderrString() {
-    return this.stderrBuf.toString('utf8');
+    return this._stderr.toBuffer().toString('utf8');
   }
 
   combinedString() {
@@ -61,9 +136,4 @@ export class OutputRing {
       blob_ref: bounded.truncated ? blobRefFor(text) : null,
     };
   }
-}
-
-function trimFront(buf, maxBytes) {
-  if (buf.length <= maxBytes) return buf;
-  return buf.subarray(buf.length - maxBytes);
 }

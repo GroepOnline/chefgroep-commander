@@ -58,7 +58,9 @@ pub struct WaitResult {
 
 #[derive(Debug)]
 struct OutputRing {
-    bytes: Vec<u8>,
+    chunks: VecDeque<Vec<u8>>,
+    head_offset: usize,
+    total_bytes: usize,
     cursor: u64,
     cap: usize,
     last_output_at_ms: u64,
@@ -67,7 +69,9 @@ struct OutputRing {
 impl OutputRing {
     fn new(cap: usize) -> Self {
         Self {
-            bytes: Vec::new(),
+            chunks: VecDeque::new(),
+            head_offset: 0,
+            total_bytes: 0,
             cursor: 0,
             cap,
             last_output_at_ms: now_ms(),
@@ -77,15 +81,62 @@ impl OutputRing {
     fn append(&mut self, chunk: &[u8]) {
         self.cursor = self.cursor.saturating_add(chunk.len() as u64);
         self.last_output_at_ms = now_ms();
-        self.bytes.extend_from_slice(chunk);
-        if self.bytes.len() > self.cap {
-            let drop_len = self.bytes.len() - self.cap;
-            self.bytes.drain(..drop_len);
+        if chunk.is_empty() {
+            return;
+        }
+        if self.cap == 0 {
+            self.chunks.clear();
+            self.head_offset = 0;
+            self.total_bytes = 0;
+            return;
+        }
+        if chunk.len() >= self.cap {
+            self.chunks.clear();
+            self.head_offset = 0;
+            let tail = &chunk[chunk.len() - self.cap..];
+            self.chunks.push_back(tail.to_vec());
+            self.total_bytes = tail.len();
+            return;
+        }
+
+        self.chunks.push_back(chunk.to_vec());
+        self.total_bytes += chunk.len();
+
+        let mut excess = self.total_bytes.saturating_sub(self.cap);
+        while excess > 0 {
+            let Some(front) = self.chunks.front() else {
+                self.head_offset = 0;
+                self.total_bytes = 0;
+                break;
+            };
+            let front_remaining = front.len() - self.head_offset;
+            if front_remaining <= excess {
+                self.chunks.pop_front();
+                self.head_offset = 0;
+                self.total_bytes -= front_remaining;
+                excess -= front_remaining;
+            } else {
+                self.head_offset += excess;
+                self.total_bytes -= excess;
+                excess = 0;
+            }
         }
     }
 
     fn text(&self) -> String {
-        String::from_utf8_lossy(&self.bytes).into_owned()
+        if self.total_bytes == 0 {
+            return String::new();
+        }
+        if self.chunks.len() == 1 {
+            let front = &self.chunks[0];
+            return String::from_utf8_lossy(&front[self.head_offset..]).into_owned();
+        }
+        let mut combined = Vec::with_capacity(self.total_bytes);
+        for (idx, chunk) in self.chunks.iter().enumerate() {
+            let start = if idx == 0 { self.head_offset } else { 0 };
+            combined.extend_from_slice(&chunk[start..]);
+        }
+        String::from_utf8_lossy(&combined).into_owned()
     }
 }
 
@@ -1323,5 +1374,111 @@ mod tests {
             .unwrap();
         assert_eq!(job.state, RuntimeState::Exited);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn output_ring_evicts_whole_chunks_in_order() {
+        let mut ring = OutputRing::new(12);
+        for index in 0..10 {
+            let chunk = format!("{index:04}");
+            ring.append(chunk.as_bytes());
+        }
+        assert_eq!(ring.cursor, 40);
+        assert_eq!(ring.total_bytes, 12);
+        assert_eq!(ring.head_offset, 0);
+        assert_eq!(ring.chunks.len(), 3);
+        assert_eq!(ring.text(), "000700080009");
+    }
+
+    #[test]
+    fn output_ring_trims_front_chunk_with_head_offset() {
+        let mut ring = OutputRing::new(10);
+        ring.append(b"abcdefgh");
+        ring.append(b"ijklmn");
+        assert_eq!(ring.cursor, 14);
+        assert_eq!(ring.total_bytes, 10);
+        assert_eq!(ring.head_offset, 4);
+        assert_eq!(ring.text(), "efghijklmn");
+
+        // Second partial trim advances head_offset within the same front chunk.
+        ring.append(b"op");
+        assert_eq!(ring.cursor, 16);
+        assert_eq!(ring.total_bytes, 10);
+        assert_eq!(ring.head_offset, 6);
+        assert_eq!(ring.text(), "ghijklmnop");
+
+        // Evicting past the remainder of the front chunk pops it and resets head_offset.
+        ring.append(b"qrst");
+        assert_eq!(ring.cursor, 20);
+        assert_eq!(ring.total_bytes, 10);
+        assert_eq!(ring.head_offset, 2);
+        assert_eq!(ring.text(), "klmnopqrst");
+    }
+
+    #[test]
+    fn output_ring_decodes_multibyte_utf8_split_across_chunks() {
+        let mut ring = OutputRing::new(64);
+        let payload = "hi 🚀 cost €";
+        let bytes = payload.as_bytes();
+        for byte in bytes {
+            ring.append(&[*byte]);
+        }
+        assert_eq!(ring.cursor, bytes.len() as u64);
+        assert_eq!(ring.text(), payload);
+    }
+
+    #[test]
+    fn output_ring_handles_chunks_larger_than_or_equal_to_cap() {
+        let mut ring = OutputRing::new(8);
+        ring.append(b"prefix");
+        ring.append(b"0123456789abcdef");
+        assert_eq!(ring.cursor, 22);
+        assert_eq!(ring.total_bytes, 8);
+        assert_eq!(ring.head_offset, 0);
+        assert_eq!(ring.chunks.len(), 1);
+        assert_eq!(ring.text(), "89abcdef");
+
+        ring.append(b"ABCDEFGH");
+        assert_eq!(ring.cursor, 30);
+        assert_eq!(ring.total_bytes, 8);
+        assert_eq!(ring.text(), "ABCDEFGH");
+    }
+
+    #[test]
+    fn output_ring_zero_cap_retains_no_bytes_and_advances_cursor() {
+        let mut ring = OutputRing::new(0);
+        ring.append(b"hello");
+        ring.append(b"world");
+        assert_eq!(ring.cursor, 10);
+        assert_eq!(ring.total_bytes, 0);
+        assert!(ring.chunks.is_empty());
+        assert_eq!(ring.text(), "");
+    }
+
+    #[test]
+    fn output_ring_high_volume_streaming_avoids_quadratic_shifts() {
+        let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
+        let chunk = vec![b'x'; 8192];
+        let last_chunk = vec![b'y'; 8192];
+        let total_bytes = 40 * 1024 * 1024;
+        let chunk_count = total_bytes / chunk.len();
+
+        let start = Instant::now();
+        for _ in 0..(chunk_count - 1) {
+            ring.append(&chunk);
+        }
+        ring.append(&last_chunk);
+        let elapsed = start.elapsed();
+
+        assert_eq!(ring.cursor, total_bytes as u64);
+        assert_eq!(ring.total_bytes, DEFAULT_RING_BYTES);
+        let text = ring.text();
+        assert_eq!(text.len(), DEFAULT_RING_BYTES);
+        assert!(text.ends_with(&"y".repeat(8192)));
+        assert!(
+            elapsed < Duration::from_millis(75),
+            "expected 40 MiB streaming in 8 KiB chunks to finish in <75ms (O(N)), took {:?}",
+            elapsed
+        );
     }
 }
