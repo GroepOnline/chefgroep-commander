@@ -58,7 +58,7 @@ pub struct WaitResult {
 
 #[derive(Debug)]
 struct OutputRing {
-    bytes: Vec<u8>,
+    bytes: VecDeque<u8>,
     cursor: u64,
     cap: usize,
     last_output_at_ms: u64,
@@ -67,7 +67,7 @@ struct OutputRing {
 impl OutputRing {
     fn new(cap: usize) -> Self {
         Self {
-            bytes: Vec::new(),
+            bytes: VecDeque::new(),
             cursor: 0,
             cap,
             last_output_at_ms: now_ms(),
@@ -75,17 +75,36 @@ impl OutputRing {
     }
 
     fn append(&mut self, chunk: &[u8]) {
+        if chunk.is_empty() {
+            return;
+        }
         self.cursor = self.cursor.saturating_add(chunk.len() as u64);
         self.last_output_at_ms = now_ms();
-        self.bytes.extend_from_slice(chunk);
-        if self.bytes.len() > self.cap {
-            let drop_len = self.bytes.len() - self.cap;
+        if self.cap == 0 {
+            return;
+        }
+        if chunk.len() >= self.cap {
+            self.bytes.clear();
+            self.bytes.extend(&chunk[chunk.len() - self.cap..]);
+            return;
+        }
+        let keep = self.cap - chunk.len();
+        if self.bytes.len() > keep {
+            let drop_len = self.bytes.len() - keep;
             self.bytes.drain(..drop_len);
         }
+        self.bytes.extend(chunk);
     }
 
     fn text(&self) -> String {
-        String::from_utf8_lossy(&self.bytes).into_owned()
+        let (first, second) = self.bytes.as_slices();
+        if second.is_empty() {
+            return String::from_utf8_lossy(first).into_owned();
+        }
+        let mut linear = Vec::with_capacity(first.len() + second.len());
+        linear.extend_from_slice(first);
+        linear.extend_from_slice(second);
+        String::from_utf8_lossy(&linear).into_owned()
     }
 }
 
@@ -1323,5 +1342,126 @@ mod tests {
             .unwrap();
         assert_eq!(job.state, RuntimeState::Exited);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn output_ring_wrap_around_retains_exact_tail_and_monotonic_cursor() {
+        let mut ring = OutputRing::new(16);
+        let chunks: [&[u8]; 7] = [
+            b"012345", b"6789ab", b"cdefGH", b"IJKLMN", b"OPQRST", b"UVWXYZ", b"012345",
+        ];
+        let mut full = Vec::new();
+        for chunk in chunks {
+            ring.append(chunk);
+            full.extend_from_slice(chunk);
+        }
+        assert_eq!(ring.cursor, full.len() as u64);
+        assert_eq!(ring.bytes.len(), 16);
+        let expected = String::from_utf8_lossy(&full[full.len() - 16..]).into_owned();
+        assert_eq!(ring.text(), expected);
+        // Confirm wrap-around actually exercised both VecDeque slices.
+        assert!(!ring.bytes.as_slices().1.is_empty());
+    }
+
+    #[test]
+    fn output_ring_handles_chunks_larger_than_cap() {
+        let mut ring = OutputRing::new(10);
+        ring.append(b"seed");
+        ring.append(b"0123456789abcdefghij");
+        assert_eq!(ring.cursor, 24);
+        assert_eq!(ring.bytes.len(), 10);
+        assert_eq!(ring.text(), "abcdefghij");
+
+        // Also handle chunk exactly equal to cap.
+        ring.append(b"ABCDEFGHIJ");
+        assert_eq!(ring.cursor, 34);
+        assert_eq!(ring.text(), "ABCDEFGHIJ");
+    }
+
+    #[test]
+    fn output_ring_preserves_multibyte_utf8_across_wrap_boundary() {
+        let mut ring = OutputRing::new(16);
+        // Fill to full capacity first so backing_cap stabilizes before positioning the wrap point.
+        ring.append(b"0123456789abcdef");
+        let backing_cap = ring.bytes.capacity();
+        let mut expected_bytes: Vec<u8> = b"0123456789abcdef".to_vec();
+        // After writing 16 bytes, write_pos = 16 % backing_cap.
+        // Advance write_pos to backing_cap - 2 so the 4-byte emoji straddles the wrap boundary.
+        let write_pos = 16 % backing_cap;
+        let advance = (backing_cap - 2 + backing_cap - write_pos) % backing_cap;
+        for _ in 0..advance {
+            ring.append(b"x");
+        }
+        expected_bytes.resize(expected_bytes.len() + advance, b'x');
+        let emoji = "🚀".as_bytes();
+        ring.append(emoji);
+        expected_bytes.extend_from_slice(emoji);
+
+        assert_eq!(ring.cursor, expected_bytes.len() as u64);
+        assert_eq!(ring.bytes.len(), 16);
+        let (first, second) = ring.bytes.as_slices();
+        assert_eq!(second, &emoji[2..]);
+        assert!(first.ends_with(&emoji[..2]));
+        let expected =
+            String::from_utf8_lossy(&expected_bytes[expected_bytes.len() - 16..]).into_owned();
+        assert_eq!(ring.text(), expected);
+    }
+
+    #[test]
+    fn output_ring_handles_zero_cap_without_retaining_bytes() {
+        let mut ring = OutputRing::new(0);
+        ring.last_output_at_ms = 0;
+        ring.append(b"hello world");
+        assert_eq!(ring.cursor, 11);
+        assert_eq!(ring.bytes.len(), 0);
+        assert_eq!(ring.text(), "");
+        assert!(ring.last_output_at_ms > 0);
+    }
+
+    #[test]
+    fn output_ring_grows_lazily_for_small_writes() {
+        let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
+        ring.append(b"small output");
+        assert_eq!(ring.cursor, 12);
+        assert_eq!(ring.text(), "small output");
+        assert!(
+            ring.bytes.capacity() < DEFAULT_RING_BYTES,
+            "small writes must not allocate full 1 MiB ring upfront"
+        );
+    }
+
+    #[test]
+    fn output_ring_streams_high_volume_without_quadratic_shift() {
+        let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
+        let chunk_size = 8 * 1024;
+        let total_bytes = 64 * 1024 * 1024;
+        let chunks = total_bytes / chunk_size;
+        let mut chunk = vec![b'x'; chunk_size];
+
+        let started = Instant::now();
+        for idx in 0..chunks {
+            chunk[0] = b'a' + (idx % 26) as u8;
+            ring.append(&chunk);
+        }
+        let elapsed = started.elapsed();
+
+        assert_eq!(ring.cursor, total_bytes as u64);
+        assert_eq!(ring.bytes.len(), DEFAULT_RING_BYTES);
+        assert!(
+            ring.bytes.capacity() <= DEFAULT_RING_BYTES,
+            "backing capacity {} exceeded cap {}",
+            ring.bytes.capacity(),
+            DEFAULT_RING_BYTES
+        );
+        let text = ring.text();
+        assert_eq!(text.len(), DEFAULT_RING_BYTES);
+        let expected_first =
+            (b'a' + ((chunks - (DEFAULT_RING_BYTES / chunk_size)) % 26) as u8) as char;
+        assert_eq!(text.chars().next(), Some(expected_first));
+        assert!(
+            elapsed < Duration::from_millis(200),
+            "64 MiB streaming took {:?}, indicating O(K * R) regression",
+            elapsed
+        );
     }
 }
