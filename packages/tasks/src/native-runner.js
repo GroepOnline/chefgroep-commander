@@ -20,7 +20,14 @@ function recoveredStatus(state) {
 }
 
 export class NativeTaskRunner {
-  constructor({ supervisor, binaries = {}, commanderdPath, statePath, client = null } = {}) {
+  constructor({
+    supervisor,
+    binaries = {},
+    commanderdPath,
+    statePath,
+    client = null,
+    resultFromNative = runResultFromNative,
+  } = {}) {
     if (!supervisor) throw new Error('NativeTaskRunner requires supervisor');
     this.supervisor = supervisor;
     this.binaries = { ...binaries };
@@ -31,6 +38,7 @@ export class NativeTaskRunner {
         statePath,
         deviceId: supervisor.device_id,
       });
+    this._resultFromNative = resultFromNative;
     this.tasks = new Map();
   }
 
@@ -163,7 +171,8 @@ export class NativeTaskRunner {
             : 'timeout';
         try {
           const snapshot = await this.client.cancel(meta.job_id);
-          meta.finalResult = runResultFromNative(snapshot, {
+          if (meta.cancelled || meta.finalResult) break;
+          meta.finalResult = this._resultFromNative(snapshot, {
             waitReason: 'timeout',
             durationMs: Date.now() - meta.startedAt,
             cwd: meta.request.cwd,
@@ -172,25 +181,29 @@ export class NativeTaskRunner {
           meta.error = reason;
           await this._record(meta, 'failed', reason);
         } catch (error) {
+          if (meta.cancelled) break;
           meta.error = error instanceof Error ? error.message : String(error);
         }
         break;
       }
       try {
-        const snapshot = await this.client.snapshot(meta.job_id);
+        const snapshot = await this.client.snapshot(meta.job_id, { includeOutput: false });
         if (meta.cancelled) break;
-        const result = runResultFromNative(snapshot, {
-          durationMs: Date.now() - meta.startedAt,
-          cwd: meta.request.cwd,
-          host: this.supervisor.host,
-        });
-        if (result.status !== 'running') {
+        if (snapshot.state !== 'running') {
+          const fullSnapshot = await this.client.snapshot(meta.job_id);
+          if (meta.cancelled || meta.finalResult) break;
+          const result = this._resultFromNative(fullSnapshot, {
+            durationMs: Date.now() - meta.startedAt,
+            cwd: meta.request.cwd,
+            host: this.supervisor.host,
+          });
           meta.finalResult = result;
           const status = statusFromRunResult(result);
           await this._record(meta, status, status === 'failed' ? 'native_process_failed' : null);
           break;
         }
       } catch (error) {
+        if (meta.cancelled) break;
         let lost = false;
         try {
           const runtime = await this.client.runtime();
@@ -251,7 +264,7 @@ export class NativeTaskRunner {
       meta.cancelled = true;
       try {
         const snapshot = await this.client.cancel(meta.job_id);
-        meta.finalResult = runResultFromNative(snapshot, {
+        meta.finalResult = this._resultFromNative(snapshot, {
           waitReason: 'cancel',
           durationMs: Date.now() - meta.startedAt,
           cwd: meta.request.cwd,

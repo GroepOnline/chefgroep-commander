@@ -165,8 +165,14 @@ export class CommanderdClient {
     return response.snapshot;
   }
 
-  async snapshot(jobId) {
-    const response = await this.request('snapshot', { job_id: jobId });
+  async snapshot(jobId, { includeOutput = true, timeoutMs } = {}) {
+    const payload = { job_id: jobId };
+    if (includeOutput === false) payload.include_output = false;
+    const response = await this.request(
+      'snapshot',
+      payload,
+      timeoutMs == null ? undefined : { timeoutMs },
+    );
     return response.snapshot;
   }
 

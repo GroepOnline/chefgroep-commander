@@ -260,3 +260,144 @@ test('native task budget is request-scoped and survives gateway uptime', async (
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('native task polls metadata-only while running and calls runResultFromNative once at exit', async () => {
+  const { cwd, supervisor, client } = await fixture();
+  const { runResultFromNative } = await import('../../packages/jobs/src/native-runner.js');
+  const snapshotCalls = [];
+  const resultCalls = [];
+  let activePolls = 0;
+
+  client.snapshot = async (jobId, options) => {
+    const job = client.jobs.get(jobId);
+    snapshotCalls.push({ jobId, state: job.state, includeOutput: options?.includeOutput });
+    if (job.state === 'running') {
+      assert.equal(
+        options?.includeOutput,
+        false,
+        'active task polling must request includeOutput: false',
+      );
+      activePolls += 1;
+      if (activePolls >= 3) {
+        client.finish(jobId, 'final-task-output');
+      }
+      return {
+        ...job,
+        stdout: '',
+        stderr: '',
+      };
+    }
+    if (options?.includeOutput === false) {
+      return {
+        ...job,
+        stdout: '',
+        stderr: '',
+      };
+    }
+    return { ...job };
+  };
+
+  const runner = new NativeTaskRunner({
+    supervisor,
+    binaries: { cursor: path.join(cwd, 'agent') },
+    client,
+    resultFromNative: (snapshot, opts) => {
+      assert.notEqual(
+        snapshot.state,
+        'running',
+        'runResultFromNative must not be called while task is running',
+      );
+      resultCalls.push(snapshot.state);
+      return runResultFromNative(snapshot, opts);
+    },
+  });
+
+  try {
+    const done = await runner.run({
+      task_id: 'task_native_meta_poll',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2000,
+    });
+    assert.equal(done.status, 'done');
+    assert.equal(done.result.stdout, 'final-task-output');
+    assert.equal(done.result.stdout_cursor, 'final-task-output'.length);
+    assert.deepEqual(resultCalls, ['exited']);
+    const fullCalls = snapshotCalls.filter((call) => call.includeOutput !== false);
+    assert.equal(fullCalls.length, 1, 'must perform exactly one full snapshot fetch after exit');
+    assert.equal(fullCalls[0].state, 'exited');
+    const runningCalls = snapshotCalls.filter((call) => call.state === 'running');
+    assert.ok(runningCalls.length >= 3);
+    assert.ok(runningCalls.every((call) => call.includeOutput === false));
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('native task cancel between metadata poll and final full snapshot preserves cancelled result', async () => {
+  const { cwd, supervisor, client } = await fixture();
+  const { runResultFromNative } = await import('../../packages/jobs/src/native-runner.js');
+  const resultCalls = [];
+  let releaseFullFetch;
+  let fullFetchStarted;
+  const fullFetchReady = new Promise((resolve) => {
+    fullFetchStarted = resolve;
+  });
+  const fullFetchGate = new Promise((resolve) => {
+    releaseFullFetch = resolve;
+  });
+
+  client.snapshot = async (jobId, options) => {
+    const job = client.jobs.get(jobId);
+    if (options?.includeOutput === false) {
+      return { ...job, state: 'exited', exit_code: 0, stdout: '', stderr: '' };
+    }
+    fullFetchStarted();
+    await fullFetchGate;
+    return {
+      ...job,
+      state: 'exited',
+      exit_code: 0,
+      stdout: 'should-not-overwrite-cancel',
+      stderr: '',
+      stdout_cursor: 27,
+    };
+  };
+
+  const runner = new NativeTaskRunner({
+    supervisor,
+    binaries: { cursor: path.join(cwd, 'agent') },
+    client,
+    resultFromNative: (snapshot, opts) => {
+      resultCalls.push({ state: snapshot.state, waitReason: opts?.waitReason });
+      return runResultFromNative(snapshot, opts);
+    },
+  });
+
+  try {
+    const started = await runner.start({
+      task_id: 'task_native_cancel_race',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2000,
+    });
+    await fullFetchReady;
+    const cancelled = await runner.cancel(started.task_id);
+    releaseFullFetch();
+    await runner.tasks.get(started.task_id).waiter;
+    const after = await runner.status(started.task_id);
+    assert.equal(cancelled.status, 'rejected');
+    assert.equal(after.status, 'rejected');
+    assert.equal(after.result.status, 'signaled');
+    assert.equal(client.tasks.get(started.task_id).state, 'cancelled');
+    assert.deepEqual(resultCalls, [{ state: 'cancelled', waitReason: 'cancel' }]);
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

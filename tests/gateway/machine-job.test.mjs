@@ -100,3 +100,41 @@ test('machine.job fails closed for unknown job ids', async () => {
     assert.equal(r.json.error.data.code,'UNKNOWN_JOB');
   } finally { await gw.close(); await fs.rm(cwd,{recursive:true,force:true}); }
 });
+
+test('machine.job get requests metadata-only native snapshots', async () => {
+  const cwd=await fs.mkdtemp(path.join(os.tmpdir(),'commander-job-native-meta-'));
+  const deviceId='dev-job-native-meta';
+  const snapshotCalls=[];
+  const nativeRunClient={
+    runtime:async()=>({jobs:[]}),
+    snapshot:async(jobId,options)=>{
+      snapshotCalls.push({jobId,options});
+      return {
+        device_id:deviceId,
+        session_id:'ses-native',
+        job_id:jobId,
+        pid:456,
+        pgid:456,
+        state:'running',
+        exit_code:null,
+        signal:null,
+        stdout:'',
+        stderr:'',
+        stdout_cursor:1024,
+        stderr_cursor:16,
+      };
+    },
+    writeStdin:async()=>{throw new Error('unexpected writeStdin');},
+    cancel:async()=>{throw new Error('unexpected cancel');},
+  };
+  const gw=createGateway({deviceId,cwd,allowedDirectories:[cwd],nativeRunClient});
+  const {url}=await gw.listen();
+  try {
+    const sid=await init(url);
+    const got=await rpc(url,call(deviceId,{action:'get',job_id:'job-meta'}),sid);
+    assert.equal(got.json.result.structuredContent.state,'running');
+    assert.equal(got.json.result.structuredContent.stdout_cursor,1024);
+    assert.equal(got.json.result.structuredContent.stderr_cursor,16);
+    assert.deepEqual(snapshotCalls,[{jobId:'job-meta',options:{includeOutput:false}}]);
+  } finally { await gw.close(); await fs.rm(cwd,{recursive:true,force:true}); }
+});

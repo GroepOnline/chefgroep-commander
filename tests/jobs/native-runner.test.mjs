@@ -494,3 +494,65 @@ process.exit(9);
     }
   }
 );
+
+test('runWithCommanderdClient polls metadata-only while running and fetches full output once at exit', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-meta-poll-'));
+  const prepared = preparedRun(cwd);
+  const snapshotCalls = [];
+  let pollCount = 0;
+  const client = {
+    async spawn() {},
+    async writeStdin() {},
+    async closeStdin() {},
+    async snapshot(jobId, options) {
+      snapshotCalls.push({ jobId, includeOutput: options?.includeOutput });
+      pollCount += 1;
+      const running = pollCount < 4;
+      if (running && options?.includeOutput !== false) {
+        throw new Error('active poll must request includeOutput: false');
+      }
+      const includeOutput = options?.includeOutput !== false;
+      return {
+        device_id: prepared.device_id,
+        session_id: prepared.session_id,
+        job_id: jobId,
+        pid: 4242,
+        pgid: 4242,
+        state: running ? 'running' : 'exited',
+        exit_code: running ? null : 0,
+        signal: null,
+        stdout: includeOutput ? 'terminal-stdout' : '',
+        stderr: includeOutput ? 'terminal-stderr' : '',
+        stdout_cursor: 15,
+        stderr_cursor: 15,
+      };
+    },
+    async cancel() {
+      throw new Error('cancel should not be called');
+    },
+  };
+  try {
+    const result = await runWithCommanderdClient({
+      client,
+      prepared,
+      timeoutMs: 2_000,
+      pollMs: 1,
+      host: 'dev-overrun',
+    });
+    assert.equal(result.status, 'exited');
+    assert.equal(result.exit_code, 0);
+    assert.equal(result.stdout, 'terminal-stdout');
+    assert.equal(result.stderr, 'terminal-stderr');
+    assert.equal(result.stdout_cursor, 15);
+    assert.equal(result.stderr_cursor, 15);
+    assert.deepEqual(snapshotCalls, [
+      { jobId: prepared.job_id, includeOutput: false },
+      { jobId: prepared.job_id, includeOutput: false },
+      { jobId: prepared.job_id, includeOutput: false },
+      { jobId: prepared.job_id, includeOutput: false },
+      { jobId: prepared.job_id, includeOutput: undefined },
+    ]);
+  } finally {
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
