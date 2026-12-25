@@ -75,21 +75,33 @@ export class IdempotencyStore {
       if (!entry || !/^[0-9a-f]{64}$/.test(entry.key_digest || '') || !/^[0-9a-f]{64}$/.test(entry.fingerprint || '')) {
         throw new Error('idempotency store entry is invalid');
       }
-      this.entries.set(entry.key_digest, { ...entry, persisted_redacted: true });
+      this.entries.set(entry.key_digest, {
+        ...entry,
+        persisted_result: entry.result,
+        persisted_redacted: true,
+      });
     }
     this.#prune(false);
   }
 
   #prune(write = true) {
     const now = this.now();
+    let changed = false;
     for (const [key, entry] of this.entries) {
-      if (!(entry.expires_at_ms > now)) this.entries.delete(key);
+      if (!(entry.expires_at_ms > now)) {
+        this.entries.delete(key);
+        changed = true;
+      }
     }
     if (this.entries.size > this.maxEntries) {
       const ordered = [...this.entries.entries()].sort((a, b) => a[1].created_at_ms - b[1].created_at_ms);
-      for (const [key] of ordered.slice(0, this.entries.size - this.maxEntries)) this.entries.delete(key);
+      for (const [key] of ordered.slice(0, this.entries.size - this.maxEntries)) {
+        this.entries.delete(key);
+        changed = true;
+      }
     }
-    if (write) this.#persist();
+    if (write && changed) this.#persist();
+    return changed;
   }
 
   #persist() {
@@ -100,7 +112,7 @@ export class IdempotencyStore {
       fingerprint: entry.fingerprint,
       created_at_ms: entry.created_at_ms,
       expires_at_ms: entry.expires_at_ms,
-      result: persistedCopy(entry.result),
+      result: entry.persisted_result,
     }));
     const payload = `${JSON.stringify({ schema: SCHEMA, entries })}\n`;
     const tmp = `${this.filePath}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
@@ -119,10 +131,13 @@ export class IdempotencyStore {
   put(identityKey, fingerprint, result) {
     // Prune before the conflict check so an expired entry can never trigger a
     // false IdempotencyConflictError for a legitimately reused identity.
-    this.#prune();
+    const prunedBeforeConflict = this.#prune(false);
     const digest = keyDigest(identityKey);
     const existing = this.entries.get(digest);
-    if (existing && existing.fingerprint !== fingerprint) throw new IdempotencyConflictError();
+    if (existing && existing.fingerprint !== fingerprint) {
+      if (prunedBeforeConflict) this.#persist();
+      throw new IdempotencyConflictError();
+    }
     const now = this.now();
     this.entries.set(digest, {
       key_digest: digest,
@@ -130,9 +145,11 @@ export class IdempotencyStore {
       created_at_ms: existing?.created_at_ms ?? now,
       expires_at_ms: now + this.ttlMs,
       result: clone(result),
+      persisted_result: persistedCopy(result),
       persisted_redacted: false,
     });
-    this.#prune();
+    this.#prune(false);
+    this.#persist();
     return clone(result);
   }
 
