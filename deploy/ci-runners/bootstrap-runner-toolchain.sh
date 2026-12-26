@@ -13,6 +13,17 @@ ZIGLANG_VERSION="0.16.0"
 ZIG_ARCHIVE_SHA256="70e49664a74374b48b51e6f3fdfbf437f6395d42509050588bd49abe52ba3d00"
 CARGO_ZIGBUILD_VERSION="0.23.4"
 RUNNER_ROOT="$HOME/actions-runners"
+TMP_DIRS=()
+
+cleanup_tmp_dirs() {
+  local dir
+  if [ "${#TMP_DIRS[@]}" -gt 0 ]; then
+    for dir in "${TMP_DIRS[@]}"; do
+      [ -n "$dir" ] && rm -rf "$dir"
+    done
+  fi
+}
+trap 'cleanup_tmp_dirs' EXIT
 
 fetch_verified() {
   local url="$1" output="$2" sha256="$3"
@@ -66,8 +77,7 @@ install_runner_archive() {
 install_rustup_verified() {
   local tmp
   tmp="$(mktemp -d)"
-  # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" RETURN
+  TMP_DIRS+=("$tmp")
   fetch_verified \
     "https://static.rust-lang.org/rustup/archive/$RUSTUP_INIT_VERSION/x86_64-unknown-linux-gnu/rustup-init" \
     "$tmp/rustup-init" \
@@ -79,8 +89,7 @@ install_rustup_verified() {
 install_uv_verified() {
   local tmp archive="uv-x86_64-unknown-linux-gnu.tar.gz"
   tmp="$(mktemp -d)"
-  # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" RETURN
+  TMP_DIRS+=("$tmp")
   fetch_verified \
     "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$archive" \
     "$tmp/$archive" \
@@ -98,8 +107,7 @@ install_zig_verified() {
   fi
   local tmp archive="zig-x86_64-linux-$ZIGLANG_VERSION.tar.xz"
   tmp="$(mktemp -d)"
-  # shellcheck disable=SC2064
-  trap "rm -rf '$tmp'" RETURN
+  TMP_DIRS+=("$tmp")
   fetch_verified \
     "https://ziglang.org/download/$ZIGLANG_VERSION/$archive" \
     "$tmp/$archive" \
