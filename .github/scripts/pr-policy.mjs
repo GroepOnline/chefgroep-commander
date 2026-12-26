@@ -6,6 +6,66 @@ import { resolve } from 'node:path';
 const MAX_FILES = 50,
   MAX_LINES = 2000,
   MAX_COMMITS = 20;
+const LINEAR_ID_RE = /\b1GR-[1-9][0-9]*\b/;
+const LINEAR_BRANCH_RE = /\b1GR-[1-9][0-9]*\b/i;
+const LINEAR_EXEMPT_RE = /^LINEAR-EXEMPT:[ \t]*\S[^\r\n]{3,}\S[ \t]*\r?$/m;
+const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
+const EXEMPT_BOT_ACTORS = new Set(['dependabot[bot]', 'renovate[bot]']);
+
+export function checkLinearLinkage(pr) {
+  if (!pr || typeof pr !== 'object') throw Error('missing PR data for Linear check');
+  const actor = pr.user?.login;
+  if (typeof actor === 'string' && EXEMPT_BOT_ACTORS.has(actor)) {
+    return { ok: true, status: 'exempt', reason: 'exempt bot actor: ' + actor };
+  }
+  const title = typeof pr.title === 'string' ? pr.title : '';
+  const branch = typeof pr.head?.ref === 'string' ? pr.head.ref : '';
+  const body = (typeof pr.body === 'string' ? pr.body : '').replace(HTML_COMMENT_RE, '');
+
+  const titleMatch = title.match(LINEAR_ID_RE);
+  if (titleMatch) {
+    return {
+      ok: true,
+      status: 'linked',
+      issue: titleMatch[0],
+      source: 'title',
+      reason: 'linked to ' + titleMatch[0] + ' (title)',
+    };
+  }
+  const branchMatch = branch.match(LINEAR_BRANCH_RE);
+  if (branchMatch) {
+    const issue = branchMatch[0].toUpperCase();
+    return {
+      ok: true,
+      status: 'linked',
+      issue,
+      source: 'branch',
+      reason: 'linked to ' + issue + ' (branch)',
+    };
+  }
+  const bodyMatch = body.match(LINEAR_ID_RE);
+  if (bodyMatch) {
+    return {
+      ok: true,
+      status: 'linked',
+      issue: bodyMatch[0],
+      source: 'body',
+      reason: 'linked to ' + bodyMatch[0] + ' (body)',
+    };
+  }
+  const labels = Array.isArray(pr.labels)
+    ? pr.labels.map((l) => (typeof l === 'string' ? l : l?.name))
+    : [];
+  if (labels.includes('ci:no-linear-issue') && LINEAR_EXEMPT_RE.test(body)) {
+    return { ok: true, status: 'exempt', reason: 'exempt via ci:no-linear-issue + LINEAR-EXEMPT' };
+  }
+  return {
+    ok: false,
+    status: 'missing',
+    reason:
+      'Missing Linear issue reference (expected 1GR-123 in PR title, branch name, or body; or apply label ci:no-linear-issue with a LINEAR-EXEMPT: <reason> line in the PR body)',
+  };
+}
 export function isLockfile(p) {
   return typeof p === 'string' && /(^|\/)(package-lock\.json|Cargo\.lock)$/.test(p);
 }
@@ -161,6 +221,7 @@ async function api(url, token) {
 export async function main(env = process.env) {
   if (!env.GITHUB_OUTPUT) throw Error('missing GITHUB_OUTPUT');
   let verdict;
+  let linear = null;
   if (env.GITHUB_EVENT_NAME === 'push')
     verdict = classifyPush({
       before: env.BASE_SHA,
@@ -185,8 +246,10 @@ export async function main(env = process.env) {
       env.PR_NUMBER;
     const pr = await api(base, env.GITHUB_TOKEN);
     if (pr.head?.sha !== env.HEAD_SHA) throw Error('PR head differs from the event head');
-    if (pr.changed_files > 3000) verdict = { lane: 'oversize', reason: 'GitHub API 3000-file cap' };
-    else {
+    if (pr.changed_files > 3000) {
+      verdict = { lane: 'oversize', reason: 'GitHub API 3000-file cap' };
+      linear = checkLinearLinkage(pr);
+    } else {
       const paths = [];
       for (let page = 1; page <= Math.ceil(pr.changed_files / 100); page++) {
         const pageFiles = await api(base + '/files?per_page=100&page=' + page, env.GITHUB_TOKEN);
@@ -207,11 +270,16 @@ export async function main(env = process.env) {
       const current = await api(base, env.GITHUB_TOKEN);
       if (current.head?.sha !== env.HEAD_SHA || current.base?.sha !== pr.base?.sha)
         throw Error('PR changed while classifying files');
+      linear = checkLinearLinkage(current);
     }
   } else throw Error('unsupported event ' + env.GITHUB_EVENT_NAME);
   appendFileSync(env.GITHUB_OUTPUT, 'lane=' + verdict.lane + '\n');
   console.log('ChefGroep PR policy: ' + verdict.lane + ' (' + verdict.reason + ')');
-  if (verdict.lane === 'oversize') process.exitCode = 1;
+  if (linear) {
+    if (linear.ok) console.log('ChefGroep Linear linkage: ' + linear.status + ' (' + linear.reason + ')');
+    else console.error('ChefGroep Linear linkage failed: ' + linear.reason);
+  }
+  if (verdict.lane === 'oversize' || (linear && !linear.ok)) process.exitCode = 1;
 }
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]))
   main().catch((e) => {

@@ -4,7 +4,7 @@
 
 ## Linear
 
-<!-- Matching Linear issue id (for example 1GR-716 or CHE-161), also used in branch/PR titles. Write "none" only for truly untracked chores. -->
+<!-- Matching Linear issue id in 1groeponline/1GR (for example 1GR-XXXX), also used in branch/PR titles. For untracked chores, apply label `ci:no-linear-issue` and add a `LINEAR-EXEMPT: <reason>` line. -->
 
 ## Changes
 

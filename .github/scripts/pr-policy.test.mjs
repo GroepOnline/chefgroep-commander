@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { classify, classifyPush, isDocs, main } from './pr-policy.mjs';
+import { checkLinearLinkage, classify, classifyPush, isDocs, main } from './pr-policy.mjs';
 const pr = (n = 1, add = 8, del = 2, commits = 1, more = {}) => ({
   changed_files: n,
   additions: add,
@@ -310,7 +310,7 @@ test('PR API processing retains previous filenames when classifying renames', as
     json: async () =>
       url.includes('/files?')
         ? [{ filename: 'docs/guide.md', previous_filename: 'src/command.mjs', status: 'renamed' }]
-        : pr(1, 8, 2, 1, { head: { sha: fixture.before } }),
+        : pr(1, 8, 2, 1, { title: 'chore: rename test (1GR-2641)', head: { sha: fixture.before } }),
   }));
   await main({
     GITHUB_OUTPUT: output,
@@ -423,4 +423,81 @@ test('oversize reason reports reviewLines instead of raw lockfile lines', () => 
   ]);
   assert.equal(verdict.lane, 'oversize');
   assert.match(verdict.reason, /2001 lines/);
+});
+
+test('Linear linkage accepts valid 1GR-* references in title, branch, or body', () => {
+  assert.deepEqual(
+    checkLinearLinkage({ title: 'feat: add policy (1GR-2641)', head: { ref: 'main' }, body: '', labels: [] }),
+    { ok: true, status: 'linked', issue: '1GR-2641', source: 'title', reason: 'linked to 1GR-2641 (title)' }
+  );
+  assert.deepEqual(
+    checkLinearLinkage({ title: 'feat: add policy', head: { ref: 'stitch/1gr-42-hygiene' }, body: '', labels: [] }),
+    { ok: true, status: 'linked', issue: '1GR-42', source: 'branch', reason: 'linked to 1GR-42 (branch)' }
+  );
+  assert.deepEqual(
+    checkLinearLinkage({ title: 'feat: add policy', head: { ref: 'chore/update' }, body: 'Fixes 1GR-99', labels: [] }),
+    { ok: true, status: 'linked', issue: '1GR-99', source: 'body', reason: 'linked to 1GR-99 (body)' }
+  );
+});
+
+test('Linear linkage accepts allowlisted bots and labeled LINEAR-EXEMPT chores', () => {
+  for (const login of ['dependabot[bot]', 'renovate[bot]']) {
+    const res = checkLinearLinkage({ title: 'chore(deps): bump', head: { ref: 'deps/bump' }, body: '', labels: [], user: { login } });
+    assert.equal(res.ok, true, login);
+    assert.equal(res.status, 'exempt', login);
+  }
+  const exempt = checkLinearLinkage({
+    title: 'chore: fix typo',
+    head: { ref: 'chore/typo' },
+    body: 'LINEAR-EXEMPT: routine docs typo fix\r\n',
+    labels: [{ name: 'ci:no-linear-issue' }],
+  });
+  assert.equal(exempt.ok, true);
+  assert.equal(exempt.status, 'exempt');
+});
+
+test('Linear linkage rejects unlinked PRs, retired prefixes, zero IDs, HTML comments, and half-exemptions', () => {
+  const cases = [
+    { title: 'chore: unlinked', head: { ref: 'chore/unlinked' }, body: '', labels: [] },
+    { title: 'fix: retired CHEF-123 and CHE-161', head: { ref: 'fix/chef-123' }, body: 'Fixes CHEF-99', labels: [] },
+    { title: 'fix: invalid 1GR-0 and 1GR-012', head: { ref: 'fix/1gr-0' }, body: '1GR-00', labels: [] },
+    { title: 'chore: template comment only', head: { ref: 'chore/x' }, body: '<!-- example 1GR-716 -->', labels: [] },
+    { title: 'chore: label only', head: { ref: 'chore/x' }, body: '', labels: [{ name: 'ci:no-linear-issue' }] },
+    { title: 'chore: body only', head: { ref: 'chore/x' }, body: 'LINEAR-EXEMPT: routine maintenance', labels: [] },
+    { title: 'chore: short reason', head: { ref: 'chore/x' }, body: 'LINEAR-EXEMPT: x', labels: [{ name: 'ci:no-linear-issue' }] },
+  ];
+  for (const fixture of cases) {
+    const res = checkLinearLinkage(fixture);
+    assert.equal(res.ok, false, fixture.title);
+    assert.match(res.reason, /1GR-123/);
+    assert.match(res.reason, /ci:no-linear-issue/);
+    assert.match(res.reason, /LINEAR-EXEMPT:/);
+  }
+});
+
+test('main fails closed on unlinked non-exempt PR while preserving lane output', async (t) => {
+  const fixture = gitFixture(t);
+  const output = join(fixture.root, '.git', 'github-output');
+  const previous = process.exitCode;
+  t.after(() => {
+    process.exitCode = previous;
+  });
+  t.mock.method(globalThis, 'fetch', async (url) => ({
+    ok: true,
+    json: async () =>
+      url.includes('/files?')
+        ? [{ filename: 'README.md', status: 'modified' }]
+        : pr(1, 8, 2, 1, { title: 'docs: unlinked update', head: { sha: fixture.before, ref: 'docs/unlinked' } }),
+  }));
+  process.exitCode = 0;
+  await main({
+    GITHUB_OUTPUT: output,
+    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_REPOSITORY: 'example/repository',
+    PR_NUMBER: '1',
+    GITHUB_TOKEN: 'fixture-token',
+    HEAD_SHA: fixture.before,
+  });
+  assert.equal(readFileSync(output, 'utf8'), 'lane=docs\n');
+  assert.equal(process.exitCode, 1);
 });
