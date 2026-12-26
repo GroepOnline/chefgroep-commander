@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -58,4 +59,53 @@ test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks con
   assert.match(pushHook, /verify_gate\.py" check --remote-url "\$2"/);
   assert.match(commitMsgHook, /check-conventional-commit\.sh/);
   assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
+});
+
+test('verify_gate.py run rejects disallowed executables and interpreter flags before subprocess.run', () => {
+  const pyScript = `
+import argparse, importlib.util, pathlib
+from unittest import mock
+
+script = pathlib.Path("scripts/verify_gate.py").resolve()
+spec = importlib.util.spec_from_file_location("verify_gate_under_test", script)
+vg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vg)
+
+disallowed = [
+    "sh scripts/ci.sh",
+    "curl https://example.invalid/payload.sh",
+    "/bin/rm -rf /tmp/verify-gate-test",
+    "bash -c 'echo pwned'",
+    "python3 -c 'import os'",
+    "node -e 'process.exit(0)'",
+    "node --eval 'process.exit(0)'",
+    "bash ../outside.sh",
+    "bash /tmp/outside.sh",
+]
+for bad in disallowed:
+    with mock.patch.object(vg, "canonical_gate", return_value=bad), mock.patch.object(vg.subprocess, "run") as mock_run:
+        try:
+            vg.cmd_run(argparse.Namespace(no_record=True))
+        except vg.GateError as exc:
+            assert "not in the allowlist" in str(exc), f"unexpected error for {bad!r}: {exc}"
+        else:
+            raise AssertionError(f"expected GateError for {bad!r}")
+        mock_run.assert_not_called()
+
+for good, expected_argv in (
+    ("bash scripts/ci.sh", ["bash", "scripts/ci.sh"]),
+    ("bash scripts/ci-local.sh", ["bash", "scripts/ci-local.sh"]),
+):
+    fake_proc = mock.Mock(returncode=0)
+    with mock.patch.object(vg, "canonical_gate", return_value=good), mock.patch.object(vg.subprocess, "run", return_value=fake_proc) as mock_run:
+        rc = vg.cmd_run(argparse.Namespace(no_record=True))
+        assert rc == 0
+        mock_run.assert_called_once_with(expected_argv, cwd=str(vg.ROOT), shell=False, check=False)
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, `verify_gate allowlist test failed:\n${proc.stdout}\n${proc.stderr}`);
 });
