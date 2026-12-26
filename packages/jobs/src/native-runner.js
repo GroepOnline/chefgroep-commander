@@ -102,10 +102,11 @@ export async function runWithCommanderdClient({
     if (prepared.stdin != null) await client.writeStdin(prepared.job_id, prepared.stdin);
     await client.closeStdin(prepared.job_id);
     for (;;) {
-      const snapshot = await client.snapshot(prepared.job_id);
+      const snapshot = await client.snapshot(prepared.job_id, { includeOutput: false });
       const durationMs = Date.now() - startedAt;
       if (snapshot.state !== 'running') {
-        return runResultFromNative(snapshot, {
+        const fullSnapshot = await client.snapshot(prepared.job_id);
+        return runResultFromNative(fullSnapshot, {
           waitReason: 'exit',
           durationMs,
           cwd: prepared.cwd,
