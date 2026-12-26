@@ -20,7 +20,14 @@ function recoveredStatus(state) {
 }
 
 export class NativeTaskRunner {
-  constructor({ supervisor, binaries = {}, commanderdPath, statePath, client = null } = {}) {
+  constructor({
+    supervisor,
+    binaries = {},
+    commanderdPath,
+    statePath,
+    client = null,
+    resultFromNative = runResultFromNative,
+  } = {}) {
     if (!supervisor) throw new Error('NativeTaskRunner requires supervisor');
     this.supervisor = supervisor;
     this.binaries = { ...binaries };
@@ -31,6 +38,7 @@ export class NativeTaskRunner {
         statePath,
         deviceId: supervisor.device_id,
       });
+    this._resultFromNative = resultFromNative;
     this.tasks = new Map();
   }
 
@@ -106,6 +114,8 @@ export class NativeTaskRunner {
       finalResult: null,
       error: null,
       cancelled: false,
+      cancelAttempt: null,
+      cancelSettled: null,
       startedAt: Date.now(),
       budgetMs,
       waiter: null,
@@ -153,6 +163,8 @@ export class NativeTaskRunner {
         ? meta.request.timeout_ms
         : Math.min(meta.request.timeout_ms, meta.budgetMs);
     while (!meta.cancelled && !meta.finalResult && !meta.error) {
+      if (meta.cancelSettled) await meta.cancelSettled;
+      if (meta.cancelled || meta.finalResult) break;
       const elapsed = Date.now() - meta.startedAt;
       if (elapsed >= deadlineMs) {
         const reason =
@@ -163,7 +175,9 @@ export class NativeTaskRunner {
             : 'timeout';
         try {
           const snapshot = await this.client.cancel(meta.job_id);
-          meta.finalResult = runResultFromNative(snapshot, {
+          if (meta.cancelSettled) await meta.cancelSettled;
+          if (meta.cancelled || meta.finalResult) break;
+          meta.finalResult = this._resultFromNative(snapshot, {
             waitReason: 'timeout',
             durationMs: Date.now() - meta.startedAt,
             cwd: meta.request.cwd,
@@ -172,25 +186,33 @@ export class NativeTaskRunner {
           meta.error = reason;
           await this._record(meta, 'failed', reason);
         } catch (error) {
+          if (meta.cancelSettled) await meta.cancelSettled;
+          if (meta.cancelled || meta.finalResult) break;
           meta.error = error instanceof Error ? error.message : String(error);
         }
         break;
       }
       try {
-        const snapshot = await this.client.snapshot(meta.job_id);
-        if (meta.cancelled) break;
-        const result = runResultFromNative(snapshot, {
-          durationMs: Date.now() - meta.startedAt,
-          cwd: meta.request.cwd,
-          host: this.supervisor.host,
-        });
-        if (result.status !== 'running') {
+        const snapshot = await this.client.snapshot(meta.job_id, { includeOutput: false });
+        if (meta.cancelSettled) await meta.cancelSettled;
+        if (meta.cancelled || meta.finalResult) break;
+        if (snapshot.state !== 'running') {
+          const fullSnapshot = await this.client.snapshot(meta.job_id);
+          if (meta.cancelSettled) await meta.cancelSettled;
+          if (meta.cancelled || meta.finalResult) break;
+          const result = this._resultFromNative(fullSnapshot, {
+            durationMs: Date.now() - meta.startedAt,
+            cwd: meta.request.cwd,
+            host: this.supervisor.host,
+          });
           meta.finalResult = result;
           const status = statusFromRunResult(result);
           await this._record(meta, status, status === 'failed' ? 'native_process_failed' : null);
           break;
         }
       } catch (error) {
+        if (meta.cancelSettled) await meta.cancelSettled;
+        if (meta.cancelled || meta.finalResult) break;
         let lost = false;
         try {
           const runtime = await this.client.runtime();
@@ -247,20 +269,31 @@ export class NativeTaskRunner {
   async cancel(taskId) {
     const meta = this.tasks.get(taskId);
     if (!meta) return this.status(taskId);
+    if (meta.cancelAttempt) {
+      await meta.cancelAttempt;
+      return this._snapshot(meta);
+    }
     if (!meta.finalResult && !meta.cancelled) {
-      meta.cancelled = true;
-      try {
+      const attempt = (async () => {
         const snapshot = await this.client.cancel(meta.job_id);
-        meta.finalResult = runResultFromNative(snapshot, {
+        meta.cancelled = true;
+        meta.finalResult = this._resultFromNative(snapshot, {
           waitReason: 'cancel',
           durationMs: Date.now() - meta.startedAt,
           cwd: meta.request.cwd,
           host: this.supervisor.host,
         });
         await this._record(meta, 'rejected', 'cancelled');
-      } catch (error) {
-        meta.cancelled = false;
-        throw error;
+      })();
+      meta.cancelAttempt = attempt;
+      meta.cancelSettled = attempt.catch(() => {});
+      try {
+        await attempt;
+      } finally {
+        if (meta.cancelAttempt === attempt) {
+          meta.cancelAttempt = null;
+          meta.cancelSettled = null;
+        }
       }
     }
     return this._snapshot(meta);

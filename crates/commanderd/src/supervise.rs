@@ -24,6 +24,7 @@ struct SupervisorRequest {
     input: Option<String>,
     state: Option<RuntimeState>,
     reason: Option<String>,
+    include_output: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -122,7 +123,9 @@ fn handle_request(
     let result = match request.action.as_str() {
         "spawn" => spawn(supervisor, &request).map(ResponsePayload::Snapshot),
         "snapshot" => required(&request.job_id, "job_id")
-            .and_then(|job_id| supervisor.refresh(job_id))
+            .and_then(|job_id| {
+                supervisor.refresh_with_options(job_id, request.include_output.unwrap_or(true))
+            })
             .map(ResponsePayload::Snapshot),
         "cancel" => required(&request.job_id, "job_id")
             .and_then(|job_id| supervisor.cancel(job_id))
@@ -244,4 +247,131 @@ fn write_json_line<T: Serialize>(writer: &mut impl Write, value: &T) -> io::Resu
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     writer.write_all(b"\n")?;
     writer.flush()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+    use std::fs;
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    fn test_state_path(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        env::temp_dir().join(format!(
+            "commanderd-supervise-{name}-{}-{nanos}.json",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn snapshot_request_respects_optional_include_output_flag() {
+        let path = test_state_path("include-output");
+        let ledger = RuntimeLedger::load_or_new(&path, "dev_supervise").unwrap();
+        let mut supervisor = NativeProcessSupervisor::new("dev_supervise", ledger);
+
+        let spawn_req: SupervisorRequest = serde_json::from_str(
+            r#"{
+                "id": "1",
+                "action": "spawn",
+                "session_id": "ses_1",
+                "job_id": "job_supervise_meta",
+                "command": "printf super-out; printf super-err >&2; IFS= read -r _ || true",
+                "cwd": "/tmp"
+            }"#,
+        )
+        .unwrap();
+        assert!(handle_request(&mut supervisor, spawn_req).ok);
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut running_snap;
+        loop {
+            let req: SupervisorRequest = serde_json::from_str(
+                r#"{
+                    "id": "2",
+                    "action": "snapshot",
+                    "job_id": "job_supervise_meta",
+                    "include_output": false
+                }"#,
+            )
+            .unwrap();
+            let resp = handle_request(&mut supervisor, req);
+            assert!(resp.ok);
+            running_snap = resp.snapshot.unwrap();
+            if running_snap.stdout_cursor >= 9 && running_snap.stderr_cursor >= 9 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "output cursors did not drain in time"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        assert_eq!(running_snap.state, RuntimeState::Running);
+        assert_eq!(running_snap.stdout, "");
+        assert_eq!(running_snap.stderr, "");
+        assert_eq!(running_snap.stdout_cursor, 9);
+        assert_eq!(running_snap.stderr_cursor, 9);
+
+        let close_req: SupervisorRequest = serde_json::from_str(
+            r#"{
+                "id": "3",
+                "action": "stdin_close",
+                "job_id": "job_supervise_meta"
+            }"#,
+        )
+        .unwrap();
+        assert!(handle_request(&mut supervisor, close_req).ok);
+
+        let mut meta_snap;
+        loop {
+            let req: SupervisorRequest = serde_json::from_str(
+                r#"{
+                    "id": "4",
+                    "action": "snapshot",
+                    "job_id": "job_supervise_meta",
+                    "include_output": false
+                }"#,
+            )
+            .unwrap();
+            let resp = handle_request(&mut supervisor, req);
+            assert!(resp.ok);
+            meta_snap = resp.snapshot.unwrap();
+            if meta_snap.state != RuntimeState::Running {
+                break;
+            }
+            assert!(Instant::now() < deadline, "job did not exit in time");
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        assert_eq!(meta_snap.state, RuntimeState::Exited);
+        assert_eq!(meta_snap.exit_code, Some(0));
+        assert_eq!(meta_snap.stdout, "");
+        assert_eq!(meta_snap.stderr, "");
+        assert_eq!(meta_snap.stdout_cursor, 9);
+        assert_eq!(meta_snap.stderr_cursor, 9);
+
+        let full_req: SupervisorRequest = serde_json::from_str(
+            r#"{
+                "id": "5",
+                "action": "snapshot",
+                "job_id": "job_supervise_meta"
+            }"#,
+        )
+        .unwrap();
+        let full_resp = handle_request(&mut supervisor, full_req);
+        assert!(full_resp.ok);
+        let full_snap = full_resp.snapshot.unwrap();
+        assert_eq!(full_snap.stdout, "super-out");
+        assert_eq!(full_snap.stderr, "super-err");
+        assert_eq!(full_snap.stdout_cursor, 9);
+        assert_eq!(full_snap.stderr_cursor, 9);
+
+        let _ = fs::remove_file(path);
+    }
 }

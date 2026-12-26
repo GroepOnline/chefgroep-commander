@@ -256,9 +256,17 @@ impl NativeProcessSupervisor {
     }
 
     pub fn refresh(&mut self, job_id: &str) -> io::Result<ProcessSnapshot> {
+        self.refresh_with_options(job_id, true)
+    }
+
+    pub fn refresh_with_options(
+        &mut self,
+        job_id: &str,
+        include_output: bool,
+    ) -> io::Result<ProcessSnapshot> {
         if !self.jobs.contains_key(job_id) {
             return self
-                .snapshot(job_id)
+                .snapshot_with_options(job_id, include_output)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"));
         }
         let exited = if self
@@ -299,11 +307,19 @@ impl NativeProcessSupervisor {
             self.persist_job(job_id, None)?;
             self.archive_terminal(job_id);
         }
-        self.snapshot(job_id)
+        self.snapshot_with_options(job_id, include_output)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))
     }
 
     pub fn snapshot(&self, job_id: &str) -> Option<ProcessSnapshot> {
+        self.snapshot_with_options(job_id, true)
+    }
+
+    pub fn snapshot_with_options(
+        &self,
+        job_id: &str,
+        include_output: bool,
+    ) -> Option<ProcessSnapshot> {
         if let Some(job) = self.jobs.get(job_id) {
             let stdout = job.stdout.lock().ok()?;
             let stderr = job.stderr.lock().ok()?;
@@ -316,13 +332,40 @@ impl NativeProcessSupervisor {
                 state: job.state.clone(),
                 exit_code: job.exit_code,
                 signal: job.signal.clone(),
-                stdout: stdout.text(),
-                stderr: stderr.text(),
+                stdout: if include_output {
+                    stdout.text()
+                } else {
+                    String::new()
+                },
+                stderr: if include_output {
+                    stderr.text()
+                } else {
+                    String::new()
+                },
                 stdout_cursor: stdout.cursor,
                 stderr_cursor: stderr.cursor,
             });
         }
-        self.terminal.get(job_id).cloned()
+        self.terminal.get(job_id).map(|snapshot| {
+            if include_output {
+                snapshot.clone()
+            } else {
+                ProcessSnapshot {
+                    device_id: snapshot.device_id.clone(),
+                    session_id: snapshot.session_id.clone(),
+                    job_id: snapshot.job_id.clone(),
+                    pid: snapshot.pid,
+                    pgid: snapshot.pgid,
+                    state: snapshot.state.clone(),
+                    exit_code: snapshot.exit_code,
+                    signal: snapshot.signal.clone(),
+                    stdout: String::new(),
+                    stderr: String::new(),
+                    stdout_cursor: snapshot.stdout_cursor,
+                    stderr_cursor: snapshot.stderr_cursor,
+                }
+            }
+        })
     }
 
     pub fn cancel(&mut self, job_id: &str) -> io::Result<ProcessSnapshot> {
@@ -1322,6 +1365,54 @@ mod tests {
             .find(|job| job.job_id == "job_race_done")
             .unwrap();
         assert_eq!(job.state, RuntimeState::Exited);
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn metadata_only_snapshot_omits_output_while_preserving_cursors_and_state() {
+        let (mut supervisor, path) = supervisor("metadata-only");
+        supervisor
+            .spawn(request(
+                "job_meta",
+                "printf hello-stdout; printf hello-stderr >&2; /bin/sleep 10",
+            ))
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let mut meta = supervisor.refresh_with_options("job_meta", false).unwrap();
+        while (meta.stdout_cursor < 12 || meta.stderr_cursor < 12) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+            meta = supervisor.refresh_with_options("job_meta", false).unwrap();
+        }
+        assert_eq!(meta.state, RuntimeState::Running);
+        assert!(meta.pid > 0);
+        assert_eq!(meta.pgid, meta.pid);
+        assert_eq!(meta.stdout, "");
+        assert_eq!(meta.stderr, "");
+        assert_eq!(meta.stdout_cursor, 12);
+        assert_eq!(meta.stderr_cursor, 12);
+
+        let full_running = supervisor.snapshot("job_meta").unwrap();
+        assert_eq!(full_running.stdout, "hello-stdout");
+        assert_eq!(full_running.stderr, "hello-stderr");
+        assert_eq!(full_running.stdout_cursor, 12);
+        assert_eq!(full_running.stderr_cursor, 12);
+
+        let cancelled = supervisor.cancel("job_meta").unwrap();
+        assert_eq!(cancelled.state, RuntimeState::Cancelled);
+        assert_eq!(cancelled.stdout, "hello-stdout");
+        assert_eq!(cancelled.stderr, "hello-stderr");
+
+        let meta_terminal = supervisor.refresh_with_options("job_meta", false).unwrap();
+        assert_eq!(meta_terminal.state, RuntimeState::Cancelled);
+        assert_eq!(meta_terminal.stdout, "");
+        assert_eq!(meta_terminal.stderr, "");
+        assert_eq!(meta_terminal.stdout_cursor, 12);
+        assert_eq!(meta_terminal.stderr_cursor, 12);
+
+        let full_terminal = supervisor.refresh("job_meta").unwrap();
+        assert_eq!(full_terminal.state, RuntimeState::Cancelled);
+        assert_eq!(full_terminal.stdout, "hello-stdout");
+        assert_eq!(full_terminal.stderr, "hello-stderr");
         let _ = fs::remove_file(path);
     }
 }
