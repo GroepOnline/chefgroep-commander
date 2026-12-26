@@ -145,7 +145,7 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
 
   if (secrets.gateway_bearer_file || secrets.gateway_bearer) {
     let rawBearer = secrets.gateway_bearer;
-    if (rawBearer == null) {
+    if (rawBearer == null || rawBearer === '') {
       const validatedBearer = resolveContainedPath(
         secrets.gateway_bearer_file,
         'secrets.gateway_bearer_file'
@@ -180,52 +180,62 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
       }
       if (authHeaderDir) fs.rmSync(authHeaderDir, { recursive: true, force: true });
     };
-    ensureAuthHeaderFile();
   }
 
-  const argv = [binaryPath];
-  if (useManagedRuntime) {
-    argv.push('runtimes', 'connect', adapter.alias, '--json');
-  } else {
-    argv.push(
-      'run',
-      `--control-plane.api-key=file:${secrets.api_key_file}`,
-      `--mcp.server-url=${adapter.mcp_url}`,
-      `--health.listen-addr=${adapter.health_listen_addr}`,
-      '--log.format=json',
-      '--log.level=info',
-    );
-    if (authHeaderFile) {
-      argv.push(`--mcp.extra-headers=Authorization: file:${authHeaderFile}`);
+  try {
+    ensureAuthHeaderFile?.();
+
+    const argv = [binaryPath];
+    if (useManagedRuntime) {
+      argv.push('runtimes', 'connect', adapter.alias, '--json');
+    } else {
+      argv.push(
+        'run',
+        `--control-plane.api-key=file:${secrets.api_key_file}`,
+        `--mcp.server-url=${adapter.mcp_url}`,
+        `--health.listen-addr=${adapter.health_listen_addr}`,
+        '--log.format=json',
+        '--log.level=info',
+      );
+      if (authHeaderFile) {
+        argv.push(`--mcp.extra-headers=Authorization: file:${authHeaderFile}`);
+      }
     }
-  }
 
-  if (useManagedRuntime) {
-    env.CONTROL_PLANE_API_KEY = 'file:' + secrets.api_key_file;
-    if (authHeaderFile) {
-      env.MCP_EXTRA_HEADERS = `Authorization: file:${authHeaderFile}`;
+    if (useManagedRuntime) {
+      env.CONTROL_PLANE_API_KEY = 'file:' + secrets.api_key_file;
+      if (authHeaderFile) {
+        env.MCP_EXTRA_HEADERS = `Authorization: file:${authHeaderFile}`;
+      }
     }
-  }
 
-  const joined = argv.join(' ');
-  if (
-    joined.includes(secrets.api_key) ||
-    (secrets.gateway_bearer && joined.includes(secrets.gateway_bearer)) ||
-    (secrets.gateway_bearer && env.MCP_EXTRA_HEADERS?.includes(secrets.gateway_bearer))
-  ) {
-    throw new Error('secret leaked into argv');
-  }
+    const joined = argv.join(' ');
+    if (
+      joined.includes(secrets.api_key) ||
+      (secrets.gateway_bearer && joined.includes(secrets.gateway_bearer)) ||
+      (secrets.gateway_bearer && env.MCP_EXTRA_HEADERS?.includes(secrets.gateway_bearer))
+    ) {
+      throw new Error('secret leaked into argv');
+    }
 
-  return {
-    argv,
-    env,
-    cwd: process.cwd(),
-    mcp_url: adapter.mcp_url,
-    health_listen_addr: adapter.health_listen_addr,
-    use_managed_runtime: Boolean(useManagedRuntime),
-    principal: { id: `ingress:${adapter.id}`, kind: 'chatgpt' },
-    auth_header_file: authHeaderFile,
-    ensureAuthHeaderFile,
-    cleanupAuthHeaderFile,
-  };
+    return {
+      argv,
+      env,
+      cwd: process.cwd(),
+      mcp_url: adapter.mcp_url,
+      health_listen_addr: adapter.health_listen_addr,
+      use_managed_runtime: Boolean(useManagedRuntime),
+      principal: { id: `ingress:${adapter.id}`, kind: 'chatgpt' },
+      auth_header_file: authHeaderFile,
+      ensureAuthHeaderFile,
+      cleanupAuthHeaderFile,
+    };
+  } catch (error) {
+    try {
+      cleanupAuthHeaderFile?.();
+    } catch {
+      /* best-effort cleanup before rethrowing */
+    }
+    throw error;
+  }
 }

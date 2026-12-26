@@ -143,14 +143,17 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
     runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
     const headerPath = runtime._plan.auth_header_file;
     assert.equal(fs.existsSync(headerPath), true);
-    await runtime.start();
-    assert.equal(fs.existsSync(headerPath), true);
-    await runtime.stop();
-    assert.equal(fs.existsSync(headerPath), false);
-    await runtime.restart();
-    assert.equal(fs.existsSync(headerPath), true);
-    assert.equal(fs.readFileSync(headerPath, 'utf8').trim(), `Bearer ${rawToken}`);
-    await runtime.stop();
+    try {
+      await runtime.start();
+      assert.equal(fs.existsSync(headerPath), true);
+      await runtime.stop();
+      assert.equal(fs.existsSync(headerPath), false);
+      await runtime.restart();
+      assert.equal(fs.existsSync(headerPath), true);
+      assert.equal(fs.readFileSync(headerPath, 'utf8').trim(), `Bearer ${rawToken}`);
+    } finally {
+      await runtime.stop();
+    }
     assert.equal(fs.existsSync(headerPath), false);
   } finally {
     if (runtime?.adapter) {
@@ -177,6 +180,19 @@ test('tunnel process plan rejects invalid or escaping status_file and gateway_be
     });
     assert.equal(fs.readFileSync(directFilePlan.auth_header_file, 'utf8').trim(), `Bearer ${rawToken}`);
     directFilePlan.cleanupAuthHeaderFile();
+
+    // Empty string gateway_bearer falls back to reading gateway_bearer_file.
+    const emptyStringFallbackPlan = buildProcessPlan({
+      adapter: harness.adapter,
+      secrets: { ...baseSecrets, gateway_bearer: '', gateway_bearer_file: bearerFile },
+      useManagedRuntime: false,
+      binaryPath: FAKE_BIN,
+    });
+    assert.equal(
+      fs.readFileSync(emptyStringFallbackPlan.auth_header_file, 'utf8').trim(),
+      `Bearer ${rawToken}`,
+    );
+    emptyStringFallbackPlan.cleanupAuthHeaderFile();
 
     // Reject NUL bytes, path traversal segments, and paths outside allowed roots.
     for (const badStatus of [
@@ -215,6 +231,60 @@ test('tunnel process plan rejects invalid or escaping status_file and gateway_be
       );
     }
   } finally {
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('tunnel process plan cleans up auth header file and temp dir when plan building throws', async () => {
+  const harness = await makeAdapterHarness();
+  const rawToken = 'commander-gateway-raw-token-0123456789abcdef';
+  const baseSecrets = loadAdapterSecrets(harness.adapter.secrets);
+  const previousXdgRuntimeDir = process.env.XDG_RUNTIME_DIR;
+  try {
+    // When status_file is set, a secret-leak throw must remove the written header file.
+    const safeId = String(harness.adapter.id || 'default').replace(/[^A-Za-z0-9._-]/g, '_');
+    const expectedStatusHeader = path.join(path.dirname(harness.statusFile), `.gateway-auth-header-${safeId}`);
+    assert.throws(
+      () =>
+        buildProcessPlan({
+          adapter: {
+            ...harness.adapter,
+            mcp_url: `http://127.0.0.1:18791/mcp?leak=${baseSecrets.api_key}`,
+          },
+          secrets: { ...baseSecrets, gateway_bearer: rawToken },
+          useManagedRuntime: false,
+          binaryPath: FAKE_BIN,
+        }),
+      /secret leaked into argv/,
+    );
+    assert.equal(fs.existsSync(expectedStatusHeader), false);
+
+    // When status_file is absent, a secret-leak throw must remove both the header file and mkdtemp dir.
+    const runtimeDir = path.join(harness.root, 'xdg-runtime');
+    fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+    process.env.XDG_RUNTIME_DIR = runtimeDir;
+    const adapterWithoutStatus = { ...harness.adapter };
+    delete adapterWithoutStatus.status_file;
+    assert.throws(
+      () =>
+        buildProcessPlan({
+          adapter: {
+            ...adapterWithoutStatus,
+            mcp_url: `http://127.0.0.1:18791/mcp?leak=${baseSecrets.api_key}`,
+          },
+          secrets: { ...baseSecrets, gateway_bearer: rawToken },
+          useManagedRuntime: false,
+          binaryPath: FAKE_BIN,
+        }),
+      /secret leaked into argv/,
+    );
+    assert.deepEqual(fs.readdirSync(runtimeDir), []);
+  } finally {
+    if (previousXdgRuntimeDir === undefined) {
+      delete process.env.XDG_RUNTIME_DIR;
+    } else {
+      process.env.XDG_RUNTIME_DIR = previousXdgRuntimeDir;
+    }
     fs.rmSync(harness.root, { recursive: true, force: true });
   }
 });
