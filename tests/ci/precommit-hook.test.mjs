@@ -64,6 +64,6 @@ test('pre-push verifies tree stamps via verify_gate.py while prepush.mjs runs CI
   assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
   assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
   assert.doesNotMatch(hook, /^npm run lint$/m, 'avoid running the same lint gate twice');
-  assert.equal(hook.includes('npm test'), false);
+  assert.doesNotMatch(hook, /\bnpm\s+(?:run\s+)?test\b/);
   assert.equal(hook.includes('npm run typecheck'), false);
 });

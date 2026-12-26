@@ -236,8 +236,11 @@ def save_ledger(path: Path, ledger: dict) -> None:
         if tmp_name is not None:
             try:
                 os.unlink(tmp_name)
-            except OSError:
-                pass
+            except OSError as exc:
+                print(
+                    f"verify-gate: warning: failed to remove temporary ledger file {tmp_name}: {exc}",
+                    file=sys.stderr,
+                )
 
 
 def stamped_trees(ledger: dict) -> set[str]:
@@ -547,17 +550,68 @@ def _mode_is_executable(path: Path) -> bool:
     return git_mode.split()[0].endswith("755")
 
 
-def _mentions(text: str, *needles: str) -> bool:
+def _strip_shell_comment(line: str) -> str:
+    """Strip an unquoted shell/YAML `#` comment from a single line.
+
+    Respects single quotes, double quotes, and backslash escapes, and only
+    treats `#` as starting a comment when it begins a token (at start of line
+    or immediately following whitespace or a shell command separator).
+    """
+    out: list[str] = []
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            out.append(ch)
+            continue
+        if in_double:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+            out.append(ch)
+            continue
+        if ch == "\\":
+            escaped = True
+            out.append(ch)
+        elif ch == "'":
+            in_single = True
+            out.append(ch)
+        elif ch == '"':
+            in_double = True
+            out.append(ch)
+        elif ch == "#" and (idx == 0 or line[idx - 1] in " \t;&|()<>"):
+            break
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _mentions(text: str, *needles: str, same_line: bool = True) -> bool:
     """Match shell snippets regardless of how paths and subcommands are quoted.
 
-    Comment-only lines (starting with `#` after optional leading whitespace) are
-    ignored so commented-out commands cannot satisfy static wiring checks.
+    Full-line and trailing inline `#` comments are stripped in a quote-aware
+    manner so commented-out commands cannot satisfy static wiring checks.
+    When `same_line` is True (the default), all needles must appear on the
+    same active line so unrelated lines cannot satisfy a single command check.
     """
-    active_lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
-    squashed = "\n".join(active_lines).replace('"', "").replace("'", "")
-    return bool(needles) and all(
-        isinstance(needle, str) and bool(needle.strip()) and needle in squashed for needle in needles
-    )
+    if not needles or not all(isinstance(needle, str) and bool(needle.strip()) for needle in needles):
+        return False
+    active_lines = [
+        _strip_shell_comment(line).replace('"', "").replace("'", "")
+        for line in text.splitlines()
+    ]
+    if same_line:
+        return any(all(needle in line for needle in needles) for line in active_lines)
+    squashed = "\n".join(active_lines)
+    return all(needle in squashed for needle in needles)
 
 
 def cmd_self_test(args: argparse.Namespace) -> int:
@@ -638,7 +692,7 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     if installer is not None:
         installer_text = installer.read_text(encoding="utf-8")
         expect(
-            _mentions(installer_text, "core.hooksPath", "pre-push"),
+            _mentions(installer_text, "core.hooksPath") and _mentions(installer_text, "pre-push"),
             f"{installer.relative_to(ROOT)} must activate tracked hooks including pre-push",
         )
 
