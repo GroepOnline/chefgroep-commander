@@ -141,6 +141,7 @@ export class OpenAiTunnelRuntime {
     this._state = 'starting';
     this.persistStatus();
     try {
+      this._plan.ensureAuthHeaderFile?.();
       if (this._useManaged) {
         await this.#connectManaged();
       } else {
@@ -194,6 +195,7 @@ export class OpenAiTunnelRuntime {
       });
     }
     await this.#killChild();
+    this._plan?.cleanupAuthHeaderFile?.();
     this._state = 'stopped';
     this._startedAt = null;
     this.persistStatus();

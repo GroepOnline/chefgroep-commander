@@ -70,16 +70,12 @@ class ConfigManager {
     if (this.initialized) return;
 
     try {
-      // Ensure config directory exists
+      // Ensure config directory exists (recursive mkdir is atomic/idempotent)
       const configDir = path.dirname(this.configPath);
-      if (!existsSync(configDir)) {
-        await mkdir(configDir, { recursive: true });
-      }
+      await mkdir(configDir, { recursive: true });
 
-      // Check if config file exists
+      // Load existing config directly without a separate access() pre-check
       try {
-        await fs.access(this.configPath);
-        // Load existing config
         const configData = await fs.readFile(this.configPath, 'utf8');
         this.config = JSON.parse(configData);
         this._isFirstRun = false;

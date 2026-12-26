@@ -2,6 +2,14 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 import { buildChildEnv } from './env.js';
 
+const MAX_BUFFERED_TERMINAL_EVENTS = 256;
+
+function waitError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 export class CommanderdClient {
   constructor({ commanderdPath, statePath, deviceId, requestTimeoutMs = 30_000, shutdownTimeoutMs = 5_000 } = {}) {
     if (!commanderdPath) throw new Error('commanderdPath is required');
@@ -22,10 +30,16 @@ export class CommanderdClient {
     this.ready = null;
     this.readyInfo = null;
     this.pending = new Map();
+    this.exitWaiters = new Map();
+    this.terminalEvents = new Map();
     this.nextId = 1;
     this.stderr = '';
     this.closing = false;
     this.closed = false;
+  }
+
+  supportsExitEvents() {
+    return Array.isArray(this.readyInfo?.events) && this.readyInfo.events.includes('job_exit');
   }
 
   async start() {
@@ -93,6 +107,10 @@ export class CommanderdClient {
       this._rejectReady = null;
       return;
     }
+    if (message.event === 'job_exit') {
+      this._onJobExit(message);
+      return;
+    }
     const key = String(message.id);
     const pending = this.pending.get(key);
     if (!pending) return;
@@ -101,18 +119,143 @@ export class CommanderdClient {
     else pending.reject(new Error(message.error || 'commanderd request failed'));
   }
 
+  _onJobExit(message) {
+    const jobId = message?.job_id;
+    if (!jobId) return;
+    const event = {
+      snapshot: message.snapshot ?? null,
+      error: message.error ?? null,
+    };
+    const waiters = this.exitWaiters.get(jobId);
+    if (waiters && waiters.size > 0) {
+      this.exitWaiters.delete(jobId);
+      for (const waiter of waiters) {
+        waiter.settle(event);
+      }
+      return;
+    }
+    this._bufferTerminalEvent(jobId, event);
+  }
+
+  _bufferTerminalEvent(jobId, event) {
+    if (this.terminalEvents.has(jobId)) {
+      this.terminalEvents.delete(jobId);
+    }
+    this.terminalEvents.set(jobId, event);
+    while (this.terminalEvents.size > MAX_BUFFERED_TERMINAL_EVENTS) {
+      const oldest = this.terminalEvents.keys().next().value;
+      this.terminalEvents.delete(oldest);
+    }
+  }
+
+  clearTerminalEvent(jobId) {
+    this.terminalEvents.delete(jobId);
+  }
+
+  waitForExit(jobId, { timeoutMs = null, signal = null } = {}) {
+    if (!jobId) return Promise.reject(new Error('jobId is required'));
+    const buffered = this.terminalEvents.get(jobId);
+    if (buffered) {
+      this.terminalEvents.delete(jobId);
+      if (buffered.error) return Promise.reject(new Error(buffered.error));
+      return Promise.resolve(buffered.snapshot);
+    }
+    if (signal?.aborted) {
+      return Promise.reject(waitError(`wait for job '${jobId}' aborted`, 'JOB_WAIT_ABORTED'));
+    }
+    if (this.closed || !this.child || this.child.exitCode != null) {
+      return Promise.reject(new Error('commanderd supervisor closed'));
+    }
+    if (timeoutMs != null) {
+      if (!Number.isFinite(timeoutMs)) {
+        return Promise.reject(new Error('timeoutMs must be a finite number'));
+      }
+      if (timeoutMs <= 0) {
+        return Promise.reject(
+          waitError(`job '${jobId}' timed out after ${timeoutMs}ms`, 'JOB_WAIT_TIMEOUT'),
+        );
+      }
+    }
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      let settled = false;
+      const cleanup = () => {
+        if (timer != null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        if (signal) {
+          signal.removeEventListener('abort', onAbort);
+        }
+        const set = this.exitWaiters.get(jobId);
+        if (set) {
+          set.delete(waiter);
+          if (set.size === 0) this.exitWaiters.delete(jobId);
+        }
+      };
+      const finishResolve = (value) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      };
+      const finishReject = (error) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(error);
+      };
+      const onAbort = () => {
+        finishReject(waitError(`wait for job '${jobId}' aborted`, 'JOB_WAIT_ABORTED'));
+      };
+      const waiter = {
+        settle(event) {
+          if (event.error) finishReject(new Error(event.error));
+          else finishResolve(event.snapshot);
+        },
+        reject: finishReject,
+      };
+      let set = this.exitWaiters.get(jobId);
+      if (!set) {
+        set = new Set();
+        this.exitWaiters.set(jobId, set);
+      }
+      set.add(waiter);
+      if (timeoutMs != null) {
+        timer = setTimeout(() => {
+          finishReject(
+            waitError(`job '${jobId}' timed out after ${timeoutMs}ms`, 'JOB_WAIT_TIMEOUT'),
+          );
+        }, timeoutMs);
+        timer.unref?.();
+      }
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+    });
+  }
+
   _onClose(error) {
+    const closeError = error || new Error('commanderd supervisor closed');
     // A close before readiness must settle the startup wait even when the
     // shutdown was intentional; otherwise start() hangs until its timer.
-    this._rejectReady?.(error || new Error('commanderd supervisor closed'));
+    this._rejectReady?.(closeError);
     this._resolveReady = null;
     this._rejectReady = null;
     for (const pending of this.pending.values()) {
-      pending.reject(error || new Error('commanderd supervisor closed'));
+      pending.reject(closeError);
     }
     this.pending.clear();
+    for (const waiters of this.exitWaiters.values()) {
+      for (const waiter of waiters) {
+        waiter.reject(closeError);
+      }
+    }
+    this.exitWaiters.clear();
+    this.terminalEvents.clear();
     this.child = null;
     this.ready = null;
+    this.readyInfo = null;
   }
 
   async request(action, payload = {}, { timeoutMs = this.requestTimeoutMs } = {}) {
@@ -165,8 +308,14 @@ export class CommanderdClient {
     return response.snapshot;
   }
 
-  async snapshot(jobId) {
-    const response = await this.request('snapshot', { job_id: jobId });
+  async snapshot(jobId, { includeOutput = true, timeoutMs } = {}) {
+    const payload = { job_id: jobId };
+    if (includeOutput === false) payload.include_output = false;
+    const response = await this.request(
+      'snapshot',
+      payload,
+      timeoutMs == null ? undefined : { timeoutMs },
+    );
     return response.snapshot;
   }
 

@@ -124,6 +124,24 @@ test('unstaged generated output is refused: staged outputs must match the worktr
   assert.deepEqual(unstagedGraphPaths(dir), ['docs/graph/agent-graph.json']);
 });
 
+test('scripts/agent-graph-inputs.mjs guards itself in graphInputPaths and staging checks', (t) => {
+  const dir = buildRepo();
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  writeFile(dir, 'scripts/agent-graph-inputs.mjs', 'export const version = 1;\n');
+  git(dir, ['add', 'scripts/agent-graph-inputs.mjs']);
+  git(dir, ['commit', '-q', '-m', 'track agent-graph-inputs']);
+
+  assert.ok(graphInputPaths(dir).includes('scripts/agent-graph-inputs.mjs'));
+  assert.ok(computeInputs(dir).includes('scripts/agent-graph-inputs.mjs'));
+  assert.deepEqual(unstagedGraphPaths(dir), []);
+
+  writeFile(dir, 'scripts/agent-graph-inputs.mjs', 'export const version = 2;\n');
+  assert.deepEqual(unstagedGraphPaths(dir), ['scripts/agent-graph-inputs.mjs']);
+
+  git(dir, ['add', 'scripts/agent-graph-inputs.mjs']);
+  assert.deepEqual(unstagedGraphPaths(dir), []);
+});
+
 test('guard script agrees on a clean canonical checkout', () => {
   const result = spawnSync(process.execPath, ['scripts/check-graph-staging.mjs'], {
     cwd: ROOT,

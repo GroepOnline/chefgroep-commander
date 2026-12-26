@@ -80,8 +80,10 @@ test('successful rollback retains an inode for writers holding an old fd', async
     await engine.write(file, 'before');
     const mutation = await engine.write(file, 'after');
     const writer = await fs.open(file, 'r+');
+    let writerClosed = false;
+    let reverted;
     try {
-      const reverted = await engine.revert(mutation.snapshot_id, {
+      reverted = await engine.revert(mutation.snapshot_id, {
         expectedHashes: { [file]: mutation.hash },
       });
       assert.equal(reverted.files_changed[0].hash, reverted.hash);
@@ -89,12 +91,14 @@ test('successful rollback retains an inode for writers holding an old fd', async
       assert.equal(typeof reverted.diff, 'string');
       await writer.writeFile('late-fd-change');
       await writer.sync();
-      const intent = JSON.parse(await fs.readFile(reverted.pre_image_ref, 'utf8'));
-      assert.equal(await fs.readFile(intent.displaced, 'utf8'), 'late-fd-change');
-      assert.equal(await fs.readFile(file, 'utf8'), 'before');
-    } finally {
       await writer.close();
+      writerClosed = true;
+    } finally {
+      if (!writerClosed) await writer.close();
     }
+    const intent = JSON.parse(await fs.readFile(reverted.pre_image_ref, 'utf8'));
+    assert.equal(await fs.readFile(intent.displaced, 'utf8'), 'late-fd-change');
+    assert.equal(await fs.readFile(file, 'utf8'), 'before');
   });
 });
 
