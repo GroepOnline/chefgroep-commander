@@ -1,0 +1,677 @@
+#!/usr/bin/env python3
+"""Shared config-driven verify-gate ledger: turn "the gate was green" into a checked fact.
+
+Each repository declares a `.verify-gate.json` manifest pinning:
+  * `verifier_version` and `verifier_sha256` (exact integrity pin of this script)
+  * `canonical_gate` (the command whose green run earns a tree stamp)
+  * `hook_dir` (`.githooks` or `.husky`)
+  * `stamp_mode` (`pre-commit` for fast-gate repos, `wrapper` for heavy-gate repos)
+  * `wrapper`, optional `installer`, `ci_scripts`, and `ci_workflows`
+
+The ledger lives in the worktree's git directory (`chef-verify-gate.json`), so it
+is per clone, never part of a commit, and needs no cleanup. It is an
+accountability mechanism for local automation, not a security boundary: the trust
+anchor for merged code remains the GitHub merge-gate.
+
+Commands:
+  record      record a green gate run for the currently staged tree
+  check       verify stamps for the commits a push would transfer
+  status      human-readable local status (hooks, stamps, tip)
+  self-test   wiring and integrity invariants, executed by CI workflows
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+VERIFY_GATE_VERSION = "2.0.0"
+MANIFEST_NAME = ".verify-gate.json"
+MANIFEST_VERSION = 1
+LEDGER_NAME = "chef-verify-gate.json"
+LEDGER_VERSION = 1
+MAX_ENTRIES = 200
+MAX_UNPUSHED = 200
+ZERO_SHA = "0" * 40
+REF_LINE_PARTS = 4
+VALID_HOOK_DIRS = (".githooks", ".husky")
+VALID_STAMP_MODES = ("pre-commit", "wrapper")
+
+DEFAULT_MANIFEST = {
+    "version": MANIFEST_VERSION,
+    "verifier_version": VERIFY_GATE_VERSION,
+    "verifier_sha256": None,
+    "canonical_gate": "bash scripts/ci.sh",
+    "hook_dir": ".githooks",
+    "stamp_mode": "pre-commit",
+    "wrapper": "scripts/verify_gate.sh",
+    "installer": "scripts/install-hooks.sh",
+    "ci_scripts": ["scripts/ci.sh"],
+    "ci_workflows": [".github/workflows/validate.yml"],
+    "pre_commit_gate_needle": "scripts/ci.sh",
+    "wrapper_gate_needle": "scripts/ci.sh",
+}
+
+
+class GateError(RuntimeError):
+    """A gate verification problem that must stop the operation."""
+
+
+# ---------------------------------------------------------------------- manifest
+
+
+def verifier_sha256() -> str:
+    return hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+
+
+def _is_hex_sha256(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
+
+
+def load_manifest(manifest_path: Path | None = None, *, require_file: bool = False) -> dict:
+    path = manifest_path or (ROOT / MANIFEST_NAME)
+    if not path.exists():
+        if require_file:
+            raise GateError(f"missing required gate manifest: {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
+        return dict(DEFAULT_MANIFEST)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise GateError(f"gate manifest is unreadable ({path.name}: {exc})") from exc
+    if not isinstance(data, dict):
+        raise GateError(f"gate manifest must be a JSON object ({path.name})")
+    if data.get("version") != MANIFEST_VERSION:
+        raise GateError(f"unsupported gate manifest version: {data.get('version')!r} (expected {MANIFEST_VERSION})")
+
+    canonical_gate = data.get("canonical_gate")
+    if not isinstance(canonical_gate, str) or not canonical_gate.strip():
+        raise GateError("gate manifest must declare a non-empty 'canonical_gate'")
+
+    hook_dir = data.get("hook_dir")
+    if hook_dir not in VALID_HOOK_DIRS:
+        raise GateError(f"gate manifest 'hook_dir' must be one of {VALID_HOOK_DIRS}, got {hook_dir!r}")
+
+    stamp_mode = data.get("stamp_mode")
+    if stamp_mode not in VALID_STAMP_MODES:
+        raise GateError(f"gate manifest 'stamp_mode' must be one of {VALID_STAMP_MODES}, got {stamp_mode!r}")
+
+    wrapper = data.get("wrapper")
+    if not isinstance(wrapper, str) or not wrapper.strip():
+        raise GateError("gate manifest must declare a non-empty 'wrapper'")
+
+    installer = data.get("installer")
+    if installer is not None and (not isinstance(installer, str) or not installer.strip()):
+        raise GateError("gate manifest 'installer' must be a non-empty string or null")
+
+    ci_scripts = data.get("ci_scripts", [])
+    if not isinstance(ci_scripts, list) or not all(isinstance(p, str) and p.strip() for p in ci_scripts):
+        raise GateError("gate manifest 'ci_scripts' must be a list of file paths")
+
+    ci_workflows = data.get("ci_workflows")
+    if not isinstance(ci_workflows, list) or not ci_workflows or not all(isinstance(p, str) and p.strip() for p in ci_workflows):
+        raise GateError("gate manifest 'ci_workflows' must be a non-empty list of workflow paths")
+
+    v_ver = data.get("verifier_version")
+    if not isinstance(v_ver, str) or not v_ver.strip():
+        raise GateError("gate manifest must declare a non-empty 'verifier_version'")
+
+    v_sha = data.get("verifier_sha256")
+    if v_sha is not None and not _is_hex_sha256(v_sha):
+        raise GateError("gate manifest 'verifier_sha256' must be a 64-char lowercase hex SHA-256")
+
+    normalized = dict(data)
+    normalized["ci_scripts"] = list(ci_scripts)
+    normalized["ci_workflows"] = list(ci_workflows)
+    normalized.setdefault("pre_commit_gate_needle", canonical_gate)
+    normalized.setdefault("wrapper_gate_needle", canonical_gate)
+    return normalized
+
+
+# --------------------------------------------------------------------------- git
+
+
+def git(*args: str, cwd: Path | None = None, stdin: str | None = None) -> str:
+    proc = subprocess.run(
+        ["git", *args],
+        cwd=str(cwd or ROOT),
+        input=stdin,
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip().splitlines()
+        first = detail[0] if detail else f"git {' '.join(args)} failed"
+        raise GateError(first)
+    return proc.stdout.strip()
+
+
+def git_optional(*args: str, cwd: Path | None = None) -> str | None:
+    try:
+        return git(*args, cwd=cwd)
+    except GateError:
+        return None
+
+
+def require_git_repo(cwd: Path | None = None) -> None:
+    if git_optional("rev-parse", "--git-dir", cwd=cwd) is None:
+        raise GateError(f"not a git repository: {cwd or ROOT}")
+
+
+# ------------------------------------------------------------------------ ledger
+
+
+def ledger_path(cwd: Path | None = None) -> Path:
+    git_dir = git("rev-parse", "--absolute-git-dir", cwd=cwd)
+    return Path(git_dir) / LEDGER_NAME
+
+
+def load_ledger(path: Path) -> dict:
+    if not path.exists():
+        return {"version": LEDGER_VERSION, "entries": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:  # corrupt ledger must fail closed
+        raise GateError(f"gate ledger is unreadable ({path.name}: {exc})") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
+        raise GateError(f"gate ledger has an unexpected shape ({path.name})")
+    data.setdefault("version", LEDGER_VERSION)
+    return data
+
+
+def save_ledger(path: Path, ledger: dict) -> None:
+    entries = ledger["entries"][-MAX_ENTRIES:]
+    payload = {"version": LEDGER_VERSION, "entries": entries}
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
+def stamped_trees(ledger: dict) -> set[str]:
+    trees = set()
+    for entry in ledger["entries"]:
+        if isinstance(entry, dict) and isinstance(entry.get("tree"), str):
+            trees.add(entry["tree"])
+    return trees
+
+
+# --------------------------------------------------------------------- evidence
+
+
+def head_sha(cwd: Path | None = None) -> str | None:
+    return git_optional("rev-parse", "--verify", "HEAD", cwd=cwd)
+
+
+def staged_tree(cwd: Path | None = None) -> str:
+    """The tree the next commit will have; this is what the gate must cover."""
+    return git("write-tree", cwd=cwd)
+
+
+def dirty_paths(cwd: Path | None = None, limit: int = 12) -> list[str]:
+    out = git("status", "--porcelain=v1", "-uall", cwd=cwd)
+    lines = [line for line in out.splitlines() if line.strip()]
+    return lines[:limit] + ([f"... and {len(lines) - limit} more"] if len(lines) > limit else [])
+
+
+def unstaged_paths(cwd: Path | None = None, limit: int = 12) -> list[str]:
+    """Tracked files whose worktree content differs from the index."""
+    out = git("diff", "--name-only", cwd=cwd)
+    lines = [line for line in out.splitlines() if line.strip()]
+    return lines[:limit] + ([f"... and {len(lines) - limit} more"] if len(lines) > limit else [])
+
+
+def bypass_requested() -> bool:
+    return os.environ.get("CHEF_VERIFY_PUSH", "").strip().lower() in {"off", "0", "no", "skip"}
+
+
+def format_remediation(manifest: dict) -> str:
+    wrapper = manifest["wrapper"]
+    canonical_gate = manifest["canonical_gate"]
+    if manifest["stamp_mode"] == "pre-commit":
+        return (
+            "verify-gate: how to get a verifiable push\n"
+            f"  1. bash {wrapper}          # run the merge-gate ({canonical_gate}), stamp the staged tree\n"
+            "  2. git commit -am \"<message>\"          # the pre-commit hook re-runs the gate and stamps\n"
+            "  3. git push                            # retry; unverified commits are refused\n"
+            "Escape hatch (CI still enforces the gate): git push --no-verify  |  CHEF_VERIFY_PUSH=off git push"
+        )
+    return (
+        "verify-gate: how to get a verifiable push\n"
+        "  1. git add -A && git commit -m \"<message>\"  # ensure worktree and index are clean\n"
+        f"  2. bash {wrapper}                           # run the merge-gate ({canonical_gate}) and stamp HEAD\n"
+        "  3. git push                                 # retry; unverified commits are refused\n"
+        "Escape hatch (CI still enforces the gate): git push --no-verify  |  CHEF_VERIFY_PUSH=off git push"
+    )
+
+
+def utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+
+
+# ----------------------------------------------------------------------- record
+
+
+def cmd_record(args: argparse.Namespace) -> int:
+    require_git_repo()
+    manifest = load_manifest(Path(args.manifest) if args.manifest else None)
+    canonical_gate = manifest["canonical_gate"]
+    gate_cmd = args.gate if args.gate is not None else canonical_gate
+
+    path = ledger_path()
+    # A stamp is only meaningful for the gate this repository defines. Without
+    # this, `record --gate true` would mint evidence for a command that proves
+    # nothing.
+    if gate_cmd != canonical_gate:
+        raise GateError(
+            f"refusing to record a non-canonical gate command: {gate_cmd!r}\n"
+            f"  expected: {canonical_gate}"
+        )
+    # The stamp certifies the tree the next commit will have (the index), but the
+    # gate just ran against the worktree. If they differ (partial `git add`, or an
+    # edit after staging) the stamped tree would be content no gate ever saw, so
+    # refuse instead of certifying untested bytes.
+    if git_optional("diff", "--quiet") is None:
+        pending = ", ".join(unstaged_paths()) or "unknown path"
+        raise GateError(
+            "the worktree differs from the index, so the staged tree is not the "
+            "content this gate run covered.\n"
+            f"  unstaged: {pending}\n"
+            "  fix: git add -A   (or: git stash push --keep-index)  and rerun the gate"
+        )
+    tree = staged_tree()
+    ledger = load_ledger(path)
+    entries = [e for e in ledger["entries"] if not (isinstance(e, dict) and e.get("tree") == tree)]
+    entries.append(
+        {
+            "tree": tree,
+            "head": head_sha(),
+            "gate": gate_cmd,
+            "verifier_version": VERIFY_GATE_VERSION,
+            "python": ".".join(str(part) for part in sys.version_info[:3]),
+            "cwd": str(ROOT),
+            "recorded_at": utc_now(),
+        }
+    )
+    ledger["entries"] = entries[-MAX_ENTRIES:]
+    save_ledger(path, ledger)
+    print(f"verify-gate: stamped tree {tree[:12]} for gate '{gate_cmd}'")
+    return 0
+
+
+# ------------------------------------------------------------------------ check
+
+
+def parse_ref_lines(raw: str) -> list[tuple[str, str, str, str]]:
+    updates: list[tuple[str, str, str, str]] = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line:
+            continue  # git terminates the ref list with a blank line
+        parts = line.split()
+        if len(parts) != REF_LINE_PARTS:
+            raise GateError(f"unparsable pre-push ref line: {line!r}")
+        local_ref, local_sha, remote_ref, remote_sha = parts
+        if local_sha == ZERO_SHA:
+            continue  # deletion: no content leaves the remote
+        updates.append((local_ref, local_sha, remote_ref, remote_sha))
+    return updates
+
+
+def destination_heads(remote_url: str | None) -> list[str] | None:
+    """Read refs from the actual push destination, never stale tracking refs.
+
+    Git calls pre-push with the concrete destination URL in $2. A failed read
+    must not silently mark commits verified; when no destination is available
+    to a manual CLI check, fall back only to the pre-push remote_sha baseline.
+    """
+    if not remote_url:
+        return None
+    env = dict(os.environ)
+    env["GIT_TERMINAL_PROMPT"] = "0"
+    try:
+        proc = subprocess.run(
+            ["git", "ls-remote", "--heads", "--", remote_url],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GateError("cannot verify current destination refs; refusing the push") from exc
+    if proc.returncode:
+        raise GateError("cannot verify current destination refs; refusing the push")
+    heads: list[str] = []
+    for line in proc.stdout.splitlines():
+        fields = line.split()
+        if len(fields) != 2 or not fields[1].startswith("refs/heads/"):
+            raise GateError("unexpected destination refs; refusing the push")
+        sha = fields[0]
+        if len(sha) not in (40, 64) or any(ch not in "0123456789abcdef" for ch in sha):
+            raise GateError("malformed destination ref SHA; refusing the push")
+        # A remote-only object which this clone has not fetched cannot be
+        # excluded from rev-list; ignoring it is safe and conservative.
+        if git_optional("cat-file", "-e", f"{sha}^{{commit}}") is not None:
+            heads.append(sha)
+    return list(dict.fromkeys(heads))
+
+
+def unpushed_commits(
+    local_ref: str,
+    remote_ref: str,
+    local_sha: str,
+    remote_sha: str,
+    known_destination_heads: list[str] | None,
+) -> list[str]:
+    """Enumerate commits not present in the *verified* destination.
+
+    The remote SHA from Git's pre-push input describes the updated branch;
+    other exclusions are permitted only when observed at that same actual
+    destination. Never trust refs/remotes/* as proof of remote content.
+    """
+    exclusions: list[str] = []
+    if remote_sha and remote_sha != ZERO_SHA:
+        exclusions.append(f"^{remote_sha}")
+    if known_destination_heads is not None:
+        exclusions.extend(f"^{sha}" for sha in known_destination_heads if sha != remote_sha)
+    if not exclusions and known_destination_heads is None:
+        raise GateError(
+            f"cannot verify push destination for {local_ref}: use the installed "
+            "pre-push hook (which provides the actual remote URL)"
+        )
+    commits_raw = git("rev-list", f"--max-count={MAX_UNPUSHED + 1}", local_sha, *exclusions)
+    commits = [line for line in commits_raw.splitlines() if line]
+    if len(commits) > MAX_UNPUSHED:
+        raise GateError(
+            f"more than {MAX_UNPUSHED} commits need verification; "
+            "refusing an unbounded or unverified push"
+        )
+    return commits
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    require_git_repo()
+    manifest = load_manifest(Path(args.manifest) if args.manifest else None)
+    if bypass_requested():
+        print("verify-gate: bypassed via CHEF_VERIFY_PUSH; the remote merge-gate still applies")
+        return 0
+    if args.refs:
+        raw = "\n".join(args.refs)
+    else:
+        if sys.stdin.isatty():
+            raise GateError(
+                "check reads git's pre-push ref lines from stdin; run it through 'git push', "
+                "or pass them with --refs '<local ref> <sha> <remote ref> <sha>'"
+            )
+        raw = sys.stdin.read()
+    updates = parse_ref_lines(raw)
+    if not updates:
+        return 0
+
+    problems: list[str] = []
+
+    dirty = dirty_paths()
+    if dirty:
+        problems.append(
+            "the worktree or index is not clean, so some content is not covered by any gate run:\n    "
+            + "\n    ".join(dirty)
+        )
+
+    ledger = load_ledger(ledger_path())
+    stamped = stamped_trees(ledger)
+    unverified: list[str] = []
+    transferred = 0
+    known_heads = destination_heads(args.remote_url)
+    for local_ref, local_sha, remote_ref, remote_sha in updates:
+        commits = unpushed_commits(local_ref, remote_ref, local_sha, remote_sha, known_heads)
+        transferred += len(commits)
+        for commit in commits:
+            tree = git("rev-parse", f"{commit}^{{tree}}")
+            if tree not in stamped:
+                subject = git_optional("log", "-1", "--format=%s", commit) or ""
+                unverified.append(f"{commit[:12]} ({subject})")
+    if unverified:
+        problems.append(
+            f"{len(unverified)} commit(s) have no green-gate stamp for their exact tree:\n    "
+            + "\n    ".join(unverified)
+        )
+
+    if problems:
+        print("verify-gate: refused to push", file=sys.stderr)
+        for problem in problems:
+            print(f"  - {problem}", file=sys.stderr)
+        print(f"\n{format_remediation(manifest)}", file=sys.stderr)
+        return 1
+
+    print(f"verify-gate: {len(updates)} ref update(s), {transferred} commit(s), all trees stamped green")
+    return 0
+
+
+# ----------------------------------------------------------------------- status
+
+
+def _hooks_activation_status(manifest: dict, hooks_path: str | None) -> str:
+    hook_dir = manifest["hook_dir"]
+    if hook_dir == ".husky":
+        if hooks_path and (hooks_path == ".husky" or hooks_path.startswith(".husky/")):
+            return hooks_path
+        return f"{hooks_path or '<unset>'} (hooks inactive: run 'npm install' or 'npx husky')"
+    if hooks_path == hook_dir:
+        return hooks_path
+    installer = manifest.get("installer")
+    hint = f"bash {installer}" if installer else f"git config core.hooksPath {hook_dir}"
+    return f"{hooks_path or '<unset>'} (hooks inactive: {hint})"
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    require_git_repo()
+    manifest = load_manifest(Path(args.manifest) if args.manifest else None)
+    hooks_path = git_optional("config", "--get", "core.hooksPath")
+    ledger = load_ledger(ledger_path())
+    stamped = stamped_trees(ledger)
+    tip_tree = git_optional("rev-parse", "HEAD^{tree}")
+    print(f"verify-gate: repo            {ROOT}")
+    print(f"verify-gate: verifier        v{VERIFY_GATE_VERSION} (mode={manifest['stamp_mode']}, hook_dir={manifest['hook_dir']})")
+    print(f"verify-gate: core.hooksPath  {_hooks_activation_status(manifest, hooks_path)}")
+    print(
+        f"verify-gate: stamps recorded {len(ledger['entries'])} (tree {tip_tree[:12] if tip_tree else '-'} "
+        f"{'stamped' if tip_tree in stamped else 'not stamped'})"
+    )
+    if not stamped or (tip_tree and tip_tree not in stamped):
+        print(f"verify-gate: run '{manifest['canonical_gate']}' via 'bash {manifest['wrapper']}' to create one")
+    return 0
+
+
+# -------------------------------------------------------------------- self-test
+
+
+def _mode_is_executable(path: Path) -> bool:
+    git_mode = git_optional("ls-files", "-s", "--", str(path.relative_to(ROOT)))
+    if not git_mode:
+        return False
+    return git_mode.split()[0].endswith("755")
+
+
+def _mentions(text: str, *needles: str) -> bool:
+    """Match shell snippets regardless of how paths and subcommands are quoted."""
+    squashed = text.replace('"', "").replace("'", "")
+    return all(needle in squashed for needle in needles)
+
+
+def cmd_self_test(args: argparse.Namespace) -> int:
+    """Wiring and integrity invariants. Runs inside CI workflows and local gates.
+
+    Only static facts about the checkout are asserted: manifest schema, pinned
+    verifier version and SHA-256 integrity, hook wiring, tracked executable
+    modes, and CI parity. Local git config (core.hooksPath) is reported by
+    `status`, not required here, so a fresh CI clone satisfies the same
+    invariants.
+    """
+    failures: list[str] = []
+
+    def expect(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
+    manifest_path = Path(args.manifest) if args.manifest else (ROOT / MANIFEST_NAME)
+    manifest = load_manifest(manifest_path, require_file=True)
+
+    expect(
+        manifest["verifier_version"] == VERIFY_GATE_VERSION,
+        f"manifest verifier_version={manifest['verifier_version']!r} does not match verifier v{VERIFY_GATE_VERSION}",
+    )
+    pinned_sha = manifest.get("verifier_sha256")
+    actual_sha = verifier_sha256()
+    expect(
+        bool(pinned_sha) and pinned_sha == actual_sha,
+        f"manifest verifier_sha256={pinned_sha!r} does not match scripts/verify_gate.py ({actual_sha})",
+    )
+
+    hook_dir = ROOT / manifest["hook_dir"]
+    pre_commit = hook_dir / "pre-commit"
+    pre_push = hook_dir / "pre-push"
+    wrapper = ROOT / manifest["wrapper"]
+    installer = ROOT / manifest["installer"] if manifest.get("installer") else None
+    ci_scripts = [ROOT / p for p in manifest["ci_scripts"]]
+    ci_workflows = [ROOT / p for p in manifest["ci_workflows"]]
+    verifier_script = Path(__file__).resolve()
+
+    required_files = [pre_commit, pre_push, wrapper, *ci_scripts, *ci_workflows]
+    if installer is not None:
+        required_files.append(installer)
+
+    for path in required_files:
+        expect(path.exists(), f"missing required file: {path.relative_to(ROOT)}")
+    if failures:
+        for failure in failures:
+            print(f"verify-gate: {failure}", file=sys.stderr)
+        return 1
+
+    commit_text = pre_commit.read_text(encoding="utf-8")
+    push_text = pre_push.read_text(encoding="utf-8")
+    wrapper_text = wrapper.read_text(encoding="utf-8")
+
+    if manifest["stamp_mode"] == "pre-commit":
+        gate_needle = manifest["pre_commit_gate_needle"]
+        expect(
+            _mentions(commit_text, gate_needle),
+            f"{pre_commit.relative_to(ROOT)} must run the canonical merge-gate ({gate_needle})",
+        )
+        expect(
+            _mentions(commit_text, "verify_gate.py", "record"),
+            f"{pre_commit.relative_to(ROOT)} must stamp the staged tree after a green gate",
+        )
+
+    expect(
+        _mentions(push_text, "verify_gate.py", "check", "--remote-url", "$2"),
+        f"{pre_push.relative_to(ROOT)} must verify stamps through scripts/verify_gate.py check --remote-url \"$2\"",
+    )
+
+    wrapper_needle = manifest["wrapper_gate_needle"]
+    expect(
+        _mentions(wrapper_text, wrapper_needle) and _mentions(wrapper_text, "verify_gate.py", "record"),
+        f"{wrapper.relative_to(ROOT)} must run the gate ({wrapper_needle}) and record a stamp",
+    )
+
+    if installer is not None:
+        installer_text = installer.read_text(encoding="utf-8")
+        expect(
+            _mentions(installer_text, "core.hooksPath") and "pre-push" in installer_text,
+            f"{installer.relative_to(ROOT)} must activate tracked hooks including pre-push",
+        )
+
+    for script_path in ci_scripts:
+        script_text = script_path.read_text(encoding="utf-8")
+        expect(
+            _mentions(script_text, "verify_gate.py self-test"),
+            f"{script_path.relative_to(ROOT)} must run the gate wiring self-test",
+        )
+
+    for workflow_path in ci_workflows:
+        workflow_text = workflow_path.read_text(encoding="utf-8")
+        expect(
+            _mentions(workflow_text, "verify_gate.py self-test"),
+            f"{workflow_path.relative_to(ROOT)} must run the same wiring self-test",
+        )
+
+    executable_paths = [verifier_script, pre_push, wrapper]
+    if installer is not None:
+        executable_paths.append(installer)
+    if manifest["hook_dir"] == ".githooks" or manifest["stamp_mode"] == "pre-commit":
+        executable_paths.append(pre_commit)
+
+    for path in executable_paths:
+        rel = str(path.relative_to(ROOT))
+        tracked = git_optional("ls-files", "-s", "--", rel)
+        expect(bool(tracked), f"{rel} is untracked; git add it with mode 100755")
+        expect(_mode_is_executable(path), f"{rel} must be tracked executable")
+
+    for text, label in (
+        (commit_text, str(pre_commit.relative_to(ROOT))),
+        (push_text, str(pre_push.relative_to(ROOT))),
+        (wrapper_text, str(wrapper.relative_to(ROOT))),
+    ):
+        expect(
+            LEDGER_NAME not in text,
+            f"{label} must not hardcode the ledger name; scripts/verify_gate.py owns it",
+        )
+
+    if failures:
+        for failure in failures:
+            print(f"verify-gate: {failure}", file=sys.stderr)
+        print("verify-gate: gate wiring is inconsistent", file=sys.stderr)
+        return 1
+    print("verify-gate: hooks, gate wiring and CI parity consistent")
+    return 0
+
+
+# ------------------------------------------------------------------------- main
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="verify_gate.py",
+        description="Record and verify green merge-gate evidence per tree.",
+    )
+    parser.add_argument("--manifest", help="optional path to .verify-gate.json manifest")
+    sub = parser.add_subparsers(dest="command")
+
+    record = sub.add_parser("record", help="stamp the currently staged tree after a green gate run")
+    record.add_argument("--gate", default=None, help="gate command that produced the stamp (defaults to manifest canonical_gate)")
+    record.set_defaults(func=cmd_record)
+
+    check = sub.add_parser("check", help="verify stamps for the commits a push would transfer")
+    check.add_argument("--remote-url", help="actual push destination URL passed as $2 by Git pre-push")
+    check.add_argument("--refs", nargs="*", help="pre-push ref lines; read from stdin when omitted")
+    check.set_defaults(func=cmd_check)
+
+    status = sub.add_parser("status", help="show hook activation and stamp state")
+    status.set_defaults(func=cmd_status)
+
+    self_test = sub.add_parser("self-test", help="assert manifest, integrity, hook, wrapper and CI wiring")
+    self_test.set_defaults(func=cmd_self_test)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "func", None):
+        parser.print_usage(sys.stderr)
+        print("verify-gate: a subcommand is required", file=sys.stderr)
+        return 2
+    try:
+        return args.func(args)
+    except GateError as exc:
+        print(f"verify-gate: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

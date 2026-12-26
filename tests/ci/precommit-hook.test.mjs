@@ -36,19 +36,21 @@ test('pre-commit clears repository-local Git environment before repo-mutating te
   assert.equal(tests, -1, 'full test suite moved to .husky/pre-push, not the commit hook');
 });
 
-test('pre-push clears repository-local Git environment before the mirrored CI classes', () => {
-  const hook = fs.readFileSync(PREPUSH, 'utf8');
-  const clearGitEnv = hook.indexOf('unset $(git rev-parse --local-env-vars)');
-  const prepush = hook.indexOf('node scripts/prepush.mjs');
+test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {
+  const wrapper = fs.readFileSync(path.join(ROOT, 'scripts/verify_gate.sh'), 'utf8');
+  const clearGitEnv = wrapper.indexOf('\nunset GIT_DIR');
+  const prepush = wrapper.indexOf('\nnode scripts/prepush.mjs\n');
+  const record = wrapper.indexOf('verify_gate.py" record');
 
-  assert.ok(clearGitEnv >= 0, 'pre-push clears Git hook-local env before checks');
+  assert.ok(clearGitEnv >= 0, 'verify_gate.sh clears Git hook-local env before checks');
   assert.ok(prepush > clearGitEnv, 'prepush.mjs runs only after Git env isolation');
+  assert.ok(record > prepush, 'verify_gate.py record runs only after prepush.mjs succeeds');
 });
 
-test('pre-push runs CI lint once through the fail-closed prepush gate', () => {
-  const hook = fs.readFileSync(path.join(ROOT, '.husky/pre-push'), 'utf8');
+test('pre-push verifies tree stamps via verify_gate.py while prepush.mjs runs CI lint once', () => {
+  const hook = fs.readFileSync(PREPUSH, 'utf8');
   const gate = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
-  assert.match(hook, /^node scripts\/prepush\.mjs$/m);
+  assert.match(hook, /verify_gate\.py"\s+check\s+--remote-url\s+"\$2"/);
   assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
   assert.doesNotMatch(hook, /^npm run lint$/m, 'avoid running the same lint gate twice');
   assert.equal(hook.includes('npm test'), false);
