@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "a245f28469877d3ac5d56cf929c87446e30290f6bdd3cf077872ee288686c25b",
+  "input_sha256": "82dbe85eb412ce08ddc49076687e4768637f7335d54dfe578b51c82f5e8bf879",
   "source_files": 178,
   "test_files": 234,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -2732,7 +2732,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     },
@@ -2744,7 +2744,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     },
@@ -3028,7 +3028,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 575
+          "line": 581
         }
       ]
     },
@@ -3040,7 +3040,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 629
+          "line": 635
         }
       ]
     },
@@ -3052,7 +3052,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 645
+          "line": 651
         }
       ]
     },
@@ -3064,7 +3064,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 581
+          "line": 587
         }
       ]
     },
@@ -3076,7 +3076,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 731
+          "line": 737
         }
       ]
     },
@@ -3088,7 +3088,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 711
+          "line": 717
         }
       ]
     },
@@ -3100,7 +3100,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 745
+          "line": 751
         }
       ]
     },
@@ -3112,11 +3112,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 663
+          "line": 669
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1245
+          "line": 1251
         }
       ]
     },
@@ -3184,7 +3184,7 @@
       "evidence": [
         {
           "path": "packages/ingress-openai-tunnel/src/process-plan.mjs",
-          "line": 1
+          "line": 5
         }
       ]
     },
@@ -5160,7 +5160,11 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 6
+          "line": 7
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 8
         }
       ]
     },
@@ -5172,15 +5176,19 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 7
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
-          "line": 8
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
           "line": 9
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 10
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 11
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 12
         }
       ]
     },
@@ -6452,7 +6460,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     }
