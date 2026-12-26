@@ -1,0 +1,8 @@
+{
+  "name": "@chefgroep/commander-audit-npm",
+  "version": "0.0.0",
+  "private": true,
+  "dependencies": {
+    "npm": "11.9.0"
+  }
+}
