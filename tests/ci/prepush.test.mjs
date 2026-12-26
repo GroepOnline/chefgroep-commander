@@ -313,7 +313,7 @@ test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
 
   const exitCode = main([], {
     gitFn: gitStub,
-    recordFn: () => {},
+    recordFn: () => undefined,
     pushText: `refs/heads/other ${otherSha} refs/heads/main ${remoteSha}\n`,
     runFn: runStub,
   });
@@ -349,7 +349,7 @@ test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
   ranCmds.length = 0;
   const cliExit = main(['--target', otherSha], {
     gitFn: gitStub,
-    recordFn: () => {},
+    recordFn: () => undefined,
     pushText: '',
     runFn: runStub,
   });

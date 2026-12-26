@@ -222,7 +222,7 @@ export function buildChecks({
   tests = null,
 } = {}) {
   const scanTargets = Array.isArray(targets) && targets.length > 0 ? targets : [{ base, target }];
-  if (scanTargets.some((entry) => !entry || !entry.base || !entry.target)) {
+  if (scanTargets.some((entry) => !entry?.base || !entry.target)) {
     throw new Error(
       'prepush: cannot build branch checks without a resolvable merge-base (origin/main or main)'
     );
