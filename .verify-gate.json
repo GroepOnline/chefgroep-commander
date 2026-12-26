@@ -1,15 +1,18 @@
 {
   "version": 1,
   "verifier_version": "2.0.0",
-  "verifier_sha256": "f1d0ccd1899716f7a264e7d1dc9c8a4b7235aab4483e237abb935cf006707a1b",
-  "canonical_gate": "node scripts/prepush.mjs",
-  "hook_dir": ".husky",
-  "stamp_mode": "wrapper",
+  "verifier_sha256": "a131c52e647b20a3b92fc9ac72ec50f8728ff1bbcb2df8ab57ed451616bbf3fd",
+  "canonical_gate": "bash scripts/ci-local.sh",
+  "hook_dir": ".githooks",
+  "stamp_mode": "pre-commit",
   "wrapper": "scripts/verify_gate.sh",
-  "installer": null,
-  "ci_scripts": [],
+  "installer": "scripts/install-hooks.sh",
+  "ci_scripts": [
+    "scripts/ci-local.sh"
+  ],
   "ci_workflows": [
     ".github/workflows/ci.yml"
   ],
-  "wrapper_gate_needle": "node scripts/prepush.mjs"
+  "pre_commit_gate_needle": "verify_gate.py run --no-record",
+  "wrapper_gate_needle": "bash scripts/ci-local.sh"
 }

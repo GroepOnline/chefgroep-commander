@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "d5eff6ec39f95f3f3595b8a6e35b37ac4f604abed657b0008edfc23f0b057460",
+  "input_sha256": "d0475ede4a971ab126f6c31dd977feaf2b09f32b92178629d195ba56cd582b2e",
   "source_files": 178,
-  "test_files": 235,
+  "test_files": 236,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -105,6 +105,14 @@
     {
       "id": "job:ci:artifact-smoke",
       "label": "artifact-smoke",
+      "kind": "job",
+      "source": ".github/workflows/ci.yml",
+      "detail": "Declared workflow job, not proof that a compatible runner exists.",
+      "status": "source-verified"
+    },
+    {
+      "id": "job:ci:githooks-kit",
+      "label": "githooks-kit",
       "kind": "job",
       "source": ".github/workflows/ci.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -859,6 +867,14 @@
       "label": "ci/stack-parallelize.test.mjs",
       "kind": "test",
       "source": "tests/ci/stack-parallelize.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/staged-secrets.test.mjs",
+      "label": "ci/staged-secrets.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/staged-secrets.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -6364,7 +6380,19 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 458
+          "line": 463
+        }
+      ]
+    },
+    {
+      "from": "workflow:ci",
+      "to": "job:ci:githooks-kit",
+      "kind": "declares-job",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 227
         }
       ]
     },
@@ -6376,7 +6404,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 521
+          "line": 526
         }
       ]
     },
@@ -6388,7 +6416,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 377
+          "line": 382
         }
       ]
     },
@@ -6400,7 +6428,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 305
+          "line": 310
         }
       ]
     },
@@ -6412,7 +6440,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 227
+          "line": 232
         }
       ]
     },
@@ -6448,7 +6476,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 412
+          "line": 417
         }
       ]
     },

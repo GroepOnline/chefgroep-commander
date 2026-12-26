@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Pre-commit gate (shared .githooks kit v1.0.0):
+# Runs repo-specific pre-stage hooks, staged secret scan, whitespace check,
+# staged token-limit check, repo-specific post checks, and the canonical local
+# merge gate, then stamps the exact staged tree for `.githooks/pre-push`.
+#
+# Enable once per clone:
+#   bash scripts/install-hooks.sh
+#
+# Bypass (emergencies only; remote CI remains the final trust boundary):
+#   git commit --no-verify
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="${CHEF_VERIFY_PYTHON:-python3}"
+
+# 1. Optional repo-specific pre-stage hook (e.g. branch guard, lint-staged,
+#    graph regeneration) while Git's commit index env vars are still active.
+if [[ -f "$ROOT/.githooks/pre-commit.local.sh" ]]; then
+  bash "$ROOT/.githooks/pre-commit.local.sh"
+fi
+
+# 2. Check the *commit's* staged blobs before clearing Git environment overrides.
+#    In particular GIT_INDEX_FILE can point to a temporary index for a partial
+#    commit. Reading worktree files, or clearing it here, would check wrong data.
+if [[ -f "$ROOT/scripts/scan-staged-secrets.sh" ]]; then
+  bash "$ROOT/scripts/scan-staged-secrets.sh"
+fi
+
+if ! git diff --cached --check; then
+  echo "pre-commit: whitespace or conflict-marker errors above; fix and stage again" >&2
+  exit 1
+fi
+
+"$PY" "$ROOT/scripts/check_staged_token_limits.py"
+
+# 3. Preserve Git's repository-local hook variables and clear them before
+#    running repo-wide checks and test suites that may spawn disposable git repos.
+chef_git_dir="${GIT_DIR:-}"
+chef_git_work_tree="${GIT_WORK_TREE:-}"
+chef_git_index_file="${GIT_INDEX_FILE:-}"
+chef_git_common_dir="${GIT_COMMON_DIR:-}"
+chef_git_object_directory="${GIT_OBJECT_DIRECTORY:-}"
+chef_git_alternate_object_directories="${GIT_ALTERNATE_OBJECT_DIRECTORIES:-}"
+chef_git_prefix="${GIT_PREFIX:-}"
+chef_git_quarantine_path="${GIT_QUARANTINE_PATH:-}"
+
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR \
+  GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX \
+  GIT_QUARANTINE_PATH
+
+# 4. Optional repo-specific post-stage checks (with Git hook env isolated).
+if [[ -f "$ROOT/.githooks/pre-commit.post.sh" ]]; then
+  (cd "$ROOT" && bash "$ROOT/.githooks/pre-commit.post.sh")
+fi
+
+# 5. Run the repository's canonical local merge-gate command.
+if [[ -f "$ROOT/.githooks/repo.json" ]]; then
+  "$PY" "$ROOT/scripts/verify_gate.py" run --no-record
+else
+  bash "$ROOT/scripts/ci.sh"
+fi
+
+# 6. Restore the commit operation's Git environment so the staged tree that
+#    gets stamped matches the exact commit Git is about to create.
+[[ -n "$chef_git_dir" ]] && export GIT_DIR="$chef_git_dir" || unset GIT_DIR
+[[ -n "$chef_git_work_tree" ]] && export GIT_WORK_TREE="$chef_git_work_tree" || unset GIT_WORK_TREE
+[[ -n "$chef_git_index_file" ]] && export GIT_INDEX_FILE="$chef_git_index_file" || unset GIT_INDEX_FILE
+[[ -n "$chef_git_common_dir" ]] && export GIT_COMMON_DIR="$chef_git_common_dir" || unset GIT_COMMON_DIR
+[[ -n "$chef_git_object_directory" ]] && export GIT_OBJECT_DIRECTORY="$chef_git_object_directory" || unset GIT_OBJECT_DIRECTORY
+[[ -n "$chef_git_alternate_object_directories" ]] && export GIT_ALTERNATE_OBJECT_DIRECTORIES="$chef_git_alternate_object_directories" || unset GIT_ALTERNATE_OBJECT_DIRECTORIES
+[[ -n "$chef_git_prefix" ]] && export GIT_PREFIX="$chef_git_prefix" || unset GIT_PREFIX
+[[ -n "$chef_git_quarantine_path" ]] && export GIT_QUARANTINE_PATH="$chef_git_quarantine_path" || unset GIT_QUARANTINE_PATH
+
+exec "$PY" "$ROOT/scripts/verify_gate.py" record
