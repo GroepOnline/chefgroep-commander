@@ -421,6 +421,7 @@ jobs:
           assets+=(dist/release-image.json)
           printf '\nPlugin skills: %s first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' "$skill_count" >> "$notes"
           gh release create "$TAG" "${assets[@]}" \
+            --draft \
             --title "ChefGroep Commander ${TAG}" --notes-file "$notes"
       - name: Attest build provenance of the published tarballs
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
@@ -489,6 +490,14 @@ jobs:
             echo "missing: image digest manifest" >&2
             exit 1
           fi
+      - name: Publish verified GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${TAG:?release tag verification did not export TAG}"
+          gh release edit "$TAG" --draft=false
       - name: Save publication verification
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
