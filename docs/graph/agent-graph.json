@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "2cb09635289fd85bd6a8deb33f200e4ad62080a966fe34596188e63b740ae2a3",
+  "input_sha256": "43870f6368a0cbc3b5cd2a32d068cb7a3304cbe453dad296f25f1ed8d6e5cfef",
   "source_files": 178,
-  "test_files": 235,
+  "test_files": 237,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -105,6 +105,14 @@
     {
       "id": "job:ci:artifact-smoke",
       "label": "artifact-smoke",
+      "kind": "job",
+      "source": ".github/workflows/ci.yml",
+      "detail": "Declared workflow job, not proof that a compatible runner exists.",
+      "status": "source-verified"
+    },
+    {
+      "id": "job:ci:githooks-kit",
+      "label": "githooks-kit",
       "kind": "job",
       "source": ".github/workflows/ci.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -631,6 +639,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/ci-local.test.mjs",
+      "label": "ci/ci-local.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/ci-local.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/ci-tool-architecture.test.mjs",
       "label": "ci/ci-tool-architecture.test.mjs",
       "kind": "test",
@@ -859,6 +875,14 @@
       "label": "ci/stack-parallelize.test.mjs",
       "kind": "test",
       "source": "tests/ci/stack-parallelize.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/staged-secrets.test.mjs",
+      "label": "ci/staged-secrets.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/staged-secrets.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4624,19 +4648,19 @@
       "evidence": [
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 3
+          "line": 4
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 10
+          "line": 11
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 16
+          "line": 20
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 17
+          "line": 21
         }
       ]
     },
@@ -6364,7 +6388,19 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 455
+          "line": 426
+        }
+      ]
+    },
+    {
+      "from": "workflow:ci",
+      "to": "job:ci:githooks-kit",
+      "kind": "declares-job",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 199
         }
       ]
     },
@@ -6376,7 +6412,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 518
+          "line": 489
         }
       ]
     },
@@ -6388,7 +6424,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 377
+          "line": 354
         }
       ]
     },
@@ -6400,7 +6436,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 305
+          "line": 282
         }
       ]
     },
@@ -6412,7 +6448,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 227
+          "line": 204
         }
       ]
     },
@@ -6448,7 +6484,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 412
+          "line": 389
         }
       ]
     },

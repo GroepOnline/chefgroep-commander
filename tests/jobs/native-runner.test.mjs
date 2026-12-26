@@ -166,16 +166,20 @@ test(
       await once(foreign, 'spawn');
       const logFile = path.join(cwd, 'signals.log');
       const pidFile = path.join(cwd, 'controller.pid');
-      const binary = path.join(cwd, 'fake-hang.cjs');
+      const binary = path.join(cwd, 'fake-hang.sh');
       await fs.writeFile(
         binary,
-        `#!${process.execPath}
-const fs = require('node:fs');
-fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
-process.on('SIGTERM', () => fs.appendFileSync(${JSON.stringify(logFile)}, 'SIGTERM\\n'));
-process.stdin.resume();
-setInterval(() => {}, 1000);
-setTimeout(() => process.exit(3), 10000).unref();
+        `#!/bin/sh
+printf '%s' "$$" > ${JSON.stringify(pidFile)}
+: > ${JSON.stringify(logFile)}
+trap 'printf "SIGTERM\\n" >> ${JSON.stringify(logFile)}' TERM
+i=0
+while [ "$i" -lt 10 ]; do
+  /bin/sleep 1 </dev/null >/dev/null 2>&1 &
+  wait "$!"
+  i=$((i + 1))
+done
+exit 3
 `,
         { mode: 0o700 }
       );
@@ -210,6 +214,9 @@ setTimeout(() => process.exit(3), 10000).unref();
           statePath,
           prepared: preparedRun(cwd),
           timeoutMs: 10,
+          // A busy runner can take longer than the production grace to schedule
+          // the fixture's signal handler; the receipt must not depend on that race.
+          killGraceMs: 2_000,
           host: 'dev-overrun',
         });
       } catch (error) {

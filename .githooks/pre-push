@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Pre-push gate (shared .githooks kit v1.0.0):
+# Refuse to transfer commits that no green merge-gate run covers.
+#
+# Enable once per clone:
+#   bash scripts/install-hooks.sh
+#
+# Refuses when a pushed tree has no stamp for its exact content, or when the
+# worktree/index is dirty so unverified content could ride along.
+#
+# Bypass (emergencies only, CI will still enforce it):
+#   git push --no-verify
+#   CHEF_VERIFY_PUSH=off git push
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PY="${CHEF_VERIFY_PYTHON:-python3}"
+
+# stdin carries git's ref lines (<local ref> <local sha> <remote ref> <remote sha>);
+# verify_gate.py parses them and reports every unverified commit at once.
+# Git supplies the actual push destination as the hook's second argument.
+# Do not infer it from branch.*.remote (that is often a fetch remote).
+[[ "$#" -ge 2 && -n "$2" ]] || {
+  echo "verify-gate: missing push destination from Git; refusing" >&2
+  exit 1
+}
+exec "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
