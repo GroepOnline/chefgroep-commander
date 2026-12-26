@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Verify unprivileged OCI unit runner
         shell: bash
         run: |
@@ -61,7 +61,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: '22'
+          node-version-file: .node-version
       - name: Install pinned GitHub CLI
         run: bash scripts/ci/install-ci-tool.sh gh
       - name: Refuse privileged runner and missing publication CLI
