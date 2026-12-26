@@ -56,6 +56,7 @@ export function graphInputPaths(root, tracked = listTrackedFiles(root)) {
       '.github/workflows/ci.yml',
       '.github/workflows/graph-refresh.yml',
       'Cargo.toml',
+      'scripts/agent-graph-inputs.mjs',
       'scripts/generate-agent-graph.mjs',
       'scripts/graph-viewer.template.html',
       'crates/commanderd/Cargo.toml',
