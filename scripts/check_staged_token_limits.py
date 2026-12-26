@@ -50,27 +50,27 @@ AUTHORED_NAMES = frozenset({
 
 
 def load_repo_exclusions() -> frozenset[str]:
-    cfg_path = ROOT / ".githooks" / "repo.json"
-    if not cfg_path.exists():
+    oid = staged_blob_id(".githooks/repo.json")
+    if oid is None:
         return frozenset()
     try:
-        data = json.loads(cfg_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        raw_bytes = git("cat-file", "blob", oid)
+        data = json.loads(raw_bytes.decode("utf-8"))
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
         return frozenset()
     raw = data.get("token_limit_exclude") if isinstance(data, dict) else None
     if isinstance(raw, list):
-        return frozenset(str(item).replace("\\", "/") for item in raw if isinstance(item, str))
+        return frozenset(item for item in raw if isinstance(item, str))
     return frozenset()
 
 
 def is_authored_candidate(path: str, extra_excludes: frozenset[str]) -> bool:
-    normalized = path.replace("\\", "/")
-    parts = PurePosixPath(normalized).parts
+    if path in extra_excludes:
+        return False
+    parts = PurePosixPath(path).parts
     if not parts:
         return False
     name = parts[-1].lower()
-    if normalized in extra_excludes:
-        return False
     if any(part.lower() in GENERATED_DIRS or part.lower().endswith(".egg-info") for part in parts[:-1]):
         return False
     if name in LOCK_NAMES or name.endswith((".lock", ".lockb", "-lock.json", ".lock.json")):
@@ -82,26 +82,52 @@ def is_authored_candidate(path: str, extra_excludes: frozenset[str]) -> bool:
     return suffix not in BINARY_SUFFIXES and (suffix in AUTHORED_SUFFIXES or name in AUTHORED_NAMES)
 
 
-def git(*args: str, literal_paths: bool = False) -> bytes:
+def git(*args: str, literal_paths: bool = False, stdin: bytes | None = None) -> bytes:
     command = ["git"]
     if literal_paths:
         command.append("--literal-pathspecs")
     command.extend(args)
-    return subprocess.check_output(command, stderr=subprocess.PIPE)
+    return subprocess.check_output(command, input=stdin, stderr=subprocess.PIPE)
+
+
+def staged_blob_ids(paths: list[str]) -> dict[str, str]:
+    if not paths:
+        return {}
+    wanted = set(paths)
+    result: dict[str, str] = {}
+    chunk_size = 500
+    for i in range(0, len(paths), chunk_size):
+        chunk = paths[i : i + chunk_size]
+        entries = git("ls-files", "--stage", "-z", "--", *chunk, literal_paths=True)
+        for entry in entries.split(b"\0"):
+            if not entry:
+                continue
+            metadata, separator, recorded_path = entry.partition(b"\t")
+            if not separator:
+                continue
+            decoded = os.fsdecode(recorded_path)
+            if decoded not in wanted:
+                continue
+            mode, object_id, stage = metadata.decode("ascii").split()
+            if stage == "0" and mode in ("100644", "100755"):
+                result[decoded] = object_id
+    return result
 
 
 def staged_blob_id(path: str) -> str | None:
-    entries = git("ls-files", "--stage", "-z", "--", path, literal_paths=True)
-    for entry in entries.split(b"\0"):
-        if not entry:
-            continue
-        metadata, separator, recorded_path = entry.partition(b"\t")
-        if not separator or os.fsdecode(recorded_path) != path:
-            continue
-        mode, object_id, stage = metadata.decode("ascii").split()
-        if stage == "0" and mode in ("100644", "100755"):
-            return object_id
-    return None
+    return staged_blob_ids([path]).get(path)
+
+
+def staged_blob_sizes(oids: list[str]) -> dict[str, int]:
+    unique_oids = list(dict.fromkeys(oids))
+    if not unique_oids:
+        return {}
+    payload = ("\n".join(unique_oids) + "\n").encode("ascii")
+    out = git("cat-file", "--batch-check=%(objectsize)", stdin=payload)
+    lines = out.decode("ascii").splitlines()
+    if len(lines) != len(unique_oids):
+        raise ValueError(f"unexpected cat-file --batch-check output count: {len(lines)} != {len(unique_oids)}")
+    return {oid: int(line) for oid, line in zip(unique_oids, lines)}
 
 
 def main() -> int:
@@ -110,14 +136,15 @@ def main() -> int:
         changed = git("diff", "--cached", "--no-renames", "--name-only", "-z",
                       "--diff-filter=ACDMRT", "--").split(b"\0")
         paths = [os.fsdecode(raw) for raw in changed if raw]
+        candidates = [path for path in paths if is_authored_candidate(path, extra_excludes)]
+        blob_ids = staged_blob_ids(candidates)
+        sizes = staged_blob_sizes(list(blob_ids.values()))
         blocked = False
-        for path in paths:
-            if not is_authored_candidate(path, extra_excludes):
-                continue
-            oid = staged_blob_id(path)
+        for path in candidates:
+            oid = blob_ids.get(path)
             if oid is None:
                 continue
-            size = int(git("cat-file", "-s", oid))
+            size = sizes[oid]
             if size <= WARN_BYTES:
                 continue
             level = "BLOCK" if size > BLOCK_BYTES else "WARN"

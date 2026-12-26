@@ -109,3 +109,130 @@ for good, expected_argv in (
   });
   assert.equal(proc.status, 0, `verify_gate allowlist test failed:\n${proc.stdout}\n${proc.stderr}`);
 });
+
+test('scan-staged-secrets.sh blocks mixed-case and uppercase sensitive filenames', () => {
+  const pyScript = `
+import pathlib, subprocess, tempfile
+
+scanner = pathlib.Path("scripts/scan-staged-secrets.sh").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    for name in (".ENV", "Id_Rsa", "Secrets.Env"):
+        p = repo / name
+        p.write_text("dummy=1\\n", encoding="utf-8")
+        subprocess.run(["git", "add", "--", name], cwd=repo, check=True)
+        res = subprocess.run(["bash", str(scanner)], cwd=repo, capture_output=True, text=True)
+        assert res.returncode != 0, f"expected {name} to be blocked, stdout={res.stdout} stderr={res.stderr}"
+        assert name in res.stderr, f"expected {name} in stderr: {res.stderr}"
+        subprocess.run(["git", "reset", "-q", "HEAD", "--", name], cwd=repo, check=False)
+        subprocess.run(["git", "rm", "--cached", "-q", "--", name], cwd=repo, check=False)
+        p.unlink()
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    proc.status,
+    0,
+    `scan-staged-secrets case-insensitivity test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
+});
+
+test('scan_secrets.py redacts JWT filenames and does not let backslash filenames bypass exclusions', () => {
+  const pyScript = `
+import json, pathlib, subprocess, tempfile
+
+scanner = pathlib.Path("scripts/scan_secrets.py").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".githooks").mkdir()
+    (repo / ".githooks" / "repo.json").write_text(
+        json.dumps({"secret_scan_exclude": ["tests/policy/secrets.test.mjs"]}),
+        encoding="utf-8",
+    )
+    jwt_head = "eyJ" + "hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"
+    jwt_name = jwt_head + "." + "cGF5bG9hZDEyMzQ1Njc4OTAxMjM0NTY" + "." + "signature1234567890.txt"
+    fake_bearer = "Bearer " + "A" * 28
+    (repo / jwt_name).write_text(fake_bearer + "\\n", encoding="utf-8")
+    backslash_name = "tests\\\\policy\\\\secrets.test.mjs"
+    (repo / backslash_name).write_text(fake_bearer + "\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", ".githooks/repo.json", jwt_name, backslash_name], cwd=repo, check=True)
+    res = subprocess.run(["python3", str(scanner), "--root", str(repo)], capture_output=True, text=True)
+    assert res.returncode == 1, f"expected scan_secrets failure, got {res.returncode}: {res.stdout} {res.stderr}"
+    assert jwt_head not in res.stdout, f"JWT leaked in stdout: {res.stdout}"
+    assert "[REDACTED].txt" in res.stdout, f"expected redacted JWT filename in stdout: {res.stdout}"
+    assert "tests\\\\\\\\policy\\\\\\\\secrets.test.mjs" in res.stdout, f"backslash filename bypassed exclusion: {res.stdout}"
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, `scan_secrets test failed:\n${proc.stdout}\n${proc.stderr}`);
+});
+
+test('check_staged_token_limits.py reads repo.json from staged index and batches git lookups', () => {
+  const pyScript = `
+import importlib.util, json, os, pathlib, subprocess, tempfile
+from unittest import mock
+
+script = pathlib.Path("scripts/check_staged_token_limits.py").resolve()
+spec = importlib.util.spec_from_file_location("token_limits_under_test", script)
+tl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tl)
+
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    (repo / ".githooks").mkdir()
+    (repo / ".githooks" / "repo.json").write_text(json.dumps({"token_limit_exclude": []}), encoding="utf-8")
+    subprocess.run(["git", "add", ".githooks/repo.json"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    # Unstaged worktree edit to repo.json must NOT exempt a large staged file.
+    (repo / ".githooks" / "repo.json").write_text(json.dumps({"token_limit_exclude": ["big.js"]}), encoding="utf-8")
+    (repo / "big.js").write_text("x" * 35_000, encoding="utf-8")
+    subprocess.run(["git", "add", "big.js"], cwd=repo, check=True)
+    res = subprocess.run(["python3", str(script)], cwd=repo, capture_output=True, text=True)
+    assert res.returncode == 1, f"unstaged repo.json edit exempted big.js! rc={res.returncode} stderr={res.stderr}"
+
+    # Verify batching: staging 10 files invokes git O(1) times (<= 5), not 2*N.
+    subprocess.run(["git", "reset", "-q", "HEAD", "--", "big.js"], cwd=repo, check=True)
+    (repo / "big.js").unlink()
+    for i in range(10):
+        (repo / f"f{i}.js").write_text("const a = 1;\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", *[f"f{i}.js" for i in range(10)]], cwd=repo, check=True)
+
+    orig_check_output = subprocess.check_output
+    calls = []
+    def counting_check_output(*args, **kwargs):
+        calls.append(args[0])
+        return orig_check_output(*args, **kwargs)
+
+    prev = os.getcwd()
+    os.chdir(repo)
+    try:
+        with mock.patch.object(tl.subprocess, "check_output", side_effect=counting_check_output):
+            rc = tl.main()
+        assert rc == 0, f"expected 0 for small staged files, got {rc}"
+        assert len(calls) <= 5, f"expected batched O(1) git calls (<=5), got {len(calls)}: {calls}"
+    finally:
+        os.chdir(prev)
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    proc.status,
+    0,
+    `check_staged_token_limits test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
+});

@@ -3,6 +3,7 @@
 # Blocks sensitive staged filenames, runs `gitleaks protect --staged` when
 # installed, and falls back to the 12-family credential regex scanner.
 set -euo pipefail
+shopt -s nocasematch
 
 if git diff --cached --quiet 2>/dev/null; then
   exit 0
