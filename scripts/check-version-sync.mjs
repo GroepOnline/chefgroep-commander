@@ -2,16 +2,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 
 function resolveRoot(argvRoot) {
   if (argvRoot) {
     return path.resolve(argvRoot);
   }
-  const git = spawnSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  const git = spawnSync('git', ['-C', SCRIPT_DIR, 'rev-parse', '--show-toplevel'], {
+    encoding: 'utf8',
+  });
   if (git.status === 0 && git.stdout.trim()) {
     return path.resolve(git.stdout.trim());
   }
-  return process.cwd();
+  return path.resolve(SCRIPT_DIR, '..');
 }
 
 function readPackageVersion(root) {
@@ -161,6 +166,38 @@ function readWorkspaceMemberVersions(root) {
   return { value: members };
 }
 
+function readWorkspaceMemberLockVersions(root) {
+  const packagesDir = path.join(root, 'packages');
+  if (!fs.existsSync(packagesDir)) {
+    return { value: [] };
+  }
+  const locks = [];
+  for (const entry of fs.readdirSync(packagesDir).sort()) {
+    const lockPath = path.join(packagesDir, entry, 'package-lock.json');
+    if (!fs.existsSync(lockPath)) {
+      continue;
+    }
+    const label = `packages/${entry}/package-lock.json`;
+    let lock;
+    try {
+      lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+    } catch {
+      return { error: `malformed ${label}` };
+    }
+    const top = typeof lock.version === 'string' ? lock.version.trim() : '';
+    const rootPackage = lock.packages?.[''];
+    const nested = typeof rootPackage?.version === 'string' ? rootPackage.version.trim() : '';
+    if (!top || !nested) {
+      return { error: `missing ${label} version` };
+    }
+    if (top !== nested) {
+      return { error: `${label} version mismatch: top=${top} packages[""]=${nested}` };
+    }
+    locks.push({ name: label, version: top });
+  }
+  return { value: locks };
+}
+
 function readCloudflareContractVersion(root) {
   const contractPath = path.join(root, 'packages/mcp-cloudflare/src/contract.mjs');
   if (!fs.existsSync(contractPath)) {
@@ -220,6 +257,19 @@ if (members.error) {
 const drifted = members.value.filter((m) => m.version !== pkg.value);
 if (drifted.length > 0) {
   for (const m of drifted) {
+    console.error(`version sync mismatch: ${m.name}=${m.version} root package.json=${pkg.value}`);
+  }
+  process.exit(1);
+}
+
+const memberLocks = readWorkspaceMemberLockVersions(ROOT);
+if (memberLocks.error) {
+  console.error(memberLocks.error);
+  process.exit(1);
+}
+const driftedLocks = memberLocks.value.filter((m) => m.version !== pkg.value);
+if (driftedLocks.length > 0) {
+  for (const m of driftedLocks) {
     console.error(`version sync mismatch: ${m.name}=${m.version} root package.json=${pkg.value}`);
   }
   process.exit(1);
