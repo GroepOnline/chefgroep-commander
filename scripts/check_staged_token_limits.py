@@ -3,7 +3,7 @@
 
 Inspects staged Git blobs (never worktree copies) and excludes lockfiles,
 generated directories, binary assets, and auto-generated graph artifacts.
-Warns above 20 KiB (~5,000 tokens) and blocks above 30 KiB (~7,500 tokens).
+Warns above 20,000 bytes (~5,000 tokens) and blocks above 30,000 bytes (~7,500 tokens).
 """
 from __future__ import annotations
 
@@ -74,17 +74,13 @@ def is_authored_candidate(path: str) -> bool:
     return suffix not in BINARY_SUFFIXES and (suffix in AUTHORED_SUFFIXES or name in AUTHORED_NAMES)
 
 
-def git(*args: str, literal_paths: bool = False) -> bytes:
-    command = ["git"]
-    if literal_paths:
-        command.append("--literal-pathspecs")
-    command.extend(args)
-    return subprocess.check_output(command, stderr=subprocess.PIPE)
+def git(*args: str) -> bytes:
+    return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
 
 
 def staged_blob_id(path: str) -> str | None:
     """Read the stage-0 blob OID from Git's index, never from the worktree."""
-    entries = git("ls-files", "--stage", "-z", "--", path, literal_paths=True)
+    entries = git("ls-files", "--full-name", "--stage", "-z", "--", f":(top,literal){path}")
     for entry in entries.split(b"\0"):
         if not entry:
             continue

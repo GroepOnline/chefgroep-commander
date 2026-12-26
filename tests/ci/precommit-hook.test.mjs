@@ -82,7 +82,7 @@ test('pre-commit runs staged secret, whitespace, and token-limit gates before cl
   assert.equal(tests, -1, 'full test suite moved to .husky/pre-push, not the commit hook');
 });
 
-test('scan-staged-secrets blocks synthetic tokens with redacted output and scopes allowlist marker to tests', () => {
+test('scan-staged-secrets blocks synthetic tokens with redacted output and scopes gitleaks:allow to tests', () => {
   const { dir, env, git } = initTempRepo();
   const fakeToken = ['ghp', '_', 'a'.repeat(36)].join('');
   try {
@@ -93,35 +93,65 @@ test('scan-staged-secrets blocks synthetic tokens with redacted output and scope
     assert.equal(blocked.status, 1);
     assert.equal(blocked.stderr.includes(fakeToken), false, 'raw token must never be printed');
     assert.match(blocked.stderr, /<redacted>/);
+    assert.match(blocked.stderr, /gitleaks:allow/);
+    assert.doesNotMatch(blocked.stderr, /allowlist secret/);
 
-    // Inline allowlist marker must NOT bypass production paths
+    // Inline gitleaks:allow marker must NOT bypass production paths
     fs.writeFileSync(
       path.join(dir, 'src/config.js'),
-      `export const token = "${fakeToken}"; // allowlist secret\n`
+      `export const token = "${fakeToken}"; // gitleaks:allow\n`
     );
     assert.equal(git(['add', 'src/config.js']).status, 0);
     const stillBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(stillBlocked.status, 1);
 
-    // Inline allowlist marker IS honored in test/fixture paths
+    // Inline gitleaks:allow marker IS honored in test/fixture paths
     assert.equal(git(['reset', '-q', 'HEAD', '--', 'src/config.js']).status, 0);
     fs.mkdirSync(path.join(dir, 'tests/fixtures'), { recursive: true });
     fs.writeFileSync(
       path.join(dir, 'tests/fixtures/sample.test.mjs'),
-      `export const fixture = "${fakeToken}"; // allowlist secret\n`
+      `export const fixture = "${fakeToken}"; // gitleaks:allow\n`
     );
     assert.equal(git(['add', 'tests/fixtures/sample.test.mjs']).status, 0);
     const allowed = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(allowed.status, 0, allowed.stderr);
+
+    // .env.example with empty/placeholder values passes, but real DB URLs or passwords fail
+    assert.equal(git(['reset', '-q', 'HEAD']).status, 0);
+    fs.writeFileSync(
+      path.join(dir, '.env.example'),
+      'DATABASE_URL=postgres://user:<password>@localhost:5432/app\nDB_PASSWORD=\n'
+    );
+    assert.equal(git(['add', '.env.example']).status, 0);
+    const placeholderOk = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(placeholderOk.status, 0, placeholderOk.stderr);
+
+    const syntheticDbUrl = [
+      'postgres',
+      '://admin:',
+      'S3cr3tProdPass99',
+      '@db.internal:5432/app',
+    ].join('');
+    fs.writeFileSync(path.join(dir, '.env.example'), `DATABASE_URL=${syntheticDbUrl}\n`);
+    assert.equal(git(['add', '.env.example']).status, 0);
+    const dbUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(dbUrlBlocked.status, 1);
+    assert.equal(dbUrlBlocked.stderr.includes('S3cr3tProdPass99'), false);
+
+    fs.writeFileSync(path.join(dir, '.env.example'), 'DB_PASSWORD=RealProdPassword123\n');
+    assert.equal(git(['add', '.env.example']).status, 0);
+    const dbPassBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(dbPassBlocked.status, 1);
+    assert.equal(dbPassBlocked.stderr.includes('RealProdPassword123'), false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('check_staged_token_limits blocks >30 KiB authored blobs, warns >20 KiB, and skips lockfiles/generated graphs', () => {
+test('check_staged_token_limits blocks >30,000-byte authored blobs (including from subdirectories), warns >20,000, and skips lockfiles/generated graphs', () => {
   const { dir, env, git } = initTempRepo();
   try {
-    // Lockfile and generated graph artifacts > 30 KiB pass
+    // Lockfile and generated graph artifacts > 30,000 bytes pass
     fs.mkdirSync(path.join(dir, 'docs/graph'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'package-lock.json'), 'a'.repeat(35000));
     fs.writeFileSync(path.join(dir, 'docs/graph/agent-graph.json'), 'a'.repeat(35000));
@@ -130,7 +160,7 @@ test('check_staged_token_limits blocks >30 KiB authored blobs, warns >20 KiB, an
     assert.equal(skipped.status, 0, skipped.stderr);
     assert.equal(skipped.stderr, '');
 
-    // Authored file between 20 KiB and 30 KiB warns but passes
+    // Authored file between 20,000 and 30,000 bytes warns but passes
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'src/medium.mjs'), 'a'.repeat(21000));
     assert.equal(git(['add', 'src/medium.mjs']).status, 0);
@@ -143,11 +173,19 @@ test('check_staged_token_limits blocks >30 KiB authored blobs, warns >20 KiB, an
     const stillWarned = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(stillWarned.status, 0, stillWarned.stderr);
 
-    // Staging the > 30 KiB authored file blocks
+    // Staging the > 30,000-byte authored file blocks from both repo root and a subdirectory
     assert.equal(git(['add', 'src/medium.mjs']).status, 0);
     const blocked = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(blocked.status, 1);
     assert.match(blocked.stderr, /token-limit: BLOCK:/);
+
+    const subdirBlocked = spawnSync('python3', [TOKEN_LIMIT_CHECKER], {
+      cwd: path.join(dir, 'src'),
+      env,
+      encoding: 'utf8',
+    });
+    assert.equal(subdirBlocked.status, 1);
+    assert.match(subdirBlocked.stderr, /token-limit: BLOCK:/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
