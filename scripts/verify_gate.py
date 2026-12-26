@@ -58,6 +58,13 @@ ZERO_SHA = "0" * 40
 REF_LINE_PARTS = 4
 VALID_HOOK_DIRS = (".githooks", ".husky")
 VALID_STAMP_MODES = ("pre-commit", "wrapper")
+DEFAULT_CANONICAL_GATE = "bash scripts/ci.sh"
+DEFAULT_CI_SCRIPT = "scripts/ci.sh"
+DEFAULT_WORKFLOW_FILE = ".github/workflows/validate.yml"
+ALLOWED_GATE_COMMANDS: dict[str, tuple[str, ...]] = {
+    "bash scripts/ci.sh": ("bash", "scripts/ci.sh"),
+    "bash scripts/ci-local.sh": ("bash", "scripts/ci-local.sh"),
+}
 
 DEFAULT_MANIFEST = {
     "version": MANIFEST_VERSION,
@@ -155,6 +162,53 @@ def load_manifest(manifest_path: Path | None = None, *, require_file: bool = Fal
     normalized.setdefault("pre_commit_gate_needle", canonical_gate)
     normalized.setdefault("wrapper_gate_needle", canonical_gate)
     return normalized
+
+
+def load_repo_config(root: Path | None = None) -> dict:
+    base = root or ROOT
+    cfg_path = base / ".githooks" / "repo.json"
+    if not cfg_path.exists():
+        return {}
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise GateError(f"cannot read .githooks/repo.json: {exc}") from exc
+    if not isinstance(data, dict):
+        raise GateError(".githooks/repo.json must be a JSON object")
+    return data
+
+
+def canonical_gate(root: Path | None = None) -> str:
+    cfg = load_repo_config(root)
+    gate = cfg.get("gate_command")
+    if isinstance(gate, str) and gate.strip():
+        return gate.strip()
+    base = root or ROOT
+    if (base / MANIFEST_NAME).exists():
+        manifest = load_manifest(base / MANIFEST_NAME)
+        return manifest["canonical_gate"]
+    return DEFAULT_CANONICAL_GATE
+
+
+def ci_script_rel(root: Path | None = None) -> str:
+    cfg = load_repo_config(root)
+    val = cfg.get("ci_script")
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    return DEFAULT_CI_SCRIPT
+
+
+def workflow_file_rel(root: Path | None = None) -> str:
+    cfg = load_repo_config(root)
+    val = cfg.get("workflow_file")
+    if isinstance(val, str) and val.strip():
+        return val.strip()
+    return DEFAULT_WORKFLOW_FILE
+
+
+def _sha256_lf(path: Path) -> str:
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(raw).hexdigest()
 
 
 # --------------------------------------------------------------------------- git
@@ -856,14 +910,30 @@ def cmd_check(args: argparse.Namespace) -> int:
 # ----------------------------------------------------------------------- status
 
 
+def hooks_active(hooks_path: str | None, cwd: Path | None = None, hook_dir: str = ".githooks") -> bool:
+    """Return True only when core.hooksPath resolves to this repo's configured hook_dir."""
+    if not hooks_path:
+        return False
+    repo_root = Path(git_optional("rev-parse", "--show-toplevel", cwd=cwd) or (cwd or ROOT)).resolve()
+    expected = (repo_root / hook_dir).resolve()
+    configured = Path(hooks_path).expanduser()
+    if not configured.is_absolute():
+        configured = repo_root / configured
+    try:
+        resolved = configured.resolve()
+    except OSError:
+        return False
+    if hook_dir == ".husky":
+        return resolved == expected or expected in resolved.parents
+    return resolved == expected
+
+
 def _hooks_activation_status(manifest: dict, hooks_path: str | None) -> str:
     hook_dir = manifest["hook_dir"]
-    if hook_dir == ".husky":
-        if hooks_path and (hooks_path == ".husky" or hooks_path.startswith(".husky/")):
-            return hooks_path
-        return f"{hooks_path or '<unset>'} (hooks inactive: run 'npm install' or 'npx husky')"
-    if hooks_path == hook_dir:
+    if hooks_path and hooks_active(hooks_path, hook_dir=hook_dir):
         return hooks_path
+    if hook_dir == ".husky":
+        return f"{hooks_path or '<unset>'} (hooks inactive: run 'npm install' or 'npx husky')"
     installer = manifest.get("installer")
     hint = f"bash {installer}" if installer else f"git config core.hooksPath {hook_dir}"
     return f"{hooks_path or '<unset>'} (hooks inactive: {hint})"
@@ -878,6 +948,13 @@ def cmd_status(args: argparse.Namespace) -> int:
     tip_tree = git_optional("rev-parse", "HEAD^{tree}")
     print(f"verify-gate: repo            {ROOT}")
     print(f"verify-gate: verifier        v{VERIFY_GATE_VERSION} (mode={manifest['stamp_mode']}, hook_dir={manifest['hook_dir']})")
+    kit_file = ROOT / ".githooks" / "kit.json"
+    if kit_file.exists():
+        try:
+            kit_version = str(json.loads(kit_file.read_text(encoding="utf-8")).get("version", "unknown"))
+        except (OSError, ValueError):
+            kit_version = "invalid"
+        print(f"verify-gate: kit version     {kit_version}")
     print(f"verify-gate: core.hooksPath  {_hooks_activation_status(manifest, hooks_path)}")
     print(
         f"verify-gate: stamps recorded {len(ledger['entries'])} (tree {tip_tree[:12] if tip_tree else '-'} "
@@ -886,6 +963,30 @@ def cmd_status(args: argparse.Namespace) -> int:
     if not stamped or (tip_tree and tip_tree not in stamped):
         print(f"verify-gate: run '{manifest['canonical_gate']}' via 'bash {manifest['wrapper']}' to create one")
     return 0
+
+
+def cmd_gate_command(_args: argparse.Namespace) -> int:
+    print(canonical_gate())
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    gate = canonical_gate()
+    argv = ALLOWED_GATE_COMMANDS.get(gate)
+    if argv is None:
+        allowed = ", ".join(sorted(ALLOWED_GATE_COMMANDS))
+        raise GateError(
+            f"canonical gate command {gate!r} is not in the allowlist ({allowed})"
+        )
+    try:
+        proc = subprocess.run(list(argv), cwd=str(ROOT), shell=False, check=False)
+    except OSError as exc:
+        raise GateError(f"cannot execute canonical gate command {gate!r}: {exc}") from exc
+    if proc.returncode != 0:
+        return proc.returncode
+    if getattr(args, "no_record", False):
+        return 0
+    return cmd_record(argparse.Namespace(manifest=getattr(args, "manifest", None), gate=gate))
 
 
 # -------------------------------------------------------------------- self-test
@@ -977,7 +1078,8 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         if not condition:
             failures.append(message)
 
-    manifest_path = Path(args.manifest) if args.manifest else (ROOT / MANIFEST_NAME)
+    manifest_arg = getattr(args, "manifest", None)
+    manifest_path = Path(manifest_arg) if manifest_arg else (ROOT / MANIFEST_NAME)
     manifest = load_manifest(manifest_path, require_file=True)
 
     expect(
@@ -998,7 +1100,8 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     installer = ROOT / manifest["installer"] if manifest.get("installer") else None
     ci_scripts = [ROOT / p for p in manifest["ci_scripts"]]
     ci_workflows = [ROOT / p for p in manifest["ci_workflows"]]
-    verifier_script = Path(__file__).resolve()
+    resolved_self = Path(__file__).resolve()
+    verifier_script = resolved_self if resolved_self.is_relative_to(ROOT) else (ROOT / "scripts" / "verify_gate.py")
 
     required_files = [pre_commit, pre_push, wrapper, *ci_scripts, *ci_workflows]
     if installer is not None:
@@ -1051,10 +1154,16 @@ def cmd_self_test(args: argparse.Namespace) -> int:
             f"{script_path.relative_to(ROOT)} must run the gate wiring self-test",
         )
 
+    reusable_wf = ROOT / ".github" / "workflows" / "verify-githooks-kit.yml"
+    reusable_text = reusable_wf.read_text(encoding="utf-8") if reusable_wf.exists() else ""
     for workflow_path in ci_workflows:
         workflow_text = workflow_path.read_text(encoding="utf-8")
+        wf_has_self_test = _mentions(workflow_text, "verify_gate.py self-test") or (
+            "verify-githooks-kit.yml" in workflow_text
+            and _mentions(reusable_text, "verify_gate.py self-test")
+        )
         expect(
-            _mentions(workflow_text, "verify_gate.py self-test"),
+            wf_has_self_test,
             f"{workflow_path.relative_to(ROOT)} must run the same wiring self-test",
         )
 
@@ -1063,6 +1172,85 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         executable_paths.append(installer)
     if manifest["hook_dir"] == ".githooks" or manifest["stamp_mode"] == "pre-commit":
         executable_paths.append(pre_commit)
+
+    kit_manifest = ROOT / ".githooks" / "kit.json"
+    kit_version: str | None = None
+    if manifest["hook_dir"] == ".githooks" and kit_manifest.exists():
+        commit_msg = ROOT / ".githooks" / "commit-msg"
+        repo_config = ROOT / ".githooks" / "repo.json"
+        secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
+        commit_checker = ROOT / "scripts" / "check-conventional-commit.sh"
+        token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
+        tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
+        kit_required = (
+            commit_msg,
+            repo_config,
+            secret_scanner,
+            commit_checker,
+            token_checker,
+            tracked_secret_scanner,
+        )
+        for path in kit_required:
+            expect(path.exists(), f"missing required kit file: {path.relative_to(ROOT)}")
+        if commit_msg.exists():
+            commit_msg_text = commit_msg.read_text(encoding="utf-8")
+            expect(
+                _mentions(commit_msg_text, "check-conventional-commit.sh"),
+                "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh",
+            )
+        expect(
+            _mentions(commit_text, "scan-staged-secrets.sh"),
+            "pre-commit must run scripts/scan-staged-secrets.sh",
+        )
+        expect(
+            _mentions(commit_text, "git diff --cached --check"),
+            "pre-commit must run git diff --cached --check",
+        )
+        expect(
+            _mentions(commit_text, "check_staged_token_limits.py"),
+            "pre-commit must run scripts/check_staged_token_limits.py",
+        )
+        if repo_config.exists():
+            repo_cfg = load_repo_config()
+            repo_gate = repo_cfg.get("gate_command")
+            if isinstance(repo_gate, str) and repo_gate.strip():
+                expect(
+                    repo_gate.strip() == manifest["canonical_gate"],
+                    f".githooks/repo.json gate_command ({repo_gate.strip()!r}) must match .verify-gate.json canonical_gate ({manifest['canonical_gate']!r})",
+                )
+        husky_tracked = git_optional("ls-files", "--", ".husky")
+        expect(not husky_tracked, f"legacy .husky/ files must be removed: {husky_tracked}")
+        executable_paths.extend(
+            path for path in (commit_msg, secret_scanner, commit_checker) if path.exists()
+        )
+        try:
+            kit_data = json.loads(kit_manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            failures.append(f"invalid .githooks/kit.json: {exc}")
+            kit_data = {}
+        managed = kit_data.get("managed_files") if isinstance(kit_data, dict) else None
+        raw_ver = kit_data.get("version") if isinstance(kit_data, dict) else None
+        expect(
+            isinstance(raw_ver, str) and bool(raw_ver),
+            ".githooks/kit.json must declare a pinned version",
+        )
+        kit_version = raw_ver if isinstance(raw_ver, str) and raw_ver else None
+        expect(
+            isinstance(managed, dict) and len(managed) >= 9,
+            ".githooks/kit.json must list managed_files checksums",
+        )
+        if isinstance(managed, dict):
+            for rel_path, expected_sha in sorted(managed.items()):
+                target = ROOT / rel_path
+                if not target.exists():
+                    failures.append(f"kit drift: missing managed file {rel_path}")
+                    continue
+                actual_file_sha = _sha256_lf(target)
+                if actual_file_sha != expected_sha:
+                    failures.append(
+                        f"kit drift: {rel_path} checksum mismatch "
+                        f"(expected {str(expected_sha)[:12]}, got {actual_file_sha[:12]})"
+                    )
 
     for path in executable_paths:
         rel = str(path.relative_to(ROOT))
@@ -1085,7 +1273,10 @@ def cmd_self_test(args: argparse.Namespace) -> int:
             print(f"verify-gate: {failure}", file=sys.stderr)
         print("verify-gate: gate wiring is inconsistent", file=sys.stderr)
         return 1
-    print("verify-gate: hooks, gate wiring and CI parity consistent")
+    if kit_version:
+        print(f"verify-gate: hooks, gate wiring, kit v{kit_version} checksums and CI parity consistent")
+    else:
+        print("verify-gate: hooks, gate wiring and CI parity consistent")
     return 0
 
 
@@ -1100,6 +1291,14 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--manifest", help="optional path to .verify-gate.json manifest")
     sub = parser.add_subparsers(dest="command")
 
+    run_cmd = sub.add_parser("run", help="run the canonical local merge-gate and stamp the staged tree on success")
+    run_cmd.add_argument(
+        "--no-record",
+        action="store_true",
+        help="run the canonical merge-gate without recording a tree stamp",
+    )
+    run_cmd.set_defaults(func=cmd_run)
+
     record = sub.add_parser("record", help="stamp the currently staged tree after a green gate run")
     record.add_argument("--gate", default=None, help="gate command that produced the stamp (defaults to manifest canonical_gate)")
     record.set_defaults(func=cmd_record)
@@ -1111,6 +1310,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     status = sub.add_parser("status", help="show hook activation and stamp state")
     status.set_defaults(func=cmd_status)
+
+    gate_cmd = sub.add_parser("gate-command", help="print canonical local merge-gate command")
+    gate_cmd.set_defaults(func=cmd_gate_command)
 
     self_test = sub.add_parser("self-test", help="assert manifest, integrity, hook, wrapper and CI wiring")
     self_test.set_defaults(func=cmd_self_test)
