@@ -640,6 +640,7 @@ test('ignored PR title edits cannot replace a pending or running UI evidence che
     /-\$\{\{ github\.event\.action == 'edited' && github\.event\.changes\.body == null && github\.run_id \|\| 'evidence' \}\}$/
   );
   assert.match(ui, /^  cancel-in-progress: true$/m);
+  assert.match(ui, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
   assert.match(ui, /github\.event\.action != 'edited' \|\| github\.event\.changes\.body != null/);
 });
 
