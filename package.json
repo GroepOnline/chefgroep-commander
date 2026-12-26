@@ -50,12 +50,12 @@
     "smoke:e2e": "node scripts/commander-dev.mjs smoke"
   },
   "devDependencies": {
-    "lint-staged": "^17.6.3",
-    "prettier": "^3.10.1",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.3",
     "yaml": "^2.9.0"
   },
   "dependencies": {
-    "@daytona/sdk": "0.238.0",
+    "@daytona/sdk": "0.240.0",
     "@sentry/node": "10.76.2",
     "braces": "3.0.3",
     "posthog-node": "5.38.0"
