@@ -438,7 +438,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   const auditNpmLock = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'scripts/ci/audit-npm/package-lock.json'), 'utf8')
   );
-  assert.equal(auditNpmLock.packages['node_modules/npm']?.version, '11.9.0');
+  assert.equal(auditNpmLock.packages['node_modules/npm']?.version, '12.2.3');
   assert.match(
     auditNpmLock.packages['node_modules/npm']?.integrity ?? '',
     /^sha(256|384|512)-/,
@@ -463,7 +463,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
     workflow,
     /export PATH="\$RUNNER_TEMP\/commander-audit-npm\/node_modules\/\.bin:\$PATH"/
   );
-  assert.match(workflow, /test "\$\(npm --version\)" = "11\.9\.0"/);
+  assert.match(workflow, /test "\$\(npm --version\)" = "12\.2\.3"/);
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /node-compat:/);

@@ -49,7 +49,7 @@ artifact work. Both supported Node versions remain required.
 
 Security admission validates public registry provenance before either npm audit,
 so a future private/file dependency cannot silently disclose its name or version.
-Its isolated npm 11.9.0 auditor has no whole-project Quick Audit fallback; the
+Its isolated npm 12.2.3 auditor has no whole-project Quick Audit fallback; the
 Node 22 runtime and minimum-version compatibility installations remain unchanged.
 Both dependency trees retain the high/critical advisory gate. The obsolete private
 braces patch was retired after its upstream advisory was withdrawn; the official
