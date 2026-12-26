@@ -4,8 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import { bearerAuthorized, bearerFromTokenFile } from '../../packages/gateway/src/auth.mjs';
 import { validateOpenAiTunnelAdapter } from '../../packages/ingress-openai-tunnel/src/config.mjs';
 import { buildProcessPlan } from '../../packages/ingress-openai-tunnel/src/process-plan.mjs';
+import { OpenAiTunnelRuntime } from '../../packages/ingress-openai-tunnel/src/runtime.mjs';
 import { loadAdapterSecrets } from '../../packages/ingress-openai-tunnel/src/secrets.mjs';
 import { FAKE_BIN, makeAdapterHarness, tunnelId } from './helpers.mjs';
 
@@ -81,4 +83,75 @@ test('loopback only: public daemon bind and vendor remote stay forbidden', () =>
     /loopback|mcp_url/,
   );
   assert.equal(tunnelId().startsWith('tunnel_'), true);
+});
+
+test('tunnel process plan formats Bearer Authorization header via 0600 file without leaking raw token', async () => {
+  const harness = await makeAdapterHarness();
+  const rawToken = 'commander-gateway-raw-token-0123456789abcdef';
+  const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'commander-gateway-bearer');
+  fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
+  harness.adapter.secrets.gateway_bearer_file = bearerFile;
+  try {
+    // Source token file remains raw and compatible with gateway auth.mjs.
+    const configured = bearerFromTokenFile(fs.readFileSync(bearerFile, 'utf8'));
+    assert.equal(configured, rawToken);
+
+    const secrets = loadAdapterSecrets(harness.adapter.secrets);
+    for (const useManagedRuntime of [false, true]) {
+      const plan = buildProcessPlan({
+        adapter: { ...harness.adapter, alias: 'commander-dev' },
+        secrets,
+        useManagedRuntime,
+        binaryPath: FAKE_BIN,
+      });
+      assert.ok(plan.auth_header_file);
+      assert.notEqual(plan.auth_header_file, bearerFile);
+      const stat = fs.statSync(plan.auth_header_file);
+      assert.equal(stat.mode & 0o777, 0o600);
+      const headerValue = fs.readFileSync(plan.auth_header_file, 'utf8').trim();
+      assert.equal(headerValue, `Bearer ${rawToken}`);
+      assert.equal(bearerAuthorized(headerValue, configured), true);
+
+      // Raw token never appears in argv or env.
+      assert.equal(plan.argv.join(' ').includes(rawToken), false);
+      assert.equal(JSON.stringify(plan.env).includes(rawToken), false);
+
+      if (useManagedRuntime) {
+        assert.equal(plan.env.MCP_EXTRA_HEADERS, `Authorization: file:${plan.auth_header_file}`);
+      } else {
+        assert.ok(
+          plan.argv.includes(`--mcp.extra-headers=Authorization: file:${plan.auth_header_file}`),
+        );
+      }
+    }
+
+    // Already-prefixed legacy files are not double-prefixed.
+    const prefixedFile = path.join(path.dirname(bearerFile), 'prefixed-bearer');
+    fs.writeFileSync(prefixedFile, `Bearer ${rawToken}\n`, { mode: 0o600 });
+    const prefixedPlan = buildProcessPlan({
+      adapter: harness.adapter,
+      secrets: loadAdapterSecrets({ ...harness.adapter.secrets, gateway_bearer_file: prefixedFile }),
+      useManagedRuntime: false,
+      binaryPath: FAKE_BIN,
+    });
+    assert.equal(fs.readFileSync(prefixedPlan.auth_header_file, 'utf8').trim(), `Bearer ${rawToken}`);
+
+    // Runtime stop removes the runtime header file and restart re-creates it cleanly.
+    const runtime = new OpenAiTunnelRuntime();
+    await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
+    runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+    const headerPath = runtime._plan.auth_header_file;
+    assert.equal(fs.existsSync(headerPath), true);
+    await runtime.start();
+    assert.equal(fs.existsSync(headerPath), true);
+    await runtime.stop();
+    assert.equal(fs.existsSync(headerPath), false);
+    await runtime.restart();
+    assert.equal(fs.existsSync(headerPath), true);
+    assert.equal(fs.readFileSync(headerPath, 'utf8').trim(), `Bearer ${rawToken}`);
+    await runtime.stop();
+    assert.equal(fs.existsSync(headerPath), false);
+  } finally {
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
 });

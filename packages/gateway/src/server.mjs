@@ -503,19 +503,25 @@ export function mcpBrowserOriginAllowed(
   }
 }
 
-function corsHeaders(origin, allowedOrigins = []) {
-  const allow =
-    TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)
-      ? origin
-      : TRUSTED_WEB_CLIENT_ORIGINS[0];
-  return {
-    'Access-Control-Allow-Origin': allow,
+function corsHeaders(origin, hostHeader, { anonymousLoopback = false, allowedOrigins = [] } = {}) {
+  const base = {
     Vary: 'Origin',
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers':
       'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
     'Access-Control-Expose-Headers': 'Mcp-Session-Id, MCP-Protocol-Version',
   };
+  if (
+    typeof origin === 'string' &&
+    origin.length > 0 &&
+    mcpBrowserOriginAllowed(origin, hostHeader, { anonymousLoopback, allowedOrigins })
+  ) {
+    return {
+      'Access-Control-Allow-Origin': origin,
+      ...base,
+    };
+  }
+  return base;
 }
 
 function readBody(req) {
@@ -2116,11 +2122,15 @@ export function createGateway(options) {
   }
 
   const observability = createObservability({ env: options.observabilityEnv ?? process.env });
+  const sseStreams = new Map();
 
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '';
     const headers = {
-      ...corsHeaders(origin, allowedOrigins),
+      ...corsHeaders(origin, req.headers.host, {
+        anonymousLoopback: !authConfigured,
+        allowedOrigins,
+      }),
       'MCP-Protocol-Version': DEFAULT_MCP_PROTOCOL_VERSION,
     };
     const url = new URL(req.url || '/', `http://${urlAuthorityHost(host)}`);
@@ -2137,12 +2147,6 @@ export function createGateway(options) {
         'Cache-Control': 'no-store',
       });
       res.end(JSON.stringify({ error: 'forbidden MCP origin or host' }));
-      return;
-    }
-
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, headers);
-      res.end();
       return;
     }
 
@@ -2165,7 +2169,6 @@ export function createGateway(options) {
         };
       }
       res.writeHead(runtime.ok ? 200 : 503, {
-        ...headers,
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
       });
@@ -2187,7 +2190,6 @@ export function createGateway(options) {
 
     if (url.pathname === '/graph' && req.method === 'GET') {
       res.writeHead(200, {
-        ...headers,
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
       });
@@ -2196,11 +2198,16 @@ export function createGateway(options) {
     }
     if (url.pathname === '/graph') {
       res.writeHead(405, {
-        ...headers,
         'Content-Type': 'application/json',
         Allow: 'GET',
       });
       res.end(JSON.stringify({ error: 'method not allowed' }));
+      return;
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, headers);
+      res.end();
       return;
     }
 
@@ -2367,20 +2374,62 @@ export function createGateway(options) {
       return sessionId;
     }
 
-    // Unauthenticated loopback clients retain their sessionless transport probe.
-    if ((oauth || bearerToken) && ['GET', 'DELETE'].includes(req.method)) {
-      if (!resolveOwnedSession()) return;
+    // Unauthenticated loopback clients retain their sessionless GET transport probe.
+    // DELETE /mcp always requires a valid Mcp-Session-Id.
+    let validatedSessionId = null;
+    if (req.method === 'DELETE' || ((oauth || bearerToken) && req.method === 'GET')) {
+      validatedSessionId = resolveOwnedSession();
+      if (!validatedSessionId) return;
     }
 
     if (req.method === 'GET') {
-      res.writeHead(200, { ...headers, 'Content-Type': 'text/event-stream' });
-      res.end(': connected\n\n');
+      if (runtimeClosing) {
+        res.writeHead(503, {
+          ...headers,
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+        });
+        res.end(JSON.stringify({ error: 'Gateway is shutting down', code: 'GATEWAY_CLOSING' }));
+        return;
+      }
+      const streamSessionId =
+        validatedSessionId || (requestedSession ? String(requestedSession) : null);
+      res.writeHead(200, {
+        ...headers,
+        'Content-Type': 'text/event-stream',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+      });
+      res.write(': connected\n\n');
+      sseStreams.set(res, streamSessionId);
+      const cleanupStream = () => {
+        sseStreams.delete(res);
+        if (!res.writableEnded) {
+          try {
+            res.end();
+          } catch {
+            /* ignore */
+          }
+        }
+      };
+      req.on('close', cleanupStream);
+      res.on('close', cleanupStream);
+      res.on('error', cleanupStream);
       return;
     }
 
     if (req.method === 'DELETE') {
-      const sid = req.headers['mcp-session-id'];
-      if (sid) mcpSessions.delete(String(sid));
+      mcpSessions.delete(validatedSessionId);
+      for (const [stream, streamSid] of sseStreams) {
+        if (streamSid === validatedSessionId) {
+          sseStreams.delete(stream);
+          try {
+            stream.end();
+          } catch {
+            /* ignore */
+          }
+        }
+      }
       res.writeHead(204, headers);
       res.end();
       return;
@@ -2409,7 +2458,7 @@ export function createGateway(options) {
 
     let msg;
     try {
-      msg = JSON.parse(raw || '{}');
+      msg = JSON.parse(raw);
     } catch {
       res.writeHead(400, { ...headers, 'Content-Type': 'application/json' });
       res.end(JSON.stringify(jsonRpcError(null, -32700, 'Parse error')));
@@ -2420,9 +2469,14 @@ export function createGateway(options) {
     const batch = isBatch ? msg : [msg];
     const rpcObject = (item) => item && !Array.isArray(item) && typeof item === 'object';
     const hasId = (item) => Object.prototype.hasOwnProperty.call(item, 'id');
+    const validRequestId = (id) =>
+      typeof id === 'string' || (typeof id === 'number' && Number.isFinite(id));
     const rpcKind = (item) => {
-      if (!rpcObject(item)) return 'invalid';
-      if (typeof item.method === 'string') return hasId(item) ? 'request' : 'notification';
+      if (!rpcObject(item) || item.jsonrpc !== '2.0') return 'invalid';
+      if (typeof item.method === 'string') {
+        if (!hasId(item)) return 'notification';
+        return validRequestId(item.id) ? 'request' : 'invalid';
+      }
       if ('result' in item || 'error' in item) return 'response';
       return 'invalid';
     };
@@ -2503,7 +2557,9 @@ export function createGateway(options) {
 
     async function processRpc(item) {
       const kind = rpcKind(item);
-      if (kind === 'invalid') return jsonRpcError(item?.id ?? null, -32600, 'Invalid Request');
+      if (kind === 'invalid') {
+        return jsonRpcError(validRequestId(item?.id) ? item.id : null, -32600, 'Invalid Request');
+      }
       if (kind !== 'request') return null;
       if (item.method === 'initialize' && item !== initializeMessage) {
         return jsonRpcError(
@@ -2594,6 +2650,15 @@ export function createGateway(options) {
     runtimeClosing = (async () => {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
+      for (const stream of sseStreams.keys()) {
+        try {
+          stream.end();
+          stream.destroy?.();
+        } catch {
+          /* ignore */
+        }
+      }
+      sseStreams.clear();
       const serverResults = await Promise.allSettled(
         [server, ...extraServers].map(
           (item) =>
