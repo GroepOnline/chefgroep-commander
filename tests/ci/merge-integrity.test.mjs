@@ -146,3 +146,20 @@ test('missing upstream is a no-op', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /no upstream/);
 });
+
+test('running outside a Git work tree fails closed with status 2', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-integrity-nogit-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const result = spawnSync(process.execPath, [script], { cwd: dir, encoding: 'utf8' });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /not inside a Git work tree/);
+});
+
+test('explicit --pre ref that does not resolve fails closed with status 2', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  const result = f.run('refs/heads/does-not-exist');
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--pre ref refs\/heads\/does-not-exist does not resolve/);
+});
