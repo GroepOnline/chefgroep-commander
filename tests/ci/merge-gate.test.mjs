@@ -418,6 +418,26 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   );
   assert.equal(auditNpmLock.packages['node_modules/npm']?.version, '11.9.0');
   assert.match(
+    auditNpmLock.packages['node_modules/npm']?.integrity ?? '',
+    /^sha(256|384|512)-/,
+    'audit-npm lockfile must record an integrity digest for node_modules/npm'
+  );
+  for (const [pkgPath, pkg] of Object.entries(auditNpmLock.packages)) {
+    if (pkgPath === '') continue;
+    if (pkg.inBundle) {
+      assert.ok(
+        pkgPath.startsWith('node_modules/npm/node_modules/'),
+        `bundled package ${pkgPath} must live under integrity-pinned node_modules/npm`
+      );
+      continue;
+    }
+    assert.match(
+      pkg.integrity ?? '',
+      /^sha(256|384|512)-/,
+      `audit-npm lockfile package ${pkgPath} must record an integrity digest`
+    );
+  }
+  assert.match(
     workflow,
     /export PATH="\$RUNNER_TEMP\/commander-audit-npm\/node_modules\/\.bin:\$PATH"/
   );

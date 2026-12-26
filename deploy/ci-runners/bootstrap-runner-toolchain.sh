@@ -65,7 +65,7 @@ install_runner_archive() {
   if [ ! -f "$tarball" ] ||
      ! printf '%s  %s\n' "$RUNNER_SHA256" "$tarball" | sha256sum --check --status; then
     local tmp
-    tmp="$(mktemp "$RUNNER_ROOT/.actions-runner.XXXXXX.tar.gz")"
+    tmp="$(mktemp --suffix=.tar.gz "$RUNNER_ROOT/.actions-runner.XXXXXX")"
     fetch_verified \
       "https://github.com/actions/runner/releases/download/v$RUNNER_VERSION/actions-runner-linux-x64-$RUNNER_VERSION.tar.gz" \
       "$tmp" \

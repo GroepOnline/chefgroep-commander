@@ -44,6 +44,7 @@ fi
 if [ "$(env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
   install -d -m 0755 /etc/apt/keyrings
   nodesource_key_tmp="$(mktemp)"
+  trap 'rm -f "${nodesource_key_tmp:-}"' EXIT
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o "$nodesource_key_tmp"
   if ! printf '%s  %s\n' "$NODESOURCE_GPG_SHA256" "$nodesource_key_tmp" | sha256sum --check --status; then
     rm -f "$nodesource_key_tmp"
