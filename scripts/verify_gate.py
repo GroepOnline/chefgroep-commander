@@ -161,7 +161,7 @@ def git(*args: str, cwd: Path | None = None, stdin: str | None = None) -> str:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
         first = detail[0] if detail else f"git {' '.join(args)} failed"
         raise GateError(first)
-    return proc.stdout.strip()
+    return proc.stdout.rstrip("\r\n")
 
 
 def git_optional(*args: str, cwd: Path | None = None) -> str | None:

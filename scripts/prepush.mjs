@@ -89,7 +89,7 @@ export function changedFiles(gitFn = git) {
   for (const base of ['origin/main', 'main']) {
     const mb = gitFn(['merge-base', 'HEAD', base]);
     if (mb.status !== 0) continue;
-    const diff = gitFn(['diff', '--name-only', mb.stdout.trim(), 'HEAD']);
+    const diff = gitFn(['diff', '--name-only', '--cached', mb.stdout.trim()]);
     if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   }
   return null;

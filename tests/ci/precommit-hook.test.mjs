@@ -38,10 +38,14 @@ test('pre-commit clears repository-local Git environment before repo-mutating te
 
 test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {
   const wrapper = fs.readFileSync(path.join(ROOT, 'scripts/verify_gate.sh'), 'utf8');
+  const gateCmd = wrapper.indexOf('\nGATE_CMD=(node scripts/prepush.mjs)\n');
+  const gateLabel = wrapper.indexOf('\nGATE_LABEL="${GATE_CMD[*]}"\n');
   const clearGitEnv = wrapper.indexOf('\nunset GIT_DIR');
-  const prepush = wrapper.indexOf('\nnode scripts/prepush.mjs\n');
-  const record = wrapper.indexOf('verify_gate.py" record');
+  const prepush = wrapper.indexOf('\n"${GATE_CMD[@]}"\n');
+  const record = wrapper.indexOf('verify_gate.py" record --gate "$GATE_LABEL"');
 
+  assert.ok(gateCmd >= 0, 'verify_gate.sh defines canonical GATE_CMD=(node scripts/prepush.mjs)');
+  assert.ok(gateLabel > gateCmd, 'verify_gate.sh derives GATE_LABEL from GATE_CMD');
   assert.ok(clearGitEnv >= 0, 'verify_gate.sh clears Git hook-local env before checks');
   assert.ok(prepush > clearGitEnv, 'prepush.mjs runs only after Git env isolation');
   assert.ok(record > prepush, 'verify_gate.py record runs only after prepush.mjs succeeds');
@@ -49,8 +53,15 @@ test('verify_gate.sh clears repository-local Git environment before the mirrored
 
 test('pre-push verifies tree stamps via verify_gate.py while prepush.mjs runs CI lint once', () => {
   const hook = fs.readFileSync(PREPUSH, 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.verify-gate.json'), 'utf8'));
+  const wrapper = fs.readFileSync(path.join(ROOT, manifest.wrapper), 'utf8');
   const gate = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
   assert.match(hook, /verify_gate\.py"\s+check\s+--remote-url\s+"\$2"/);
+  assert.equal(manifest.canonical_gate, 'node scripts/prepush.mjs');
+  assert.equal(manifest.wrapper, 'scripts/verify_gate.sh');
+  assert.match(wrapper, /^GATE_CMD=\(node scripts\/prepush\.mjs\)$/m);
+  assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
+  assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
   assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
   assert.doesNotMatch(hook, /^npm run lint$/m, 'avoid running the same lint gate twice');
   assert.equal(hook.includes('npm test'), false);
