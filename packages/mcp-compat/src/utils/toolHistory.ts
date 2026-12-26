@@ -134,22 +134,45 @@ class ToolHistory {
    * Always keeps at least the most recent entry, even if a single record
    * exceeds the trim target — there is no useful state below that.
    */
-  private trimHistoryFileIfTooLarge(): boolean {
-    let stats: fs.Stats;
+  private writeHistoryAtomically(payload: string): void {
+    const tmpPath = `${this.historyFile}.${process.pid}.${Date.now()}.tmp`;
     try {
-      if (!fs.existsSync(this.historyFile)) {
-        return false;
-      }
-      stats = fs.statSync(this.historyFile);
-      if (stats.size <= this.MAX_HISTORY_FILE_SIZE_BYTES) {
-        return false;
-      }
+      fs.writeFileSync(tmpPath, payload, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+      fs.renameSync(tmpPath, this.historyFile);
     } catch (error) {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {
+        // Ignore cleanup failure when temp file was never created.
+      }
+      throw error;
+    }
+  }
+
+  private trimHistoryFileIfTooLarge(): boolean {
+    let fd: number | null = null;
+    let content: string;
+    try {
+      const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
+      fd = fs.openSync(this.historyFile, openFlags);
+      const stats = fs.fstatSync(fd);
+      if (!stats.isFile() || stats.size <= this.MAX_HISTORY_FILE_SIZE_BYTES) {
+        return false;
+      }
+      content = fs.readFileSync(fd, 'utf-8');
+    } catch {
       return false;
+    } finally {
+      if (fd !== null) {
+        try {
+          fs.closeSync(fd);
+        } catch {
+          // Ignore close error.
+        }
+      }
     }
 
     try {
-      const content = fs.readFileSync(this.historyFile, 'utf-8');
       const lines = content.split('\n').filter(line => line.length > 0);
       if (lines.length === 0) {
         return false;
@@ -170,9 +193,9 @@ class ToolHistory {
       }
       kept.reverse();
 
-      fs.writeFileSync(this.historyFile, kept.join('\n') + '\n', 'utf-8');
+      this.writeHistoryAtomically(kept.join('\n') + '\n');
       return true;
-    } catch (error) {
+    } catch {
       // Trim failed; do not claim the file was changed.
       return false;
     }

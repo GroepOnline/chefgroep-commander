@@ -21,6 +21,8 @@ test('plugin packaging emits only first-party remote wiring and preserves existi
   const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
   assert.equal(manifest.name, 'chefgroep-commander');
   const compatibility = JSON.parse(fs.readFileSync(path.join(output, '.codex-plugin/plugin.json')));
+  assert.equal(compatibility.apps, undefined);
+  assert.equal(compatibility.onboardingSkill, undefined);
   assert.equal(compatibility.author.name, 'ChefGroep');
   assert.deepEqual(compatibility.interface.capabilities, ['Read', 'Write']);
   assert.deepEqual(manifest.extensions['com.openai'].interface, compatibility.interface);
@@ -92,10 +94,14 @@ test('registered OpenAI mapping is explicit and optional, never a fabricated con
   assert.equal(fs.existsSync(output), false);
   packagePlugin({ mcpUrl: 'https://commander.example/mcp', output, appId, sourceSha });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(output, '.app.json'))), {
-    apps: { commander: { id: 'asdk_app_fixture123' } },
+    apps: { commander: { id: 'asdk_app_fixture123', required: true } },
   });
   const manifest = JSON.parse(fs.readFileSync(path.join(output, 'plugin.json')));
   assert.equal(manifest.extensions['com.openai'].apps, './.app.json');
+  const client = JSON.parse(fs.readFileSync(path.join(output, '.codex-plugin/plugin.json')));
+  assert.equal(client.apps, manifest.extensions['com.openai'].apps);
+  assert.equal(client.onboardingSkill, './skills/commander-connect/SKILL.md');
+  assert.match(fs.readFileSync(path.join(output, client.onboardingSkill), 'utf8'), /machine\.devices/);
   const release = JSON.parse(fs.readFileSync(path.join(output, 'release-manifest.json')));
   assert.equal(release.git_sha, sourceSha);
   assert.equal(release.version, manifest.version);
@@ -566,4 +572,13 @@ test('packager CLI accepts explicit DCR metadata without changing other modes', 
   assert.equal(run.status, 0, run.stderr);
   const mcp = JSON.parse(fs.readFileSync(path.join(output, 'mcp.json')));
   assert.equal(mcp.mcpServers.commander.extensions['com.openai'].auth.client.mode, 'dcr');
+});
+
+test('rejects development gateway before writing a package', () => {
+  for (const host of ['commander-dev.chefgroep.online', 'COMMANDER-DEV.chefgroep.online.']) {
+    assert.throws(
+      () => packagePlugin({ mcpUrl: `https://${host}/mcp` }),
+      /development gateway/
+    );
+  }
 });
