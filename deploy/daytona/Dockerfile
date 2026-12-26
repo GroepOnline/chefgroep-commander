@@ -20,9 +20,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     iproute2=6.1.0-3 \
     util-linux=2.38.1-5+deb12u4 \
     && rm -rf /var/lib/apt/lists/*
-RUN useradd -m -s /bin/bash cua-operator \
+RUN useradd --no-log-init -m -s /bin/bash cua-operator \
     && install -d -m 0755 -o cua-operator -g cua-operator /opt/chefgroep/cua
-COPY --chown=cua-operator:cua-operator acceptance.html /opt/chefgroep/cua/acceptance.html
+COPY acceptance.html /opt/chefgroep/cua/acceptance.html
+RUN chmod 0644 /opt/chefgroep/cua/acceptance.html
 COPY smoke.sh /usr/local/bin/chefgroep-cua-smoke
 RUN chmod 0755 /usr/local/bin/chefgroep-cua-smoke
 # CDP, X11 and VNC are loopback-only; external authority is Daytona.
