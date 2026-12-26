@@ -296,6 +296,54 @@ test('ci-local preflightTools rejects mismatched actionlint, gitleaks, and zizmo
   assert.equal(parseToolVersion('gitleaks', 'v8.24.2\n'), '8.24.2');
   assert.equal(parseToolVersion('zizmor', 'zizmor 0.10.0\n'), '0.10.0');
 
+  // Reject trailing prerelease, build metadata, or extra version segments.
+  for (const bad of ['1.7.11-rc1', '1.7.11+custom', 'v1.7.11-beta.1', '1.7.11.1']) {
+    assert.equal(
+      parseToolVersion('actionlint', `${bad}\n`),
+      null,
+      `actionlint must reject suffixed version "${bad}"`
+    );
+  }
+  for (const bad of ['8.24.2-rc1', 'v8.24.2+custom', 'gitleaks version 8.24.2-dirty']) {
+    assert.equal(
+      parseToolVersion('gitleaks', `${bad}\n`),
+      null,
+      `gitleaks must reject suffixed version "${bad}"`
+    );
+  }
+  for (const bad of ['zizmor 0.10.0-rc1', 'zizmor 0.10.0+custom', 'zizmor v0.10.0-alpha.1']) {
+    assert.equal(
+      parseToolVersion('zizmor', `${bad}\n`),
+      null,
+      `zizmor must reject suffixed version "${bad}"`
+    );
+  }
+
+  const suffixedVersions = preflightTools('prepush', {
+    nodeVersion: '22.23.2',
+    run: (cmd) => {
+      if (cmd === 'actionlint')
+        return { status: 0, stdout: `${PINNED_VERSIONS.actionlint}-rc1\n`, stderr: '' };
+      if (cmd === 'gitleaks')
+        return { status: 0, stdout: `${PINNED_VERSIONS.gitleaks}+custom\n`, stderr: '' };
+      if (cmd === 'zizmor')
+        return { status: 0, stdout: `zizmor ${PINNED_VERSIONS.zizmor}-rc1\n`, stderr: '' };
+      return stubToolVersion(cmd);
+    },
+  });
+  assert.ok(
+    suffixedVersions.some((p) => p.startsWith('env/actionlint:')),
+    `expected actionlint prerelease rejection, got: ${suffixedVersions.join('; ')}`
+  );
+  assert.ok(
+    suffixedVersions.some((p) => p.startsWith('env/gitleaks:')),
+    `expected gitleaks build-metadata rejection, got: ${suffixedVersions.join('; ')}`
+  );
+  assert.ok(
+    suffixedVersions.some((p) => p.startsWith('env/zizmor:')),
+    `expected zizmor prerelease rejection, got: ${suffixedVersions.join('; ')}`
+  );
+
   const wrongVersions = preflightTools('prepush', {
     nodeVersion: '22.23.2',
     run: (cmd) => {
@@ -533,7 +581,7 @@ test('ci-local filters COMMANDER_* credentials from all gate subprocesses', (t) 
 
 test('ci-local does not block on open non-TTY stdin outside pre-push hook mode', async () => {
   let readCalled = false;
-  assert.equal(
+  assert.deepEqual(
     pushedRemoteSha({
       profile: 'quality',
       env: { CI_LOCAL_HOOK: 'pre-push' },
@@ -543,9 +591,9 @@ test('ci-local does not block on open non-TTY stdin outside pre-push hook mode',
         return '';
       },
     }),
-    null
+    []
   );
-  assert.equal(
+  assert.deepEqual(
     pushedRemoteSha({
       profile: 'prepush',
       env: {},
@@ -555,19 +603,19 @@ test('ci-local does not block on open non-TTY stdin outside pre-push hook mode',
         return '';
       },
     }),
-    null
+    []
   );
   assert.equal(readCalled, false, 'stdin must not be read outside pre-push hook mode');
 
   const sha = 'a'.repeat(40);
-  assert.equal(
+  assert.deepEqual(
     pushedRemoteSha({
       profile: 'prepush',
       env: { CI_LOCAL_HOOK: 'pre-push' },
       isTTY: false,
       readStdin: () => `refs/heads/main ${sha} refs/heads/main ${sha}\n`,
     }),
-    sha
+    [sha]
   );
 
   // Verify real subprocess with an open, never-closed non-TTY stdin pipe exits promptly.
@@ -591,4 +639,76 @@ test('ci-local does not block on open non-TTY stdin outside pre-push hook mode',
     });
   });
   assert.equal(exitCode, 1, 'should fail closed on missing tools without hanging on stdin');
+});
+
+test('ci-local validates merge-integrity for every pushed ref in multi-ref pushes', (t) => {
+  const zero = '0'.repeat(40);
+  const sha1 = 'a'.repeat(40);
+  const sha2 = 'b'.repeat(40);
+  const localSha = 'c'.repeat(40);
+
+  const multiStdin = [
+    '',
+    `refs/heads/new-branch ${localSha} refs/heads/new-branch ${zero}`,
+    `refs/heads/feat-a ${localSha} refs/heads/feat-a ${sha1}`,
+    '   ',
+    `refs/heads/feat-b ${localSha} refs/heads/feat-b ${sha2}`,
+    `refs/heads/feat-a-dup ${localSha} refs/heads/feat-a-dup ${sha1}`,
+  ].join('\n');
+
+  assert.deepEqual(
+    pushedRemoteSha({
+      profile: 'prepush',
+      env: { CI_LOCAL_HOOK: 'pre-push' },
+      isTTY: false,
+      readStdin: () => multiStdin,
+    }),
+    [sha1, sha2]
+  );
+
+  const checks = buildChecks('prepush', {
+    remotePre: [sha1, sha2],
+    workflows: ['.github/workflows/ci.yml'],
+    shellScripts: ['scripts/ci/install-ci-tool.sh'],
+  });
+  const mergeChecks = checks.filter((c) => c.cls === 'quality/merge-integrity');
+  assert.deepEqual(
+    mergeChecks.map((c) => c.cmd),
+    [
+      ['node', 'scripts/check-merge-integrity.mjs', '--pre', sha1],
+      ['node', 'scripts/check-merge-integrity.mjs', '--pre', sha2],
+    ]
+  );
+
+  // Stamped tree must still validate every pushed ref and fail if a later ref fails.
+  const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-multiref-'));
+  t.after(() => rmSync(gitDir, { recursive: true, force: true }));
+  const treeA = '1'.repeat(40);
+  const headA = '2'.repeat(40);
+  writeTreeStamp(gitDir, { tree: treeA, head: headA, profile: 'prepush' });
+
+  const checkedPres = [];
+  const stampedFailCode = runCiLocal({
+    profile: 'prepush',
+    remotePre: [sha1, sha2],
+    run: (cmd, args) => {
+      if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: '', stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
+        return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{tree}')
+        return { status: 0, stdout: `${treeA}\n`, stderr: '' };
+      if (cmd === 'node' && args[0] === 'scripts/check-merge-integrity.mjs') {
+        checkedPres.push(args[2]);
+        return { status: args[2] === sha2 ? 1 : 0, stdout: '', stderr: '' };
+      }
+      return stubToolVersion(cmd);
+    },
+    log: () => {
+      /* empty */
+    },
+  });
+  assert.equal(stampedFailCode, 1, 'stamped tree must fail when a second pushed ref fails');
+  assert.deepEqual(checkedPres, [sha1, sha2]);
 });

@@ -63,22 +63,28 @@ export function parsePushLine(line) {
 
 export function parseToolVersion(tool, text) {
   const firstLine = String(text ?? '')
-    .split('\n')[0]
+    .split(/\r?\n/)[0]
     .trim();
   if (!firstLine) return null;
   if (tool === 'actionlint') {
-    const match = /^v?(\d+\.\d+\.\d+)\b/.exec(firstLine);
+    const match = /^v?(\d+\.\d+\.\d+)(?=$|\s)/.exec(firstLine);
     return match ? match[1] : null;
   }
   if (tool === 'gitleaks') {
-    const match = /^(?:gitleaks(?:\s+version)?\s+)?v?(\d+\.\d+\.\d+)\b/i.exec(firstLine);
+    const match = /^(?:gitleaks(?:\s+version)?\s+)?v?(\d+\.\d+\.\d+)(?=$|\s)/i.exec(firstLine);
     return match ? match[1] : null;
   }
   if (tool === 'zizmor') {
-    const match = /^zizmor\s+v?(\d+\.\d+\.\d+)\b/i.exec(firstLine);
+    const match = /^zizmor\s+v?(\d+\.\d+\.\d+)(?=$|\s)/i.exec(firstLine);
     return match ? match[1] : null;
   }
   return null;
+}
+
+function normalizeRemotePres(remotePre) {
+  if (!remotePre) return [];
+  const items = Array.isArray(remotePre) ? remotePre : [remotePre];
+  return [...new Set(items.filter((sha) => typeof sha === 'string' && sha.length > 0))];
 }
 
 export function pushedRemoteSha({
@@ -88,13 +94,19 @@ export function pushedRemoteSha({
   readStdin = () => readFileSync(0, 'utf8'),
 } = {}) {
   if (profile !== 'prepush' || env?.CI_LOCAL_HOOK !== 'pre-push' || isTTY) {
-    return null;
+    return [];
   }
   try {
-    const line = String(readStdin()).split('\n').find(Boolean) ?? '';
-    return parsePushLine(line);
+    const shas = new Set();
+    for (const rawLine of String(readStdin()).split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const sha = parsePushLine(line);
+      if (sha) shas.add(sha);
+    }
+    return [...shas];
   } catch (err) {
-    return err ? null : null;
+    return err ? [] : [];
   }
 }
 
@@ -495,15 +507,22 @@ export function buildChecks(
   if (profile === 'quality') return qualityChecks;
   if (profile === 'security') return securityChecks;
 
+  const remotePres = normalizeRemotePres(remotePre);
+  const mergeIntegrityChecks =
+    remotePres.length > 0
+      ? remotePres.map((sha) => ({
+          cls: 'quality/merge-integrity',
+          cmd: ['node', 'scripts/check-merge-integrity.mjs', '--pre', sha],
+        }))
+      : [
+          {
+            cls: 'quality/merge-integrity',
+            cmd: ['node', 'scripts/check-merge-integrity.mjs'],
+          },
+        ];
+
   return [
-    {
-      cls: 'quality/merge-integrity',
-      cmd: [
-        'node',
-        'scripts/check-merge-integrity.mjs',
-        ...(remotePre ? ['--pre', remotePre] : []),
-      ],
-    },
+    ...mergeIntegrityChecks,
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
     {
       cls: 'readiness/version-tag-ownership',
@@ -560,10 +579,11 @@ export function runCiLocal({
   const profile = forcedProfile || parsed.profile;
   const isLocalFullGate = profile === 'prepush' || profile === 'all';
   const isolatedGateEnv = testEnv(env);
-  const remotePre =
+  const remotePres = normalizeRemotePres(
     explicitRemotePre !== undefined
       ? explicitRemotePre
-      : parsed.remotePre || pushedRemoteSha({ profile, env });
+      : parsed.remotePre || pushedRemoteSha({ profile, env })
+  );
 
   let gitState = null;
   if (isLocalFullGate) {
@@ -582,11 +602,11 @@ export function runCiLocal({
     if (gitState && !parsed.noStamp) {
       const stamp = readTreeStamp(gitState.gitDir);
       if (stamp && stamp.tree === gitState.tree && stamp.head === gitState.head) {
-        if (remotePre) {
+        for (const preSha of remotePres) {
           log(
-            `ci-local: quality/merge-integrity -> node scripts/check-merge-integrity.mjs --pre ${remotePre}`
+            `ci-local: quality/merge-integrity -> node scripts/check-merge-integrity.mjs --pre ${preSha}`
           );
-          const mergeRes = run('node', ['scripts/check-merge-integrity.mjs', '--pre', remotePre], {
+          const mergeRes = run('node', ['scripts/check-merge-integrity.mjs', '--pre', preSha], {
             cwd,
             env: isolatedGateEnv,
             stdio,
@@ -596,7 +616,7 @@ export function runCiLocal({
               [
                 {
                   class: 'quality/merge-integrity',
-                  detail: 'merge-integrity failed on stamped tree',
+                  detail: `merge-integrity failed on stamped tree (--pre ${preSha})`,
                 },
               ],
               { cwd, env: isolatedGateEnv, run }
@@ -625,7 +645,7 @@ export function runCiLocal({
     return 1;
   }
 
-  const checks = buildChecks(profile, { cwd, remotePre });
+  const checks = buildChecks(profile, { cwd, remotePre: remotePres });
   const needsAuditNpm = checks.some((check) => check.useAuditNpm);
   let auditEnv = isolatedGateEnv;
   if (needsAuditNpm) {
