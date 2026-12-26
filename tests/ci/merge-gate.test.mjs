@@ -400,10 +400,43 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   const auditChecker = fs.readFileSync(path.join(ROOT, 'scripts/ci/npm-audit-check.mjs'), 'utf8');
   assert.match(auditChecker, /'audit', '--json', '--audit-level=high'/);
   assert.match(workflow, /node --test tests\/ci\/dependency-audit-provenance.test.mjs/);
+  assert.doesNotMatch(
+    workflow,
+    /--package-lock=false/,
+    'CI must not install tools without a committed package-lock.json'
+  );
   assert.match(
     workflow,
-    /--prefix "\$RUNNER_TEMP\/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11\.9\.0/
+    /cp scripts\/ci\/audit-npm\/package\.json scripts\/ci\/audit-npm\/package-lock\.json "\$RUNNER_TEMP\/commander-audit-npm\/"/
   );
+  assert.match(
+    workflow,
+    /npm ci --prefix "\$RUNNER_TEMP\/commander-audit-npm" --ignore-scripts --no-audit --no-fund/
+  );
+  const auditNpmLock = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'scripts/ci/audit-npm/package-lock.json'), 'utf8')
+  );
+  assert.equal(auditNpmLock.packages['node_modules/npm']?.version, '11.9.0');
+  assert.match(
+    auditNpmLock.packages['node_modules/npm']?.integrity ?? '',
+    /^sha(256|384|512)-/,
+    'audit-npm lockfile must record an integrity digest for node_modules/npm'
+  );
+  for (const [pkgPath, pkg] of Object.entries(auditNpmLock.packages)) {
+    if (pkgPath === '') continue;
+    if (pkg.inBundle) {
+      assert.ok(
+        pkgPath.startsWith('node_modules/npm/node_modules/'),
+        `bundled package ${pkgPath} must live under integrity-pinned node_modules/npm`
+      );
+      continue;
+    }
+    assert.match(
+      pkg.integrity ?? '',
+      /^sha(256|384|512)-/,
+      `audit-npm lockfile package ${pkgPath} must record an integrity digest`
+    );
+  }
   assert.match(
     workflow,
     /export PATH="\$RUNNER_TEMP\/commander-audit-npm\/node_modules\/\.bin:\$PATH"/
