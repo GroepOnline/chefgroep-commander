@@ -9,9 +9,12 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CANON = ROOT / ".cursor/skills/chefgroep-arena"
-# Worktrees live in <repo>/worktrees/<purpose> (the retired ~/worktrees root is
-# a sentinel file). Point ARENA_WORKTREES_ROOT elsewhere to audit another host.
-WORKTREES_ROOT = pathlib.Path(os.environ.get("ARENA_WORKTREES_ROOT", ROOT / "worktrees"))
+# Linked worktrees live beside the checkout under ../worktrees/chefgroep-commander/
+# (never nested inside the product checkout; the retired ~/worktrees root is a
+# sentinel file). Point ARENA_WORKTREES_ROOT elsewhere to audit another host.
+WORKTREES_ROOT = pathlib.Path(
+    os.environ.get("ARENA_WORKTREES_ROOT", ROOT.parent / "worktrees" / "chefgroep-commander")
+)
 GLOB = "*/.cursor/skills/chefgroep-arena"
 
 # Behaviour-defining files only. Metadata added after the PR snapshots

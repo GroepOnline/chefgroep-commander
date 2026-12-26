@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -188,14 +189,21 @@ export async function launcherIdentity(activatedPath, command) {
   const expected = path.join(root, 'packages/mcp-compat/bin/commander-stdio.mjs');
   const actual = await fs.realpath(command);
   if (actual !== expected) throw new Error('launcher_not_from_activated_release');
-  const stat = await fs.stat(actual);
-  if (!stat.isFile() || !(stat.mode & 0o111)) throw new Error('launcher_not_executable');
+  const handle = await fs.open(actual, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  let launcherBytes;
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile() || !(stat.mode & 0o111)) throw new Error('launcher_not_executable');
+    launcherBytes = await handle.readFile();
+  } finally {
+    await handle.close();
+  }
   const pkg = JSON.parse(
     await fs.readFile(path.join(root, 'packages/mcp-compat/package.json'), 'utf8')
   );
   if (pkg.name !== '@chefgroep/mcp-compat' || !/^\d+\.\d+\.\d+$/.test(pkg.version))
     throw new Error('launcher_package_identity_invalid');
-  return { path: actual, sha256: digest(await fs.readFile(actual)), version: pkg.version };
+  return { path: actual, sha256: digest(launcherBytes), version: pkg.version };
 }
 
 function validate(options) {

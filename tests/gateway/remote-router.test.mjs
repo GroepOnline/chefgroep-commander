@@ -987,3 +987,22 @@ test('unauthenticated machine.run does not remote-forward when gateway auth is r
     await gateway.close();
   }
 });
+
+test('device routes accept HTTP on IPv6 loopback [::1] and still reject non-loopback IPv6 HTTP', () => {
+  assert.deepEqual(
+    parseDeviceRoutes('{"dev_v6":"http://[::1]:18791/","dev_v6_default":"http://[::1]"}'),
+    {
+      dev_v6: 'http://[::1]:18791',
+      dev_v6_default: 'http://[::1]',
+    },
+  );
+  const router = new RemoteDeviceRouter({
+    routes: { dev_v6: 'http://[::1]:18791' },
+    fetchImpl: async () => new Response('{}'),
+  });
+  assert.equal(router.routeFor('dev_v6'), 'http://[::1]:18791');
+  assert.throws(
+    () => parseDeviceRoutes('{"dev_remote_v6":"http://[2001:db8::1]:18791"}'),
+    (err) => err instanceof RemoteRouteError && err.code === 'INVALID_ROUTE',
+  );
+});

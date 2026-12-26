@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -146,44 +146,56 @@ async function assertOutputAbsent(outputPath) {
   throw new ScreenCaptureError('refusing to overwrite an existing screenshot path', 'OUTPUT_EXISTS');
 }
 
-async function sha256File(filePath) {
-  const hash = crypto.createHash('sha256');
-  for await (const chunk of createReadStream(filePath)) hash.update(chunk);
-  return hash.digest('hex');
-}
-
 async function metadataFor(filePath, backend) {
-  const stat = await fs.lstat(filePath);
-  if (!stat.isFile() || stat.isSymbolicLink()) {
-    throw new ScreenCaptureError('screen helper did not produce a regular file', 'INVALID_CAPTURE_FILE');
-  }
-  if (stat.size < PNG_SIGNATURE.length || stat.size > MAX_CAPTURE_FILE_BYTES) {
-    throw new ScreenCaptureError(
-      `captured image size ${stat.size} is outside the allowed range`,
-      'INVALID_CAPTURE_SIZE',
-      { bytes: stat.size, max_bytes: MAX_CAPTURE_FILE_BYTES },
-    );
-  }
-  const handle = await fs.open(filePath, 'r');
+  const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+  let handle;
   try {
+    handle = await fs.open(filePath, openFlags);
+  } catch (err) {
+    if (err?.code === 'ELOOP') {
+      throw new ScreenCaptureError('screen helper did not produce a regular file', 'INVALID_CAPTURE_FILE');
+    }
+    throw err;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) {
+      throw new ScreenCaptureError('screen helper did not produce a regular file', 'INVALID_CAPTURE_FILE');
+    }
+    if (stat.size < PNG_SIGNATURE.length || stat.size > MAX_CAPTURE_FILE_BYTES) {
+      throw new ScreenCaptureError(
+        `captured image size ${stat.size} is outside the allowed range`,
+        'INVALID_CAPTURE_SIZE',
+        { bytes: stat.size, max_bytes: MAX_CAPTURE_FILE_BYTES },
+      );
+    }
     const signature = Buffer.alloc(PNG_SIGNATURE.length);
     await handle.read(signature, 0, signature.length, 0);
     if (!signature.equals(PNG_SIGNATURE)) {
       throw new ScreenCaptureError('screen helper output is not a PNG', 'INVALID_CAPTURE_FORMAT');
     }
+    const hash = crypto.createHash('sha256');
+    const chunk = Buffer.alloc(64 * 1024);
+    let offset = 0;
+    while (true) {
+      const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
+      if (bytesRead === 0) break;
+      hash.update(chunk.subarray(0, bytesRead));
+      offset += bytesRead;
+    }
+    if (process.platform !== 'win32') await handle.chmod(0o600);
+    return {
+      ok: true,
+      backend,
+      mime_type: 'image/png',
+      path: filePath,
+      bytes: stat.size,
+      sha256: hash.digest('hex'),
+      captured_at: new Date().toISOString(),
+    };
   } finally {
     await handle.close();
   }
-  if (process.platform !== 'win32') await fs.chmod(filePath, 0o600);
-  return {
-    ok: true,
-    backend,
-    mime_type: 'image/png',
-    path: filePath,
-    bytes: stat.size,
-    sha256: await sha256File(filePath),
-    captured_at: new Date().toISOString(),
-  };
 }
 
 async function capturePortal(outputPath, options = {}) {

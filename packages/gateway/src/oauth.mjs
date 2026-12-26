@@ -103,7 +103,8 @@ async function loadJwks(options) {
   const jwksUrl = httpsUrl(options.jwksUrl, 'OAuth JWKS URL');
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? 3000;
-  const response = await fetchImpl(jwksUrl.href, {
+  const safeJwksEndpoint = `${jwksUrl.origin}${jwksUrl.pathname}`;
+  const response = await fetchImpl(safeJwksEndpoint, {
     method: 'GET',
     redirect: 'error',
     signal: AbortSignal.timeout(timeoutMs),
@@ -285,7 +286,8 @@ export function createOAuthAuthenticator(options) {
   const introspectRemote = async (token) => {
     let result;
     try {
-      const response = await fetchImpl(introspection.href, {
+      const safeIntrospectionEndpoint = `${introspection.origin}${introspection.pathname}`;
+      const response = await fetchImpl(safeIntrospectionEndpoint, {
         method: 'POST',
         redirect: 'error',
         signal: AbortSignal.timeout(timeoutMs),

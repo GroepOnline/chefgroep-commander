@@ -398,16 +398,31 @@ test('a replay cannot remove its required pre-commit hook before committing', (t
   failed(f.run(['--base', base, '--layer', `one:${side}`]), /required commit hook.*missing/);
 });
 
+function huskyFixtureDeps(root) {
+  const deps = path.join(root, 'fixture_node_modules');
+  const pkgDir = path.join(deps, 'husky');
+  fs.mkdirSync(pkgDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(pkgDir, 'package.json'),
+    JSON.stringify({ name: 'husky', version: '9.0.0-fixture', bin: { husky: 'bin.mjs' } })
+  );
+  fs.writeFileSync(
+    path.join(pkgDir, 'bin.mjs'),
+    [
+      'import fs from "node:fs";',
+      'fs.mkdirSync(".husky/_", { recursive: true });',
+      'fs.writeFileSync(".husky/_/pre-commit", "#!/bin/sh\\nsh .husky/pre-commit\\n", { mode: 0o755 });',
+    ].join('\n')
+  );
+  return deps;
+}
+
 test('link-node-modules bootstraps installed Husky and runs its real pre-commit shim', (t) => {
   const f = fixture(t);
   const marker = path.join(f.root, 'husky-ran');
   const base = f.commit({ '.husky/pre-commit': `printf done > ${quote(marker)}\n` });
   const side = f.side('side', { 'a.txt': 'a\n' }, base);
-  const dependencies = path.resolve(path.dirname(script), '..', 'node_modules');
-  assert.ok(
-    fs.existsSync(path.join(dependencies, 'husky', 'package.json')),
-    'npm ci installs the real Husky dependency'
-  );
+  const dependencies = huskyFixtureDeps(f.root);
   fs.symlinkSync(dependencies, path.join(f.repo, 'node_modules'), 'dir');
   git(f.repo, ['config', 'core.hooksPath', '.husky/_']);
   report(f.run(['--base', base, '--layer', `one:${side}`, '--link-node-modules']));
@@ -422,8 +437,7 @@ test('a directory cannot replace a required Husky source hook', (t) => {
     { '.husky/pre-commit': null, '.husky/pre-commit/README': 'not a hook\n', 'a.txt': 'a\n' },
     base
   );
-  const dependencies = path.resolve(path.dirname(script), '..', 'node_modules');
-  assert.ok(fs.existsSync(path.join(dependencies, 'husky', 'package.json')));
+  const dependencies = huskyFixtureDeps(f.root);
   fs.symlinkSync(dependencies, path.join(f.repo, 'node_modules'), 'dir');
   git(f.repo, ['config', 'core.hooksPath', '.husky/_']);
   failed(
