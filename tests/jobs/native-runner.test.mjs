@@ -502,6 +502,112 @@ process.exit(9);
   }
 );
 
+test(
+  'runWithCommanderdClient awaits job_exit with zero snapshot polls and handles timeout and crash',
+  { timeout: 15_000 },
+  async () => {
+    const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-exit-events-'));
+    let client;
+    try {
+      const binary = path.join(cwd, 'fake-event-supervise.cjs');
+      const actionsFile = path.join(cwd, 'actions.jsonl');
+      await fs.writeFile(
+        binary,
+        `#!${process.execPath}
+const fs = require('node:fs');
+const readline = require('node:readline');
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-evt', reconcile: {}, events: ['job_exit'] }) + '\\n');
+const jobs = new Map();
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const req = JSON.parse(line);
+  fs.appendFileSync(${JSON.stringify(actionsFile)}, JSON.stringify(req.action) + '\\n');
+  if (req.action === 'spawn') {
+    const snap = {
+      device_id: 'dev-evt',
+      session_id: req.session_id,
+      job_id: req.job_id,
+      pid: 5001,
+      pgid: 5001,
+      state: 'running',
+      exit_code: null,
+      signal: null,
+      stdout: '',
+      stderr: '',
+      stdout_cursor: 0,
+      stderr_cursor: 0,
+    };
+    jobs.set(req.job_id, snap);
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, snapshot: snap }) + '\\n');
+    if (req.job_id === 'job-event-ok') {
+      setTimeout(() => {
+        const done = { ...snap, state: 'exited', exit_code: 0, stdout: 'streamed-out', stderr: 'streamed-err', stdout_cursor: 12, stderr_cursor: 12 };
+        jobs.set(req.job_id, done);
+        process.stdout.write(JSON.stringify({ event: 'job_exit', job_id: req.job_id, snapshot: done }) + '\\n');
+      }, 60);
+    }
+    return;
+  }
+  if (req.action === 'stdin_close') {
+    const snap = jobs.get(req.job_id);
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, snapshot: snap }) + '\\n');
+    return;
+  }
+  if (req.action === 'cancel') {
+    const snap = { ...jobs.get(req.job_id), state: 'cancelled', signal: '15' };
+    jobs.set(req.job_id, snap);
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, snapshot: snap }) + '\\n');
+    process.stdout.write(JSON.stringify({ event: 'job_exit', job_id: req.job_id, snapshot: snap }) + '\\n');
+    return;
+  }
+  if (req.action === 'shutdown') {
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, cancelled_jobs: 0 }) + '\\n');
+    process.exit(0);
+  }
+  process.stdout.write(JSON.stringify({ id: req.id, ok: false, error: 'unexpected action ' + req.action }) + '\\n');
+});
+`,
+        { mode: 0o700 }
+      );
+      client = new CommanderdClient({
+        commanderdPath: binary,
+        statePath: path.join(cwd, 'runtime.json'),
+        deviceId: 'dev-evt',
+      });
+
+      const okResult = await runWithCommanderdClient({
+        client,
+        prepared: { ...preparedRun(cwd), job_id: 'job-event-ok' },
+        timeoutMs: 2_000,
+        host: 'dev-evt',
+      });
+      assert.equal(okResult.status, 'exited');
+      assert.equal(okResult.stdout, 'streamed-out');
+      assert.equal(okResult.stderr, 'streamed-err');
+      assert.equal(client.exitWaiters.size, 0);
+
+      const timeoutResult = await runWithCommanderdClient({
+        client,
+        prepared: { ...preparedRun(cwd), job_id: 'job-event-timeout' },
+        timeoutMs: 50,
+        host: 'dev-evt',
+      });
+      assert.equal(timeoutResult.status, 'timeout');
+      assert.equal(client.exitWaiters.size, 0);
+
+      const actions = (await fs.readFile(actionsFile, 'utf8')).trim().split('\n').map(JSON.parse);
+      assert.equal(
+        actions.includes('snapshot'),
+        false,
+        `active job waits must never fall back to snapshot polling; saw actions: ${JSON.stringify(actions)}`
+      );
+      assert.deepEqual(actions, ['spawn', 'stdin_close', 'spawn', 'stdin_close', 'cancel']);
+    } finally {
+      await client?.close();
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  }
+);
+
 test('runWithCommanderdClient polls metadata-only while running and fetches full output once at exit', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-meta-poll-'));
   const prepared = preparedRun(cwd);
