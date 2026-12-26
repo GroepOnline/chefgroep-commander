@@ -501,9 +501,15 @@ test('runWithCommanderdClient polls metadata-only while running and fetches full
   const snapshotCalls = [];
   let pollCount = 0;
   const client = {
-    async spawn() {},
-    async writeStdin() {},
-    async closeStdin() {},
+    async spawn() {
+      /* empty */
+    },
+    async writeStdin() {
+      /* empty */
+    },
+    async closeStdin() {
+      /* empty */
+    },
     async snapshot(jobId, options) {
       snapshotCalls.push({ jobId, includeOutput: options?.includeOutput });
       pollCount += 1;
