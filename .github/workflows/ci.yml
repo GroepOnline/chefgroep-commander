@@ -209,7 +209,10 @@ jobs:
           git cat-file -e "${BASE_SHA}^{commit}"
           git diff --check "$BASE_SHA" "$HEAD_SHA"
       - name: Workflow lint
-        run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
+        shell: bash
+        run: |
+          shopt -s nullglob
+          actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml .github/workflows/*.yaml
       - name: Repository hygiene guardrail
         run: node scripts/ci/check-repo-hygiene.mjs
       - name: Verify gate wiring
