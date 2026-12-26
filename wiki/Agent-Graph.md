@@ -1,6 +1,6 @@
 # Generated agent, tool and CI graph
 
-> Generated from source; do not edit manually. SHA-256 input fingerprint: `3ae1bc00809fafac5a138fc7326103681085d5ac8850ddd88032b904734ae5ca`. Source files: 178. Direct-import test files: 236.
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `4bc3f5f4e1636815a9665da28c60d1f560a2d427f6045e6bd89edf727a4cbb20`. Source files: 178. Direct-import test files: 236.
 
 ## Client and agent entrypoints
 
