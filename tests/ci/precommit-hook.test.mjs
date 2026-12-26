@@ -368,14 +368,15 @@ with tempfile.TemporaryDirectory() as work:
   );
 });
 
-test('scan-staged-secrets.sh scopes test-file allowlist to synthetic/pinned values and verify_gate validates configured ci_script', () => {
+test('scan-staged-secrets.sh requires per-token allowlist marker and verify_gate validates configured ci_script', () => {
   runPy(
     'staged scanner / verify_gate synced regression test',
     `
 scanner = pathlib.Path("scripts/scan-staged-secrets.sh").resolve()
 allow_marker = "".join(("allowlist", " secret"))
+gitleaks_marker = "".join(("gitleaks", ":allow"))
 real_token = "".join(("ghp_", "9kLmNpQrStUvWxYz", "1234567890AbCdEfGhIj"))
-synthetic_token = "".join(("AKIA", "IOSFODNN7EXAMPLE"))
+example_token = "".join(("ghp_example", "9kLmNpQrStUvWxYz", "1234567890AbC"))
 with tempfile.TemporaryDirectory() as tmp:
     repo = pathlib.Path(tmp) / "repo"
     repo.mkdir()
@@ -383,15 +384,22 @@ with tempfile.TemporaryDirectory() as tmp:
     env = no_gitleaks_env(tmp)
     (repo / "tests").mkdir()
     tfile = repo / "tests" / "fixture.test.js"
-    tfile.write_text(f"const a = '{synthetic_token}', b = '{real_token}'; // {allow_marker}\\n", encoding="utf-8")
+    for marker in (allow_marker, gitleaks_marker):
+        tfile.write_text(f"const a = '{example_token}'; // {marker}\\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
+        res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+        assert res.returncode == 1 and "tests/fixture.test.js:1" in res.stderr and example_token not in res.stderr, res.stderr
+
+    tfile.write_text(f"const a = '{example_token}', b = '{real_token}'; // {allow_marker}:{example_token}\\n", encoding="utf-8")
     subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
     res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
     assert res.returncode == 1 and "tests/fixture.test.js:1" in res.stderr and real_token not in res.stderr, res.stderr
 
-    tfile.write_text(f"const a = '{synthetic_token}'; // {allow_marker}\\n", encoding="utf-8")
-    subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
-    res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
-    assert res.returncode == 0, res.stdout + res.stderr
+    for marker in (allow_marker, gitleaks_marker):
+        tfile.write_text(f"const a = '{example_token}'; // {marker}:{example_token}\\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
+        res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+        assert res.returncode == 0, res.stdout + res.stderr
 
 vg = load_mod("verify_gate_ci_rel_test", "scripts/verify_gate.py")
 with tempfile.TemporaryDirectory() as tmp:

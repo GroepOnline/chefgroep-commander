@@ -40,7 +40,6 @@ fi
 # 3. 12-family regex fallback on added staged diff lines (with token boundary on sk-).
 pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----|(AKIA|ASIA)[0-9A-Z]{16}|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|(^|[^A-Za-z0-9_-])sk_(live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"
 redact_pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----|(AKIA|ASIA)[0-9A-Z]{16}|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|sk_(live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-synthetic_value_pattern="(example|dummy|fake|placeholder|redacted|not-a-secret|testonly|0{8,}|1{8,}|9{8,}|a{8,}|x{8,})"
 
 diff_out="$(git -c core.quotePath=false diff --cached --no-color --no-renames -U0)"
 raw_hits="$(printf '%s\n' "$diff_out" \
@@ -73,7 +72,7 @@ if [[ -n "$raw_hits" ]]; then
   while IFS=$'\t' read -r hit_file hit_line hit_is_test hit_content; do
     [[ -z "$hit_file" || -z "$hit_line" ]] && continue
     has_marker=0
-    if [[ "$hit_is_test" == "1" && "$hit_content" =~ allowlist\ secret|gitleaks:allow ]]; then
+    if [[ "$hit_is_test" == "1" && "$hit_content" =~ allowlist\ secret:|gitleaks:allow: ]]; then
       has_marker=1
     fi
     has_unexempt_secret=0
@@ -87,9 +86,9 @@ if [[ -n "$raw_hits" ]]; then
         token="${token:1}"
       fi
       if [[ "$has_marker" == "1" ]]; then
-        if [[ "$token" =~ $synthetic_value_pattern ]] \
-          || [[ "$hit_content" == *"allowlist secret:${token}"* ]] \
-          || [[ "$hit_content" == *"gitleaks:allow:${token}"* ]]; then
+        padded="${hit_content} "
+        if [[ "$padded" == *"allowlist secret:${token}"[[:space:]]* ]] \
+          || [[ "$padded" == *"gitleaks:allow:${token}"[[:space:]]* ]]; then
           continue
         fi
       fi
@@ -107,7 +106,7 @@ if [[ -n "$raw_hits" ]]; then
   if [[ -n "$reported_hits" ]]; then
     echo "possible secret in staged changes (file:line):" >&2
     printf '%s' "$reported_hits" >&2
-    echo "remove it, or (in test/fixture/mock files only, for synthetic/pinned values) add: allowlist secret" >&2
+    echo "remove it, or (in test/fixture/mock files only) pin the value with: allowlist secret:<token> or gitleaks:allow:<token>" >&2
     exit 1
   fi
 fi
