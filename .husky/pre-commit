@@ -19,7 +19,10 @@ node scripts/generate-agent-graph.mjs --check
 git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
 
 # Run shared staged secret, whitespace, and token-limit gates while GIT_INDEX_FILE is active.
-npx --no-install chefgroep-staged-gates staged
+staged_gates_tmp="$(mktemp -d)"
+trap 'rm -rf "${staged_gates_tmp:-}"' EXIT
+tar -xzf tools/staged-gates/groeponline-staged-gates-1.0.0.tgz -C "$staged_gates_tmp"
+node "$staged_gates_tmp/package/bin/chefgroep-staged-gates.mjs" staged
 
 # Git exports repository-local GIT_* variables to hooks. Clear them before the
 # full suite because several tests intentionally create/rename fixture repos;
