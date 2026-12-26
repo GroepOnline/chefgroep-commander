@@ -24,7 +24,7 @@ import { LOCAL_ACTION_DISABLED, LocalActionRejection, executeLocalCommand } from
 
 const emptyInput = z.object({}).strict();
 const localActionInput = emptyInput;
-const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', '::1', 'localhost']);
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 
 // Pendo MCP Agent Analytics is closed beta. This is a fail-closed preflight,
@@ -55,9 +55,27 @@ export function pendoMcpAnalyticsReadiness(env = {}) {
 }
 
 
+function normalizeHostname(hostname) {
+  return hostname.replace(/^\[|\]$/g, '').toLowerCase();
+}
+
 function isLoopbackRequest(request) {
   try {
-    return LOOPBACK_HOSTNAMES.has(new URL(request.url).hostname);
+    return LOOPBACK_HOSTNAMES.has(normalizeHostname(new URL(request.url).hostname));
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedMcpOrigin(request, requestUrl) {
+  const origin = request.headers.get('origin');
+  if (origin === null) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.origin !== origin) return false;
+    if (parsed.protocol !== requestUrl.protocol) return false;
+    if (!LOOPBACK_HOSTNAMES.has(normalizeHostname(parsed.hostname))) return false;
+    return parsed.host.toLowerCase() === requestUrl.host.toLowerCase();
   } catch {
     return false;
   }
@@ -160,11 +178,40 @@ export function createCommanderMcpServer() {
 
 const mcpHandler = createMcpHandler(createCommanderMcpServer);
 
-function jsonRpc(status, payload) {
+function jsonRpc(status, payload, extraHeaders = {}) {
   return Response.json(payload, {
     status,
-    headers: { 'cache-control': 'no-store' },
+    headers: { 'cache-control': 'no-store', ...extraHeaders },
   });
+}
+
+function chefAuthErrorResponse(error, id = null) {
+  const headers =
+    error.status === 401 || error.status === 403
+      ? { 'www-authenticate': error.challenge || 'Bearer' }
+      : {};
+  return jsonRpc(
+    error.status,
+    {
+      jsonrpc: '2.0',
+      id,
+      error: {
+        code: error.status === 403 ? -32003 : -32001,
+        message: error.message,
+      },
+    },
+    headers
+  );
+}
+
+function isLocalActionCall(entry) {
+  return Boolean(
+    entry &&
+      typeof entry === 'object' &&
+      !Array.isArray(entry) &&
+      entry.method === 'tools/call' &&
+      entry.params?.name === 'local_action'
+  );
 }
 
 async function localActionResponse(request, rpc, env) {
@@ -184,14 +231,7 @@ async function localActionResponse(request, rpc, env) {
       });
     }
     if (error instanceof ChefAuthError) {
-      return jsonRpc(error.status, {
-        jsonrpc: '2.0',
-        id,
-        error: {
-          code: error.status === 403 ? -32003 : -32001,
-          message: error.message,
-        },
-      });
+      return chefAuthErrorResponse(error, id);
     }
     return jsonRpc(200, {
       jsonrpc: '2.0',
@@ -221,6 +261,9 @@ export async function workerFetch(request, env, ctx) {
         headers: { allow: 'POST' },
       });
     }
+    if (!isAllowedMcpOrigin(request, url)) {
+      return new Response('Forbidden', { status: 403 });
+    }
     const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
     if (mediaType !== 'application/json') {
       return new Response('Unsupported Media Type', { status: 415 });
@@ -235,8 +278,28 @@ export async function workerFetch(request, env, ctx) {
     } catch {
       rpc = null;
     }
-    if (rpc && rpc.method === 'tools/call' && rpc.params?.name === 'local_action') {
+    if (isLocalActionCall(rpc)) {
       return localActionResponse(request, rpc, env);
+    }
+    if (Array.isArray(rpc)) {
+      const localActionEntry = rpc.find(isLocalActionCall);
+      if (localActionEntry) {
+        try {
+          await requireExecuteIdentity(request.headers.get('authorization'), env);
+        } catch (error) {
+          if (error instanceof ChefAuthError) {
+            return chefAuthErrorResponse(error, localActionEntry.id ?? null);
+          }
+          return jsonRpc(200, {
+            jsonrpc: '2.0',
+            id: localActionEntry.id ?? null,
+            result: {
+              isError: true,
+              content: [{ type: 'text', text: 'local_action failed' }],
+            },
+          });
+        }
+      }
     }
     if (pendoMcpAnalyticsReadiness(env).requested) {
       return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {

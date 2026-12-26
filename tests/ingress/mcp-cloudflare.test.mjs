@@ -8,6 +8,7 @@ import {
   SERVER_VERSION,
   surfaceHealth,
 } from '../../packages/mcp-cloudflare/src/contract.mjs';
+import { createChefGroepAuthenticator } from '../../packages/mcp-cloudflare/src/chef-auth.mjs';
 import { LOCAL_ACTION_DISABLED } from '../../packages/mcp-cloudflare/src/local-action.mjs';
 import {
   MCP_MAX_REQUEST_BYTES,
@@ -76,15 +77,21 @@ function bearer(scope = 'commander:read commander:execute', claims = {}) {
   return `Bearer ${token}`;
 }
 
-async function postMcp(body, contentType = 'application/json', { authorization, env = {} } = {}) {
+async function postMcp(
+  body,
+  contentType = 'application/json',
+  { authorization, env = {}, url = 'http://127.0.0.1:8788/mcp', origin } = {}
+) {
+  const parsedUrl = new URL(url);
   const headers = {
-    host: HOST,
+    host: parsedUrl.host,
     'content-type': contentType,
     accept: 'application/json, text/event-stream',
   };
   if (authorization) headers.authorization = authorization;
+  if (origin !== undefined) headers.origin = origin;
   const response = await workerFetch(
-    new Request('http://127.0.0.1:8788/mcp', {
+    new Request(url, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
@@ -93,7 +100,11 @@ async function postMcp(body, contentType = 'application/json', { authorization, 
     {}
   );
   const text = await response.text();
-  return { response, text, message: parseRpc(text, response.headers.get('content-type')) };
+  return {
+    response,
+    text,
+    message: text ? parseRpc(text, response.headers.get('content-type')) : null,
+  };
 }
 
 test('gateway contract is the documented loopback bind and carries no secrets', () => {
@@ -420,4 +431,225 @@ test('local_action has no command or arbitrary action input in discovery', async
   ).inputSchema;
   assert.deepEqual(schema.properties, {});
   assert.equal(schema.additionalProperties, false);
+});
+
+test('JSON-RPC batches invoking local_action require ChefGroep Auth before reaching mcpHandler', async () => {
+  const sentinel = 'batch-bypass-sentinel';
+  const pureBatch = [
+    {
+      jsonrpc: '2.0',
+      id: 21,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: { command: `printf ${sentinel}` } },
+    },
+  ];
+  const mixedBatch = [
+    { jsonrpc: '2.0', id: 22, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: 23,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+
+  const unconfigured = await postMcp(pureBatch);
+  assert.equal(unconfigured.response.status, 401);
+  assert.equal(unconfigured.response.headers.get('www-authenticate'), 'Bearer');
+  assert.equal(unconfigured.text.includes(sentinel), false);
+
+  const missingToken = await postMcp(mixedBatch, 'application/json', { env: authEnv() });
+  assert.equal(missingToken.response.status, 401);
+  assert.match(
+    missingToken.response.headers.get('www-authenticate') || '',
+    /^Bearer resource_metadata="https:\/\/commander\.test\/\.well-known\/oauth-protected-resource\/mcp", error="invalid_token"$/
+  );
+  assert.equal(missingToken.message.id, 23);
+
+  const readOnly = await postMcp(mixedBatch, 'application/json', {
+    authorization: bearer('commander:read'),
+    env: authEnv(),
+  });
+  assert.equal(readOnly.response.status, 403);
+  assert.match(
+    readOnly.response.headers.get('www-authenticate') || '',
+    /^Bearer resource_metadata="https:\/\/commander\.test\/\.well-known\/oauth-protected-resource\/mcp", error="insufficient_scope", scope="commander:read commander:execute"$/
+  );
+  assert.equal(readOnly.message.id, 23);
+
+  const authorized = await postMcp(mixedBatch, 'application/json', {
+    authorization: bearer(),
+    env: authEnv(),
+  });
+  assert.notEqual(authorized.response.status, 401);
+  assert.notEqual(authorized.response.status, 403);
+  assert.equal(authorized.text.includes(sentinel), false);
+});
+
+test('local_action emits WWW-Authenticate on 401 and 403 and omits it on 503', async () => {
+  const unconfigured = await postMcp({
+    jsonrpc: '2.0',
+    id: 31,
+    method: 'tools/call',
+    params: { name: 'local_action', arguments: {} },
+  });
+  assert.equal(unconfigured.response.status, 401);
+  assert.equal(unconfigured.response.headers.get('www-authenticate'), 'Bearer');
+
+  const unauthenticated = await postMcp(
+    {
+      jsonrpc: '2.0',
+      id: 32,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    'application/json',
+    { env: authEnv() }
+  );
+  assert.equal(unauthenticated.response.status, 401);
+  assert.equal(
+    unauthenticated.response.headers.get('www-authenticate'),
+    'Bearer resource_metadata="https://commander.test/.well-known/oauth-protected-resource/mcp", error="invalid_token"'
+  );
+
+  const forbidden = await postMcp(
+    {
+      jsonrpc: '2.0',
+      id: 33,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    'application/json',
+    { authorization: bearer('commander:read'), env: authEnv() }
+  );
+  assert.equal(forbidden.response.status, 403);
+  assert.equal(
+    forbidden.response.headers.get('www-authenticate'),
+    'Bearer resource_metadata="https://commander.test/.well-known/oauth-protected-resource/mcp", error="insufficient_scope", scope="commander:read commander:execute"'
+  );
+
+  const unavailable = await postMcp(
+    {
+      jsonrpc: '2.0',
+      id: 34,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    'application/json',
+    {
+      authorization: bearer(),
+      env: {
+        COMMANDER_OAUTH_RESOURCE: RESOURCE,
+        COMMANDER_OAUTH_AUTHORIZATION_SERVER: ISSUER,
+        COMMANDER_OAUTH_PLANE: PLANE,
+        COMMANDER_OAUTH_INTROSPECTION_URL: `${ISSUER}/introspect`,
+        COMMANDER_OAUTH_SERVICE_TOKEN: 'fixture-service-secret-at-least-32-chars',
+        fetchImpl: async () => new Response('upstream error', { status: 500 }),
+      },
+    }
+  );
+  assert.equal(unavailable.response.status, 503);
+  assert.equal(unavailable.response.headers.get('www-authenticate'), null);
+});
+
+test('createChefGroepAuthenticator caches by normalized config and bypasses cache for custom hooks', async (t) => {
+  const first = createChefGroepAuthenticator(authEnv());
+  const second = createChefGroepAuthenticator(
+    authEnv({
+      COMMANDER_OAUTH_RESOURCE: `  ${RESOURCE}  `,
+      COMMANDER_OAUTH_AUTHORIZATION_SERVER: ` ${ISSUER} `,
+      COMMANDER_OAUTH_PLANE: ` ${PLANE} `,
+    })
+  );
+  assert.ok(first);
+  assert.equal(first, second);
+
+  const withFetchA = createChefGroepAuthenticator(authEnv({ fetchImpl: async () => new Response('{}') }));
+  const withFetchB = createChefGroepAuthenticator(authEnv({ fetchImpl: async () => new Response('{}') }));
+  assert.notEqual(withFetchA, first);
+  assert.notEqual(withFetchA, withFetchB);
+
+  const withNow = createChefGroepAuthenticator(authEnv({ now: () => Date.now() }));
+  assert.notEqual(withNow, first);
+
+  let jwksFetches = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    jwksFetches += 1;
+    return Response.json({ keys: [signingKey.jwk] });
+  });
+
+  const jwksUrlEnv = {
+    COMMANDER_OAUTH_RESOURCE: RESOURCE,
+    COMMANDER_OAUTH_AUTHORIZATION_SERVER: ISSUER,
+    COMMANDER_OAUTH_PLANE: PLANE,
+    COMMANDER_OAUTH_JWKS_URL: `${ISSUER}/jwks-cache-reuse`,
+  };
+  for (const id of [41, 42]) {
+    const res = await postMcp(
+      {
+        jsonrpc: '2.0',
+        id,
+        method: 'tools/call',
+        params: { name: 'local_action', arguments: {} },
+      },
+      'application/json',
+      { authorization: bearer(), env: jwksUrlEnv }
+    );
+    assert.equal(res.response.status, 200);
+    assert.equal(res.message.result.content[0].text, LOCAL_ACTION_DISABLED);
+  }
+  assert.equal(jwksFetches, 1);
+});
+
+test('IPv6 loopback [::1] is accepted on health and MCP routes', async () => {
+  for (const path of ['/', '/healthz']) {
+    const response = await workerFetch(new Request(`http://[::1]:8788${path}`), {}, {});
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    assert.equal(body.status, 'ok');
+  }
+
+  const listed = await postMcp(
+    { jsonrpc: '2.0', id: 51, method: 'tools/list', params: {} },
+    'application/json',
+    { url: 'http://[::1]:8788/mcp', origin: 'http://[::1]:8788' }
+  );
+  assert.equal(listed.response.status, 200);
+  assert.ok(listed.message.result.tools.some((tool) => tool.name === 'gateway_contract'));
+});
+
+test('POST /mcp validates Origin header against the loopback request origin', async () => {
+  const matching = await postMcp(
+    { jsonrpc: '2.0', id: 61, method: 'tools/list', params: {} },
+    'application/json',
+    { origin: 'http://127.0.0.1:8788' }
+  );
+  assert.equal(matching.response.status, 200);
+
+  for (const badOrigin of [
+    'https://evil.example',
+    'http://127.0.0.1:9999',
+    'http://localhost:8788',
+    'https://127.0.0.1:8788',
+    'http://127.0.0.1:8788/',
+    'null',
+    '',
+    'not-a-valid-origin',
+  ]) {
+    const response = await workerFetch(
+      new Request('http://127.0.0.1:8788/mcp', {
+        method: 'POST',
+        headers: {
+          host: HOST,
+          origin: badOrigin,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 62, method: 'tools/list', params: {} }),
+      }),
+      {},
+      {}
+    );
+    assert.equal(response.status, 403, `expected 403 for Origin: ${JSON.stringify(badOrigin)}`);
+  }
 });
