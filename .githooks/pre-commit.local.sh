@@ -1,6 +1,11 @@
+#!/usr/bin/env bash
+# Repo-specific pre-stage hook for chefgroep-commander.
+# Runs with Git's commit index env vars intact.
+set -euo pipefail
+
 # Block accidental direct commits to main (override only with ALLOW_MAIN_COMMIT=1).
 current_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-if [ "$current_branch" = "main" ] && [ "${ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
+if [[ "$current_branch" == "main" && "${ALLOW_MAIN_COMMIT:-0}" != "1" ]]; then
   echo "pre-commit: direct commits to 'main' are blocked. Create a feature/fix branch first." >&2
   exit 1
 fi
@@ -17,22 +22,5 @@ node scripts/check-graph-staging.mjs
 node scripts/generate-agent-graph.mjs
 node scripts/generate-agent-graph.mjs --check
 git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
-
-# Run staged secret, whitespace, and token-limit checks while GIT_INDEX_FILE
-# still points to the commit's staged index.
-bash scripts/scan-staged-secrets.sh
-if ! git diff --cached --check; then
-  echo "pre-commit: whitespace or conflict-marker errors above; fix and stage again" >&2
-  exit 1
-fi
-"${CHEF_VERIFY_PYTHON:-python3}" scripts/check_staged_token_limits.py
-
-# Git exports repository-local GIT_* variables to hooks. Clear them before the
-# full suite because several tests intentionally create/rename fixture repos;
-# otherwise those fixture git commands can target the parent worktree/index.
-unset $(git rev-parse --local-env-vars)
-
-node scripts/ci/check-repo-hygiene.mjs
-npm run typecheck
-
-# The full suite runs in .husky/pre-push (scripts/prepush.mjs) and in CI, not on every commit.
+# Scan staged changes with repo-specific secret rules while GIT_INDEX_FILE is active.
+node scripts/ci/check-staged-secrets.mjs

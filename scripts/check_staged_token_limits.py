@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """Bound the size of hand-maintained, agent-editable files in Git's index.
 
-Inspects staged Git blobs (never worktree copies) and excludes lockfiles,
-generated directories, binary assets, and auto-generated graph artifacts.
-Warns above 20,000 bytes (~5,000 tokens) and blocks above 30,000 bytes (~7,500 tokens).
+Shared .githooks kit v1.0.0: inspects staged Git blobs (never worktree copies)
+and excludes lockfiles, generated directories, binary assets, and optional
+repository-specific paths declared in `.githooks/repo.json` (`token_limit_exclude`).
 """
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
+ROOT = Path(__file__).resolve().parents[1]
 WARN_BYTES = 5_000 * 4
 BLOCK_BYTES = 7_500 * 4
 
@@ -24,13 +26,6 @@ GENERATED_DIRS = frozenset({
     "node_modules", "vendor", "dist", "build", "coverage", ".next",
     ".nuxt", ".output", ".venv", "venv", "__pycache__", "generated",
     "__generated__", "gen", "codegen", ".turbo", ".cache",
-})
-GENERATED_FILES = frozenset({
-    "docs/graph/agent-graph.json",
-    "docs/graph/agent-graph.dot",
-    "docs/graph/agent-graph.html",
-    "wiki/Agent-Graph.md",
-    "wiki/Code-Graph.md",
 })
 BINARY_SUFFIXES = frozenset({
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".svg",
@@ -54,15 +49,32 @@ AUTHORED_NAMES = frozenset({
 })
 
 
-def is_authored_candidate(path: str) -> bool:
-    """Exclude known non-agent outputs, then allow conventional editable text."""
-    normalized = path.replace("\\", "/")
+def load_repo_exclusions() -> frozenset[str]:
+    try:
+        raw_bytes = git("show", "HEAD:.githooks/repo.json")
+        data = json.loads(raw_bytes.decode("utf-8"))
+    except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
+        return frozenset()
+    raw = data.get("token_limit_exclude") if isinstance(data, dict) else None
+    if isinstance(raw, list):
+        return frozenset(
+            normalized
+            for item in raw
+            if isinstance(item, str)
+            for normalized in (item.replace("\\", "/").removeprefix("./").rstrip("/"),)
+            if normalized
+        )
+    return frozenset()
+
+
+def is_authored_candidate(path: str, extra_excludes: frozenset[str]) -> bool:
+    normalized = path.replace("\\", "/").removeprefix("./")
+    if any(normalized == item or normalized.startswith(f"{item}/") for item in extra_excludes):
+        return False
     parts = PurePosixPath(normalized).parts
     if not parts:
         return False
     name = parts[-1].lower()
-    if normalized in GENERATED_FILES:
-        return False
     if any(part.lower() in GENERATED_DIRS or part.lower().endswith(".egg-info") for part in parts[:-1]):
         return False
     if name in LOCK_NAMES or name.endswith((".lock", ".lockb", "-lock.json", ".lock.json")):
@@ -74,74 +86,89 @@ def is_authored_candidate(path: str) -> bool:
     return suffix not in BINARY_SUFFIXES and (suffix in AUTHORED_SUFFIXES or name in AUTHORED_NAMES)
 
 
-def git(*args: str, cwd: str | None = None, input_bytes: bytes | None = None) -> bytes:
-    return subprocess.check_output(
-        ["git", *args],
-        cwd=cwd,
-        input=input_bytes,
-        stderr=subprocess.PIPE,
-    )
+def git(*args: str, literal_paths: bool = False, stdin: bytes | None = None) -> bytes:
+    command = ["git"]
+    if literal_paths:
+        command.append("--literal-pathspecs")
+    command.extend(args)
+    return subprocess.check_output(command, input=stdin, stderr=subprocess.PIPE)
 
 
-def load_staged_blob_ids(repo_root: str) -> dict[str, str]:
-    """Load all stage-0 regular-file blob OIDs from Git's index in a single call."""
-    entries = git("ls-files", "--full-name", "--stage", "-z", cwd=repo_root)
-    blob_ids: dict[str, str] = {}
-    for entry in entries.split(b"\0"):
-        if not entry:
-            continue
-        metadata, separator, recorded_path = entry.partition(b"\t")
-        if not separator:
-            continue
-        mode, object_id, stage = metadata.decode("ascii").split()
-        if stage == "0" and mode in ("100644", "100755"):
-            blob_ids[os.fsdecode(recorded_path)] = object_id
-    return blob_ids
+MAX_PATHSPEC_BATCH_BYTES = 8_192
 
 
-def staged_blob_sizes(oids: list[str], repo_root: str) -> dict[str, int]:
-    """Resolve blob byte sizes in a single batched git cat-file call."""
-    if not oids:
+def _iter_path_batches(paths: list[str], max_bytes: int = MAX_PATHSPEC_BATCH_BYTES) -> list[list[str]]:
+    batches: list[list[str]] = []
+    current: list[str] = []
+    current_bytes = 0
+    for path in paths:
+        # Reserve room for quoting/separators so argv stays well under Windows' 32K CreateProcessW limit.
+        entry_bytes = len(os.fsencode(path)) + 4
+        if current and current_bytes + entry_bytes > max_bytes:
+            batches.append(current)
+            current = []
+            current_bytes = 0
+        current.append(path)
+        current_bytes += entry_bytes
+    if current:
+        batches.append(current)
+    return batches
+
+
+def staged_blob_ids(paths: list[str]) -> dict[str, str]:
+    if not paths:
         return {}
+    wanted = set(paths)
+    result: dict[str, str] = {}
+    for chunk in _iter_path_batches(paths):
+        entries = git("ls-files", "--stage", "-z", "--", *chunk, literal_paths=True)
+        for entry in entries.split(b"\0"):
+            if not entry:
+                continue
+            metadata, separator, recorded_path = entry.partition(b"\t")
+            if not separator:
+                continue
+            decoded = os.fsdecode(recorded_path)
+            if decoded not in wanted:
+                continue
+            mode, object_id, stage = metadata.decode("ascii").split()
+            if stage == "0" and mode in ("100644", "100755"):
+                result[decoded] = object_id
+    return result
+
+
+def staged_blob_id(path: str) -> str | None:
+    return staged_blob_ids([path]).get(path)
+
+
+def staged_blob_sizes(oids: list[str]) -> dict[str, int]:
     unique_oids = list(dict.fromkeys(oids))
-    payload = "\n".join((*unique_oids, "")).encode("ascii")
-    output = git(
-        "cat-file",
-        "--batch-check=%(objecttype) %(objectsize)",
-        cwd=repo_root,
-        input_bytes=payload,
-    )
-    lines = output.splitlines()
+    if not unique_oids:
+        return {}
+    payload = ("\n".join(unique_oids) + "\n").encode("ascii")
+    out = git("cat-file", "--batch-check=%(objectsize)", stdin=payload)
+    lines = out.decode("ascii").splitlines()
     if len(lines) != len(unique_oids):
-        raise ValueError("unexpected git cat-file --batch-check output length")
-    sizes: dict[str, int] = {}
-    for oid, raw_line in zip(unique_oids, lines):
-        parts = raw_line.decode("ascii").split()
-        if len(parts) == 2 and parts[0] == "blob":
-            sizes[oid] = int(parts[1])
-    return sizes
+        raise ValueError(f"unexpected cat-file --batch-check output count: {len(lines)} != {len(unique_oids)}")
+    return {oid: int(line) for oid, line in zip(unique_oids, lines)}
 
 
 def main() -> int:
     try:
-        repo_root = os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\r\n"))
+        extra_excludes = load_repo_exclusions()
         changed = git("diff", "--cached", "--no-renames", "--name-only", "-z",
-                      "--diff-filter=ACDMRT", "--", cwd=repo_root).split(b"\0")
-        candidates = [
-            path for raw in changed if raw
-            if is_authored_candidate(path := os.fsdecode(raw))
-        ]
-        if not candidates:
-            return 0
-        blob_ids = load_staged_blob_ids(repo_root)
-        candidate_oids = [
-            (path, blob_ids[path]) for path in candidates if path in blob_ids
-        ]
-        sizes = staged_blob_sizes([oid for _, oid in candidate_oids], repo_root)
+                      "--diff-filter=ACDMRT", "--").split(b"\0")
+        paths = [os.fsdecode(raw) for raw in changed if raw]
+        candidates = [path for path in paths if is_authored_candidate(path, extra_excludes)]
+        blob_ids = staged_blob_ids(candidates)
+        sizes = staged_blob_sizes(list(blob_ids.values()))
         blocked = False
-        for path, oid in candidate_oids:
-            size = sizes.get(oid)
-            if size is None or size <= WARN_BYTES:
+        for path in candidates:
+            oid = blob_ids.get(path)
+            if oid is None:
+                continue
+            size = sizes[oid]
+            if size <= WARN_BYTES:
                 continue
             level = "BLOCK" if size > BLOCK_BYTES else "WARN"
             print(f"token-limit: {level}: {path!r}: staged {size} bytes "

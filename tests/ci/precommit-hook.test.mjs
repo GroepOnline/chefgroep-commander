@@ -1,329 +1,464 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const HOOK = path.join(ROOT, '.husky/pre-commit');
-const PREPUSH = path.join(ROOT, '.husky/pre-push');
-const SECRET_SCANNER = path.join(ROOT, 'scripts/scan-staged-secrets.sh');
-const TOKEN_LIMIT_CHECKER = path.join(ROOT, 'scripts/check_staged_token_limits.py');
+const HOOK = path.join(ROOT, '.githooks/pre-commit');
+const LOCAL_HOOK = path.join(ROOT, '.githooks/pre-commit.local.sh');
+const POST_HOOK = path.join(ROOT, '.githooks/pre-commit.post.sh');
+const PREPUSH = path.join(ROOT, '.githooks/pre-push');
+const COMMIT_MSG = path.join(ROOT, '.githooks/commit-msg');
 
-const GIT_ENV_KEYS = [
-  'GIT_DIR',
-  'GIT_WORK_TREE',
-  'GIT_INDEX_FILE',
-  'GIT_COMMON_DIR',
-  'GIT_OBJECT_DIRECTORY',
-  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
-  'GIT_PREFIX',
-];
-
-function cleanGitEnv(overrides = {}) {
-  const env = { ...process.env };
-  for (const key of GIT_ENV_KEYS) delete env[key];
-  return { ...env, ...overrides };
-}
-
-function initTempRepo(afterCreate) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-staged-gates-'));
-  try {
-    if (afterCreate) afterCreate(dir);
-    const env = cleanGitEnv();
-    const git = (args, extraEnv = {}) => {
-      const res = spawnSync('git', args, {
-        cwd: dir,
-        env: { ...env, ...extraEnv },
-        encoding: 'utf8',
-      });
-      return res;
-    };
-    assert.equal(git(['init', '-q', '-b', 'feat/test']).status, 0);
-    assert.equal(git(['config', 'user.name', 'Hook Test']).status, 0);
-    assert.equal(git(['config', 'user.email', 'hook@example.invalid']).status, 0);
-    fs.writeFileSync(path.join(dir, 'README.md'), 'baseline\n');
-    assert.equal(git(['add', 'README.md']).status, 0);
-    assert.equal(git(['-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'baseline']).status, 0);
-    return { dir, env, git };
-  } catch (err) {
-    fs.rmSync(dir, { recursive: true, force: true });
-    throw err;
-  }
-}
-
-test('pre-commit runs staged secret, whitespace, and token-limit gates before clearing Git env', () => {
+test('pre-commit preserves local staging checks, secret/whitespace/token gates, and GIT_* isolation', () => {
   const hook = fs.readFileSync(HOOK, 'utf8');
-  const lintStaged = hook.indexOf('npx lint-staged');
-  const nativeGuard = hook.indexOf('node scripts/check-commanderd-staging.mjs');
-  const stagingGuard = hook.indexOf('node scripts/check-graph-staging.mjs');
-  const generate = hook.indexOf('node scripts/generate-agent-graph.mjs\n');
-  const stageOutputs = hook.indexOf('git add -- docs/graph/agent-graph.json');
-  const secretScan = hook.indexOf('bash scripts/scan-staged-secrets.sh');
-  const whitespaceCheck = hook.indexOf('git diff --cached --check');
-  const tokenLimit = hook.indexOf('scripts/check_staged_token_limits.py');
-  const clearGitEnv = hook.indexOf('unset $(git rev-parse --local-env-vars)');
-  const typecheck = hook.indexOf('npm run typecheck');
-  const tests = hook.indexOf('npm run test');
+  const local = fs.readFileSync(LOCAL_HOOK, 'utf8');
+  const post = fs.readFileSync(POST_HOOK, 'utf8');
+
+  const lintStaged = local.indexOf('npx lint-staged');
+  const nativeGuard = local.indexOf('node scripts/check-commanderd-staging.mjs');
+  const stagingGuard = local.indexOf('node scripts/check-graph-staging.mjs');
+  const generate = local.indexOf('node scripts/generate-agent-graph.mjs\n');
+  const stageOutputs = local.indexOf('git add -- docs/graph/agent-graph.json');
+  const localSecretScan = local.indexOf('node scripts/ci/check-staged-secrets.mjs');
 
   assert.ok(lintStaged >= 0, 'lint-staged remains the first staged-file gate');
   assert.ok(
     nativeGuard > lintStaged && nativeGuard < stagingGuard,
     'native evidence uses the formatted commit index'
   );
-  assert.ok(
-    clearGitEnv > nativeGuard,
-    'native evidence keeps Git temporary-index environment until checked'
-  );
   assert.ok(stagingGuard > lintStaged, 'staging contract runs after formatting, before generation');
   assert.ok(generate > stagingGuard, 'outputs regenerate only on a consistent index/worktree pair');
   assert.ok(stageOutputs > generate, 'known generated paths are staged after regeneration');
-  assert.ok(secretScan > stageOutputs && secretScan < clearGitEnv, 'secret scan runs before Git env is cleared');
-  assert.ok(whitespaceCheck > stageOutputs && whitespaceCheck < clearGitEnv, 'whitespace check runs before Git env is cleared');
-  assert.ok(tokenLimit > stageOutputs && tokenLimit < clearGitEnv, 'token-limit check runs before Git env is cleared');
-  assert.ok(clearGitEnv > lintStaged, 'Git hook-local env is cleared after lint-staged');
-  assert.ok(typecheck > clearGitEnv, 'typecheck runs with repository-local Git env cleared');
-  assert.equal(tests, -1, 'full test suite moved to .husky/pre-push, not the commit hook');
+  assert.ok(
+    localSecretScan > stageOutputs,
+    'repo-specific staged secret scan runs on final commit index after staging generated outputs'
+  );
+
+  const localStep = hook.indexOf('pre-commit.local.sh');
+  const secretScan = hook.indexOf('scan-staged-secrets.sh');
+  const whitespace = hook.indexOf('git diff --cached --check');
+  const tokenLimit = hook.indexOf('check_staged_token_limits.py');
+  const clearGitEnv = hook.indexOf('unset GIT_DIR');
+  const postStep = hook.indexOf('pre-commit.post.sh');
+  const recordStamp = hook.indexOf('verify_gate.py" record');
+
+  assert.ok(localStep >= 0 && secretScan > localStep, 'secret scan runs after local staging hook');
+  assert.ok(whitespace > secretScan, 'whitespace check runs on final staged index');
+  assert.ok(tokenLimit > whitespace, 'token-limit check runs on final staged index');
+  assert.ok(clearGitEnv > tokenLimit, 'Git hook-local env is cleared after staged-index checks');
+  assert.ok(postStep > clearGitEnv, 'post-stage checks run with repository-local Git env cleared');
+  assert.ok(recordStamp > postStep, 'verify_gate.py stamps the exact staged tree after gate');
+
+  assert.ok(post.includes('node scripts/ci/check-repo-hygiene.mjs'));
+  assert.ok(post.includes('npm run typecheck'));
 });
 
-test('scan-staged-secrets blocks synthetic tokens with redacted output and scopes gitleaks:allow to tests', () => {
-  const fakeToken = ['ghp', '_', 'a'.repeat(36)].join('');
-  let dir;
-  try {
-    const repo = initTempRepo();
-    dir = repo.dir;
-    const { env, git } = repo;
+test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks conventional commits', () => {
+  const pushHook = fs.readFileSync(PREPUSH, 'utf8');
+  const commitMsgHook = fs.readFileSync(COMMIT_MSG, 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.verify-gate.json'), 'utf8'));
+  const wrapper = fs.readFileSync(path.join(ROOT, manifest.wrapper), 'utf8');
+  const gate = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
 
-    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'src/config.js'), `export const token = "${fakeToken}";\n`);
-    assert.equal(git(['add', 'src/config.js']).status, 0);
-    const blocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(blocked.status, 1);
-    assert.equal(blocked.stderr.includes(fakeToken), false, 'raw token must never be printed');
-    assert.match(blocked.stderr, /<redacted>/);
-    assert.match(blocked.stderr, /gitleaks:allow/);
-    assert.doesNotMatch(blocked.stderr, /allowlist secret/);
+  assert.match(pushHook, /verify_gate\.py"\s+check\s+--remote-url\s+"\$2"/);
+  assert.match(commitMsgHook, /check-conventional-commit\.sh/);
+  assert.equal(manifest.canonical_gate, 'bash scripts/ci-local.sh');
+  assert.equal(manifest.hook_dir, '.githooks');
+  assert.equal(manifest.wrapper, 'scripts/verify_gate.sh');
+  assert.match(wrapper, /^GATE_CMD=\(bash scripts\/ci-local\.sh\)$/m);
+  assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
+  assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
+  assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
+  assert.doesNotMatch(pushHook, /^npm run lint$/m, 'avoid running the same lint gate twice');
+  assert.doesNotMatch(pushHook, /\bnpm\s+(?:run\s+)?test\b/);
+  assert.equal(pushHook.includes('npm run typecheck'), false);
+});
 
-    // Inline gitleaks:allow marker must NOT bypass production paths
-    fs.writeFileSync(
-      path.join(dir, 'src/config.js'),
-      `export const token = "${fakeToken}"; // gitleaks:allow\n`
-    );
-    assert.equal(git(['add', 'src/config.js']).status, 0);
-    const stillBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(stillBlocked.status, 1);
-
-    // Inline gitleaks:allow marker IS honored in test/fixture paths
-    assert.equal(git(['reset', '-q', 'HEAD', '--', 'src/config.js']).status, 0);
-    fs.mkdirSync(path.join(dir, 'tests/fixtures'), { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, 'tests/fixtures/sample.test.mjs'),
-      `export const fixture = "${fakeToken}"; // gitleaks:allow\n`
-    );
-    assert.equal(git(['add', 'tests/fixtures/sample.test.mjs']).status, 0);
-    const allowed = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(allowed.status, 0, allowed.stderr);
-
-    // .env.example with empty/placeholder values and non-secret keys (e.g. MAX_TOKENS=4096) passes
-    assert.equal(git(['reset', '-q', 'HEAD']).status, 0);
-    fs.writeFileSync(
-      path.join(dir, '.env.example'),
-      [
-        'DATABASE_URL=postgres://user:<password>@localhost:5432/app',
-        'DB_PASSWORD=',
-        'MAX_TOKENS=4096',
-        'SECRET_KEY_LENGTH=32',
-      ].join('\n') + '\n'
-    );
-    assert.equal(git(['add', '.env.example']).status, 0);
-    const placeholderOk = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(placeholderOk.status, 0, placeholderOk.stderr);
-
-    // Placeholder DB URL followed by a real DB URL on the same line must still be caught
-    const syntheticDbUrl = [
-      'postgres',
-      '://admin:',
-      'S3cr3tProdPass99',
-      '@db.internal:5432/app',
-    ].join('');
-    fs.writeFileSync(
-      path.join(dir, '.env.example'),
-      `DATABASE_URLS=postgres://user:<password>@localhost:5432/app,${syntheticDbUrl}\n`
-    );
-    assert.equal(git(['add', '.env.example']).status, 0);
-    const secondDbUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(secondDbUrlBlocked.status, 1);
-    assert.equal(secondDbUrlBlocked.stderr.includes('S3cr3tProdPass99'), false);
-
-    // Placeholder HTTP URL followed by a real HTTP URL on the same line in .env.example is caught
-    const syntheticHttpUrl = ['https', '://admin:', 'RealHttpPass99', '@b.example'].join('');
-    fs.writeFileSync(
-      path.join(dir, '.env.example'),
-      `ENDPOINTS=https://user:<pass>@a.example,${syntheticHttpUrl}\n`
-    );
-    assert.equal(git(['add', '.env.example']).status, 0);
-    const secondHttpUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(secondHttpUrlBlocked.status, 1);
-    assert.equal(secondHttpUrlBlocked.stderr.includes('RealHttpPass99'), false);
-
-    // Punctuation password after '=' must be fully masked with no suffix leaked
-    const punctuationPass = ['p', '@', 'ssword'].join('');
-    fs.writeFileSync(path.join(dir, '.env.example'), `DB_PASSWORD=${punctuationPass}\n`);
-    assert.equal(git(['add', '.env.example']).status, 0);
-    const punctPassBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(punctPassBlocked.status, 1);
-    assert.equal(punctPassBlocked.stderr.includes(punctuationPass), false);
-    assert.equal(punctPassBlocked.stderr.includes('ssword'), false);
-    assert.match(punctPassBlocked.stderr, /<redacted>/);
-
-    // Anchored SECRET_KEY assignment with real value is still blocked
-    fs.writeFileSync(path.join(dir, '.env.example'), 'APP_SECRET_KEY=RealSecretValue99\n');
-    assert.equal(git(['add', '.env.example']).status, 0);
-    const secretKeyBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(secretKeyBlocked.status, 1);
-    assert.equal(secretKeyBlocked.stderr.includes('RealSecretValue99'), false);
-
-    // Credentialed DB URL with punctuation on a non-'=' line also masks the password
-    assert.equal(git(['reset', '-q', 'HEAD']).status, 0);
-    const punctUrlPass = ['p', '!', 'ss#9word'].join('');
-    fs.writeFileSync(
-      path.join(dir, 'src/config.js'),
-      `connect("postgres://admin:${punctUrlPass}@db.internal:5432/app");\n`
-    );
-    assert.equal(git(['add', 'src/config.js']).status, 0);
-    const punctUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(punctUrlBlocked.status, 1);
-    assert.equal(punctUrlBlocked.stderr.includes(punctUrlPass), false);
-    assert.equal(punctUrlBlocked.stderr.includes('9word'), false);
-  } finally {
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
+test('githooks are executable and ci-local/prepare scripts are wired in package.json', () => {
+  for (const hookPath of [HOOK, LOCAL_HOOK, POST_HOOK, PREPUSH, COMMIT_MSG]) {
+    const mode = fs.statSync(hookPath).mode;
+    assert.ok((mode & 0o111) !== 0, `${path.relative(ROOT, hookPath)} must be executable`);
   }
-});
-
-test('initTempRepo removes the temporary directory if setup throws', () => {
-  let createdDir;
-  assert.throws(() => {
-    initTempRepo((dir) => {
-      createdDir = dir;
-      throw new Error('simulated setup failure');
-    });
-  }, /simulated setup failure/);
-  assert.ok(createdDir, 'temp directory was created before setup failed');
-  assert.equal(fs.existsSync(createdDir), false, 'temp directory must be cleaned up on throw');
-});
-
-test('check_staged_token_limits blocks >30,000-byte authored blobs (including from subdirectories and under GIT_LITERAL_PATHSPECS=1), warns >20,000, skips lockfiles/generated graphs, and loads index once', () => {
-  let dir;
-  try {
-    const repo = initTempRepo();
-    dir = repo.dir;
-    const { env, git } = repo;
-
-    // Lockfile and generated graph artifacts > 30,000 bytes pass
-    fs.mkdirSync(path.join(dir, 'docs/graph'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'package-lock.json'), 'a'.repeat(35000));
-    fs.writeFileSync(path.join(dir, 'docs/graph/agent-graph.json'), 'a'.repeat(35000));
-    assert.equal(git(['add', 'package-lock.json', 'docs/graph/agent-graph.json']).status, 0);
-    const skipped = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(skipped.status, 0, skipped.stderr);
-    assert.equal(skipped.stderr, '');
-
-    // Authored file between 20,000 and 30,000 bytes warns but passes
-    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'src/medium.mjs'), 'a'.repeat(21000));
-    assert.equal(git(['add', 'src/medium.mjs']).status, 0);
-    const warned = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(warned.status, 0, warned.stderr);
-    assert.match(warned.stderr, /token-limit: WARN:/);
-
-    // Partial commit checks staged blob, not larger worktree copy
-    fs.writeFileSync(path.join(dir, 'src/medium.mjs'), 'a'.repeat(35000));
-    const stillWarned = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(stillWarned.status, 0, stillWarned.stderr);
-
-    // Staging the > 30,000-byte authored file blocks from repo root, subdirectory, and with GIT_LITERAL_PATHSPECS=1
-    assert.equal(git(['add', 'src/medium.mjs']).status, 0);
-    const blocked = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(blocked.status, 1);
-    assert.match(blocked.stderr, /token-limit: BLOCK:/);
-
-    const subdirBlocked = spawnSync('python3', [TOKEN_LIMIT_CHECKER], {
-      cwd: path.join(dir, 'src'),
-      env,
-      encoding: 'utf8',
-    });
-    assert.equal(subdirBlocked.status, 1);
-    assert.match(subdirBlocked.stderr, /token-limit: BLOCK:/);
-
-    const literalPathspecsBlocked = spawnSync('python3', [TOKEN_LIMIT_CHECKER], {
-      cwd: path.join(dir, 'src'),
-      env: { ...env, GIT_LITERAL_PATHSPECS: '1' },
-      encoding: 'utf8',
-    });
-    assert.equal(literalPathspecsBlocked.status, 1);
-    assert.match(literalPathspecsBlocked.stderr, /token-limit: BLOCK:/);
-
-    // Multiple staged authored files only invoke git ls-files and git cat-file once each
-    fs.writeFileSync(path.join(dir, 'src/a.mjs'), 'export const a = 1;\n');
-    fs.writeFileSync(path.join(dir, 'src/b.mjs'), 'export const b = 2;\n');
-    fs.writeFileSync(path.join(dir, 'src/c.mjs'), 'export const c = 3;\n');
-    assert.equal(git(['add', 'src/a.mjs', 'src/b.mjs', 'src/c.mjs']).status, 0);
-
-    const shimDir = path.join(dir, '.git-shim');
-    const logFile = path.join(dir, '.git-calls.log');
-    const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
-    fs.mkdirSync(shimDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(shimDir, 'git'),
-      `#!/usr/bin/env bash\nprintf '%s\\n' "$1" >> "${logFile}"\nexec "${realGit}" "$@"\n`,
-      { mode: 0o755 }
-    );
-    const shimmed = spawnSync('python3', [TOKEN_LIMIT_CHECKER], {
-      cwd: path.join(dir, 'src'),
-      env: { ...env, PATH: `${shimDir}${path.delimiter}${env.PATH ?? ''}` },
-      encoding: 'utf8',
-    });
-    assert.equal(shimmed.status, 1);
-    const calls = fs.readFileSync(logFile, 'utf8').trim().split('\n');
-    assert.equal(calls.filter((cmd) => cmd === 'ls-files').length, 1, `expected 1 ls-files call, got: ${calls.join(', ')}`);
-    assert.equal(calls.filter((cmd) => cmd === 'cat-file').length, 1, `expected 1 cat-file call, got: ${calls.join(', ')}`);
-  } finally {
-    if (dir) fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.prepare, 'bash scripts/install-hooks.sh');
+  assert.equal(pkg.scripts['ci-local'], 'bash scripts/ci-local.sh');
 });
 
 test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {
   const wrapper = fs.readFileSync(path.join(ROOT, 'scripts/verify_gate.sh'), 'utf8');
-  const gateCmd = wrapper.indexOf('\nGATE_CMD=(node scripts/prepush.mjs)\n');
+  const gateCmd = wrapper.indexOf('\nGATE_CMD=(bash scripts/ci-local.sh)\n');
   const gateLabel = wrapper.indexOf('\nGATE_LABEL="${GATE_CMD[*]}"\n');
   const clearGitEnv = wrapper.indexOf('\nunset GIT_DIR');
-  const prepush = wrapper.indexOf('\n"${GATE_CMD[@]}"\n');
+  const runGate = wrapper.indexOf('\n"${GATE_CMD[@]}"\n');
   const record = wrapper.indexOf('verify_gate.py" record --gate "$GATE_LABEL"');
 
-  assert.ok(gateCmd >= 0, 'verify_gate.sh defines canonical GATE_CMD=(node scripts/prepush.mjs)');
+  assert.ok(gateCmd >= 0, 'verify_gate.sh defines canonical GATE_CMD=(bash scripts/ci-local.sh)');
   assert.ok(gateLabel > gateCmd, 'verify_gate.sh derives GATE_LABEL from GATE_CMD');
   assert.ok(clearGitEnv >= 0, 'verify_gate.sh clears Git hook-local env before checks');
-  assert.ok(prepush > clearGitEnv, 'prepush.mjs runs only after Git env isolation');
-  assert.ok(record > prepush, 'verify_gate.py record runs only after prepush.mjs succeeds');
+  assert.ok(runGate > clearGitEnv, 'canonical gate runs only after Git env isolation');
+  assert.ok(record > runGate, 'verify_gate.py record runs only after canonical gate succeeds');
 });
 
-test('pre-push verifies tree stamps via verify_gate.py while prepush.mjs runs CI lint once', () => {
-  const hook = fs.readFileSync(PREPUSH, 'utf8');
-  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.verify-gate.json'), 'utf8'));
-  const wrapper = fs.readFileSync(path.join(ROOT, manifest.wrapper), 'utf8');
-  const gate = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
-  assert.match(hook, /verify_gate\.py"\s+check\s+--remote-url\s+"\$2"/);
-  assert.equal(manifest.canonical_gate, 'node scripts/prepush.mjs');
-  assert.equal(manifest.wrapper, 'scripts/verify_gate.sh');
-  assert.match(wrapper, /^GATE_CMD=\(node scripts\/prepush\.mjs\)$/m);
-  assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
-  assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
-  assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
-  assert.doesNotMatch(hook, /^npm run lint$/m, 'avoid running the same lint gate twice');
-  assert.doesNotMatch(hook, /\bnpm\s+(?:run\s+)?test\b/);
-  assert.equal(hook.includes('npm run typecheck'), false);
+const PY_HELPERS = `
+import argparse, hashlib, importlib.util, io, json, os, pathlib, shutil, subprocess, sys, tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+KIT_FILES = (
+    ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
+    ".githooks/kit.json", ".githooks/repo.json", ".verify-gate.json",
+    "scripts/verify_gate.sh", "scripts/verify_gate.py", "scripts/install-hooks.sh",
+    "scripts/scan-staged-secrets.sh", "scripts/scan_secrets.py",
+    "scripts/check-conventional-commit.sh", "scripts/check_staged_token_limits.py",
+    "scripts/ci-local.sh", ".github/workflows/ci.yml",
+    ".github/workflows/verify-githooks-kit.yml",
+)
+EXEC_FILES = (
+    ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
+    "scripts/verify_gate.sh", "scripts/verify_gate.py", "scripts/install-hooks.sh",
+    "scripts/scan-staged-secrets.sh", "scripts/check-conventional-commit.sh",
+)
+
+def load_mod(name, rel):
+    spec = importlib.util.spec_from_file_location(name, pathlib.Path(rel).resolve())
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+def no_gitleaks_env(tmp):
+    env = dict(os.environ)
+    if shutil.which("gitleaks"):
+        shim = pathlib.Path(tmp) / "bin"
+        shim.mkdir(exist_ok=True)
+        for tool in ("bash", "git", "awk", "grep", "sed"):
+            found = shutil.which(tool)
+            assert found, f"missing required tool: {tool}"
+            link = shim / tool
+            if not link.exists():
+                link.symlink_to(found)
+        env["PATH"] = str(shim)
+    return env
+
+def stage_kit_fixture(troot, managed_rel, content):
+    repo_root = pathlib.Path.cwd()
+    subprocess.run(["git", "init", "-q"], cwd=troot, check=True)
+    for rel in KIT_FILES:
+        dst = troot / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / rel, dst)
+    target = troot / managed_rel
+    target.write_text(content, encoding="utf-8")
+    target.chmod(0o755)
+    kit_path = troot / ".githooks" / "kit.json"
+    kit = json.loads(kit_path.read_text(encoding="utf-8"))
+    kit["managed_files"][managed_rel] = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    kit_path.write_text(f"{json.dumps(kit, indent=2)}\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=troot, check=True)
+    for exec_rel in EXEC_FILES:
+        subprocess.run(["git", "update-index", "--chmod=+x", exec_rel], cwd=troot, check=True)
+`;
+
+function runPy(label, body) {
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: `${PY_HELPERS}\n${body}`,
+    encoding: 'utf8',
+  });
+  assert.equal(proc.status, 0, `${label} failed:\n${proc.stdout}\n${proc.stderr}`);
+}
+
+test('verify_gate.py run rejects disallowed executables and interpreter flags before subprocess.run', () => {
+  runPy(
+    'verify_gate allowlist test',
+    `
+vg = load_mod("verify_gate_under_test", "scripts/verify_gate.py")
+disallowed = [
+    "sh scripts/ci.sh", "curl https://example.invalid/payload.sh",
+    "/bin/rm -rf /tmp/verify-gate-test", "bash -c 'echo pwned'",
+    "python3 -c 'import os'", "node -e 'process.exit(0)'",
+    "node --eval 'process.exit(0)'", "bash ../outside.sh", "bash /tmp/outside.sh",
+]
+for bad in disallowed:
+    with mock.patch.object(vg, "canonical_gate", return_value=bad), mock.patch.object(vg.subprocess, "run") as mock_run:
+        try:
+            vg.cmd_run(argparse.Namespace(no_record=True))
+        except vg.GateError as exc:
+            assert "not in the allowlist" in str(exc), f"unexpected error for {bad!r}: {exc}"
+        else:
+            raise AssertionError(f"expected GateError for {bad!r}")
+        mock_run.assert_not_called()
+
+for good, expected_argv in (
+    ("bash scripts/ci.sh", ["bash", "scripts/ci.sh"]),
+    ("bash scripts/ci-local.sh", ["bash", "scripts/ci-local.sh"]),
+):
+    fake_proc = mock.Mock(returncode=0)
+    with mock.patch.object(vg, "canonical_gate", return_value=good), mock.patch.object(vg.subprocess, "run", return_value=fake_proc) as mock_run:
+        assert vg.cmd_run(argparse.Namespace(no_record=True)) == 0
+        mock_run.assert_called_once_with(expected_argv, cwd=str(vg.ROOT), shell=False, check=False)
+`
+  );
+});
+
+test('scan-staged-secrets.sh blocks mixed-case and uppercase sensitive filenames', () => {
+  runPy(
+    'scan-staged-secrets case-insensitivity test',
+    `
+scanner = pathlib.Path("scripts/scan-staged-secrets.sh").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    for name in (".ENV", "Id_Rsa", "Secrets.Env"):
+        p = repo / name
+        p.write_text("dummy=1\\n", encoding="utf-8")
+        subprocess.run(["git", "add", "--", name], cwd=repo, check=True)
+        res = subprocess.run(["bash", str(scanner)], cwd=repo, capture_output=True, text=True)
+        assert res.returncode != 0 and name in res.stderr, f"expected {name} blocked: {res.stdout}{res.stderr}"
+        subprocess.run(["git", "reset", "-q", "HEAD", "--", name], cwd=repo, check=False)
+        subprocess.run(["git", "rm", "--cached", "-q", "--", name], cwd=repo, check=False)
+        p.unlink()
+`
+  );
+});
+
+test('scan_secrets.py redacts JWT filenames and does not let backslash filenames bypass exclusions', () => {
+  runPy(
+    'scan_secrets test',
+    `
+scanner = pathlib.Path("scripts/scan_secrets.py").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".githooks").mkdir()
+    (repo / ".githooks" / "repo.json").write_text(
+        json.dumps({"secret_scan_exclude": ["tests/policy/secrets.test.mjs"]}), encoding="utf-8"
+    )
+    jwt_head = "".join(("eyJ", "hbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9"))
+    jwt_name = f"{jwt_head}.cGF5bG9hZDEyMzQ1Njc4OTAxMjM0NTY.signature1234567890.txt"
+    fake_bearer = f"Bearer {'A' * 28}\\n"
+    (repo / jwt_name).write_text(fake_bearer, encoding="utf-8")
+    backslash_name = "tests\\\\policy\\\\secrets.test.mjs"
+    (repo / backslash_name).write_text(fake_bearer, encoding="utf-8")
+    subprocess.run(["git", "add", "--", ".githooks/repo.json", jwt_name, backslash_name], cwd=repo, check=True)
+    res = subprocess.run(["python3", str(scanner), "--root", str(repo)], capture_output=True, text=True)
+    assert res.returncode == 1, f"expected failure: {res.stdout}{res.stderr}"
+    assert jwt_head not in res.stdout and "[REDACTED].txt" in res.stdout, res.stdout
+    assert "tests\\\\\\\\policy\\\\\\\\secrets.test.mjs" in res.stdout, res.stdout
+`
+  );
+});
+
+test('check_staged_token_limits.py reads repo.json from HEAD and batches git lookups', () => {
+  runPy(
+    'check_staged_token_limits test',
+    `
+tl = load_mod("token_limits_under_test", "scripts/check_staged_token_limits.py")
+script = pathlib.Path("scripts/check_staged_token_limits.py").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    (repo / ".githooks").mkdir()
+    (repo / ".githooks" / "repo.json").write_text(json.dumps({"token_limit_exclude": []}), encoding="utf-8")
+    subprocess.run(["git", "add", ".githooks/repo.json"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    (repo / ".githooks" / "repo.json").write_text(json.dumps({"token_limit_exclude": ["big.js"]}), encoding="utf-8")
+    (repo / "big.js").write_text("x" * 35_000, encoding="utf-8")
+    subprocess.run(["git", "add", ".githooks/repo.json", "big.js"], cwd=repo, check=True)
+    res = subprocess.run(["python3", str(script)], cwd=repo, capture_output=True, text=True)
+    assert res.returncode == 1, f"staged repo.json exempted big.js: {res.stderr}"
+
+    subprocess.run(["git", "reset", "-q", "HEAD", "--", ".githooks/repo.json", "big.js"], cwd=repo, check=True)
+    (repo / "big.js").unlink()
+    for i in range(10):
+        (repo / f"f{i}.js").write_text("const a = 1;\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "--", *[f"f{i}.js" for i in range(10)]], cwd=repo, check=True)
+
+    orig_check_output, calls = subprocess.check_output, []
+    def counting_check_output(*args, **kwargs):
+        calls.append(args[0])
+        return orig_check_output(*args, **kwargs)
+    prev = os.getcwd()
+    os.chdir(repo)
+    try:
+        with mock.patch.object(tl.subprocess, "check_output", side_effect=counting_check_output):
+            assert tl.main() == 0
+        assert len(calls) <= 5, f"expected batched O(1) git calls (<=5), got {len(calls)}: {calls}"
+    finally:
+        os.chdir(prev)
+`
+  );
+});
+
+test('check_staged_token_limits.py bounds git ls-files argv length for many long paths', () => {
+  runPy(
+    'check_staged_token_limits bounded pathspec test',
+    `
+tl = load_mod("token_limits_bounded", "scripts/check_staged_token_limits.py")
+long_paths = [f"packages/{'deep-nested-segment/' * 6}module_{i:03d}.mjs" for i in range(250)]
+assert sum(len(p) + 1 for p in long_paths) > 35_000
+seen_cmds = []
+def fake_check_output(cmd, input=None, stderr=None):
+    seen_cmds.append(cmd)
+    batch_paths = cmd[cmd.index("--") + 1 :]
+    return b"".join(f"100644 {'a' * 40} 0\\t{p}\\0".encode("utf-8") for p in batch_paths)
+with mock.patch.object(tl.subprocess, "check_output", side_effect=fake_check_output):
+    oids = tl.staged_blob_ids(long_paths)
+assert len(oids) == len(long_paths) and len(seen_cmds) > 1
+for cmd in seen_cmds:
+    assert sum(len(arg) + 3 for arg in cmd) < 16_000
+`
+  );
+});
+
+test('verify_gate.py self-test fails when pre-push only mentions verify_gate.py check in a comment', () => {
+  runPy(
+    'verify_gate self-test comment-only pre-push test',
+    `
+vg = load_mod("verify_gate_self_test", "scripts/verify_gate.py")
+with tempfile.TemporaryDirectory() as tmp:
+    troot = pathlib.Path(tmp)
+    comment_only_push = "#!/usr/bin/env bash\\n# python3 scripts/verify_gate.py check --remote-url \\"$2\\"\\nexit 0\\n"
+    stage_kit_fixture(troot, ".githooks/pre-push", comment_only_push)
+    err, out = io.StringIO(), io.StringIO()
+    with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
+        rc = vg.cmd_self_test(argparse.Namespace())
+    assert rc == 1 and "pre-push must verify stamps through scripts/verify_gate.py" in err.getvalue(), err.getvalue()
+`
+  );
+});
+
+test('scan-staged-secrets.sh reports exact source-file line numbers and redacts secret filenames without echoing values', () => {
+  runPy(
+    'scan-staged-secrets line number test',
+    `
+scanner = pathlib.Path("scripts/scan-staged-secrets.sh").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp) / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    env = no_gitleaks_env(tmp)
+
+    src_dir = repo / "src"
+    src_dir.mkdir()
+    target = src_dir / "config.js"
+    lines = [f"export const line{i} = {i};" for i in range(1, 16)]
+    target.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "src/config.js"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    fake_secret = f"ghp_{'A' * 36}"
+    lines[11] = f"export const token = '{fake_secret}';"
+    target.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    fn_token = f"sk-{'B' * 24}"
+    (src_dir / f"leak_{fn_token}.js").write_text(f"const a = 1;\\nconst b = 2;\\nconst k = '{fake_secret}';\\n", encoding="utf-8")
+
+    subprocess.run(["git", "add", "--", "src/config.js", f"src/leak_{fn_token}.js"], cwd=repo, check=True)
+    res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+    assert res.returncode == 1, f"{res.stdout}{res.stderr}"
+    assert "src/config.js:12" in res.stderr and "src/leak_[REDACTED].js:3" in res.stderr, res.stderr
+    assert fake_secret not in res.stderr and fn_token not in res.stderr, res.stderr
+`
+  );
+});
+
+test('scan_secrets.py uses literal pathspecs, detects identifier-prefixed tokens, and matches PGP PRIVATE KEY BLOCK', () => {
+  runPy(
+    'scan_secrets synced regression test',
+    `
+scanner = pathlib.Path("scripts/scan_secrets.py").resolve()
+with tempfile.TemporaryDirectory() as work:
+    root = pathlib.Path(work)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    allow_marker = "".join(("allowlist", " secret"))
+    pinned = f"sk-{'a' * 24}"
+    (root / "kx.txt").write_text(f"{pinned}  # {allow_marker}:{pinned}\\nAsianPacificRegionalOffice\\n", encoding="utf-8")
+    (root / "k[x].txt").write_text(f"sk-{'b' * 24}  # {allow_marker}\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "--", "kx.txt", "k[x].txt"], check=True)
+    res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
+    assert res.returncode == 1 and "k[x].txt" in res.stdout and "kx.txt" not in res.stdout, res.stdout + res.stderr
+
+for label, value in (
+    ("underscore", f"prefix_sk-{'m' * 24}"),
+    ("hyphen", f"prefix-ghp_{'N' * 36}"),
+    ("letter", "".join(("key", "AKIA", "0123456789ABCDEF"))),
+):
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / "token.txt").write_text(f"{value}\\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "token.txt"], check=True)
+        res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
+        assert res.returncode == 1 and "token.txt" in res.stdout, f"{label}: {res.stdout}{res.stderr}"
+
+with tempfile.TemporaryDirectory() as work:
+    root = pathlib.Path(work)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    header_body = "".join(("BEGIN ", "PGP PRIVATE KEY BLOCK"))
+    fname = f"{header_body}.asc"
+    (root / fname).write_text(f"-----{header_body}-----\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "--", fname], check=True)
+    res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
+    assert res.returncode == 1 and "[REDACTED].asc" in res.stdout and header_body not in (res.stdout + res.stderr), res.stdout + res.stderr
+`
+  );
+});
+
+test('scan-staged-secrets.sh requires per-token allowlist marker and verify_gate validates configured ci_script', () => {
+  runPy(
+    'staged scanner / verify_gate synced regression test',
+    `
+scanner = pathlib.Path("scripts/scan-staged-secrets.sh").resolve()
+allow_marker = "".join(("allowlist", " secret"))
+gitleaks_marker = "".join(("gitleaks", ":allow"))
+real_token = "".join(("ghp_", "9kLmNpQrStUvWxYz", "1234567890AbCdEfGhIj"))
+example_token = "".join(("ghp_example", "9kLmNpQrStUvWxYz", "1234567890AbC"))
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp) / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    env = no_gitleaks_env(tmp)
+    (repo / "tests").mkdir()
+    tfile = repo / "tests" / "fixture.test.js"
+    for marker in (allow_marker, gitleaks_marker):
+        tfile.write_text(f"const a = '{example_token}'; // {marker}\\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
+        res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+        assert res.returncode == 1 and "tests/fixture.test.js:1" in res.stderr and example_token not in res.stderr, res.stderr
+
+    tfile.write_text(f"const a = '{example_token}', b = '{real_token}'; // {allow_marker}:{example_token}\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
+    res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+    assert res.returncode == 1 and "tests/fixture.test.js:1" in res.stderr and real_token not in res.stderr, res.stderr
+
+    for marker in (allow_marker, gitleaks_marker):
+        tfile.write_text(f"const a = '{example_token}'; // {marker}:{example_token}\\n", encoding="utf-8")
+        subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
+        res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+        assert res.returncode == 0, res.stdout + res.stderr
+
+vg = load_mod("verify_gate_ci_rel_test", "scripts/verify_gate.py")
+with tempfile.TemporaryDirectory() as tmp:
+    troot = pathlib.Path(tmp)
+    bad_pre_commit = (
+        "#!/usr/bin/env bash\\nbash scripts/scan-staged-secrets.sh\\n"
+        "git diff --cached --check\\npython3 scripts/check_staged_token_limits.py\\n"
+        "bash scripts/ci.sh\\npython3 scripts/verify_gate.py record\\n"
+    )
+    stage_kit_fixture(troot, ".githooks/pre-commit", bad_pre_commit)
+    err, out = io.StringIO(), io.StringIO()
+    with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
+        rc = vg.cmd_self_test(argparse.Namespace())
+    assert rc == 1 and "pre-commit must run the canonical merge-gate (verify_gate.py run --no-record)" in err.getvalue(), err.getvalue()
+`
+  );
 });
 
 test('verify_gate._create_exclusive_lock wraps non-FileExistsError OSError in GateError', () => {
