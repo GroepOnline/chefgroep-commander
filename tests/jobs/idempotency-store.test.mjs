@@ -315,3 +315,141 @@ test('crash window with both compacted snapshot and stale journal replays safely
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('put and compaction reuse cached redacted snapshots without re-redacting existing entries', () => {
+  const { dir, file } = tempFile();
+  try {
+    let now = 20_000;
+    const store = new IdempotencyStore({ filePath: file, ttlMs: 1_000, maxEntries: 2, compactThreshold: 2, now: () => now });
+    store.put('request:first', 'a'.repeat(64), { status: 'exited', stdout: 'first-out', token: 'secret-1' });
+
+    // Wrap the existing entry's canonical result in a trap so any re-read during
+    // subsequent put() or compaction calls would fail the test.
+    const firstEntry = [...store.entries.values()][0];
+    let existingResultReads = 0;
+    const originalResult = firstEntry.result;
+    Object.defineProperty(firstEntry, 'result', {
+      configurable: true,
+      enumerable: true,
+      get() {
+        existingResultReads += 1;
+        return originalResult;
+      },
+    });
+
+    now += 1;
+    // 2nd put hits compactThreshold=2 and compacts using cached persisted_result.
+    store.put('request:second', 'b'.repeat(64), { status: 'exited', stdout: 'second-out', password: 'secret-2' });
+    assert.equal(existingResultReads, 0);
+
+    now += 1;
+    store.put('request:third', 'c'.repeat(64), { status: 'exited', stdout: 'third-out' });
+    assert.equal(existingResultReads, 0);
+    assert.equal(store.size(), 2);
+
+    const disk = fs.readFileSync(file, 'utf8') + (fs.existsSync(`${file}.wal`) ? fs.readFileSync(`${file}.wal`, 'utf8') : '');
+    assert.equal(disk.includes('secret-1'), false);
+    assert.equal(disk.includes('secret-2'), false);
+    assert.equal(disk.includes('second-out'), false);
+    assert.equal(disk.includes('third-out'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('reloaded entries stay redacted and survive subsequent put writes across restarts', () => {
+  const { dir, file } = tempFile();
+  try {
+    const first = new IdempotencyStore({ filePath: file });
+    first.put('request:one', 'a'.repeat(64), {
+      status: 'exited',
+      stdout: 'raw-secret-stdout',
+      authorization: 'Bearer tok_secret_value',
+    });
+
+    const second = new IdempotencyStore({ filePath: file });
+    second.put('request:two', 'b'.repeat(64), {
+      status: 'exited',
+      stdout: 'another-secret-stdout',
+    });
+
+    const third = new IdempotencyStore({ filePath: file });
+    const hitOne = third.get('request:one', 'a'.repeat(64));
+    const hitTwo = third.get('request:two', 'b'.repeat(64));
+    assert.equal(hitOne.persisted_redacted, true);
+    assert.equal(hitOne.result.stdout, '[REDACTED_CACHED_OUTPUT]');
+    assert.equal(hitOne.result.authorization, '[REDACTED]');
+    assert.equal(hitTwo.persisted_redacted, true);
+    assert.equal(hitTwo.result.stdout, '[REDACTED_CACHED_OUTPUT]');
+
+    const disk = fs.readFileSync(file, 'utf8') + (fs.existsSync(`${file}.wal`) ? fs.readFileSync(`${file}.wal`, 'utf8') : '');
+    assert.equal(disk.includes('raw-secret-stdout'), false);
+    assert.equal(disk.includes('tok_secret_value'), false);
+    assert.equal(disk.includes('another-secret-stdout'), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('legacy unredacted entries loaded from disk are re-redacted on subsequent compaction', () => {
+  const { dir, file } = tempFile();
+  try {
+    const now = 40_000;
+    const legacyDigest = '1'.repeat(64);
+    const legacyFingerprint = '2'.repeat(64);
+    fs.writeFileSync(file, `${JSON.stringify({
+      schema: 'commander.idempotency.v1',
+      entries: [{
+        key_digest: legacyDigest,
+        fingerprint: legacyFingerprint,
+        created_at_ms: now - 10,
+        expires_at_ms: now + 10_000,
+        result: {
+          status: 'exited',
+          stdout: 'legacy-raw-stdout',
+          authorization: 'Bearer legacy_tok_12345',
+          nested: { password: 'legacy-password' },
+          note: 'token=legacy_secret',
+        },
+      }],
+    })}\n`, { mode: 0o600 });
+
+    const store = new IdempotencyStore({ filePath: file, ttlMs: 10_000, now: () => now });
+    store.put('request:fresh', '3'.repeat(64), { status: 'exited', stdout: 'fresh-stdout' });
+    store.compact();
+
+    const raw = fs.readFileSync(file, 'utf8');
+    assert.equal(raw.includes('legacy-raw-stdout'), false);
+    assert.equal(raw.includes('legacy_tok_12345'), false);
+    assert.equal(raw.includes('legacy-password'), false);
+    assert.equal(raw.includes('legacy_secret'), false);
+
+    const parsed = JSON.parse(raw);
+    const legacyOnDisk = parsed.entries.find((e) => e.key_digest === legacyDigest);
+    assert.ok(legacyOnDisk);
+    assert.equal(legacyOnDisk.result.stdout, '[REDACTED_CACHED_OUTPUT]');
+    assert.equal(legacyOnDisk.result.authorization, '[REDACTED]');
+    assert.equal(legacyOnDisk.result.nested.password, '[REDACTED]');
+    assert.equal(legacyOnDisk.result.note, '[REDACTED_ASSIGNMENT]');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('in-memory store without filePath accepts and caches cyclic results', () => {
+  const store = new IdempotencyStore();
+  const cyclic = { status: 'exited', nested: { ok: true } };
+  cyclic.self = cyclic;
+
+  const returned = store.put('request:cyclic', 'c'.repeat(64), cyclic);
+  assert.equal(returned.status, 'exited');
+  assert.equal(returned.self, returned);
+  assert.notEqual(returned, cyclic);
+
+  const hit = store.get('request:cyclic', 'c'.repeat(64));
+  assert.equal(hit.persisted_redacted, false);
+  assert.equal(hit.result.status, 'exited');
+  assert.equal(hit.result.nested.ok, true);
+  assert.equal(hit.result.self, hit.result);
+  assert.notEqual(hit.result, cyclic);
+});

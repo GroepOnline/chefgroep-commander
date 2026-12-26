@@ -289,11 +289,19 @@ impl NativeProcessSupervisor {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "spawned job missing"))
     }
 
+    pub fn is_running(&self, job_id: &str) -> bool {
+        self.jobs
+            .get(job_id)
+            .is_some_and(|job| job.state.is_running())
+    }
+
     pub fn write_stdin(&mut self, job_id: &str, input: &str) -> io::Result<()> {
-        let job = self
-            .jobs
-            .get_mut(job_id)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+        let Some(job) = self.jobs.get_mut(job_id) else {
+            if self.terminal.contains_key(job_id) {
+                return Err(io::Error::new(io::ErrorKind::BrokenPipe, "stdin closed"));
+            }
+            return Err(io::Error::new(io::ErrorKind::NotFound, "unknown job"));
+        };
         let stdin = job
             .child
             .stdin
@@ -304,10 +312,12 @@ impl NativeProcessSupervisor {
     }
 
     pub fn close_stdin(&mut self, job_id: &str) -> io::Result<()> {
-        let job = self
-            .jobs
-            .get_mut(job_id)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+        let Some(job) = self.jobs.get_mut(job_id) else {
+            if self.terminal.contains_key(job_id) {
+                return Ok(());
+            }
+            return Err(io::Error::new(io::ErrorKind::NotFound, "unknown job"));
+        };
         job.child.stdin.take();
         Ok(())
     }

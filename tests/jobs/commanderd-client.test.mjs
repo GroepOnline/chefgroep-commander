@@ -198,6 +198,106 @@ test('shutdownTimeoutMs must be a positive number', () => {
   }
 });
 
+test('waitForExit resolves on job_exit, buffers fast exits, and cleans up waiters', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-exit-events-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+const readline = require('node:readline');
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {}, events: ['job_exit'] }) + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const req = JSON.parse(line);
+  if (req.action === 'spawn' && req.job_id === 'job-fast') {
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, snapshot: { job_id: req.job_id, state: 'running' } }) + '\\n');
+    process.stdout.write(JSON.stringify({ event: 'job_exit', job_id: req.job_id, snapshot: { job_id: req.job_id, state: 'exited', exit_code: 0, stdout: 'fast-out', stderr: '' } }) + '\\n');
+    return;
+  }
+  if (req.action === 'spawn' && req.job_id === 'job-delayed') {
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, snapshot: { job_id: req.job_id, state: 'running' } }) + '\\n');
+    setTimeout(() => {
+      process.stdout.write(JSON.stringify({ event: 'job_exit', job_id: req.job_id, snapshot: { job_id: req.job_id, state: 'exited', exit_code: 0, stdout: 'delayed-out', stderr: 'delayed-err' } }) + '\\n');
+    }, 30);
+    return;
+  }
+  if (req.action === 'shutdown') {
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, cancelled_jobs: 0 }) + '\\n');
+    process.exit(0);
+  }
+});
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'runtime.json'),
+    deviceId: 'dev-client',
+  });
+  try {
+    await client.start();
+    assert.equal(client.supportsExitEvents(), true);
+
+    // Fast-exit race: job_exit arrives before waitForExit is called.
+    await client.spawn({ job_id: 'job-fast' });
+    await new Promise((r) => setTimeout(r, 20));
+    const fast = await client.waitForExit('job-fast', { timeoutMs: 1_000 });
+    assert.equal(fast.stdout, 'fast-out');
+    assert.equal(client.exitWaiters.size, 0);
+    assert.equal(client.terminalEvents.size, 0);
+
+    // Normal async delivery.
+    await client.spawn({ job_id: 'job-delayed' });
+    const delayed = await client.waitForExit('job-delayed', { timeoutMs: 1_000 });
+    assert.equal(delayed.stdout, 'delayed-out');
+    assert.equal(delayed.stderr, 'delayed-err');
+    assert.equal(client.exitWaiters.size, 0);
+
+    // Timeout cleans up waiter.
+    await assert.rejects(
+      () => client.waitForExit('job-never', { timeoutMs: 25 }),
+      (err) => err.code === 'JOB_WAIT_TIMEOUT',
+    );
+    assert.equal(client.exitWaiters.size, 0);
+
+    // AbortSignal cleans up waiter.
+    const ac = new AbortController();
+    const abortedWait = client.waitForExit('job-abort', { timeoutMs: 5_000, signal: ac.signal });
+    assert.equal(client.exitWaiters.size, 1);
+    ac.abort();
+    await assert.rejects(() => abortedWait, (err) => err.code === 'JOB_WAIT_ABORTED');
+    assert.equal(client.exitWaiters.size, 0);
+
+    await client.close();
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('unexpected supervisor crash rejects all pending exit waiters without leaking', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-exit-crash-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {}, events: ['job_exit'] }) + '\\n');
+setInterval(() => {}, 1e9);
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'runtime.json'),
+    deviceId: 'dev-client',
+  });
+  try {
+    await client.start();
+    const wait1 = client.waitForExit('job-crash-1', { timeoutMs: 10_000 });
+    const wait2 = client.waitForExit('job-crash-2', { timeoutMs: 10_000 });
+    assert.equal(client.exitWaiters.size, 2);
+    client.killForTest('SIGKILL');
+    await assert.rejects(() => wait1, /commanderd supervisor exited/);
+    await assert.rejects(() => wait2, /commanderd supervisor exited/);
+    assert.equal(client.exitWaiters.size, 0);
+    assert.equal(client.terminalEvents.size, 0);
+  } finally {
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('snapshot sends include_output: false only when requested and preserves default payload', async () => {
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-snapshot-opts-'));
   const binary = path.join(cwd, 'fake-supervise');

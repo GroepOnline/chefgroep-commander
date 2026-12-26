@@ -261,6 +261,161 @@ test('native task budget is request-scoped and survives gateway uptime', async (
   }
 });
 
+class FakeEventNativeClient extends FakeNativeClient {
+  constructor(deviceId) {
+    super(deviceId);
+    this.snapshotCalls = 0;
+    this.exitWaiters = new Map();
+    this.terminalEvents = new Map();
+  }
+  supportsExitEvents() {
+    return true;
+  }
+  async snapshot(jobId) {
+    this.snapshotCalls += 1;
+    return super.snapshot(jobId);
+  }
+  clearTerminalEvent(jobId) {
+    this.terminalEvents.delete(jobId);
+  }
+  waitForExit(jobId, { timeoutMs = null, signal = null } = {}) {
+    const buffered = this.terminalEvents.get(jobId);
+    if (buffered) {
+      this.terminalEvents.delete(jobId);
+      return Promise.resolve(buffered);
+    }
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      const cleanup = () => {
+        if (timer != null) clearTimeout(timer);
+        if (signal) signal.removeEventListener('abort', onAbort);
+        this.exitWaiters.delete(jobId);
+      };
+      const onAbort = () => {
+        cleanup();
+        const err = new Error('aborted');
+        err.code = 'JOB_WAIT_ABORTED';
+        reject(err);
+      };
+      this.exitWaiters.set(jobId, {
+        resolve: (snap) => {
+          cleanup();
+          resolve(snap);
+        },
+        reject: (err) => {
+          cleanup();
+          reject(err);
+        },
+      });
+      if (timeoutMs != null) {
+        timer = setTimeout(() => {
+          cleanup();
+          const err = new Error(`timed out after ${timeoutMs}ms`);
+          err.code = 'JOB_WAIT_TIMEOUT';
+          reject(err);
+        }, timeoutMs);
+      }
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+  finish(jobId, stdout = 'ok') {
+    super.finish(jobId, stdout);
+    const snap = this.jobs.get(jobId);
+    const waiter = this.exitWaiters.get(jobId);
+    if (waiter) waiter.resolve(snap);
+    else this.terminalEvents.set(jobId, snap);
+  }
+  crash(message = 'commanderd supervisor exited (SIGKILL)') {
+    for (const waiter of this.exitWaiters.values()) {
+      waiter.reject(new Error(message));
+    }
+    this.exitWaiters.clear();
+  }
+}
+
+test('native task runner awaits job_exit with zero snapshot polls and cleans up on cancel/timeout/crash', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-native-task-events-'));
+  const agent = path.join(cwd, 'agent');
+  await fs.writeFile(agent, '#!/bin/sh\n', { mode: 0o700 });
+  const policy = Policy.trusted({
+    principal: { id: 'native-task-events', kind: 'mcp' },
+    allowedDirectories: [cwd],
+  });
+  const supervisor = new JobSupervisor({ device_id: 'dev-native-events', host: 'test-host', policy });
+  const client = new FakeEventNativeClient('dev-native-events');
+  const runner = new NativeTaskRunner({ supervisor, binaries: { cursor: agent }, client });
+  try {
+    // Normal completion with zero snapshot polls.
+    const started = await runner.start({
+      task_id: 'task_evt_ok',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2_000,
+    });
+    assert.equal(started.status, 'running');
+    assert.equal(client.exitWaiters.size, 1);
+    client.finish(started.evidence.job_id, 'event-stdout');
+    await runner.tasks.get('task_evt_ok').waiter;
+    const done = await runner.status('task_evt_ok');
+    assert.equal(done.status, 'done');
+    assert.equal(done.result.stdout, 'event-stdout');
+    assert.equal(client.exitWaiters.size, 0);
+
+    // Explicit cancel cleans up waiter.
+    const toCancel = await runner.start({
+      task_id: 'task_evt_cancel',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2_000,
+    });
+    assert.equal(client.exitWaiters.size, 1);
+    const cancelled = await runner.cancel(toCancel.task_id);
+    assert.equal(cancelled.status, 'rejected');
+    await runner.tasks.get('task_evt_cancel').waiter;
+    assert.equal(client.exitWaiters.size, 0);
+
+    // Timeout cancels and cleans up waiter.
+    const timedOut = await runner.run({
+      task_id: 'task_evt_timeout',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 40,
+    });
+    assert.equal(timedOut.status, 'failed');
+    assert.equal(timedOut.error, 'timeout');
+    assert.equal(client.exitWaiters.size, 0);
+
+    // Unexpected supervisor crash settles waiter and marks task failed.
+    const toCrash = await runner.start({
+      task_id: 'task_evt_crash',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2_000,
+    });
+    assert.equal(client.exitWaiters.size, 1);
+    client.crash();
+    await runner.tasks.get(toCrash.task_id).waiter;
+    const crashed = await runner.status(toCrash.task_id);
+    assert.equal(crashed.status, 'failed');
+    assert.match(crashed.error, /commanderd supervisor exited/);
+    assert.equal(client.exitWaiters.size, 0);
+
+    assert.equal(
+      client.snapshotCalls,
+      0,
+      'NativeTaskRunner must not call snapshot() when exit events are supported',
+    );
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
 test('native task polls metadata-only while running and calls runResultFromNative once at exit', async () => {
   const { cwd, supervisor, client } = await fixture();
   const { runResultFromNative } = await import('../../packages/jobs/src/native-runner.js');

@@ -130,7 +130,7 @@ export class IdempotencyStore {
         created_at_ms: entry.created_at_ms,
         expires_at_ms: entry.expires_at_ms,
         result: entry.result,
-        persisted_result: entry.result,
+        persisted_result: persistedCopy(entry.result),
         persisted_redacted: true,
       });
     }
@@ -166,7 +166,7 @@ export class IdempotencyStore {
         created_at_ms: record.created_at_ms,
         expires_at_ms: record.expires_at_ms,
         result: record.result,
-        persisted_result: record.result,
+        persisted_result: persistedCopy(record.result),
         persisted_redacted: true,
       });
     }
