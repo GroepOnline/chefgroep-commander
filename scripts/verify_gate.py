@@ -506,7 +506,7 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
            "pre-commit must resolve and run the canonical merge-gate")
     expect(_mentions(commit_code, "verify_gate.py record"),
            "pre-commit must stamp the staged tree after a green gate")
-    expect(_mentions(push_text, "verify_gate.py", "check"),
+    expect(_mentions(_non_comment_lines(push_text), "verify_gate.py", "check"),
            "pre-push must verify stamps through scripts/verify_gate.py")
     expect(_mentions(commit_msg_text, "check-conventional-commit.sh"),
            "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh")

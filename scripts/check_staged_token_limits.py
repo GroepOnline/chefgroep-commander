@@ -90,14 +90,33 @@ def git(*args: str, literal_paths: bool = False, stdin: bytes | None = None) -> 
     return subprocess.check_output(command, input=stdin, stderr=subprocess.PIPE)
 
 
+MAX_PATHSPEC_BATCH_BYTES = 8_192
+
+
+def _iter_path_batches(paths: list[str], max_bytes: int = MAX_PATHSPEC_BATCH_BYTES) -> list[list[str]]:
+    batches: list[list[str]] = []
+    current: list[str] = []
+    current_bytes = 0
+    for path in paths:
+        # Reserve room for quoting/separators so argv stays well under Windows' 32K CreateProcessW limit.
+        entry_bytes = len(os.fsencode(path)) + 4
+        if current and current_bytes + entry_bytes > max_bytes:
+            batches.append(current)
+            current = []
+            current_bytes = 0
+        current.append(path)
+        current_bytes += entry_bytes
+    if current:
+        batches.append(current)
+    return batches
+
+
 def staged_blob_ids(paths: list[str]) -> dict[str, str]:
     if not paths:
         return {}
     wanted = set(paths)
     result: dict[str, str] = {}
-    chunk_size = 500
-    for i in range(0, len(paths), chunk_size):
-        chunk = paths[i : i + chunk_size]
+    for chunk in _iter_path_batches(paths):
         entries = git("ls-files", "--stage", "-z", "--", *chunk, literal_paths=True)
         for entry in entries.split(b"\0"):
             if not entry:

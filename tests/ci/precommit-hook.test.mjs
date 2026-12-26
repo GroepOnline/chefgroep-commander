@@ -107,7 +107,11 @@ for good, expected_argv in (
     input: pyScript,
     encoding: 'utf8',
   });
-  assert.equal(proc.status, 0, `verify_gate allowlist test failed:\n${proc.stdout}\n${proc.stderr}`);
+  assert.equal(
+    proc.status,
+    0,
+    `verify_gate allowlist test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
 });
 
 test('scan-staged-secrets.sh blocks mixed-case and uppercase sensitive filenames', () => {
@@ -234,5 +238,194 @@ with tempfile.TemporaryDirectory() as tmp:
     proc.status,
     0,
     `check_staged_token_limits test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
+});
+
+test('check_staged_token_limits.py bounds git ls-files argv length for many long paths', () => {
+  const pyScript = `
+import importlib.util, pathlib
+from unittest import mock
+
+script = pathlib.Path("scripts/check_staged_token_limits.py").resolve()
+spec = importlib.util.spec_from_file_location("token_limits_bounded", script)
+tl = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tl)
+
+# 250 long paths (~160 chars each -> ~40K chars total, exceeding Windows' ~32K CreateProcessW limit).
+long_paths = [f"packages/{'deep-nested-segment/' * 6}module_{i:03d}.mjs" for i in range(250)]
+assert sum(len(p) + 1 for p in long_paths) > 35_000
+
+seen_cmds = []
+def fake_check_output(cmd, input=None, stderr=None):
+    seen_cmds.append(cmd)
+    sep_idx = cmd.index("--")
+    batch_paths = cmd[sep_idx + 1 :]
+    entries = []
+    for p in batch_paths:
+        entries.append(f"100644 {'a' * 40} 0\\t{p}\\0".encode("utf-8"))
+    return b"".join(entries)
+
+with mock.patch.object(tl.subprocess, "check_output", side_effect=fake_check_output):
+    oids = tl.staged_blob_ids(long_paths)
+
+assert len(oids) == len(long_paths), f"expected {len(long_paths)} blob ids, got {len(oids)}"
+assert len(seen_cmds) > 1, f"expected multiple bounded ls-files calls, got {len(seen_cmds)}"
+for cmd in seen_cmds:
+    total_len = sum(len(arg) + 3 for arg in cmd)
+    assert total_len < 16_000, f"ls-files command length too large for Windows: {total_len}"
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    proc.status,
+    0,
+    `check_staged_token_limits bounded pathspec test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
+});
+
+test('verify_gate.py self-test fails when pre-push only mentions verify_gate.py check in a comment', () => {
+  const pyScript = `
+import argparse, hashlib, importlib.util, io, json, pathlib, shutil, subprocess, tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+script = pathlib.Path("scripts/verify_gate.py").resolve()
+spec = importlib.util.spec_from_file_location("verify_gate_self_test", script)
+vg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vg)
+
+repo_root = pathlib.Path.cwd()
+with tempfile.TemporaryDirectory() as tmp:
+    troot = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=troot, check=True)
+    for rel in (
+        ".githooks/pre-commit",
+        ".githooks/pre-push",
+        ".githooks/commit-msg",
+        ".githooks/kit.json",
+        ".githooks/repo.json",
+        "scripts/verify_gate.sh",
+        "scripts/verify_gate.py",
+        "scripts/install-hooks.sh",
+        "scripts/scan-staged-secrets.sh",
+        "scripts/scan_secrets.py",
+        "scripts/check-conventional-commit.sh",
+        "scripts/check_staged_token_limits.py",
+        "scripts/ci-local.sh",
+        ".github/workflows/ci.yml",
+        ".github/workflows/verify-githooks-kit.yml",
+    ):
+        src = repo_root / rel
+        dst = troot / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+    # Replace pre-push with a hook that only mentions verify_gate.py and check in a comment.
+    comment_only_push = (
+        "#!/usr/bin/env bash\\n"
+        "# python3 scripts/verify_gate.py check --remote-url \\"$2\\"\\n"
+        "exit 0\\n"
+    )
+    pre_push = troot / ".githooks" / "pre-push"
+    pre_push.write_text(comment_only_push, encoding="utf-8")
+    pre_push.chmod(0o755)
+
+    # Update kit.json checksum for pre-push so failure is strictly due to wiring check, not drift.
+    kit_path = troot / ".githooks" / "kit.json"
+    kit = json.loads(kit_path.read_text(encoding="utf-8"))
+    kit["managed_files"][".githooks/pre-push"] = hashlib.sha256(comment_only_push.encode("utf-8")).hexdigest()
+    kit_path.write_text(json.dumps(kit, indent=2) + "\\n", encoding="utf-8")
+
+    subprocess.run(["git", "add", "-A"], cwd=troot, check=True)
+    for exec_rel in (
+        ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
+        "scripts/verify_gate.sh", "scripts/install-hooks.sh",
+        "scripts/scan-staged-secrets.sh", "scripts/check-conventional-commit.sh",
+    ):
+        subprocess.run(["git", "update-index", "--chmod=+x", exec_rel], cwd=troot, check=True)
+
+    err = io.StringIO()
+    out = io.StringIO()
+    with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
+        rc = vg.cmd_self_test(argparse.Namespace())
+    assert rc == 1, f"expected self-test failure for comment-only pre-push, got rc={rc} stdout={out.getvalue()} stderr={err.getvalue()}"
+    assert "pre-push must verify stamps through scripts/verify_gate.py" in err.getvalue(), (
+        f"expected pre-push wiring error in stderr, got: {err.getvalue()}"
+    )
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    proc.status,
+    0,
+    `verify_gate self-test comment-only pre-push test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
+});
+
+test('scan-staged-secrets.sh reports exact source-file line numbers and redacts secret filenames without echoing values', () => {
+  const pyScript = `
+import os, pathlib, shutil, subprocess, tempfile
+
+scanner = pathlib.Path("scripts/scan-staged-secrets.sh").resolve()
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp) / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+
+    # Ensure the fallback regex scanner runs even if gitleaks is installed on the host.
+    env = dict(os.environ)
+    if shutil.which("gitleaks"):
+        shim = pathlib.Path(tmp) / "bin"
+        shim.mkdir()
+        for tool in ("bash", "git", "awk", "grep", "sed"):
+            found = shutil.which(tool)
+            assert found, f"missing required tool: {tool}"
+            (shim / tool).symlink_to(found)
+        env["PATH"] = str(shim)
+
+    # Create a committed baseline file with 15 lines.
+    src_dir = repo / "src"
+    src_dir.mkdir()
+    target = src_dir / "config.js"
+    lines = [f"export const line{i} = {i};" for i in range(1, 16)]
+    target.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "src/config.js"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
+
+    # Modify line 12 to contain a synthetic secret (so filtered stream line would be 1, but file line is 12).
+    fake_secret = "ghp_" + "A" * 36
+    lines[11] = f"export const token = '{fake_secret}';"
+    target.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+
+    # Also stage a file whose filename itself contains a secret-shaped token and a secret on line 3.
+    fn_token = "sk-" + "B" * 24
+    secret_named = src_dir / f"leak_{fn_token}.js"
+    secret_named.write_text("const a = 1;\\nconst b = 2;\\nconst k = '" + fake_secret + "';\\n", encoding="utf-8")
+
+    subprocess.run(["git", "add", "--", "src/config.js", f"src/leak_{fn_token}.js"], cwd=repo, check=True)
+    res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+    assert res.returncode == 1, f"expected secret scan failure, got {res.returncode}: stdout={res.stdout} stderr={res.stderr}"
+    assert "src/config.js:12" in res.stderr, f"expected exact source-file line src/config.js:12 in stderr:\\n{res.stderr}"
+    assert "src/leak_[REDACTED].js:3" in res.stderr, f"expected redacted filename with line 3 in stderr:\\n{res.stderr}"
+    assert fake_secret not in res.stderr, f"matched secret value leaked in stderr:\\n{res.stderr}"
+    assert fn_token not in res.stderr, f"filename secret token leaked in stderr:\\n{res.stderr}"
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    proc.status,
+    0,
+    `scan-staged-secrets line number test failed:\n${proc.stdout}\n${proc.stderr}`
   );
 });
