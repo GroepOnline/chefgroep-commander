@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "5139e8fef501714824851db7a49f97c9831e30549ef66d203b9b67427dde327a",
+  "input_sha256": "0e085cc8858461a4601ef4797877c8331b2e40fa71b601c1429fddd007ca279b",
   "source_files": 178,
   "test_files": 234,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -3028,7 +3028,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 575
+          "line": 581
         }
       ]
     },
@@ -3040,7 +3040,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 629
+          "line": 635
         }
       ]
     },
@@ -3052,7 +3052,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 645
+          "line": 651
         }
       ]
     },
@@ -3064,7 +3064,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 581
+          "line": 587
         }
       ]
     },
@@ -3076,7 +3076,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 731
+          "line": 737
         }
       ]
     },
@@ -3088,7 +3088,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 711
+          "line": 717
         }
       ]
     },
@@ -3100,7 +3100,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 745
+          "line": 751
         }
       ]
     },
@@ -3112,11 +3112,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 663
+          "line": 669
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1245
+          "line": 1251
         }
       ]
     },
@@ -3184,7 +3184,7 @@
       "evidence": [
         {
           "path": "packages/ingress-openai-tunnel/src/process-plan.mjs",
-          "line": 1
+          "line": 5
         }
       ]
     },
@@ -5148,7 +5148,11 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 6
+          "line": 7
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 8
         }
       ]
     },
@@ -5160,15 +5164,19 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 7
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
-          "line": 8
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
           "line": 9
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 10
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 11
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 12
         }
       ]
     },

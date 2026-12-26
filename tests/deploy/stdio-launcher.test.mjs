@@ -187,15 +187,18 @@ test(
     assert.deepEqual(listed.result, await direct.call('tools/list'));
     assert.ok(listed.result.tools.some((tool) => tool.name === 'machine.task'));
     assert.ok(listed.result.tools.every((tool) => tool.name.startsWith('machine.')));
-    const unknown = await client.send({ jsonrpc: '2.0', id: null, method: 'not-a-method' });
-    assert.equal(unknown.id, null);
+    const unknown = await client.send({ jsonrpc: '2.0', id: 'unknown-method', method: 'not-a-method' });
+    assert.equal(unknown.id, 'unknown-method');
     assert.equal(unknown.error.code, -32601);
+    const nullId = await client.send({ jsonrpc: '2.0', id: null, method: 'not-a-method' });
+    assert.equal(nullId.id, null);
+    assert.equal(nullId.error.code, -32600);
     client.child.stdin.write(
       JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n'
     );
     const ping = await client.send({ jsonrpc: '2.0', id: 'after-notification', method: 'ping' });
     assert.equal(ping.id, 'after-notification');
-    assert.equal(client.messages.length, 4);
+    assert.equal(client.messages.length, 5);
     client.child.stdin.end();
     assert.equal((await client.exited)[0], 0);
     assert.equal(client.stderr(), '');
