@@ -207,8 +207,13 @@ export class WorkspaceTransactionEngine {
     const maxBytes = boundedInt(max_bytes, 64 * 1024, MAX_READ_BYTES, 'max_bytes');
     const abs = await resolveSafe(workspace.root, filePath, { kind: 'file' });
     this.files.resolve(abs, 'read');
-    const handle = await fsp.open(abs, 'r');
+    const openFlags = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0);
+    const handle = await fsp.open(abs, openFlags);
     try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) {
+        throw new WorkspaceTransactionError('workspace path is not a file', 'WORKSPACE_INVALID_PATH');
+      }
       const buf = Buffer.alloc(maxBytes + 1);
       const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
       const full = buf.subarray(0, bytesRead);

@@ -1,3 +1,4 @@
+import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { hashBuffer } from './hash.js';
@@ -23,10 +24,18 @@ async function durableFile(file, content) {
 }
 
 async function displacedHash(file) {
-  const stat = await fs.lstat(file);
-  if (!stat.isFile()) throw new Error('guarded revert requires a regular file');
-  const handle = await fs.open(file, 'r');
+  const openFlags =
+    fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
+  let handle;
   try {
+    handle = await fs.open(file, openFlags);
+  } catch (err) {
+    if (err?.code === 'ELOOP') throw new Error('guarded revert requires a regular file');
+    throw err;
+  }
+  try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error('guarded revert requires a regular file');
     await handle.sync();
     return hashBuffer(await handle.readFile());
   } finally {
@@ -34,10 +43,23 @@ async function displacedHash(file) {
   }
 }
 
+function isContainedDisplacedPath(displacedPath, target) {
+  if (typeof displacedPath !== 'string' || !displacedPath || typeof target !== 'string' || !target) {
+    return false;
+  }
+  const parentDir = path.resolve(path.dirname(target));
+  const resolved = path.resolve(displacedPath);
+  const recoveryDir = path.dirname(resolved);
+  if (path.basename(resolved) !== 'displaced') return false;
+  if (!path.basename(recoveryDir).startsWith('.commander-revert-')) return false;
+  return path.dirname(recoveryDir) === parentDir;
+}
+
 export async function verifyGuardedRevert(recoveryRef, target, expectedHash) {
   if (typeof recoveryRef !== 'string' || !recoveryRef) return false;
   const intent = JSON.parse(await fs.readFile(recoveryRef, 'utf8'));
   if (intent.target !== target || intent.expected_hash !== expectedHash) return false;
+  if (!isContainedDisplacedPath(intent.displaced, target)) return false;
   return (await displacedHash(intent.displaced)) === expectedHash;
 }
 
