@@ -345,7 +345,7 @@ body:not([data-enhanced]) .workspace-view + .workspace-view { margin-top: 40px; 
   .workspace-header { gap: 12px; padding-inline: 22px; }
   .breadcrumb { font-size: 12px; }
   .breadcrumb > span { padding-inline: 7px; }
-  .account-label { display: none; }
+  .account-label { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   .account-menu { gap: 5px; }
   main { padding: 29px 25px 48px; }
   .overview-grid { grid-template-columns: minmax(0, 1fr); }
