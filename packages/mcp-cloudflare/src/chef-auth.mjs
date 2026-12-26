@@ -58,7 +58,10 @@ export function createChefGroepAuthenticator(source = {}) {
   const jwksUrl = present(env.COMMANDER_OAUTH_JWKS_URL);
   const introspectionUrl = present(env.COMMANDER_OAUTH_INTROSPECTION_URL);
   const serviceToken = present(env.COMMANDER_OAUTH_SERVICE_TOKEN);
-  const hasJwks = (jwks && typeof jwks === 'object') || Boolean(jwksUrl);
+  const hasJwksObject = Boolean(jwks && typeof jwks === 'object');
+  const hasJwksUrl = Boolean(jwksUrl);
+  if (hasJwksObject && hasJwksUrl) return null;
+  const hasJwks = hasJwksObject || hasJwksUrl;
   const hasIntrospection = Boolean(introspectionUrl || serviceToken);
   if (hasJwks === hasIntrospection) return null;
 
@@ -67,7 +70,7 @@ export function createChefGroepAuthenticator(source = {}) {
     authorizationServer,
     plane,
     ...(hasJwks
-      ? jwks && typeof jwks === 'object'
+      ? hasJwksObject
         ? { jwks }
         : { jwksUrl }
       : { introspectionUrl, serviceToken }),
@@ -111,14 +114,13 @@ export async function requireExecuteIdentity(authorizationHeader, source) {
   try {
     identity = await authenticator.authenticate(authorizationHeader);
   } catch (error) {
-    if (error instanceof GatewayAuthenticationError && error.status === 503) {
+    if (!(error instanceof GatewayAuthenticationError) || error.status === 503) {
       throw new ChefAuthError('rejected: ChefGroep Auth unavailable', 503);
     }
-    const code = error instanceof GatewayAuthenticationError ? error.code : 'invalid_token';
     throw new ChefAuthError(
       'rejected: ChefGroep Auth required',
       401,
-      authenticator.challenge(code)
+      authenticator.challenge(error.code || 'invalid_token')
     );
   }
   if (!identityMayExecute(identity)) {

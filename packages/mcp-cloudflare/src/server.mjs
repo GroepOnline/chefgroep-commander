@@ -185,23 +185,106 @@ function jsonRpc(status, payload, extraHeaders = {}) {
   });
 }
 
-function chefAuthErrorResponse(error, id = null) {
-  const headers =
-    error.status === 401 || error.status === 403
-      ? { 'www-authenticate': error.challenge || 'Bearer' }
-      : {};
-  return jsonRpc(
-    error.status,
-    {
-      jsonrpc: '2.0',
-      id,
-      error: {
-        code: error.status === 403 ? -32003 : -32001,
-        message: error.message,
-      },
+function chefAuthHeaders(error) {
+  return error.status === 401 || error.status === 403
+    ? { 'www-authenticate': error.challenge || 'Bearer' }
+    : {};
+}
+
+function chefAuthErrorPayload(error, id = null) {
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: {
+      code: error.status === 403 ? -32003 : -32001,
+      message: error.message,
     },
-    headers
-  );
+  };
+}
+
+function localActionFailurePayload(id = null) {
+  return {
+    jsonrpc: '2.0',
+    id,
+    result: {
+      isError: true,
+      content: [{ type: 'text', text: 'local_action failed' }],
+    },
+  };
+}
+
+function chefAuthErrorResponse(error, id = null) {
+  return jsonRpc(error.status, chefAuthErrorPayload(error, id), chefAuthHeaders(error));
+}
+
+async function parseMcpBatchResponses(response) {
+  const contentType = response.headers.get('content-type') || '';
+  const text = await response.text();
+  if (!text) return [];
+  if (contentType.includes('text/event-stream')) {
+    const messages = [];
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('data: ')) continue;
+      try {
+        const parsed = JSON.parse(line.slice(6));
+        if (Array.isArray(parsed)) {
+          messages.push(...parsed);
+        } else if (parsed && typeof parsed === 'object') {
+          messages.push(parsed);
+        }
+      } catch {
+        // Ignore malformed SSE data frames.
+      }
+    }
+    return messages;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object') return [parsed];
+  } catch {
+    // Ignore non-JSON bodies.
+  }
+  return [];
+}
+
+function combineBatchResponses(rpc, otherResponses, error) {
+  const byId = new Map();
+  const unmatched = [];
+  for (const response of otherResponses) {
+    if (response && typeof response === 'object' && 'id' in response && response.id !== null) {
+      const queue = byId.get(response.id);
+      if (queue) {
+        queue.push(response);
+      } else {
+        byId.set(response.id, [response]);
+      }
+    } else if (response && typeof response === 'object') {
+      unmatched.push(response);
+    }
+  }
+
+  const combined = [];
+  for (const entry of rpc) {
+    if (isLocalActionCall(entry)) {
+      const id = entry.id ?? null;
+      combined.push(
+        error instanceof ChefAuthError
+          ? chefAuthErrorPayload(error, id)
+          : localActionFailurePayload(id)
+      );
+    } else if (entry && typeof entry === 'object' && 'id' in entry && entry.id !== null) {
+      const queue = byId.get(entry.id);
+      if (queue && queue.length > 0) {
+        combined.push(queue.shift());
+      }
+    }
+  }
+  for (const queue of byId.values()) {
+    combined.push(...queue);
+  }
+  combined.push(...unmatched);
+  return combined;
 }
 
 function isLocalActionCall(entry) {
@@ -282,22 +365,39 @@ export async function workerFetch(request, env, ctx) {
       return localActionResponse(request, rpc, env);
     }
     if (Array.isArray(rpc)) {
-      const localActionEntry = rpc.find(isLocalActionCall);
-      if (localActionEntry) {
+      const hasLocalAction = rpc.some(isLocalActionCall);
+      if (hasLocalAction) {
         try {
           await requireExecuteIdentity(request.headers.get('authorization'), env);
         } catch (error) {
-          if (error instanceof ChefAuthError) {
-            return chefAuthErrorResponse(error, localActionEntry.id ?? null);
+          const otherEntries = rpc.filter((entry) => !isLocalActionCall(entry));
+          let otherResponses = [];
+          if (otherEntries.length > 0) {
+            if (pendoMcpAnalyticsReadiness(env).requested) {
+              return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
+                status: 503,
+                headers: { 'cache-control': 'no-store' },
+              });
+            }
+            const forwardHeaders = new Headers(bounded.headers);
+            forwardHeaders.delete('content-length');
+            const forwardRequest = new Request(bounded.url, {
+              method: 'POST',
+              headers: forwardHeaders,
+              body: JSON.stringify(otherEntries),
+            });
+            try {
+              const otherResponse = await mcpHandler(forwardRequest, env, ctx);
+              otherResponses = await parseMcpBatchResponses(otherResponse);
+            } catch {
+              otherResponses = [];
+            }
           }
-          return jsonRpc(200, {
-            jsonrpc: '2.0',
-            id: localActionEntry.id ?? null,
-            result: {
-              isError: true,
-              content: [{ type: 'text', text: 'local_action failed' }],
-            },
-          });
+          const payload = combineBatchResponses(rpc, otherResponses, error);
+          if (error instanceof ChefAuthError) {
+            return jsonRpc(error.status, payload, chefAuthHeaders(error));
+          }
+          return jsonRpc(200, payload);
         }
       }
     }
