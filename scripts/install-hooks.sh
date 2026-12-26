@@ -21,6 +21,13 @@ if [[ ! -d "$ROOT/.githooks" ]]; then
   exit 1
 fi
 
+for hook in pre-commit pre-push commit-msg; do
+  if [[ ! -f "$ROOT/.githooks/$hook" ]]; then
+    echo "hooks install failed: missing $ROOT/.githooks/$hook" >&2
+    exit 1
+  fi
+done
+
 git -C "$ROOT" config core.hooksPath .githooks
 
 for f in \

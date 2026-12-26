@@ -209,7 +209,7 @@ with tempfile.TemporaryDirectory() as tmp:
   );
 });
 
-test('check_staged_token_limits.py reads repo.json from staged index and batches git lookups', () => {
+test('check_staged_token_limits.py reads repo.json from HEAD and batches git lookups', () => {
   runPy(
     'check_staged_token_limits test',
     `
@@ -227,11 +227,11 @@ with tempfile.TemporaryDirectory() as tmp:
 
     (repo / ".githooks" / "repo.json").write_text(json.dumps({"token_limit_exclude": ["big.js"]}), encoding="utf-8")
     (repo / "big.js").write_text("x" * 35_000, encoding="utf-8")
-    subprocess.run(["git", "add", "big.js"], cwd=repo, check=True)
+    subprocess.run(["git", "add", ".githooks/repo.json", "big.js"], cwd=repo, check=True)
     res = subprocess.run(["python3", str(script)], cwd=repo, capture_output=True, text=True)
-    assert res.returncode == 1, f"unstaged repo.json exempted big.js: {res.stderr}"
+    assert res.returncode == 1, f"staged repo.json exempted big.js: {res.stderr}"
 
-    subprocess.run(["git", "reset", "-q", "HEAD", "--", "big.js"], cwd=repo, check=True)
+    subprocess.run(["git", "reset", "-q", "HEAD", "--", ".githooks/repo.json", "big.js"], cwd=repo, check=True)
     (repo / "big.js").unlink()
     for i in range(10):
         (repo / f"f{i}.js").write_text("const a = 1;\\n", encoding="utf-8")
@@ -336,8 +336,9 @@ with tempfile.TemporaryDirectory() as work:
     root = pathlib.Path(work)
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     allow_marker = "".join(("allowlist", " secret"))
-    (root / "kx.txt").write_text(f"sk-{'a' * 24}  # {allow_marker}\\n", encoding="utf-8")
-    (root / "k[x].txt").write_text(f"sk-{'b' * 24}\\n", encoding="utf-8")
+    pinned = f"sk-{'a' * 24}"
+    (root / "kx.txt").write_text(f"{pinned}  # {allow_marker}:{pinned}\\nAsianPacificRegionalOffice\\n", encoding="utf-8")
+    (root / "k[x].txt").write_text(f"sk-{'b' * 24}  # {allow_marker}\\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(root), "add", "--", "kx.txt", "k[x].txt"], check=True)
     res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
     assert res.returncode == 1 and "k[x].txt" in res.stdout and "kx.txt" not in res.stdout, res.stdout + res.stderr

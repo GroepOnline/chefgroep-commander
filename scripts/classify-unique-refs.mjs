@@ -21,7 +21,7 @@ export const FOUNDATION_LEFTOVER_REFS = Object.freeze([
   'pr-53-canary-collector',
   'joep/che-199-runtime-canary-collector',
   'feat/gro2-1724-ai-runtime-observability',
-  'fix/native-task-stdin-eof-20260909', // allowlist secret
+  'fix/native-task-stdin-eof-20260909', // allowlist secret:sk-stdin-eof-20260909
   'release/v0.2.1',
   'fix/v0.2.2-self-contained',
   'chore/canonical-project-root-20260906',

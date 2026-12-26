@@ -14,9 +14,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-PATTERN = (
+CASE_SENSITIVE_PATTERN = (
+    r"((AKIA|ASIA)[0-9A-Z]{16}"
+    r"|AIza[0-9A-Za-z_-]{30,}"
+    r"|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,})"
+)
+
+CASE_INSENSITIVE_PATTERN = (
     r"(-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----"
-    r"|(AKIA|ASIA)[0-9A-Z]{16}"
     r"|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}"
     r"|gh[pousr]_[A-Za-z0-9]{30,}"
     r"|github_pat_[A-Za-z0-9_]{40,}"
@@ -25,9 +30,17 @@ PATTERN = (
     r"|sk_(live|test)_[A-Za-z0-9]{16,}"
     r"|npm_[A-Za-z0-9]{36}"
     r"|glpat-[A-Za-z0-9_-]{20}"
-    r"|AIza[0-9A-Za-z_-]{30,}"
-    r"|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"
     r"|Bearer[[:space:]]+[A-Za-z0-9._-]{20,})"
+)
+
+SCAN_SPECS: tuple[tuple[str, bool], ...] = (
+    (CASE_SENSITIVE_PATTERN, False),
+    (CASE_INSENSITIVE_PATTERN, True),
+)
+
+TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(CASE_SENSITIVE_PATTERN),
+    re.compile(CASE_INSENSITIVE_PATTERN.replace("[[:space:]]", r"\s"), re.IGNORECASE),
 )
 
 REDACT_PATH = re.compile(
@@ -40,8 +53,6 @@ REDACT_PATH = re.compile(
     r"|Bearer\s+[A-Za-z0-9._-]{20,}|BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?",
     re.IGNORECASE,
 )
-
-ALLOWLIST_MARKERS = ("allowlist secret", "gitleaks:allow")
 
 
 def load_exclusions(root: Path) -> set[str]:
@@ -58,35 +69,57 @@ def load_exclusions(root: Path) -> set[str]:
     return set()
 
 
-def _all_matches_allowlisted(root: Path, mode: str, path: str) -> bool:
-    argv = ["git", "-C", str(root), "grep", "-i", "-I", "-h", "-E", PATTERN]
+def _grep_argv(root: Path, mode: str, pattern: str, ignore_case: bool, *extra: str) -> list[str]:
+    argv = ["git", "-C", str(root), "grep"]
     if mode == "index":
-        argv.insert(4, "--cached")
-    argv.extend(["--", f":(literal){path}"])
-    res = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-    if res.returncode != 0:
-        return False
-    lines = res.stdout.decode("utf-8", errors="replace").splitlines()
-    return bool(lines) and all(any(m in line for m in ALLOWLIST_MARKERS) for line in lines)
+        argv.append("--cached")
+    if ignore_case:
+        argv.append("-i")
+    argv.extend(["-I", *extra, "-E", pattern])
+    return argv
+
+
+def _token_pinned(line: str, token: str) -> bool:
+    return bool(re.search(rf"(?:allowlist secret|gitleaks:allow):{re.escape(token)}(?=$|\s)", line))
+
+
+def _line_tokens_allowlisted(line: str) -> bool:
+    tokens = [match.group(0) for regex in TOKEN_PATTERNS for match in regex.finditer(line)]
+    return bool(tokens) and all(_token_pinned(line, token) for token in tokens)
+
+
+def _all_matches_allowlisted(root: Path, mode: str, path: str) -> bool:
+    matched_lines: list[str] = []
+    for pattern, ignore_case in SCAN_SPECS:
+        argv = _grep_argv(root, mode, pattern, ignore_case, "-h")
+        argv.extend(["--", f":(literal){path}"])
+        res = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+        if res.returncode == 1:
+            continue
+        if res.returncode != 0:
+            return False
+        matched_lines.extend(res.stdout.decode("utf-8", errors="replace").splitlines())
+    return bool(matched_lines) and all(_line_tokens_allowlisted(line) for line in matched_lines)
 
 
 def scan(root: Path) -> int:
     exclusions = load_exclusions(root)
     matched: set[str] = set()
     for mode in ("index", "worktree"):
-        argv = ["git", "-C", str(root), "grep", "-i", "-I", "-l", "-z", "-E", PATTERN, "--", "."]
-        if mode == "index":
-            argv.insert(4, "--cached")
-        result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-        if result.returncode == 1:
-            continue
-        if result.returncode != 0:
-            print("ERROR secret scan could not complete; failing closed", file=sys.stderr)
-            return 2
-        for raw_path in result.stdout.split(b"\x00"):
-            if not raw_path:
+        candidate_paths: set[str] = set()
+        for pattern, ignore_case in SCAN_SPECS:
+            argv = _grep_argv(root, mode, pattern, ignore_case, "-l", "-z")
+            argv.extend(["--", "."])
+            result = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+            if result.returncode == 1:
                 continue
-            path = os.fsdecode(raw_path)
+            if result.returncode != 0:
+                print("ERROR secret scan could not complete; failing closed", file=sys.stderr)
+                return 2
+            for raw_path in result.stdout.split(b"\x00"):
+                if raw_path:
+                    candidate_paths.add(os.fsdecode(raw_path))
+        for path in candidate_paths:
             if path in exclusions:
                 continue
             if _all_matches_allowlisted(root, mode, path):

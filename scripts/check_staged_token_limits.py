@@ -50,24 +50,28 @@ AUTHORED_NAMES = frozenset({
 
 
 def load_repo_exclusions() -> frozenset[str]:
-    oid = staged_blob_id(".githooks/repo.json")
-    if oid is None:
-        return frozenset()
     try:
-        raw_bytes = git("cat-file", "blob", oid)
+        raw_bytes = git("show", "HEAD:.githooks/repo.json")
         data = json.loads(raw_bytes.decode("utf-8"))
     except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
         return frozenset()
     raw = data.get("token_limit_exclude") if isinstance(data, dict) else None
     if isinstance(raw, list):
-        return frozenset(item for item in raw if isinstance(item, str))
+        return frozenset(
+            normalized
+            for item in raw
+            if isinstance(item, str)
+            for normalized in (item.replace("\\", "/").removeprefix("./").rstrip("/"),)
+            if normalized
+        )
     return frozenset()
 
 
 def is_authored_candidate(path: str, extra_excludes: frozenset[str]) -> bool:
-    if path in extra_excludes:
+    normalized = path.replace("\\", "/").removeprefix("./")
+    if any(normalized == item or normalized.startswith(f"{item}/") for item in extra_excludes):
         return False
-    parts = PurePosixPath(path).parts
+    parts = PurePosixPath(normalized).parts
     if not parts:
         return False
     name = parts[-1].lower()
