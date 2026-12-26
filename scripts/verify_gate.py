@@ -481,6 +481,48 @@ def _try_recover_stale_lock(
         _release_owned_lock(recover_path, recover_id[0], recover_id[1], recover_token)
 
 
+def _acquire_msvcrt_lock(lock_file, lock_path: Path) -> None:
+    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+    while True:
+        try:
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+            return
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                raise GateError(
+                    f"timed out waiting for gate ledger lock ({lock_path.name}): {exc}"
+                ) from exc
+            time.sleep(0.01)
+
+
+def _try_acquire_exclusive_lock(lock_path: Path, owner_token: str) -> tuple[int, int] | None:
+    owned_id = _create_exclusive_lock(lock_path, owner_token)
+    if owned_id is not None:
+        return owned_id
+    identity = _lock_identity(lock_path)
+    if identity is None:
+        return None
+    cur_dev, cur_ino, cur_mtime = identity
+    if not _is_stale_lock(lock_path, cur_mtime):
+        return None
+    _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+    return _try_recover_stale_lock(lock_path, cur_dev, cur_ino, cur_token, owner_token)
+
+
+def _acquire_exclusive_lockfile(lock_path: Path, owner_token: str) -> tuple[int, int]:
+    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+    while True:
+        owned_id = _try_acquire_exclusive_lock(lock_path, owner_token)
+        if owned_id is not None:
+            return owned_id
+        if time.monotonic() >= deadline:
+            raise GateError(
+                f"timed out waiting for gate ledger lock ({lock_path.name})"
+            )
+        time.sleep(0.01)
+
+
 @contextlib.contextmanager
 def ledger_lock(path: Path):
     """Serialize concurrent read-modify-write updates to the ledger file.
@@ -502,18 +544,7 @@ def ledger_lock(path: Path):
 
     if msvcrt is not None:
         with lock_path.open("a+b") as lock_file:
-            deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
-            while True:
-                try:
-                    lock_file.seek(0)
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError as exc:
-                    if time.monotonic() >= deadline:
-                        raise GateError(
-                            f"timed out waiting for gate ledger lock ({lock_path.name}): {exc}"
-                        ) from exc
-                    time.sleep(0.01)
+            _acquire_msvcrt_lock(lock_file, lock_path)
             try:
                 yield
             finally:
@@ -522,27 +553,7 @@ def ledger_lock(path: Path):
         return
 
     owner_token = secrets.token_hex(16)
-    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
-    owned_id: tuple[int, int] | None = None
-    while owned_id is None:
-        owned_id = _create_exclusive_lock(lock_path, owner_token)
-        if owned_id is not None:
-            break
-        identity = _lock_identity(lock_path)
-        if identity is not None:
-            cur_dev, cur_ino, cur_mtime = identity
-            if _is_stale_lock(lock_path, cur_mtime):
-                _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
-                owned_id = _try_recover_stale_lock(
-                    lock_path, cur_dev, cur_ino, cur_token, owner_token
-                )
-                if owned_id is not None:
-                    break
-        if time.monotonic() >= deadline:
-            raise GateError(
-                f"timed out waiting for gate ledger lock ({lock_path.name})"
-            )
-        time.sleep(0.01)
+    owned_id = _acquire_exclusive_lockfile(lock_path, owner_token)
     try:
         yield
     finally:
