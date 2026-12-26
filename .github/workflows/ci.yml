@@ -187,7 +187,7 @@ jobs:
         run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
       - name: Shared quality gate (ci-local)
         # Runs lint, typecheck, node scripts/generate-agent-graph.mjs --check,
-        # convergence, git diff --check, actionlint, repo-hygiene, codeql-upload-gate, and shellcheck.
+        # convergence, git diff --check, actionlint, repo-hygiene, wrangler-hardening, codeql-upload-gate, and shellcheck.
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

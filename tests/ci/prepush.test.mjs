@@ -409,6 +409,7 @@ test('ci-local buildChecks keeps full parity between CI profiles and local prepu
     'quality/diff-check',
     'quality/actionlint',
     'quality/repo-hygiene',
+    'quality/wrangler-hardening',
     'ci/codeql-upload-gate',
     'quality/shellcheck',
   ]) {

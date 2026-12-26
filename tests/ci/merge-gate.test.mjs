@@ -394,6 +394,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(ciLocal, /'actionlint', '-config-file', '\.github\/actionlint\.yaml'/);
   assert.match(ciLocal, /'shellcheck', '--severity=warning', '-x'/);
   assert.match(ciLocal, /'node', 'scripts\/ci\/check-repo-hygiene\.mjs'/);
+  assert.match(ciLocal, /'node', 'scripts\/ci\/check-wrangler-hardening\.mjs', '--check'/);
   assert.match(ciLocal, /'node', 'scripts\/ci\/check-codeql-upload-gate\.mjs'/);
   assert.match(ciLocal, /'gitleaks', 'dir', '\.', '--no-banner', '--redact', '--exit-code', '1'/);
   assert.match(ciLocal, /'zizmor', '--no-online-audits'/);

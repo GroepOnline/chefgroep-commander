@@ -472,6 +472,10 @@ export function buildChecks(
       cmd: ['actionlint', '-config-file', '.github/actionlint.yaml', ...workflowFiles],
     },
     { cls: 'quality/repo-hygiene', cmd: ['node', 'scripts/ci/check-repo-hygiene.mjs'] },
+    {
+      cls: 'quality/wrangler-hardening',
+      cmd: ['node', 'scripts/ci/check-wrangler-hardening.mjs', '--check'],
+    },
     { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
     {
       cls: 'quality/shellcheck',
