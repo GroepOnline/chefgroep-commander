@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 
 function parseSimpleToml(content) {
   const values = {};
@@ -31,8 +31,9 @@ test('parseSimpleToml supports double quotes, single quotes, and inline comments
   });
 });
 
-test('.linear.toml pins the active Linear workspace and team', () => {
+test('.linear.toml pins the active 1groeponline / 1GR Linear workspace and team', () => {
   const configPath = new URL('../../.linear.toml', import.meta.url);
+  assert.ok(existsSync(configPath), '.linear.toml must exist at repository root');
   const config = parseSimpleToml(readFileSync(configPath, 'utf8'));
   assert.equal(config.workspace, '1groeponline');
   assert.equal(config.team_id, '1GR');
@@ -48,4 +49,17 @@ test('lowercase PR template prompts for 1GR-* without retired CHEF-/CHE- prefixe
   const content = readFileSync(templatePath, 'utf8');
   assert.match(content, /1GR-/);
   assert.doesNotMatch(content, /\bCHEF?-/);
+});
+
+test('PR template includes the Linear, Notion, and Cloudflare integration checklist', () => {
+  const templatePath = new URL('../../.github/pull_request_template.md', import.meta.url);
+  assert.ok(existsSync(templatePath), '.github/pull_request_template.md must exist');
+
+  const content = readFileSync(templatePath, 'utf8');
+  assert.match(content, /^## Integration Checklist$/m);
+  assert.match(content, /1GR-XXXX/);
+  assert.match(content, /Notion/i);
+  assert.match(content, /CI-failure ledger/i);
+  assert.match(content, /packages\/mcp-cloudflare\/wrangler\.jsonc/);
+  assert.match(content, /commander-dev-edge/);
 });
