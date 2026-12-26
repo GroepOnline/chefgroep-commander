@@ -24,6 +24,9 @@ function git(root, ...args) {
 async function repo() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-workspace-'));
   git(root, 'init', '-q');
+  // Detached auto maintenance outlives `git commit` and races recursive cleanup.
+  git(root, 'config', 'maintenance.auto', 'false');
+  git(root, 'config', 'gc.auto', '0');
   git(root, 'config', 'user.email', 'test@example.invalid');
   git(root, 'config', 'user.name', 'Commander Test');
   await fs.writeFile(path.join(root, 'tracked.txt'), 'one\n');
@@ -111,6 +114,9 @@ test('inspectWorkspace and WorkspaceTransactionEngine.search yield the event loo
   const snapshots = path.join(parent, 'snapshots');
   await fs.mkdir(root);
   git(root, 'init', '-q');
+  // Detached auto maintenance outlives `git commit` and races recursive cleanup.
+  git(root, 'config', 'maintenance.auto', 'false');
+  git(root, 'config', 'gc.auto', '0');
   git(root, 'config', 'user.email', 'test@example.invalid');
   git(root, 'config', 'user.name', 'Commander Test');
 
