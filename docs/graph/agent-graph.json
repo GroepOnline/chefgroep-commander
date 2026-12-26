@@ -3,7 +3,7 @@
   "generated_by": "scripts/generate-agent-graph.mjs",
   "input_sha256": "d7fc308570d8a13faf717d1017ef6449f554a996dede80d32f1bff18d277128b",
   "source_files": 178,
-  "test_files": 237,
+  "test_files": 235,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
