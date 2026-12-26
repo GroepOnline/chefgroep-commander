@@ -38,6 +38,8 @@ function stubToolVersion(cmd) {
   if (cmd === 'gitleaks') return { status: 0, stdout: `${PINNED_VERSIONS.gitleaks}\n`, stderr: '' };
   if (cmd === 'zizmor')
     return { status: 0, stdout: `zizmor ${PINNED_VERSIONS.zizmor}\n`, stderr: '' };
+  if (cmd === 'cargo-audit')
+    return { status: 0, stdout: `cargo-audit ${PINNED_VERSIONS.cargoAudit}\n`, stderr: '' };
   if (cmd === 'shellcheck') return { status: 0, stdout: 'version: 0.9.0\n', stderr: '' };
   return { status: 0, stdout: 'ok\n', stderr: '' };
 }
@@ -313,6 +315,13 @@ test('ci-local preflightTools fails closed on missing tools and directs to insta
       (p) => p.startsWith('env/zizmor:') && p.includes('scripts/ci/install-ci-tool.sh zizmor')
     )
   );
+  assert.ok(
+    missingAll.some(
+      (p) =>
+        p.startsWith('env/cargo-audit:') &&
+        p.includes('scripts/ci/install-ci-tool.sh cargo-audit')
+    )
+  );
 
   const ok = preflightTools('prepush', {
     nodeVersion: '22.23.2',
@@ -325,6 +334,7 @@ test('ci-local preflightTools rejects mismatched actionlint, gitleaks, and zizmo
   assert.equal(parseToolVersion('actionlint', '1.7.11\nextra\n'), '1.7.11');
   assert.equal(parseToolVersion('gitleaks', 'v8.24.2\n'), '8.24.2');
   assert.equal(parseToolVersion('zizmor', 'zizmor 0.10.0\n'), '0.10.0');
+  assert.equal(parseToolVersion('cargo-audit', 'cargo-audit 0.23.0\n'), '0.23.0');
 
   // Reject trailing prerelease, build metadata, or extra version segments.
   for (const bad of ['1.7.11-rc1', '1.7.11+custom', 'v1.7.11-beta.1', '1.7.11.1']) {
@@ -428,6 +438,8 @@ test('ci-local buildChecks keeps full parity between CI profiles and local prepu
     'security/dependency-audit-provenance',
     'security/npm-audit-root',
     'security/npm-audit-mcp-cloudflare',
+    'security/npm-audit-chatgpt-sites',
+    'security/cargo-audit',
     'security/gitleaks',
     'security/zizmor',
   ]) {

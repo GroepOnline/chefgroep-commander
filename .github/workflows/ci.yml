@@ -398,11 +398,12 @@ jobs:
         with:
           node-version: '22.23.2'
       - name: Install pinned security scanners
-        run: scripts/ci/install-ci-tool.sh gitleaks zizmor
+        run: scripts/ci/install-ci-tool.sh gitleaks zizmor cargo-audit
       - name: Verify security scanner versions
         run: |
           test "$(gitleaks version)" = "8.24.2"
           test "$(zizmor --version)" = "zizmor 0.10.0"
+          test "$(cargo-audit --version)" = "cargo-audit 0.23.0"
       - name: Install pinned bulk-only dependency auditor
         # Node 22 bundles npm 10, whose Quick Audit fallback sends the whole
         # project tree. npm 11.9 removes that fallback; keep runtime versions

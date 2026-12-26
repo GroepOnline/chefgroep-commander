@@ -26,6 +26,7 @@ export const PINNED_VERSIONS = Object.freeze({
   actionlint: '1.7.11',
   gitleaks: '8.24.2',
   zizmor: '0.10.0',
+  cargoAudit: '0.23.0',
   auditNpm: '11.9.0',
 });
 
@@ -78,6 +79,10 @@ export function parseToolVersion(tool, text) {
   }
   if (tool === 'zizmor') {
     const match = /^zizmor\s+v?(\d+\.\d+\.\d+)(?=$|\s)/i.exec(firstLine);
+    return match ? match[1] : null;
+  }
+  if (tool === 'cargo-audit') {
+    const match = /^cargo-audit\s+v?(\d+\.\d+\.\d+)(?=$|\s)/i.exec(firstLine);
     return match ? match[1] : null;
   }
   return null;
@@ -339,6 +344,17 @@ export function preflightTools(
       run,
     });
     if (zizmorProblem) problems.push(zizmorProblem);
+    const cargoAuditProblem = checkPinnedTool(
+      'cargo-audit',
+      ['--version'],
+      PINNED_VERSIONS.cargoAudit,
+      {
+        cwd,
+        env,
+        run,
+      }
+    );
+    if (cargoAuditProblem) problems.push(cargoAuditProblem);
   }
 
   return problems;
@@ -504,6 +520,15 @@ export function buildChecks(
       cls: 'security/npm-audit-mcp-cloudflare',
       cmd: ['node', 'scripts/ci/npm-audit-check.mjs', 'packages/mcp-cloudflare'],
       useAuditNpm: true,
+    },
+    {
+      cls: 'security/npm-audit-chatgpt-sites',
+      cmd: ['node', 'scripts/ci/npm-audit-check.mjs', 'integrations/chatgpt-sites-commander'],
+      useAuditNpm: true,
+    },
+    {
+      cls: 'security/cargo-audit',
+      cmd: ['cargo-audit', 'audit'],
     },
     {
       cls: 'security/gitleaks',
