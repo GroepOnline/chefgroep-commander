@@ -11,17 +11,19 @@ test('Daytona CUA Dockerfile is built from an exact base digest and installs ful
   const file = read('Dockerfile');
   assert.match(file, /^FROM node:22-bookworm-slim@sha256:[a-f0-9]{64}$/m);
   for (const pkg of [
-    'chromium',
-    'xvfb',
-    'xfce4',
-    'x11vnc',
-    'novnc',
-    'dbus-x11',
-    'xdotool',
-    'scrot',
+    'chromium=',
+    'xvfb=',
+    'xfce4=',
+    'x11vnc=',
+    'novnc=',
+    'dbus-x11=',
+    'xdotool=',
+    'scrot=',
   ]) {
     assert.ok(file.includes(pkg), pkg);
   }
+  assert.match(file, /install -d -m 0755 -o cua-operator -g cua-operator \/opt\/chefgroep\/cua/);
+  assert.match(file, /^USER cua-operator$/m);
   assert.doesNotMatch(file, /^EXPOSE\s+\d+/m);
   assert.doesNotMatch(file, /--disable-web-security|--remote-debugging-address=0\.0\.0\.0/);
 });
