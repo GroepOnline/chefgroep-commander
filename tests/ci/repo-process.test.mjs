@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict';
-import { readFileSync, existsSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -64,30 +73,147 @@ test('issue forms and Dependabot use only known labels', () => {
   for (const name of used) assert.ok(known.has(name), `unknown label ${name}`);
 });
 
-test('Dependabot covers every lockfile root except the vendored upstream', () => {
-  const dirs = dependabot.updates.flatMap((u) => {
-    if (Array.isArray(u.directories)) {
-      assert.ok(u.directories.length > 0, `${u['package-ecosystem']} directories must not be empty`);
-      return u.directories;
+const SKIP_WALK_DIRS = new Set(['.git', 'node_modules', 'target']);
+const VENDOR_UPSTREAM_PREFIX = 'vendor/upstream-desktop-commander';
+const ECOSYSTEM_MANIFESTS = [
+  ['npm', 'package-lock.json'],
+  ['docker', 'Dockerfile'],
+  ['cargo', 'Cargo.lock'],
+];
+
+function discoverManifestRoots(baseDir, manifestName) {
+  const roots = [];
+  const walk = (relDir) => {
+    const absDir = relDir ? path.join(baseDir, relDir) : baseDir;
+    for (const entry of readdirSync(absDir, { withFileTypes: true })) {
+      if (entry.isSymbolicLink()) continue;
+      const entryRel = relDir ? `${relDir}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        if (
+          SKIP_WALK_DIRS.has(entry.name) ||
+          entryRel === VENDOR_UPSTREAM_PREFIX ||
+          entryRel.startsWith(`${VENDOR_UPSTREAM_PREFIX}/`)
+        ) {
+          continue;
+        }
+        walk(entryRel);
+      } else if (entry.isFile() && entry.name === manifestName) {
+        roots.push(relDir ? `/${relDir}` : '/');
+      }
     }
-    return [u.directory];
-  });
-  for (const dir of dirs) {
-    assert.equal(typeof dir, 'string', 'every Dependabot update must declare directory or directories');
-    assert.ok(dir.length > 0, 'Dependabot directory must not be empty');
+  };
+  walk('');
+  return roots.sort();
+}
+
+function normalizeDependabotDir(dir) {
+  assert.equal(
+    typeof dir,
+    'string',
+    'every Dependabot update must declare directory or directories'
+  );
+  assert.ok(dir.length > 0, 'Dependabot directory must not be empty');
+  return dir.length > 1 ? dir.replace(/\/+$/, '') : dir;
+}
+
+function extractUpdateDirs(update) {
+  if (Array.isArray(update.directories)) {
+    assert.ok(
+      update.directories.length > 0,
+      `${update['package-ecosystem']} directories must not be empty`
+    );
+    return update.directories.map(normalizeDependabotDir);
   }
-  for (const dir of ['/', '/packages/mcp-cloudflare', '/integrations/chatgpt-sites-commander']) {
-    assert.ok(dirs.includes(dir), dir);
-    assert.ok(existsSync(path.join(root, dir, 'package-lock.json')), dir);
+  return [normalizeDependabotDir(update.directory)];
+}
+
+function assertDependabotCoverage(baseDir, config) {
+  const dirsByEcosystem = new Map();
+  const allDirs = [];
+  for (const update of config.updates) {
+    const ecosystem = update['package-ecosystem'];
+    const updateDirs = extractUpdateDirs(update);
+    allDirs.push(...updateDirs);
+    const set = dirsByEcosystem.get(ecosystem) ?? new Set();
+    for (const dir of updateDirs) set.add(dir);
+    dirsByEcosystem.set(ecosystem, set);
   }
-  for (const dir of ['/deploy/container', '/deploy/daytona']) {
-    assert.ok(dirs.includes(dir), dir);
-    assert.ok(existsSync(path.join(root, dir, 'Dockerfile')), dir);
+
+  for (const [ecosystem, manifestName] of ECOSYSTEM_MANIFESTS) {
+    const discovered = discoverManifestRoots(baseDir, manifestName);
+    assert.ok(discovered.length > 0, `expected at least one ${manifestName} in ${baseDir}`);
+    const covered = dirsByEcosystem.get(ecosystem) ?? new Set();
+    const uncovered = discovered.filter((dir) => !covered.has(dir));
+    assert.deepEqual(
+      uncovered,
+      [],
+      `Dependabot ${ecosystem} is missing coverage for ${manifestName} root(s): ${uncovered.join(', ')}`
+    );
+    for (const dir of covered) {
+      assert.ok(
+        existsSync(path.join(baseDir, dir, manifestName)),
+        `Dependabot ${ecosystem} directory ${dir} is missing ${manifestName}`
+      );
+    }
   }
-  assert.ok(!dirs.some((dir) => dir.includes('vendor')));
-  const ecosystems = new Set(dependabot.updates.map((u) => u['package-ecosystem']));
+
+  assert.ok(!allDirs.some((dir) => dir.includes('vendor')));
   for (const eco of ['npm', 'cargo', 'github-actions', 'docker']) {
-    assert.ok(ecosystems.has(eco), eco);
+    assert.ok(dirsByEcosystem.has(eco), eco);
+  }
+}
+
+test('Dependabot covers every lockfile root except the vendored upstream', () => {
+  assertDependabotCoverage(root, dependabot);
+});
+
+test('Dependabot coverage check fails when a lockfile or Dockerfile root is uncovered', () => {
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'dependabot-coverage-'));
+  try {
+    const touch = (relPath) => {
+      const fullPath = path.join(tmpDir, relPath);
+      mkdirSync(path.dirname(fullPath), { recursive: true });
+      writeFileSync(fullPath, '');
+    };
+    touch('package-lock.json');
+    touch('services/worker/package-lock.json');
+    touch('Cargo.lock');
+    touch('deploy/container/Dockerfile');
+    touch('deploy/extra/Dockerfile');
+    touch('vendor/upstream-desktop-commander/Dockerfile');
+    touch('node_modules/fake/package-lock.json');
+
+    const baseUpdates = [
+      { 'package-ecosystem': 'github-actions', directory: '/' },
+      { 'package-ecosystem': 'cargo', directory: '/' },
+      { 'package-ecosystem': 'npm', directory: '/' },
+      { 'package-ecosystem': 'docker', directories: ['/deploy/container'] },
+    ];
+
+    assert.throws(
+      () => assertDependabotCoverage(tmpDir, { updates: baseUpdates }),
+      /\/services\/worker/
+    );
+
+    const withAllNpm = [
+      ...baseUpdates,
+      { 'package-ecosystem': 'npm', directory: '/services/worker' },
+    ];
+    assert.throws(
+      () => assertDependabotCoverage(tmpDir, { updates: withAllNpm }),
+      /\/deploy\/extra/
+    );
+
+    const complete = [
+      { 'package-ecosystem': 'github-actions', directory: '/' },
+      { 'package-ecosystem': 'cargo', directory: '/' },
+      { 'package-ecosystem': 'npm', directory: '/' },
+      { 'package-ecosystem': 'npm', directory: '/services/worker' },
+      { 'package-ecosystem': 'docker', directories: ['/deploy/container', '/deploy/extra'] },
+    ];
+    assert.doesNotThrow(() => assertDependabotCoverage(tmpDir, { updates: complete }));
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
