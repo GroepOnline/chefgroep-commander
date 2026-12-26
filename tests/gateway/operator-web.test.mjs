@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   createSnapshotController,
@@ -569,4 +570,56 @@ test('account rendering escapes identity and only offers same-issuer HTTPS manag
   assert.match(html, /href="https:\/\/identity\.example\/connections"/);
   assert.match(html, /Uitloggen bij Commander/);
   assert.match(html, /data-authenticated-identity/);
+});
+
+test('operator, gateway UI, and ChatGPT Sites define accessible control borders, inset focus, and dark-mode semantic tokens', () => {
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+
+  const operatorCss = read('../../packages/operator-web/src/operator.css');
+  assert.match(operatorCss, /--control-border:\s*#73859a;/);
+  assert.match(operatorCss, /--control-border-hover:\s*#5b7087;/);
+  assert.equal((operatorCss.match(/--control-border:\s*#7a93ad;/g) || []).length, 2);
+  assert.equal((operatorCss.match(/--control-border-hover:\s*#94acc4;/g) || []).length, 2);
+  assert.match(operatorCss, /\.button\s*\{[^}]*border:\s*1px solid var\(--control-border\);/);
+  assert.match(operatorCss, /\.button:hover\s*\{[^}]*border-color:\s*var\(--control-border-hover\);/);
+  assert.match(operatorCss, /\.search-field\s*\{[^}]*border:\s*1px solid var\(--control-border\);/);
+  assert.match(
+    operatorCss,
+    /\.filter-field select\s*\{[^}]*border:\s*1px solid var\(--control-border\);/
+  );
+  assert.match(operatorCss, /:focus-visible\s*\{\s*outline:\s*3px solid var\(--accent\);\s*outline-offset:\s*3px;\s*\}/);
+  assert.match(operatorCss, /\.rail-content a:focus-visible\s*\{\s*outline-offset:\s*-3px;\s*\}/);
+  assert.match(
+    operatorCss,
+    /\.client-guide summary:focus-visible\s*\{\s*outline-offset:\s*-3px;\s*\}/
+  );
+
+  for (const uiFile of [
+    '../../packages/gateway/ui/devices.html',
+    '../../packages/gateway/ui/workspace.html',
+  ]) {
+    const uiHtml = read(uiFile);
+    assert.match(
+      uiHtml,
+      /border:\s*1px solid var\(--color-border-primary,\s*light-dark\(#6f8076,\s*#85968b\)\);/
+    );
+  }
+
+  const sitesCss = read('../../integrations/chatgpt-sites-commander/app/globals.css');
+  for (const token of ['--muted', '--card-bg', '--card-border', '--card-foreground']) {
+    assert.equal(
+      (sitesCss.match(new RegExp(`${token}:\\s*#`, 'g')) || []).length,
+      2,
+      `${token} must be defined for both light and dark modes`
+    );
+    assert.match(sitesCss, new RegExp(`--color-${token.slice(2)}:\\s*var\\(${token}\\);`));
+  }
+
+  const sitesPage = read('../../integrations/chatgpt-sites-commander/app/page.tsx');
+  assert.doesNotMatch(sitesPage, /\b(?:text|bg|border)-zinc-/);
+  assert.match(sitesPage, /\btext-foreground\b/);
+  assert.match(sitesPage, /\btext-muted\b/);
+  assert.match(sitesPage, /\bbg-card-bg\b/);
+  assert.match(sitesPage, /\bborder-card-border\b/);
+  assert.match(sitesPage, /\btext-card-foreground\b/);
 });
