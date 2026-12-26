@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "e6f62564b8c296836ec057ddc72cf12a5f5c4df2a0c7ff0c4d3411a4703addba",
+  "input_sha256": "6a4d16e2a02ffe7c59b144a7673dc2626842ec0701df277327b54d5d8fef8046",
   "source_files": 178,
   "test_files": 235,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -3276,7 +3276,7 @@
       "evidence": [
         {
           "path": "packages/mcp-cloudflare/src/chef-auth.mjs",
-          "line": 6
+          "line": 7
         }
       ]
     },
@@ -5073,6 +5073,10 @@
         {
           "path": "tests/ingress/mcp-cloudflare.test.mjs",
           "line": 12
+        },
+        {
+          "path": "tests/ingress/mcp-cloudflare.test.mjs",
+          "line": 13
         }
       ]
     },
@@ -6368,7 +6372,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 452
+          "line": 455
         }
       ]
     },
@@ -6380,7 +6384,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 515
+          "line": 518
         }
       ]
     },
@@ -6392,7 +6396,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 374
+          "line": 377
         }
       ]
     },
@@ -6404,7 +6408,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 302
+          "line": 305
         }
       ]
     },
@@ -6416,7 +6420,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 224
+          "line": 227
         }
       ]
     },
@@ -6452,7 +6456,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 409
+          "line": 412
         }
       ]
     },
