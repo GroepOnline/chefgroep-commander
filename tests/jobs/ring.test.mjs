@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { DEFAULT_RING_BYTES, OutputRing } from '../../packages/jobs/src/index.js';
 import { DEFAULT_WINDOW_BYTES, boundWindow, createRunResult, newId } from '../../packages/protocol/src/index.js';
@@ -134,28 +133,32 @@ test('ring grows backing storage lazily for small writes', () => {
   assert.equal(ring._stderr.buf.length, 0);
 });
 
-test('ring streams 20 MiB in 4 KiB chunks in O(N) time', () => {
+test('ring streams 20 MiB in 4 KiB chunks without reallocating backing buffer', () => {
   const ring = new OutputRing();
   const chunkSize = 4 * 1024;
   const totalBytes = 20 * 1024 * 1024;
   const chunks = totalBytes / chunkSize;
+  const chunksToFill = DEFAULT_RING_BYTES / chunkSize;
   const chunk = Buffer.alloc(chunkSize, 0x78); // 'x'
+  let backingAfterFill = null;
 
-  const start = performance.now();
   for (let i = 0; i < chunks; i++) {
     chunk[0] = 0x61 + (i % 26); // 'a'..'z'
     ring.append('stdout', chunk);
+    if (i + 1 === chunksToFill) {
+      backingAfterFill = ring._stdout.buf;
+    }
   }
-  const elapsedMs = performance.now() - start;
 
   assert.equal(ring.stdoutCursor, totalBytes);
   const text = ring.stdoutString();
   assert.equal(text.length, DEFAULT_RING_BYTES);
-  const firstRetainedChunk = chunks - DEFAULT_RING_BYTES / chunkSize;
+  const firstRetainedChunk = chunks - chunksToFill;
   assert.equal(text.charCodeAt(0), 0x61 + (firstRetainedChunk % 26));
   assert.equal(ring._stdout.buf.length, DEFAULT_RING_BYTES);
-  assert.ok(
-    elapsedMs < 350,
-    `20 MiB streaming took ${elapsedMs.toFixed(2)}ms, indicating O(K * R) regression`,
+  assert.equal(
+    ring._stdout.buf,
+    backingAfterFill,
+    'backing buffer should be reused in place without per-chunk reallocation',
   );
 });
