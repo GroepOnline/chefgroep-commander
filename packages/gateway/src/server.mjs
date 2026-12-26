@@ -2374,10 +2374,14 @@ export function createGateway(options) {
       return sessionId;
     }
 
-    // Unauthenticated loopback clients retain their sessionless GET transport probe.
+    // Unauthenticated loopback clients retain their sessionless GET transport probe,
+    // but any provided Mcp-Session-Id is validated before registering a stream.
     // DELETE /mcp always requires a valid Mcp-Session-Id.
     let validatedSessionId = null;
-    if (req.method === 'DELETE' || ((oauth || bearerToken) && req.method === 'GET')) {
+    if (
+      req.method === 'DELETE' ||
+      (req.method === 'GET' && (oauth || bearerToken || requestedSession !== undefined))
+    ) {
       validatedSessionId = resolveOwnedSession();
       if (!validatedSessionId) return;
     }
@@ -2392,8 +2396,7 @@ export function createGateway(options) {
         res.end(JSON.stringify({ error: 'Gateway is shutting down', code: 'GATEWAY_CLOSING' }));
         return;
       }
-      const streamSessionId =
-        validatedSessionId || (requestedSession ? String(requestedSession) : null);
+      const streamSessionId = validatedSessionId;
       res.writeHead(200, {
         ...headers,
         'Content-Type': 'text/event-stream',
@@ -2412,7 +2415,6 @@ export function createGateway(options) {
           }
         }
       };
-      req.on('close', cleanupStream);
       res.on('close', cleanupStream);
       res.on('error', cleanupStream);
       return;

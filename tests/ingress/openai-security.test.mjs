@@ -91,6 +91,7 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
   const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'commander-gateway-bearer');
   fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
   harness.adapter.secrets.gateway_bearer_file = bearerFile;
+  let runtime = null;
   try {
     // Source token file remains raw and compatible with gateway auth.mjs.
     const configured = bearerFromTokenFile(fs.readFileSync(bearerFile, 'utf8'));
@@ -137,7 +138,7 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
     assert.equal(fs.readFileSync(prefixedPlan.auth_header_file, 'utf8').trim(), `Bearer ${rawToken}`);
 
     // Runtime stop removes the runtime header file and restart re-creates it cleanly.
-    const runtime = new OpenAiTunnelRuntime();
+    runtime = new OpenAiTunnelRuntime();
     await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
     runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
     const headerPath = runtime._plan.auth_header_file;
@@ -151,6 +152,68 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
     assert.equal(fs.readFileSync(headerPath, 'utf8').trim(), `Bearer ${rawToken}`);
     await runtime.stop();
     assert.equal(fs.existsSync(headerPath), false);
+  } finally {
+    if (runtime?.adapter) {
+      await runtime.stop().catch(() => {});
+    }
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('tunnel process plan rejects invalid or escaping status_file and gateway_bearer_file paths', async () => {
+  const harness = await makeAdapterHarness();
+  const rawToken = 'commander-gateway-raw-token-0123456789abcdef';
+  const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'commander-gateway-bearer');
+  fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
+  try {
+    const baseSecrets = loadAdapterSecrets(harness.adapter.secrets);
+
+    // Valid contained gateway_bearer_file without pre-loaded gateway_bearer succeeds.
+    const directFilePlan = buildProcessPlan({
+      adapter: harness.adapter,
+      secrets: { ...baseSecrets, gateway_bearer: null, gateway_bearer_file: bearerFile },
+      useManagedRuntime: false,
+      binaryPath: FAKE_BIN,
+    });
+    assert.equal(fs.readFileSync(directFilePlan.auth_header_file, 'utf8').trim(), `Bearer ${rawToken}`);
+    directFilePlan.cleanupAuthHeaderFile();
+
+    // Reject NUL bytes, path traversal segments, and paths outside allowed roots.
+    for (const badStatus of [
+      `${harness.statusFile}\0.json`,
+      `${harness.root}/../escape/status.json`,
+      '/etc/chefgroep-commander-status.json',
+    ]) {
+      assert.throws(
+        () =>
+          buildProcessPlan({
+            adapter: { ...harness.adapter, status_file: badStatus },
+            secrets: { ...baseSecrets, gateway_bearer: rawToken },
+            useManagedRuntime: false,
+            binaryPath: FAKE_BIN,
+          }),
+        /adapter\.status_file/,
+        badStatus,
+      );
+    }
+
+    for (const badBearer of [
+      `${bearerFile}\0`,
+      `${harness.root}/../escape/bearer`,
+      '/etc/passwd',
+    ]) {
+      assert.throws(
+        () =>
+          buildProcessPlan({
+            adapter: harness.adapter,
+            secrets: { ...baseSecrets, gateway_bearer: null, gateway_bearer_file: badBearer },
+            useManagedRuntime: false,
+            binaryPath: FAKE_BIN,
+          }),
+        /secrets\.gateway_bearer_file/,
+        badBearer,
+      );
+    }
   } finally {
     fs.rmSync(harness.root, { recursive: true, force: true });
   }

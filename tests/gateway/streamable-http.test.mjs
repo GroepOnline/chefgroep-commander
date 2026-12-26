@@ -925,3 +925,113 @@ test('loopback DELETE /mcp requires a valid Mcp-Session-Id', async () => {
     await gw.close();
   }
 });
+
+test('GET /mcp SSE stream stays open when req emits close and closes on res close', async () => {
+  const gw = createGateway({ deviceId: 'dev-sse-req-close', cwd: os.tmpdir(), host: '127.0.0.1' });
+  try {
+    const socket = new net.Socket();
+    Object.defineProperty(socket, 'remoteAddress', { value: '127.0.0.1' });
+    const req = new http.IncomingMessage(socket);
+    req.method = 'GET';
+    req.url = '/mcp';
+    req.headers = {
+      host: '127.0.0.1',
+      accept: 'text/event-stream',
+    };
+    const res = new http.ServerResponse(req);
+    const chunks = [];
+    let ended = false;
+    let resolveFirstWrite;
+    const firstWrite = new Promise((resolve) => {
+      resolveFirstWrite = resolve;
+    });
+    res.write = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      resolveFirstWrite();
+      return true;
+    };
+    res.end = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      ended = true;
+      return res;
+    };
+
+    gw.server.emit('request', req, res);
+    await firstWrite;
+    assert.equal(res.statusCode, 200);
+    assert.equal(Buffer.concat(chunks).toString('utf8'), ': connected\n\n');
+    assert.equal(ended, false);
+
+    // Completing the request stream (as Node 20+ does for bodyless GET) must not end the SSE response.
+    req.push(null);
+    req.emit('close');
+    assert.equal(ended, false);
+
+    // Closing the response stream cleans up and ends the stream.
+    res.emit('close');
+    assert.equal(ended, true);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('anonymous loopback GET /mcp validates Mcp-Session-Id when provided', async () => {
+  const gw = createGateway({ deviceId: 'dev-loopback-get-sid', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const { url } = await gw.listen();
+  try {
+    // Unknown Mcp-Session-Id must be rejected with 404 before opening an SSE stream.
+    const unknown = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        'Mcp-Session-Id': 'non-existent-session',
+      },
+    });
+    assert.equal(unknown.status, 404);
+    assert.match((await unknown.json()).error, /unknown session/);
+
+    // Empty Mcp-Session-Id must be rejected with 400.
+    const empty = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        'Mcp-Session-Id': '',
+      },
+    });
+    assert.equal(empty.status, 400);
+    assert.match((await empty.json()).error, /missing Mcp-Session-Id/);
+
+    // Valid initialized session is accepted and closed when that session is deleted.
+    const init = await mcp(url, {
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {} },
+      },
+    });
+    assert.equal(init.res.status, 200);
+    assert.ok(init.sessionId);
+
+    const streamRes = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        'Mcp-Session-Id': init.sessionId,
+      },
+    });
+    assert.equal(streamRes.status, 200);
+    const reader = streamRes.body.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.equal(Buffer.from(first.value).toString('utf8'), ': connected\n\n');
+
+    const deleted = await mcp(url, { method: 'DELETE', sessionId: init.sessionId });
+    assert.equal(deleted.res.status, 204);
+
+    const afterDelete = await reader.read().catch(() => ({ done: true }));
+    assert.equal(afterDelete.done, true);
+  } finally {
+    await gw.close();
+  }
+});

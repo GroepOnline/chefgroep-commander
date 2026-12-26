@@ -18,13 +18,101 @@ export function formatBearerHeaderValue(raw) {
   return /^Bearer\s+/i.test(trimmed) ? trimmed : `Bearer ${trimmed}`;
 }
 
-function writePrivateHeaderFile(targetFile, headerValue) {
-  const dir = path.dirname(targetFile);
-  fs.mkdirSync(dir, { recursive: true });
-  const tempFile = path.join(
-    dir,
-    `.gateway-auth-header.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`
-  );
+function trustedBaseDirs() {
+  const candidates = [
+    process.env.XDG_RUNTIME_DIR,
+    process.env.XDG_STATE_HOME,
+    process.env.XDG_CONFIG_HOME,
+    process.env.HOME,
+    os.homedir(),
+    os.tmpdir(),
+    process.cwd(),
+  ].filter((entry) => typeof entry === 'string' && entry.trim().length > 0);
+  const roots = new Set();
+  for (const dir of candidates) {
+    const resolved = path.resolve(dir);
+    roots.add(resolved);
+    try {
+      roots.add(fs.realpathSync(resolved));
+    } catch {
+      /* ignore non-existent env dirs */
+    }
+  }
+  return [...roots];
+}
+
+function isWithinDir(candidatePath, baseDir) {
+  const resolvedBase = path.resolve(baseDir);
+  const rel = path.relative(resolvedBase, candidatePath);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+function isWithinOrEqualDir(candidatePath, baseDir) {
+  const resolvedBase = path.resolve(baseDir);
+  const rel = path.relative(resolvedBase, candidatePath);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+}
+
+function nearestExistingRealpath(targetPath) {
+  let cursor = path.resolve(targetPath);
+  while (true) {
+    try {
+      return fs.realpathSync(cursor);
+    } catch {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) return null;
+      cursor = parent;
+    }
+  }
+}
+
+function resolveContainedPath(rawPath, label) {
+  if (typeof rawPath !== 'string' || !rawPath.trim()) {
+    throw new Error(`${label} must be a non-empty path`);
+  }
+  if (rawPath.includes('\0')) {
+    throw new Error(`${label} must not contain NUL bytes`);
+  }
+  if (rawPath.split(/[\\/]+/).includes('..')) {
+    throw new Error(`${label} must not contain path traversal segments`);
+  }
+  const resolved = path.resolve(rawPath);
+  if (resolved === path.parse(resolved).root) {
+    throw new Error(`${label} must not be a filesystem root`);
+  }
+  const roots = trustedBaseDirs();
+  const matchedRoot = roots.find((root) => isWithinDir(resolved, root));
+  if (!matchedRoot) {
+    throw new Error(`${label} must be within an allowed runtime, state, home, or temp directory`);
+  }
+  const rel = path.relative(matchedRoot, resolved);
+  const contained = path.resolve(matchedRoot, rel);
+  if (!isWithinDir(contained, matchedRoot)) {
+    throw new Error(`${label} escaped allowed directory`);
+  }
+  const realAncestor = nearestExistingRealpath(contained);
+  if (realAncestor && !roots.some((root) => isWithinOrEqualDir(realAncestor, root))) {
+    throw new Error(`${label} resolves outside allowed directories`);
+  }
+  return { file: contained, root: matchedRoot };
+}
+
+function writePrivateHeaderFile(baseDir, fileName, headerValue) {
+  const safeBase = path.resolve(baseDir);
+  const safeName = path.basename(fileName);
+  if (!safeName || safeName === '.' || safeName === '..' || safeName !== fileName) {
+    throw new Error('auth header filename must be a simple basename');
+  }
+  const targetFile = path.resolve(safeBase, safeName);
+  if (path.dirname(targetFile) !== safeBase) {
+    throw new Error('auth header target escaped base directory');
+  }
+  fs.mkdirSync(safeBase, { recursive: true, mode: 0o700 });
+  const tempName = `.gateway-auth-header.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  const tempFile = path.resolve(safeBase, tempName);
+  if (path.dirname(tempFile) !== safeBase) {
+    throw new Error('auth header temp file escaped base directory');
+  }
   try {
     fs.writeFileSync(tempFile, `${headerValue}\n`, { mode: 0o600, flag: 'wx' });
     fs.renameSync(tempFile, targetFile);
@@ -32,6 +120,7 @@ function writePrivateHeaderFile(targetFile, headerValue) {
     fs.rmSync(tempFile, { force: true });
     throw error;
   }
+  return targetFile;
 }
 
 export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPath }) {
@@ -55,28 +144,40 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
   let cleanupAuthHeaderFile = null;
 
   if (secrets.gateway_bearer_file || secrets.gateway_bearer) {
-    const rawBearer =
-      secrets.gateway_bearer ?? fs.readFileSync(secrets.gateway_bearer_file, 'utf8');
-    const headerValue = formatBearerHeaderValue(rawBearer);
-    if (adapter?.status_file) {
-      const safeId = String(adapter.id || 'default').replace(/[^A-Za-z0-9._-]/g, '_');
-      authHeaderFile = path.join(
-        path.dirname(path.resolve(adapter.status_file)),
-        `.gateway-auth-header-${safeId}`
+    let rawBearer = secrets.gateway_bearer;
+    if (rawBearer == null) {
+      const validatedBearer = resolveContainedPath(
+        secrets.gateway_bearer_file,
+        'secrets.gateway_bearer_file'
       );
+      rawBearer = fs.readFileSync(validatedBearer.file, 'utf8');
+    }
+    const headerValue = formatBearerHeaderValue(rawBearer);
+    let authHeaderBaseDir;
+    let authHeaderName;
+    if (adapter?.status_file) {
+      const validatedStatus = resolveContainedPath(adapter.status_file, 'adapter.status_file');
+      const safeId = String(adapter.id || 'default').replace(/[^A-Za-z0-9._-]/g, '_');
+      authHeaderBaseDir = path.dirname(validatedStatus.file);
+      authHeaderName = `.gateway-auth-header-${safeId}`;
+      authHeaderFile = path.resolve(authHeaderBaseDir, authHeaderName);
     } else {
       authHeaderDir = fs.mkdtempSync(
         path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'commander-ingress-auth-')
       );
-      authHeaderFile = path.join(authHeaderDir, 'gateway-auth-header');
+      authHeaderBaseDir = path.resolve(authHeaderDir);
+      authHeaderName = 'gateway-auth-header';
+      authHeaderFile = path.resolve(authHeaderBaseDir, authHeaderName);
     }
     ensureAuthHeaderFile = () => {
       if (authHeaderDir) fs.mkdirSync(authHeaderDir, { recursive: true, mode: 0o700 });
-      writePrivateHeaderFile(authHeaderFile, headerValue);
-      return authHeaderFile;
+      return writePrivateHeaderFile(authHeaderBaseDir, authHeaderName, headerValue);
     };
     cleanupAuthHeaderFile = () => {
-      fs.rmSync(authHeaderFile, { force: true });
+      const target = path.resolve(authHeaderBaseDir, authHeaderName);
+      if (path.dirname(target) === authHeaderBaseDir) {
+        fs.rmSync(target, { force: true });
+      }
       if (authHeaderDir) fs.rmSync(authHeaderDir, { recursive: true, force: true });
     };
     ensureAuthHeaderFile();
