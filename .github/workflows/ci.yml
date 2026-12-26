@@ -212,6 +212,8 @@ jobs:
         run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
       - name: Repository hygiene guardrail
         run: node scripts/ci/check-repo-hygiene.mjs
+      - name: Cloudflare Worker Wrangler hardening check
+        run: node scripts/ci/check-wrangler-hardening.mjs --check
       - name: CodeQL SARIF upload gate
         run: node scripts/ci/check-codeql-upload-gate.mjs
       - name: Shell lint
