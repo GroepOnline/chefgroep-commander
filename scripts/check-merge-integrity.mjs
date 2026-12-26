@@ -26,6 +26,7 @@ const args = process.argv.slice(2);
 const allow = new Set();
 let pre = null;
 let headRef = 'HEAD';
+let explicitPre = false;
 let strict = false;
 
 function requireValue(flag, index) {
@@ -37,8 +38,10 @@ function requireValue(flag, index) {
 }
 
 for (let i = 0; i < args.length; i += 1) {
-  if (args[i] === '--pre') pre = requireValue('--pre', ++i);
-  else if (args[i] === '--head') headRef = requireValue('--head', ++i);
+  if (args[i] === '--pre') {
+    explicitPre = true;
+    pre = requireValue('--pre', ++i);
+  } else if (args[i] === '--head') headRef = requireValue('--head', ++i);
   else if (args[i] === '--allow') allow.add(requireValue('--allow', ++i));
   else if (args[i] === '--strict') strict = true;
   else if (args[i] === '--help' || args[i] === '-h') {
@@ -50,8 +53,26 @@ for (let i = 0; i < args.length; i += 1) {
   }
 }
 
+let repoRoot = '';
+try {
+  repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+} catch {
+  repoRoot = '';
+}
+if (!repoRoot) {
+  console.error('merge-integrity: not inside a Git work tree');
+  process.exit(2);
+}
+
 function git(argv) {
-  return execFileSync('git', argv, { encoding: 'utf8' }).trim();
+  return execFileSync('git', argv, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 }
 
 function gitOk(argv) {
@@ -93,8 +114,7 @@ if (!head) {
   process.exit(2);
 }
 
-const explicitPre = pre !== null;
-if (!pre) {
+if (!explicitPre) {
   const name = localBranchName(headRef);
   // Prefer the remote-tracking ref: a `push -u HEAD:refs/heads/x` can leave
   // `@{upstream}` pointing at a local ref, which would silently skip the check.
@@ -106,7 +126,7 @@ if (!pre) {
 const preOid = pre ? resolve(pre) : null;
 if (!preOid) {
   if (explicitPre) {
-    console.error(`merge-integrity: ${pre} does not resolve`);
+    console.error(`merge-integrity: --pre ref ${pre || '(missing)'} does not resolve`);
     process.exit(2);
   }
   console.log('merge-integrity: no upstream to compare against; nothing to check');

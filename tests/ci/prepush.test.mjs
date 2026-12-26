@@ -144,6 +144,29 @@ test('focusedTests fails closed for workflow YAML, shell, Rust and unknown confi
   }
   assert.deepEqual(focusedTests(['README.md', 'docs/audit/notes.md'], exists, list), []);
   assert.equal(focusedTests(['README.md', '.github/workflows/ci.yml'], exists, list), null);
+  assert.equal(
+    focusedTests(['docs/WORKSPACE.md'], exists, list),
+    null,
+    'docs/WORKSPACE.md must widen to run scripts/workspace-contract.test.cjs'
+  );
+  assert.equal(focusedTests(['docs/audit/notes.md', 'docs/WORKSPACE.md'], exists, list), null);
+});
+
+test('buildChecks includes repo-hygiene and check:convergence gates', () => {
+  const checks = buildChecks({ base: 'deadbeef', remotePre: null, tests: [] });
+  assert.ok(
+    checks.some(
+      (c) =>
+        c.cls === 'quality/repo-hygiene' &&
+        c.cmd.join(' ') === 'node scripts/ci/check-repo-hygiene.mjs'
+    )
+  );
+  assert.ok(
+    checks.some(
+      (c) =>
+        c.cls === 'quality/convergence' && c.cmd.join(' ') === 'npm run --silent check:convergence'
+    )
+  );
 });
 
 test('nodeSatisfies requires Node >=22.22.1, not just major 22', () => {

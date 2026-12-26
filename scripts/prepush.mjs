@@ -69,6 +69,9 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
       if (!addDir('tests/deploy')) return null;
       continue;
     }
+    // docs/WORKSPACE.md is enforced by scripts/workspace-contract.test.cjs,
+    // which runs in the full npm test suite rather than local-verify.
+    if (file === 'docs/WORKSPACE.md') return null;
     // Only explicitly documentation-only changes can skip Node tests.
     // Workflow YAML, shell/Rust sources, config and unrecognised paths can
     // change CI or runtime behaviour; they must fail closed to the full suite.
