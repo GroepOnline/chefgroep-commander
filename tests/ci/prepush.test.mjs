@@ -7,6 +7,7 @@ import {
   focusedTests,
   jqRequired,
   jqSatisfies,
+  main,
   mergeBase,
   nodeSatisfies,
   parseJqVersion,
@@ -229,4 +230,20 @@ test('buildChecks mirrors CI pr-policy, quality, security and test merge-gate cl
     '--range',
     `${base}..HEAD`,
   ]);
+});
+
+test('prepush fails closed when mergeBase returns null', () => {
+  assert.throws(() => buildChecks({ base: null, remotePre: null, tests: null }), /merge-base/i);
+
+  const recorded = [];
+  const fails = () => ({ status: 1, stdout: '' });
+  const exitCode = main([], {
+    gitFn: fails,
+    recordFn: (entries) => recorded.push(...entries),
+  });
+  assert.equal(exitCode, 1);
+  assert.ok(
+    recorded.some((entry) => entry.class === 'env/base-ref'),
+    `expected env/base-ref failure to be recorded, got ${JSON.stringify(recorded)}`
+  );
 });

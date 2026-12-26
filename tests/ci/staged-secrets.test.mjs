@@ -59,12 +59,80 @@ test('scanLine detects high-confidence secrets and respects placeholders and all
   assert.ok(scanLine(envSecret).some((h) => h.rule === 'env-secret-assignment'));
   assert.ok(scanLine(dbUrl).some((h) => h.rule === 'credentialed-url'));
 
-  // Placeholders, local URLs, and explicit allow markers are permitted.
+  // Placeholders, local loopback URLs, and allow markers in test/fixture files are permitted.
   assert.deepEqual(scanLine('API_SECRET_KEY=example_placeholder_value_here'), []);
   assert.deepEqual(scanLine('API_SECRET_KEY=${MY_SECRET_FROM_ENV}'), []);
   assert.deepEqual(scanLine('postgres://dev:localpassword123@127.0.0.1:5432/dev'), []);
-  assert.deepEqual(scanLine(`const fixture = "${ghToken}"; // secret-scan: allow`), []);
-  assert.deepEqual(scanLine(`const fixture = "${ghToken}"; # gitleaks:allow`), []);
+  assert.deepEqual(scanLine('postgres://user:pass@localhost:5432/db'), []);
+  assert.deepEqual(scanLine('redis://default:localpassword123@[::1]:6379/0'), []);
+  assert.deepEqual(
+    scanLine(`const fixture = "${ghToken}"; // secret-scan: allow`, 'tests/ci/sample.test.mjs'),
+    []
+  );
+  assert.deepEqual(
+    scanLine(`const fixture = "${ghToken}"; # gitleaks:allow`, 'fixtures/tokens.env'),
+    []
+  );
+});
+
+test('scanLine restricts inline allow markers to test and fixture paths', () => {
+  const ghToken = ['ghp', '_', 'B2c3D4e5F6g7'.repeat(3)].join('');
+
+  // Non-test files and omitted paths must NOT bypass secret detection.
+  assert.ok(
+    scanLine(`const token = "${ghToken}"; // secret-scan: allow`).some(
+      (h) => h.rule === 'github-token'
+    )
+  );
+  assert.ok(
+    scanLine(`const token = "${ghToken}"; // secret-scan: allow`, 'src/auth.mjs').some(
+      (h) => h.rule === 'github-token'
+    )
+  );
+  assert.ok(
+    scanLine(`const token = "${ghToken}"; # gitleaks:allow`, 'packages/gateway/src/cli.mjs').some(
+      (h) => h.rule === 'github-token'
+    )
+  );
+
+  // Test, spec, fixture, and mock paths ARE allowed to use inline allow markers.
+  for (const allowedPath of [
+    'tests/unit/auth.mjs',
+    'test/auth.js',
+    'packages/gateway/__tests__/auth.mjs',
+    'src/auth.test.mjs',
+    'src/auth.spec.ts',
+    'fixtures/sample.json',
+    'packages/policy/mocks/tokens.mjs',
+  ]) {
+    assert.deepEqual(
+      scanLine(`const fixture = "${ghToken}"; // secret-scan: allow`, allowedPath),
+      [],
+      allowedPath
+    );
+    assert.deepEqual(
+      scanLine(`const fixture = "${ghToken}"; # gitleaks:allow`, allowedPath),
+      [],
+      allowedPath
+    );
+  }
+});
+
+test('scanLine flags spoofed loopback hostnames on credentialed URLs', () => {
+  const spoofedLocalhost = ['https://user:', 'pass@localhost.evil.example/db'].join('');
+  const spoofedLoopbackIp = ['https://user:', 'pass@127.0.0.1.evil.example/db'].join('');
+
+  assert.ok(
+    scanLine(spoofedLocalhost).some((h) => h.rule === 'credentialed-url'),
+    'localhost.evil.example must be flagged'
+  );
+  assert.ok(
+    scanLine(spoofedLoopbackIp).some((h) => h.rule === 'credentialed-url'),
+    '127.0.0.1.evil.example must be flagged'
+  );
+  assert.deepEqual(scanLine('postgres://user:pass@localhost:5432/db'), []);
+  assert.deepEqual(scanLine('postgres://user:pass@127.0.0.1:5432/db'), []);
+  assert.deepEqual(scanLine('postgres://user:pass@[::1]:5432/db'), []);
 });
 
 test('scanAddedLines reports accurate file and line numbers only for added lines', () => {
@@ -83,6 +151,52 @@ test('scanAddedLines reports accurate file and line numbers only for added lines
   assert.equal(findings.length, 1);
   assert.equal(findings[0].file, 'src/app.mjs');
   assert.equal(findings[0].line, 12);
+  assert.equal(findings[0].rule, 'github-token');
+});
+
+test('scanAddedLines scans added lines starting with "++ " without corrupting currentFile', () => {
+  const token = ['ghp', '_', 'Q1w2E3r4T5y6'.repeat(3)].join('');
+  const awsKey = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+  const diff = [
+    'diff --git a/src/notes.md b/src/notes.md',
+    'index 1111111..2222222 100644',
+    '--- a/src/notes.md',
+    '+++ b/src/notes.md',
+    '@@ -1,0 +2,3 @@',
+    '+normal line',
+    `+++ token="${token}"`,
+    `+next="${awsKey}"`,
+  ].join('\n');
+
+  const findings = scanAddedLines(diff);
+  assert.equal(findings.length, 2);
+  assert.deepEqual(
+    findings.map((f) => ({ file: f.file, line: f.line, rule: f.rule })),
+    [
+      { file: 'src/notes.md', line: 3, rule: 'github-token' },
+      { file: 'src/notes.md', line: 4, rule: 'aws-access-key' },
+    ]
+  );
+});
+
+test('scanAddedLines enforces test/fixture path restriction for inline allow markers', () => {
+  const token = ['ghp', '_', 'K9l8M7n6O5p4'.repeat(3)].join('');
+  const diff = [
+    'diff --git a/src/prod.mjs b/src/prod.mjs',
+    '--- a/src/prod.mjs',
+    '+++ b/src/prod.mjs',
+    '@@ -1,0 +1,1 @@',
+    `+const prod = "${token}"; // secret-scan: allow`,
+    'diff --git a/tests/fixtures/sample.mjs b/tests/fixtures/sample.mjs',
+    '--- a/tests/fixtures/sample.mjs',
+    '+++ b/tests/fixtures/sample.mjs',
+    '@@ -1,0 +1,1 @@',
+    `+const fixture = "${token}"; // secret-scan: allow`,
+  ].join('\n');
+
+  const findings = scanAddedLines(diff);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].file, 'src/prod.mjs');
   assert.equal(findings[0].rule, 'github-token');
 });
 

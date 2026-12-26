@@ -126,10 +126,15 @@ export function jqRequired(all, tests) {
   return Boolean(all || tests === null || tests.some((t) => t.startsWith('tests/ci/')));
 }
 
-function preflight({ checkJq }) {
+function preflight({ checkJq, base }) {
   const problems = [];
   if (!nodeSatisfies())
     problems.push(`env/node: Node >=22.22.1 required, found ${process.version}`);
+  if (!base) {
+    problems.push(
+      'env/base-ref: cannot resolve merge-base against origin/main or main; fetch origin/main before pushing so branch secret scanning and patch hygiene cannot be bypassed'
+    );
+  }
   if (checkJq) {
     const jq = spawnSync('jq', ['--version'], { encoding: 'utf8' });
     const version = jq.status === 0 ? parseJqVersion(jq.stdout) : null;
@@ -173,6 +178,11 @@ function pushedRemoteSha() {
 }
 
 export function buildChecks({ base = null, remotePre = null, tests = null } = {}) {
+  if (!base) {
+    throw new Error(
+      'prepush: cannot build branch checks without a resolvable merge-base (origin/main or main)'
+    );
+  }
   const checks = [
     {
       cls: 'quality/merge-integrity',
@@ -199,16 +209,12 @@ export function buildChecks({ base = null, remotePre = null, tests = null } = {}
       cls: 'readiness/version-tag-ownership',
       cmd: ['node', 'scripts/ci/release-tag-ownership.mjs'],
     },
+    { cls: 'quality/patch-hygiene', cmd: ['git', 'diff', '--check', base, 'HEAD'] },
+    {
+      cls: 'security/branch-secrets',
+      cmd: ['node', 'scripts/ci/check-staged-secrets.mjs', '--range', `${base}..HEAD`],
+    },
   ];
-  if (base) {
-    checks.push(
-      { cls: 'quality/patch-hygiene', cmd: ['git', 'diff', '--check', base, 'HEAD'] },
-      {
-        cls: 'security/branch-secrets',
-        cmd: ['node', 'scripts/ci/check-staged-secrets.mjs', '--range', `${base}..HEAD`],
-      }
-    );
-  }
   if (tests === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
   } else if (tests.length) {
@@ -217,18 +223,18 @@ export function buildChecks({ base = null, remotePre = null, tests = null } = {}
   return checks;
 }
 
-export function main(argv = process.argv.slice(2)) {
+export function main(argv = process.argv.slice(2), { gitFn = git, recordFn = record } = {}) {
   const all = argv.includes('--all');
-  const base = mergeBase();
-  const changed = changedFiles();
+  const base = mergeBase(gitFn);
+  const changed = changedFiles(gitFn);
   // Undeterminable scope (no main ref) widens to the full suite rather than
   // silently skipping tests; jq is required only when a tests/ci file can run.
   const tests = all ? null : changed && focusedTests(changed);
   const remotePre = pushedRemoteSha();
-  const problems = preflight({ checkJq: jqRequired(all, tests) });
+  const problems = preflight({ checkJq: jqRequired(all, tests), base });
   if (problems.length) {
     for (const p of problems) console.error(`prepush: ${p}`);
-    record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
+    recordFn(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
     return 1;
   }
   const checks = buildChecks({ base, remotePre, tests });
@@ -240,7 +246,7 @@ export function main(argv = process.argv.slice(2)) {
       failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
   }
   if (failed.length) {
-    record(failed);
+    recordFn(failed);
     console.error(
       `prepush: FAILED ${failed.map((f) => f.class).join(', ')} (same classes CI would reject)`
     );

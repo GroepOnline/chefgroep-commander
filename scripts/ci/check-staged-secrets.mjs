@@ -18,6 +18,9 @@ const FORBIDDEN_EXTENSIONS = ['.pem', '.key', '.p12', '.pfx'];
 
 const ALLOW_MARKER = /\b(?:secret-scan:\s*allow|gitleaks:allow)\b/i;
 
+const TEST_OR_FIXTURE_PATH =
+  /(?:^|\/)(?:__tests__|tests?|fixtures?|mocks?)\/|\.(?:test|spec)\.[^/]+$/i;
+
 const PLACEHOLDER_VALUE =
   /^(?:<[^>]+>|\$\{[^}]+\}|\$[A-Z0-9_]+|%(?:s|d)|x{4,}|0{4,}|1{4,}|a{4,}|replace[-_]?me|change[-_]?me|your[-_]?|example|sample|dummy|fake|placeholder|redacted|not[-_]?a[-_]?secret|test[-_]?(?:key|token|secret|value|pass))/i;
 
@@ -104,7 +107,13 @@ const ENV_SECRET_ASSIGNMENT =
   /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*(?:SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)\s*=\s*(['"]?)([^\s'"#]{16,})\2(?:\s+#.*)?$/;
 
 const CREDENTIALED_URL =
-  /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:@]+:([^/\s@]{8,})@([^\s/]+)/i;
+  /\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:@]+:([^/\s@]{4,})@([^\s/?#'"`<>]+)/i;
+
+export function isTestOrFixturePath(filePath) {
+  if (!filePath) return false;
+  const normalized = String(filePath).replace(/\\/g, '/');
+  return TEST_OR_FIXTURE_PATH.test(normalized);
+}
 
 export function isForbiddenSecretPath(filePath) {
   const normalized = String(filePath).replace(/\\/g, '/');
@@ -144,8 +153,8 @@ function looksLikePlaceholder(value) {
   return false;
 }
 
-export function scanLine(line) {
-  if (ALLOW_MARKER.test(line)) return [];
+export function scanLine(line, filePath = '') {
+  if (ALLOW_MARKER.test(line) && isTestOrFixturePath(filePath)) return [];
   const hits = [];
 
   for (const rule of SECRET_RULES) {
@@ -164,8 +173,8 @@ export function scanLine(line) {
 
   const urlMatch = CREDENTIALED_URL.exec(line);
   if (urlMatch && !looksLikePlaceholder(urlMatch[1])) {
-    const host = urlMatch[2].toLowerCase();
-    if (!host.startsWith('localhost') && !host.startsWith('127.0.0.1')) {
+    const hostname = urlMatch[2].replace(/:\d+$/, '').toLowerCase();
+    if (hostname !== 'localhost' && hostname !== '127.0.0.1' && hostname !== '[::1]') {
       hits.push({
         rule: 'credentialed-url',
         description: 'URL with embedded credentials',
@@ -180,26 +189,36 @@ export function scanAddedLines(diffText) {
   const findings = [];
   let currentFile = null;
   let currentLine = 0;
+  let inHunk = false;
 
   for (const rawLine of String(diffText).split('\n')) {
-    if (rawLine.startsWith('+++ ')) {
-      const target = rawLine.slice(4).trim();
-      currentFile = target.startsWith('b/')
-        ? target.slice(2)
-        : target === '/dev/null'
-          ? null
-          : target;
+    if (rawLine.startsWith('diff --git ')) {
+      currentFile = null;
+      currentLine = 0;
+      inHunk = false;
       continue;
     }
     if (rawLine.startsWith('@@ ')) {
       const match = /\+(\d+)(?:,\d+)?\s+@@/.exec(rawLine);
       currentLine = match ? Number(match[1]) : 0;
+      inHunk = true;
+      continue;
+    }
+    if (!inHunk) {
+      if (rawLine.startsWith('+++ ')) {
+        const target = rawLine.slice(4).trim();
+        currentFile = target.startsWith('b/')
+          ? target.slice(2)
+          : target === '/dev/null'
+            ? null
+            : target;
+      }
       continue;
     }
     if (!currentFile) continue;
-    if (rawLine.startsWith('+') && !rawLine.startsWith('+++')) {
+    if (rawLine.startsWith('+')) {
       const content = rawLine.slice(1);
-      for (const hit of scanLine(content)) {
+      for (const hit of scanLine(content, currentFile)) {
         findings.push({
           file: currentFile,
           line: currentLine,
@@ -207,6 +226,8 @@ export function scanAddedLines(diffText) {
           description: hit.description,
         });
       }
+      currentLine += 1;
+    } else if (rawLine.startsWith(' ')) {
       currentLine += 1;
     }
   }
