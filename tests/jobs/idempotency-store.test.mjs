@@ -232,3 +232,114 @@ test('reloaded entries stay redacted and survive subsequent put writes across re
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('legacy unredacted entries loaded from disk are re-redacted on subsequent save', () => {
+  const { dir, file } = tempFile();
+  try {
+    const now = 40_000;
+    const legacyDigest = '1'.repeat(64);
+    const legacyFingerprint = '2'.repeat(64);
+    fs.writeFileSync(file, `${JSON.stringify({
+      schema: 'commander.idempotency.v1',
+      entries: [{
+        key_digest: legacyDigest,
+        fingerprint: legacyFingerprint,
+        created_at_ms: now - 10,
+        expires_at_ms: now + 10_000,
+        result: {
+          status: 'exited',
+          stdout: 'legacy-raw-stdout',
+          authorization: 'Bearer legacy_tok_12345',
+          nested: { password: 'legacy-password' },
+          note: 'token=legacy_secret',
+        },
+      }],
+    })}\n`, { mode: 0o600 });
+
+    const store = new IdempotencyStore({ filePath: file, ttlMs: 10_000, now: () => now });
+    store.put('request:fresh', '3'.repeat(64), { status: 'exited', stdout: 'fresh-stdout' });
+
+    const raw = fs.readFileSync(file, 'utf8');
+    assert.equal(raw.includes('legacy-raw-stdout'), false);
+    assert.equal(raw.includes('legacy_tok_12345'), false);
+    assert.equal(raw.includes('legacy-password'), false);
+    assert.equal(raw.includes('legacy_secret'), false);
+
+    const parsed = JSON.parse(raw);
+    const legacyOnDisk = parsed.entries.find((e) => e.key_digest === legacyDigest);
+    assert.ok(legacyOnDisk);
+    assert.equal(legacyOnDisk.result.stdout, '[REDACTED_CACHED_OUTPUT]');
+    assert.equal(legacyOnDisk.result.authorization, '[REDACTED]');
+    assert.equal(legacyOnDisk.result.nested.password, '[REDACTED]');
+    assert.equal(legacyOnDisk.result.note, '[REDACTED_ASSIGNMENT]');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('expired entries pruned during load are persisted immediately while clean loads do not write', (t) => {
+  const { dir, file } = tempFile();
+  try {
+    const now = 50_000;
+    const expiredDigest = '4'.repeat(64);
+    const liveDigest = '5'.repeat(64);
+    fs.writeFileSync(file, `${JSON.stringify({
+      schema: 'commander.idempotency.v1',
+      entries: [
+        {
+          key_digest: expiredDigest,
+          fingerprint: 'a'.repeat(64),
+          created_at_ms: now - 200,
+          expires_at_ms: now - 1,
+          result: { status: 'exited', n: 1 },
+        },
+        {
+          key_digest: liveDigest,
+          fingerprint: 'b'.repeat(64),
+          created_at_ms: now - 50,
+          expires_at_ms: now + 5_000,
+          result: { status: 'exited', n: 2 },
+        },
+      ],
+    })}\n`, { mode: 0o600 });
+
+    const writeSpy = t.mock.method(fs, 'writeFileSync');
+    const renameSpy = t.mock.method(fs, 'renameSync');
+
+    const store = new IdempotencyStore({ filePath: file, ttlMs: 5_000, now: () => now });
+    assert.equal(store.size(), 1);
+    assert.equal(writeSpy.mock.callCount(), 1);
+    assert.equal(renameSpy.mock.callCount(), 1);
+
+    // Persisted file immediately drops the expired entry without waiting for put().
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(parsed.entries.length, 1);
+    assert.equal(parsed.entries[0].key_digest, liveDigest);
+
+    // Reloading the now-clean file performs zero disk writes.
+    const cleanReload = new IdempotencyStore({ filePath: file, ttlMs: 5_000, now: () => now });
+    assert.equal(cleanReload.size(), 1);
+    assert.equal(writeSpy.mock.callCount(), 1);
+    assert.equal(renameSpy.mock.callCount(), 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('in-memory store without filePath accepts and caches cyclic results', () => {
+  const store = new IdempotencyStore();
+  const cyclic = { status: 'exited', nested: { ok: true } };
+  cyclic.self = cyclic;
+
+  const returned = store.put('request:cyclic', 'c'.repeat(64), cyclic);
+  assert.equal(returned.status, 'exited');
+  assert.equal(returned.self, returned);
+  assert.notEqual(returned, cyclic);
+
+  const hit = store.get('request:cyclic', 'c'.repeat(64));
+  assert.equal(hit.persisted_redacted, false);
+  assert.equal(hit.result.status, 'exited');
+  assert.equal(hit.result.nested.ok, true);
+  assert.equal(hit.result.self, hit.result);
+  assert.notEqual(hit.result, cyclic);
+});

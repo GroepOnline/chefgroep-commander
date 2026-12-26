@@ -77,11 +77,11 @@ export class IdempotencyStore {
       }
       this.entries.set(entry.key_digest, {
         ...entry,
-        persisted_result: entry.result,
+        persisted_result: persistedCopy(entry.result),
         persisted_redacted: true,
       });
     }
-    this.#prune(false);
+    this.#prune();
   }
 
   #prune(write = true) {
@@ -145,7 +145,7 @@ export class IdempotencyStore {
       created_at_ms: existing?.created_at_ms ?? now,
       expires_at_ms: now + this.ttlMs,
       result: clone(result),
-      persisted_result: persistedCopy(result),
+      persisted_result: this.filePath ? persistedCopy(result) : result,
       persisted_redacted: false,
     });
     this.#prune(false);
