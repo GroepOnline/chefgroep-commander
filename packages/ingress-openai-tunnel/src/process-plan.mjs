@@ -158,8 +158,9 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
     if (adapter?.status_file) {
       const validatedStatus = resolveContainedPath(adapter.status_file, 'adapter.status_file');
       const safeId = String(adapter.id || 'default').replace(/[^A-Za-z0-9._-]/g, '_');
+      const instanceToken = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
       authHeaderBaseDir = path.dirname(validatedStatus.file);
-      authHeaderName = `.gateway-auth-header-${safeId}`;
+      authHeaderName = `.gateway-auth-header-${safeId}-${instanceToken}`;
       authHeaderFile = path.resolve(authHeaderBaseDir, authHeaderName);
     } else {
       authHeaderDir = fs.mkdtempSync(
