@@ -49,6 +49,7 @@
     "smoke:e2e": "node scripts/commander-dev.mjs smoke"
   },
   "devDependencies": {
+    "@groeponline/staged-gates": "file:tools/staged-gates/groeponline-staged-gates-1.0.0.tgz",
     "husky": "^9.1.7",
     "lint-staged": "^17.7.0",
     "prettier": "^3.10.3",
