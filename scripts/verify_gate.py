@@ -328,6 +328,8 @@ def _create_exclusive_lock(lock_path: Path, token: str) -> tuple[int, int] | Non
         fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     except FileExistsError:
         return None
+    except OSError as exc:
+        raise GateError(f"could not create lock {lock_path}: {exc}") from exc
     try:
         os.write(fd, payload.encode("utf-8"))
         os.fsync(fd)

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -66,4 +67,33 @@ test('pre-push verifies tree stamps via verify_gate.py while prepush.mjs runs CI
   assert.doesNotMatch(hook, /^npm run lint$/m, 'avoid running the same lint gate twice');
   assert.doesNotMatch(hook, /\bnpm\s+(?:run\s+)?test\b/);
   assert.equal(hook.includes('npm run typecheck'), false);
+});
+
+test('verify_gate._create_exclusive_lock wraps non-FileExistsError OSError in GateError', () => {
+  const script = `
+import importlib.util
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("verify_gate", Path("scripts/verify_gate.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+lock_path = Path("/tmp/unwritable-dir/chef-verify-gate.json.lock")
+
+with mock.patch.object(mod.os, "open", side_effect=FileExistsError("exists")):
+    assert mod._create_exclusive_lock(lock_path, "tok") is None
+
+err = PermissionError(13, "Permission denied", str(lock_path))
+with mock.patch.object(mod.os, "open", side_effect=err):
+    try:
+        mod._create_exclusive_lock(lock_path, "tok")
+    except mod.GateError as exc:
+        assert "could not create lock" in str(exc), str(exc)
+        assert str(lock_path) in str(exc), str(exc)
+        assert exc.__cause__ is err
+    else:
+        raise AssertionError("expected GateError when os.open raises PermissionError")
+`;
+  execFileSync('python3', ['-B', '-c', script], { cwd: ROOT, stdio: 'pipe' });
 });
