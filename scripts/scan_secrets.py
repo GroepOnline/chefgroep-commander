@@ -15,18 +15,18 @@ import sys
 from pathlib import Path
 
 PATTERN = (
-    r"(-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----"
-    r"|(^|[^A-Za-z0-9_-])(AKIA|ASIA)[0-9A-Z]{16}"
+    r"(-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----"
+    r"|(AKIA|ASIA)[0-9A-Z]{16}"
     r"|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}"
-    r"|(^|[^A-Za-z0-9_-])gh[pousr]_[A-Za-z0-9]{30,}"
-    r"|(^|[^A-Za-z0-9_-])github_pat_[A-Za-z0-9_]{40,}"
-    r"|(^|[^A-Za-z0-9_-])xox[abprs]-[A-Za-z0-9-]{10,}"
-    r"|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{16,}"
-    r"|(^|[^A-Za-z0-9_-])sk_(live|test)_[A-Za-z0-9]{16,}"
-    r"|(^|[^A-Za-z0-9_-])npm_[A-Za-z0-9]{36}"
-    r"|(^|[^A-Za-z0-9_-])glpat-[A-Za-z0-9_-]{20}"
-    r"|(^|[^A-Za-z0-9_-])AIza[0-9A-Za-z_-]{30,}"
-    r"|(^|[^A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"
+    r"|gh[pousr]_[A-Za-z0-9]{30,}"
+    r"|github_pat_[A-Za-z0-9_]{40,}"
+    r"|xox[abprs]-[A-Za-z0-9-]{10,}"
+    r"|sk-[A-Za-z0-9_-]{16,}"
+    r"|sk_(live|test)_[A-Za-z0-9]{16,}"
+    r"|npm_[A-Za-z0-9]{36}"
+    r"|glpat-[A-Za-z0-9_-]{20}"
+    r"|AIza[0-9A-Za-z_-]{30,}"
+    r"|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"
     r"|Bearer[[:space:]]+[A-Za-z0-9._-]{20,})"
 )
 
@@ -37,7 +37,7 @@ REDACT_PATH = re.compile(
     r"|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}"
     r"|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-    r"|Bearer\s+[A-Za-z0-9._-]{20,}|BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY",
+    r"|Bearer\s+[A-Za-z0-9._-]{20,}|BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?",
     re.IGNORECASE,
 )
 
@@ -62,7 +62,7 @@ def _all_matches_allowlisted(root: Path, mode: str, path: str) -> bool:
     argv = ["git", "-C", str(root), "grep", "-i", "-I", "-h", "-E", PATTERN]
     if mode == "index":
         argv.insert(4, "--cached")
-    argv.extend(["--", path])
+    argv.extend(["--", f":(literal){path}"])
     res = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     if res.returncode != 0:
         return False

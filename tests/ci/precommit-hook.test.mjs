@@ -429,3 +429,168 @@ with tempfile.TemporaryDirectory() as tmp:
     `scan-staged-secrets line number test failed:\n${proc.stdout}\n${proc.stderr}`
   );
 });
+
+test('scan_secrets.py uses literal pathspecs, detects identifier-prefixed tokens, and matches PGP PRIVATE KEY BLOCK', () => {
+  const pyScript = `
+import pathlib, subprocess, sys, tempfile
+
+scanner = pathlib.Path("scripts/scan_secrets.py").resolve()
+
+# 1. Bracketed filename cannot inherit allowlist from another file.
+with tempfile.TemporaryDirectory() as work:
+    root = pathlib.Path(work)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    allow_marker = "allowlist" + " secret"
+    (root / "kx.txt").write_text("sk-" + "a" * 24 + f"  # {allow_marker}\\n", encoding="utf-8")
+    (root / "k[x].txt").write_text("sk-" + "b" * 24 + "\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "--", "kx.txt", "k[x].txt"], check=True)
+    res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "k[x].txt" in res.stdout, res.stdout
+    assert "kx.txt" not in res.stdout, res.stdout
+
+# 2. Identifier-prefixed tokens are detected.
+for label, value in (
+    ("underscore", "prefix_" + "sk-" + "m" * 24),
+    ("hyphen", "prefix-" + "ghp_" + "N" * 36),
+    ("letter", "key" + "AKIA" + "0123456789ABCDEF"),
+):
+    with tempfile.TemporaryDirectory() as work:
+        root = pathlib.Path(work)
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        (root / "token.txt").write_text(value + "\\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "add", "token.txt"], check=True)
+        res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
+        assert res.returncode == 1, f"{label}: {res.stdout}{res.stderr}"
+        assert "token.txt" in res.stdout, res.stdout
+
+# 3. PGP PRIVATE KEY BLOCK header is detected and redacted in filenames.
+with tempfile.TemporaryDirectory() as work:
+    root = pathlib.Path(work)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    header_body = "BEGIN " + "PGP PRIVATE KEY BLOCK"
+    fname = header_body + ".asc"
+    (root / fname).write_text("-----" + header_body + "-----\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "--", fname], check=True)
+    res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "[REDACTED].asc" in res.stdout, res.stdout
+    assert header_body not in (res.stdout + res.stderr), res.stdout + res.stderr
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    proc.status,
+    0,
+    `scan_secrets synced regression test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
+});
+
+test('scan-staged-secrets.sh scopes test-file allowlist to synthetic/pinned values and verify_gate validates configured ci_script', () => {
+  const pyScript = `
+import argparse, hashlib, importlib.util, io, json, os, pathlib, shutil, subprocess, tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+# 1. Value-scoped allowlist in test-named files.
+scanner = pathlib.Path("scripts/scan-staged-secrets.sh").resolve()
+allow_marker = "allowlist" + " secret"
+real_token = "ghp_" + "9kLmNpQrStUvWxYz" + "1234567890AbCdEfGhIj"
+synthetic_token = "AKIA" + "IOSFODNN7EXAMPLE"
+
+with tempfile.TemporaryDirectory() as tmp:
+    repo = pathlib.Path(tmp) / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    env = dict(os.environ)
+    if shutil.which("gitleaks"):
+        shim = pathlib.Path(tmp) / "bin"
+        shim.mkdir()
+        for tool in ("bash", "git", "awk", "grep", "sed"):
+            found = shutil.which(tool)
+            assert found, f"missing required tool: {tool}"
+            (shim / tool).symlink_to(found)
+        env["PATH"] = str(shim)
+
+    (repo / "tests").mkdir()
+    tfile = repo / "tests" / "fixture.test.js"
+    tfile.write_text(f"const a = '{synthetic_token}', b = '{real_token}'; // {allow_marker}\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
+    res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+    assert res.returncode == 1, f"real secret bypassed via allowlist marker: {res.stdout}{res.stderr}"
+    assert "tests/fixture.test.js:1" in res.stderr, res.stderr
+    assert real_token not in res.stderr, res.stderr
+
+    tfile.write_text(f"const a = '{synthetic_token}'; // {allow_marker}\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "tests/fixture.test.js"], cwd=repo, check=True)
+    res = subprocess.run(["bash", str(scanner)], cwd=repo, env=env, capture_output=True, text=True)
+    assert res.returncode == 0, res.stdout + res.stderr
+
+# 2. verify_gate self-test rejects hardcoded scripts/ci.sh when configured ci_script differs.
+script = pathlib.Path("scripts/verify_gate.py").resolve()
+spec = importlib.util.spec_from_file_location("verify_gate_ci_rel_test", script)
+vg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vg)
+
+repo_root = pathlib.Path.cwd()
+with tempfile.TemporaryDirectory() as tmp:
+    troot = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=troot, check=True)
+    for rel in (
+        ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
+        ".githooks/kit.json", ".githooks/repo.json",
+        "scripts/verify_gate.sh", "scripts/verify_gate.py", "scripts/install-hooks.sh",
+        "scripts/scan-staged-secrets.sh", "scripts/scan_secrets.py",
+        "scripts/check-conventional-commit.sh", "scripts/check_staged_token_limits.py",
+        "scripts/ci-local.sh", ".github/workflows/ci.yml", ".github/workflows/verify-githooks-kit.yml",
+    ):
+        src = repo_root / rel
+        dst = troot / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+    bad_pre_commit = (
+        "#!/usr/bin/env bash\\n"
+        "bash scripts/scan-staged-secrets.sh\\n"
+        "git diff --cached --check\\n"
+        "python3 scripts/check_staged_token_limits.py\\n"
+        "bash scripts/ci.sh\\n"
+        "python3 scripts/verify_gate.py record\\n"
+    )
+    pre_commit = troot / ".githooks" / "pre-commit"
+    pre_commit.write_text(bad_pre_commit, encoding="utf-8")
+    pre_commit.chmod(0o755)
+    kit_path = troot / ".githooks" / "kit.json"
+    kit = json.loads(kit_path.read_text(encoding="utf-8"))
+    kit["managed_files"][".githooks/pre-commit"] = hashlib.sha256(bad_pre_commit.encode("utf-8")).hexdigest()
+    kit_path.write_text(json.dumps(kit, indent=2) + "\\n", encoding="utf-8")
+
+    subprocess.run(["git", "add", "-A"], cwd=troot, check=True)
+    for exec_rel in (
+        ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
+        "scripts/verify_gate.sh", "scripts/install-hooks.sh",
+        "scripts/scan-staged-secrets.sh", "scripts/check-conventional-commit.sh",
+    ):
+        subprocess.run(["git", "update-index", "--chmod=+x", exec_rel], cwd=troot, check=True)
+
+    err = io.StringIO()
+    out = io.StringIO()
+    with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
+        rc = vg.cmd_self_test(argparse.Namespace())
+    assert rc == 1, f"expected self-test failure for hardcoded scripts/ci.sh, got rc={rc}"
+    assert "pre-commit must resolve and run the canonical merge-gate (scripts/ci-local.sh)" in err.getvalue(), err.getvalue()
+`;
+  const proc = spawnSync('python3', ['-'], {
+    cwd: ROOT,
+    input: pyScript,
+    encoding: 'utf8',
+  });
+  assert.equal(
+    proc.status,
+    0,
+    `staged scanner / verify_gate synced regression test failed:\n${proc.stdout}\n${proc.stderr}`
+  );
+});

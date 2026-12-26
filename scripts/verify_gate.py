@@ -502,8 +502,10 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
     expect(_mentions(commit_text, "check_staged_token_limits.py"),
            "pre-commit must run scripts/check_staged_token_limits.py")
     commit_code = _non_comment_lines(commit_text)
-    expect(_mentions(commit_code, "verify_gate.py run") or _mentions(commit_code, "scripts/ci.sh"),
-           "pre-commit must resolve and run the canonical merge-gate")
+    expect(
+        _mentions(commit_code, "verify_gate.py run") or _mentions(commit_code, ci_rel),
+        f"pre-commit must resolve and run the canonical merge-gate ({ci_rel})",
+    )
     expect(_mentions(commit_code, "verify_gate.py record"),
            "pre-commit must stamp the staged tree after a green gate")
     expect(_mentions(_non_comment_lines(push_text), "verify_gate.py", "check"),
