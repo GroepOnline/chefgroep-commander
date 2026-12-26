@@ -425,9 +425,13 @@ test('oversize reason reports reviewLines instead of raw lockfile lines', () => 
   assert.match(verdict.reason, /2001 lines/);
 });
 
-test('Linear linkage accepts valid 1GR-* references in title, branch, or body', () => {
+test('Linear linkage accepts valid 1GR-* references in title, branch, or body (case-insensitive)', () => {
   assert.deepEqual(
     checkLinearLinkage({ title: 'feat: add policy (1GR-2641)', head: { ref: 'main' }, body: '', labels: [] }),
+    { ok: true, status: 'linked', issue: '1GR-2641', source: 'title', reason: 'linked to 1GR-2641 (title)' }
+  );
+  assert.deepEqual(
+    checkLinearLinkage({ title: 'feat: add policy (1gr-2641)', head: { ref: 'main' }, body: '', labels: [] }),
     { ok: true, status: 'linked', issue: '1GR-2641', source: 'title', reason: 'linked to 1GR-2641 (title)' }
   );
   assert.deepEqual(
@@ -437,6 +441,10 @@ test('Linear linkage accepts valid 1GR-* references in title, branch, or body', 
   assert.deepEqual(
     checkLinearLinkage({ title: 'feat: add policy', head: { ref: 'chore/update' }, body: 'Fixes 1GR-99', labels: [] }),
     { ok: true, status: 'linked', issue: '1GR-99', source: 'body', reason: 'linked to 1GR-99 (body)' }
+  );
+  assert.deepEqual(
+    checkLinearLinkage({ title: 'feat: add policy', head: { ref: 'chore/update' }, body: 'Fixes 1gr-105', labels: [] }),
+    { ok: true, status: 'linked', issue: '1GR-105', source: 'body', reason: 'linked to 1GR-105 (body)' }
   );
 });
 
@@ -462,6 +470,7 @@ test('Linear linkage rejects unlinked PRs, retired prefixes, zero IDs, HTML comm
     { title: 'fix: retired CHEF-123 and CHE-161', head: { ref: 'fix/chef-123' }, body: 'Fixes CHEF-99', labels: [] },
     { title: 'fix: invalid 1GR-0 and 1GR-012', head: { ref: 'fix/1gr-0' }, body: '1GR-00', labels: [] },
     { title: 'chore: template comment only', head: { ref: 'chore/x' }, body: '<!-- example 1GR-716 -->', labels: [] },
+    { title: 'chore: unterminated comment only', head: { ref: 'chore/x' }, body: '<!-- example 1GR-716', labels: [] },
     { title: 'chore: label only', head: { ref: 'chore/x' }, body: '', labels: [{ name: 'ci:no-linear-issue' }] },
     { title: 'chore: body only', head: { ref: 'chore/x' }, body: 'LINEAR-EXEMPT: routine maintenance', labels: [] },
     { title: 'chore: short reason', head: { ref: 'chore/x' }, body: 'LINEAR-EXEMPT: x', labels: [{ name: 'ci:no-linear-issue' }] },

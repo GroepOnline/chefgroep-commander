@@ -6,8 +6,7 @@ import { resolve } from 'node:path';
 const MAX_FILES = 50,
   MAX_LINES = 2000,
   MAX_COMMITS = 20;
-const LINEAR_ID_RE = /\b1GR-[1-9][0-9]*\b/;
-const LINEAR_BRANCH_RE = /\b1GR-[1-9][0-9]*\b/i;
+const LINEAR_ID_RE = /\b1GR-[1-9][0-9]*\b/i;
 const LINEAR_EXEMPT_RE = /^LINEAR-EXEMPT:[ \t]*\S[^\r\n]{3,}\S[ \t]*\r?$/m;
 const HTML_COMMENT_RE = /<!-{2}[\s\S]*?(?:-{2}>|$)/g;
 const EXEMPT_BOT_ACTORS = new Set(['dependabot[bot]', 'renovate[bot]']);
@@ -24,15 +23,16 @@ export function checkLinearLinkage(pr) {
 
   const titleMatch = title.match(LINEAR_ID_RE);
   if (titleMatch) {
+    const issue = titleMatch[0].toUpperCase();
     return {
       ok: true,
       status: 'linked',
-      issue: titleMatch[0],
+      issue,
       source: 'title',
-      reason: 'linked to ' + titleMatch[0] + ' (title)',
+      reason: 'linked to ' + issue + ' (title)',
     };
   }
-  const branchMatch = branch.match(LINEAR_BRANCH_RE);
+  const branchMatch = branch.match(LINEAR_ID_RE);
   if (branchMatch) {
     const issue = branchMatch[0].toUpperCase();
     return {
@@ -45,12 +45,13 @@ export function checkLinearLinkage(pr) {
   }
   const bodyMatch = body.match(LINEAR_ID_RE);
   if (bodyMatch) {
+    const issue = bodyMatch[0].toUpperCase();
     return {
       ok: true,
       status: 'linked',
-      issue: bodyMatch[0],
+      issue,
       source: 'body',
-      reason: 'linked to ' + bodyMatch[0] + ' (body)',
+      reason: 'linked to ' + issue + ' (body)',
     };
   }
   const labels = Array.isArray(pr.labels)
