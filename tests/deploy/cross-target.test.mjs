@@ -240,7 +240,7 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
     'publisher must unpack the exact versioned runner tarball, not a glob'
   );
   assert.match(publisher, /tarball="\$root\/actions-runner-linux-x64-\$6\.tar\.gz"/);
-  assert.match(publisher, /printf '%s  %s\\n' "\$7" "\$tarball" \| sha256sum --check --status/);
+  assert.match(publisher, /printf "%s  %s\\n" "\$7" "\$tarball" \| sha256sum --check --status/);
   assert.ok(publisher.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
   assert.match(publisher, /ORG_URL="https:\/\/github\.com\/GroepOnline"/);
   assert.ok(publisher.includes('RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"'));

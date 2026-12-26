@@ -115,7 +115,7 @@ else
     root="$HOME/actions-runners"
     tarball="$root/actions-runner-linux-x64-$6.tar.gz"
     [ -f "$tarball" ] || { echo "missing pinned runner archive: $tarball" >&2; exit 1; }
-    printf '%s  %s\n' "$7" "$tarball" | sha256sum --check --status
+    printf "%s  %s\n" "$7" "$tarball" | sha256sum --check --status
     mkdir -p "$1"
     tar -xzf "$tarball" -C "$1"
     "$1/config.sh" --unattended --url "$2" --runnergroup "$4" --name "$3" --labels "$5" --replace
