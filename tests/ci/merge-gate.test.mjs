@@ -96,6 +96,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   assert.deepEqual(topLevelJobIds(workflow), [
     'pr-policy',
     'quality',
+    'githooks-kit',
     'node-tests',
     'node-compat',
     'native',

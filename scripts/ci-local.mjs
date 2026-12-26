@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Single-truth local & CI verification gate for chefgroep-commander.
-// Shared across .husky/pre-push, scripts/prepush.mjs, npm run ci:local,
+// Shared across .githooks/pre-push, scripts/prepush.mjs, npm run ci:local,
 // and .github/workflows/ci.yml (quality and security jobs).
 // Fail-closed by design: no bypass or skip flags.
 import { spawnSync } from 'node:child_process';
