@@ -60,7 +60,7 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
     if (
       file.startsWith('scripts/ci/') ||
       file.startsWith('.githooks/') ||
-      /^scripts\/(prepush|local-verify)\.mjs$/.test(file)
+      /^scripts\/(prepush|local-verify|ci-local)\.mjs$/.test(file)
     ) {
       if (!addDir('tests/ci')) return null;
       continue;
