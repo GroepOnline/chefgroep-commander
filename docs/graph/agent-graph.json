@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "2aadda060015bd7d9e2b925bd818ebd7c8f1b4cde5e8eb575e49155005e42877",
+  "input_sha256": "596513e8bd35ab1c6b72bb94921fc57fe9f31a983c273f3d2d224a246244fcb2",
   "source_files": 178,
-  "test_files": 234,
+  "test_files": 235,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -899,6 +899,14 @@
       "label": "ci/verify-public-mcp.test.mjs",
       "kind": "test",
       "source": "tests/ci/verify-public-mcp.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/wrangler-hardening.test.mjs",
+      "label": "ci/wrangler-hardening.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/wrangler-hardening.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -6360,7 +6368,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 445
+          "line": 450
         }
       ]
     },
@@ -6372,7 +6380,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 508
+          "line": 513
         }
       ]
     },
@@ -6384,7 +6392,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 370
+          "line": 372
         }
       ]
     },
@@ -6396,7 +6404,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 298
+          "line": 300
         }
       ]
     },
@@ -6408,7 +6416,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 220
+          "line": 222
         }
       ]
     },
@@ -6444,7 +6452,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 405
+          "line": 407
         }
       ]
     },
