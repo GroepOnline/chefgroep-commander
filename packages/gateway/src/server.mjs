@@ -2682,6 +2682,7 @@ export function createGateway(options) {
         Promise.resolve().then(() => taskRunner.dispose?.()),
         Promise.resolve().then(() => nativeRunClient?.close?.()),
         Promise.resolve().then(() => taskSupervisor.dispose?.()),
+        Promise.resolve().then(() => idempotencyStore.compact?.()),
       ]);
       mcpSessions.clear();
       const failures = [...serverResults, ...disposerResults]

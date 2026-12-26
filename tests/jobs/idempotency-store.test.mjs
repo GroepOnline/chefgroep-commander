@@ -86,46 +86,245 @@ test('malformed persistent state fails closed', () => {
   }
 });
 
-test('get and size perform zero disk writes when no entries expire, and persist once when pruning removes entries', (t) => {
+test('get() and size() perform zero disk writes', () => {
   const { dir, file } = tempFile();
   try {
-    let now = 10_000;
-    const store = new IdempotencyStore({ filePath: file, ttlMs: 100, now: () => now });
-    store.put('request:k1', 'a'.repeat(64), { status: 'exited', stdout: 'secret-output' });
+    const store = new IdempotencyStore({ filePath: file, maxEntries: 8 });
+    store.put('request:zero-write', 'a'.repeat(64), { status: 'exited', stdout: 'ok' });
 
-    const writeSpy = t.mock.method(fs, 'writeFileSync');
-    const renameSpy = t.mock.method(fs, 'renameSync');
-
-    assert.equal(store.size(), 1);
-    assert.equal(store.get('request:k1', 'a'.repeat(64)).result.stdout, 'secret-output');
-    assert.equal(store.get('request:missing', 'b'.repeat(64)), null);
-    assert.equal(writeSpy.mock.callCount(), 0);
-    assert.equal(renameSpy.mock.callCount(), 0);
-
-    // Advance past TTL: first read prunes the expired entry and persists once.
-    now += 101;
-    assert.equal(store.get('request:k1', 'a'.repeat(64)), null);
-    assert.equal(writeSpy.mock.callCount(), 1);
-    assert.equal(renameSpy.mock.callCount(), 1);
-
-    // Subsequent reads perform zero writes again.
-    assert.equal(store.size(), 0);
-    assert.equal(writeSpy.mock.callCount(), 1);
-    assert.equal(renameSpy.mock.callCount(), 1);
+    const origWrite = fs.writeFileSync;
+    const origAppend = fs.appendFileSync;
+    const origRename = fs.renameSync;
+    let writes = 0;
+    fs.writeFileSync = (...args) => {
+      writes += 1;
+      return origWrite.apply(fs, args);
+    };
+    fs.appendFileSync = (...args) => {
+      writes += 1;
+      return origAppend.apply(fs, args);
+    };
+    fs.renameSync = (...args) => {
+      writes += 1;
+      return origRename.apply(fs, args);
+    };
+    try {
+      assert.equal(store.get('request:zero-write', 'a'.repeat(64)).result.stdout, 'ok');
+      assert.equal(store.get('request:missing', 'b'.repeat(64)), null);
+      assert.equal(store.size(), 1);
+      assert.equal(writes, 0);
+    } finally {
+      fs.writeFileSync = origWrite;
+      fs.appendFileSync = origAppend;
+      fs.renameSync = origRename;
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('put writes disk once and reuses cached redacted snapshots without re-redacting existing entries', (t) => {
+test('journal appends redacted NDJSON with 0o600 permissions and replays across restart', () => {
+  const { dir, file } = tempFile();
+  try {
+    const fakeAws = ['AKIA', '1234567890ABCDEF'].join('');
+    const fakeBearer = ['Bearer', 'tokensecretvalue123456'].join(' ');
+    const first = new IdempotencyStore({ filePath: file, maxEntries: 10, compactThreshold: 10 });
+    first.put('request:wal-1', '1'.repeat(64), {
+      status: 'exited',
+      stdout: 'secret-stdout-value',
+      stderr: fakeAws,
+      authorization: fakeBearer,
+      note: 'api_key=mytopsecretkey',
+    });
+    first.put('request:wal-2', '2'.repeat(64), {
+      status: 'exited',
+      stdout: 'second-output',
+      stderr: '',
+    });
+
+    const walPath = `${file}.wal`;
+    assert.equal(fs.existsSync(walPath), true);
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(walPath).mode & 0o777, 0o600);
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    }
+    const walText = fs.readFileSync(walPath, 'utf8');
+    const lines = walText.trimEnd().split('\n');
+    assert.equal(lines.length, 2);
+    assert.equal(walText.includes('secret-stdout-value'), false);
+    assert.equal(walText.includes(fakeAws), false);
+    assert.equal(walText.includes('tokensecretvalue123456'), false);
+    assert.equal(walText.includes('mytopsecretkey'), false);
+
+    const restarted = new IdempotencyStore({ filePath: file, maxEntries: 10, compactThreshold: 10 });
+    assert.equal(restarted.size(), 2);
+    const hit1 = restarted.get('request:wal-1', '1'.repeat(64));
+    assert.equal(hit1.persisted_redacted, true);
+    assert.equal(hit1.result.stdout, '[REDACTED_CACHED_OUTPUT]');
+    assert.equal(hit1.result.stderr, '[REDACTED_CACHED_OUTPUT]');
+    assert.equal(hit1.result.authorization, '[REDACTED]');
+    assert.equal(hit1.result.note, '[REDACTED_ASSIGNMENT]');
+    assert.throws(() => restarted.get('request:wal-1', 'f'.repeat(64)), IdempotencyConflictError);
+    assert.equal(restarted.get('request:wal-2', '2'.repeat(64)).persisted_redacted, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('periodic compaction bounds disk growth and merges snapshot plus journal on restart', () => {
+  const { dir, file } = tempFile();
+  const walPath = `${file}.wal`;
+  try {
+    let now = 10_000;
+    const store = new IdempotencyStore({
+      filePath: file,
+      ttlMs: 60_000,
+      maxEntries: 4,
+      compactThreshold: 4,
+      now: () => now,
+    });
+
+    for (let i = 0; i < 3; i += 1) {
+      now += 1;
+      store.put(`request:k${i}`, i.toString(16).padStart(64, '0'), { n: i });
+    }
+    assert.equal(fs.existsSync(walPath), true);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries.length, 0);
+
+    // 4th put hits compactThreshold=4 -> compacts into idempotency.json and removes WAL.
+    now += 1;
+    store.put('request:k3', '3'.padStart(64, '0'), { n: 3 });
+    assert.equal(fs.existsSync(walPath), false);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries.length, 4);
+
+    // Continuous puts stay strictly bounded by maxEntries and compactThreshold.
+    for (let i = 4; i < 14; i += 1) {
+      now += 1;
+      store.put(`request:k${i}`, i.toString(16).padStart(64, '0'), { n: i });
+    }
+    // 14 total puts -> compacted at 4, 8, 12; 2 records currently in WAL.
+    assert.equal(fs.existsSync(walPath), true);
+    assert.equal(fs.readFileSync(walPath, 'utf8').trimEnd().split('\n').length, 2);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries.length, 4);
+
+    // Restart replays base snapshot + 2 WAL entries and enforces maxEntries=4.
+    const restarted = new IdempotencyStore({
+      filePath: file,
+      ttlMs: 60_000,
+      maxEntries: 4,
+      compactThreshold: 4,
+      now: () => now,
+    });
+    assert.equal(restarted.size(), 4);
+    assert.equal(restarted.get('request:k9', '9'.padStart(64, '0')), null);
+    for (let i = 10; i < 14; i += 1) {
+      const hit = restarted.get(`request:k${i}`, i.toString(16).padStart(64, '0'));
+      assert.equal(hit.result.n, i);
+      assert.equal(hit.persisted_redacted, true);
+    }
+
+    // Explicit compact() flushes pending WAL into snapshot and removes WAL.
+    restarted.compact();
+    assert.equal(fs.existsSync(walPath), false);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).entries.length, 4);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('crash truncation and corrupted journal records fail closed on startup', () => {
+  const cases = [
+    { name: 'truncated mid-JSON without newline', content: '{"schema":"commander.idempotency.v1","key_dig', match: /truncated|malformed/ },
+    { name: 'valid JSON missing trailing newline', content: `{"schema":"commander.idempotency.v1","key_digest":"${'a'.repeat(64)}","fingerprint":"${'b'.repeat(64)}","created_at_ms":1,"expires_at_ms":9999999999999,"result":{}}`, match: /truncated/ },
+    { name: 'malformed JSON line', content: '{bad json}\n', match: /malformed/ },
+    { name: 'blank line in journal', content: '\n', match: /malformed/ },
+    { name: 'invalid journal schema', content: `{"schema":"wrong.v1","key_digest":"${'a'.repeat(64)}","fingerprint":"${'b'.repeat(64)}","created_at_ms":1,"expires_at_ms":9999999999999,"result":{}}\n`, match: /schema is invalid/ },
+    { name: 'invalid journal digest', content: `{"schema":"commander.idempotency.v1","key_digest":"not-hex","fingerprint":"${'b'.repeat(64)}","created_at_ms":1,"expires_at_ms":9999999999999,"result":{}}\n`, match: /entry is invalid/ },
+    { name: 'non-finite journal timestamp', content: `{"schema":"commander.idempotency.v1","key_digest":"${'a'.repeat(64)}","fingerprint":"${'b'.repeat(64)}","created_at_ms":null,"expires_at_ms":9999999999999,"result":{}}\n`, match: /entry is invalid/ },
+  ];
+
+  for (const tc of cases) {
+    const { dir, file } = tempFile();
+    try {
+      fs.writeFileSync(`${file}.wal`, tc.content, 'utf8');
+      assert.throws(() => new IdempotencyStore({ filePath: file }), tc.match, tc.name);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+test('uncompacted put() writes O(S) bytes instead of rewriting the entire snapshot', () => {
+  const { dir, file } = tempFile();
+  try {
+    const store = new IdempotencyStore({ filePath: file, maxEntries: 64, compactThreshold: 64 });
+    const payload = { status: 'exited', stdout: 'output', meta: { note: 'steady-state' } };
+    for (let i = 0; i < 64; i += 1) {
+      store.put(`request:fill-${i}`, i.toString(16).padStart(64, '0'), payload);
+    }
+    // 64th put just compacted all 64 entries into idempotency.json.
+    const snapshotBytes = fs.statSync(file).size;
+    assert.ok(snapshotBytes > 8_000, `expected full snapshot > 8KB, got ${snapshotBytes}`);
+
+    // Note: Node's fs.appendFileSync delegates to fs.writeFileSync, so wrapping
+    // writeFileSync alone captures every synchronous write/append exactly once.
+    let bytesWritten = 0;
+    let writeCalls = 0;
+    const origWrite = fs.writeFileSync;
+    fs.writeFileSync = (p, data, opts) => {
+      bytesWritten += Buffer.byteLength(data);
+      writeCalls += 1;
+      return origWrite.call(fs, p, data, opts);
+    };
+    try {
+      store.put('request:steady-1', 'f'.repeat(64), payload);
+    } finally {
+      fs.writeFileSync = origWrite;
+    }
+
+    assert.equal(writeCalls, 1);
+    assert.ok(bytesWritten > 0 && bytesWritten < snapshotBytes / 10, `expected single WAL line << snapshot (${bytesWritten} vs ${snapshotBytes})`);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('crash window with both compacted snapshot and stale journal replays safely', () => {
+  const { dir, file } = tempFile();
+  const walPath = `${file}.wal`;
+  try {
+    let now = 50_000;
+    const store = new IdempotencyStore({ filePath: file, maxEntries: 3, compactThreshold: 10, now: () => now });
+    for (let i = 0; i < 4; i += 1) {
+      now += 1;
+      store.put(`request:w${i}`, i.toString(16).padStart(64, '0'), { n: i });
+    }
+    const staleWal = fs.readFileSync(walPath, 'utf8');
+    store.compact();
+    assert.equal(fs.existsSync(walPath), false);
+    // Simulate a crash after snapshot rename but before WAL unlink.
+    fs.writeFileSync(walPath, staleWal, { mode: 0o600 });
+
+    const restarted = new IdempotencyStore({ filePath: file, maxEntries: 3, compactThreshold: 10, now: () => now });
+    assert.equal(restarted.size(), 3);
+    assert.equal(restarted.get('request:w0', '0'.padStart(64, '0')), null);
+    for (let i = 1; i < 4; i += 1) {
+      assert.equal(restarted.get(`request:w${i}`, i.toString(16).padStart(64, '0')).result.n, i);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('put and compaction reuse cached redacted snapshots without re-redacting existing entries', () => {
   const { dir, file } = tempFile();
   try {
     let now = 20_000;
-    const store = new IdempotencyStore({ filePath: file, ttlMs: 1_000, maxEntries: 2, now: () => now });
+    const store = new IdempotencyStore({ filePath: file, ttlMs: 1_000, maxEntries: 2, compactThreshold: 2, now: () => now });
     store.put('request:first', 'a'.repeat(64), { status: 'exited', stdout: 'first-out', token: 'secret-1' });
 
     // Wrap the existing entry's canonical result in a trap so any re-read during
-    // subsequent size()/get(other)/put(other) calls would fail the test.
+    // subsequent put() or compaction calls would fail the test.
     const firstEntry = [...store.entries.values()][0];
     let existingResultReads = 0;
     const originalResult = firstEntry.result;
@@ -138,62 +337,21 @@ test('put writes disk once and reuses cached redacted snapshots without re-redac
       },
     });
 
-    const writeSpy = t.mock.method(fs, 'writeFileSync');
-    const renameSpy = t.mock.method(fs, 'renameSync');
-
     now += 1;
+    // 2nd put hits compactThreshold=2 and compacts using cached persisted_result.
     store.put('request:second', 'b'.repeat(64), { status: 'exited', stdout: 'second-out', password: 'secret-2' });
-    assert.equal(writeSpy.mock.callCount(), 1);
-    assert.equal(renameSpy.mock.callCount(), 1);
     assert.equal(existingResultReads, 0);
 
-    // Inserting a third entry evicts the oldest entry (maxEntries=2) and still writes once.
     now += 1;
     store.put('request:third', 'c'.repeat(64), { status: 'exited', stdout: 'third-out' });
-    assert.equal(writeSpy.mock.callCount(), 2);
-    assert.equal(renameSpy.mock.callCount(), 2);
     assert.equal(existingResultReads, 0);
     assert.equal(store.size(), 2);
 
-    const disk = fs.readFileSync(file, 'utf8');
+    const disk = fs.readFileSync(file, 'utf8') + (fs.existsSync(`${file}.wal`) ? fs.readFileSync(`${file}.wal`, 'utf8') : '');
     assert.equal(disk.includes('secret-1'), false);
     assert.equal(disk.includes('secret-2'), false);
     assert.equal(disk.includes('second-out'), false);
     assert.equal(disk.includes('third-out'), false);
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('put conflict persists only when pre-check pruning removed expired entries', (t) => {
-  const { dir, file } = tempFile();
-  try {
-    let now = 30_000;
-    const store = new IdempotencyStore({ filePath: file, ttlMs: 100, now: () => now });
-    store.put('request:expiring', 'a'.repeat(64), { n: 1 });
-    now += 50;
-    store.put('request:active', 'b'.repeat(64), { n: 2 });
-
-    const writeSpy = t.mock.method(fs, 'writeFileSync');
-    const renameSpy = t.mock.method(fs, 'renameSync');
-
-    // Conflict with no expired entries performs zero disk writes.
-    assert.throws(() => store.put('request:active', 'c'.repeat(64), { n: 3 }), IdempotencyConflictError);
-    assert.equal(writeSpy.mock.callCount(), 0);
-    assert.equal(renameSpy.mock.callCount(), 0);
-
-    // Advance so request:expiring expires while request:active stays live.
-    now += 60;
-    assert.throws(() => store.put('request:active', 'c'.repeat(64), { n: 3 }), IdempotencyConflictError);
-    assert.equal(writeSpy.mock.callCount(), 1);
-    assert.equal(renameSpy.mock.callCount(), 1);
-    assert.equal(store.size(), 1);
-
-    // Persisted file reflects the pruned state.
-    const reloaded = new IdempotencyStore({ filePath: file, ttlMs: 100, now: () => now });
-    assert.equal(reloaded.size(), 1);
-    assert.equal(reloaded.get('request:expiring', 'a'.repeat(64)), null);
-    assert.equal(reloaded.get('request:active', 'b'.repeat(64)).persisted_redacted, true);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -224,7 +382,7 @@ test('reloaded entries stay redacted and survive subsequent put writes across re
     assert.equal(hitTwo.persisted_redacted, true);
     assert.equal(hitTwo.result.stdout, '[REDACTED_CACHED_OUTPUT]');
 
-    const disk = fs.readFileSync(file, 'utf8');
+    const disk = fs.readFileSync(file, 'utf8') + (fs.existsSync(`${file}.wal`) ? fs.readFileSync(`${file}.wal`, 'utf8') : '');
     assert.equal(disk.includes('raw-secret-stdout'), false);
     assert.equal(disk.includes('tok_secret_value'), false);
     assert.equal(disk.includes('another-secret-stdout'), false);
@@ -233,7 +391,7 @@ test('reloaded entries stay redacted and survive subsequent put writes across re
   }
 });
 
-test('legacy unredacted entries loaded from disk are re-redacted on subsequent save', () => {
+test('legacy unredacted entries loaded from disk are re-redacted on subsequent compaction', () => {
   const { dir, file } = tempFile();
   try {
     const now = 40_000;
@@ -258,6 +416,7 @@ test('legacy unredacted entries loaded from disk are re-redacted on subsequent s
 
     const store = new IdempotencyStore({ filePath: file, ttlMs: 10_000, now: () => now });
     store.put('request:fresh', '3'.repeat(64), { status: 'exited', stdout: 'fresh-stdout' });
+    store.compact();
 
     const raw = fs.readFileSync(file, 'utf8');
     assert.equal(raw.includes('legacy-raw-stdout'), false);
@@ -272,55 +431,6 @@ test('legacy unredacted entries loaded from disk are re-redacted on subsequent s
     assert.equal(legacyOnDisk.result.authorization, '[REDACTED]');
     assert.equal(legacyOnDisk.result.nested.password, '[REDACTED]');
     assert.equal(legacyOnDisk.result.note, '[REDACTED_ASSIGNMENT]');
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test('expired entries pruned during load are persisted immediately while clean loads do not write', (t) => {
-  const { dir, file } = tempFile();
-  try {
-    const now = 50_000;
-    const expiredDigest = '4'.repeat(64);
-    const liveDigest = '5'.repeat(64);
-    fs.writeFileSync(file, `${JSON.stringify({
-      schema: 'commander.idempotency.v1',
-      entries: [
-        {
-          key_digest: expiredDigest,
-          fingerprint: 'a'.repeat(64),
-          created_at_ms: now - 200,
-          expires_at_ms: now - 1,
-          result: { status: 'exited', n: 1 },
-        },
-        {
-          key_digest: liveDigest,
-          fingerprint: 'b'.repeat(64),
-          created_at_ms: now - 50,
-          expires_at_ms: now + 5_000,
-          result: { status: 'exited', n: 2 },
-        },
-      ],
-    })}\n`, { mode: 0o600 });
-
-    const writeSpy = t.mock.method(fs, 'writeFileSync');
-    const renameSpy = t.mock.method(fs, 'renameSync');
-
-    const store = new IdempotencyStore({ filePath: file, ttlMs: 5_000, now: () => now });
-    assert.equal(store.size(), 1);
-    assert.equal(writeSpy.mock.callCount(), 1);
-    assert.equal(renameSpy.mock.callCount(), 1);
-
-    // Persisted file immediately drops the expired entry without waiting for put().
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    assert.equal(parsed.entries.length, 1);
-    assert.equal(parsed.entries[0].key_digest, liveDigest);
-
-    // Reloading the now-clean file performs zero disk writes.
-    const cleanReload = new IdempotencyStore({ filePath: file, ttlMs: 5_000, now: () => now });
-    assert.equal(cleanReload.size(), 1);
-    assert.equal(writeSpy.mock.callCount(), 1);
-    assert.equal(renameSpy.mock.callCount(), 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
