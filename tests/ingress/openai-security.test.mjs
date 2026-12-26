@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -350,6 +351,71 @@ test('concurrent runtimes sharing adapter ID and status_file dir get distinct au
     }
     if (runtimeB.adapter) {
       await runtimeB.stop().catch(() => {});
+    }
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('buildProcessPlan cleans up stale auth-header files from dead PIDs without removing live-PID files', async () => {
+  const harness = await makeAdapterHarness();
+  const rawToken = 'commander-gateway-raw-token-stale-cleanup-012345';
+  const baseSecrets = loadAdapterSecrets(harness.adapter.secrets);
+  const statusDir = path.dirname(harness.statusFile);
+  fs.mkdirSync(statusDir, { recursive: true, mode: 0o700 });
+  const safeId = String(harness.adapter.id || 'default').replace(/[^A-Za-z0-9._-]/g, '_');
+
+  const deadChild = spawnSync(process.execPath, ['-e', 'process.exit(0)']);
+  const deadPid = deadChild.pid;
+  assert.ok(Number.isInteger(deadPid) && deadPid > 0);
+
+  const liveChild = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {
+    stdio: 'ignore',
+  });
+  const livePid = liveChild.pid;
+  assert.ok(Number.isInteger(livePid) && livePid > 0);
+
+  let plan = null;
+  try {
+    const staleHeader = path.join(statusDir, `.gateway-auth-header-${safeId}-${deadPid}-deadbeef0001`);
+    const staleTemp = path.join(statusDir, `.gateway-auth-header.${deadPid}.deadbeef0002.tmp`);
+    const liveOtherPidHeader = path.join(statusDir, `.gateway-auth-header-${safeId}-${livePid}-112233445566`);
+    const liveSelfPidHeader = path.join(statusDir, `.gateway-auth-header-${safeId}-${process.pid}-aabbccddeeff`);
+    const otherAdapterHeader = path.join(statusDir, `.gateway-auth-header-other-adapter-${deadPid}-deadbeef0003`);
+    const unrelatedFile = path.join(statusDir, 'status.json');
+
+    for (const file of [
+      staleHeader,
+      staleTemp,
+      liveOtherPidHeader,
+      liveSelfPidHeader,
+      otherAdapterHeader,
+      unrelatedFile,
+    ]) {
+      fs.writeFileSync(file, 'Bearer stale-secret\n', { mode: 0o600 });
+    }
+
+    plan = buildProcessPlan({
+      adapter: harness.adapter,
+      secrets: { ...baseSecrets, gateway_bearer: rawToken },
+      useManagedRuntime: false,
+      binaryPath: FAKE_BIN,
+    });
+
+    // Dead-PID header and temp files for this adapter are removed.
+    assert.equal(fs.existsSync(staleHeader), false);
+    assert.equal(fs.existsSync(staleTemp), false);
+
+    // Live-PID files, other adapter files, unrelated files, and the newly created file remain intact.
+    assert.equal(fs.existsSync(liveOtherPidHeader), true);
+    assert.equal(fs.existsSync(liveSelfPidHeader), true);
+    assert.equal(fs.existsSync(otherAdapterHeader), true);
+    assert.equal(fs.existsSync(unrelatedFile), true);
+    assert.equal(fs.existsSync(plan.auth_header_file), true);
+    assert.equal(fs.readFileSync(plan.auth_header_file, 'utf8').trim(), `Bearer ${rawToken}`);
+  } finally {
+    plan?.cleanupAuthHeaderFile?.();
+    if (liveChild.exitCode == null && !liveChild.killed) {
+      liveChild.kill('SIGKILL');
     }
     fs.rmSync(harness.root, { recursive: true, force: true });
   }

@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "317d35e2db557931b840970edb2d0156d8e11aab40a39b9d27efa636fe08e145",
+  "input_sha256": "f9e856d3bce4b6633176bb869dc9aaf820e41ca7b72a5dd698d87ca74feee5bf",
   "source_files": 178,
   "test_files": 233,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -5140,11 +5140,11 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 6
+          "line": 7
         },
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 7
+          "line": 8
         }
       ]
     },
@@ -5156,10 +5156,6 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 8
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
           "line": 9
         },
         {
@@ -5169,6 +5165,10 @@
         {
           "path": "tests/ingress/openai-security.test.mjs",
           "line": 11
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 12
         }
       ]
     },

@@ -97,6 +97,60 @@ function resolveContainedPath(rawPath, label) {
   return { file: contained, root: matchedRoot };
 }
 
+function isProcessAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  if (pid === process.pid) return true;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM';
+  }
+}
+
+function parseStaleHeaderPid(fileName, prefix) {
+  if (fileName.startsWith(prefix)) {
+    const suffix = fileName.slice(prefix.length);
+    const match = /^([1-9]\d*)-[0-9a-f]{12}$/.exec(suffix);
+    if (match) {
+      const pid = Number(match[1]);
+      return Number.isSafeInteger(pid) ? pid : null;
+    }
+  }
+  const tmpMatch = /^\.gateway-auth-header\.([1-9]\d*)\.[0-9a-f]{12}\.tmp$/.exec(fileName);
+  if (tmpMatch) {
+    const pid = Number(tmpMatch[1]);
+    return Number.isSafeInteger(pid) ? pid : null;
+  }
+  return null;
+}
+
+function cleanupStaleHeaderFiles(baseDir, safeId, currentFileName) {
+  const safeBase = path.resolve(baseDir);
+  let entries;
+  try {
+    entries = fs.readdirSync(safeBase, { withFileTypes: true });
+  } catch (error) {
+    if (error?.code === 'ENOENT') return;
+    throw error;
+  }
+  const prefix = `.gateway-auth-header-${safeId}-`;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const name = path.basename(entry.name);
+    if (name !== entry.name || name === currentFileName) continue;
+    const pid = parseStaleHeaderPid(name, prefix);
+    if (pid == null || isProcessAlive(pid)) continue;
+    const candidate = path.resolve(safeBase, name);
+    if (path.dirname(candidate) !== safeBase) continue;
+    try {
+      fs.rmSync(candidate, { force: true });
+    } catch {
+      /* best-effort stale file cleanup */
+    }
+  }
+}
+
 function writePrivateHeaderFile(baseDir, fileName, headerValue) {
   const safeBase = path.resolve(baseDir);
   const safeName = path.basename(fileName);
@@ -155,6 +209,7 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
     const headerValue = formatBearerHeaderValue(rawBearer);
     let authHeaderBaseDir;
     let authHeaderName;
+    let staleCleanupSafeId = null;
     if (adapter?.status_file) {
       const validatedStatus = resolveContainedPath(adapter.status_file, 'adapter.status_file');
       const safeId = String(adapter.id || 'default').replace(/[^A-Za-z0-9._-]/g, '_');
@@ -162,6 +217,7 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
       authHeaderBaseDir = path.dirname(validatedStatus.file);
       authHeaderName = `.gateway-auth-header-${safeId}-${instanceToken}`;
       authHeaderFile = path.resolve(authHeaderBaseDir, authHeaderName);
+      staleCleanupSafeId = safeId;
     } else {
       authHeaderDir = fs.mkdtempSync(
         path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'commander-ingress-auth-')
@@ -171,6 +227,9 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
       authHeaderFile = path.resolve(authHeaderBaseDir, authHeaderName);
     }
     ensureAuthHeaderFile = () => {
+      if (staleCleanupSafeId) {
+        cleanupStaleHeaderFiles(authHeaderBaseDir, staleCleanupSafeId, authHeaderName);
+      }
       if (authHeaderDir) fs.mkdirSync(authHeaderDir, { recursive: true, mode: 0o700 });
       return writePrivateHeaderFile(authHeaderBaseDir, authHeaderName, headerValue);
     };
