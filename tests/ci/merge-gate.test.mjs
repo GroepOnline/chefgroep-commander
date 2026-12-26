@@ -384,7 +384,10 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(workflow, /run: npm test/);
   assert.match(workflow, /git diff --check \"\$BASE_SHA\" \"\$HEAD_SHA\"/);
   assert.match(workflow, /scripts\/ci\/install-ci-tool\.sh actionlint/);
-  assert.match(workflow, /actionlint .*\.github\/workflows\/\*\.yml/);
+  assert.match(
+    workflow,
+    /shopt -s nullglob\s+actionlint -config-file \.github\/actionlint\.yaml \.github\/workflows\/\*\.yml \.github\/workflows\/\*\.yaml/
+  );
   assert.match(workflow, /shellcheck --severity=warning -x/);
   assert.match(workflow, /rustup\" toolchain list \| grep -F '1\.98\.0-'/);
   assert.match(workflow, /printf '%s\\n' \"\$HOME\/\.cargo\/bin\" >> \"\$GITHUB_PATH\"/);
