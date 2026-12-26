@@ -214,6 +214,8 @@ jobs:
         run: node scripts/ci/check-repo-hygiene.mjs
       - name: Verify gate wiring
         run: python3 scripts/verify_gate.py self-test
+      - name: Cloudflare Worker Wrangler hardening check
+        run: node scripts/ci/check-wrangler-hardening.mjs --check
       - name: CodeQL SARIF upload gate
         run: node scripts/ci/check-codeql-upload-gate.mjs
       - name: Shell lint
