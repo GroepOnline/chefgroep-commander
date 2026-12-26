@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "2be4e26b88af961a7d6dbc580da8386989d96a6da13963d40ed9608c8ed0c481",
+  "input_sha256": "99fe6057849aaa2f6b7ecfd8ebbca21df068d78c9747e708352c63320733a50b",
   "source_files": 178,
-  "test_files": 235,
+  "test_files": 236,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -859,6 +859,14 @@
       "label": "ci/stack-parallelize.test.mjs",
       "kind": "test",
       "source": "tests/ci/stack-parallelize.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/staged-secrets.test.mjs",
+      "label": "ci/staged-secrets.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/staged-secrets.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -6376,7 +6384,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 455
+          "line": 458
         }
       ]
     },
@@ -6388,7 +6396,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 518
+          "line": 521
         }
       ]
     },
