@@ -30,6 +30,9 @@ function readPackageVersion(root) {
   } catch {
     return { error: 'malformed root package.json' };
   }
+  if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
+    return { error: 'malformed root package.json' };
+  }
   if (typeof pkg.version !== 'string' || !pkg.version.trim()) {
     return { error: 'missing root package.json version' };
   }
@@ -45,6 +48,9 @@ function readPackageLockVersion(root) {
   try {
     lock = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
   } catch {
+    return { error: 'malformed root package-lock.json' };
+  }
+  if (!lock || typeof lock !== 'object' || Array.isArray(lock)) {
     return { error: 'malformed root package-lock.json' };
   }
   const top = typeof lock.version === 'string' ? lock.version : '';
@@ -156,6 +162,9 @@ function readWorkspaceMemberVersions(root) {
     try {
       pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
     } catch {
+      return { error: `malformed packages/${entry}/package.json` };
+    }
+    if (!pkg || typeof pkg !== 'object' || Array.isArray(pkg)) {
       return { error: `malformed packages/${entry}/package.json` };
     }
     if (typeof pkg.version !== 'string' || !pkg.version.trim()) {

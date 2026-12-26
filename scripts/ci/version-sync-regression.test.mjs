@@ -188,3 +188,27 @@ test('packages/mcp-cloudflare/package-lock.json parity is enforced', () => {
     }
   });
 });
+
+test('sibling JSON manifest and lockfile readers reject null, arrays, and primitives without TypeError', () => {
+  const cases = [
+    { relPath: 'package.json', pattern: /malformed root package\.json/ },
+    { relPath: 'package-lock.json', pattern: /malformed root package-lock\.json/ },
+    {
+      relPath: 'packages/mcp-cloudflare/package.json',
+      pattern: /malformed packages\/mcp-cloudflare\/package\.json/,
+    },
+  ];
+  for (const { relPath, pattern } of cases) {
+    for (const invalidJson of ['null\n', '[]\n', '"0.1.0"\n']) {
+      withFixture((root) => {
+        const targetPath = path.join(root, relPath);
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, invalidJson);
+        const result = check(root);
+        assert.equal(result.status, 1, result.stderr || result.stdout);
+        assert.match(result.stderr, pattern);
+        assert.doesNotMatch(result.stderr, /TypeError/);
+      });
+    }
+  }
+});
