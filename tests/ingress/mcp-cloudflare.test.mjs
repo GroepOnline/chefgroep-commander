@@ -510,6 +510,103 @@ test('JSON-RPC batches invoking local_action require ChefGroep Auth before reach
   assert.equal(authorizedPure.text.includes(sentinel), false);
 });
 
+test('mixed batch returns JSON-RPC -32603 Internal error for ordinary entries when forwarding fails', async (t) => {
+  const originalText = Response.prototype.text;
+  let failedOnce = false;
+  t.mock.method(Response.prototype, 'text', function mockedText(...args) {
+    if (!failedOnce) {
+      failedOnce = true;
+      return Promise.reject(new Error('simulated mcpHandler response failure'));
+    }
+    return originalText.apply(this, args);
+  });
+
+  const mixedBatch = [
+    { jsonrpc: '2.0', id: 24, method: 'tools/list', params: {} },
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    { jsonrpc: '2.0', id: null, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: 25,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+
+  const result = await postMcp(mixedBatch, 'application/json', { env: authEnv() });
+  assert.equal(result.response.status, 401);
+  assert.ok(Array.isArray(result.message));
+  assert.equal(result.message.length, 2);
+  assert.deepEqual(result.message[0], {
+    jsonrpc: '2.0',
+    id: 24,
+    error: { code: -32603, message: 'Internal error' },
+  });
+  assert.equal(result.message[1].id, 25);
+  assert.equal(result.message[1].error.code, -32001);
+});
+
+test('JSON-RPC notifications for local_action in batches do not receive a response', async () => {
+  const mixedWithNoId = [
+    { jsonrpc: '2.0', id: 26, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+  const mixedWithNullId = [
+    { jsonrpc: '2.0', id: 27, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: null,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+  const notificationOnlyBatch = [
+    {
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    {
+      jsonrpc: '2.0',
+      id: null,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+
+  const noIdResult = await postMcp(mixedWithNoId, 'application/json', { env: authEnv() });
+  assert.equal(noIdResult.response.status, 401);
+  assert.ok(Array.isArray(noIdResult.message));
+  assert.equal(noIdResult.message.length, 1);
+  assert.equal(noIdResult.message[0].id, 26);
+  assert.ok(noIdResult.message[0].result?.tools?.some((tool) => tool.name === 'gateway_contract'));
+
+  const nullIdResult = await postMcp(mixedWithNullId, 'application/json', {
+    authorization: bearer('commander:read'),
+    env: authEnv(),
+  });
+  assert.equal(nullIdResult.response.status, 403);
+  assert.ok(Array.isArray(nullIdResult.message));
+  assert.equal(nullIdResult.message.length, 1);
+  assert.equal(nullIdResult.message[0].id, 27);
+  assert.ok(nullIdResult.message[0].result?.tools?.some((tool) => tool.name === 'gateway_contract'));
+
+  const notifOnlyResult = await postMcp(notificationOnlyBatch, 'application/json', {
+    env: authEnv(),
+  });
+  assert.equal(notifOnlyResult.response.status, 401);
+  assert.match(
+    notifOnlyResult.response.headers.get('www-authenticate') || '',
+    /^Bearer resource_metadata="https:\/\/commander\.test\/\.well-known\/oauth-protected-resource\/mcp", error="invalid_token"$/
+  );
+  assert.equal(notifOnlyResult.text, '');
+  assert.equal(notifOnlyResult.message, null);
+});
+
 test('local_action emits WWW-Authenticate on 401 and 403 and omits it on 503', async () => {
   const unconfigured = await postMcp({
     jsonrpc: '2.0',

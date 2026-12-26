@@ -248,11 +248,22 @@ async function parseMcpBatchResponses(response) {
   return [];
 }
 
+function hasNonNullId(entry) {
+  return Boolean(
+    entry &&
+      typeof entry === 'object' &&
+      !Array.isArray(entry) &&
+      'id' in entry &&
+      entry.id !== null &&
+      entry.id !== undefined
+  );
+}
+
 function combineBatchResponses(rpc, otherResponses, error) {
   const byId = new Map();
   const unmatched = [];
   for (const response of otherResponses) {
-    if (response && typeof response === 'object' && 'id' in response && response.id !== null) {
+    if (hasNonNullId(response)) {
       const queue = byId.get(response.id);
       if (queue) {
         queue.push(response);
@@ -267,13 +278,14 @@ function combineBatchResponses(rpc, otherResponses, error) {
   const combined = [];
   for (const entry of rpc) {
     if (isLocalActionCall(entry)) {
-      const id = entry.id ?? null;
-      combined.push(
-        error instanceof ChefAuthError
-          ? chefAuthErrorPayload(error, id)
-          : localActionFailurePayload(id)
-      );
-    } else if (entry && typeof entry === 'object' && 'id' in entry && entry.id !== null) {
+      if (hasNonNullId(entry)) {
+        combined.push(
+          error instanceof ChefAuthError
+            ? chefAuthErrorPayload(error, entry.id)
+            : localActionFailurePayload(entry.id)
+        );
+      }
+    } else if (hasNonNullId(entry)) {
       const queue = byId.get(entry.id);
       if (queue && queue.length > 0) {
         combined.push(queue.shift());
@@ -390,10 +402,23 @@ export async function workerFetch(request, env, ctx) {
               const otherResponse = await mcpHandler(forwardRequest, env, ctx);
               otherResponses = await parseMcpBatchResponses(otherResponse);
             } catch {
-              otherResponses = [];
+              otherResponses = otherEntries.filter(hasNonNullId).map((entry) => ({
+                jsonrpc: '2.0',
+                id: entry.id,
+                error: { code: -32603, message: 'Internal error' },
+              }));
             }
           }
           const payload = combineBatchResponses(rpc, otherResponses, error);
+          if (payload.length === 0) {
+            return new Response(null, {
+              status: error instanceof ChefAuthError ? error.status : 202,
+              headers: {
+                'cache-control': 'no-store',
+                ...(error instanceof ChefAuthError ? chefAuthHeaders(error) : {}),
+              },
+            });
+          }
           if (error instanceof ChefAuthError) {
             return jsonRpc(error.status, payload, chefAuthHeaders(error));
           }
