@@ -65,14 +65,30 @@ test('issue forms and Dependabot use only known labels', () => {
 });
 
 test('Dependabot covers every lockfile root except the vendored upstream', () => {
-  const dirs = dependabot.updates.map((u) => u.directory);
+  const dirs = dependabot.updates.flatMap((u) => {
+    if (Array.isArray(u.directories)) {
+      assert.ok(u.directories.length > 0, `${u['package-ecosystem']} directories must not be empty`);
+      return u.directories;
+    }
+    return [u.directory];
+  });
+  for (const dir of dirs) {
+    assert.equal(typeof dir, 'string', 'every Dependabot update must declare directory or directories');
+    assert.ok(dir.length > 0, 'Dependabot directory must not be empty');
+  }
   for (const dir of ['/', '/packages/mcp-cloudflare', '/integrations/chatgpt-sites-commander']) {
     assert.ok(dirs.includes(dir), dir);
     assert.ok(existsSync(path.join(root, dir, 'package-lock.json')), dir);
   }
+  for (const dir of ['/deploy/container', '/deploy/daytona']) {
+    assert.ok(dirs.includes(dir), dir);
+    assert.ok(existsSync(path.join(root, dir, 'Dockerfile')), dir);
+  }
   assert.ok(!dirs.some((dir) => dir.includes('vendor')));
   const ecosystems = new Set(dependabot.updates.map((u) => u['package-ecosystem']));
-  for (const eco of ['npm', 'cargo', 'github-actions']) assert.ok(ecosystems.has(eco), eco);
+  for (const eco of ['npm', 'cargo', 'github-actions', 'docker']) {
+    assert.ok(ecosystems.has(eco), eco);
+  }
 });
 
 test('devcontainer pins the runtime the repository requires', () => {
