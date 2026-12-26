@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Canonical local merge-gate entrypoint for chefgroep-commander.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+PY="${CHEF_VERIFY_PYTHON:-python3}"
+
+node scripts/prepush.mjs "$@"
+"$PY" scripts/scan_secrets.py
+"$PY" scripts/verify_gate.py self-test

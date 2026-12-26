@@ -217,6 +217,13 @@ jobs:
       - name: Shell lint
         run: find scripts deploy -type f -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning -x
 
+  githooks-kit:
+    needs: [pr-policy]
+    if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/verify-githooks-kit.yml
+    with:
+      runner_group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+
   node-tests:
     # Cheap quality/security failures should stop the long suites and builds.
     needs: [pr-policy, quality, security]

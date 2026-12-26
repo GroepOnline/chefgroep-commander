@@ -1,0 +1,27 @@
+name: Verify Shared Githooks Kit
+
+on:
+  workflow_call:
+    inputs:
+      runner_group:
+        description: 'OCI runner group'
+        required: false
+        default: commander-ci-ephemeral
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify-githooks-kit:
+    name: verify-githooks-kit
+    runs-on:
+      group: ${{ inputs.runner_group || 'commander-ci-ephemeral' }}
+      labels: ${{ inputs.runner_group == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - name: Verify shared .githooks kit wiring and checksums
+        run: python3 scripts/verify_gate.py self-test

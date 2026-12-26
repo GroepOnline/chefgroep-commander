@@ -1,0 +1,23 @@
+{
+  "repo": "GroepOnline/chefgroep-commander",
+  "gate_command": "bash scripts/ci-local.sh",
+  "ci_script": "scripts/ci-local.sh",
+  "workflow_file": ".github/workflows/ci.yml",
+  "token_limit_exclude": [
+    ".github/workflows/ci.yml",
+    "docs/graph/agent-graph.json",
+    "docs/graph/agent-graph.dot",
+    "docs/graph/agent-graph.html",
+    "wiki/Agent-Graph.md",
+    "wiki/Code-Graph.md",
+    "docs/audit/egress-scan.json"
+  ],
+  "secret_scan_exclude": [
+    "tests/evidence/evidence.test.mjs",
+    "tests/gateway/remote-router.test.mjs",
+    "tests/ingress/helpers.mjs",
+    "tests/jobs/idempotency-store.test.mjs",
+    "tests/policy/secrets.test.mjs",
+    "tests/targets/space-execution.test.mjs"
+  ]
+}

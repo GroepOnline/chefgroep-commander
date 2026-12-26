@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Unified staged secret scanner (shared .githooks kit v1.0.0).
+# Blocks sensitive staged filenames, runs `gitleaks protect --staged` when
+# installed, and falls back to the 12-family credential regex scanner.
+set -euo pipefail
+
+if git diff --cached --quiet 2>/dev/null; then
+  exit 0
+fi
+
+# 1. Block accidental staging of sensitive env/key files (allow *.example/*.sample/*.template).
+staged_files="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM)"
+if [[ -n "$staged_files" ]]; then
+  sensitive_hits=""
+  while IFS= read -r file; do
+    [[ -z "$file" ]] && continue
+    case "$file" in
+      *.example|*.sample|*.template|*.env.example|*.env.sample|*.env.template)
+        continue
+        ;;
+      .env|.env.*|*/.env|*/.env.*|.dev.vars|*/.dev.vars|secrets.env|*/secrets.env|.cursor/mcp.env|*/.cursor/mcp.env|*.pem|*.key|id_rsa|*/id_rsa|id_ed25519|*/id_ed25519)
+        sensitive_hits="${sensitive_hits}${file}"$'\n'
+        ;;
+    esac
+  done <<< "$staged_files"
+  if [[ -n "$sensitive_hits" ]]; then
+    echo "scan-staged-secrets: blocked sensitive staged file(s):" >&2
+    printf '%s' "$sensitive_hits" | sed 's/^/  - /' >&2
+    echo "unstage the file(s) before committing" >&2
+    exit 1
+  fi
+fi
+
+# 2. Prefer gitleaks when available.
+if command -v gitleaks >/dev/null 2>&1; then
+  exec gitleaks protect --staged --redact --no-banner
+fi
+
+# 3. 12-family regex fallback on added staged diff lines (with token boundary on sk-).
+pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----|(AKIA|ASIA)[0-9A-Z]{16}|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|(^|[^A-Za-z0-9_-])sk_(live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"
+
+diff_out="$(git -c core.quotePath=false diff --cached --no-color --no-renames -U0)"
+hits="$(printf '%s\n' "$diff_out" \
+  | grep -E '^\+' \
+  | grep -vE '^\+\+\+ ' \
+  | grep -v -E 'allowlist secret|gitleaks:allow' \
+  | grep -nEI -e "$pattern" || true)"
+
+if [[ -n "$hits" ]]; then
+  echo "possible secret in staged changes (masked):" >&2
+  printf '%s\n' "$hits" | sed -E 's|([A-Za-z0-9_+/=-]{4})[A-Za-z0-9_+/=-]{6,}|\1<redacted>|g' >&2
+  echo "remove it, or add the literal marker: allowlist secret" >&2
+  exit 1
+fi
+
+exit 0
