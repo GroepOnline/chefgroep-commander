@@ -12,6 +12,7 @@ import {
   nodeSatisfies,
   parseJqVersion,
   parsePushLine,
+  parsePushStdin,
   testEnv,
 } from '../../scripts/prepush.mjs';
 
@@ -240,10 +241,125 @@ test('prepush fails closed when mergeBase returns null', () => {
   const exitCode = main([], {
     gitFn: fails,
     recordFn: (entries) => recorded.push(...entries),
+    pushText: '',
   });
   assert.equal(exitCode, 1);
   assert.ok(
     recorded.some((entry) => entry.class === 'env/base-ref'),
     `expected env/base-ref failure to be recorded, got ${JSON.stringify(recorded)}`
+  );
+});
+
+test('parsePushStdin extracts pushed non-zero local SHAs and remote pre-image', () => {
+  const localA = 'a'.repeat(40);
+  const localB = 'b'.repeat(40);
+  const remoteA = 'c'.repeat(40);
+  const zero = '0'.repeat(40);
+  const parsed = parsePushStdin(
+    [
+      `refs/heads/other ${localA} refs/heads/main ${remoteA}`,
+      `refs/heads/new-branch ${localB} refs/heads/new-branch ${zero}`,
+      `(delete) ${zero} refs/heads/stale ${remoteA}`,
+    ].join('\n')
+  );
+  assert.deepEqual(parsed, {
+    localTargets: [localA, localB],
+    remotePre: remoteA,
+  });
+  assert.deepEqual(parsePushStdin(''), { localTargets: [], remotePre: null });
+});
+
+test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
+  const baseSha = '1'.repeat(40);
+  const otherSha = '2'.repeat(40);
+  const remoteSha = '3'.repeat(40);
+
+  const checks = buildChecks({ base: baseSha, target: otherSha, remotePre: remoteSha, tests: [] });
+  assert.deepEqual(checks.find((c) => c.cls === 'quality/patch-hygiene').cmd, [
+    'git',
+    'diff',
+    '--check',
+    baseSha,
+    otherSha,
+  ]);
+  assert.deepEqual(checks.find((c) => c.cls === 'security/branch-secrets').cmd, [
+    'node',
+    'scripts/ci/check-staged-secrets.mjs',
+    '--range',
+    `${baseSha}..${otherSha}`,
+  ]);
+
+  const gitCalls = [];
+  const ranCmds = [];
+  const gitStub = (args) => {
+    gitCalls.push(args);
+    if (args[0] === 'merge-base' && args[1] === otherSha && args[2] === 'origin/main') {
+      return { status: 0, stdout: `${baseSha}\n` };
+    }
+    if (
+      args[0] === 'diff' &&
+      args[1] === '--name-only' &&
+      args[2] === baseSha &&
+      args[3] === otherSha
+    ) {
+      return { status: 0, stdout: 'README.md\n' };
+    }
+    return { status: 1, stdout: '' };
+  };
+  const runStub = (cmd, args) => {
+    ranCmds.push([cmd, ...args]);
+    return { status: 0 };
+  };
+
+  const exitCode = main([], {
+    gitFn: gitStub,
+    recordFn: () => {},
+    pushText: `refs/heads/other ${otherSha} refs/heads/main ${remoteSha}\n`,
+    runFn: runStub,
+  });
+  assert.equal(exitCode, 0);
+  assert.equal(
+    gitCalls.filter((args) => args[0] === 'merge-base').length,
+    1,
+    'mergeBase should be computed once per pushed target'
+  );
+  assert.ok(
+    ranCmds.some(
+      (cmd) =>
+        cmd[0] === 'git' &&
+        cmd[1] === 'diff' &&
+        cmd[2] === '--check' &&
+        cmd[3] === baseSha &&
+        cmd[4] === otherSha
+    ),
+    'patch-hygiene must diff base..pushedSha'
+  );
+  assert.ok(
+    ranCmds.some(
+      (cmd) =>
+        cmd[0] === 'node' &&
+        cmd[1] === 'scripts/ci/check-staged-secrets.mjs' &&
+        cmd[2] === '--range' &&
+        cmd[3] === `${baseSha}..${otherSha}`
+    ),
+    'branch-secrets must scan base..pushedSha'
+  );
+
+  // Also supports explicit --target <sha> CLI argument.
+  ranCmds.length = 0;
+  const cliExit = main(['--target', otherSha], {
+    gitFn: gitStub,
+    recordFn: () => {},
+    pushText: '',
+    runFn: runStub,
+  });
+  assert.equal(cliExit, 0);
+  assert.ok(
+    ranCmds.some(
+      (cmd) =>
+        cmd[0] === 'node' &&
+        cmd[1] === 'scripts/ci/check-staged-secrets.mjs' &&
+        cmd[3] === `${baseSha}..${otherSha}`
+    )
   );
 });

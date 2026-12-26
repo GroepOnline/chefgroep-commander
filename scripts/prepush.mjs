@@ -84,19 +84,19 @@ function git(args) {
 }
 
 // Returns null when no main ref is resolvable: callers must not treat an
-// undeterminable scope as an empty scope (that would silently skip tests).
-export function mergeBase(gitFn = git) {
+// undeterminable scope as an empty scope (that would silently skip checks).
+export function mergeBase(gitFn = git, target = 'HEAD') {
   for (const base of ['origin/main', 'main']) {
-    const mb = gitFn(['merge-base', 'HEAD', base]);
+    const mb = gitFn(['merge-base', target, base]);
     if (mb.status === 0 && mb.stdout.trim()) return mb.stdout.trim();
   }
   return null;
 }
 
-export function changedFiles(gitFn = git) {
-  const base = mergeBase(gitFn);
-  if (!base) return null;
-  const diff = gitFn(['diff', '--name-only', base, 'HEAD']);
+export function changedFiles(gitFn = git, base = undefined, target = 'HEAD') {
+  const resolvedBase = base === undefined ? mergeBase(gitFn, target) : base;
+  if (!resolvedBase) return null;
+  const diff = gitFn(['diff', '--name-only', resolvedBase, target]);
   if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   return null;
 }
@@ -156,29 +156,73 @@ function record(entries) {
   appendFileSync(path.join(dir, 'prepush-failures.jsonl'), lines);
 }
 
+const SHA_RE = /^[0-9a-f]{40}$/;
+const ZERO_SHA_RE = /^0+$/;
+
+function validSha(sha) {
+  return SHA_RE.test(sha) && !ZERO_SHA_RE.test(sha) ? sha : null;
+}
+
 // The pre-push hook receives "<local ref> <local sha> <remote ref> <remote sha>"
 // on stdin. The remote sha is the exact pre-image the latch must compare
 // against; a new branch (all zeros) has no pre-image. Falls back to null when
 // run manually, where the script uses the remote-tracking ref instead.
 export function parsePushLine(line) {
   const parts = String(line).trim().split(/\s+/);
-  const remoteSha = parts[3] ?? '';
-  if (!/^[0-9a-f]{40}$/.test(remoteSha) || /^0+$/.test(remoteSha)) return null;
-  return remoteSha;
+  return validSha(parts[3] ?? '');
 }
 
-function pushedRemoteSha() {
-  if (process.stdin.isTTY) return null;
+export function parsePushStdin(text) {
+  const localTargets = [];
+  let remotePre = null;
+  for (const rawLine of String(text).split('\n')) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/\s+/);
+    const localSha = validSha(parts[1] ?? '');
+    const remoteSha = validSha(parts[3] ?? '');
+    if (localSha && !localTargets.includes(localSha)) {
+      localTargets.push(localSha);
+    }
+    if (!remotePre && remoteSha) {
+      remotePre = remoteSha;
+    }
+  }
+  return { localTargets, remotePre };
+}
+
+function readPushStdin() {
+  if (process.stdin.isTTY) return '';
   try {
-    const line = readFileSync(0, 'utf8').split('\n').find(Boolean) ?? '';
-    return parsePushLine(line);
+    return readFileSync(0, 'utf8');
   } catch {
-    return null;
+    return '';
   }
 }
 
-export function buildChecks({ base = null, remotePre = null, tests = null } = {}) {
-  if (!base) {
+function parseTargetArgs(argv) {
+  const targets = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--target') {
+      const value = argv[++i];
+      if (value) targets.push(value);
+    } else if (argv[i].startsWith('--target=')) {
+      const value = argv[i].slice('--target='.length);
+      if (value) targets.push(value);
+    }
+  }
+  return targets;
+}
+
+export function buildChecks({
+  base = null,
+  target = 'HEAD',
+  targets = null,
+  remotePre = null,
+  tests = null,
+} = {}) {
+  const scanTargets = Array.isArray(targets) && targets.length > 0 ? targets : [{ base, target }];
+  if (scanTargets.some((entry) => !entry || !entry.base || !entry.target)) {
     throw new Error(
       'prepush: cannot build branch checks without a resolvable merge-base (origin/main or main)'
     );
@@ -209,12 +253,21 @@ export function buildChecks({ base = null, remotePre = null, tests = null } = {}
       cls: 'readiness/version-tag-ownership',
       cmd: ['node', 'scripts/ci/release-tag-ownership.mjs'],
     },
-    { cls: 'quality/patch-hygiene', cmd: ['git', 'diff', '--check', base, 'HEAD'] },
-    {
-      cls: 'security/branch-secrets',
-      cmd: ['node', 'scripts/ci/check-staged-secrets.mjs', '--range', `${base}..HEAD`],
-    },
   ];
+  for (const entry of scanTargets) {
+    checks.push(
+      { cls: 'quality/patch-hygiene', cmd: ['git', 'diff', '--check', entry.base, entry.target] },
+      {
+        cls: 'security/branch-secrets',
+        cmd: [
+          'node',
+          'scripts/ci/check-staged-secrets.mjs',
+          '--range',
+          `${entry.base}..${entry.target}`,
+        ],
+      }
+    );
+  }
   if (tests === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
   } else if (tests.length) {
@@ -223,25 +276,57 @@ export function buildChecks({ base = null, remotePre = null, tests = null } = {}
   return checks;
 }
 
-export function main(argv = process.argv.slice(2), { gitFn = git, recordFn = record } = {}) {
+export function main(
+  argv = process.argv.slice(2),
+  { gitFn = git, recordFn = record, pushText = undefined, runFn = spawnSync } = {}
+) {
   const all = argv.includes('--all');
-  const base = mergeBase(gitFn);
-  const changed = changedFiles(gitFn);
-  // Undeterminable scope (no main ref) widens to the full suite rather than
-  // silently skipping tests; jq is required only when a tests/ci file can run.
+  const cliTargets = parseTargetArgs(argv);
+  const pushInfo = parsePushStdin(pushText === undefined ? readPushStdin() : pushText);
+  const remotePre = pushInfo.remotePre;
+  const targetRefs =
+    cliTargets.length > 0
+      ? cliTargets
+      : pushInfo.localTargets.length > 0
+        ? pushInfo.localTargets
+        : ['HEAD'];
+  const scanTargets = targetRefs.map((target) => ({
+    target,
+    base: mergeBase(gitFn, target),
+  }));
+  const allBasesResolved = scanTargets.every((entry) => Boolean(entry.base));
+  let changed = null;
+  if (allBasesResolved) {
+    const fileSet = new Set();
+    let diffFailed = false;
+    for (const entry of scanTargets) {
+      const files = changedFiles(gitFn, entry.base, entry.target);
+      if (!files) {
+        diffFailed = true;
+        break;
+      }
+      for (const file of files) fileSet.add(file);
+    }
+    changed = diffFailed ? null : [...fileSet];
+  }
+  // Missing base refs fail closed in preflight; if a diff fails, widen to the
+  // full suite rather than skipping tests. jq is required only when a tests/ci
+  // file can run.
   const tests = all ? null : changed && focusedTests(changed);
-  const remotePre = pushedRemoteSha();
-  const problems = preflight({ checkJq: jqRequired(all, tests), base });
+  const problems = preflight({
+    checkJq: jqRequired(all, tests),
+    base: allBasesResolved ? scanTargets[0].base : null,
+  });
   if (problems.length) {
     for (const p of problems) console.error(`prepush: ${p}`);
     recordFn(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
     return 1;
   }
-  const checks = buildChecks({ base, remotePre, tests });
+  const checks = buildChecks({ targets: scanTargets, remotePre, tests });
   const failed = [];
   for (const check of checks) {
     console.error(`prepush: ${check.cls} -> ${check.cmd.join(' ').slice(0, 120)}`);
-    const run = spawnSync(check.cmd[0], check.cmd.slice(1), { stdio: 'inherit', env: testEnv() });
+    const run = runFn(check.cmd[0], check.cmd.slice(1), { stdio: 'inherit', env: testEnv() });
     if (run.status !== 0)
       failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
   }

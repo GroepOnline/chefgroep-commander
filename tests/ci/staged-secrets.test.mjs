@@ -10,6 +10,7 @@ import {
   isForbiddenSecretPath,
   scanAddedLines,
   scanLine,
+  unquoteGitPath,
 } from '../../scripts/ci/check-staged-secrets.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -116,6 +117,50 @@ test('scanLine restricts inline allow markers to test and fixture paths', () => 
       allowedPath
     );
   }
+});
+
+test('scanLine flags real credentials starting with placeholder prefixes while allowing genuine placeholders', () => {
+  const realYourPass = ['DB_PASSWORD=', 'your-real-pass-2024abc'].join('');
+  const realExampleSecret = ['API_SECRET_KEY=', 'example-prod-9f8e7d6c5b'].join('');
+  const realFakeToken = ['API_TOKEN=', 'fake_s3cr3t_value_2025'].join('');
+  const realPrefixX = ['AUTH_SECRET=', 'xxxx1234realpassword'].join('');
+
+  assert.ok(
+    scanLine(realYourPass).some((h) => h.rule === 'env-secret-assignment'),
+    'your-real-pass-2024abc must be flagged'
+  );
+  assert.ok(
+    scanLine(realExampleSecret).some((h) => h.rule === 'env-secret-assignment'),
+    'example-prod-9f8e7d6c5b must be flagged'
+  );
+  assert.ok(
+    scanLine(realFakeToken).some((h) => h.rule === 'env-secret-assignment'),
+    'fake_s3cr3t_value_2025 must be flagged'
+  );
+  assert.ok(
+    scanLine(realPrefixX).some((h) => h.rule === 'env-secret-assignment'),
+    'xxxx1234realpassword must be flagged'
+  );
+
+  assert.deepEqual(scanLine('API_SECRET_KEY=your-api-key-here'), []);
+  assert.deepEqual(scanLine('API_SECRET_KEY=your_secret_here'), []);
+  assert.deepEqual(scanLine('API_SECRET_KEY=<placeholder-secret>'), []);
+  assert.deepEqual(scanLine('API_SECRET_KEY=xxxxxxxxxxxxxxxx'), []);
+  assert.deepEqual(scanLine('API_SECRET_KEY=example_placeholder_value_here'), []);
+});
+
+test('scanLine detects credentialed URLs whose password contains slashes', () => {
+  const slashPg = ['postgres://app:', 'pa/ss1234@db.prod.example.com/x'].join('');
+  const slashHttps = ['https://user:', 'sec/ret99@api.prod.example.com/v1'].join('');
+
+  assert.ok(
+    scanLine(slashPg).some((h) => h.rule === 'credentialed-url'),
+    'postgres URL with / in password must be flagged'
+  );
+  assert.ok(
+    scanLine(slashHttps).some((h) => h.rule === 'credentialed-url'),
+    'https URL with / in password must be flagged'
+  );
 });
 
 test('scanLine flags spoofed loopback hostnames on credentialed URLs', () => {
@@ -237,6 +282,36 @@ test('checkStagedSecrets respects GIT_INDEX_FILE for temporary commit indexes', 
   const res = checkStagedSecrets({ root: dir, env: tmpEnv });
   assert.equal(res.ok, false);
   assert.ok(res.findings.some((f) => f.rule === 'aws-access-key' && f.file === 'secret.txt'));
+});
+
+test('scanAddedLines unquotes git-quoted non-ASCII and escaped diff paths', () => {
+  const token = ['ghp', '_', 'U1v2W3x4Y5z6'.repeat(3)].join('');
+  const diff = [
+    'diff --git "a/caf\\303\\251.ts" "b/caf\\303\\251.ts"',
+    'index 1111111..2222222 100644',
+    '--- "a/caf\\303\\251.ts"',
+    '+++ "b/caf\\303\\251.ts"',
+    '@@ -1,0 +1,1 @@',
+    `+export const token = "${token}";`,
+  ].join('\n');
+
+  const findings = scanAddedLines(diff);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].file, 'café.ts');
+  assert.equal(findings[0].line, 1);
+  assert.equal(findings[0].rule, 'github-token');
+  assert.equal(unquoteGitPath('"b/dir/file\\"name\\\\x.ts"'), 'b/dir/file"name\\x.ts');
+});
+
+test('checkStagedSecrets reports unquoted non-ASCII filenames from git diff', (t) => {
+  const dir = initRepo(t);
+  const leaked = ['ghp', '_', 'N3o4P5q6R7s8'.repeat(3)].join('');
+  fs.writeFileSync(path.join(dir, 'café.ts'), `export const token = '${leaked}';\n`);
+  git(dir, ['add', 'café.ts']);
+
+  const res = checkStagedSecrets({ root: dir });
+  assert.equal(res.ok, false);
+  assert.ok(res.findings.some((f) => f.rule === 'github-token' && f.file === 'café.ts'));
 });
 
 test('checkStagedSecrets supports --range scanning for pre-push branch parity', (t) => {

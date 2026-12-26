@@ -22,7 +22,7 @@ const TEST_OR_FIXTURE_PATH =
   /(?:^|\/)(?:__tests__|tests?|fixtures?|mocks?)\/|\.(?:test|spec)\.[^/]+$/i;
 
 const PLACEHOLDER_VALUE =
-  /^(?:<[^>]+>|\$\{[^}]+\}|\$[A-Z0-9_]+|%(?:s|d)|x{4,}|0{4,}|1{4,}|a{4,}|replace[-_]?me|change[-_]?me|your[-_]?|example|sample|dummy|fake|placeholder|redacted|not[-_]?a[-_]?secret|test[-_]?(?:key|token|secret|value|pass))/i;
+  /^(?:<[^>]+>|\$\{[^}]+\}|\$[A-Z0-9_]+|%(?:s|d)|x{4,}|0{4,}|1{4,}|a{4,}|replace[-_]?me|change[-_]?me|not[-_]?a[-_]?secret|(?:your|example|sample|dummy|fake|placeholder|redacted|test)(?:[-_](?:api|key|token|secret|value|pass|password|passwd|credential|placeholder|example|sample|dummy|fake|test|here|me))*)$/i;
 
 export const SECRET_RULES = Object.freeze([
   {
@@ -107,7 +107,7 @@ const ENV_SECRET_ASSIGNMENT =
   /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*(?:SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)\s*=\s*(['"]?)([^\s'"#]{16,})\2(?:\s+#.*)?$/;
 
 const CREDENTIALED_URL =
-  /\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:@]+:([^/\s@]{4,})@([^\s/?#'"`<>]+)/i;
+  /\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:@]+:([^\s@]{4,})@([^\s/?#'"`<>]+)/i;
 
 export function isTestOrFixturePath(filePath) {
   if (!filePath) return false;
@@ -185,6 +185,49 @@ export function scanLine(line, filePath = '') {
   return hits;
 }
 
+const C_ESCAPES = Object.freeze({
+  a: 0x07,
+  b: 0x08,
+  f: 0x0c,
+  n: 0x0a,
+  r: 0x0d,
+  t: 0x09,
+  v: 0x0b,
+  '"': 0x22,
+  '\\': 0x5c,
+});
+
+export function unquoteGitPath(rawPath) {
+  const s = String(rawPath);
+  if (s.length < 2 || !s.startsWith('"') || !s.endsWith('"')) {
+    return s;
+  }
+  const inner = s.slice(1, -1);
+  const bytes = [];
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] === '\\' && i + 1 < inner.length) {
+      const next = inner[i + 1];
+      if (i + 3 < inner.length && /^[0-7]{3}$/.test(inner.slice(i + 1, i + 4))) {
+        bytes.push(parseInt(inner.slice(i + 1, i + 4), 8));
+        i += 3;
+        continue;
+      }
+      if (Object.hasOwn(C_ESCAPES, next)) {
+        bytes.push(C_ESCAPES[next]);
+        i += 1;
+        continue;
+      }
+      bytes.push(...Buffer.from(next, 'utf8'));
+      i += 1;
+      continue;
+    }
+    const cp = inner.codePointAt(i);
+    bytes.push(...Buffer.from(String.fromCodePoint(cp), 'utf8'));
+    if (cp > 0xffff) i += 1;
+  }
+  return Buffer.from(bytes).toString('utf8');
+}
+
 export function scanAddedLines(diffText) {
   const findings = [];
   let currentFile = null;
@@ -206,7 +249,7 @@ export function scanAddedLines(diffText) {
     }
     if (!inHunk) {
       if (rawLine.startsWith('+++ ')) {
-        const target = rawLine.slice(4).trim();
+        const target = unquoteGitPath(rawLine.slice(4).trim());
         currentFile = target.startsWith('b/')
           ? target.slice(2)
           : target === '/dev/null'
@@ -257,7 +300,7 @@ export function checkStagedSecrets({ root = DEFAULT_ROOT, range = null, env = pr
   const scopeArgs = range ? [range] : ['--cached'];
   const changed = runGit(
     root,
-    ['diff', ...scopeArgs, '--name-only', '--diff-filter=ACMR', '-z'],
+    ['-c', 'core.quotePath=false', 'diff', ...scopeArgs, '--name-only', '--diff-filter=ACMR', '-z'],
     env
   )
     .split('\0')
@@ -279,7 +322,16 @@ export function checkStagedSecrets({ root = DEFAULT_ROOT, range = null, env = pr
   if (changed.length > 0) {
     const diffText = runGit(
       root,
-      ['diff', ...scopeArgs, '--unified=0', '--no-color', '--no-ext-diff', '--diff-filter=ACMR'],
+      [
+        '-c',
+        'core.quotePath=false',
+        'diff',
+        ...scopeArgs,
+        '--unified=0',
+        '--no-color',
+        '--no-ext-diff',
+        '--diff-filter=ACMR',
+      ],
       env
     );
     findings.push(...scanAddedLines(diffText));
