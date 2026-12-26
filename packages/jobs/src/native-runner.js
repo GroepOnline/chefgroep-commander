@@ -138,10 +138,11 @@ export async function runWithCommanderdClient({
       }
     }
     for (;;) {
-      const snapshot = await client.snapshot(prepared.job_id);
+      const snapshot = await client.snapshot(prepared.job_id, { includeOutput: false });
       const durationMs = Date.now() - startedAt;
       if (snapshot.state !== 'running') {
-        return runResultFromNative(snapshot, {
+        const fullSnapshot = await client.snapshot(prepared.job_id);
+        return runResultFromNative(fullSnapshot, {
           waitReason: 'exit',
           durationMs,
           cwd: prepared.cwd,
