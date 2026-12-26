@@ -58,7 +58,7 @@ pub struct WaitResult {
 
 #[derive(Debug)]
 struct OutputRing {
-    bytes: Vec<u8>,
+    bytes: VecDeque<u8>,
     cursor: u64,
     cap: usize,
     last_output_at_ms: u64,
@@ -67,7 +67,7 @@ struct OutputRing {
 impl OutputRing {
     fn new(cap: usize) -> Self {
         Self {
-            bytes: Vec::new(),
+            bytes: VecDeque::new(),
             cursor: 0,
             cap,
             last_output_at_ms: now_ms(),
@@ -75,17 +75,74 @@ impl OutputRing {
     }
 
     fn append(&mut self, chunk: &[u8]) {
+        if chunk.is_empty() {
+            return;
+        }
         self.cursor = self.cursor.saturating_add(chunk.len() as u64);
         self.last_output_at_ms = now_ms();
-        self.bytes.extend_from_slice(chunk);
-        if self.bytes.len() > self.cap {
-            let drop_len = self.bytes.len() - self.cap;
+        if self.cap == 0 {
+            return;
+        }
+        if chunk.len() >= self.cap {
+            self.bytes.clear();
+            self.bytes.extend(&chunk[chunk.len() - self.cap..]);
+            return;
+        }
+        let keep = self.cap - chunk.len();
+        if self.bytes.len() > keep {
+            let drop_len = self.bytes.len() - keep;
             self.bytes.drain(..drop_len);
         }
+        self.bytes.extend(chunk);
     }
 
     fn text(&self) -> String {
-        String::from_utf8_lossy(&self.bytes).into_owned()
+        let (first, second) = self.bytes.as_slices();
+        if second.is_empty() {
+            return String::from_utf8_lossy(first).into_owned();
+        }
+        let mut out = String::with_capacity(first.len() + second.len());
+        let mut boundary = [0u8; 4];
+        let mut carry_len = 0usize;
+        let mut chunks = first.utf8_chunks().peekable();
+
+        while let Some(chunk) = chunks.next() {
+            out.push_str(chunk.valid());
+            let invalid = chunk.invalid();
+            if !invalid.is_empty() {
+                if chunks.peek().is_none() {
+                    carry_len = invalid.len();
+                    boundary[..carry_len].copy_from_slice(invalid);
+                } else {
+                    out.push('\u{FFFD}');
+                }
+            }
+        }
+
+        let mut second_rest = second;
+        if carry_len > 0 {
+            let max_cont = 4 - carry_len;
+            let cont_len = second_rest
+                .iter()
+                .take(max_cont)
+                .take_while(|&&b| (b & 0b1100_0000) == 0b1000_0000)
+                .count();
+            boundary[carry_len..carry_len + cont_len].copy_from_slice(&second_rest[..cont_len]);
+            push_utf8_lossy(&mut out, &boundary[..carry_len + cont_len]);
+            second_rest = &second_rest[cont_len..];
+        }
+
+        push_utf8_lossy(&mut out, second_rest);
+        out
+    }
+}
+
+fn push_utf8_lossy(out: &mut String, bytes: &[u8]) {
+    for chunk in bytes.utf8_chunks() {
+        out.push_str(chunk.valid());
+        if !chunk.invalid().is_empty() {
+            out.push('\u{FFFD}');
+        }
     }
 }
 
@@ -1323,5 +1380,133 @@ mod tests {
             .unwrap();
         assert_eq!(job.state, RuntimeState::Exited);
         let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn output_ring_wrap_around_retains_exact_tail_and_monotonic_cursor() {
+        let mut ring = OutputRing::new(16);
+        let chunks: [&[u8]; 7] = [
+            b"012345", b"6789ab", b"cdefGH", b"IJKLMN", b"OPQRST", b"UVWXYZ", b"012345",
+        ];
+        let mut full = Vec::new();
+        for chunk in chunks {
+            ring.append(chunk);
+            full.extend_from_slice(chunk);
+        }
+        assert_eq!(ring.cursor, full.len() as u64);
+        assert_eq!(ring.bytes.len(), 16);
+        let expected = String::from_utf8_lossy(&full[full.len() - 16..]).into_owned();
+        assert_eq!(ring.text(), expected);
+        // Confirm wrap-around actually exercised both VecDeque slices.
+        assert!(!ring.bytes.as_slices().1.is_empty());
+    }
+
+    #[test]
+    fn output_ring_handles_chunks_larger_than_cap() {
+        let mut ring = OutputRing::new(10);
+        ring.append(b"seed");
+        ring.append(b"0123456789abcdefghij");
+        assert_eq!(ring.cursor, 24);
+        assert_eq!(ring.bytes.len(), 10);
+        assert_eq!(ring.text(), "abcdefghij");
+
+        // Also handle chunk exactly equal to cap.
+        ring.append(b"ABCDEFGHIJ");
+        assert_eq!(ring.cursor, 34);
+        assert_eq!(ring.text(), "ABCDEFGHIJ");
+    }
+
+    #[test]
+    fn output_ring_preserves_multibyte_utf8_across_wrap_boundary() {
+        // Sweep across many byte alignments so 2-, 3-, and 4-byte UTF-8 sequences and
+        // invalid bytes straddle the internal ring wrap boundary at every split offset.
+        let samples: &[&[u8]] = &[
+            "é".as_bytes(),
+            "中".as_bytes(),
+            "🚀".as_bytes(),
+            "aé中🚀z".as_bytes(),
+            b"\xff\x80",
+            b"\xf0\x9f",
+        ];
+
+        for pad in 0..40usize {
+            let mut ring = OutputRing::new(16);
+            let mut expected_bytes = Vec::new();
+
+            let prefix = vec![b'x'; pad];
+            ring.append(&prefix);
+            expected_bytes.extend_from_slice(&prefix);
+
+            for sample in samples {
+                ring.append(sample);
+                expected_bytes.extend_from_slice(sample);
+
+                assert_eq!(ring.cursor, expected_bytes.len() as u64);
+                let tail_start = expected_bytes.len().saturating_sub(16);
+                let expected = String::from_utf8_lossy(&expected_bytes[tail_start..]).into_owned();
+                assert_eq!(ring.text(), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn output_ring_handles_zero_cap_without_retaining_bytes() {
+        let mut ring = OutputRing::new(0);
+        ring.last_output_at_ms = 0;
+        ring.append(b"hello world");
+        assert_eq!(ring.cursor, 11);
+        assert_eq!(ring.bytes.len(), 0);
+        assert_eq!(ring.text(), "");
+        assert!(ring.last_output_at_ms > 0);
+    }
+
+    #[test]
+    fn output_ring_grows_lazily_for_small_writes() {
+        let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
+        ring.append(b"small output");
+        assert_eq!(ring.cursor, 12);
+        assert_eq!(ring.text(), "small output");
+        assert!(
+            ring.bytes.capacity() < DEFAULT_RING_BYTES,
+            "small writes must not allocate full 1 MiB ring upfront"
+        );
+    }
+
+    #[test]
+    fn output_ring_streams_high_volume_without_overallocating() {
+        let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
+        let chunk_size = 8 * 1024;
+        let total_bytes = 64 * 1024 * 1024;
+        let chunks = total_bytes / chunk_size;
+        let chunks_to_fill = DEFAULT_RING_BYTES / chunk_size;
+        let mut chunk = vec![b'x'; chunk_size];
+        let mut steady_state_cap = 0usize;
+
+        for idx in 0..chunks {
+            chunk[0] = b'a' + u8::try_from(idx % 26).expect("mod 26 fits in u8");
+            ring.append(&chunk);
+            if idx + 1 == chunks_to_fill {
+                steady_state_cap = ring.bytes.capacity();
+            }
+        }
+
+        assert_eq!(ring.cursor, total_bytes as u64);
+        assert_eq!(ring.bytes.len(), DEFAULT_RING_BYTES);
+        assert!(
+            steady_state_cap <= DEFAULT_RING_BYTES,
+            "backing capacity {} exceeded cap {}",
+            steady_state_cap,
+            DEFAULT_RING_BYTES
+        );
+        assert_eq!(
+            ring.bytes.capacity(),
+            steady_state_cap,
+            "backing capacity grew during steady-state streaming"
+        );
+        let text = ring.text();
+        assert_eq!(text.len(), DEFAULT_RING_BYTES);
+        let expected_first =
+            char::from(b'a' + u8::try_from((chunks - chunks_to_fill) % 26).expect("mod 26 fits"));
+        assert_eq!(text.chars().next(), Some(expected_first));
     }
 }

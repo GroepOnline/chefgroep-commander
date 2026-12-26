@@ -11,3 +11,6 @@
 4226c2eb5b0a36fde28225443edde8e7c7c3f088:.github/workflows/mcp-graph-recovery-198.yml:sourcegraph-access-token:22
 4dc8ce01c88e3a463eb36516188d667b99d55c86:tests/gateway/screenshot.test.mjs:generic-api-key:625
 a12b08d821c6bd44b80cbeb879d29721d93478e3:deploy/linux/check-update.mjs:generic-api-key:8
+# Shared .githooks kit v1.0.0 SHA-256 file checksums for secret-scanner scripts (public digests, not credentials).
+.githooks/kit.json:generic-api-key:10
+.githooks/kit.json:generic-api-key:11

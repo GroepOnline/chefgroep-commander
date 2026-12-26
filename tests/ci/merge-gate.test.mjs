@@ -96,6 +96,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   assert.deepEqual(topLevelJobIds(workflow), [
     'pr-policy',
     'quality',
+    'githooks-kit',
     'node-tests',
     'node-compat',
     'native',
@@ -378,42 +379,91 @@ test('merge-gate re-reads the live PR head before accepting dependency evidence'
 });
 
 test('CI runs canonical quality, full test and Rust verification commands', () => {
-  assert.match(workflow, /run: npm run lint/);
-  assert.match(workflow, /run: npm run typecheck/);
+  const ciLocal = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.mjs'), 'utf8');
+  const qualityJob = jobBlock(workflow, 'quality');
+  const securityJob = jobBlock(workflow, 'security');
+
+  assert.match(qualityJob, /scripts\/ci\/install-ci-tool\.sh actionlint/);
+  assert.match(qualityJob, /run: node scripts\/ci-local\.mjs --profile quality/);
+  assert.match(securityJob, /scripts\/ci\/install-ci-tool\.sh gitleaks zizmor cargo-audit/);
+  assert.match(securityJob, /node scripts\/ci-local\.mjs --profile security/);
   assert.match(workflow, /run: npm test/);
-  assert.match(workflow, /git diff --check \"\$BASE_SHA\" \"\$HEAD_SHA\"/);
-  assert.match(workflow, /scripts\/ci\/install-ci-tool\.sh actionlint/);
-  assert.match(workflow, /actionlint .*\.github\/workflows\/\*\.yml/);
-  assert.match(workflow, /shellcheck --severity=warning -x/);
+
+  assert.match(ciLocal, /'npm', 'run', '--silent', 'lint'/);
+  assert.match(ciLocal, /'npm', 'run', '--silent', 'typecheck'/);
+  assert.match(ciLocal, /'diff', '--check', range\.baseSha, range\.headSha/);
+  assert.match(ciLocal, /'actionlint', '-config-file', '\.github\/actionlint\.yaml'/);
+  assert.match(ciLocal, /\/\\\.ya\?ml\$\//);
+  assert.match(ciLocal, /'shellcheck', '--severity=warning', '-x'/);
+  assert.match(ciLocal, /'node', 'scripts\/ci\/check-repo-hygiene\.mjs'/);
+  assert.match(ciLocal, /'node', 'scripts\/ci\/check-wrangler-hardening\.mjs', '--check'/);
+  assert.match(ciLocal, /'node', 'scripts\/ci\/check-codeql-upload-gate\.mjs'/);
+  assert.match(ciLocal, /'gitleaks', 'dir', '\.', '--no-banner', '--redact', '--exit-code', '1'/);
+  assert.match(ciLocal, /'zizmor', '--no-online-audits'/);
+  assert.match(ciLocal, /'cargo-audit', 'audit'/);
+  assert.match(ciLocal, /'node', 'scripts\/ci\/npm-audit-check\.mjs'/);
+  assert.match(ciLocal, /'node', 'scripts\/ci\/npm-audit-check\.mjs', 'packages\/mcp-cloudflare'/);
+  assert.match(
+    ciLocal,
+    /'node', 'scripts\/ci\/npm-audit-check\.mjs', 'integrations\/chatgpt-sites-commander'/
+  );
+  assert.match(ciLocal, /'node', '--test', 'tests\/ci\/dependency-audit-provenance\.test\.mjs'/);
+  assert.ok(
+    ciLocal.indexOf("'tests/ci/dependency-audit-provenance.test.mjs'") <
+      ciLocal.indexOf("'scripts/ci/npm-audit-check.mjs'"),
+    'public dependency provenance must be checked before audit egress'
+  );
   assert.match(workflow, /rustup\" toolchain list \| grep -F '1\.98\.0-'/);
   assert.match(workflow, /printf '%s\\n' \"\$HOME\/\.cargo\/bin\" >> \"\$GITHUB_PATH\"/);
   assert.match(workflow, /cargo fmt --all -- --check/);
   assert.match(workflow, /cargo clippy --workspace --all-targets --locked -- -D warnings/);
   assert.match(workflow, /cargo test --workspace --locked/);
-  assert.match(workflow, /scripts\/ci\/install-ci-tool\.sh gitleaks zizmor/);
-  assert.match(workflow, /gitleaks dir \./);
-  assert.match(workflow, /zizmor --no-online-audits/);
-  assert.match(workflow, /node scripts\/ci\/npm-audit-check\.mjs$/m);
-  assert.match(workflow, /node scripts\/ci\/npm-audit-check\.mjs packages\/mcp-cloudflare/);
   // The high-severity floor moved into the checker; pin it at the source so a
   // future edit cannot quietly downgrade the gate to informational output.
   const auditChecker = fs.readFileSync(path.join(ROOT, 'scripts/ci/npm-audit-check.mjs'), 'utf8');
   assert.match(auditChecker, /'audit', '--json', '--audit-level=high'/);
-  assert.match(workflow, /node --test tests\/ci\/dependency-audit-provenance.test.mjs/);
+  assert.doesNotMatch(
+    workflow,
+    /--package-lock=false/,
+    'CI must not install tools without a committed package-lock.json'
+  );
   assert.match(
     workflow,
-    /--prefix "\$RUNNER_TEMP\/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11\.9\.0/
+    /cp scripts\/ci\/audit-npm\/package\.json scripts\/ci\/audit-npm\/package-lock\.json "\$RUNNER_TEMP\/commander-audit-npm\/"/
   );
+  assert.match(
+    workflow,
+    /npm ci --prefix "\$RUNNER_TEMP\/commander-audit-npm" --ignore-scripts --no-audit --no-fund/
+  );
+  const auditNpmLock = JSON.parse(
+    fs.readFileSync(path.join(ROOT, 'scripts/ci/audit-npm/package-lock.json'), 'utf8')
+  );
+  assert.equal(auditNpmLock.packages['node_modules/npm']?.version, '11.9.0');
+  assert.match(
+    auditNpmLock.packages['node_modules/npm']?.integrity ?? '',
+    /^sha(256|384|512)-/,
+    'audit-npm lockfile must record an integrity digest for node_modules/npm'
+  );
+  for (const [pkgPath, pkg] of Object.entries(auditNpmLock.packages)) {
+    if (pkgPath === '') continue;
+    if (pkg.inBundle) {
+      assert.ok(
+        pkgPath.startsWith('node_modules/npm/node_modules/'),
+        `bundled package ${pkgPath} must live under integrity-pinned node_modules/npm`
+      );
+      continue;
+    }
+    assert.match(
+      pkg.integrity ?? '',
+      /^sha(256|384|512)-/,
+      `audit-npm lockfile package ${pkgPath} must record an integrity digest`
+    );
+  }
   assert.match(
     workflow,
     /export PATH="\$RUNNER_TEMP\/commander-audit-npm\/node_modules\/\.bin:\$PATH"/
   );
   assert.match(workflow, /test "\$\(npm --version\)" = "11\.9\.0"/);
-  assert.ok(
-    workflow.indexOf('node --test tests/ci/dependency-audit-provenance.test.mjs') <
-      workflow.indexOf('node scripts/ci/npm-audit-check.mjs'),
-    'public dependency provenance must be checked before audit egress'
-  );
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /node-compat:/);
@@ -640,6 +690,7 @@ test('ignored PR title edits cannot replace a pending or running UI evidence che
     /-\$\{\{ github\.event\.action == 'edited' && github\.event\.changes\.body == null && github\.run_id \|\| 'evidence' \}\}$/
   );
   assert.match(ui, /^  cancel-in-progress: true$/m);
+  assert.match(ui, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
   assert.match(ui, /github\.event\.action != 'edited' \|\| github\.event\.changes\.body != null/);
 });
 

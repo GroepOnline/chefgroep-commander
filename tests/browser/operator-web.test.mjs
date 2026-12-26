@@ -160,7 +160,7 @@ for (const viewport of [
       assert.equal(await devices.locator('tbody tr').count(), 0);
       await devices.locator('[data-clear-filters]').click();
       assert.equal(await devices.locator('tbody tr').count(), 1);
-      await devices.getByRole('button', { name: /Bekijk details/ }).click();
+      await devices.getByRole('button', { name: /^Bekijken browser-fixture$/ }).click();
       assert.match(await page.locator('[data-detail-dialog]').innerText(), /browser-fixture/);
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('[data-detail-dialog]').isVisible(), false);
