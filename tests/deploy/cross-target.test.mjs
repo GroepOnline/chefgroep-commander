@@ -181,15 +181,66 @@ test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane'
   );
   assert.doesNotMatch(
     bootstrap,
-    /^\s*"\$HOME\/\.local\/bin\/uv" tool install/m,
-    'uv found on PATH must be the uv that is invoked'
+    /curl[^|]*\|\s*bash/,
+    'runner toolchain bootstrap must never pipe remote installers to bash'
   );
+  assert.match(bootstrap, /RUSTUP_INIT_SHA256="[0-9a-f]{64}"/);
+  assert.match(bootstrap, /UV_SHA256="[0-9a-f]{64}"/);
+  assert.match(bootstrap, /ZIG_ARCHIVE_SHA256="[0-9a-f]{64}"/);
   assert.match(
     bootstrap,
-    /ln -sfn "\$HOME\/\.local\/bin\/python-zig" "\$HOME\/\.local\/bin\/zig"/,
-    'the ziglang wheel only ships python-zig; verify checks zig'
+    /mktemp --suffix=\.tar\.gz "\$RUNNER_ROOT\/\.actions-runner\.XXXXXX"/,
+    'install_runner_archive must use GNU-compatible mktemp --suffix=.tar.gz with trailing XXXXXX'
+  );
+  assert.doesNotMatch(
+    bootstrap,
+    /mktemp "[^"]*XXXXXX\.[^"]+"/,
+    'GNU mktemp templates must end in XXXXXX unless --suffix is passed'
+  );
+  const uvFn = bootstrap.match(/install_uv_verified\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(uvFn, 'install_uv_verified helper must exist');
+  assert.match(
+    uvFn,
+    /fetch_verified[\s\S]*"\$tmp\/\$archive"[\s\S]*"\$UV_SHA256"/,
+    'install_uv_verified must verify the downloaded uv archive with UV_SHA256'
+  );
+  assert.match(
+    uvFn,
+    /install -m 0755 "\$tmp\/uv-x86_64-unknown-linux-gnu\/uv" "\$HOME\/\.local\/bin\/uv"/,
+    'install_uv_verified must install the verified uv binary into $HOME/.local/bin/uv'
+  );
+  const zigFn = bootstrap.match(/install_zig_verified\(\) \{[\s\S]*?\n\}/)?.[0] ?? '';
+  assert.ok(zigFn, 'install_zig_verified helper must exist');
+  assert.match(
+    zigFn,
+    /fetch_verified[\s\S]*"\$tmp\/\$archive"[\s\S]*"\$ZIG_ARCHIVE_SHA256"/,
+    'install_zig_verified must verify the downloaded Zig archive with ZIG_ARCHIVE_SHA256'
+  );
+  assert.match(
+    zigFn,
+    /tar -xJf "\$tmp\/\$archive" -C "\$tmp"[\s\S]*mv "\$tmp\/zig-x86_64-linux-\$ZIGLANG_VERSION" "\$target_dir"[\s\S]*ln -sfn "\$target_dir\/zig" "\$HOME\/\.local\/bin\/zig"/,
+    'install_zig_verified must extract the verified archive, move it to $target_dir, and symlink $target_dir/zig into $HOME/.local/bin/zig'
+  );
+  assert.doesNotMatch(
+    bootstrap,
+    /uv"?\s+tool install/,
+    'unhashed uv tool install must not be used'
   );
   const publisher = fs.readFileSync('deploy/ci-runners/bootstrap-platform-publisher.sh', 'utf8');
+  assert.match(publisher, /NODESOURCE_GPG_SHA256="[0-9a-f]{64}"/);
+  assert.match(publisher, /NODESOURCE_GPG_FPR="[0-9A-F]{40}"/);
+  assert.match(
+    publisher,
+    /nodesource_key_tmp="\$\(mktemp\)"\n\s*trap 'rm -f "\$\{nodesource_key_tmp:-\}"' EXIT/,
+    'publisher must register a single-quoted EXIT cleanup trap right after creating nodesource_key_tmp'
+  );
+  assert.doesNotMatch(
+    publisher,
+    /actions-runner-linux-x64-\*\.tar\.gz/,
+    'publisher must unpack the exact versioned runner tarball, not a glob'
+  );
+  assert.match(publisher, /tarball="\$root\/actions-runner-linux-x64-\$6\.tar\.gz"/);
+  assert.match(publisher, /printf "%s  %s\\n" "\$7" "\$tarball" \| sha256sum --check --status/);
   assert.ok(publisher.includes('LABELS="${LABELS:-artifact-builder,release-publisher}"'));
   assert.match(publisher, /ORG_URL="https:\/\/github\.com\/GroepOnline"/);
   assert.ok(publisher.includes('RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"'));
