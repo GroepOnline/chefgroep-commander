@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "0883101d562df5d6eec6cc217fcb09ae5788ef2c34345b1b84530abc7d8cf611",
+  "input_sha256": "65e54f98c4c66e8c0d6f7977b3a8900555f43333f4591982474bf4b5ff2db644",
   "source_files": 178,
-  "test_files": 234,
+  "test_files": 235,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -899,6 +899,14 @@
       "label": "ci/verify-public-mcp.test.mjs",
       "kind": "test",
       "source": "tests/ci/verify-public-mcp.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/wrangler-hardening.test.mjs",
+      "label": "ci/wrangler-hardening.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/wrangler-hardening.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3028,7 +3036,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 575
+          "line": 581
         }
       ]
     },
@@ -3040,7 +3048,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 629
+          "line": 635
         }
       ]
     },
@@ -3052,7 +3060,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 645
+          "line": 651
         }
       ]
     },
@@ -3064,7 +3072,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 581
+          "line": 587
         }
       ]
     },
@@ -3076,7 +3084,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 731
+          "line": 737
         }
       ]
     },
@@ -3088,7 +3096,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 711
+          "line": 717
         }
       ]
     },
@@ -3100,7 +3108,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 745
+          "line": 751
         }
       ]
     },
@@ -3112,11 +3120,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 663
+          "line": 669
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1245
+          "line": 1251
         }
       ]
     },
@@ -3184,7 +3192,7 @@
       "evidence": [
         {
           "path": "packages/ingress-openai-tunnel/src/process-plan.mjs",
-          "line": 1
+          "line": 5
         }
       ]
     },
@@ -5148,7 +5156,11 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 6
+          "line": 7
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 8
         }
       ]
     },
@@ -5160,15 +5172,19 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 7
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
-          "line": 8
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
           "line": 9
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 10
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 11
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 12
         }
       ]
     },
@@ -6344,7 +6360,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 445
+          "line": 447
         }
       ]
     },
@@ -6356,7 +6372,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 508
+          "line": 510
         }
       ]
     },
@@ -6368,7 +6384,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 370
+          "line": 372
         }
       ]
     },
@@ -6380,7 +6396,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 298
+          "line": 300
         }
       ]
     },
@@ -6392,7 +6408,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 220
+          "line": 222
         }
       ]
     },
@@ -6428,7 +6444,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 405
+          "line": 407
         }
       ]
     },
