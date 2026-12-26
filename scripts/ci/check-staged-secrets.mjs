@@ -104,7 +104,7 @@ export const SECRET_RULES = Object.freeze([
 ]);
 
 const ENV_SECRET_ASSIGNMENT =
-  /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*(?:SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)\s*=\s*(['"]?)([^\s'"#]{16,})\2(?:\s+#.*)?$/;
+  /^\s*(?:export\s+)?([A-Z][A-Z0-9_]*(?:SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|CREDENTIAL)[A-Z0-9_]*)\s*=\s*(?:"([^"\r\n]{16,})"|'([^'\r\n]{16,})'|([^\s'"#][^\s'"]{15,}))\s*(?:#.*)?$/;
 
 const CREDENTIALED_URL =
   /\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp|amqps):\/\/[^/\s:@]+:([^\s@]{4,})@([^\s/?#'"`<>]+)/i;
@@ -154,24 +154,26 @@ function looksLikePlaceholder(value) {
 }
 
 export function scanLine(line, filePath = '') {
-  if (ALLOW_MARKER.test(line) && isTestOrFixturePath(filePath)) return [];
+  const normalizedLine = String(line).replace(/\r$/, '');
+  if (ALLOW_MARKER.test(normalizedLine) && isTestOrFixturePath(filePath)) return [];
   const hits = [];
 
   for (const rule of SECRET_RULES) {
-    if (rule.pattern.test(line)) {
+    if (rule.pattern.test(normalizedLine)) {
       hits.push({ rule: rule.id, description: rule.description });
     }
   }
 
-  const envMatch = ENV_SECRET_ASSIGNMENT.exec(line);
-  if (envMatch && !looksLikePlaceholder(envMatch[3])) {
+  const envMatch = ENV_SECRET_ASSIGNMENT.exec(normalizedLine);
+  const envValue = envMatch?.[2] ?? envMatch?.[3] ?? envMatch?.[4];
+  if (envMatch && !looksLikePlaceholder(envValue)) {
     hits.push({
       rule: 'env-secret-assignment',
       description: `Hardcoded secret assignment (${envMatch[1]})`,
     });
   }
 
-  const urlMatch = CREDENTIALED_URL.exec(line);
+  const urlMatch = CREDENTIALED_URL.exec(normalizedLine);
   if (urlMatch && !looksLikePlaceholder(urlMatch[1])) {
     const hostname = urlMatch[2].replace(/:\d+$/, '').toLowerCase();
     if (hostname !== 'localhost' && hostname !== '127.0.0.1' && hostname !== '[::1]') {
@@ -234,7 +236,7 @@ export function scanAddedLines(diffText) {
   let currentLine = 0;
   let inHunk = false;
 
-  for (const rawLine of String(diffText).split('\n')) {
+  for (const rawLine of String(diffText).split(/\r?\n/)) {
     if (rawLine.startsWith('diff --git ')) {
       currentFile = null;
       currentLine = 0;
@@ -297,14 +299,36 @@ function runGit(root, args, env = process.env) {
 }
 
 export function checkStagedSecrets({ root = DEFAULT_ROOT, range = null, env = process.env } = {}) {
-  const scopeArgs = range ? [range] : ['--cached'];
-  const changed = runGit(
-    root,
-    ['-c', 'core.quotePath=false', 'diff', ...scopeArgs, '--name-only', '--diff-filter=ACMR', '-z'],
-    env
-  )
-    .split('\0')
-    .filter(Boolean);
+  const changedRaw = range
+    ? runGit(
+        root,
+        [
+          '-c',
+          'core.quotePath=false',
+          'log',
+          '--name-only',
+          '--diff-filter=ACMR',
+          '--no-renames',
+          '--format=',
+          '-z',
+          range,
+        ],
+        env
+      )
+    : runGit(
+        root,
+        [
+          '-c',
+          'core.quotePath=false',
+          'diff',
+          '--cached',
+          '--name-only',
+          '--diff-filter=ACMR',
+          '-z',
+        ],
+        env
+      );
+  const changed = [...new Set(changedRaw.split('\0').filter(Boolean))];
 
   const findings = [];
   for (const file of changed) {
@@ -320,20 +344,38 @@ export function checkStagedSecrets({ root = DEFAULT_ROOT, range = null, env = pr
   }
 
   if (changed.length > 0) {
-    const diffText = runGit(
-      root,
-      [
-        '-c',
-        'core.quotePath=false',
-        'diff',
-        ...scopeArgs,
-        '--unified=0',
-        '--no-color',
-        '--no-ext-diff',
-        '--diff-filter=ACMR',
-      ],
-      env
-    );
+    const diffText = range
+      ? runGit(
+          root,
+          [
+            '-c',
+            'core.quotePath=false',
+            'log',
+            '-p',
+            '--no-renames',
+            '--no-color',
+            '--no-ext-diff',
+            '--unified=0',
+            '--diff-filter=ACMR',
+            '--format=',
+            range,
+          ],
+          env
+        )
+      : runGit(
+          root,
+          [
+            '-c',
+            'core.quotePath=false',
+            'diff',
+            '--cached',
+            '--unified=0',
+            '--no-color',
+            '--no-ext-diff',
+            '--diff-filter=ACMR',
+          ],
+          env
+        );
     findings.push(...scanAddedLines(diffText));
   }
 

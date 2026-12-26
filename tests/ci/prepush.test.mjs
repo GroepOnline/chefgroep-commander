@@ -184,11 +184,15 @@ test('testEnv isolates the suite from host telemetry and APM injection', () => {
   );
 });
 
-test('parsePushLine only accepts a real remote pre-image', () => {
+test('parsePushLine only accepts a real remote pre-image (SHA-1 and SHA-256)', () => {
   const sha = 'a'.repeat(40);
   const zero = '0'.repeat(40);
+  const sha256 = 'f'.repeat(64);
+  const zero256 = '0'.repeat(64);
   assert.equal(parsePushLine(`refs/heads/x ${sha} refs/heads/x ${sha}`), sha);
   assert.equal(parsePushLine(`refs/heads/x ${sha} refs/heads/x ${zero}`), null);
+  assert.equal(parsePushLine(`refs/heads/x ${sha256} refs/heads/x ${sha256}`), sha256);
+  assert.equal(parsePushLine(`refs/heads/x ${sha256} refs/heads/x ${zero256}`), null);
   assert.equal(parsePushLine(''), null);
   assert.equal(parsePushLine('not a push line'), null);
 });
@@ -250,7 +254,7 @@ test('prepush fails closed when mergeBase returns null', () => {
   );
 });
 
-test('parsePushStdin extracts pushed non-zero local SHAs and remote pre-image', () => {
+test('parsePushStdin extracts paired local/remote SHAs for SHA-1 and SHA-256', () => {
   const localA = 'a'.repeat(40);
   const localB = 'b'.repeat(40);
   const remoteA = 'c'.repeat(40);
@@ -263,10 +267,32 @@ test('parsePushStdin extracts pushed non-zero local SHAs and remote pre-image', 
     ].join('\n')
   );
   assert.deepEqual(parsed, {
+    targets: [
+      { localSha: localA, remotePre: remoteA },
+      { localSha: localB, remotePre: null },
+    ],
     localTargets: [localA, localB],
     remotePre: remoteA,
   });
-  assert.deepEqual(parsePushStdin(''), { localTargets: [], remotePre: null });
+  assert.deepEqual(parsePushStdin(''), { targets: [], localTargets: [], remotePre: null });
+
+  const local256 = '1'.repeat(64);
+  const remote256 = '2'.repeat(64);
+  const zero256 = '0'.repeat(64);
+  const parsed256 = parsePushStdin(
+    [
+      `refs/heads/sha256-a ${local256} refs/heads/sha256-a ${remote256}`,
+      `refs/heads/sha256-new ${local256} refs/heads/sha256-new ${zero256}`,
+    ].join('\n')
+  );
+  assert.deepEqual(parsed256, {
+    targets: [
+      { localSha: local256, remotePre: remote256 },
+      { localSha: local256, remotePre: null },
+    ],
+    localTargets: [local256, local256],
+    remotePre: remote256,
+  });
 });
 
 test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
@@ -326,6 +352,18 @@ test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
   assert.ok(
     ranCmds.some(
       (cmd) =>
+        cmd[0] === 'node' &&
+        cmd[1] === 'scripts/check-merge-integrity.mjs' &&
+        cmd[2] === '--head' &&
+        cmd[3] === otherSha &&
+        cmd[4] === '--pre' &&
+        cmd[5] === remoteSha
+    ),
+    'merge-integrity must check the pushed non-HEAD commit against its matching remote pre-image'
+  );
+  assert.ok(
+    ranCmds.some(
+      (cmd) =>
         cmd[0] === 'git' &&
         cmd[1] === 'diff' &&
         cmd[2] === '--check' &&
@@ -344,6 +382,39 @@ test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
     ),
     'branch-secrets must scan base..pushedSha'
   );
+
+  // Pushing multiple branches checks merge-integrity for each target with its own remotePre.
+  const secondSha = '4'.repeat(40);
+  const secondRemote = '5'.repeat(40);
+  const zeroSha = '0'.repeat(40);
+  const thirdSha = '6'.repeat(40);
+  ranCmds.length = 0;
+  const multiGitStub = (args) => {
+    if (args[0] === 'merge-base' && args[2] === 'origin/main') {
+      return { status: 0, stdout: `${baseSha}\n` };
+    }
+    if (args[0] === 'diff' && args[1] === '--name-only') {
+      return { status: 0, stdout: 'README.md\n' };
+    }
+    return { status: 1, stdout: '' };
+  };
+  const multiExit = main([], {
+    gitFn: multiGitStub,
+    recordFn: () => undefined,
+    pushText: [
+      `refs/heads/other ${otherSha} refs/heads/other ${remoteSha}`,
+      `refs/heads/second ${secondSha} refs/heads/second ${secondRemote}`,
+      `refs/heads/fresh ${thirdSha} refs/heads/fresh ${zeroSha}`,
+    ].join('\n'),
+    runFn: runStub,
+  });
+  assert.equal(multiExit, 0);
+  const mergeChecks = ranCmds.filter((cmd) => cmd[1] === 'scripts/check-merge-integrity.mjs');
+  assert.deepEqual(mergeChecks, [
+    ['node', 'scripts/check-merge-integrity.mjs', '--head', otherSha, '--pre', remoteSha],
+    ['node', 'scripts/check-merge-integrity.mjs', '--head', secondSha, '--pre', secondRemote],
+    ['node', 'scripts/check-merge-integrity.mjs', '--head', thirdSha],
+  ]);
 
   // Also supports explicit --target <sha> CLI argument.
   ranCmds.length = 0;

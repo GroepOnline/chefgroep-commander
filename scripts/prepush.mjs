@@ -156,7 +156,7 @@ function record(entries) {
   appendFileSync(path.join(dir, 'prepush-failures.jsonl'), lines);
 }
 
-const SHA_RE = /^[0-9a-f]{40}$/;
+const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const ZERO_SHA_RE = /^0+$/;
 
 function validSha(sha) {
@@ -173,22 +173,26 @@ export function parsePushLine(line) {
 }
 
 export function parsePushStdin(text) {
-  const localTargets = [];
-  let remotePre = null;
-  for (const rawLine of String(text).split('\n')) {
+  const targets = [];
+  const seen = new Set();
+  for (const rawLine of String(text).split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!trimmed) continue;
     const parts = trimmed.split(/\s+/);
     const localSha = validSha(parts[1] ?? '');
-    const remoteSha = validSha(parts[3] ?? '');
-    if (localSha && !localTargets.includes(localSha)) {
-      localTargets.push(localSha);
-    }
-    if (!remotePre && remoteSha) {
-      remotePre = remoteSha;
+    if (!localSha) continue;
+    const remotePre = validSha(parts[3] ?? '');
+    const key = `${localSha}:${remotePre ?? ''}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      targets.push({ localSha, remotePre });
     }
   }
-  return { localTargets, remotePre };
+  return {
+    targets,
+    localTargets: targets.map((t) => t.localSha),
+    remotePre: targets.find((t) => t.remotePre)?.remotePre ?? null,
+  };
 }
 
 function readPushStdin() {
@@ -221,21 +225,27 @@ export function buildChecks({
   remotePre = null,
   tests = null,
 } = {}) {
-  const scanTargets = Array.isArray(targets) && targets.length > 0 ? targets : [{ base, target }];
+  const scanTargets =
+    Array.isArray(targets) && targets.length > 0 ? targets : [{ base, target, remotePre }];
   if (scanTargets.some((entry) => !entry?.base || !entry.target)) {
     throw new Error(
       'prepush: cannot build branch checks without a resolvable merge-base (origin/main or main)'
     );
   }
-  const checks = [
-    {
+  const checks = [];
+  for (const entry of scanTargets) {
+    const entryPre = entry.remotePre !== undefined ? entry.remotePre : remotePre;
+    checks.push({
       cls: 'quality/merge-integrity',
       cmd: [
         'node',
         'scripts/check-merge-integrity.mjs',
-        ...(remotePre ? ['--pre', remotePre] : []),
+        ...(entry.target !== 'HEAD' ? ['--head', entry.target] : []),
+        ...(entryPre ? ['--pre', entryPre] : []),
       ],
-    },
+    });
+  }
+  checks.push(
     { cls: 'pr-policy/tests', cmd: ['node', '--test', '.github/scripts/pr-policy.test.mjs'] },
     { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
@@ -252,8 +262,8 @@ export function buildChecks({
     {
       cls: 'readiness/version-tag-ownership',
       cmd: ['node', 'scripts/ci/release-tag-ownership.mjs'],
-    },
-  ];
+    }
+  );
   for (const entry of scanTargets) {
     checks.push(
       { cls: 'quality/patch-hygiene', cmd: ['git', 'diff', '--check', entry.base, entry.target] },
@@ -283,16 +293,19 @@ export function main(
   const all = argv.includes('--all');
   const cliTargets = parseTargetArgs(argv);
   const pushInfo = parsePushStdin(pushText === undefined ? readPushStdin() : pushText);
-  const remotePre = pushInfo.remotePre;
-  const targetRefs =
+  const targetEntries =
     cliTargets.length > 0
-      ? cliTargets
-      : pushInfo.localTargets.length > 0
-        ? pushInfo.localTargets
-        : ['HEAD'];
-  const scanTargets = targetRefs.map((target) => ({
-    target,
-    base: mergeBase(gitFn, target),
+      ? cliTargets.map((target) => ({ target, remotePre: null }))
+      : pushInfo.targets.length > 0
+        ? pushInfo.targets.map((entry) => ({
+            target: entry.localSha,
+            remotePre: entry.remotePre,
+          }))
+        : [{ target: 'HEAD', remotePre: null }];
+  const scanTargets = targetEntries.map((entry) => ({
+    target: entry.target,
+    remotePre: entry.remotePre,
+    base: mergeBase(gitFn, entry.target),
   }));
   const allBasesResolved = scanTargets.every((entry) => Boolean(entry.base));
   let changed = null;
@@ -322,7 +335,7 @@ export function main(
     recordFn(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
     return 1;
   }
-  const checks = buildChecks({ targets: scanTargets, remotePre, tests });
+  const checks = buildChecks({ targets: scanTargets, tests });
   const failed = [];
   for (const check of checks) {
     console.error(`prepush: ${check.cls} -> ${check.cmd.join(' ').slice(0, 120)}`);

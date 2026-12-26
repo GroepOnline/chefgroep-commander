@@ -330,3 +330,90 @@ test('checkStagedSecrets supports --range scanning for pre-push branch parity', 
   assert.equal(res.ok, false);
   assert.ok(res.findings.some((f) => f.rule === 'npm-token' && f.file === 'publish.sh'));
 });
+
+test('scanAddedLines and scanLine detect env secret assignments on CRLF lines', () => {
+  const crlfSecret = ['DB_PASSWORD=', 'v9X2mQ7kL4pR8wZ1nB6tY3cH'].join('');
+  assert.ok(
+    scanLine(`${crlfSecret}\r`).some((h) => h.rule === 'env-secret-assignment'),
+    'scanLine must match CRLF env secret assignment'
+  );
+
+  const diff = [
+    'diff --git a/config/runtime.env.template b/config/runtime.env.template',
+    'index 1111111..2222222 100644',
+    '--- a/config/runtime.env.template',
+    '+++ b/config/runtime.env.template',
+    '@@ -1,0 +1,2 @@',
+    '+PORT=3000',
+    `+${crlfSecret}`,
+  ].join('\r\n');
+
+  const findings = scanAddedLines(diff);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].file, 'config/runtime.env.template');
+  assert.equal(findings[0].line, 2);
+  assert.equal(findings[0].rule, 'env-secret-assignment');
+});
+
+test('scanLine detects env secrets with embedded # or quoted spaces without false positives', () => {
+  const hashSecret = ['DB_PASSWORD=', 'Ab12#xyz9876543210'].join('');
+  const hashSecretWithComment = ['DB_PASSWORD=', 'Ab12#xyz9876543210 # prod password'].join('');
+  const quotedSpaces = ['API_SECRET="', 'my secret value with spaces 1234"'].join('');
+  const singleQuoted = ["API_SECRET='", "my secret # with spaces 1234' # comment"].join('');
+
+  assert.ok(
+    scanLine(hashSecret).some((h) => h.rule === 'env-secret-assignment'),
+    'unquoted env secret containing # must be flagged'
+  );
+  assert.ok(
+    scanLine(hashSecretWithComment).some((h) => h.rule === 'env-secret-assignment'),
+    'unquoted env secret containing # followed by inline comment must be flagged'
+  );
+  assert.ok(
+    scanLine(quotedSpaces).some((h) => h.rule === 'env-secret-assignment'),
+    'double-quoted env secret containing spaces must be flagged'
+  );
+  assert.ok(
+    scanLine(singleQuoted).some((h) => h.rule === 'env-secret-assignment'),
+    'single-quoted env secret containing # and spaces must be flagged'
+  );
+
+  // Empty values, placeholders, and short values with long inline comments must NOT false-positive.
+  assert.deepEqual(scanLine('API_SECRET=""'), []);
+  assert.deepEqual(scanLine('API_SECRET="                "'), []);
+  assert.deepEqual(scanLine('API_SECRET="example_placeholder_value_here"'), []);
+  assert.deepEqual(scanLine('API_SECRET= # TODO: set this in production environment'), []);
+  assert.deepEqual(scanLine('DB_PASSWORD=short # this is a long inline comment'), []);
+});
+
+test('checkStagedSecrets range mode blocks secrets added in an earlier commit and removed later', (t) => {
+  const dir = initRepo(t);
+  fs.writeFileSync(path.join(dir, 'README.md'), '# demo\n');
+  git(dir, ['add', 'README.md']);
+  git(dir, ['commit', '-m', 'base']);
+  const baseSha = git(dir, ['rev-parse', 'HEAD']).trim();
+
+  // Commit 1 introduces a secret line and a forbidden .env file.
+  const leaked = ['ghp', '_', 'R9s8T7u6V5w4'.repeat(3)].join('');
+  fs.writeFileSync(path.join(dir, 'app.mjs'), `export const token = '${leaked}';\n`);
+  fs.writeFileSync(path.join(dir, '.env'), 'PORT=3000\n');
+  git(dir, ['add', 'app.mjs', '.env']);
+  git(dir, ['commit', '-m', 'accidentally add secret']);
+
+  // Commit 2 removes both the secret line and the .env file.
+  fs.writeFileSync(path.join(dir, 'app.mjs'), 'export const ok = true;\n');
+  fs.rmSync(path.join(dir, '.env'));
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '-m', 'remove secret']);
+
+  const res = checkStagedSecrets({ root: dir, range: `${baseSha}..HEAD` });
+  assert.equal(res.ok, false);
+  assert.ok(
+    res.findings.some((f) => f.rule === 'github-token' && f.file === 'app.mjs'),
+    'secret added in earlier commit must still be flagged in range mode'
+  );
+  assert.ok(
+    res.findings.some((f) => f.rule === 'forbidden-env-file' && f.file === '.env'),
+    'forbidden .env file added in earlier commit must still be flagged in range mode'
+  );
+});

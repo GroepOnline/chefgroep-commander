@@ -146,3 +146,24 @@ test('missing upstream is a no-op', (t) => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /no upstream/);
 });
+
+test('--head checks an explicit non-HEAD commit against its matching --pre', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  f.git('checkout', '-q', '-b', 'other');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours');
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.write('a.txt', 'base\n');
+  f.write('d.txt', 'unrelated\n');
+  const rewritten = f.commit('reverted on other');
+
+  // Switch HEAD back to main so HEAD != other.
+  f.git('checkout', '-q', 'main');
+
+  const result = f.run(pre, '--head', rewritten);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /LOST a\.txt/);
+  assert.equal(f.run(pre, '--head', rewritten, '--allow', 'a.txt').status, 0);
+});

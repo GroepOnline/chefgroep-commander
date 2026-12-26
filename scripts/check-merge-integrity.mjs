@@ -21,14 +21,18 @@ import { execFileSync } from 'node:child_process';
 const args = process.argv.slice(2);
 const allow = new Set();
 let pre = null;
+let headRef = 'HEAD';
 let strict = false;
 
 for (let i = 0; i < args.length; i += 1) {
   if (args[i] === '--pre') pre = args[++i];
+  else if (args[i] === '--head') headRef = args[++i];
   else if (args[i] === '--allow') allow.add(args[++i]);
   else if (args[i] === '--strict') strict = true;
   else if (args[i] === '--help' || args[i] === '-h') {
-    console.log('usage: check-merge-integrity.mjs [--pre <ref>] [--allow <path>]... [--strict]');
+    console.log(
+      'usage: check-merge-integrity.mjs [--pre <ref>] [--head <ref>] [--allow <path>]... [--strict]'
+    );
     process.exit(0);
   } else {
     console.error(`check-merge-integrity: unknown argument ${args[i]}`);
@@ -65,7 +69,7 @@ function branch() {
   }
 }
 
-if (!pre) {
+if (!pre && headRef === 'HEAD') {
   const name = branch();
   // Prefer the remote-tracking ref: a `push -u HEAD:refs/heads/x` can leave
   // `@{upstream}` pointing at a local ref, which would silently skip the check.
@@ -79,9 +83,9 @@ if (!preOid) {
   process.exit(0);
 }
 
-const head = resolve('HEAD');
+const head = headRef ? resolve(headRef) : null;
 if (!head) {
-  console.error('merge-integrity: HEAD does not resolve');
+  console.error(`merge-integrity: ${headRef || 'HEAD'} does not resolve`);
   process.exit(2);
 }
 if (head === preOid) {
