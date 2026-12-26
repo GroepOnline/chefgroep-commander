@@ -147,6 +147,102 @@ test('missing upstream is a no-op', (t) => {
   assert.match(result.stdout, /no upstream/);
 });
 
+test('--head checks an explicit non-HEAD commit against its matching --pre', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+  f.git('checkout', '-q', '-b', 'other');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours');
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.write('a.txt', 'base\n');
+  f.write('d.txt', 'unrelated\n');
+  const rewritten = f.commit('reverted on other');
+
+  // Switch HEAD back to main and commit a.txt = 'ours\n' so HEAD matches pre
+  // (and would PASS if checked), while rewritten (--head) has a.txt = 'base\n'.
+  f.git('checkout', '-q', 'main');
+  f.write('a.txt', 'ours\n');
+  f.commit('ours on main');
+
+  assert.equal(f.run(pre).status, 0, 'HEAD itself matches pre and must pass');
+
+  const result = f.run(pre, '--head', rewritten);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /LOST a\.txt/);
+  assert.equal(f.run(pre, '--head', rewritten, '--allow', 'a.txt').status, 0);
+});
+
+test('--head without --pre handles new-branch SHAs, branch upstreams, and invalid refs', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  const base = f.commit('base');
+
+  // New-branch push with raw commit SHA and no --pre is a valid no-op.
+  const noUpstream = spawnSync(process.execPath, [script, '--head', base], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(noUpstream.status, 0, noUpstream.stderr);
+  assert.match(noUpstream.stdout, /no upstream/);
+
+  // Invalid --head ref fails closed even without --pre.
+  const invalidHead = spawnSync(process.execPath, [script, '--head', 'does-not-exist'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(invalidHead.status, 2);
+  assert.match(invalidHead.stderr, /does not resolve/);
+
+  // Explicit --pre ref that does not resolve fails closed.
+  const invalidPre = spawnSync(process.execPath, [script, '--pre', 'does-not-exist'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(invalidPre.status, 2);
+  assert.match(invalidPre.stderr, /does not resolve/);
+
+  // Local branch name passed via --head without --pre resolves its own remote-tracking ref.
+  f.git('checkout', '-q', '-b', 'feature');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours');
+  f.git('update-ref', 'refs/remotes/origin/feature', pre);
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.write('a.txt', 'base\n');
+  f.write('d.txt', 'unrelated\n');
+  f.commit('reverted on feature');
+  f.git('checkout', '-q', 'main');
+
+  const branchCheck = spawnSync(process.execPath, [script, '--head', 'feature'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(branchCheck.status, 1);
+  assert.match(branchCheck.stderr, /LOST a\.txt/);
+});
+
+test('--help usage matches optional --pre/--head flags and rejects missing flag values', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+
+  const help = spawnSync(process.execPath, [script, '--help'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /\[--pre <ref>\] \[--head <ref>\]/);
+
+  for (const flag of ['--head', '--pre', '--allow']) {
+    const missing = spawnSync(process.execPath, [script, flag], {
+      cwd: f.dir,
+      encoding: 'utf8',
+    });
+    assert.equal(missing.status, 2, `${flag} without value must exit 2`);
+    assert.match(missing.stderr, new RegExp(`${flag} requires a value`));
+  }
+});
+
 test('running outside a Git work tree fails closed with status 2', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'merge-integrity-nogit-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

@@ -98,7 +98,24 @@ install_gh() {
   [[ "$("$BIN_DIR/gh" --version | head -n1)" == "gh version ${version} "* ]]
 }
 
-[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|jq|gh [...]" >&2; exit 2; }
+install_cargo_audit() {
+  local version=0.23.0 archive tmp target checksum asset_id
+  case "$(uname -m)" in
+    x86_64) target=x86_64-unknown-linux-gnu; checksum=b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59; asset_id=731640338 ;;
+    aarch64) target=aarch64-unknown-linux-gnu; checksum=00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8; asset_id=731640864 ;;
+    *) echo 'unsupported cargo-audit tool architecture' >&2; return 1 ;;
+  esac
+  archive="cargo-audit-${target}-v${version}.tgz"
+  tmp="$(mktemp -d)"
+  fetch "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v${version}/${archive}" \
+    "$tmp/$archive" "$checksum" "https://api.github.com/repos/rustsec/rustsec/releases/assets/${asset_id}"
+  tar -xzf "$tmp/$archive" -C "$tmp"
+  install -m 0755 "$tmp/cargo-audit-${target}-v${version}/cargo-audit" "$BIN_DIR/cargo-audit"
+  rm -rf "$tmp"
+  [[ "$("$BIN_DIR/cargo-audit" --version)" == "cargo-audit ${version}" ]]
+}
+
+[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|jq|gh|cargo-audit [...]" >&2; exit 2; }
 for tool in "$@"; do
   case "$tool" in
     actionlint) install_actionlint ;;
@@ -106,6 +123,7 @@ for tool in "$@"; do
     zizmor) install_zizmor ;;
     jq) install_jq ;;
     gh) install_gh ;;
+    cargo-audit) install_cargo_audit ;;
     *) echo "unsupported CI tool: $tool" >&2; exit 2 ;;
   esac
 done
