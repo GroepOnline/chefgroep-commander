@@ -69,6 +69,15 @@ function branch() {
   }
 }
 
+if (!pre && headRef !== 'HEAD') {
+  if (!headRef) {
+    console.error('merge-integrity: --head requires a <ref> argument');
+    process.exit(2);
+  }
+  console.error('merge-integrity: --pre <ref> is required when specifying a non-HEAD --head <ref>');
+  process.exit(2);
+}
+
 if (!pre && headRef === 'HEAD') {
   const name = branch();
   // Prefer the remote-tracking ref: a `push -u HEAD:refs/heads/x` can leave

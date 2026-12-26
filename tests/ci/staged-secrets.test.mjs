@@ -417,3 +417,48 @@ test('checkStagedSecrets range mode blocks secrets added in an earlier commit an
     'forbidden .env file added in earlier commit must still be flagged in range mode'
   );
 });
+
+test('checkStagedSecrets range mode catches secrets and forbidden files introduced in merge commits', (t) => {
+  const dir = initRepo(t);
+  fs.writeFileSync(path.join(dir, 'config.mjs'), 'export const mode = "base";\n');
+  git(dir, ['add', 'config.mjs']);
+  git(dir, ['commit', '-m', 'base']);
+  const baseSha = git(dir, ['rev-parse', 'HEAD']).trim();
+
+  git(dir, ['checkout', '-b', 'feature']);
+  fs.writeFileSync(path.join(dir, 'config.mjs'), 'export const mode = "feature";\n');
+  git(dir, ['add', 'config.mjs']);
+  git(dir, ['commit', '-m', 'feature change']);
+
+  git(dir, ['checkout', 'main']);
+  fs.writeFileSync(path.join(dir, 'config.mjs'), 'export const mode = "main";\n');
+  git(dir, ['add', 'config.mjs']);
+  git(dir, ['commit', '-m', 'main change']);
+
+  // Trigger a merge conflict and resolve it by introducing both a secret line and a forbidden .env file.
+  const mergeAttempt = spawnSync('git', ['merge', '--no-commit', '--no-ff', 'feature'], {
+    cwd: dir,
+    encoding: 'utf8',
+  });
+  assert.notEqual(mergeAttempt.status, 0, 'expected merge conflict');
+
+  const leaked = ['ghp', '_', 'M9n8B7v6C5x4'.repeat(3)].join('');
+  fs.writeFileSync(
+    path.join(dir, 'config.mjs'),
+    `export const mode = "merged";\nexport const token = '${leaked}';\n`
+  );
+  fs.writeFileSync(path.join(dir, '.env'), 'PORT=3000\n');
+  git(dir, ['add', 'config.mjs', '.env']);
+  git(dir, ['commit', '-m', 'resolve merge conflict']);
+
+  const res = checkStagedSecrets({ root: dir, range: `${baseSha}..HEAD` });
+  assert.equal(res.ok, false);
+  assert.ok(
+    res.findings.some((f) => f.rule === 'github-token' && f.file === 'config.mjs'),
+    'secret added during merge conflict resolution must be flagged in range mode'
+  );
+  assert.ok(
+    res.findings.some((f) => f.rule === 'forbidden-env-file' && f.file === '.env'),
+    'forbidden .env file added in merge commit must be flagged in range mode'
+  );
+});

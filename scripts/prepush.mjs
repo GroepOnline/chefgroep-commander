@@ -235,15 +235,17 @@ export function buildChecks({
   const checks = [];
   for (const entry of scanTargets) {
     const entryPre = entry.remotePre !== undefined ? entry.remotePre : remotePre;
-    checks.push({
-      cls: 'quality/merge-integrity',
-      cmd: [
-        'node',
-        'scripts/check-merge-integrity.mjs',
-        ...(entry.target !== 'HEAD' ? ['--head', entry.target] : []),
-        ...(entryPre ? ['--pre', entryPre] : []),
-      ],
-    });
+    if (entry.target === 'HEAD' || entryPre) {
+      checks.push({
+        cls: 'quality/merge-integrity',
+        cmd: [
+          'node',
+          'scripts/check-merge-integrity.mjs',
+          ...(entry.target !== 'HEAD' ? ['--head', entry.target] : []),
+          ...(entryPre ? ['--pre', entryPre] : []),
+        ],
+      });
+    }
   }
   checks.push(
     { cls: 'pr-policy/tests', cmd: ['node', '--test', '.github/scripts/pr-policy.test.mjs'] },

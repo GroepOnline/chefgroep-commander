@@ -159,11 +159,28 @@ test('--head checks an explicit non-HEAD commit against its matching --pre', (t)
   f.write('d.txt', 'unrelated\n');
   const rewritten = f.commit('reverted on other');
 
-  // Switch HEAD back to main so HEAD != other.
+  // Switch HEAD back to main and commit a.txt = 'ours\n' so HEAD matches pre
+  // (and would PASS if checked), while rewritten (--head) has a.txt = 'base\n'.
   f.git('checkout', '-q', 'main');
+  f.write('a.txt', 'ours\n');
+  f.commit('ours on main');
+
+  assert.equal(f.run(pre).status, 0, 'HEAD itself matches pre and must pass');
 
   const result = f.run(pre, '--head', rewritten);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /LOST a\.txt/);
   assert.equal(f.run(pre, '--head', rewritten, '--allow', 'a.txt').status, 0);
+});
+
+test('--head with a non-HEAD ref without --pre fails closed', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  const base = f.commit('base');
+  const result = spawnSync(process.execPath, [script, '--head', base], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /--pre/);
 });
