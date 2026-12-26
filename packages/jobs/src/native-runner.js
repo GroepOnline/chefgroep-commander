@@ -97,10 +97,46 @@ export async function runWithCommanderdClient({
   if (!prepared?.command && !prepared?.executable)
     throw new Error('prepared command or executable is required');
   const startedAt = Date.now();
-  await client.spawn(prepared);
+  const spawned = await client.spawn(prepared);
+  const toResult = (snapshot, waitReason) =>
+    runResultFromNative(snapshot, {
+      waitReason,
+      durationMs: Date.now() - startedAt,
+      cwd: prepared.cwd,
+      host,
+      auditStore,
+      principal,
+    });
   try {
     if (prepared.stdin != null) await client.writeStdin(prepared.job_id, prepared.stdin);
-    await client.closeStdin(prepared.job_id);
+    const afterClose = await client.closeStdin(prepared.job_id);
+    const initialSnapshot = afterClose || spawned;
+    if (initialSnapshot && initialSnapshot.state !== 'running') {
+      client.clearTerminalEvent?.(prepared.job_id);
+      return toResult(initialSnapshot, 'exit');
+    }
+    const useEvents =
+      typeof client.waitForExit === 'function' &&
+      (typeof client.supportsExitEvents !== 'function' || client.supportsExitEvents());
+    if (useEvents) {
+      const remainingMs = timeoutMs - (Date.now() - startedAt);
+      if (remainingMs <= 0) {
+        const cancelled = await client.cancel(prepared.job_id);
+        client.clearTerminalEvent?.(prepared.job_id);
+        return toResult(cancelled, 'timeout');
+      }
+      try {
+        const snapshot = await client.waitForExit(prepared.job_id, { timeoutMs: remainingMs });
+        return toResult(snapshot, 'exit');
+      } catch (waitError) {
+        if (waitError?.code === 'JOB_WAIT_TIMEOUT') {
+          const cancelled = await client.cancel(prepared.job_id);
+          client.clearTerminalEvent?.(prepared.job_id);
+          return toResult(cancelled, 'timeout');
+        }
+        throw waitError;
+      }
+    }
     for (;;) {
       const snapshot = await client.snapshot(prepared.job_id);
       const durationMs = Date.now() - startedAt;
@@ -116,19 +152,13 @@ export async function runWithCommanderdClient({
       }
       if (durationMs >= timeoutMs) {
         const cancelled = await client.cancel(prepared.job_id);
-        return runResultFromNative(cancelled, {
-          waitReason: 'timeout',
-          durationMs: Date.now() - startedAt,
-          cwd: prepared.cwd,
-          host,
-          auditStore,
-          principal,
-        });
+        return toResult(cancelled, 'timeout');
       }
       await new Promise((resolve) => setTimeout(resolve, Math.max(1, pollMs)));
     }
   } catch (error) {
-    // spawn succeeded, so a stalled snapshot (or stdin) must not leave the
+    client.clearTerminalEvent?.(prepared.job_id);
+    // spawn succeeded, so a stalled wait/snapshot (or stdin) must not leave the
     // native job running after the caller sees a rejection.
     try {
       await client.cancel(prepared.job_id, {

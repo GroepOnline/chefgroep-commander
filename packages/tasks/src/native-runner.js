@@ -109,17 +109,20 @@ export class NativeTaskRunner {
       startedAt: Date.now(),
       budgetMs,
       waiter: null,
+      abortWait: null,
     };
     this.tasks.set(request.task_id, meta);
     let spawned = false;
+    let initialSnapshot = null;
     try {
-      await this.client.spawn(prepared);
+      const spawnedSnapshot = await this.client.spawn(prepared);
       spawned = true;
       // machine.task invocations are noninteractive: a CLI such as `codex
       // exec` can wait for EOF after it has received its argv prompt. Close
       // only this native child's stdin; machine.run retains its explicit
       // writeStdin/closeStdin lifecycle in the jobs runner.
-      await this.client.closeStdin(prepared.job_id);
+      const afterClose = await this.client.closeStdin(prepared.job_id);
+      initialSnapshot = afterClose || spawnedSnapshot;
     } catch (error) {
       meta.error = error instanceof Error ? error.message : String(error);
       if (spawned) {
@@ -132,48 +135,140 @@ export class NativeTaskRunner {
       }
       try {
         await this._record(meta, 'failed', meta.error);
-      } catch {}
+      } catch {
+        // Preserve the initiating start failure if ledger recording fails.
+      }
       return this._snapshot(meta);
     }
-    // The child is now owned by the supervisor. Poll it regardless of whether
+    // The child is now owned by the supervisor. Watch it regardless of whether
     // the running-state ledger write succeeds; otherwise a throwing _record
     // would leave a live agent process with nobody watching it to completion.
     try {
       await this._record(meta, 'running');
-    } catch {}
-    meta.waiter = this._watch(meta);
+    } catch {
+      // Continue watching the live child even if the running ledger write fails.
+    }
+    meta.waiter = this._watch(meta, initialSnapshot);
     return this._snapshot(meta);
   }
 
-  async _watch(meta) {
+  async _handleDeadline(meta, deadlineMs) {
+    const reason =
+      meta.budgetMs != null &&
+      deadlineMs === meta.budgetMs &&
+      meta.budgetMs < meta.request.timeout_ms
+        ? 'budget'
+        : 'timeout';
+    try {
+      const snapshot = await this.client.cancel(meta.job_id);
+      this.client.clearTerminalEvent?.(meta.job_id);
+      if (meta.cancelled) return;
+      meta.finalResult = runResultFromNative(snapshot, {
+        waitReason: 'timeout',
+        durationMs: Date.now() - meta.startedAt,
+        cwd: meta.request.cwd,
+        host: this.supervisor.host,
+      });
+      meta.error = reason;
+      await this._record(meta, 'failed', reason);
+    } catch (error) {
+      if (!meta.cancelled) {
+        meta.error = error instanceof Error ? error.message : String(error);
+      }
+    }
+  }
+
+  async _handleWatchError(meta, error) {
+    let lost = false;
+    try {
+      const runtime = await this.client.runtime();
+      const task = runtime.tasks?.find((item) => item.task_id === meta.request.task_id);
+      if (task?.state === 'lost') {
+        meta.error = task.reason || 'native task lost after commanderd restart';
+        lost = true;
+      }
+    } catch {
+      // Supervisor may be unavailable; fall back to the wait error below.
+    }
+    if (!meta.error) meta.error = error instanceof Error ? error.message : String(error);
+    if (!lost) {
+      try {
+        await this._record(meta, 'failed', meta.error);
+      } catch {
+        // Preserve the original failure when ledger persistence is also unavailable.
+      }
+    }
+  }
+
+  async _completeFromSnapshot(meta, snapshot) {
+    const result = runResultFromNative(snapshot, {
+      durationMs: Date.now() - meta.startedAt,
+      cwd: meta.request.cwd,
+      host: this.supervisor.host,
+    });
+    meta.finalResult = result;
+    const status = statusFromRunResult(result);
+    await this._record(meta, status, status === 'failed' ? 'native_process_failed' : null);
+  }
+
+  async _watchWithEvents(meta, deadlineMs, initialSnapshot) {
+    if (meta.cancelled || meta.finalResult || meta.error) return this._snapshot(meta);
+    if (initialSnapshot && initialSnapshot.state !== 'running') {
+      this.client.clearTerminalEvent?.(meta.job_id);
+      try {
+        await this._completeFromSnapshot(meta, initialSnapshot);
+      } catch (error) {
+        await this._handleWatchError(meta, error);
+      }
+      return this._snapshot(meta);
+    }
+    const remainingMs = deadlineMs - (Date.now() - meta.startedAt);
+    if (remainingMs <= 0) {
+      await this._handleDeadline(meta, deadlineMs);
+      return this._snapshot(meta);
+    }
+    const abortController = new AbortController();
+    meta.abortWait = abortController;
+    try {
+      const snapshot = await this.client.waitForExit(meta.job_id, {
+        timeoutMs: remainingMs,
+        signal: abortController.signal,
+      });
+      if (meta.cancelled) return this._snapshot(meta);
+      await this._completeFromSnapshot(meta, snapshot);
+    } catch (error) {
+      if (meta.cancelled || error?.code === 'JOB_WAIT_ABORTED') {
+        return this._snapshot(meta);
+      }
+      if (error?.code === 'JOB_WAIT_TIMEOUT') {
+        await this._handleDeadline(meta, deadlineMs);
+      } else {
+        await this._handleWatchError(meta, error);
+      }
+    } finally {
+      meta.abortWait = null;
+      this.client.clearTerminalEvent?.(meta.job_id);
+    }
+    return this._snapshot(meta);
+  }
+
+  async _watch(meta, initialSnapshot = null) {
     // Stop on whichever bound is tighter: the request timeout or the policy
     // wall-time budget captured at start. Mirrors the Node supervisor.
     const deadlineMs =
       meta.budgetMs == null
         ? meta.request.timeout_ms
         : Math.min(meta.request.timeout_ms, meta.budgetMs);
+    const useEvents =
+      typeof this.client.waitForExit === 'function' &&
+      (typeof this.client.supportsExitEvents !== 'function' || this.client.supportsExitEvents());
+    if (useEvents) {
+      return this._watchWithEvents(meta, deadlineMs, initialSnapshot);
+    }
     while (!meta.cancelled && !meta.finalResult && !meta.error) {
       const elapsed = Date.now() - meta.startedAt;
       if (elapsed >= deadlineMs) {
-        const reason =
-          meta.budgetMs != null &&
-          deadlineMs === meta.budgetMs &&
-          meta.budgetMs < meta.request.timeout_ms
-            ? 'budget'
-            : 'timeout';
-        try {
-          const snapshot = await this.client.cancel(meta.job_id);
-          meta.finalResult = runResultFromNative(snapshot, {
-            waitReason: 'timeout',
-            durationMs: Date.now() - meta.startedAt,
-            cwd: meta.request.cwd,
-            host: this.supervisor.host,
-          });
-          meta.error = reason;
-          await this._record(meta, 'failed', reason);
-        } catch (error) {
-          meta.error = error instanceof Error ? error.message : String(error);
-        }
+        await this._handleDeadline(meta, deadlineMs);
         break;
       }
       try {
@@ -191,21 +286,7 @@ export class NativeTaskRunner {
           break;
         }
       } catch (error) {
-        let lost = false;
-        try {
-          const runtime = await this.client.runtime();
-          const task = runtime.tasks?.find((item) => item.task_id === meta.request.task_id);
-          if (task?.state === 'lost') {
-            meta.error = task.reason || 'native task lost after commanderd restart';
-            lost = true;
-          }
-        } catch {}
-        if (!meta.error) meta.error = error instanceof Error ? error.message : String(error);
-        if (!lost) {
-          try {
-            await this._record(meta, 'failed', meta.error);
-          } catch {}
-        }
+        await this._handleWatchError(meta, error);
         break;
       }
       await sleep(25);
@@ -251,6 +332,8 @@ export class NativeTaskRunner {
       meta.cancelled = true;
       try {
         const snapshot = await this.client.cancel(meta.job_id);
+        meta.abortWait?.abort();
+        this.client.clearTerminalEvent?.(meta.job_id);
         meta.finalResult = runResultFromNative(snapshot, {
           waitReason: 'cancel',
           durationMs: Date.now() - meta.startedAt,
