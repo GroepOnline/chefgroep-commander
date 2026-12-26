@@ -22,13 +22,20 @@ Commands:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime
 import hashlib
 import json
 import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY_GATE_VERSION = "2.0.0"
@@ -77,7 +84,7 @@ def _is_hex_sha256(value: object) -> bool:
 def load_manifest(manifest_path: Path | None = None, *, require_file: bool = False) -> dict:
     path = manifest_path or (ROOT / MANIFEST_NAME)
     if not path.exists():
-        if require_file:
+        if require_file or manifest_path is not None:
             raise GateError(f"missing required gate manifest: {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
         return dict(DEFAULT_MANIFEST)
     try:
@@ -124,6 +131,12 @@ def load_manifest(manifest_path: Path | None = None, *, require_file: bool = Fal
     v_sha = data.get("verifier_sha256")
     if v_sha is not None and not _is_hex_sha256(v_sha):
         raise GateError("gate manifest 'verifier_sha256' must be a 64-char lowercase hex SHA-256")
+
+    for needle_key in ("pre_commit_gate_needle", "wrapper_gate_needle"):
+        if needle_key in data:
+            needle = data[needle_key]
+            if not isinstance(needle, str) or not needle.strip():
+                raise GateError(f"gate manifest {needle_key!r} must be a non-empty string")
 
     normalized = dict(data)
     normalized["ci_scripts"] = list(ci_scripts)
@@ -184,12 +197,47 @@ def load_ledger(path: Path) -> dict:
     return data
 
 
+@contextlib.contextmanager
+def ledger_lock(path: Path):
+    """Serialize concurrent read-modify-write updates to the ledger file."""
+    lock_path = path.with_name(f"{path.name}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with lock_path.open("a+", encoding="utf-8") as lock_file:
+        if fcntl is not None:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+
+
 def save_ledger(path: Path, ledger: dict) -> None:
     entries = ledger["entries"][-MAX_ENTRIES:]
     payload = {"version": LEDGER_VERSION, "entries": entries}
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(path.parent),
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_name = tmp_file.name
+            tmp_file.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
 
 def stamped_trees(ledger: dict) -> set[str]:
@@ -284,21 +332,23 @@ def cmd_record(args: argparse.Namespace) -> int:
             "  fix: git add -A   (or: git stash push --keep-index)  and rerun the gate"
         )
     tree = staged_tree()
-    ledger = load_ledger(path)
-    entries = [e for e in ledger["entries"] if not (isinstance(e, dict) and e.get("tree") == tree)]
-    entries.append(
-        {
-            "tree": tree,
-            "head": head_sha(),
-            "gate": gate_cmd,
-            "verifier_version": VERIFY_GATE_VERSION,
-            "python": ".".join(str(part) for part in sys.version_info[:3]),
-            "cwd": str(ROOT),
-            "recorded_at": utc_now(),
-        }
-    )
-    ledger["entries"] = entries[-MAX_ENTRIES:]
-    save_ledger(path, ledger)
+    head = head_sha()
+    with ledger_lock(path):
+        ledger = load_ledger(path)
+        entries = [e for e in ledger["entries"] if not (isinstance(e, dict) and e.get("tree") == tree)]
+        entries.append(
+            {
+                "tree": tree,
+                "head": head,
+                "gate": gate_cmd,
+                "verifier_version": VERIFY_GATE_VERSION,
+                "python": ".".join(str(part) for part in sys.version_info[:3]),
+                "cwd": str(ROOT),
+                "recorded_at": utc_now(),
+            }
+        )
+        ledger["entries"] = entries[-MAX_ENTRIES:]
+        save_ledger(path, ledger)
     print(f"verify-gate: stamped tree {tree[:12]} for gate '{gate_cmd}'")
     return 0
 
@@ -498,9 +548,16 @@ def _mode_is_executable(path: Path) -> bool:
 
 
 def _mentions(text: str, *needles: str) -> bool:
-    """Match shell snippets regardless of how paths and subcommands are quoted."""
-    squashed = text.replace('"', "").replace("'", "")
-    return all(needle in squashed for needle in needles)
+    """Match shell snippets regardless of how paths and subcommands are quoted.
+
+    Comment-only lines (starting with `#` after optional leading whitespace) are
+    ignored so commented-out commands cannot satisfy static wiring checks.
+    """
+    active_lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    squashed = "\n".join(active_lines).replace('"', "").replace("'", "")
+    return bool(needles) and all(
+        isinstance(needle, str) and bool(needle.strip()) and needle in squashed for needle in needles
+    )
 
 
 def cmd_self_test(args: argparse.Namespace) -> int:
@@ -581,7 +638,7 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     if installer is not None:
         installer_text = installer.read_text(encoding="utf-8")
         expect(
-            _mentions(installer_text, "core.hooksPath") and "pre-push" in installer_text,
+            _mentions(installer_text, "core.hooksPath", "pre-push"),
             f"{installer.relative_to(ROOT)} must activate tracked hooks including pre-push",
         )
 
