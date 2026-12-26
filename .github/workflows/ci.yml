@@ -209,7 +209,7 @@ jobs:
           git cat-file -e "${BASE_SHA}^{commit}"
           git diff --check "$BASE_SHA" "$HEAD_SHA"
       - name: Workflow lint
-        run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
+        run: actionlint -config-file .github/actionlint.yaml
       - name: Repository hygiene guardrail
         run: node scripts/ci/check-repo-hygiene.mjs
       - name: CodeQL SARIF upload gate
