@@ -185,3 +185,153 @@ test('live mode distinguishes a direct worker map containing a worker named "wor
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('live mode unwraps raw.workers for schemaless envelopes with object-valued sibling fields', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wrangler-hardening-schemaless-envelope-'));
+  try {
+    const policyPath = join(dir, 'policy.json');
+    writeFileSync(
+      policyPath,
+      JSON.stringify({
+        schema: 'chefgroep-cloudflare-workers-hardening/1.0',
+        workers: [
+          {
+            id: 'api',
+            name: 'api',
+            target: 'packages/api/wrangler.jsonc',
+            deployment_status: 'deployed',
+            settings: [
+              { path: 'workers_dev', value: false, allowed: [false], guard: true, why: 'disable workers.dev' },
+              { path: 'preview_urls', value: false, allowed: [false], guard: true, why: 'disable preview URLs' },
+            ],
+          },
+        ],
+      }),
+      'utf8'
+    );
+
+    const envelopeOkPath = join(dir, 'envelope-metadata.json');
+    writeFileSync(
+      envelopeOkPath,
+      JSON.stringify({
+        metadata: { account_id: '3658edc5', fetched_at: '2026-12-26T00:00:00Z' },
+        workers: {
+          api: { name: 'api', workers_dev: false, preview_urls: false },
+        },
+      }),
+      'utf8'
+    );
+    const okRes = spawnSync(
+      process.execPath,
+      [SCRIPT, '--policy', policyPath, '--live', envelopeOkPath, '--json'],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(okRes.status, 0, okRes.stdout + okRes.stderr);
+
+    const envelopeViolationPath = join(dir, 'envelope-metadata-violation.json');
+    writeFileSync(
+      envelopeViolationPath,
+      JSON.stringify({
+        metadata: { account_id: '3658edc5' },
+        workers: {
+          api: { name: 'api', workers_dev: true, preview_urls: false },
+        },
+      }),
+      'utf8'
+    );
+    const violationRes = spawnSync(
+      process.execPath,
+      [SCRIPT, '--policy', policyPath, '--live', envelopeViolationPath, '--json'],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(violationRes.status, 3, violationRes.stdout + violationRes.stderr);
+    const payload = JSON.parse(violationRes.stdout);
+    assert.equal(payload.workers[0].findings[0].path, 'workers_dev');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('policy validation rejects unknown or malformed deployment_status instead of skipping missing-worker guard', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wrangler-hardening-deployment-status-'));
+  try {
+    const emptyLivePath = join(dir, 'empty-live.json');
+    writeFileSync(emptyLivePath, JSON.stringify({ workers: {} }), 'utf8');
+
+    const invalidStatuses = ['deploed', 'live', '', null, 123];
+    for (const badStatus of invalidStatuses) {
+      const policyPath = join(dir, `policy-invalid-${String(badStatus)}.json`);
+      writeFileSync(
+        policyPath,
+        JSON.stringify({
+          schema: 'chefgroep-cloudflare-workers-hardening/1.0',
+          workers: [
+            {
+              id: 'api',
+              name: 'api',
+              target: 'packages/api/wrangler.jsonc',
+              deployment_status: badStatus,
+              settings: [
+                { path: 'workers_dev', value: false, allowed: [false], guard: true, why: 'disable workers.dev' },
+              ],
+            },
+          ],
+        }),
+        'utf8'
+      );
+      const liveRes = spawnSync(
+        process.execPath,
+        [SCRIPT, '--policy', policyPath, '--live', emptyLivePath, '--json'],
+        { cwd: ROOT, encoding: 'utf8' }
+      );
+      assert.equal(
+        liveRes.status,
+        2,
+        `expected exit 2 for deployment_status=${JSON.stringify(badStatus)}, got ${liveRes.status}\n${liveRes.stdout}\n${liveRes.stderr}`
+      );
+      assert.match(liveRes.stderr, /invalid deployment_status/);
+
+      const staticRes = spawnSync(
+        process.execPath,
+        [SCRIPT, '--policy', policyPath, '--check', '--json'],
+        { cwd: ROOT, encoding: 'utf8' }
+      );
+      assert.equal(
+        staticRes.status,
+        2,
+        `expected static exit 2 for deployment_status=${JSON.stringify(badStatus)}, got ${staticRes.status}`
+      );
+      assert.match(staticRes.stderr, /invalid deployment_status/);
+    }
+
+    for (const validNonDeployed of ['planned', 'disabled', 'archived', 'loopback_only']) {
+      const policyPath = join(dir, `policy-${validNonDeployed}.json`);
+      writeFileSync(
+        policyPath,
+        JSON.stringify({
+          schema: 'chefgroep-cloudflare-workers-hardening/1.0',
+          workers: [
+            {
+              id: 'api',
+              name: 'api',
+              target: 'packages/api/wrangler.jsonc',
+              deployment_status: validNonDeployed,
+              settings: [
+                { path: 'workers_dev', value: false, allowed: [false], guard: true, why: 'disable workers.dev' },
+              ],
+            },
+          ],
+        }),
+        'utf8'
+      );
+      const okRes = spawnSync(
+        process.execPath,
+        [SCRIPT, '--policy', policyPath, '--live', emptyLivePath, '--json'],
+        { cwd: ROOT, encoding: 'utf8' }
+      );
+      assert.equal(okRes.status, 0, `${validNonDeployed}: ${okRes.stdout}\n${okRes.stderr}`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -14,6 +14,14 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const FLEET_SCHEMA = 'chefgroep-cloudflare-workers-hardening/1.0';
+export const VALID_DEPLOYMENT_STATUSES = new Set([
+  'deployed',
+  'planned',
+  'archived',
+  'loopback_only',
+  'disabled',
+]);
+const NON_DEPLOYED_STATUSES = new Set(['planned', 'archived', 'loopback_only', 'disabled']);
 export const EXIT_OK = 0;
 export const EXIT_DRIFT = 1;
 export const EXIT_USAGE = 2;
@@ -159,15 +167,10 @@ export function resolveLiveWorkers(raw) {
     throw new Error('live data "workers" field must be a non-null JSON object');
   }
   const hasEnvelopeSchema = typeof raw.schema === 'string';
-  const siblingKeys = Object.keys(raw).filter((key) => key !== 'workers');
-  const hasSiblingWorkerObjects =
-    !hasEnvelopeSchema &&
-    siblingKeys.length > 0 &&
-    siblingKeys.every((key) => isPlainObject(raw[key]));
   const workersValueLooksLikeSingleWorker =
     !hasEnvelopeSchema &&
     Object.values(raw.workers).some((value) => !isPlainObject(value));
-  if (hasSiblingWorkerObjects || workersValueLooksLikeSingleWorker) {
+  if (workersValueLooksLikeSingleWorker) {
     return raw;
   }
   return raw.workers;
@@ -206,6 +209,17 @@ export function runCheck(argv = process.argv.slice(2)) {
     if (policy.schema !== FLEET_SCHEMA || !Array.isArray(policy.workers) || policy.workers.length === 0) {
       throw new Error(`policy must use schema ${FLEET_SCHEMA} with non-empty workers`);
     }
+    for (const worker of policy.workers) {
+      if (!isPlainObject(worker) || typeof worker.name !== 'string' || !worker.name.trim()) {
+        throw new Error('policy worker must be an object with a non-empty name');
+      }
+      const status = Object.hasOwn(worker, 'deployment_status') ? worker.deployment_status : 'deployed';
+      if (typeof status !== 'string' || !VALID_DEPLOYMENT_STATUSES.has(status)) {
+        throw new Error(
+          `${worker.name}: invalid deployment_status ${JSON.stringify(status)}; expected one of ${[...VALID_DEPLOYMENT_STATUSES].join(', ')}`
+        );
+      }
+    }
   } catch (err) {
     console.error(`check-wrangler-hardening: ERROR: ${err.message}`);
     return EXIT_USAGE;
@@ -229,10 +243,10 @@ export function runCheck(argv = process.argv.slice(2)) {
 
   for (const worker of policy.workers) {
     let findings = [];
-    const status = worker.deployment_status || 'deployed';
+    const status = Object.hasOwn(worker, 'deployment_status') ? worker.deployment_status : 'deployed';
     if (liveWorkers) {
       const liveEntry = Object.hasOwn(liveWorkers, worker.name) ? liveWorkers[worker.name] : null;
-      if (status !== 'deployed') {
+      if (NON_DEPLOYED_STATUSES.has(status)) {
         findings = liveEntry ? reconcileWorker(worker, liveEntry) : [];
       } else if (!liveEntry) {
         findings = [{
