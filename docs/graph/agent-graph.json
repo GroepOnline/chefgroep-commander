@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "c532e37a47d3cb3ab02648a36ea3f3dd3c53ba5d4d4a168e77239f48aeb7f2ca",
+  "input_sha256": "606535a2007d9208a8807db6c86166eb68cde7263240a8f1ac54ab54d7cbcdf9",
   "source_files": 178,
-  "test_files": 235,
+  "test_files": 236,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -859,6 +859,14 @@
       "label": "ci/stack-parallelize.test.mjs",
       "kind": "test",
       "source": "tests/ci/stack-parallelize.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/staged-secrets.test.mjs",
+      "label": "ci/staged-secrets.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/staged-secrets.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
