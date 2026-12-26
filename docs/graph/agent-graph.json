@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "3ae1bc00809fafac5a138fc7326103681085d5ac8850ddd88032b904734ae5ca",
+  "input_sha256": "2a464a43aed0aceb18e832b8b77fadbd06423c90757a064b34603f9be1cb85ff",
   "source_files": 178,
   "test_files": 236,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -4088,7 +4088,7 @@
       "evidence": [
         {
           "path": "tests/files/workspace-guard.test.mjs",
-          "line": 7
+          "line": 8
         }
       ]
     },
@@ -4100,7 +4100,19 @@
       "evidence": [
         {
           "path": "tests/files/workspace-guard.test.mjs",
-          "line": 8
+          "line": 15
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-guard.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-guard.test.mjs",
+          "line": 16
         }
       ]
     },

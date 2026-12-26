@@ -98,7 +98,7 @@ test('workspace search git inventory ignores ambient GIT_* routing env', async (
 test('workspace patch requires active owner lease and exact fingerprint', async () => {
   const ctx = await setup();
   try {
-    const claim = ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
+    const claim = await ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
     const patched = await ctx.tx.patch({
       root: ctx.root,
       owner_id: 'agent:a',
@@ -130,7 +130,7 @@ test('workspace patch requires active owner lease and exact fingerprint', async 
 test('snapshot and revert restore the claimed workspace state', async () => {
   const ctx = await setup();
   try {
-    const claim = ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
+    const claim = await ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
     const snap = await ctx.tx.snapshot({
       root: ctx.root,
       owner_id: 'agent:a',
@@ -174,7 +174,7 @@ test('snapshot ids cannot escape the snapshot metadata directory', async () => {
 test('workspace revert expected_hash refuses a stale restore target', async () => {
   const ctx = await setup();
   try {
-    const claim = ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
+    const claim = await ctx.guard.claim({ root: ctx.root, owner_id: 'agent:a' });
     const patched = await ctx.tx.patch({
       root: ctx.root,
       owner_id: 'agent:a',
@@ -185,7 +185,7 @@ test('workspace revert expected_hash refuses a stale restore target', async () =
       new_string: 'gamma',
     });
     await fs.writeFile(path.join(ctx.root, 'tracked.txt'), 'external\n');
-    const drifted = ctx.guard.identify(ctx.root);
+    const drifted = await ctx.guard.identify(ctx.root);
     await assert.rejects(
       ctx.tx.revert({
         root: ctx.root,

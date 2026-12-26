@@ -1,10 +1,9 @@
 import fsp from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
 import { hashBuffer } from './hash.js';
 import { readTextIfExists } from './atomic-write.js';
-import { gitChildEnv } from './workspace-guard.js';
+import { runGit } from './workspace-guard.js';
 
 const MAX_READ_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 1000;
@@ -135,28 +134,11 @@ async function readSearchFile(file) {
   }
 }
 
-function trackedCandidates(root) {
-  const result = spawnSync(
-    'git',
-    [
-      '--no-optional-locks',
-      '-c',
-      'core.fsmonitor=false',
-      '-C',
-      root,
-      'ls-files',
-      '-co',
-      '--exclude-standard',
-      '-z',
-    ],
-    {
-      encoding: null,
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true,
-      // Same allowlist as workspace-guard inspection: no service credentials or
-      // ambient GIT_* repository/config routing may reach the child.
-      env: gitChildEnv(),
-    }
+async function trackedCandidates(root) {
+  const result = await runGit(
+    root,
+    ['ls-files', '-co', '--exclude-standard', '-z'],
+    { encoding: null }
   );
   if (result.error || result.status !== 0)
     throw new WorkspaceTransactionError('git file inventory failed', 'WORKSPACE_GIT_FAILED');
@@ -203,7 +185,7 @@ export class WorkspaceTransactionEngine {
   }
 
   async read({ root, path: filePath, max_bytes } = {}) {
-    const workspace = this.guard.identify(root);
+    const workspace = await this.guard.identify(root);
     const maxBytes = boundedInt(max_bytes, 64 * 1024, MAX_READ_BYTES, 'max_bytes');
     const abs = await resolveSafe(workspace.root, filePath, { kind: 'file' });
     this.files.resolve(abs, 'read');
@@ -237,7 +219,7 @@ export class WorkspaceTransactionEngine {
   }
 
   async list({ root, path: dirPath = '.', max_entries } = {}) {
-    const workspace = this.guard.identify(root);
+    const workspace = await this.guard.identify(root);
     const maxEntries = boundedInt(max_entries, 200, MAX_LIST_ENTRIES, 'max_entries');
     const abs = await resolveSafe(workspace.root, dirPath, { kind: 'dir' });
     this.files.resolve(abs, 'read');
@@ -262,14 +244,14 @@ export class WorkspaceTransactionEngine {
     };
   }
   async search({ root, query, ignore_case = false, max_results } = {}) {
-    const workspace = this.guard.identify(root);
+    const workspace = await this.guard.identify(root);
     if (typeof query !== 'string' || !query || query.length > 500) {
       throw new WorkspaceTransactionError('query must be 1..500 characters', 'WORKSPACE_INVALID');
     }
     const maxResults = boundedInt(max_results, 100, MAX_SEARCH_RESULTS, 'max_results');
     const needle = ignore_case ? query.toLowerCase() : query;
     const matches = [];
-    for (const rel of trackedCandidates(workspace.root)) {
+    for (const rel of await trackedCandidates(workspace.root)) {
       if (matches.length > maxResults) break;
       let abs;
       try {
@@ -297,7 +279,7 @@ export class WorkspaceTransactionEngine {
     };
   }
   async patch(input = {}) {
-    const { workspace } = this.guard.assertMutation(input);
+    const { workspace } = await this.guard.assertMutation(input);
     const abs = await resolveSafe(workspace.root, input.path, { kind: 'file' });
     const result = await this.files.edit(abs, {
       oldString: input.old_string,
@@ -307,13 +289,13 @@ export class WorkspaceTransactionEngine {
       dryRun: input.dry_run === true,
     });
     return {
-      workspace: this.guard.identify(workspace.root),
+      workspace: await this.guard.identify(workspace.root),
       mutation: sanitizeMutation(workspace.root, result),
     };
   }
 
   async snapshot(input = {}) {
-    const { workspace } = this.guard.assertMutation(input);
+    const { workspace } = await this.guard.assertMutation(input);
     if (
       !Array.isArray(input.paths) ||
       input.paths.length === 0 ||
@@ -344,7 +326,7 @@ export class WorkspaceTransactionEngine {
   }
 
   async revert(input = {}) {
-    const { workspace } = this.guard.assertMutation(input);
+    const { workspace } = await this.guard.assertMutation(input);
     const snap = await this.files.snapshots.load(input.snapshot_id);
     for (const file of snap.files || []) {
       const abs = path.resolve(file.path);
@@ -397,7 +379,7 @@ export class WorkspaceTransactionEngine {
       dryRun: input.dry_run === true,
     });
     return {
-      workspace: this.guard.identify(workspace.root),
+      workspace: await this.guard.identify(workspace.root),
       mutation: sanitizeMutation(workspace.root, result),
     };
   }

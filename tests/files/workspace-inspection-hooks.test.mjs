@@ -58,7 +58,7 @@ for (const filter of ['clean', 'process']) {
     await fs.utimes(path.join(root, 'file.txt'), future, future);
     let error;
     try {
-      inspectWorkspace(root);
+      await inspectWorkspace(root);
     } catch (caught) {
       error = caught;
     }
@@ -87,7 +87,7 @@ test('workspace inspection ignores global clean filters without executing them',
   try {
     process.env.HOME = home;
     await fs.writeFile(path.join(root, 'file.txt'), 'changed\n');
-    assert.equal(inspectWorkspace(root).dirty, true);
+    assert.equal((await inspectWorkspace(root)).dirty, true);
     assert.equal(
       await fs.stat(marker).then(
         () => true,
@@ -106,7 +106,9 @@ test('workspace inspection rejects gitlinks before descending into submodule con
   const root = await repository(t);
   const head = git(root, 'rev-parse', 'HEAD');
   git(root, 'update-index', '--add', '--cacheinfo', `160000,${head},child`);
-  assert.throws(() => inspectWorkspace(root), { code: 'WORKSPACE_UNSUPPORTED_SUBMODULES' });
+  await assert.rejects(() => inspectWorkspace(root), {
+    code: 'WORKSPACE_UNSUPPORTED_SUBMODULES',
+  });
 });
 
 test('workspace inspection disables fsmonitor and leaves the index unchanged', async (t) => {
@@ -121,7 +123,7 @@ test('workspace inspection disables fsmonitor and leaves the index unchanged', a
   const future = new Date(Date.now() + 10_000);
   await fs.utimes(path.join(root, 'file.txt'), future, future);
   const index = await fs.readFile(path.join(root, '.git', 'index'));
-  assert.equal(inspectWorkspace(root).dirty, false);
+  assert.equal((await inspectWorkspace(root)).dirty, false);
   assert.equal(
     await fs.stat(marker).then(
       () => true,
@@ -161,7 +163,7 @@ exec git "$@"
       '-e',
       `
     const { inspectWorkspace } = await import(${JSON.stringify(moduleUrl)});
-    console.log(JSON.stringify(inspectWorkspace(process.argv[1])));
+    console.log(JSON.stringify(await inspectWorkspace(process.argv[1])));
   `,
       root,
     ],

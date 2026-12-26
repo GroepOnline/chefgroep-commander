@@ -50,7 +50,7 @@ async function setup() {
   });
   const guard = new WorkspaceGuard({ leases: new LeaseRegistry({ defaultTtlMs: 60_000 }) });
   const transactions = new WorkspaceTransactionEngine({ fileEngine, workspaceGuard: guard });
-  const claim = guard.claim({ root, owner_id: 'agent:a' });
+  const claim = await guard.claim({ root, owner_id: 'agent:a' });
   const inputs = new Map();
   const inputResolver = async (ref) => structuredClone(inputs.get(ref));
   const adapter = new WorkspaceExecutionAdapter({ transactions, inputResolver });
