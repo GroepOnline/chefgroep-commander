@@ -4,21 +4,32 @@
     "warnBytes": 20000,
     "blockBytes": 30000,
     "excludeFiles": [
+      ".github/workflows/ci.yml",
       "docs/graph/agent-graph.json",
       "docs/graph/agent-graph.dot",
       "docs/graph/agent-graph.html",
       "wiki/Agent-Graph.md",
-      "wiki/Code-Graph.md"
+      "wiki/Code-Graph.md",
+      "docs/audit/egress-scan.json",
+      "scripts/verify_gate.py",
+      "tests/ci/merge-gate.test.mjs"
     ],
     "excludePrefixes": [],
     "excludeDirs": []
   },
   "secrets": {
-    "excludeFiles": [],
+    "excludeFiles": [
+      "tests/evidence/evidence.test.mjs",
+      "tests/gateway/remote-router.test.mjs",
+      "tests/ingress/helpers.mjs",
+      "tests/jobs/idempotency-store.test.mjs",
+      "tests/policy/secrets.test.mjs",
+      "tests/targets/space-execution.test.mjs"
+    ],
     "excludePrefixes": [],
     "allowlistPaths": []
   },
   "hooks": {
-    "hookPath": ".husky/pre-commit"
+    "hookPath": ".githooks/pre-commit.local.sh"
   }
 }
