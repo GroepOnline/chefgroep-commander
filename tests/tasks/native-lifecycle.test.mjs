@@ -401,3 +401,82 @@ test('native task cancel between metadata poll and final full snapshot preserves
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('native task keeps watching to completion if cancel fails during an in-flight poll', async () => {
+  const { cwd, supervisor, client, runner } = await fixture();
+  let pollStarted;
+  let releasePoll;
+  const pollReady = new Promise((resolve) => {
+    pollStarted = resolve;
+  });
+  const pollGate = new Promise((resolve) => {
+    releasePoll = resolve;
+  });
+
+  let cancelStarted;
+  let rejectCancel;
+  const cancelReady = new Promise((resolve) => {
+    cancelStarted = resolve;
+  });
+  const cancelGate = new Promise((_, reject) => {
+    rejectCancel = reject;
+  });
+
+  let pollCount = 0;
+  client.snapshot = async (jobId, options) => {
+    pollCount += 1;
+    if (pollCount === 1) {
+      pollStarted();
+      await pollGate;
+    }
+    const job = client.jobs.get(jobId);
+    if (options?.includeOutput === false) {
+      return { ...job, stdout: '', stderr: '' };
+    }
+    return { ...job };
+  };
+
+  client.cancel = async () => {
+    cancelStarted();
+    await cancelGate;
+  };
+
+  try {
+    const started = await runner.start({
+      task_id: 'task_native_failed_cancel_race',
+      agent_type: 'cursor',
+      prompt: 'go',
+      cwd,
+      timeout_ms: 2000,
+    });
+    await pollReady;
+
+    const cancelPromise = runner.cancel(started.task_id);
+    await cancelReady;
+
+    // Complete the in-flight metadata poll while client.cancel() is still pending.
+    releasePoll();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // Now fail client.cancel(); the watcher must remain alive.
+    rejectCancel(new Error('cancel transport failed'));
+    await assert.rejects(cancelPromise, /cancel transport failed/);
+
+    const during = await runner.status(started.task_id);
+    assert.equal(during.status, 'running');
+
+    // Finish the underlying job and verify the still-active watcher observes completion.
+    client.finish(started.evidence.job_id, 'completed-after-failed-cancel');
+    await runner.tasks.get(started.task_id).waiter;
+
+    const done = await runner.status(started.task_id);
+    assert.equal(done.status, 'done');
+    assert.equal(done.result.stdout, 'completed-after-failed-cancel');
+    assert.equal(client.tasks.get(started.task_id).state, 'exited');
+  } finally {
+    await runner.dispose();
+    supervisor.dispose();
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

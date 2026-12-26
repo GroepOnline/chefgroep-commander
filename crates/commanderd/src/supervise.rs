@@ -280,7 +280,7 @@ mod tests {
                 "action": "spawn",
                 "session_id": "ses_1",
                 "job_id": "job_supervise_meta",
-                "command": "printf super-out; printf super-err >&2",
+                "command": "printf super-out; printf super-err >&2; IFS= read -r _ || true",
                 "cwd": "/tmp"
             }"#,
         )
@@ -288,11 +288,51 @@ mod tests {
         assert!(handle_request(&mut supervisor, spawn_req).ok);
 
         let deadline = Instant::now() + Duration::from_secs(2);
-        let mut meta_snap;
+        let mut running_snap;
         loop {
             let req: SupervisorRequest = serde_json::from_str(
                 r#"{
                     "id": "2",
+                    "action": "snapshot",
+                    "job_id": "job_supervise_meta",
+                    "include_output": false
+                }"#,
+            )
+            .unwrap();
+            let resp = handle_request(&mut supervisor, req);
+            assert!(resp.ok);
+            running_snap = resp.snapshot.unwrap();
+            if running_snap.stdout_cursor >= 9 && running_snap.stderr_cursor >= 9 {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "output cursors did not drain in time"
+            );
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        assert_eq!(running_snap.state, RuntimeState::Running);
+        assert_eq!(running_snap.stdout, "");
+        assert_eq!(running_snap.stderr, "");
+        assert_eq!(running_snap.stdout_cursor, 9);
+        assert_eq!(running_snap.stderr_cursor, 9);
+
+        let close_req: SupervisorRequest = serde_json::from_str(
+            r#"{
+                "id": "3",
+                "action": "stdin_close",
+                "job_id": "job_supervise_meta"
+            }"#,
+        )
+        .unwrap();
+        assert!(handle_request(&mut supervisor, close_req).ok);
+
+        let mut meta_snap;
+        loop {
+            let req: SupervisorRequest = serde_json::from_str(
+                r#"{
+                    "id": "4",
                     "action": "snapshot",
                     "job_id": "job_supervise_meta",
                     "include_output": false
@@ -318,7 +358,7 @@ mod tests {
 
         let full_req: SupervisorRequest = serde_json::from_str(
             r#"{
-                "id": "3",
+                "id": "5",
                 "action": "snapshot",
                 "job_id": "job_supervise_meta"
             }"#,
