@@ -1,7 +1,7 @@
 {
   "version": 1,
   "verifier_version": "2.0.0",
-  "verifier_sha256": "3b0397e1d27fdd5741afa1a1c08840723e0d2554a854fa8b8d458617457c9d90",
+  "verifier_sha256": "0bb70105a1ed16a8ec9382cd8cff4d263a76c6da80dcfc924d72e5b2dddbf811",
   "canonical_gate": "node scripts/prepush.mjs",
   "hook_dir": ".husky",
   "stamp_mode": "wrapper",

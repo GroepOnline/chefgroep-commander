@@ -27,9 +27,11 @@ import datetime
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 try:
@@ -37,12 +39,20 @@ try:
 except ImportError:  # pragma: no cover - non-POSIX fallback
     fcntl = None  # type: ignore[assignment]
 
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX fallback
+    msvcrt = None  # type: ignore[assignment]
+
 ROOT = Path(__file__).resolve().parents[1]
 VERIFY_GATE_VERSION = "2.0.0"
 MANIFEST_NAME = ".verify-gate.json"
 MANIFEST_VERSION = 1
 LEDGER_NAME = "chef-verify-gate.json"
 LEDGER_VERSION = 1
+LOCK_TIMEOUT_SECONDS = 30.0
+LOCK_STALE_SECONDS = 60.0
+LOCK_MAX_AGE_SECONDS = 3600.0
 MAX_ENTRIES = 200
 MAX_UNPUSHED = 200
 ZERO_SHA = "0" * 40
@@ -99,6 +109,7 @@ def load_manifest(manifest_path: Path | None = None, *, require_file: bool = Fal
     canonical_gate = data.get("canonical_gate")
     if not isinstance(canonical_gate, str) or not canonical_gate.strip():
         raise GateError("gate manifest must declare a non-empty 'canonical_gate'")
+    canonical_gate = canonical_gate.strip()
 
     hook_dir = data.get("hook_dir")
     if hook_dir not in VALID_HOOK_DIRS:
@@ -139,6 +150,7 @@ def load_manifest(manifest_path: Path | None = None, *, require_file: bool = Fal
                 raise GateError(f"gate manifest {needle_key!r} must be a non-empty string")
 
     normalized = dict(data)
+    normalized["canonical_gate"] = canonical_gate
     normalized["ci_scripts"] = list(ci_scripts)
     normalized["ci_workflows"] = list(ci_workflows)
     normalized.setdefault("pre_commit_gate_needle", canonical_gate)
@@ -197,19 +209,269 @@ def load_ledger(path: Path) -> dict:
     return data
 
 
+def _process_start_id(pid: int) -> str | None:
+    """Return an OS process-instance start identifier for `pid`, or None if unavailable."""
+    if pid <= 0:
+        return None
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.exists():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        rparen = raw.rfind(")")
+        if rparen == -1:
+            return None
+        fields = raw[rparen + 2 :].split()
+        if len(fields) <= 19 or fields[0] == "Z":
+            return None
+        return f"proc:{fields[19]}"
+    if os.name == "posix":
+        try:
+            proc = subprocess.run(
+                ["ps", "-o", "lstart=", "-p", str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if proc.returncode == 0 and proc.stdout.strip():
+            return f"ps:{proc.stdout.strip()}"
+    return None
+
+
+def _pid_is_alive(pid: int) -> bool:
+    """Return True if a process with `pid` appears to be running."""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.exists():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+            rparen = raw.rfind(")")
+            if rparen != -1:
+                fields = raw[rparen + 2 :].split()
+                if fields and fields[0] == "Z":
+                    return False
+        except OSError:
+            return False
+    return True
+
+
+def _read_lock_owner(lock_path: Path) -> tuple[int | None, str | None, str | None]:
+    """Read `(pid, token, proc_start)` metadata from a fallback lockfile."""
+    try:
+        raw = lock_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None, None, None
+    if not raw:
+        return None, None, None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        if raw.isdigit():
+            return int(raw), None, None
+        return None, None, None
+    if not isinstance(payload, dict):
+        return None, None, None
+    pid = payload.get("pid")
+    token = payload.get("token")
+    proc_start = payload.get("proc_start")
+    parsed_pid = pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+    parsed_token = token if isinstance(token, str) and token else None
+    parsed_start = proc_start if isinstance(proc_start, str) and proc_start else None
+    return parsed_pid, parsed_token, parsed_start
+
+
+def _lock_identity(lock_path: Path) -> tuple[int, int, float] | None:
+    """Return `(st_dev, st_ino, st_mtime)` for `lock_path`, or None if absent."""
+    try:
+        st = lock_path.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime)
+
+
+def _is_stale_lock(lock_path: Path, mtime: float) -> bool:
+    """Return True when the lockfile is aged AND its recorded owner is no longer alive."""
+    age = time.time() - mtime
+    if age < LOCK_STALE_SECONDS:
+        return False
+    pid, _token, recorded_start = _read_lock_owner(lock_path)
+    if pid is None or not _pid_is_alive(pid):
+        return True
+    if recorded_start is not None:
+        current_start = _process_start_id(pid)
+        if current_start is not None:
+            return current_start != recorded_start
+    return age >= LOCK_MAX_AGE_SECONDS
+
+
+def _create_exclusive_lock(lock_path: Path, token: str) -> tuple[int, int] | None:
+    """Atomically create `lock_path` with owner metadata; return `(dev, ino)` or None."""
+    pid = os.getpid()
+    metadata: dict[str, object] = {"pid": pid, "token": token}
+    proc_start = _process_start_id(pid)
+    if proc_start is not None:
+        metadata["proc_start"] = proc_start
+    payload = f"{json.dumps(metadata, sort_keys=True)}\n"
+    try:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return None
+    try:
+        os.write(fd, payload.encode("utf-8"))
+        os.fsync(fd)
+        st = os.fstat(fd)
+        return (st.st_dev, st.st_ino)
+    finally:
+        os.close(fd)
+
+
+def _release_owned_lock(
+    lock_path: Path,
+    owned_dev: int,
+    owned_ino: int,
+    owned_token: str | None,
+) -> None:
+    """Unlink `lock_path` only if its inode and owner token still match ours."""
+    current = _lock_identity(lock_path)
+    if current is None:
+        return
+    cur_dev, cur_ino, _cur_mtime = current
+    if (cur_dev, cur_ino) != (owned_dev, owned_ino):
+        return
+    _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+    if cur_token != owned_token:
+        return
+    try:
+        lock_path.unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"verify-gate: warning: failed to remove lock file {lock_path}: {exc}",
+            file=sys.stderr,
+        )
+
+
+def _try_recover_stale_lock(
+    lock_path: Path,
+    expected_dev: int,
+    expected_ino: int,
+    expected_token: str | None,
+    new_token: str,
+) -> tuple[int, int] | None:
+    """Atomically recover a verified-stale lockfile using an exclusive recovery lock."""
+    recover_path = lock_path.with_name(f"{lock_path.name}.recover")
+    recover_token = secrets.token_hex(16)
+    recover_id = _create_exclusive_lock(recover_path, recover_token)
+    if recover_id is None:
+        current_recover = _lock_identity(recover_path)
+        if current_recover is None or not _is_stale_lock(recover_path, current_recover[2]):
+            return None
+        _rec_pid, stale_recover_token, _rec_start = _read_lock_owner(recover_path)
+        _release_owned_lock(
+            recover_path,
+            current_recover[0],
+            current_recover[1],
+            stale_recover_token,
+        )
+        recover_id = _create_exclusive_lock(recover_path, recover_token)
+        if recover_id is None:
+            return None
+    try:
+        current = _lock_identity(lock_path)
+        if current is None:
+            return _create_exclusive_lock(lock_path, new_token)
+        cur_dev, cur_ino, cur_mtime = current
+        if (cur_dev, cur_ino) != (expected_dev, expected_ino):
+            return None
+        _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+        if cur_token != expected_token:
+            return None
+        if not _is_stale_lock(lock_path, cur_mtime):
+            return None
+        lock_path.unlink(missing_ok=True)
+        return _create_exclusive_lock(lock_path, new_token)
+    finally:
+        _release_owned_lock(recover_path, recover_id[0], recover_id[1], recover_token)
+
+
 @contextlib.contextmanager
 def ledger_lock(path: Path):
-    """Serialize concurrent read-modify-write updates to the ledger file."""
+    """Serialize concurrent read-modify-write updates to the ledger file.
+
+    Uses `fcntl.flock` on POSIX, `msvcrt.locking` on Windows, and falls back to
+    an atomic `O_CREAT | O_EXCL` lockfile with owner verification and atomic
+    stale-lock recovery when neither OS file-locking module is available.
+    """
     lock_path = path.with_name(f"{path.name}.lock")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    with lock_path.open("a+", encoding="utf-8") as lock_file:
-        if fcntl is not None:
+    if fcntl is not None:
+        with lock_path.open("a+", encoding="utf-8") as lock_file:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            if fcntl is not None:
+            try:
+                yield
+            finally:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        return
+
+    if msvcrt is not None:
+        with lock_path.open("a+b") as lock_file:
+            deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+            while True:
+                try:
+                    lock_file.seek(0)
+                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError as exc:
+                    if time.monotonic() >= deadline:
+                        raise GateError(
+                            f"timed out waiting for gate ledger lock ({lock_path.name}): {exc}"
+                        ) from exc
+                    time.sleep(0.01)
+            try:
+                yield
+            finally:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+
+    owner_token = secrets.token_hex(16)
+    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+    owned_id: tuple[int, int] | None = None
+    while owned_id is None:
+        owned_id = _create_exclusive_lock(lock_path, owner_token)
+        if owned_id is not None:
+            break
+        identity = _lock_identity(lock_path)
+        if identity is None:
+            continue
+        cur_dev, cur_ino, cur_mtime = identity
+        if _is_stale_lock(lock_path, cur_mtime):
+            _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+            owned_id = _try_recover_stale_lock(
+                lock_path, cur_dev, cur_ino, cur_token, owner_token
+            )
+            if owned_id is not None:
+                break
+        if time.monotonic() >= deadline:
+            raise GateError(
+                f"timed out waiting for gate ledger lock ({lock_path.name})"
+            )
+        time.sleep(0.01)
+    try:
+        yield
+    finally:
+        _release_owned_lock(lock_path, owned_id[0], owned_id[1], owner_token)
 
 
 def save_ledger(path: Path, ledger: dict) -> None:
@@ -310,8 +572,8 @@ def utc_now() -> str:
 def cmd_record(args: argparse.Namespace) -> int:
     require_git_repo()
     manifest = load_manifest(Path(args.manifest) if args.manifest else None)
-    canonical_gate = manifest["canonical_gate"]
-    gate_cmd = args.gate if args.gate is not None else canonical_gate
+    canonical_gate = manifest["canonical_gate"].strip()
+    gate_cmd = args.gate.strip() if args.gate is not None else canonical_gate
 
     path = ledger_path()
     # A stamp is only meaningful for the gate this repository defines. Without
