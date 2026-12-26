@@ -1,0 +1,15 @@
+{
+  "kit": "groeponline/githooks-kit",
+  "version": "1.0.0",
+  "managed_files": {
+    ".githooks/commit-msg": "e125ffd96712f07402e3a77eac5cc2822f3c49bd2d07d804b45a0fb09e6a9c59",
+    ".githooks/pre-commit": "08948e86d72a57ee7e8d5fd7cea75435cfecc7b903245e07bbb4e9f10a3d7e77",
+    ".githooks/pre-push": "4313a6b66d971d4caf95ff552e36cc1d3ff62a1c51510568ef1e6c44b66d04cf",
+    "scripts/check-conventional-commit.sh": "5dddb57af9052a5836cd6158586f68f15dcdb86da2e86a37497514531eb292c2",
+    "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
+    "scripts/scan-staged-secrets.sh": "b4a51697d3b8b3cf88711de9badbb59b02319f5037b3caf158898a1d519746d8",
+    "scripts/scan_secrets.py": "561a988968d897f83cdad50a988ee1f62b0fc1a1115cef507c9ec186b828a074",
+    "scripts/verify_gate.py": "a131c52e647b20a3b92fc9ac72ec50f8728ff1bbcb2df8ab57ed451616bbf3fd",
+    "scripts/verify_gate.sh": "88aff9215feeb31975b6bd67c1dc3aeeb1337dbd174821842e175124466717f8"
+  }
+}

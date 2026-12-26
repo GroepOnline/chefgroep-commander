@@ -3,8 +3,8 @@
 `.cursor/skills/chefgroep-arena/` in `GroepOnline/chefgroep-commander` is the
 single source of truth for the ChefGroep arena overlay.
 
-Worktree copies under `<repo>/worktrees/*/.cursor/skills/chefgroep-arena` are
-checkouts, not independent sources: do not edit them to change arena behaviour.
+Worktree copies under `../worktrees/chefgroep-commander/*/.cursor/skills/chefgroep-arena`
+are checkouts, not independent sources: do not edit them to change arena behaviour.
 Set `ARENA_WORKTREES_ROOT` to audit copies that live elsewhere.
 
 Verify drift with:

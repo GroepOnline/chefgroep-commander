@@ -7,7 +7,10 @@ const html = fs.readFileSync(
   new URL('../../packages/gateway/ui/workspace.html', import.meta.url),
   'utf8'
 );
-const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+const scriptStart = html.indexOf('<script>');
+const scriptEnd = html.indexOf('</script>', scriptStart + '<script>'.length);
+assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'workspace.html must contain an inline script block');
+const script = html.slice(scriptStart + '<script>'.length, scriptEnd);
 function widget(t) {
   const sent = [];
   const timers = new Map();

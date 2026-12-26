@@ -5,6 +5,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const IDENTITY_KEYS = new Set([
   'request_id', 'trace_id', 'idempotency_key', 'parent_request_id', 'audit_correlation_id',
 ]);
+const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export class RequestIdentityError extends Error {
   constructor(message, code = 'INVALID_REQUEST_IDENTITY') {
@@ -44,9 +45,12 @@ export function requestFingerprint(toolName, args = {}) {
   if (typeof toolName !== 'string' || !toolName) {
     throw new RequestIdentityError('tool name is required for request fingerprint');
   }
-  const semanticArgs = {};
+  const semanticEntries = [];
   for (const [key, value] of Object.entries(args || {})) {
-    if (!IDENTITY_KEYS.has(key)) semanticArgs[key] = value;
+    if (!IDENTITY_KEYS.has(key) && !FORBIDDEN_OBJECT_KEYS.has(key)) {
+      semanticEntries.push([key, value]);
+    }
   }
+  const semanticArgs = Object.fromEntries(semanticEntries);
   return sha256hex(canonicalize({ tool: toolName, arguments: semanticArgs }));
 }

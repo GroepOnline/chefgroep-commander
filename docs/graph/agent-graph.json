@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "07a95570192ab64be5f450401647cd3230ff559c25dcc590da6895a97eb43679",
+  "input_sha256": "2298ad25f382919d3c993726a3530d055cd9fea4e156feb76cce4c6ed97d289c",
   "source_files": 178,
-  "test_files": 233,
+  "test_files": 237,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -105,6 +105,14 @@
     {
       "id": "job:ci:artifact-smoke",
       "label": "artifact-smoke",
+      "kind": "job",
+      "source": ".github/workflows/ci.yml",
+      "detail": "Declared workflow job, not proof that a compatible runner exists.",
+      "status": "source-verified"
+    },
+    {
+      "id": "job:ci:githooks-kit",
+      "label": "githooks-kit",
       "kind": "job",
       "source": ".github/workflows/ci.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -631,6 +639,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/ci-local.test.mjs",
+      "label": "ci/ci-local.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/ci-local.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/ci-tool-architecture.test.mjs",
       "label": "ci/ci-tool-architecture.test.mjs",
       "kind": "test",
@@ -691,6 +707,14 @@
       "label": "ci/graph-staging.test.mjs",
       "kind": "test",
       "source": "tests/ci/graph-staging.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/linear-config.test.mjs",
+      "label": "ci/linear-config.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/linear-config.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -855,6 +879,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/staged-secrets.test.mjs",
+      "label": "ci/staged-secrets.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/staged-secrets.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/test-glob-coverage.test.mjs",
       "label": "ci/test-glob-coverage.test.mjs",
       "kind": "test",
@@ -891,6 +923,14 @@
       "label": "ci/verify-public-mcp.test.mjs",
       "kind": "test",
       "source": "tests/ci/verify-public-mcp.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/wrangler-hardening.test.mjs",
+      "label": "ci/wrangler-hardening.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/wrangler-hardening.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2724,7 +2764,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     },
@@ -2736,7 +2776,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     },
@@ -2864,7 +2904,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 51
+          "line": 52
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2880,10 +2920,6 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 38
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 39
         },
         {
@@ -2893,6 +2929,10 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 41
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 42
         }
       ]
     },
@@ -2904,7 +2944,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 8
+          "line": 9
         }
       ]
     },
@@ -2920,10 +2960,6 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 35
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 36
         },
         {
@@ -2932,15 +2968,19 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 46
+          "line": 38
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 48
+          "line": 47
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 49
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 50
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -2972,7 +3012,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 50
+          "line": 51
         }
       ]
     },
@@ -3008,7 +3048,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 34
+          "line": 35
         }
       ]
     },
@@ -3020,7 +3060,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 574
+          "line": 581
         }
       ]
     },
@@ -3032,7 +3072,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 628
+          "line": 635
         }
       ]
     },
@@ -3044,7 +3084,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 644
+          "line": 651
         }
       ]
     },
@@ -3056,7 +3096,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 580
+          "line": 587
         }
       ]
     },
@@ -3068,7 +3108,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 730
+          "line": 737
         }
       ]
     },
@@ -3080,7 +3120,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 710
+          "line": 717
         }
       ]
     },
@@ -3092,7 +3132,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 744
+          "line": 751
         }
       ]
     },
@@ -3104,11 +3144,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 662
+          "line": 669
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1244
+          "line": 1251
         }
       ]
     },
@@ -3176,7 +3216,7 @@
       "evidence": [
         {
           "path": "packages/ingress-openai-tunnel/src/process-plan.mjs",
-          "line": 1
+          "line": 5
         }
       ]
     },
@@ -3260,7 +3300,7 @@
       "evidence": [
         {
           "path": "packages/mcp-cloudflare/src/chef-auth.mjs",
-          "line": 6
+          "line": 7
         }
       ]
     },
@@ -3632,7 +3672,7 @@
       "evidence": [
         {
           "path": "scripts/package-chatgpt-plugin.mjs",
-          "line": 281
+          "line": 285
         }
       ]
     },
@@ -4056,7 +4096,7 @@
       "evidence": [
         {
           "path": "tests/files/workspace-guard.test.mjs",
-          "line": 7
+          "line": 8
         }
       ]
     },
@@ -4068,7 +4108,19 @@
       "evidence": [
         {
           "path": "tests/files/workspace-guard.test.mjs",
-          "line": 8
+          "line": 15
+        }
+      ]
+    },
+    {
+      "from": "test:tests/files/workspace-guard.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/files/workspace-guard.test.mjs",
+          "line": 16
         }
       ]
     },
@@ -4608,19 +4660,19 @@
       "evidence": [
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 3
+          "line": 5
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 10
+          "line": 12
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 16
+          "line": 21
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 17
+          "line": 22
         }
       ]
     },
@@ -5057,6 +5109,10 @@
         {
           "path": "tests/ingress/mcp-cloudflare.test.mjs",
           "line": 12
+        },
+        {
+          "path": "tests/ingress/mcp-cloudflare.test.mjs",
+          "line": 13
         }
       ]
     },
@@ -5140,7 +5196,11 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 6
+          "line": 7
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 8
         }
       ]
     },
@@ -5152,15 +5212,19 @@
       "evidence": [
         {
           "path": "tests/ingress/openai-security.test.mjs",
-          "line": 7
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
-          "line": 8
-        },
-        {
-          "path": "tests/ingress/openai-security.test.mjs",
           "line": 9
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 10
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 11
+        },
+        {
+          "path": "tests/ingress/openai-security.test.mjs",
+          "line": 12
         }
       ]
     },
@@ -6289,6 +6353,14 @@
         {
           "path": "tests/tasks/native-lifecycle.test.mjs",
           "line": 6
+        },
+        {
+          "path": "tests/tasks/native-lifecycle.test.mjs",
+          "line": 421
+        },
+        {
+          "path": "tests/tasks/native-lifecycle.test.mjs",
+          "line": 497
         }
       ]
     },
@@ -6336,7 +6408,19 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 443
+          "line": 426
+        }
+      ]
+    },
+    {
+      "from": "workflow:ci",
+      "to": "job:ci:githooks-kit",
+      "kind": "declares-job",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 199
         }
       ]
     },
@@ -6348,7 +6432,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 506
+          "line": 489
         }
       ]
     },
@@ -6360,7 +6444,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 368
+          "line": 354
         }
       ]
     },
@@ -6372,7 +6456,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 296
+          "line": 282
         }
       ]
     },
@@ -6384,7 +6468,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 218
+          "line": 204
         }
       ]
     },
@@ -6420,7 +6504,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 403
+          "line": 389
         }
       ]
     },
@@ -6432,7 +6516,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     }

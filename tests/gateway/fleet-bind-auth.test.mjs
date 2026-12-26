@@ -347,7 +347,12 @@ test('configured Auth issuer lets a remote bind construct and still rejects unau
     const health = await fetch(listening.healthUrl);
     const body = await health.json();
     assert.equal(body.auth_required, true);
-    assert.ok(!JSON.stringify(body).includes(ISSUER), 'healthz leaked the authorization server');
+    const issuerHost = new URL(ISSUER).hostname;
+    assert.equal(
+      JSON.stringify(body).indexOf(issuerHost),
+      -1,
+      'healthz leaked the authorization server'
+    );
     assert.equal(Object.hasOwn(body, 'authorization_server'), false);
     assert.equal(Object.hasOwn(body, 'oauth'), false);
     const originMeta = await fetch(`http://127.0.0.1:${listening.port}/.well-known/oauth-protected-resource`);

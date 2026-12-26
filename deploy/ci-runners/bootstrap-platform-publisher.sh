@@ -18,6 +18,10 @@ ORG_URL="https://github.com/GroepOnline"
 RUNNER_GROUP="${RUNNER_GROUP:-commander-release-publisher}"
 HOME_DIR="/home/$PUBLISHER_USER"
 SELF="${BASH_SOURCE[0]}"
+NODESOURCE_GPG_SHA256="b42e0321dabdc24e892115da705cf061167eac12a317f23d329862d0aa0a271d"
+NODESOURCE_GPG_FPR="6F71F525282841EEDAF851B42F59B5F99B1BE0B4"
+RUNNER_VERSION="2.337.0"
+RUNNER_SHA256="70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613"
 # The registration token arrives only through the Azure run-command protected
 # parameter, which managed run-commands expose as an environment variable.
 # Reading it from $1 would pin it on this script's argv for the whole run.
@@ -39,8 +43,22 @@ if [ "${#need[@]}" -gt 0 ]; then
 fi
 if [ "$(env -u FORCE_COLOR node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)" -lt 22 ]; then
   install -d -m 0755 /etc/apt/keyrings
-  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key |
-    gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
+  nodesource_key_tmp="$(mktemp)"
+  trap 'rm -f "${nodesource_key_tmp:-}"' EXIT
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key -o "$nodesource_key_tmp"
+  if ! printf '%s  %s\n' "$NODESOURCE_GPG_SHA256" "$nodesource_key_tmp" | sha256sum --check --status; then
+    rm -f "$nodesource_key_tmp"
+    echo "NodeSource GPG key SHA-256 verification failed" >&2
+    exit 1
+  fi
+  nodesource_fpr="$(gpg --show-keys --with-colons "$nodesource_key_tmp" | awk -F: '$1 == "fpr" { print $10; exit }')"
+  if [ "$nodesource_fpr" != "$NODESOURCE_GPG_FPR" ]; then
+    rm -f "$nodesource_key_tmp"
+    echo "NodeSource GPG key fingerprint mismatch: got ${nodesource_fpr:-none}, expected $NODESOURCE_GPG_FPR" >&2
+    exit 1
+  fi
+  gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg "$nodesource_key_tmp"
+  rm -f "$nodesource_key_tmp"
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" \
     > /etc/apt/sources.list.d/nodesource.list
   apt-get update -y
@@ -95,11 +113,13 @@ else
     IFS= read -r ACTIONS_RUNNER_INPUT_TOKEN
     export ACTIONS_RUNNER_INPUT_TOKEN
     root="$HOME/actions-runners"
-    tarball="$(ls "$root"/actions-runner-linux-x64-*.tar.gz | head -n1)"
+    tarball="$root/actions-runner-linux-x64-$6.tar.gz"
+    [ -f "$tarball" ] || { echo "missing pinned runner archive: $tarball" >&2; exit 1; }
+    printf "%s  %s\n" "$7" "$tarball" | sha256sum --check --status
     mkdir -p "$1"
     tar -xzf "$tarball" -C "$1"
     "$1/config.sh" --unattended --url "$2" --runnergroup "$4" --name "$3" --labels "$5" --replace
-  ' _ "$dir" "$ORG_URL" "$SLOT" "$RUNNER_GROUP" "$LABELS"
+  ' _ "$dir" "$ORG_URL" "$SLOT" "$RUNNER_GROUP" "$LABELS" "$RUNNER_VERSION" "$RUNNER_SHA256"
   unset RUNNER_TOKEN
 fi
 chmod 600 "$dir/.credentials" "$dir/.credentials_rsaparams" 2>/dev/null || true

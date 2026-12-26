@@ -54,3 +54,7 @@ worktrees/
 
 # Local DevEx gateway runtime state.
 .commander-dev/
+
+# Python bytecode
+__pycache__/
+*.py[cod]

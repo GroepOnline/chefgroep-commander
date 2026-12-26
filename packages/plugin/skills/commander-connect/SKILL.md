@@ -23,6 +23,12 @@ Require an approved HTTPS gateway serving Streamable HTTP /mcp and configured au
    before any mutation; never call an endpoint, path or tool that was not advertised, and
    never label a protected service noauth to skip authentication.
 
+   If Commander tools are absent, check the registered app ID and existing link scopes
+   when visible. A link with `commander:read` but no tools means discovery is unverified.
+   Report the missing inventory read. Ask the app owner to check tool discovery on the
+   existing binding before suggesting reinstall or reauthorization. Remote Desktop
+   Commander is a different provider and cannot verify this connection.
+
 2. Authenticate the single central gateway, then call the read-only `machine.devices`
    tool if advertised. Present its exact device IDs and recorded health, distinguishing
    `eligible`, `ineligible`, `unverified` and unrouted entries. For device-targeted work, ask for an explicit

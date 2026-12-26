@@ -330,14 +330,14 @@ export function renderPage({
         .join('');
   const subject = account?.subject || user?.sub;
   const identity = user
-    ? `<div class="account-menu" data-authenticated-identity><a class="account-link" href="/app#access" aria-label="Bekijk toegang voor ${escape(subject)}"><span class="avatar" aria-hidden="true">${Icon('account')}</span><span class="account-label"><strong data-account-subject>${escape(subject)}</strong><span>Browsersessie</span></span></a><form method="post" action="/app/logout"><input type="hidden" name="csrf" value="${escape(csrf)}"><button class="button quiet logout-button" type="submit">Uitloggen bij Commander</button></form></div>`
+    ? `<div class="account-menu" data-authenticated-identity><a class="account-link" href="/app#access"><span class="avatar" aria-hidden="true">${Icon('account')}</span><span class="account-label"><strong data-account-subject>${escape(subject)}</strong><span>Browsersessie</span></span><span class="sr-only"> — Bekijk toegang</span></a><form method="post" action="/app/logout"><input type="hidden" name="csrf" value="${escape(csrf)}"><button class="button quiet logout-button" type="submit">Uitloggen bij Commander</button></form></div>`
     : loginEnabled
       ? '<a class="button" href="/app/login">Inloggen</a>'
       : '<span class="access-label">Webaanmelding niet ingesteld</span>';
   return `<!doctype html>
 <html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="theme-color" content="#102b46"><title>${escape(title)} · Commander</title><link rel="stylesheet" href="${escape(assetBasePath)}/connect.css"><script type="module" src="${escape(assetBasePath)}/connect.js"></script></head>
 <body data-page="${app ? 'app' : 'public'}"><a class="skip-link" href="#main">Naar inhoud</a>
-<div class="app-shell"><aside class="rail" id="commander-navigation" aria-label="Commander navigatie"><a class="brand" href="/" aria-label="Commander start"><span class="brand-mark">${Icon('command')}</span><span>Commander<small>ChefGroep</small></span></a><button class="button icon-button rail-close" type="button" data-close-navigation aria-label="Navigatie sluiten">${Icon('close')}</button>
+<div class="app-shell"><aside class="rail" id="commander-navigation" aria-label="Commander navigatie"><a class="brand" href="/"><span class="brand-mark">${Icon('command')}</span><span>Commander<small>ChefGroep</small></span></a><button class="button icon-button rail-close" type="button" data-close-navigation aria-label="Navigatie sluiten">${Icon('close')}</button>
     <div class="rail-content"><nav class="primary-navigation" aria-label="${app ? 'Control Center' : 'Hoofdnavigatie'}">${links}</nav>
       ${app ? `<nav class="utility-navigation" aria-label="Verbindingen"><a href="/connect">${Icon('connect')}<span>Clients koppelen</span></a><a href="/">${Icon('home')}<span>Startpagina</span></a></nav>` : ''}
       <div class="rail-bottom"><span class="rail-boundary">${Icon('access')}<span>${app ? 'Alleen lezen' : 'Expliciete toegang'}</span></span><p>${app ? 'Deze waarneming komt van deze gateway.' : 'Deze console toont alleen de waarneming. Uitvoering loopt via je MCP-client.'}</p></div></div>

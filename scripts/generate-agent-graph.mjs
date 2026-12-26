@@ -461,7 +461,8 @@ for (const [p, contents] of outputs) {
   const dest = path.join(ROOT, p);
   if (check) {
     if (!fs.existsSync(dest) || fs.readFileSync(dest, 'utf8') !== contents) {
-      console.error(`GRAPH_DRIFT ${p}`);
+      const expected = crypto.createHash('sha256').update(contents).digest('hex');
+      console.error(`GRAPH_DRIFT ${p} expected_sha256=${expected} input_sha256=${digest}`);
       drift = true;
     }
   } else {

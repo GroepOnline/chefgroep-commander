@@ -1388,9 +1388,51 @@ export function killProcessGroup(pgid, signal = 'SIGTERM') {
   }
 }
 
+const ALLOWED_SHELL_BASENAMES = new Set([
+  'sh',
+  'bash',
+  'zsh',
+  'dash',
+  'ash',
+  'ksh',
+  'fish',
+  'cmd',
+  'cmd.exe',
+  'powershell',
+  'powershell.exe',
+  'pwsh',
+  'pwsh.exe',
+]);
+
+function validateShellPath(candidate, fallback) {
+  if (typeof candidate !== 'string') return fallback;
+  const trimmed = candidate.trim();
+  if (!trimmed || trimmed.includes('\0') || /[\r\n]/.test(trimmed)) return fallback;
+  const base = trimmed.split(/[\\/]/).pop().toLowerCase();
+  if (!ALLOWED_SHELL_BASENAMES.has(base)) return fallback;
+  return trimmed;
+}
+
+function validateSpawnTarget(executable, args) {
+  if (typeof executable !== 'string' || !executable.trim() || executable.includes('\0')) {
+    throw new TypeError('spawn executable must be a non-empty string without NUL bytes');
+  }
+  if (!Array.isArray(args)) {
+    throw new TypeError('spawn args must be an array of strings');
+  }
+  const safeArgs = [];
+  for (const arg of args) {
+    if (typeof arg !== 'string' || arg.includes('\0')) {
+      throw new TypeError('spawn arguments must be strings without NUL bytes');
+    }
+    safeArgs.push(arg);
+  }
+  return { executable, args: safeArgs };
+}
+
 function defaultShell() {
-  if (process.platform === 'win32') return process.env.COMSPEC || 'cmd.exe';
-  return process.env.SHELL || '/bin/sh';
+  if (process.platform === 'win32') return validateShellPath(process.env.COMSPEC, 'cmd.exe');
+  return validateShellPath(process.env.SHELL, '/bin/sh');
 }
 
 function shellArgs(shell, command) {
@@ -1583,13 +1625,18 @@ export class JobSupervisor {
     const rawEnv = env || this.sessionStore.childEnv(session_id, envOverlay);
     const childEnv = activePolicy.sealEnvSync(rawEnv, secrets);
     const workdir = cwd || session.cwd;
-    const shellPath = shell || defaultShell();
-    const spawnExecutable = executable || shellPath;
-    const spawnArgs = executable ? args || [] : shellArgs(shellPath, command);
+    const shellPath = shell ? validateShellPath(shell, defaultShell()) : defaultShell();
+    const rawExecutable = executable || shellPath;
+    const rawArgs = executable ? args || [] : shellArgs(shellPath, command);
+    const { executable: spawnExecutable, args: spawnArgs } = validateSpawnTarget(
+      rawExecutable,
+      rawArgs
+    );
 
     const child = spawn(spawnExecutable, spawnArgs, {
       cwd: workdir,
       env: childEnv,
+      shell: false,
       detached: process.platform !== 'win32',
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],

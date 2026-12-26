@@ -220,3 +220,74 @@ test('valid bearer and OAuth browser clients survive; hostile Origin precedes in
     await oauth.close();
   }
 });
+
+test('CORS echoes allowed same-origin hosts, omits empty Origin, and excludes /healthz and /graph', async () => {
+  const anon = createGateway({ deviceId: 'cors-anon', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const { url, port } = await anon.listen();
+  try {
+    const noOrigin = await request(url, { method: 'POST' });
+    assert.equal(noOrigin.status, 200);
+    assert.equal(noOrigin.headers['access-control-allow-origin'], undefined);
+
+    for (const [host, origin] of [
+      [`127.0.0.1:${port}`, `http://127.0.0.1:${port}`],
+      [`localhost:${port}`, `http://localhost:${port}`],
+      [`[::1]:${port}`, `http://[::1]:${port}`],
+    ]) {
+      const preflight = await request(url, { method: 'OPTIONS', host, origin });
+      assert.equal(preflight.status, 204, origin);
+      assert.equal(preflight.headers['access-control-allow-origin'], origin, origin);
+
+      const postRes = await request(url, { method: 'POST', host, origin });
+      assert.equal(postRes.status, 200, origin);
+      assert.equal(postRes.headers['access-control-allow-origin'], origin, origin);
+    }
+
+    for (const [routePath, method, expectedStatus] of [
+      ['/healthz', 'GET', 200],
+      ['/graph', 'GET', 200],
+      ['/graph', 'POST', 405],
+      ['/graph', 'OPTIONS', 405],
+    ]) {
+      const res = await request(url, {
+        method,
+        path: routePath,
+        origin: 'https://chatgpt.com',
+      });
+      assert.equal(res.status, expectedStatus, `${method} ${routePath}`);
+      assert.equal(res.headers['access-control-allow-origin'], undefined, `${method} ${routePath}`);
+      assert.equal(res.headers['access-control-allow-methods'], undefined, `${method} ${routePath}`);
+      assert.equal(res.headers['access-control-allow-headers'], undefined, `${method} ${routePath}`);
+      assert.equal(res.headers['access-control-expose-headers'], undefined, `${method} ${routePath}`);
+    }
+  } finally {
+    await anon.close();
+  }
+
+  const bearer = 'fixture-local-not-production-token-123456789';
+  const authed = createGateway({
+    deviceId: 'cors-authed',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    bearerToken: bearer,
+  });
+  const addr = await authed.listen();
+  try {
+    const sameOriginHttps = await request(addr.url, {
+      method: 'POST',
+      host: 'commander.chefgroep.online',
+      origin: 'https://commander.chefgroep.online',
+      token: bearer,
+    });
+    assert.equal(sameOriginHttps.status, 200);
+    assert.equal(
+      sameOriginHttps.headers['access-control-allow-origin'],
+      'https://commander.chefgroep.online',
+    );
+    const noOriginAuthed = await request(addr.url, { method: 'POST', token: bearer });
+    assert.equal(noOriginAuthed.status, 200);
+    assert.equal(noOriginAuthed.headers['access-control-allow-origin'], undefined);
+  } finally {
+    await authed.close();
+  }
+});
