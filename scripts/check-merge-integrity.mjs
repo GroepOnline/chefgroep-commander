@@ -21,11 +21,14 @@ import { execFileSync } from 'node:child_process';
 const args = process.argv.slice(2);
 const allow = new Set();
 let pre = null;
+let explicitPre = false;
 let strict = false;
 
 for (let i = 0; i < args.length; i += 1) {
-  if (args[i] === '--pre') pre = args[++i];
-  else if (args[i] === '--allow') allow.add(args[++i]);
+  if (args[i] === '--pre') {
+    explicitPre = true;
+    pre = args[++i] ?? '';
+  } else if (args[i] === '--allow') allow.add(args[++i]);
   else if (args[i] === '--strict') strict = true;
   else if (args[i] === '--help' || args[i] === '-h') {
     console.log('usage: check-merge-integrity.mjs [--pre <ref>] [--allow <path>]... [--strict]');
@@ -36,8 +39,26 @@ for (let i = 0; i < args.length; i += 1) {
   }
 }
 
+let repoRoot = '';
+try {
+  repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+} catch {
+  repoRoot = '';
+}
+if (!repoRoot) {
+  console.error('merge-integrity: not inside a Git work tree');
+  process.exit(2);
+}
+
 function git(argv) {
-  return execFileSync('git', argv, { encoding: 'utf8' }).trim();
+  return execFileSync('git', argv, {
+    cwd: repoRoot,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
 }
 
 function gitOk(argv) {
@@ -65,7 +86,7 @@ function branch() {
   }
 }
 
-if (!pre) {
+if (!explicitPre) {
   const name = branch();
   // Prefer the remote-tracking ref: a `push -u HEAD:refs/heads/x` can leave
   // `@{upstream}` pointing at a local ref, which would silently skip the check.
@@ -75,6 +96,10 @@ if (!pre) {
 
 const preOid = pre ? resolve(pre) : null;
 if (!preOid) {
+  if (explicitPre) {
+    console.error(`merge-integrity: --pre ref ${pre || '(missing)'} does not resolve`);
+    process.exit(2);
+  }
   console.log('merge-integrity: no upstream to compare against; nothing to check');
   process.exit(0);
 }
