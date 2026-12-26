@@ -72,7 +72,7 @@ test("focusedTests maps the gate's own tooling and fails closed on unknown scrip
   const exists = (p) => p in dirs;
   const list = (d) => dirs[d];
   assert.deepEqual(focusedTests(['scripts/prepush.mjs'], exists, list), ['tests/ci/b.test.mjs']);
-  assert.deepEqual(focusedTests(['scripts/local-verify.mjs', '.husky/pre-push'], exists, list), [
+  assert.deepEqual(focusedTests(['scripts/local-verify.mjs', '.githooks/pre-push'], exists, list), [
     'tests/ci/b.test.mjs',
   ]);
   assert.equal(focusedTests(['scripts/generate-agent-graph.mjs'], exists, list), null);
