@@ -27,7 +27,7 @@ export const PINNED_VERSIONS = Object.freeze({
   gitleaks: '8.24.2',
   zizmor: '0.10.0',
   cargoAudit: '0.23.0',
-  auditNpm: '11.9.0',
+  auditNpm: '12.2.3',
 });
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
