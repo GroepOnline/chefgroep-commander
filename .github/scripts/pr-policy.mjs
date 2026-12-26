@@ -9,7 +9,7 @@ const MAX_FILES = 50,
 const LINEAR_ID_RE = /\b1GR-[1-9][0-9]*\b/;
 const LINEAR_BRANCH_RE = /\b1GR-[1-9][0-9]*\b/i;
 const LINEAR_EXEMPT_RE = /^LINEAR-EXEMPT:[ \t]*\S[^\r\n]{3,}\S[ \t]*\r?$/m;
-const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
+const HTML_COMMENT_RE = /<!-{2}[\s\S]*?(?:-{2}>|$)/g;
 const EXEMPT_BOT_ACTORS = new Set(['dependabot[bot]', 'renovate[bot]']);
 
 export function checkLinearLinkage(pr) {
