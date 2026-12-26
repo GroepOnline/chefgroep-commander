@@ -99,7 +99,11 @@ export function mergeBase(gitFn = git, target = 'HEAD') {
 export function changedFiles(gitFn = git, base = undefined, target = 'HEAD') {
   const resolvedBase = base === undefined ? mergeBase(gitFn, target) : base;
   if (!resolvedBase) return null;
-  const diff = gitFn(['diff', '--name-only', resolvedBase, target]);
+  const diffArgs =
+    target === 'HEAD'
+      ? ['diff', '--name-only', '--cached', resolvedBase]
+      : ['diff', '--name-only', resolvedBase, target];
+  const diff = gitFn(diffArgs);
   if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   return null;
 }
