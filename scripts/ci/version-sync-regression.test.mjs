@@ -178,5 +178,13 @@ test('packages/mcp-cloudflare/package-lock.json parity is enforced', () => {
       split.stderr,
       /packages\/mcp-cloudflare\/package-lock\.json version mismatch: top=0\.1\.0 packages\[""\]=0\.0\.9/
     );
+
+    for (const invalidJson of ['null\n', '[]\n', '"0.1.0"\n']) {
+      fs.writeFileSync(lockPath, invalidJson);
+      const invalid = check(root);
+      assert.equal(invalid.status, 1, invalid.stderr || invalid.stdout);
+      assert.match(invalid.stderr, /malformed packages\/mcp-cloudflare\/package-lock\.json/);
+      assert.doesNotMatch(invalid.stderr, /TypeError/);
+    }
   });
 });

@@ -184,6 +184,9 @@ function readWorkspaceMemberLockVersions(root) {
     } catch {
       return { error: `malformed ${label}` };
     }
+    if (!lock || typeof lock !== 'object' || Array.isArray(lock)) {
+      return { error: `malformed ${label}` };
+    }
     const top = typeof lock.version === 'string' ? lock.version.trim() : '';
     const rootPackage = lock.packages?.[''];
     const nested = typeof rootPackage?.version === 'string' ? rootPackage.version.trim() : '';
