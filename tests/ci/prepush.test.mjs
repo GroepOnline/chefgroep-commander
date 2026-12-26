@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   changedFiles,
   focusedTests,
@@ -11,6 +13,15 @@ import {
   parsePushLine,
   testEnv,
 } from '../../scripts/prepush.mjs';
+import {
+  buildChecks,
+  checkCleanWorktree,
+  parseArgs,
+  preflightTools,
+  readTreeStamp,
+  runCiLocal,
+  writeTreeStamp,
+} from '../../scripts/ci-local.mjs';
 
 test('parseJqVersion reads jq --version output', () => {
   assert.deepEqual(parseJqVersion('jq-1.6\n'), { major: 1, minor: 6 });
@@ -187,4 +198,191 @@ test('parsePushLine only accepts a real remote pre-image', () => {
   assert.equal(parsePushLine(`refs/heads/x ${sha} refs/heads/x ${zero}`), null);
   assert.equal(parsePushLine(''), null);
   assert.equal(parsePushLine('not a push line'), null);
+});
+
+test('ci-local parseArgs supports selectable profiles and rejects bypass or unknown flags', () => {
+  assert.deepEqual(parseArgs([]), { profile: 'all', noStamp: false, remotePre: null });
+  assert.deepEqual(parseArgs(['--profile', 'quality']), {
+    profile: 'quality',
+    noStamp: false,
+    remotePre: null,
+  });
+  assert.deepEqual(parseArgs(['--profile=security']), {
+    profile: 'security',
+    noStamp: false,
+    remotePre: null,
+  });
+  assert.deepEqual(parseArgs(['--profile', 'prepush', '--no-stamp']), {
+    profile: 'prepush',
+    noStamp: true,
+    remotePre: null,
+  });
+  for (const bad of ['--skip', '--no-verify', '--bypass', '--fast', '--profile=unknown']) {
+    const parsed = parseArgs([bad]);
+    assert.ok(parsed.error, `${bad} must be rejected fail-closed`);
+  }
+});
+
+test('ci-local checkCleanWorktree blocks dirty worktrees and accepts clean ones', () => {
+  const dirty = checkCleanWorktree({
+    run: () => ({ status: 0, stdout: ' M scripts/ci-local.mjs\n?? scratch.txt\n', stderr: '' }),
+  });
+  assert.equal(dirty.ok, false);
+  assert.match(dirty.detail, /dirty worktree/i);
+
+  const clean = checkCleanWorktree({
+    run: () => ({ status: 0, stdout: '', stderr: '' }),
+  });
+  assert.equal(clean.ok, true);
+  assert.deepEqual(clean.dirty, []);
+});
+
+test('ci-local preflightTools fails closed on missing tools and directs to install-ci-tool.sh', () => {
+  const missingAll = preflightTools('prepush', {
+    nodeVersion: '22.0.0',
+    run: () => ({ status: 127, stdout: '', stderr: 'not found' }),
+  });
+  assert.ok(missingAll.some((p) => p.startsWith('env/node:')));
+  assert.ok(
+    missingAll.some(
+      (p) => p.startsWith('env/jq:') && p.includes('scripts/ci/install-ci-tool.sh jq')
+    )
+  );
+  assert.ok(
+    missingAll.some(
+      (p) =>
+        p.startsWith('env/actionlint:') && p.includes('scripts/ci/install-ci-tool.sh actionlint')
+    )
+  );
+  assert.ok(missingAll.some((p) => p.startsWith('env/shellcheck:')));
+  assert.ok(
+    missingAll.some(
+      (p) => p.startsWith('env/gitleaks:') && p.includes('scripts/ci/install-ci-tool.sh gitleaks')
+    )
+  );
+  assert.ok(
+    missingAll.some(
+      (p) => p.startsWith('env/zizmor:') && p.includes('scripts/ci/install-ci-tool.sh zizmor')
+    )
+  );
+
+  const ok = preflightTools('prepush', {
+    nodeVersion: '22.23.2',
+    run: (cmd) =>
+      cmd === 'jq'
+        ? { status: 0, stdout: 'jq-1.7.1\n', stderr: '' }
+        : { status: 0, stdout: 'ok\n', stderr: '' },
+  });
+  assert.deepEqual(ok, []);
+});
+
+test('ci-local buildChecks keeps full parity between CI profiles and local prepush', () => {
+  const opts = {
+    workflows: ['.github/workflows/ci.yml'],
+    shellScripts: ['scripts/ci/install-ci-tool.sh'],
+  };
+  const quality = buildChecks('quality', opts);
+  const security = buildChecks('security', opts);
+  const prepush = buildChecks('prepush', opts);
+
+  const qualityClasses = quality.map((c) => c.cls);
+  for (const cls of [
+    'quality/lint',
+    'quality/typecheck',
+    'quality/agent-graph',
+    'quality/convergence',
+    'quality/diff-check',
+    'quality/actionlint',
+    'quality/repo-hygiene',
+    'ci/codeql-upload-gate',
+    'quality/shellcheck',
+  ]) {
+    assert.ok(qualityClasses.includes(cls), `quality profile missing ${cls}`);
+  }
+
+  const securityClasses = security.map((c) => c.cls);
+  for (const cls of [
+    'security/dependency-audit-provenance',
+    'security/npm-audit-root',
+    'security/npm-audit-mcp-cloudflare',
+    'security/gitleaks',
+    'security/zizmor',
+  ]) {
+    assert.ok(securityClasses.includes(cls), `security profile missing ${cls}`);
+  }
+
+  const prepushClasses = prepush.map((c) => c.cls);
+  for (const cls of [...qualityClasses, ...securityClasses, 'node-tests']) {
+    assert.ok(prepushClasses.includes(cls), `prepush profile missing ${cls}`);
+  }
+  const nodeTestsCheck = prepush.find((c) => c.cls === 'node-tests');
+  assert.deepEqual(nodeTestsCheck.cmd, ['npm', 'test'], 'prepush runs full npm test by default');
+});
+
+test('ci-local writes and reuses tree-hash stamps only on clean matching trees', (t) => {
+  const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-stamp-'));
+  t.after(() => rmSync(gitDir, { recursive: true, force: true }));
+
+  const treeA = 'a'.repeat(40);
+  const headA = 'b'.repeat(40);
+  const treeB = 'c'.repeat(40);
+
+  writeTreeStamp(gitDir, { tree: treeA, head: headA, profile: 'prepush' });
+  const stamp = readTreeStamp(gitDir);
+  assert.equal(stamp?.tree, treeA);
+  assert.equal(stamp?.head, headA);
+  assert.equal(stamp?.ok, true);
+
+  const executed = [];
+  const makeStubRun =
+    (tree, dirty = '') =>
+    (cmd, args) => {
+      executed.push([cmd, ...args].join(' '));
+      if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: dirty, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
+        return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{tree}')
+        return { status: 0, stdout: `${tree}\n`, stderr: '' };
+      if (cmd === 'jq') return { status: 0, stdout: 'jq-1.7.1\n', stderr: '' };
+      if (cmd === 'npm' && args[0] === '--version')
+        return { status: 0, stdout: '11.9.0\n', stderr: '' };
+      return { status: 0, stdout: 'ok\n', stderr: '' };
+    };
+
+  // Identical clean tree hits stamp without running npm test.
+  const logs = [];
+  const hitCode = runCiLocal({
+    profile: 'prepush',
+    run: makeStubRun(treeA),
+    log: (m) => logs.push(m),
+    remotePre: null,
+  });
+  assert.equal(hitCode, 0);
+  assert.ok(logs.some((l) => l.includes(`verified clean tree ${treeA} via stamp`)));
+  assert.equal(executed.includes('npm test'), false);
+
+  // Dirty worktree is rejected even when tree SHA matches stamp.
+  const dirtyLogs = [];
+  const dirtyCode = runCiLocal({
+    profile: 'prepush',
+    run: makeStubRun(treeA, ' M README.md\n'),
+    log: (m) => dirtyLogs.push(m),
+    remotePre: null,
+  });
+  assert.equal(dirtyCode, 1);
+  assert.ok(dirtyLogs.some((l) => l.includes('worktree/dirty')));
+
+  // Different tree SHA invalidates stamp and runs full suite, updating stamp.
+  executed.length = 0;
+  const missCode = runCiLocal({
+    profile: 'prepush',
+    run: makeStubRun(treeB),
+    log: () => {},
+    remotePre: null,
+  });
+  assert.equal(missCode, 0);
+  assert.equal(executed.includes('npm test'), true);
+  assert.equal(readTreeStamp(gitDir)?.tree, treeB);
 });

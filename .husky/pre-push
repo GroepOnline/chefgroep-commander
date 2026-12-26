@@ -1,3 +1,5 @@
+#!/usr/bin/env sh
+set -e
 unset $(git rev-parse --local-env-vars)
-# The mirrored CI checks, including lint, run once in prepush.mjs.
-node scripts/prepush.mjs
+# Run the shared fail-closed ci-local gate mirrored with .github/workflows/ci.yml.
+node scripts/ci-local.mjs --profile prepush

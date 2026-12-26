@@ -185,37 +185,13 @@ jobs:
         env:
           HUSKY: '0'
         run: npm ci --prefer-offline --ignore-scripts --no-audit --no-fund
-      - name: JavaScript syntax lint
-        run: npm run lint
-      - name: Source discovery and contract typecheck
-        run: npm run typecheck
-      - name: Agent graph source freshness and generated files
-        run: |
-          node --check scripts/generate-agent-graph.mjs
-          node scripts/generate-agent-graph.mjs --check
-      - name: Convergence preflight
-        run: node scripts/convergence-contract.mjs
-      - name: Patch hygiene against exact event range
+      - name: Shared quality gate (ci-local)
+        # Runs lint, typecheck, node scripts/generate-agent-graph.mjs --check,
+        # convergence, git diff --check, actionlint, repo-hygiene, codeql-upload-gate, and shellcheck.
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -euo pipefail
-          ZERO_SHA=0000000000000000000000000000000000000000
-          test "$(git rev-parse 'HEAD^{commit}')" = "$HEAD_SHA"
-          if [[ -z "$BASE_SHA" || "$BASE_SHA" == "$ZERO_SHA" ]]; then
-            BASE_SHA="$(git rev-parse "${HEAD_SHA}^")"
-          fi
-          git cat-file -e "${BASE_SHA}^{commit}"
-          git diff --check "$BASE_SHA" "$HEAD_SHA"
-      - name: Workflow lint
-        run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
-      - name: Repository hygiene guardrail
-        run: node scripts/ci/check-repo-hygiene.mjs
-      - name: CodeQL SARIF upload gate
-        run: node scripts/ci/check-codeql-upload-gate.mjs
-      - name: Shell lint
-        run: find scripts deploy -type f -name '*.sh' -print0 | xargs -0 shellcheck --severity=warning -x
+        run: node scripts/ci-local.mjs --profile quality
 
   node-tests:
     # Cheap quality/security failures should stop the long suites and builds.
@@ -429,18 +405,11 @@ jobs:
         # project tree. npm 11.9 removes that fallback; keep runtime versions
         # unchanged and isolate this scanner from their npm installations.
         run: npm install --prefix "$RUNNER_TEMP/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11.9.0
-      - name: Dependency vulnerability gate
+      - name: Shared security gate (ci-local)
         run: |
           export PATH="$RUNNER_TEMP/commander-audit-npm/node_modules/.bin:$PATH"
           test "$(npm --version)" = "11.9.0"
-          # Refuse private/file dependency metadata before contacting npm.
-          node --test tests/ci/dependency-audit-provenance.test.mjs
-          node scripts/ci/npm-audit-check.mjs
-          node scripts/ci/npm-audit-check.mjs packages/mcp-cloudflare
-      - name: Working-tree secret scan
-        run: gitleaks dir . --no-banner --redact --exit-code 1
-      - name: GitHub Actions security audit
-        run: zizmor --no-online-audits .github/workflows/*.yml
+          node scripts/ci-local.mjs --profile security
 
   artifact-smoke:
     needs: [pr-policy, quality, security]

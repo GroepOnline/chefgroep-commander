@@ -1,3 +1,6 @@
+#!/usr/bin/env sh
+set -e
+
 # Block accidental direct commits to main (override only with ALLOW_MAIN_COMMIT=1).
 current_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
 if [ "$current_branch" = "main" ] && [ "${ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
@@ -18,6 +21,14 @@ node scripts/generate-agent-graph.mjs
 node scripts/generate-agent-graph.mjs --check
 git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
 
+# Reject staged whitespace/conflict-marker errors and staged secrets against the final commit index.
+git diff --cached --check
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is required for staged secret scanning. Install pinned tools via: scripts/ci/install-ci-tool.sh gitleaks" >&2
+  exit 1
+fi
+gitleaks git --staged --no-banner --redact --exit-code 1
+
 # Git exports repository-local GIT_* variables to hooks. Clear them before the
 # full suite because several tests intentionally create/rename fixture repos;
 # otherwise those fixture git commands can target the parent worktree/index.
@@ -26,4 +37,4 @@ unset $(git rev-parse --local-env-vars)
 node scripts/ci/check-repo-hygiene.mjs
 npm run typecheck
 
-# The full suite runs in .husky/pre-push (scripts/prepush.mjs) and in CI, not on every commit.
+# The full suite runs in .husky/pre-push (scripts/ci-local.mjs) and in CI, not on every commit.

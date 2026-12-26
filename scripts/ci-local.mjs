@@ -1,0 +1,638 @@
+#!/usr/bin/env node
+// Single-truth local & CI verification gate for chefgroep-commander.
+// Shared across .husky/pre-push, scripts/prepush.mjs, npm run ci:local,
+// and .github/workflows/ci.yml (quality and security jobs).
+// Fail-closed by design: no bypass or skip flags.
+import { spawnSync } from 'node:child_process';
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ZERO_SHA = '0'.repeat(40);
+export const STAMP_VERSION = 1;
+export const STAMP_FILENAME = 'ci-local-stamp.json';
+export const VALID_PROFILES = Object.freeze(['all', 'prepush', 'quality', 'security']);
+export const PINNED_VERSIONS = Object.freeze({
+  actionlint: '1.7.11',
+  gitleaks: '8.24.2',
+  zizmor: '0.10.0',
+  auditNpm: '11.9.0',
+});
+
+const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+export function parseJqVersion(text) {
+  const match = /^jq-(\d+)\.(\d+)/.exec(String(text).trim());
+  return match ? { major: Number(match[1]), minor: Number(match[2]) } : null;
+}
+
+export function jqSatisfies(version) {
+  return Boolean(version) && (version.major > 1 || (version.major === 1 && version.minor >= 7));
+}
+
+export function nodeSatisfies(version = process.versions.node) {
+  const [major, minor, patch] = String(version).split('.').map(Number);
+  return major > 22 || (major === 22 && (minor > 22 || (minor === 22 && patch >= 1)));
+}
+
+export function testEnv(baseEnv = process.env) {
+  const env = { ...baseEnv };
+  for (const key of Object.keys(env)) {
+    if (key.startsWith('COMMANDER_')) delete env[key];
+  }
+  env.COMMANDER_TEST_ISOLATED = '1';
+  env.DESKTOP_COMMANDER_DISABLE_TELEMETRY = '1';
+  env.DD_TRACE_ENABLED = 'false';
+  return env;
+}
+
+export function parsePushLine(line) {
+  const parts = String(line).trim().split(/\s+/);
+  const remoteSha = parts[3] ?? '';
+  if (!/^[0-9a-f]{40}$/.test(remoteSha) || /^0+$/.test(remoteSha)) return null;
+  return remoteSha;
+}
+
+function pushedRemoteSha() {
+  if (process.stdin.isTTY) return null;
+  try {
+    const line = readFileSync(0, 'utf8').split('\n').find(Boolean) ?? '';
+    return parsePushLine(line);
+  } catch (err) {
+    return err ? null : null;
+  }
+}
+
+function defaultRun(cmd, args, options = {}) {
+  return spawnSync(cmd, args, { encoding: 'utf8', ...options });
+}
+
+export function parseArgs(argv = []) {
+  let profile = 'all';
+  let noStamp = false;
+  let remotePre = null;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--profile') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) {
+        return { error: 'missing value for --profile (expected: all|prepush|quality|security)' };
+      }
+      profile = next;
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--profile=')) {
+      profile = arg.slice('--profile='.length);
+      continue;
+    }
+    if (arg === '--all') {
+      profile = 'all';
+      continue;
+    }
+    if (arg === '--no-stamp') {
+      noStamp = true;
+      continue;
+    }
+    if (arg === '--pre') {
+      const next = argv[i + 1];
+      if (!next || !/^[0-9a-f]{40}$/.test(next)) {
+        return { error: 'invalid or missing 40-char SHA for --pre' };
+      }
+      remotePre = next;
+      i += 1;
+      continue;
+    }
+    return {
+      error: `unknown or disallowed flag "${arg}" (ci-local is fail-closed; no bypass flags exist)`,
+    };
+  }
+
+  if (!VALID_PROFILES.includes(profile)) {
+    return {
+      error: `unsupported profile "${profile}" (expected: ${VALID_PROFILES.join('|')})`,
+    };
+  }
+  return { profile, noStamp, remotePre };
+}
+
+export function listWorkflowFiles(root = DEFAULT_ROOT) {
+  const dir = path.join(root, '.github/workflows');
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()
+    .map((name) => path.join('.github/workflows', name));
+}
+
+export function listShellScripts(root = DEFAULT_ROOT, dirs = ['scripts', 'deploy']) {
+  const found = [];
+  const walk = (relDir) => {
+    const absDir = path.join(root, relDir);
+    if (!existsSync(absDir)) return;
+    for (const entry of readdirSync(absDir, { withFileTypes: true })) {
+      const relPath = path.join(relDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(relPath);
+      } else if (entry.isFile() && entry.name.endsWith('.sh')) {
+        found.push(relPath);
+      }
+    }
+  };
+  for (const dir of dirs) walk(dir);
+  return found.sort();
+}
+
+export function checkCleanWorktree({ cwd = DEFAULT_ROOT, run = defaultRun } = {}) {
+  const status = run('git', ['status', '--porcelain'], { cwd });
+  if (status.status !== 0) {
+    return {
+      ok: false,
+      detail: `git status failed: ${(status.stderr || status.stdout || '').trim()}`,
+    };
+  }
+  const dirty = String(status.stdout || '')
+    .split('\n')
+    .filter(Boolean);
+  if (dirty.length > 0) {
+    return {
+      ok: false,
+      dirty,
+      detail: `dirty worktree (${dirty.length} uncommitted/untracked path(s)); commit or stash changes before pushing`,
+    };
+  }
+  return { ok: true, dirty: [] };
+}
+
+export function getGitState({ cwd = DEFAULT_ROOT, run = defaultRun } = {}) {
+  const gitDirRes = run('git', ['rev-parse', '--git-dir'], { cwd });
+  const headRes = run('git', ['rev-parse', 'HEAD'], { cwd });
+  const treeRes = run('git', ['rev-parse', 'HEAD^{tree}'], { cwd });
+  if (gitDirRes.status !== 0 || headRes.status !== 0 || treeRes.status !== 0) {
+    return null;
+  }
+  const rawGitDir = gitDirRes.stdout.trim();
+  const gitDir = path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(cwd, rawGitDir);
+  return {
+    gitDir,
+    head: headRes.stdout.trim(),
+    tree: treeRes.stdout.trim(),
+  };
+}
+
+export function readTreeStamp(gitDir) {
+  const stampPath = path.join(gitDir, STAMP_FILENAME);
+  if (!existsSync(stampPath)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(stampPath, 'utf8'));
+    if (
+      parsed?.version !== STAMP_VERSION ||
+      parsed?.ok !== true ||
+      typeof parsed?.tree !== 'string' ||
+      !/^[0-9a-f]{40}$/.test(parsed.tree)
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch (err) {
+    return err ? null : null;
+  }
+}
+
+export function writeTreeStamp(gitDir, { tree, head, profile }) {
+  const stampPath = path.join(gitDir, STAMP_FILENAME);
+  const tmpPath = path.join(gitDir, `${STAMP_FILENAME}.${process.pid}.tmp`);
+  const payload = {
+    version: STAMP_VERSION,
+    ok: true,
+    profile,
+    tree,
+    head,
+    verifiedAt: new Date().toISOString(),
+  };
+  writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  renameSync(tmpPath, stampPath);
+  return payload;
+}
+
+export function preflightTools(
+  profile,
+  {
+    nodeVersion = process.versions.node,
+    run = defaultRun,
+    env = process.env,
+    cwd = DEFAULT_ROOT,
+  } = {}
+) {
+  const problems = [];
+  const needsQuality = profile === 'quality' || profile === 'prepush' || profile === 'all';
+  const needsSecurity = profile === 'security' || profile === 'prepush' || profile === 'all';
+  const needsTests = profile === 'prepush' || profile === 'all';
+
+  if (!nodeSatisfies(nodeVersion)) {
+    problems.push(
+      `env/node: Node >=22.22.1 required, found ${nodeVersion}; install Node >=22.22.1`
+    );
+  }
+
+  if (needsTests) {
+    const jq = run('jq', ['--version'], { cwd, env });
+    const parsed = jq.status === 0 ? parseJqVersion(jq.stdout) : null;
+    if (!jqSatisfies(parsed)) {
+      problems.push(
+        'env/jq: jq >=1.7 required; install pinned tool via: scripts/ci/install-ci-tool.sh jq'
+      );
+    }
+  }
+
+  if (needsQuality) {
+    const actionlint = run('actionlint', ['-version'], { cwd, env });
+    if (actionlint.status !== 0) {
+      problems.push(
+        `env/actionlint: actionlint ${PINNED_VERSIONS.actionlint} required; install via: scripts/ci/install-ci-tool.sh actionlint`
+      );
+    }
+    const shellcheck = run('shellcheck', ['--version'], { cwd, env });
+    if (shellcheck.status !== 0) {
+      problems.push(
+        'env/shellcheck: shellcheck required for scripts/ and deploy/ shell lint; install shellcheck (e.g. apt-get install shellcheck or brew install shellcheck)'
+      );
+    }
+  }
+
+  if (needsSecurity) {
+    const gitleaks = run('gitleaks', ['version'], { cwd, env });
+    if (gitleaks.status !== 0) {
+      problems.push(
+        `env/gitleaks: gitleaks ${PINNED_VERSIONS.gitleaks} required; install via: scripts/ci/install-ci-tool.sh gitleaks`
+      );
+    }
+    const zizmor = run('zizmor', ['--version'], { cwd, env });
+    if (zizmor.status !== 0) {
+      problems.push(
+        `env/zizmor: zizmor ${PINNED_VERSIONS.zizmor} required; install via: scripts/ci/install-ci-tool.sh zizmor`
+      );
+    }
+  }
+
+  return problems;
+}
+
+export function resolveAuditNpmEnv(
+  baseEnv = process.env,
+  { run = defaultRun, cwd = DEFAULT_ROOT } = {}
+) {
+  const current = run('npm', ['--version'], { cwd, env: baseEnv });
+  if (current.status === 0 && String(current.stdout).trim() === PINNED_VERSIONS.auditNpm) {
+    return { ok: true, env: baseEnv };
+  }
+
+  const installDir = path.join(baseEnv.RUNNER_TEMP || os.tmpdir(), 'commander-audit-npm');
+  const binDir = path.join(installDir, 'node_modules', '.bin');
+  const auditEnv = {
+    ...baseEnv,
+    PATH: `${binDir}${path.delimiter}${baseEnv.PATH || ''}`,
+  };
+
+  if (existsSync(path.join(binDir, 'npm'))) {
+    const cached = run('npm', ['--version'], { cwd, env: auditEnv });
+    if (cached.status === 0 && String(cached.stdout).trim() === PINNED_VERSIONS.auditNpm) {
+      return { ok: true, env: auditEnv };
+    }
+  }
+
+  const install = run(
+    'npm',
+    [
+      'install',
+      '--prefix',
+      installDir,
+      '--ignore-scripts',
+      '--no-audit',
+      '--no-fund',
+      '--package-lock=false',
+      `npm@${PINNED_VERSIONS.auditNpm}`,
+    ],
+    { cwd, env: baseEnv }
+  );
+  if (install.status === 0) {
+    const verified = run('npm', ['--version'], { cwd, env: auditEnv });
+    if (verified.status === 0 && String(verified.stdout).trim() === PINNED_VERSIONS.auditNpm) {
+      return { ok: true, env: auditEnv };
+    }
+  }
+
+  return {
+    ok: false,
+    detail: `env/npm-audit: isolated npm@${PINNED_VERSIONS.auditNpm} required for npm-audit-check.mjs; run: npm install --prefix "${installDir}" --ignore-scripts --no-audit --no-fund --package-lock=false npm@${PINNED_VERSIONS.auditNpm}`,
+  };
+}
+
+export function resolveDiffRange({ cwd = DEFAULT_ROOT, env = process.env, run = defaultRun } = {}) {
+  const envBase = (env.BASE_SHA || '').trim();
+  const envHead = (env.HEAD_SHA || '').trim();
+
+  if (envBase || envHead) {
+    const headRes = run('git', ['rev-parse', 'HEAD^{commit}'], { cwd, env });
+    if (headRes.status !== 0) {
+      return { ok: false, detail: 'unable to resolve HEAD commit' };
+    }
+    const actualHead = headRes.stdout.trim();
+    const headSha = envHead || actualHead;
+    if (envHead && actualHead !== envHead) {
+      return {
+        ok: false,
+        detail: `HEAD mismatch: expected ${envHead}, found ${actualHead}`,
+      };
+    }
+    let baseSha = envBase;
+    if (!baseSha || baseSha === ZERO_SHA) {
+      const parentRes = run('git', ['rev-parse', `${headSha}^`], { cwd, env });
+      if (parentRes.status !== 0) {
+        return { ok: false, detail: `unable to resolve parent commit for ${headSha}` };
+      }
+      baseSha = parentRes.stdout.trim();
+    }
+    const verifyBase = run('git', ['cat-file', '-e', `${baseSha}^{commit}`], { cwd, env });
+    if (verifyBase.status !== 0) {
+      return { ok: false, detail: `BASE_SHA ${baseSha} is not a valid commit in this checkout` };
+    }
+    return { ok: true, baseSha, headSha };
+  }
+
+  const headRes = run('git', ['rev-parse', 'HEAD^{commit}'], { cwd, env });
+  if (headRes.status !== 0) {
+    return { ok: false, detail: 'unable to resolve HEAD commit' };
+  }
+  const headSha = headRes.stdout.trim();
+
+  for (const baseRef of ['origin/main', 'main']) {
+    const mb = run('git', ['merge-base', 'HEAD', baseRef], { cwd, env });
+    if (mb.status !== 0) continue;
+    const baseSha = mb.stdout.trim();
+    if (baseSha && baseSha !== headSha) {
+      return { ok: true, baseSha, headSha };
+    }
+    const parent = run('git', ['rev-parse', 'HEAD^'], { cwd, env });
+    if (parent.status === 0) {
+      return { ok: true, baseSha: parent.stdout.trim(), headSha };
+    }
+    return { ok: true, baseSha: null, headSha };
+  }
+
+  return {
+    ok: false,
+    detail: 'unable to resolve merge-base against origin/main or main (fail-closed)',
+  };
+}
+
+export function buildChecks(
+  profile,
+  { cwd = DEFAULT_ROOT, remotePre = null, workflows = null, shellScripts = null } = {}
+) {
+  const workflowFiles = workflows ?? listWorkflowFiles(cwd);
+  const shFiles = shellScripts ?? listShellScripts(cwd);
+
+  const qualityChecks = [
+    { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
+    { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
+    {
+      cls: 'quality/agent-graph-syntax',
+      cmd: ['node', '--check', 'scripts/generate-agent-graph.mjs'],
+    },
+    { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
+    { cls: 'quality/convergence', cmd: ['node', 'scripts/convergence-contract.mjs'] },
+    { cls: 'quality/diff-check', kind: 'diff-check' },
+    {
+      cls: 'quality/actionlint',
+      cmd: ['actionlint', '-config-file', '.github/actionlint.yaml', ...workflowFiles],
+    },
+    { cls: 'quality/repo-hygiene', cmd: ['node', 'scripts/ci/check-repo-hygiene.mjs'] },
+    { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
+    {
+      cls: 'quality/shellcheck',
+      cmd: ['shellcheck', '--severity=warning', '-x', ...shFiles],
+    },
+  ];
+
+  const securityChecks = [
+    {
+      cls: 'security/dependency-audit-provenance',
+      cmd: ['node', '--test', 'tests/ci/dependency-audit-provenance.test.mjs'],
+    },
+    {
+      cls: 'security/npm-audit-root',
+      cmd: ['node', 'scripts/ci/npm-audit-check.mjs'],
+      useAuditNpm: true,
+    },
+    {
+      cls: 'security/npm-audit-mcp-cloudflare',
+      cmd: ['node', 'scripts/ci/npm-audit-check.mjs', 'packages/mcp-cloudflare'],
+      useAuditNpm: true,
+    },
+    {
+      cls: 'security/gitleaks',
+      cmd: ['gitleaks', 'dir', '.', '--no-banner', '--redact', '--exit-code', '1'],
+    },
+    {
+      cls: 'security/zizmor',
+      cmd: ['zizmor', '--no-online-audits', ...workflowFiles],
+    },
+  ];
+
+  if (profile === 'quality') return qualityChecks;
+  if (profile === 'security') return securityChecks;
+
+  return [
+    {
+      cls: 'quality/merge-integrity',
+      cmd: [
+        'node',
+        'scripts/check-merge-integrity.mjs',
+        ...(remotePre ? ['--pre', remotePre] : []),
+      ],
+    },
+    { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
+    {
+      cls: 'readiness/version-tag-ownership',
+      cmd: ['node', 'scripts/ci/release-tag-ownership.mjs'],
+    },
+    ...qualityChecks,
+    ...securityChecks,
+    { cls: 'node-tests', cmd: ['npm', 'test'], useTestEnv: true },
+  ];
+}
+
+function recordFailures(entries, { cwd = DEFAULT_ROOT, run = defaultRun } = {}) {
+  const dirRes = run('git', ['rev-parse', '--git-dir'], { cwd });
+  if (dirRes.status !== 0) return;
+  const rawDir = dirRes.stdout.trim();
+  if (!rawDir) return;
+  const gitDir = path.isAbsolute(rawDir) ? rawDir : path.resolve(cwd, rawDir);
+  const headRes = run('git', ['rev-parse', 'HEAD'], { cwd });
+  const head = headRes.status === 0 ? headRes.stdout.trim() : '';
+  const ts = new Date().toISOString();
+  const lines = `${entries.map((entry) => JSON.stringify({ ts, head, ...entry })).join('\n')}\n`;
+  appendFileSync(path.join(gitDir, 'prepush-failures.jsonl'), lines);
+}
+
+function runDiffCheck({ cwd, env, run, stdio }) {
+  const range = resolveDiffRange({ cwd, env, run });
+  if (!range.ok) {
+    return { status: 1, detail: range.detail };
+  }
+  const args = range.baseSha
+    ? ['diff', '--check', range.baseSha, range.headSha]
+    : ['diff', '--check'];
+  const res = run('git', args, { cwd, env, stdio });
+  return { status: res.status ?? 1, detail: `git ${args.join(' ')}` };
+}
+
+export function runCiLocal({
+  argv = [],
+  profile: forcedProfile = null,
+  cwd = DEFAULT_ROOT,
+  env = process.env,
+  run = defaultRun,
+  stdio = 'inherit',
+  log = (msg) => console.error(msg),
+  remotePre: explicitRemotePre = undefined,
+} = {}) {
+  const parsed = parseArgs(argv);
+  if (parsed.error) {
+    log(`ci-local: ${parsed.error}`);
+    return 1;
+  }
+
+  const profile = forcedProfile || parsed.profile;
+  const isLocalFullGate = profile === 'prepush' || profile === 'all';
+  const remotePre =
+    explicitRemotePre !== undefined ? explicitRemotePre : parsed.remotePre || pushedRemoteSha();
+
+  let gitState = null;
+  if (isLocalFullGate) {
+    const clean = checkCleanWorktree({ cwd, run });
+    if (!clean.ok) {
+      log(`ci-local: worktree/dirty -> ${clean.detail}`);
+      recordFailures([{ class: 'worktree/dirty', detail: clean.detail }], { cwd, run });
+      return 1;
+    }
+
+    gitState = getGitState({ cwd, run });
+    if (gitState && !parsed.noStamp) {
+      const stamp = readTreeStamp(gitState.gitDir);
+      if (stamp && stamp.tree === gitState.tree) {
+        if (remotePre) {
+          log(
+            `ci-local: quality/merge-integrity -> node scripts/check-merge-integrity.mjs --pre ${remotePre}`
+          );
+          const mergeRes = run('node', ['scripts/check-merge-integrity.mjs', '--pre', remotePre], {
+            cwd,
+            env,
+            stdio,
+          });
+          if (mergeRes.status !== 0) {
+            recordFailures(
+              [
+                {
+                  class: 'quality/merge-integrity',
+                  detail: 'merge-integrity failed on stamped tree',
+                },
+              ],
+              { cwd, run }
+            );
+            log('ci-local: FAILED quality/merge-integrity');
+            return 1;
+          }
+        }
+        log(
+          `ci-local: verified clean tree ${gitState.tree} via stamp (verifiedAt=${stamp.verifiedAt})`
+        );
+        return 0;
+      }
+    }
+  }
+
+  const problems = preflightTools(profile, { run, env, cwd });
+  if (problems.length > 0) {
+    for (const problem of problems) log(`ci-local: ${problem}`);
+    if (isLocalFullGate) {
+      recordFailures(
+        problems.map((problem) => ({ class: problem.split(':')[0], detail: problem })),
+        { cwd, run }
+      );
+    }
+    return 1;
+  }
+
+  const checks = buildChecks(profile, { cwd, remotePre });
+  const needsAuditNpm = checks.some((check) => check.useAuditNpm);
+  let auditEnv = env;
+  if (needsAuditNpm) {
+    const resolved = resolveAuditNpmEnv(env, { run, cwd });
+    if (!resolved.ok) {
+      log(`ci-local: ${resolved.detail}`);
+      if (isLocalFullGate) {
+        recordFailures([{ class: 'env/npm-audit', detail: resolved.detail }], { cwd, run });
+      }
+      return 1;
+    }
+    auditEnv = resolved.env;
+  }
+
+  const isolatedTestEnv = testEnv(env);
+  const failed = [];
+
+  for (const check of checks) {
+    if (check.kind === 'diff-check') {
+      log(`ci-local: ${check.cls} -> git diff --check`);
+      const res = runDiffCheck({ cwd, env, run, stdio });
+      if (res.status !== 0) {
+        failed.push({ class: check.cls, detail: res.detail });
+      }
+      continue;
+    }
+
+    const preview = check.cmd.join(' ').slice(0, 120);
+    log(`ci-local: ${check.cls} -> ${preview}`);
+    const checkEnv = check.useAuditNpm ? auditEnv : check.useTestEnv ? isolatedTestEnv : env;
+    const res = run(check.cmd[0], check.cmd.slice(1), { cwd, env: checkEnv, stdio });
+    if (res.status !== 0) {
+      failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
+    }
+  }
+
+  if (failed.length > 0) {
+    if (isLocalFullGate) {
+      recordFailures(failed, { cwd, run });
+    }
+    log(
+      `ci-local: FAILED ${failed.map((item) => item.class).join(', ')} (same classes CI would reject)`
+    );
+    return 1;
+  }
+
+  if (isLocalFullGate && gitState) {
+    writeTreeStamp(gitState.gitDir, {
+      tree: gitState.tree,
+      head: gitState.head,
+      profile,
+    });
+  }
+
+  log(`ci-local: ok (${profile})`);
+  return 0;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  process.exit(runCiLocal({ argv: process.argv.slice(2) }));
+}
