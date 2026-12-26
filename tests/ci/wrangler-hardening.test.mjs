@@ -80,3 +80,108 @@ test('live mode fails closed with exit 2 when workers is null or non-object inst
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('live mode distinguishes a direct worker map containing a worker named "workers" from a { workers } envelope', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wrangler-hardening-direct-workers-'));
+  try {
+    const makeWorkerPolicy = (name) => ({
+      id: name,
+      name,
+      target: `packages/${name}/wrangler.jsonc`,
+      deployment_status: 'deployed',
+      settings: [
+        { path: 'workers_dev', value: false, allowed: [false], guard: true, why: 'disable workers.dev' },
+        { path: 'preview_urls', value: false, allowed: [false], guard: true, why: 'disable preview URLs' },
+      ],
+    });
+    const policyPath = join(dir, 'policy.json');
+    writeFileSync(
+      policyPath,
+      JSON.stringify({
+        schema: 'chefgroep-cloudflare-workers-hardening/1.0',
+        workers: [makeWorkerPolicy('workers'), makeWorkerPolicy('api')],
+      }),
+      'utf8'
+    );
+
+    const directMapPath = join(dir, 'direct-map.json');
+    writeFileSync(
+      directMapPath,
+      JSON.stringify({
+        workers: { name: 'workers', workers_dev: false, preview_urls: false },
+        api: { name: 'api', workers_dev: false, preview_urls: false },
+      }),
+      'utf8'
+    );
+    const directOk = spawnSync(
+      process.execPath,
+      [SCRIPT, '--policy', policyPath, '--live', directMapPath, '--json'],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(directOk.status, 0, directOk.stdout + directOk.stderr);
+
+    const directViolationPath = join(dir, 'direct-map-violation.json');
+    writeFileSync(
+      directViolationPath,
+      JSON.stringify({
+        workers: { name: 'workers', workers_dev: false, preview_urls: false },
+        api: { name: 'api', workers_dev: true, preview_urls: false },
+      }),
+      'utf8'
+    );
+    const directViolation = spawnSync(
+      process.execPath,
+      [SCRIPT, '--policy', policyPath, '--live', directViolationPath, '--json'],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(directViolation.status, 3, directViolation.stdout + directViolation.stderr);
+    const violationPayload = JSON.parse(directViolation.stdout);
+    const apiReport = violationPayload.workers.find((w) => w.name === 'api');
+    assert.equal(apiReport.findings[0].path, 'workers_dev');
+
+    const singleWorkerPolicyPath = join(dir, 'single-policy.json');
+    writeFileSync(
+      singleWorkerPolicyPath,
+      JSON.stringify({
+        schema: 'chefgroep-cloudflare-workers-hardening/1.0',
+        workers: [makeWorkerPolicy('workers')],
+      }),
+      'utf8'
+    );
+    const singleDirectPath = join(dir, 'single-direct.json');
+    writeFileSync(
+      singleDirectPath,
+      JSON.stringify({
+        workers: { name: 'workers', workers_dev: false, preview_urls: false },
+      }),
+      'utf8'
+    );
+    const singleDirectOk = spawnSync(
+      process.execPath,
+      [SCRIPT, '--policy', singleWorkerPolicyPath, '--live', singleDirectPath, '--json'],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(singleDirectOk.status, 0, singleDirectOk.stdout + singleDirectOk.stderr);
+
+    const envelopePath = join(dir, 'envelope.json');
+    writeFileSync(
+      envelopePath,
+      JSON.stringify({
+        schema: 'chefgroep-cloudflare-workers-live/1.0',
+        workers: {
+          workers: { name: 'workers', workers_dev: false, preview_urls: false },
+          api: { name: 'api', workers_dev: false, preview_urls: false },
+        },
+      }),
+      'utf8'
+    );
+    const envelopeOk = spawnSync(
+      process.execPath,
+      [SCRIPT, '--policy', policyPath, '--live', envelopePath, '--json'],
+      { cwd: ROOT, encoding: 'utf8' }
+    );
+    assert.equal(envelopeOk.status, 0, envelopeOk.stdout + envelopeOk.stderr);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

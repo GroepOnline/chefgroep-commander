@@ -144,6 +144,35 @@ export function reconcileWorker(worker, current) {
   return findings;
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function resolveLiveWorkers(raw) {
+  if (!isPlainObject(raw)) {
+    throw new Error('live data must be a JSON object');
+  }
+  if (!Object.hasOwn(raw, 'workers')) {
+    return raw;
+  }
+  if (!isPlainObject(raw.workers)) {
+    throw new Error('live data "workers" field must be a non-null JSON object');
+  }
+  const hasEnvelopeSchema = typeof raw.schema === 'string';
+  const siblingKeys = Object.keys(raw).filter((key) => key !== 'workers');
+  const hasSiblingWorkerObjects =
+    !hasEnvelopeSchema &&
+    siblingKeys.length > 0 &&
+    siblingKeys.every((key) => isPlainObject(raw[key]));
+  const workersValueLooksLikeSingleWorker =
+    !hasEnvelopeSchema &&
+    Object.values(raw.workers).some((value) => !isPlainObject(value));
+  if (hasSiblingWorkerObjects || workersValueLooksLikeSingleWorker) {
+    return raw;
+  }
+  return raw.workers;
+}
+
 export function runCheck(argv = process.argv.slice(2)) {
   let policyArg = DEFAULT_POLICY;
   let liveArg = null;
@@ -187,17 +216,7 @@ export function runCheck(argv = process.argv.slice(2)) {
     try {
       const livePath = isAbsolute(liveArg) ? liveArg : resolve(ROOT, liveArg);
       const raw = JSON.parse(readFileSync(livePath, 'utf8'));
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-        throw new Error('live data must be a JSON object');
-      }
-      if (Object.hasOwn(raw, 'workers')) {
-        if (!raw.workers || typeof raw.workers !== 'object' || Array.isArray(raw.workers)) {
-          throw new Error('live data "workers" field must be a non-null JSON object');
-        }
-        liveWorkers = raw.workers;
-      } else {
-        liveWorkers = raw;
-      }
+      liveWorkers = resolveLiveWorkers(raw);
     } catch (err) {
       console.error(`check-wrangler-hardening: ERROR: ${err.message}`);
       return EXIT_USAGE;
@@ -212,7 +231,7 @@ export function runCheck(argv = process.argv.slice(2)) {
     let findings = [];
     const status = worker.deployment_status || 'deployed';
     if (liveWorkers) {
-      const liveEntry = liveWorkers[worker.name];
+      const liveEntry = Object.hasOwn(liveWorkers, worker.name) ? liveWorkers[worker.name] : null;
       if (status !== 'deployed') {
         findings = liveEntry ? reconcileWorker(worker, liveEntry) : [];
       } else if (!liveEntry) {
