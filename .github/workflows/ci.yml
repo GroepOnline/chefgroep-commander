@@ -420,7 +420,7 @@ jobs:
       - name: Shared security gate (ci-local)
         run: |
           export PATH="$RUNNER_TEMP/commander-audit-npm/node_modules/.bin:$PATH"
-          test "$(npm --version)" = "11.9.0"
+          test "$(npm --version)" = "12.2.3"
           node scripts/ci-local.mjs --profile security
 
   artifact-smoke:

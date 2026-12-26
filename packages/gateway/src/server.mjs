@@ -1668,7 +1668,9 @@ export function createGateway(options) {
               return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
             }
             try {
-              const snapshot = await nativeRunClient.snapshot(args.job_id);
+              const snapshot = await nativeRunClient.snapshot(args.job_id, {
+                includeOutput: false,
+              });
               return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
             } catch {
               const runtime = await nativeRunClient.runtime();
@@ -1820,7 +1822,10 @@ export function createGateway(options) {
         try {
           requestPolicy.assertFs('read', root);
           if (action === 'identify' || action === 'inspect') {
-            return jsonRpcResult(id, jobToolResult({ workspace: workspaceGuard.identify(root) }));
+            return jsonRpcResult(
+              id,
+              jobToolResult({ workspace: await workspaceGuard.identify(root) })
+            );
           }
           if (['read', 'list', 'search', 'patch', 'snapshot', 'revert'].includes(action)) {
             if (!requestWorkspaceTransactions) {
@@ -1867,7 +1872,7 @@ export function createGateway(options) {
           }
           let result;
           if (action === 'claim') {
-            result = workspaceGuard.claim({
+            result = await workspaceGuard.claim({
               root,
               owner_id: args.owner_id.trim(),
               ...(args.ttl_ms == null ? {} : { ttl_ms: args.ttl_ms }),
@@ -1877,7 +1882,7 @@ export function createGateway(options) {
               return jsonRpcError(id, -32602, 'lease_id is required for renew/assert/release');
             }
             if (action === 'renew') {
-              result = workspaceGuard.renew({
+              result = await workspaceGuard.renew({
                 root,
                 lease_id: args.lease_id,
                 owner_id: args.owner_id.trim(),
@@ -1887,14 +1892,14 @@ export function createGateway(options) {
               if (typeof args.expected_fingerprint !== 'string' || !args.expected_fingerprint) {
                 return jsonRpcError(id, -32602, 'expected_fingerprint is required for assert');
               }
-              result = workspaceGuard.assertMutation({
+              result = await workspaceGuard.assertMutation({
                 root,
                 lease_id: args.lease_id,
                 owner_id: args.owner_id.trim(),
                 expected_fingerprint: args.expected_fingerprint,
               });
             } else {
-              result = workspaceGuard.release({
+              result = await workspaceGuard.release({
                 root,
                 lease_id: args.lease_id,
                 owner_id: args.owner_id.trim(),
@@ -2677,6 +2682,7 @@ export function createGateway(options) {
         Promise.resolve().then(() => taskRunner.dispose?.()),
         Promise.resolve().then(() => nativeRunClient?.close?.()),
         Promise.resolve().then(() => taskSupervisor.dispose?.()),
+        Promise.resolve().then(() => idempotencyStore.compact?.()),
       ]);
       mcpSessions.clear();
       const failures = [...serverResults, ...disposerResults]
