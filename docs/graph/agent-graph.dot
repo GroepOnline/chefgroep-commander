@@ -15,6 +15,7 @@ digraph ChefCommander {
   "config:overlay" [label="Compound Engineering overlay",group="config"];
   "generator:agent-graph" [label="Source graph generator",group="generator"];
   "job:ci:artifact-smoke" [label="artifact-smoke",group="job"];
+  "job:ci:githooks-kit" [label="githooks-kit",group="job"];
   "job:ci:merge-gate" [label="merge-gate",group="job"];
   "job:ci:native" [label="native",group="job"];
   "job:ci:node-compat" [label="node-compat",group="job"];
@@ -160,6 +161,7 @@ digraph ChefCommander {
   "surface:portable-plugin" -> "plugin-skill:commander-workspace" [label="packages-skill"];
   "surface:portable-plugin" -> "surface:mcp" [label="configured-endpoint"];
   "workflow:ci" -> "job:ci:artifact-smoke" [label="declares-job"];
+  "workflow:ci" -> "job:ci:githooks-kit" [label="declares-job"];
   "workflow:ci" -> "job:ci:merge-gate" [label="declares-job"];
   "workflow:ci" -> "job:ci:native" [label="declares-job"];
   "workflow:ci" -> "job:ci:node-compat" [label="declares-job"];
