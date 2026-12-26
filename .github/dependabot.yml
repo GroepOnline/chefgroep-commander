@@ -58,6 +58,17 @@ updates:
     groups:
       sites-minor-patch:
         update-types: [minor, patch]
+  - package-ecosystem: npm
+    directory: /scripts/ci/audit-npm
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 3
+    labels: [chore, area:ci]
+    groups:
+      audit-npm-minor-patch:
+        update-types: [minor, patch]
   - package-ecosystem: cargo
     directory: /
     schedule:
