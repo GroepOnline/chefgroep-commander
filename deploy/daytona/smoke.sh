@@ -12,7 +12,12 @@ xdpyinfo -display :99 >/dev/null
 if ! pgrep -f 'xfce4-session' >/dev/null; then (dbus-launch --exit-with-session xfce4-session >/tmp/cua-xfce.log 2>&1) & fi
 if ! pgrep -x x11vnc >/dev/null; then (x11vnc -display :99 -localhost -nopw -rfbport 5900 -forever -shared >/tmp/cua-vnc.log 2>&1) & fi
 if ! pgrep -f 'chromium.*remote-debugging-port=9222' >/dev/null; then
-  (runuser -u cua-operator -- env DISPLAY=:99     chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --disable-background-networking --no-first-run     --no-default-browser-check --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222     --user-data-dir=/tmp/chefgroep-cua-chromium --window-position=0,0 --window-size=1024,720     file:///opt/chefgroep/cua/acceptance.html >/tmp/cua-browser.log 2>&1) &
+  chrome_cmd=(env DISPLAY=:99 chromium --no-sandbox --disable-gpu --disable-dev-shm-usage --disable-background-networking --no-first-run --no-default-browser-check --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 --user-data-dir=/tmp/chefgroep-cua-chromium "--window-position=0,0" "--window-size=1024,720" file:///opt/chefgroep/cua/acceptance.html)
+  if [ "$(id -u)" -eq 0 ]; then
+    (runuser -u cua-operator -- "${chrome_cmd[@]}" >/tmp/cua-browser.log 2>&1) &
+  else
+    ("${chrome_cmd[@]}" >/tmp/cua-browser.log 2>&1) &
+  fi
 fi
 for _ in $(seq 1 60); do if curl -fsS --max-time 2 http://127.0.0.1:9222/json >/dev/null 2>&1; then break; fi; sleep 0.5; done
 curl -fsS --max-time 3 http://127.0.0.1:9222/json > /tmp/cua-before.json
