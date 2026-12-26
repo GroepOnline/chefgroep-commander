@@ -87,14 +87,24 @@ function git(args) {
 }
 
 // Returns null when no main ref is resolvable: callers must not treat an
-// undeterminable scope as an empty scope (that would silently skip tests).
-export function changedFiles(gitFn = git) {
+// undeterminable scope as an empty scope (that would silently skip checks).
+export function mergeBase(gitFn = git, target = 'HEAD') {
   for (const base of ['origin/main', 'main']) {
-    const mb = gitFn(['merge-base', 'HEAD', base]);
-    if (mb.status !== 0) continue;
-    const diff = gitFn(['diff', '--name-only', '--cached', mb.stdout.trim()]);
-    if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
+    const mb = gitFn(['merge-base', target, base]);
+    if (mb.status === 0 && mb.stdout.trim()) return mb.stdout.trim();
   }
+  return null;
+}
+
+export function changedFiles(gitFn = git, base = undefined, target = 'HEAD') {
+  const resolvedBase = base === undefined ? mergeBase(gitFn, target) : base;
+  if (!resolvedBase) return null;
+  const diffArgs =
+    target === 'HEAD'
+      ? ['diff', '--name-only', '--cached', resolvedBase]
+      : ['diff', '--name-only', resolvedBase, target];
+  const diff = gitFn(diffArgs);
+  if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   return null;
 }
 
@@ -123,10 +133,15 @@ export function jqRequired(all, tests) {
   return Boolean(all || tests === null || tests.some((t) => t.startsWith('tests/ci/')));
 }
 
-function preflight({ checkJq }) {
+function preflight({ checkJq, base }) {
   const problems = [];
   if (!nodeSatisfies())
     problems.push(`env/node: Node >=22.22.1 required, found ${process.version}`);
+  if (!base) {
+    problems.push(
+      'env/base-ref: cannot resolve merge-base against origin/main or main; fetch origin/main before pushing so branch secret scanning and patch hygiene cannot be bypassed'
+    );
+  }
   if (checkJq) {
     const jq = spawnSync('jq', ['--version'], { encoding: 'utf8' });
     const version = jq.status === 0 ? parseJqVersion(jq.stdout) : null;
@@ -148,43 +163,103 @@ function record(entries) {
   appendFileSync(path.join(dir, 'prepush-failures.jsonl'), lines);
 }
 
+const SHA_RE = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const ZERO_SHA_RE = /^0+$/;
+
+function validSha(sha) {
+  return SHA_RE.test(sha) && !ZERO_SHA_RE.test(sha) ? sha : null;
+}
+
 // The pre-push hook receives "<local ref> <local sha> <remote ref> <remote sha>"
 // on stdin. The remote sha is the exact pre-image the latch must compare
 // against; a new branch (all zeros) has no pre-image. Falls back to null when
 // run manually, where the script uses the remote-tracking ref instead.
 export function parsePushLine(line) {
   const parts = String(line).trim().split(/\s+/);
-  const remoteSha = parts[3] ?? '';
-  if (!/^[0-9a-f]{40}$/.test(remoteSha) || /^0+$/.test(remoteSha)) return null;
-  return remoteSha;
+  return validSha(parts[3] ?? '');
 }
 
-function pushedRemoteSha() {
-  if (process.stdin.isTTY) return null;
+export function parsePushStdin(text) {
+  const targets = [];
+  const seen = new Set();
+  for (const rawLine of String(text).split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const parts = trimmed.split(/\s+/);
+    const localSha = validSha(parts[1] ?? '');
+    if (!localSha) continue;
+    const remotePre = validSha(parts[3] ?? '');
+    const key = `${localSha}:${remotePre ?? ''}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      targets.push({ localSha, remotePre });
+    }
+  }
+  return {
+    targets,
+    localTargets: targets.map((t) => t.localSha),
+    remotePre: targets.find((t) => t.remotePre)?.remotePre ?? null,
+  };
+}
+
+function readPushStdin() {
+  if (process.stdin.isTTY) return '';
   try {
-    const line = readFileSync(0, 'utf8').split('\n').find(Boolean) ?? '';
-    return parsePushLine(line);
+    return readFileSync(0, 'utf8');
   } catch {
-    return null;
+    return '';
   }
 }
 
-export function buildChecks({ remotePre = null, tests = [] } = {}) {
-  const checks = [
-    {
+function parseTargetArgs(argv) {
+  const targets = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--target') {
+      const value = argv[++i];
+      if (value) targets.push(value);
+    } else if (argv[i].startsWith('--target=')) {
+      const value = argv[i].slice('--target='.length);
+      if (value) targets.push(value);
+    }
+  }
+  return targets;
+}
+
+export function buildChecks({
+  base = null,
+  target = 'HEAD',
+  targets = null,
+  remotePre = null,
+  tests = null,
+} = {}) {
+  const scanTargets =
+    Array.isArray(targets) && targets.length > 0 ? targets : [{ base, target, remotePre }];
+  if (scanTargets.some((entry) => !entry?.base || !entry.target)) {
+    throw new Error(
+      'prepush: cannot build branch checks without a resolvable merge-base (origin/main or main)'
+    );
+  }
+  const checks = [];
+  for (const entry of scanTargets) {
+    const entryPre = entry.remotePre !== undefined ? entry.remotePre : remotePre;
+    checks.push({
       cls: 'quality/merge-integrity',
       cmd: [
         'node',
         'scripts/check-merge-integrity.mjs',
-        ...(remotePre ? ['--pre', remotePre] : []),
+        ...(entry.target !== 'HEAD' ? ['--head', entry.target] : []),
+        ...(entryPre ? ['--pre', entryPre] : []),
       ],
-    },
+    });
+  }
+  checks.push(
+    { cls: 'pr-policy/tests', cmd: ['node', '--test', '.github/scripts/pr-policy.test.mjs'] },
     { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
     { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
-    { cls: 'quality/repo-hygiene', cmd: ['node', 'scripts/ci/check-repo-hygiene.mjs'] },
     { cls: 'quality/convergence', cmd: ['npm', 'run', '--silent', 'check:convergence'] },
+    { cls: 'quality/repo-hygiene', cmd: ['node', 'scripts/ci/check-repo-hygiene.mjs'] },
     // ci-failure class guard: ungated CodeQL SARIF uploads fail on this
     // GHAS-free org (solutions/codeql-sarif-upload-needs-ghas).
     { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
@@ -194,8 +269,22 @@ export function buildChecks({ remotePre = null, tests = [] } = {}) {
     {
       cls: 'readiness/version-tag-ownership',
       cmd: ['node', 'scripts/ci/release-tag-ownership.mjs'],
-    },
-  ];
+    }
+  );
+  for (const entry of scanTargets) {
+    checks.push(
+      { cls: 'quality/patch-hygiene', cmd: ['git', 'diff', '--check', entry.base, entry.target] },
+      {
+        cls: 'security/branch-secrets',
+        cmd: [
+          'node',
+          'scripts/ci/check-staged-secrets.mjs',
+          '--range',
+          `${entry.base}..${entry.target}`,
+        ],
+      }
+    );
+  }
   if (tests === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
   } else if (tests.length) {
@@ -204,29 +293,65 @@ export function buildChecks({ remotePre = null, tests = [] } = {}) {
   return checks;
 }
 
-export function main(argv = process.argv.slice(2)) {
+export function main(
+  argv = process.argv.slice(2),
+  { gitFn = git, recordFn = record, pushText = undefined, runFn = spawnSync } = {}
+) {
   const all = argv.includes('--all');
-  const changed = changedFiles();
-  // Undeterminable scope (no main ref) widens to the full suite rather than
-  // silently skipping tests; jq is required only when a tests/ci file can run.
+  const cliTargets = parseTargetArgs(argv);
+  const pushInfo = parsePushStdin(pushText === undefined ? readPushStdin() : pushText);
+  const targetEntries =
+    cliTargets.length > 0
+      ? cliTargets.map((target) => ({ target, remotePre: null }))
+      : pushInfo.targets.length > 0
+        ? pushInfo.targets.map((entry) => ({
+            target: entry.localSha,
+            remotePre: entry.remotePre,
+          }))
+        : [{ target: 'HEAD', remotePre: null }];
+  const scanTargets = targetEntries.map((entry) => ({
+    target: entry.target,
+    remotePre: entry.remotePre,
+    base: mergeBase(gitFn, entry.target),
+  }));
+  const allBasesResolved = scanTargets.every((entry) => Boolean(entry.base));
+  let changed = null;
+  if (allBasesResolved) {
+    const fileSet = new Set();
+    let diffFailed = false;
+    for (const entry of scanTargets) {
+      const files = changedFiles(gitFn, entry.base, entry.target);
+      if (!files) {
+        diffFailed = true;
+        break;
+      }
+      for (const file of files) fileSet.add(file);
+    }
+    changed = diffFailed ? null : [...fileSet];
+  }
+  // Missing base refs fail closed in preflight; if a diff fails, widen to the
+  // full suite rather than skipping tests. jq is required only when a tests/ci
+  // file can run.
   const tests = all ? null : changed && focusedTests(changed);
-  const remotePre = pushedRemoteSha();
-  const problems = preflight({ checkJq: jqRequired(all, tests) });
+  const problems = preflight({
+    checkJq: jqRequired(all, tests),
+    base: allBasesResolved ? scanTargets[0].base : null,
+  });
   if (problems.length) {
     for (const p of problems) console.error(`prepush: ${p}`);
-    record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
+    recordFn(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
     return 1;
   }
-  const checks = buildChecks({ remotePre, tests });
+  const checks = buildChecks({ targets: scanTargets, tests });
   const failed = [];
   for (const check of checks) {
     console.error(`prepush: ${check.cls} -> ${check.cmd.join(' ').slice(0, 120)}`);
-    const run = spawnSync(check.cmd[0], check.cmd.slice(1), { stdio: 'inherit', env: testEnv() });
+    const run = runFn(check.cmd[0], check.cmd.slice(1), { stdio: 'inherit', env: testEnv() });
     if (run.status !== 0)
       failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
   }
   if (failed.length) {
-    record(failed);
+    recordFn(failed);
     console.error(
       `prepush: FAILED ${failed.map((f) => f.class).join(', ')} (same classes CI would reject)`
     );

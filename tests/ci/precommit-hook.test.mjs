@@ -22,6 +22,7 @@ test('pre-commit preserves local staging checks, secret/whitespace/token gates, 
   const stagingGuard = local.indexOf('node scripts/check-graph-staging.mjs');
   const generate = local.indexOf('node scripts/generate-agent-graph.mjs\n');
   const stageOutputs = local.indexOf('git add -- docs/graph/agent-graph.json');
+  const localSecretScan = local.indexOf('node scripts/ci/check-staged-secrets.mjs');
 
   assert.ok(lintStaged >= 0, 'lint-staged remains the first staged-file gate');
   assert.ok(
@@ -31,6 +32,10 @@ test('pre-commit preserves local staging checks, secret/whitespace/token gates, 
   assert.ok(stagingGuard > lintStaged, 'staging contract runs after formatting, before generation');
   assert.ok(generate > stagingGuard, 'outputs regenerate only on a consistent index/worktree pair');
   assert.ok(stageOutputs > generate, 'known generated paths are staged after regeneration');
+  assert.ok(
+    localSecretScan > stageOutputs,
+    'repo-specific staged secret scan runs on final commit index after staging generated outputs'
+  );
 
   const localStep = hook.indexOf('pre-commit.local.sh');
   const secretScan = hook.indexOf('scan-staged-secrets.sh');
@@ -70,6 +75,16 @@ test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks con
   assert.doesNotMatch(pushHook, /^npm run lint$/m, 'avoid running the same lint gate twice');
   assert.doesNotMatch(pushHook, /\bnpm\s+(?:run\s+)?test\b/);
   assert.equal(pushHook.includes('npm run typecheck'), false);
+});
+
+test('githooks are executable and ci-local/prepare scripts are wired in package.json', () => {
+  for (const hookPath of [HOOK, LOCAL_HOOK, POST_HOOK, PREPUSH, COMMIT_MSG]) {
+    const mode = fs.statSync(hookPath).mode;
+    assert.ok((mode & 0o111) !== 0, `${path.relative(ROOT, hookPath)} must be executable`);
+  }
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.prepare, 'bash scripts/install-hooks.sh');
+  assert.equal(pkg.scripts['ci-local'], 'bash scripts/ci-local.sh');
 });
 
 test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {

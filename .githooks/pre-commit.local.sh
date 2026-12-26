@@ -22,3 +22,5 @@ node scripts/check-graph-staging.mjs
 node scripts/generate-agent-graph.mjs
 node scripts/generate-agent-graph.mjs --check
 git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
+# Scan staged changes with repo-specific secret rules while GIT_INDEX_FILE is active.
+node scripts/ci/check-staged-secrets.mjs
