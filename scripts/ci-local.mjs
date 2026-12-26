@@ -6,7 +6,9 @@
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
+  copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -365,18 +367,22 @@ export function resolveAuditNpmEnv(
     }
   }
 
+  const auditManifestDir = path.join(cwd, 'scripts', 'ci', 'audit-npm');
+  const auditPkg = path.join(auditManifestDir, 'package.json');
+  const auditLock = path.join(auditManifestDir, 'package-lock.json');
+  if (!existsSync(auditPkg) || !existsSync(auditLock)) {
+    return {
+      ok: false,
+      detail: `env/npm-audit: missing lockfile manifest in ${auditManifestDir}`,
+    };
+  }
+  mkdirSync(installDir, { recursive: true });
+  copyFileSync(auditPkg, path.join(installDir, 'package.json'));
+  copyFileSync(auditLock, path.join(installDir, 'package-lock.json'));
+
   const install = run(
     'npm',
-    [
-      'install',
-      '--prefix',
-      installDir,
-      '--ignore-scripts',
-      '--no-audit',
-      '--no-fund',
-      '--package-lock=false',
-      `npm@${PINNED_VERSIONS.auditNpm}`,
-    ],
+    ['ci', '--prefix', installDir, '--ignore-scripts', '--no-audit', '--no-fund'],
     { cwd, env: baseEnv }
   );
   if (install.status === 0) {
@@ -388,7 +394,7 @@ export function resolveAuditNpmEnv(
 
   return {
     ok: false,
-    detail: `env/npm-audit: isolated npm@${PINNED_VERSIONS.auditNpm} required for npm-audit-check.mjs; run: npm install --prefix "${installDir}" --ignore-scripts --no-audit --no-fund --package-lock=false npm@${PINNED_VERSIONS.auditNpm}`,
+    detail: `env/npm-audit: isolated npm@${PINNED_VERSIONS.auditNpm} required for npm-audit-check.mjs; run: mkdir -p "${installDir}" && cp scripts/ci/audit-npm/package.json scripts/ci/audit-npm/package-lock.json "${installDir}/" && npm ci --prefix "${installDir}" --ignore-scripts --no-audit --no-fund`,
   };
 }
 
