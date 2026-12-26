@@ -463,7 +463,7 @@ test('JSON-RPC batches invoking local_action require ChefGroep Auth before reach
   assert.equal(unconfigured.text.includes(sentinel), false);
 
   const missingToken = await postMcp(mixedBatch, 'application/json', { env: authEnv() });
-  assert.equal(missingToken.response.status, 401);
+  assert.equal(missingToken.response.status, 200);
   assert.match(
     missingToken.response.headers.get('www-authenticate') || '',
     /^Bearer resource_metadata="https:\/\/commander\.test\/\.well-known\/oauth-protected-resource\/mcp", error="invalid_token"$/
@@ -480,7 +480,7 @@ test('JSON-RPC batches invoking local_action require ChefGroep Auth before reach
     authorization: bearer('commander:read'),
     env: authEnv(),
   });
-  assert.equal(readOnly.response.status, 403);
+  assert.equal(readOnly.response.status, 200);
   assert.match(
     readOnly.response.headers.get('www-authenticate') || '',
     /^Bearer resource_metadata="https:\/\/commander\.test\/\.well-known\/oauth-protected-resource\/mcp", error="insufficient_scope", scope="commander:read commander:execute"$/
@@ -579,7 +579,7 @@ test('JSON-RPC notifications for local_action in batches do not receive a respon
   ];
 
   const noIdResult = await postMcp(mixedWithNoId, 'application/json', { env: authEnv() });
-  assert.equal(noIdResult.response.status, 401);
+  assert.equal(noIdResult.response.status, 200);
   assert.ok(Array.isArray(noIdResult.message));
   assert.equal(noIdResult.message.length, 1);
   assert.equal(noIdResult.message[0].id, 26);
@@ -589,7 +589,7 @@ test('JSON-RPC notifications for local_action in batches do not receive a respon
     authorization: bearer('commander:read'),
     env: authEnv(),
   });
-  assert.equal(nullIdResult.response.status, 403);
+  assert.equal(nullIdResult.response.status, 200);
   assert.ok(Array.isArray(nullIdResult.message));
   assert.equal(nullIdResult.message.length, 1);
   assert.equal(nullIdResult.message[0].id, 27);
@@ -605,6 +605,87 @@ test('JSON-RPC notifications for local_action in batches do not receive a respon
   );
   assert.equal(notifOnlyResult.text, '');
   assert.equal(notifOnlyResult.message, null);
+});
+
+test('mixed batch returns HTTP 200 when forwarded replies succeed alongside auth errors and error.status otherwise', async () => {
+  const mixedSuccessBatch = [
+    { jsonrpc: '2.0', id: 28, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: 29,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+  const mixedNoSuccessBatch = [
+    { jsonrpc: '2.0', id: 30, method: 'unknown/method', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: 31,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+  const pureLocalActionBatch = [
+    {
+      jsonrpc: '2.0',
+      id: 32,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ];
+
+  const mixedUnauth = await postMcp(mixedSuccessBatch, 'application/json', { env: authEnv() });
+  assert.equal(mixedUnauth.response.status, 200);
+  assert.match(
+    mixedUnauth.response.headers.get('www-authenticate') || '',
+    /^Bearer resource_metadata="https:\/\/commander\.test\/\.well-known\/oauth-protected-resource\/mcp", error="invalid_token"$/
+  );
+  assert.ok(Array.isArray(mixedUnauth.message));
+  assert.equal(mixedUnauth.message.length, 2);
+  assert.ok(
+    mixedUnauth.message
+      .find((entry) => entry.id === 28)
+      ?.result?.tools?.some((tool) => tool.name === 'gateway_contract')
+  );
+  assert.equal(mixedUnauth.message.find((entry) => entry.id === 29)?.error?.code, -32001);
+
+  const mixedForbidden = await postMcp(mixedSuccessBatch, 'application/json', {
+    authorization: bearer('commander:read'),
+    env: authEnv(),
+  });
+  assert.equal(mixedForbidden.response.status, 200);
+  assert.match(
+    mixedForbidden.response.headers.get('www-authenticate') || '',
+    /^Bearer resource_metadata="https:\/\/commander\.test\/\.well-known\/oauth-protected-resource\/mcp", error="insufficient_scope", scope="commander:read commander:execute"$/
+  );
+  assert.ok(Array.isArray(mixedForbidden.message));
+  assert.equal(mixedForbidden.message.length, 2);
+  assert.ok(
+    mixedForbidden.message
+      .find((entry) => entry.id === 28)
+      ?.result?.tools?.some((tool) => tool.name === 'gateway_contract')
+  );
+  assert.equal(mixedForbidden.message.find((entry) => entry.id === 29)?.error?.code, -32003);
+
+  const noSuccessUnauth = await postMcp(mixedNoSuccessBatch, 'application/json', {
+    env: authEnv(),
+  });
+  assert.equal(noSuccessUnauth.response.status, 401);
+  assert.ok(Array.isArray(noSuccessUnauth.message));
+  assert.equal(noSuccessUnauth.message.length, 2);
+  assert.ok(noSuccessUnauth.message.find((entry) => entry.id === 30)?.error);
+  assert.equal(noSuccessUnauth.message.find((entry) => entry.id === 31)?.error?.code, -32001);
+
+  const pureForbidden = await postMcp(pureLocalActionBatch, 'application/json', {
+    authorization: bearer('commander:read'),
+    env: authEnv(),
+  });
+  assert.equal(pureForbidden.response.status, 403);
+  assert.ok(Array.isArray(pureForbidden.message));
+  assert.equal(pureForbidden.message.length, 1);
+  assert.equal(pureForbidden.message[0].id, 32);
+  assert.equal(pureForbidden.message[0].error.code, -32003);
 });
 
 test('local_action emits WWW-Authenticate on 401 and 403 and omits it on 503', async () => {

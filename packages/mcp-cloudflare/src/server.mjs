@@ -420,7 +420,14 @@ export async function workerFetch(request, env, ctx) {
             });
           }
           if (error instanceof ChefAuthError) {
-            return jsonRpc(error.status, payload, chefAuthHeaders(error));
+            const hasSuccessfulReply = otherResponses.some(
+              (response) => response && typeof response === 'object' && 'result' in response
+            );
+            return jsonRpc(
+              hasSuccessfulReply ? 200 : error.status,
+              payload,
+              chefAuthHeaders(error)
+            );
           }
           return jsonRpc(200, payload);
         }
