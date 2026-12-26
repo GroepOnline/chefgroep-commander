@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "1aecb9fbe5f1115b7581611bc70e91ec6d40e1c5dfd2b20b0e8a588e5e5d3bce",
+  "input_sha256": "fd247eedff4e52eb93375d24dd76e9f18a0b44a25d04e7c41fa1637035228371",
   "source_files": 178,
   "test_files": 237,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -4648,19 +4648,19 @@
       "evidence": [
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 3
+          "line": 4
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 10
+          "line": 11
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 16
+          "line": 20
         },
         {
           "path": "tests/gateway/operator-web.test.mjs",
-          "line": 17
+          "line": 21
         }
       ]
     },
