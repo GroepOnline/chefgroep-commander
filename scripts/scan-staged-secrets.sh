@@ -16,7 +16,7 @@ if [[ -n "$staged_files" ]]; then
   while IFS= read -r file; do
     [[ -z "$file" ]] && continue
     case "$file" in
-      *.example|*.sample|*.template|*.env.example|*.env.sample|*.env.template)
+      *.example|*.sample|*.template)
         continue
         ;;
       .env|.env.*|*/.env|*/.env.*|.dev.vars|*/.dev.vars|secrets.env|*/secrets.env|.cursor/mcp.env|*/.cursor/mcp.env|*.pem|*.key|id_rsa|*/id_rsa|id_ed25519|*/id_ed25519)
