@@ -1,6 +1,6 @@
 # Pin the active Linear workspace and team for this repository.
 # Active work lives in 1groeponline / 1GR.
-# This file only records the intended workspace and team; fail-closed
+# This file records the intended workspace and team; fail-closed
 # enforcement lives in the consuming write path, not in this config.
 workspace = "1groeponline"
 team_id = "1GR"
