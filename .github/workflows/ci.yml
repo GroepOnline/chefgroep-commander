@@ -428,7 +428,10 @@ jobs:
         # Node 22 bundles npm 10, whose Quick Audit fallback sends the whole
         # project tree. npm 11.9 removes that fallback; keep runtime versions
         # unchanged and isolate this scanner from their npm installations.
-        run: npm install --prefix "$RUNNER_TEMP/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11.9.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/commander-audit-npm"
+          cp scripts/ci/audit-npm/package.json scripts/ci/audit-npm/package-lock.json "$RUNNER_TEMP/commander-audit-npm/"
+          npm ci --prefix "$RUNNER_TEMP/commander-audit-npm" --ignore-scripts --no-audit --no-fund
       - name: Dependency vulnerability gate
         run: |
           export PATH="$RUNNER_TEMP/commander-audit-npm/node_modules/.bin:$PATH"
