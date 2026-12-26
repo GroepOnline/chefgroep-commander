@@ -36,6 +36,7 @@ REDACT_PATH = re.compile(
     r"|tskey-(?:api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}"
     r"|(?:AKIA|ASIA)[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}"
+    r"|eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
     r"|Bearer\s+[A-Za-z0-9._-]{20,}|BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY",
     re.IGNORECASE,
 )

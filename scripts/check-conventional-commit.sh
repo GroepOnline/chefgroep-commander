@@ -10,10 +10,14 @@ fi
 
 subject="$(grep -vE '^[[:space:]]*(#|$)' "$msg_file" | head -n 1 | sed -e 's/[[:space:]]*$//' || true)"
 case "$subject" in
-  "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*)
+  "fixup! "*|"squash! "*|"amend! "*)
     exit 0
     ;;
 esac
+
+if printf '%s' "$subject" | grep -qE '^(Merge (branch|pull request|remote-tracking branch|tag) |Revert ")'; then
+  exit 0
+fi
 
 types="build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test"
 if ! printf '%s' "$subject" | grep -qE "^(${types})(\([a-z0-9._/-]+\))?!?: .+"; then

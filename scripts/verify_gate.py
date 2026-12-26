@@ -434,6 +434,10 @@ def _mode_is_executable(path: Path) -> bool:
     return git_mode.split()[0].endswith("755")
 
 
+def _non_comment_lines(text: str) -> str:
+    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+
+
 def _mentions(text: str, *needles: str) -> bool:
     """Match shell snippets regardless of how paths and subcommands are quoted."""
     squashed = text.replace('"', "").replace("'", "")
@@ -497,9 +501,10 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
            "pre-commit must run git diff --cached --check")
     expect(_mentions(commit_text, "check_staged_token_limits.py"),
            "pre-commit must run scripts/check_staged_token_limits.py")
-    expect(_mentions(commit_text, "verify_gate.py", "run"),
+    commit_code = _non_comment_lines(commit_text)
+    expect(_mentions(commit_code, "verify_gate.py run") or _mentions(commit_code, "scripts/ci.sh"),
            "pre-commit must resolve and run the canonical merge-gate")
-    expect(_mentions(commit_text, "verify_gate.py", "record"),
+    expect(_mentions(commit_code, "verify_gate.py record"),
            "pre-commit must stamp the staged tree after a green gate")
     expect(_mentions(push_text, "verify_gate.py", "check"),
            "pre-push must verify stamps through scripts/verify_gate.py")

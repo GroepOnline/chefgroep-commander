@@ -9,7 +9,7 @@ if git diff --cached --quiet 2>/dev/null; then
 fi
 
 # 1. Block accidental staging of sensitive env/key files (allow *.example/*.sample/*.template).
-staged_files="$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACM)"
+staged_files="$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACMR)"
 if [[ -n "$staged_files" ]]; then
   sensitive_hits=""
   while IFS= read -r file; do
@@ -41,8 +41,7 @@ pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----|(A
 
 diff_out="$(git -c core.quotePath=false diff --cached --no-color --no-renames -U0)"
 hits="$(printf '%s\n' "$diff_out" \
-  | grep -E '^\+' \
-  | grep -vE '^\+\+\+ ' \
+  | awk '/^diff --git / { in_hunk = 0 } /^@@/ { in_hunk = 1; next } in_hunk && /^\+/ { sub(/^\+/, ""); print " " $0 }' \
   | grep -v -E 'allowlist secret|gitleaks:allow' \
   | grep -nEI -e "$pattern" || true)"
 

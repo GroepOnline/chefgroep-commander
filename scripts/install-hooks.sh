@@ -16,6 +16,11 @@ if ! command -v git >/dev/null 2>&1 || ! git -C "$ROOT" rev-parse --git-dir >/de
   exit 0
 fi
 
+if [[ ! -d "$ROOT/.githooks" ]]; then
+  echo "hooks install failed: missing $ROOT/.githooks directory" >&2
+  exit 1
+fi
+
 git -C "$ROOT" config core.hooksPath .githooks
 
 for f in \
@@ -43,5 +48,5 @@ echo "hooks install done: pre-commit (secrets, whitespace, token-limits, gate + 
 
 PY="${CHEF_VERIFY_PYTHON:-python3}"
 if command -v "$PY" >/dev/null 2>&1 && [[ -f "$ROOT/scripts/verify_gate.py" ]]; then
-  "$PY" "$ROOT/scripts/verify_gate.py" status
+  "$PY" "$ROOT/scripts/verify_gate.py" status || true
 fi
