@@ -77,27 +77,71 @@ test('pre-commit enforces staged whitespace and secret checks and clears Git env
   assert.equal(tests, -1, 'full test suite moved to .husky/pre-push, not the commit hook');
 });
 
-test('pre-push clears repository-local Git environment before invoking shared ci-local gate', () => {
-  const hook = fs.readFileSync(PREPUSH, 'utf8');
-  const clearGitEnv = hook.indexOf('unset $(git rev-parse --local-env-vars)');
-  const ciLocal = hook.indexOf('node scripts/ci-local.mjs --profile prepush');
+test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {
+  const wrapper = fs.readFileSync(path.join(ROOT, 'scripts/verify_gate.sh'), 'utf8');
+  const gateCmd = wrapper.indexOf('\nGATE_CMD=(node scripts/prepush.mjs)\n');
+  const gateLabel = wrapper.indexOf('\nGATE_LABEL="${GATE_CMD[*]}"\n');
+  const clearGitEnv = wrapper.indexOf('\nunset GIT_DIR');
+  const prepush = wrapper.indexOf('\n"${GATE_CMD[@]}"\n');
+  const record = wrapper.indexOf('verify_gate.py" record --gate "$GATE_LABEL"');
 
-  assert.ok(clearGitEnv >= 0, 'pre-push clears Git hook-local env before checks');
-  assert.ok(ciLocal > clearGitEnv, 'ci-local.mjs runs only after Git env isolation');
+  assert.ok(gateCmd >= 0, 'verify_gate.sh defines canonical GATE_CMD=(node scripts/prepush.mjs)');
+  assert.ok(gateLabel > gateCmd, 'verify_gate.sh derives GATE_LABEL from GATE_CMD');
+  assert.ok(clearGitEnv >= 0, 'verify_gate.sh clears Git hook-local env before checks');
+  assert.ok(prepush > clearGitEnv, 'prepush.mjs runs only after Git env isolation');
+  assert.ok(record > prepush, 'verify_gate.py record runs only after prepush.mjs succeeds');
 });
 
-test('pre-push, package.json, and CI workflows share the fail-closed ci-local gate', () => {
+test('pre-push verifies tree stamps via verify_gate.py while prepush.mjs, package.json, and CI share ci-local', () => {
   const hook = fs.readFileSync(PREPUSH, 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.verify-gate.json'), 'utf8'));
+  const wrapper = fs.readFileSync(path.join(ROOT, manifest.wrapper), 'utf8');
+  const prepush = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
   const gate = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.mjs'), 'utf8');
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 
+  assert.match(hook, /verify_gate\.py"\s+check\s+--remote-url\s+"\$2"/);
+  assert.equal(manifest.canonical_gate, 'node scripts/prepush.mjs');
+  assert.equal(manifest.wrapper, 'scripts/verify_gate.sh');
+  assert.match(wrapper, /^GATE_CMD=\(node scripts\/prepush\.mjs\)$/m);
+  assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
+  assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
   assert.equal(pkg.scripts['ci:local'], 'node scripts/ci-local.mjs');
-  assert.match(hook, /^node scripts\/ci-local\.mjs --profile prepush$/m);
+  assert.match(prepush, /runCiLocal\(\{\s*profile:\s*'prepush',\s*argv\s*\}\)/);
   assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
   assert.match(ci, /node scripts\/ci-local\.mjs --profile quality/);
   assert.match(ci, /node scripts\/ci-local\.mjs --profile security/);
   assert.doesNotMatch(hook, /^npm run lint$/m, 'avoid running the same lint gate twice');
-  assert.equal(hook.includes('npm test'), false);
+  assert.doesNotMatch(hook, /\bnpm\s+(?:run\s+)?test\b/);
   assert.equal(hook.includes('npm run typecheck'), false);
+});
+
+test('verify_gate._create_exclusive_lock wraps non-FileExistsError OSError in GateError', () => {
+  const script = `
+import importlib.util
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("verify_gate", Path("scripts/verify_gate.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+lock_path = Path("/tmp/unwritable-dir/chef-verify-gate.json.lock")
+
+with mock.patch.object(mod.os, "open", side_effect=FileExistsError("exists")):
+    assert mod._create_exclusive_lock(lock_path, "tok") is None
+
+err = PermissionError(13, "Permission denied", str(lock_path))
+with mock.patch.object(mod.os, "open", side_effect=err):
+    try:
+        mod._create_exclusive_lock(lock_path, "tok")
+    except mod.GateError as exc:
+        assert "could not create lock" in str(exc), str(exc)
+        assert str(lock_path) in str(exc), str(exc)
+        assert exc.__cause__ is err
+    else:
+        raise AssertionError("expected GateError when os.open raises PermissionError")
+`;
+  execFileSync('python3', ['-B', '-c', script], { cwd: ROOT, stdio: 'pipe' });
 });

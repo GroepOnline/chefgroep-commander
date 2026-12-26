@@ -40,6 +40,7 @@ test('missing, partial, invalid and contradictory OAuth configurations fail clos
     { ...base, COMMANDER_OAUTH_INTROSPECTION_URL: `${issuer}/introspect` },
     { ...introspection(), COMMANDER_OAUTH_SERVICE_TOKEN: '' },
     { ...introspection(), COMMANDER_OAUTH_JWKS: { keys: [] } },
+    { ...base, COMMANDER_OAUTH_JWKS: { keys: [] }, COMMANDER_OAUTH_JWKS_URL: `${issuer}/jwks` },
   ]) {
     assert.equal(createChefGroepAuthenticator(source), null);
     await assert.rejects(requireExecuteIdentity('Bearer fixture-token', source), { status: 401 });
@@ -95,4 +96,21 @@ test('OAuth deadline aborts an unresponsive upstream and returns a redacted 503'
   } finally {
     clearTimeout(keepAlive);
   }
+});
+
+test('unexpected verifier errors fail with 503 instead of 401 invalid_token', async () => {
+  await assert.rejects(
+    requireExecuteIdentity('Bearer fixture-token', {
+      ...introspection(async () => Response.json(claims)),
+      now: () => {
+        throw new TypeError('unexpected verifier clock failure');
+      },
+    }),
+    (error) => {
+      assert.equal(error.status, 503);
+      assert.equal(error.message, 'rejected: ChefGroep Auth unavailable');
+      assert.equal(error.challenge, null);
+      return true;
+    }
+  );
 });
