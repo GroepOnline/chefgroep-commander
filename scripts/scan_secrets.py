@@ -70,11 +70,9 @@ def load_exclusions(root: Path) -> set[str]:
 
 
 def _grep_argv(root: Path, mode: str, pattern: str, ignore_case: bool, *extra: str) -> list[str]:
-    argv = ["git", "-C", str(root), "grep"]
+    argv = ["git", "-C", str(root), "grep", "-i"] if ignore_case else ["git", "-C", str(root), "grep"]
     if mode == "index":
         argv.append("--cached")
-    if ignore_case:
-        argv.append("-i")
     argv.extend(["-I", *extra, "-E", pattern])
     return argv
 
