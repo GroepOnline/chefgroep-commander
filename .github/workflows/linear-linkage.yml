@@ -1,0 +1,20 @@
+name: Linear linkage
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, labeled, unlabeled, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: linear-linkage-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linear-linkage:
+    uses: GroepOnline/.github/.github/workflows/linear-linkage-reusable.yml@78fc7281ac7a56a805e158130e7f5aaa4327ba89
+    with:
+      team_prefix: '1GR'
+      enforce: false
