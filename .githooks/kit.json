@@ -7,7 +7,7 @@
     ".githooks/pre-push": "4313a6b66d971d4caf95ff552e36cc1d3ff62a1c51510568ef1e6c44b66d04cf",
     "scripts/check-conventional-commit.sh": "5dddb57af9052a5836cd6158586f68f15dcdb86da2e86a37497514531eb292c2",
     "scripts/install-hooks.sh": "677673a243ce6956949113710e90ba27051074185ea37e7e3b890399173d85e1",
-    "scripts/scan-staged-secrets.sh": "baed80b40c4c22974b1446b09d067c016aea49850d0e2e42dc1915efe29ff714",
+    "scripts/scan-staged-secrets.sh": "f9958b7c2f2e13d206a9b017517754eefa8d2aa1f73649bbeabd7d20f58590e3",
     "scripts/scan_secrets.py": "517c537fc3af77ff6393ad9f42acd72e23312421aacb8ffd7934d8f85e83d210",
     "scripts/verify_gate.py": "87685be31c976a42b5a5c7baf0ef4458b3e61eb4fd1aee80ff8eb488d4d2ea02",
     "scripts/verify_gate.sh": "f63bfba7337a20d49cee47774100a5afd35a7e8d267e2f7c66302e06b5d1637f"

@@ -41,14 +41,25 @@ pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----|(A
 
 diff_out="$(git -c core.quotePath=false diff --cached --no-color --no-renames -U0)"
 hits="$(printf '%s\n' "$diff_out" \
-  | awk '/^diff --git / { in_hunk = 0 } /^@@/ { in_hunk = 1; next } in_hunk && /^\+/ { sub(/^\+/, ""); print " " $0 }' \
-  | grep -v -E 'allowlist secret|gitleaks:allow' \
+  | awk '
+      function is_test_path(p) {
+        return (p ~ /(^|\/)(tests|__tests__|fixtures|mocks)\// || p ~ /\.test\.[^\/]+$/ || p ~ /\.spec\.[^\/]+$/ || p ~ /(^|\/)test_[^\/]+$/)
+      }
+      /^diff --git / { in_hunk = 0; cur_file = ""; is_test = 0; next }
+      !in_hunk && /^\+\+\+ b\// { cur_file = substr($0, 7); is_test = is_test_path(cur_file); next }
+      /^@@ / { in_hunk = 1; next }
+      in_hunk && /^\+/ {
+        line = substr($0, 2)
+        if (is_test && line ~ /allowlist secret|gitleaks:allow/) next
+        print " " line
+      }
+    ' \
   | grep -nEI -e "$pattern" || true)"
 
 if [[ -n "$hits" ]]; then
   echo "possible secret in staged changes (masked):" >&2
   printf '%s\n' "$hits" | sed -E 's|([A-Za-z0-9_+/=-]{4})[A-Za-z0-9_+/=-]{6,}|\1<redacted>|g' >&2
-  echo "remove it, or add the literal marker: allowlist secret" >&2
+  echo "remove it, or (in test/fixture/mock files only) add the literal marker: allowlist secret" >&2
   exit 1
 fi
 
