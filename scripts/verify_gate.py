@@ -52,7 +52,6 @@ LEDGER_NAME = "chef-verify-gate.json"
 LEDGER_VERSION = 1
 LOCK_TIMEOUT_SECONDS = 30.0
 LOCK_STALE_SECONDS = 60.0
-LOCK_MAX_AGE_SECONDS = 3600.0
 MAX_ENTRIES = 200
 MAX_UNPUSHED = 200
 ZERO_SHA = "0" * 40
@@ -313,7 +312,7 @@ def _is_stale_lock(lock_path: Path, mtime: float) -> bool:
         current_start = _process_start_id(pid)
         if current_start is not None:
             return current_start != recorded_start
-    return age >= LOCK_MAX_AGE_SECONDS
+    return False
 
 
 def _create_exclusive_lock(lock_path: Path, token: str) -> tuple[int, int] | None:
@@ -364,6 +363,97 @@ def _release_owned_lock(
         )
 
 
+def _reap_stale_lockfile(
+    lock_path: Path,
+    expected_dev: int,
+    expected_ino: int,
+    expected_token: str | None,
+    reap_token: str,
+) -> bool:
+    """Atomically move a verified-stale lockfile to a unique tombstone and unlink it.
+
+    Returns True when `lock_path` is already absent or was atomically reaped by
+    this caller, and False when another process replaced or owns it.
+    """
+    current = _lock_identity(lock_path)
+    if current is None:
+        return True
+    cur_dev, cur_ino, cur_mtime = current
+    if (cur_dev, cur_ino) != (expected_dev, expected_ino):
+        return False
+    _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+    if cur_token != expected_token:
+        return False
+    if not _is_stale_lock(lock_path, cur_mtime):
+        return False
+    tombstone = lock_path.with_name(f"{lock_path.name}.reap.{reap_token}")
+    try:
+        os.rename(lock_path, tombstone)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        print(
+            f"verify-gate: warning: failed to rename stale lock file {lock_path}: {exc}",
+            file=sys.stderr,
+        )
+        return False
+    try:
+        tombstone.unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"verify-gate: warning: failed to remove tombstoned lock file {tombstone}: {exc}",
+            file=sys.stderr,
+        )
+    return True
+
+
+def _acquire_recovery_lock(
+    recover_path: Path,
+    recover_token: str,
+) -> tuple[int, int] | None:
+    """Acquire `recover_path`, atomically reclaiming a stale one if present."""
+    recover_id = _create_exclusive_lock(recover_path, recover_token)
+    if recover_id is not None:
+        return recover_id
+    current_recover = _lock_identity(recover_path)
+    if current_recover is None or not _is_stale_lock(recover_path, current_recover[2]):
+        return None
+    rec_dev, rec_ino, _rec_mtime = current_recover
+    _rec_pid, stale_recover_token, _rec_start = _read_lock_owner(recover_path)
+    reclaim_path = recover_path.with_name(
+        f"{recover_path.name}.{rec_dev}.{rec_ino}.reclaim"
+    )
+    reclaim_id = _create_exclusive_lock(reclaim_path, recover_token)
+    if reclaim_id is None:
+        stale_reclaim = _lock_identity(reclaim_path)
+        if stale_reclaim is None or not _is_stale_lock(reclaim_path, stale_reclaim[2]):
+            return None
+        _rpid, stale_reclaim_token, _rstart = _read_lock_owner(reclaim_path)
+        if not _reap_stale_lockfile(
+            reclaim_path,
+            stale_reclaim[0],
+            stale_reclaim[1],
+            stale_reclaim_token,
+            recover_token,
+        ):
+            return None
+        reclaim_id = _create_exclusive_lock(reclaim_path, recover_token)
+        if reclaim_id is None:
+            return None
+    try:
+        if not _reap_stale_lockfile(
+            recover_path,
+            rec_dev,
+            rec_ino,
+            stale_recover_token,
+            recover_token,
+        ):
+            return None
+        return _create_exclusive_lock(recover_path, recover_token)
+    finally:
+        _release_owned_lock(reclaim_path, reclaim_id[0], reclaim_id[1], recover_token)
+
+
 def _try_recover_stale_lock(
     lock_path: Path,
     expected_dev: int,
@@ -374,34 +464,18 @@ def _try_recover_stale_lock(
     """Atomically recover a verified-stale lockfile using an exclusive recovery lock."""
     recover_path = lock_path.with_name(f"{lock_path.name}.recover")
     recover_token = secrets.token_hex(16)
-    recover_id = _create_exclusive_lock(recover_path, recover_token)
+    recover_id = _acquire_recovery_lock(recover_path, recover_token)
     if recover_id is None:
-        current_recover = _lock_identity(recover_path)
-        if current_recover is None or not _is_stale_lock(recover_path, current_recover[2]):
-            return None
-        _rec_pid, stale_recover_token, _rec_start = _read_lock_owner(recover_path)
-        _release_owned_lock(
-            recover_path,
-            current_recover[0],
-            current_recover[1],
-            stale_recover_token,
-        )
-        recover_id = _create_exclusive_lock(recover_path, recover_token)
-        if recover_id is None:
-            return None
+        return None
     try:
-        current = _lock_identity(lock_path)
-        if current is None:
-            return _create_exclusive_lock(lock_path, new_token)
-        cur_dev, cur_ino, cur_mtime = current
-        if (cur_dev, cur_ino) != (expected_dev, expected_ino):
+        if not _reap_stale_lockfile(
+            lock_path,
+            expected_dev,
+            expected_ino,
+            expected_token,
+            new_token,
+        ):
             return None
-        _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
-        if cur_token != expected_token:
-            return None
-        if not _is_stale_lock(lock_path, cur_mtime):
-            return None
-        lock_path.unlink(missing_ok=True)
         return _create_exclusive_lock(lock_path, new_token)
     finally:
         _release_owned_lock(recover_path, recover_id[0], recover_id[1], recover_token)
@@ -455,16 +529,15 @@ def ledger_lock(path: Path):
         if owned_id is not None:
             break
         identity = _lock_identity(lock_path)
-        if identity is None:
-            continue
-        cur_dev, cur_ino, cur_mtime = identity
-        if _is_stale_lock(lock_path, cur_mtime):
-            _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
-            owned_id = _try_recover_stale_lock(
-                lock_path, cur_dev, cur_ino, cur_token, owner_token
-            )
-            if owned_id is not None:
-                break
+        if identity is not None:
+            cur_dev, cur_ino, cur_mtime = identity
+            if _is_stale_lock(lock_path, cur_mtime):
+                _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+                owned_id = _try_recover_stale_lock(
+                    lock_path, cur_dev, cur_ino, cur_token, owner_token
+                )
+                if owned_id is not None:
+                    break
         if time.monotonic() >= deadline:
             raise GateError(
                 f"timed out waiting for gate ledger lock ({lock_path.name})"

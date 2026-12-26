@@ -1,13 +1,15 @@
 {
   "version": 1,
   "verifier_version": "2.0.0",
-  "verifier_sha256": "363f70f90597ead28a7478cf2ef34ac067073add759692ae1a82076d73c871e7",
+  "verifier_sha256": "03b69da151ab8a56fb3c77e9d2ea55f2f4377387473c8336cb4d27b2c68dfed4",
   "canonical_gate": "node scripts/prepush.mjs",
   "hook_dir": ".husky",
   "stamp_mode": "wrapper",
   "wrapper": "scripts/verify_gate.sh",
   "installer": null,
   "ci_scripts": [],
-  "ci_workflows": [".github/workflows/ci.yml"],
+  "ci_workflows": [
+    ".github/workflows/ci.yml"
+  ],
   "wrapper_gate_needle": "node scripts/prepush.mjs"
 }
