@@ -153,8 +153,8 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   );
   assert.match(
     publish,
-    /gh release create[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d/,
-    'only published tarballs are attested, with a pinned action'
+    /gh release create "\$TAG" "\$\{assets\[@\]\}" \\\n\s+--draft[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*gh attestation verify[\s\S]*gh release edit "\$TAG" --draft=false/,
+    'release stays a draft until both tarball and image attestations are generated and verified'
   );
   assert.doesNotMatch(
     workflow.slice(0, workflow.indexOf('\n  publish:')),
