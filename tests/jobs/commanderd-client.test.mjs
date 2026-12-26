@@ -197,3 +197,57 @@ test('shutdownTimeoutMs must be a positive number', () => {
     );
   }
 });
+
+test('snapshot sends include_output: false only when requested and preserves default payload', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-client-snapshot-opts-'));
+  const binary = path.join(cwd, 'fake-supervise');
+  await fs.writeFile(binary, `#!/usr/bin/env node
+const readline = require('node:readline');
+process.stdout.write(JSON.stringify({ event: 'ready', device_id: 'dev-client', reconcile: {} }) + '\\n');
+readline.createInterface({ input: process.stdin }).on('line', (line) => {
+  const req = JSON.parse(line);
+  if (req.action === 'shutdown') {
+    process.stdout.write(JSON.stringify({ id: req.id, ok: true, cancelled_jobs: 0 }) + '\\n');
+    process.exit(0);
+  }
+  const omit = req.include_output === false;
+  process.stdout.write(JSON.stringify({
+    id: req.id,
+    ok: true,
+    snapshot: {
+      job_id: req.job_id,
+      state: 'running',
+      stdout: omit ? '' : 'full-out',
+      stderr: omit ? '' : 'full-err',
+      stdout_cursor: 8,
+      stderr_cursor: 8,
+      has_include_output_key: Object.prototype.hasOwnProperty.call(req, 'include_output'),
+      include_output: req.include_output ?? null,
+    },
+  }) + '\\n');
+});
+`, { mode: 0o700 });
+  const client = new CommanderdClient({
+    commanderdPath: binary,
+    statePath: path.join(cwd, 'native-tasks-runtime.json'),
+    deviceId: 'dev-client',
+  });
+  try {
+    const meta = await client.snapshot('job-1', { includeOutput: false });
+    assert.equal(meta.has_include_output_key, true);
+    assert.equal(meta.include_output, false);
+    assert.equal(meta.stdout, '');
+    assert.equal(meta.stderr, '');
+    assert.equal(meta.stdout_cursor, 8);
+
+    const full = await client.snapshot('job-1');
+    assert.equal(full.has_include_output_key, false);
+    assert.equal(full.stdout, 'full-out');
+    assert.equal(full.stderr, 'full-err');
+    assert.equal(full.stdout_cursor, 8);
+  } finally {
+    await client.close();
+    client.killForTest('SIGKILL');
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});

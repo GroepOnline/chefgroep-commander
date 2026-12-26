@@ -1668,7 +1668,9 @@ export function createGateway(options) {
               return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
             }
             try {
-              const snapshot = await nativeRunClient.snapshot(args.job_id);
+              const snapshot = await nativeRunClient.snapshot(args.job_id, {
+                includeOutput: false,
+              });
               return jsonRpcResult(id, jobToolResult(lifecycleFromNativeSnapshot(snapshot)));
             } catch {
               const runtime = await nativeRunClient.runtime();
