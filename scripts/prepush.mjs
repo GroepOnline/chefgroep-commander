@@ -85,13 +85,19 @@ function git(args) {
 
 // Returns null when no main ref is resolvable: callers must not treat an
 // undeterminable scope as an empty scope (that would silently skip tests).
-export function changedFiles(gitFn = git) {
+export function mergeBase(gitFn = git) {
   for (const base of ['origin/main', 'main']) {
     const mb = gitFn(['merge-base', 'HEAD', base]);
-    if (mb.status !== 0) continue;
-    const diff = gitFn(['diff', '--name-only', mb.stdout.trim(), 'HEAD']);
-    if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
+    if (mb.status === 0 && mb.stdout.trim()) return mb.stdout.trim();
   }
+  return null;
+}
+
+export function changedFiles(gitFn = git) {
+  const base = mergeBase(gitFn);
+  if (!base) return null;
+  const diff = gitFn(['diff', '--name-only', base, 'HEAD']);
+  if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   return null;
 }
 
@@ -166,19 +172,7 @@ function pushedRemoteSha() {
   }
 }
 
-export function main(argv = process.argv.slice(2)) {
-  const all = argv.includes('--all');
-  const changed = changedFiles();
-  // Undeterminable scope (no main ref) widens to the full suite rather than
-  // silently skipping tests; jq is required only when a tests/ci file can run.
-  const tests = all ? null : changed && focusedTests(changed);
-  const remotePre = pushedRemoteSha();
-  const problems = preflight({ checkJq: jqRequired(all, tests) });
-  if (problems.length) {
-    for (const p of problems) console.error(`prepush: ${p}`);
-    record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
-    return 1;
-  }
+export function buildChecks({ base = null, remotePre = null, tests = null } = {}) {
   const checks = [
     {
       cls: 'quality/merge-integrity',
@@ -188,10 +182,13 @@ export function main(argv = process.argv.slice(2)) {
         ...(remotePre ? ['--pre', remotePre] : []),
       ],
     },
+    { cls: 'pr-policy/tests', cmd: ['node', '--test', '.github/scripts/pr-policy.test.mjs'] },
     { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
     { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
+    { cls: 'quality/convergence', cmd: ['npm', 'run', '--silent', 'check:convergence'] },
+    { cls: 'quality/repo-hygiene', cmd: ['node', 'scripts/ci/check-repo-hygiene.mjs'] },
     // ci-failure class guard: ungated CodeQL SARIF uploads fail on this
     // GHAS-free org (solutions/codeql-sarif-upload-needs-ghas).
     { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
@@ -203,11 +200,38 @@ export function main(argv = process.argv.slice(2)) {
       cmd: ['node', 'scripts/ci/release-tag-ownership.mjs'],
     },
   ];
+  if (base) {
+    checks.push(
+      { cls: 'quality/patch-hygiene', cmd: ['git', 'diff', '--check', base, 'HEAD'] },
+      {
+        cls: 'security/branch-secrets',
+        cmd: ['node', 'scripts/ci/check-staged-secrets.mjs', '--range', `${base}..HEAD`],
+      }
+    );
+  }
   if (tests === null) {
     checks.push({ cls: 'node-tests', cmd: ['npm', 'test'] });
   } else if (tests.length) {
     checks.push({ cls: 'node-tests', cmd: ['node', 'scripts/local-verify.mjs', ...tests] });
   }
+  return checks;
+}
+
+export function main(argv = process.argv.slice(2)) {
+  const all = argv.includes('--all');
+  const base = mergeBase();
+  const changed = changedFiles();
+  // Undeterminable scope (no main ref) widens to the full suite rather than
+  // silently skipping tests; jq is required only when a tests/ci file can run.
+  const tests = all ? null : changed && focusedTests(changed);
+  const remotePre = pushedRemoteSha();
+  const problems = preflight({ checkJq: jqRequired(all, tests) });
+  if (problems.length) {
+    for (const p of problems) console.error(`prepush: ${p}`);
+    record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
+    return 1;
+  }
+  const checks = buildChecks({ base, remotePre, tests });
   const failed = [];
   for (const check of checks) {
     console.error(`prepush: ${check.cls} -> ${check.cmd.join(' ').slice(0, 120)}`);

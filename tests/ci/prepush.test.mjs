@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import {
+  buildChecks,
   changedFiles,
   focusedTests,
   jqRequired,
   jqSatisfies,
+  mergeBase,
   nodeSatisfies,
   parseJqVersion,
   parsePushLine,
@@ -187,4 +189,44 @@ test('parsePushLine only accepts a real remote pre-image', () => {
   assert.equal(parsePushLine(`refs/heads/x ${sha} refs/heads/x ${zero}`), null);
   assert.equal(parsePushLine(''), null);
   assert.equal(parsePushLine('not a push line'), null);
+});
+
+test('mergeBase resolves origin/main or main and returns null when unresolvable', () => {
+  const fails = () => ({ status: 1, stdout: '' });
+  assert.equal(mergeBase(fails), null);
+  const okMain = (args) =>
+    args[2] === 'main' ? { status: 0, stdout: 'deadbeef\n' } : { status: 1, stdout: '' };
+  assert.equal(mergeBase(okMain), 'deadbeef');
+});
+
+test('buildChecks mirrors CI pr-policy, quality, security and test merge-gate classes', () => {
+  const base = '1'.repeat(40);
+  const checks = buildChecks({ base, remotePre: null, tests: null });
+  const classes = checks.map((c) => c.cls);
+  for (const required of [
+    'quality/merge-integrity',
+    'pr-policy/tests',
+    'quality/agent-graph',
+    'quality/version-sync',
+    'quality/lint',
+    'quality/typecheck',
+    'quality/convergence',
+    'quality/repo-hygiene',
+    'ci/codeql-upload-gate',
+    'readiness/version-tag-ownership',
+    'quality/patch-hygiene',
+    'security/branch-secrets',
+    'node-tests',
+  ]) {
+    assert.ok(classes.includes(required), `missing CI parity class: ${required}`);
+  }
+  const patchCheck = checks.find((c) => c.cls === 'quality/patch-hygiene');
+  assert.deepEqual(patchCheck.cmd, ['git', 'diff', '--check', base, 'HEAD']);
+  const secretCheck = checks.find((c) => c.cls === 'security/branch-secrets');
+  assert.deepEqual(secretCheck.cmd, [
+    'node',
+    'scripts/ci/check-staged-secrets.mjs',
+    '--range',
+    `${base}..HEAD`,
+  ]);
 });
