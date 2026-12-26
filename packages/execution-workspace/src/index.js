@@ -172,7 +172,7 @@ export class WorkspaceExecutionAdapter {
     if (!current.existed || current.hash !== file.post_hash) {
       throw new Error('rollback refused: current file diverged from applied postcondition');
     }
-    const workspace = this.transactions.guard.identify(input.root);
+    const workspace = await this.transactions.guard.identify(input.root);
     const result = await this.transactions.revert({
       root: input.root,
       owner_id: input.owner_id,

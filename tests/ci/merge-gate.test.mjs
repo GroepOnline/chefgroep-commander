@@ -438,7 +438,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   const auditNpmLock = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'scripts/ci/audit-npm/package-lock.json'), 'utf8')
   );
-  assert.equal(auditNpmLock.packages['node_modules/npm']?.version, '11.9.0');
+  assert.equal(auditNpmLock.packages['node_modules/npm']?.version, '12.2.3');
   assert.match(
     auditNpmLock.packages['node_modules/npm']?.integrity ?? '',
     /^sha(256|384|512)-/,
@@ -463,7 +463,7 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
     workflow,
     /export PATH="\$RUNNER_TEMP\/commander-audit-npm\/node_modules\/\.bin:\$PATH"/
   );
-  assert.match(workflow, /test "\$\(npm --version\)" = "11\.9\.0"/);
+  assert.match(workflow, /test "\$\(npm --version\)" = "12\.2\.3"/);
   assert.match(workflow, /scripts\/build-native-release-artifact\.sh/);
   assert.match(workflow, /--require-native/);
   assert.match(workflow, /node-compat:/);
@@ -752,7 +752,7 @@ test('CI validates pull requests without unsafe trigger or credential persistenc
 
 test('CodeQL prepares pinned Node before TypeScript extraction', () => {
   const codeql = fs.readFileSync(path.join(ROOT, '.github/workflows/codeql.yml'), 'utf8');
-  const setup = codeql.indexOf('uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1');
+  const setup = codeql.indexOf('uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce');
   const initialize = codeql.indexOf('uses: github/codeql-action/init@');
   assert.ok(setup >= 0 && setup < initialize, 'Node must be available before CodeQL extraction');
   assert.match(codeql.slice(setup, initialize), /node-version: '22\.23\.2'/);
