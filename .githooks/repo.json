@@ -10,7 +10,8 @@
     "docs/graph/agent-graph.html",
     "wiki/Agent-Graph.md",
     "wiki/Code-Graph.md",
-    "docs/audit/egress-scan.json"
+    "docs/audit/egress-scan.json",
+    "tests/ci/merge-gate.test.mjs"
   ],
   "secret_scan_exclude": [
     "tests/evidence/evidence.test.mjs",
