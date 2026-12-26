@@ -94,3 +94,44 @@ test('arena drift check fails closed when no copy is present', () => {
     fs.rmSync(f.root, { recursive: true, force: true });
   }
 });
+
+function runDefault(repo) {
+  const env = { ...process.env };
+  delete env.ARENA_WORKTREES_ROOT;
+  return spawnSync('python3', [path.join(repo, 'scripts/check_arena_skill_drift.py')], {
+    encoding: 'utf8',
+    env,
+  });
+}
+
+test('arena drift check defaults to sibling ../worktrees/chefgroep-commander without ARENA_WORKTREES_ROOT', () => {
+  const f = fixture();
+  try {
+    const siblingWorktrees = path.join(f.root, 'worktrees/chefgroep-commander');
+    const siblingSnapshot = path.join(
+      siblingWorktrees,
+      'pr999-default/.cursor/skills/chefgroep-arena'
+    );
+    for (const rel of REQUIRED) {
+      const target = path.join(siblingSnapshot, rel);
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, `canonical ${rel}\n`);
+    }
+    const result = runDefault(f.repo);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stdout, /drift=0/);
+  } finally {
+    fs.rmSync(f.root, { recursive: true, force: true });
+  }
+});
+
+test('arena drift check fails closed with sibling path when default worktrees root is absent', () => {
+  const f = fixture();
+  try {
+    const result = runDefault(f.repo);
+    assert.equal(result.status, 2, result.stdout + result.stderr);
+    assert.match(result.stdout, /worktrees root missing:.*worktrees\/chefgroep-commander/);
+  } finally {
+    fs.rmSync(f.root, { recursive: true, force: true });
+  }
+});
