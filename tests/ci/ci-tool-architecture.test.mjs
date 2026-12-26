@@ -64,7 +64,12 @@ echo 'gh version 2.100.0 (test fixture)'
 GH
 chmod 755 "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh"
 printf '#!/bin/sh\\necho 1.7.11\\n' > "$dest/actionlint"
-printf '#!/bin/sh\\necho 8.24.2\\n' > "$dest/gitleaks"`
+printf '#!/bin/sh\\necho 8.24.2\\n' > "$dest/gitleaks"
+for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
+  mkdir -p "$dest/cargo-audit-$target-v0.23.0"
+  printf '#!/bin/sh\\necho "cargo-audit 0.23.0"\\n' > "$dest/cargo-audit-$target-v0.23.0/cargo-audit"
+  chmod 755 "$dest/cargo-audit-$target-v0.23.0/cargo-audit"
+done`
   );
   write(
     'install',
@@ -127,6 +132,22 @@ test('pinned GitHub assets use their official API fallback after a transport fai
       'fa0500f6b7e41d28791ebc680f5dd9899cd42b58629218a5f041efa899151a8e',
       'gitleaks/gitleaks',
       '239806983',
+    ],
+    [
+      'cargo-audit',
+      'x86_64',
+      'amd64',
+      'b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59',
+      'rustsec/rustsec',
+      '731640338',
+    ],
+    [
+      'cargo-audit',
+      'aarch64',
+      'arm64',
+      '00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8',
+      'rustsec/rustsec',
+      '731640864',
     ],
   ];
   for (const [tool, hostArch, releaseArch, checksum, repo, asset] of cases) {

@@ -791,3 +791,247 @@ test('parseable-invalid startup persistence keeps health alive and local executi
     await fs.rm(cwd, { recursive: true, force: true });
   }
 });
+
+test('POST /mcp returns -32700 for empty body and enforces jsonrpc 2.0 and non-null request IDs', async () => {
+  const gw = createGateway({ deviceId: 'dev-jsonrpc-strict', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const { url } = await gw.listen();
+  try {
+    const emptyPost = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+      },
+      body: '',
+    });
+    assert.equal(emptyPost.status, 400);
+    const emptyJson = await emptyPost.json();
+    assert.equal(emptyJson.jsonrpc, '2.0');
+    assert.equal(emptyJson.id, null);
+    assert.equal(emptyJson.error.code, -32700);
+    assert.equal(gw.sessionCount(), 0);
+
+    // Invalid initialize requests (missing jsonrpc or null id) must not allocate a session.
+    for (const invalidInit of [
+      { id: 1, method: 'initialize', params: {} },
+      { jsonrpc: '1.0', id: 1, method: 'initialize', params: {} },
+      { jsonrpc: '2.0', id: null, method: 'initialize', params: {} },
+    ]) {
+      const res = await mcp(url, { body: invalidInit });
+      assert.equal(res.res.status, 400, JSON.stringify(invalidInit));
+      assert.equal(gw.sessionCount(), 0, JSON.stringify(invalidInit));
+    }
+
+    const init = await mcp(url, {
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {} },
+      },
+    });
+    assert.equal(init.res.status, 200);
+    assert.ok(init.sessionId);
+
+    for (const [payload, expectedId] of [
+      [{ id: 2, method: 'tools/list' }, 2],
+      [{ jsonrpc: '1.0', id: 3, method: 'tools/list' }, 3],
+      [{ jsonrpc: '2.0', id: null, method: 'tools/list' }, null],
+    ]) {
+      const res = await mcp(url, { sessionId: init.sessionId, body: payload });
+      assert.equal(res.res.status, 200, JSON.stringify(payload));
+      assert.equal(res.json.error.code, -32600, JSON.stringify(payload));
+      assert.equal(res.json.id, expectedId, JSON.stringify(payload));
+    }
+  } finally {
+    await gw.close();
+  }
+});
+
+test('GET /mcp keeps SSE stream open and closes cleanly on disconnect and gateway shutdown', async () => {
+  const gw = createGateway({ deviceId: 'dev-sse-stream', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const { url } = await gw.listen();
+  try {
+    const controller = new AbortController();
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream' },
+      signal: controller.signal,
+    });
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') || '', /text\/event-stream/);
+    const reader = res.body.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.equal(Buffer.from(first.value).toString('utf8'), ': connected\n\n');
+
+    // Stream must remain open (second read does not resolve immediately).
+    const stayedOpen = await Promise.race([
+      reader.read().then((chunk) => (chunk.done ? 'closed' : 'data')),
+      new Promise((resolve) => setTimeout(() => resolve('open'), 100)),
+    ]);
+    assert.equal(stayedOpen, 'open');
+
+    controller.abort();
+    await reader.cancel().catch(() => {});
+
+    // Open a second SSE stream without aborting it and verify gw.close() terminates promptly.
+    const second = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'text/event-stream' },
+    });
+    assert.equal(second.status, 200);
+    const secondReader = second.body.getReader();
+    const secondFirst = await secondReader.read();
+    assert.equal(Buffer.from(secondFirst.value).toString('utf8'), ': connected\n\n');
+    await gw.close();
+    const afterClose = await secondReader.read().catch(() => ({ done: true }));
+    assert.equal(afterClose.done, true);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('loopback DELETE /mcp requires a valid Mcp-Session-Id', async () => {
+  const gw = createGateway({ deviceId: 'dev-loopback-delete', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const { url } = await gw.listen();
+  try {
+    const missing = await mcp(url, { method: 'DELETE' });
+    assert.equal(missing.res.status, 400);
+    assert.match(missing.json.error, /missing Mcp-Session-Id/);
+
+    const unknown = await mcp(url, { method: 'DELETE', sessionId: 'does-not-exist' });
+    assert.equal(unknown.res.status, 404);
+    assert.match(unknown.json.error, /unknown session/);
+
+    const init = await mcp(url, {
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {} },
+      },
+    });
+    assert.equal(init.res.status, 200);
+    assert.equal(gw.sessionCount(), 1);
+
+    const deleted = await mcp(url, { method: 'DELETE', sessionId: init.sessionId });
+    assert.equal(deleted.res.status, 204);
+    assert.equal(gw.sessionCount(), 0);
+
+    const afterDelete = await mcp(url, { method: 'DELETE', sessionId: init.sessionId });
+    assert.equal(afterDelete.res.status, 404);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('GET /mcp SSE stream stays open when req emits close and closes on res close', async () => {
+  const gw = createGateway({ deviceId: 'dev-sse-req-close', cwd: os.tmpdir(), host: '127.0.0.1' });
+  try {
+    const socket = new net.Socket();
+    Object.defineProperty(socket, 'remoteAddress', { value: '127.0.0.1' });
+    const req = new http.IncomingMessage(socket);
+    req.method = 'GET';
+    req.url = '/mcp';
+    req.headers = {
+      host: '127.0.0.1',
+      accept: 'text/event-stream',
+    };
+    const res = new http.ServerResponse(req);
+    const chunks = [];
+    let ended = false;
+    let resolveFirstWrite;
+    const firstWrite = new Promise((resolve) => {
+      resolveFirstWrite = resolve;
+    });
+    res.write = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      resolveFirstWrite();
+      return true;
+    };
+    res.end = (chunk) => {
+      if (chunk) chunks.push(Buffer.from(chunk));
+      ended = true;
+      return res;
+    };
+
+    gw.server.emit('request', req, res);
+    await firstWrite;
+    assert.equal(res.statusCode, 200);
+    assert.equal(Buffer.concat(chunks).toString('utf8'), ': connected\n\n');
+    assert.equal(ended, false);
+
+    // Completing the request stream (as Node 20+ does for bodyless GET) must not end the SSE response.
+    req.push(null);
+    req.emit('close');
+    assert.equal(ended, false);
+
+    // Closing the response stream cleans up and ends the stream.
+    res.emit('close');
+    assert.equal(ended, true);
+  } finally {
+    await gw.close();
+  }
+});
+
+test('anonymous loopback GET /mcp validates Mcp-Session-Id when provided', async () => {
+  const gw = createGateway({ deviceId: 'dev-loopback-get-sid', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const { url } = await gw.listen();
+  try {
+    // Unknown Mcp-Session-Id must be rejected with 404 before opening an SSE stream.
+    const unknown = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        'Mcp-Session-Id': 'non-existent-session',
+      },
+    });
+    assert.equal(unknown.status, 404);
+    assert.match((await unknown.json()).error, /unknown session/);
+
+    // Empty Mcp-Session-Id must be rejected with 400.
+    const empty = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        'Mcp-Session-Id': '',
+      },
+    });
+    assert.equal(empty.status, 400);
+    assert.match((await empty.json()).error, /missing Mcp-Session-Id/);
+
+    // Valid initialized session is accepted and closed when that session is deleted.
+    const init = await mcp(url, {
+      body: {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {} },
+      },
+    });
+    assert.equal(init.res.status, 200);
+    assert.ok(init.sessionId);
+
+    const streamRes = await fetch(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'text/event-stream',
+        'Mcp-Session-Id': init.sessionId,
+      },
+    });
+    assert.equal(streamRes.status, 200);
+    const reader = streamRes.body.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.equal(Buffer.from(first.value).toString('utf8'), ': connected\n\n');
+
+    const deleted = await mcp(url, { method: 'DELETE', sessionId: init.sessionId });
+    assert.equal(deleted.res.status, 204);
+
+    const afterDelete = await reader.read().catch(() => ({ done: true }));
+    assert.equal(afterDelete.done, true);
+  } finally {
+    await gw.close();
+  }
+});

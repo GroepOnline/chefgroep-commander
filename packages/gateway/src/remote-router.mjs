@@ -27,7 +27,8 @@ function normalizeBaseUrl(raw) {
   if (url.username || url.password) {
     throw new RemoteRouteError('device route URL must not contain credentials', 'INVALID_ROUTE');
   }
-  const loopback = ['127.0.0.1', '::1', 'localhost'].includes(url.hostname);
+  const hostname = url.hostname.replace(/^\[|\]$/g, '');
+  const loopback = ['127.0.0.1', '::1', 'localhost'].includes(hostname);
   if (url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) {
     throw new RemoteRouteError(
       'device route must use HTTPS (HTTP only allowed on loopback)',

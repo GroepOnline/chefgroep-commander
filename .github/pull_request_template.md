@@ -29,3 +29,9 @@
 - [ ] No unexplained external network calls, and no secrets in code, logs or audit text.
 - [ ] Docs or an ADR changed when a design decision changed.
 - [ ] This PR deploys nothing: no fleet migration, no `workflow_dispatch`, no live-environment change.
+
+## Integration Checklist
+
+- [ ] **Linear**: Linked to the matching active Linear issue (`1GR-XXXX`) in the PR title/body and `## Linear` section.
+- [ ] **Notion**: Notion sync, CI-failure ledger, and operational docs remain aligned with this change (or N/A).
+- [ ] **Cloudflare**: Verified Cloudflare MCP/Worker configuration (`packages/mcp-cloudflare/wrangler.jsonc`, `commander-dev-edge`) when applicable (or N/A).
