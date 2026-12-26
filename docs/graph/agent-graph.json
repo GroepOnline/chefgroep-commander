@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "66bfa1bda9a867384167de8f740cc2b6d545af0e5b09f223fe3cdfedd504d8ab",
+  "input_sha256": "0883101d562df5d6eec6cc217fcb09ae5788ef2c34345b1b84530abc7d8cf611",
   "source_files": 178,
-  "test_files": 233,
+  "test_files": 234,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -691,6 +691,14 @@
       "label": "ci/graph-staging.test.mjs",
       "kind": "test",
       "source": "tests/ci/graph-staging.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/linear-config.test.mjs",
+      "label": "ci/linear-config.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/linear-config.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2724,7 +2732,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     },
@@ -2736,7 +2744,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     },
@@ -6432,7 +6440,7 @@
       "evidence": [
         {
           "path": ".github/workflows/graph-refresh.yml",
-          "line": 35
+          "line": 37
         }
       ]
     }
