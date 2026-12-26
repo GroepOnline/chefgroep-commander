@@ -1,3 +1,19 @@
-unset $(git rev-parse --local-env-vars)
-# The mirrored CI checks, including lint, run once in prepush.mjs.
-node scripts/prepush.mjs
+#!/usr/bin/env sh
+# Pre-push gate: refuse to transfer commits that no green merge-gate run covers.
+#
+# Stamp a clean tree before pushing:
+#   bash scripts/verify_gate.sh
+#
+# Bypass (emergencies only, CI will still enforce it):
+#   git push --no-verify
+#   CHEF_VERIFY_PUSH=off git push
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel)"
+PY="${CHEF_VERIFY_PYTHON:-python3}"
+
+if [ "$#" -lt 2 ] || [ -z "$2" ]; then
+  echo "verify-gate: missing push destination from Git; refusing" >&2
+  exit 1
+fi
+exec "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
