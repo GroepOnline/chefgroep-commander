@@ -69,6 +69,9 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
       if (!addDir('tests/deploy')) return null;
       continue;
     }
+    // docs/WORKSPACE.md is enforced by scripts/workspace-contract.test.cjs,
+    // which runs in the full npm test suite rather than local-verify.
+    if (file === 'docs/WORKSPACE.md') return null;
     // Only explicitly documentation-only changes can skip Node tests.
     // Workflow YAML, shell/Rust sources, config and unrecognised paths can
     // change CI or runtime behaviour; they must fail closed to the full suite.
@@ -166,19 +169,7 @@ function pushedRemoteSha() {
   }
 }
 
-export function main(argv = process.argv.slice(2)) {
-  const all = argv.includes('--all');
-  const changed = changedFiles();
-  // Undeterminable scope (no main ref) widens to the full suite rather than
-  // silently skipping tests; jq is required only when a tests/ci file can run.
-  const tests = all ? null : changed && focusedTests(changed);
-  const remotePre = pushedRemoteSha();
-  const problems = preflight({ checkJq: jqRequired(all, tests) });
-  if (problems.length) {
-    for (const p of problems) console.error(`prepush: ${p}`);
-    record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
-    return 1;
-  }
+export function buildChecks({ remotePre = null, tests = [] } = {}) {
   const checks = [
     {
       cls: 'quality/merge-integrity',
@@ -192,6 +183,8 @@ export function main(argv = process.argv.slice(2)) {
     { cls: 'quality/version-sync', cmd: ['node', 'scripts/check-version-sync.mjs'] },
     { cls: 'quality/lint', cmd: ['npm', 'run', '--silent', 'lint'] },
     { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
+    { cls: 'quality/repo-hygiene', cmd: ['node', 'scripts/ci/check-repo-hygiene.mjs'] },
+    { cls: 'quality/convergence', cmd: ['npm', 'run', '--silent', 'check:convergence'] },
     // ci-failure class guard: ungated CodeQL SARIF uploads fail on this
     // GHAS-free org (solutions/codeql-sarif-upload-needs-ghas).
     { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
@@ -208,6 +201,23 @@ export function main(argv = process.argv.slice(2)) {
   } else if (tests.length) {
     checks.push({ cls: 'node-tests', cmd: ['node', 'scripts/local-verify.mjs', ...tests] });
   }
+  return checks;
+}
+
+export function main(argv = process.argv.slice(2)) {
+  const all = argv.includes('--all');
+  const changed = changedFiles();
+  // Undeterminable scope (no main ref) widens to the full suite rather than
+  // silently skipping tests; jq is required only when a tests/ci file can run.
+  const tests = all ? null : changed && focusedTests(changed);
+  const remotePre = pushedRemoteSha();
+  const problems = preflight({ checkJq: jqRequired(all, tests) });
+  if (problems.length) {
+    for (const p of problems) console.error(`prepush: ${p}`);
+    record(problems.map((p) => ({ class: p.split(':')[0], detail: p })));
+    return 1;
+  }
+  const checks = buildChecks({ remotePre, tests });
   const failed = [];
   for (const check of checks) {
     console.error(`prepush: ${check.cls} -> ${check.cmd.join(' ').slice(0, 120)}`);
