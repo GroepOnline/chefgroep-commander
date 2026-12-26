@@ -152,7 +152,12 @@ export function filterRows(name, rows, { query = '', status } = {}) {
   });
 }
 
-export function DataTable(document, columns, rows, label, onInspect = null, identity = null) {
+export function DataTable(
+  document,
+  columns,
+  rows,
+  { label = '', onInspect = null, identity = null } = {}
+) {
   const wrapper = element(document, 'div', 'table-scroll');
   wrapper.tabIndex = 0;
   wrapper.setAttribute('role', 'region');
@@ -264,14 +269,11 @@ export function DataPanel(document, host, name, { onInspect = null } = {}) {
     if (reset) reset.hidden = !search?.value && !filter?.value;
     host.replaceChildren(
       rows.length
-        ? DataTable(
-            document,
-            definition.columns,
-            rows,
-            definition.title,
-            onInspect && ((row) => onInspect(name, row)),
-            definition.identity
-          )
+        ? DataTable(document, definition.columns, rows, {
+            label: definition.title,
+            onInspect: onInspect && ((row) => onInspect(name, row)),
+            identity: definition.identity,
+          })
         : EmptyState(
             document,
             current[name].length ? 'Geen resultaten voor deze filters' : definition.empty,

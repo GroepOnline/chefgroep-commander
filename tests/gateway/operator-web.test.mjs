@@ -512,19 +512,14 @@ test('the access view refreshes the account through the controller, not a fragme
   // href="/app#access" inside the #access view is same-document navigation: no
   // reload, no hashchange, no snapshot/session refetch. It promised a refresh
   // that never happened.
-  assert.doesNotMatch(
-    html,
-    /<a class="button" href="\/app#access">Sessiegegevens vernieuwen<\/a>/
-  );
+  assert.doesNotMatch(html, /<a class="button" href="\/app#access">Sessiegegevens vernieuwen<\/a>/);
   assert.match(
     html,
     /<button class="button" type="button" data-refresh-account>Sessiegegevens vernieuwen<\/button>/
   );
   // AccountPanel replaces [data-account-links] on every render, so the refresh
   // control must live outside that container to survive a snapshot update.
-  const links = html.match(
-    /<div class="account-actions" data-account-links>[\s\S]*?<\/div>/
-  );
+  const links = html.match(/<div class="account-actions" data-account-links>[\s\S]*?<\/div>/);
   assert.ok(links);
   assert.doesNotMatch(links[0], /data-refresh-account/);
 });
@@ -627,9 +622,7 @@ function createMockDom() {
       const matches = (node) => {
         if (node.nodeType !== 1) return false;
         if (selector === 'button.row-action') {
-          return (
-            node.tagName === 'BUTTON' && node.className.split(/\s+/).includes('row-action')
-          );
+          return node.tagName === 'BUTTON' && node.className.split(/\s+/).includes('row-action');
         }
         if (selector === 'span.sr-only') {
           return node.tagName === 'SPAN' && node.className.split(/\s+/).includes('sr-only');
@@ -736,12 +729,20 @@ test('DataTable and DataPanel row buttons use Bekijken plus unique sr-only ident
 
   for (const name of Object.keys(TABLES)) {
     const host = document.createElement('div');
-    const panel = DataPanel(document, host, name, { onInspect: () => {} });
+    const panel = DataPanel(document, host, name, {
+      onInspect: () => {
+        /* empty */
+      },
+    });
     panel.show(data);
     const buttons = host.querySelectorAll('button.row-action');
     assert.equal(buttons.length, 2, `${name} should render two row action buttons`);
     for (const button of buttons) {
-      assert.equal(button.hasAttribute('aria-label'), false, `${name} button must not use aria-label`);
+      assert.equal(
+        button.hasAttribute('aria-label'),
+        false,
+        `${name} button must not use aria-label`
+      );
       assert.equal(button.children[0].textContent, 'Bekijken');
       assert.equal(button.querySelectorAll('span.sr-only').length, 1);
     }
@@ -760,8 +761,12 @@ test('DataTable and DataPanel row buttons use Bekijken plus unique sr-only ident
       { audit_id: 'aud-99', device_id: 'dev-1', state: 'ok', session_id: 'sess-1' },
       { ts: '2026-09-24T12:05:00Z', state: 'ok' },
     ],
-    'Fallback',
-    () => {}
+    {
+      label: 'Fallback',
+      onInspect: () => {
+        /* empty */
+      },
+    }
   );
   assert.deepEqual(
     fallbackTable.querySelectorAll('button.row-action').map((button) => button.textContent),
