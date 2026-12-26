@@ -1,0 +1,56 @@
+{
+  "schema": "chefgroep-cloudflare-workers-hardening/1.0",
+  "doc": "Hardening policy for tracked Cloudflare Worker manifests in chefgroep-commander. chefgroep-commander-mcp-cloudflare is loopback-only (never deployed to public Cloudflare edge).",
+  "workers": [
+    {
+      "id": "chefgroep-commander-mcp-cloudflare",
+      "name": "chefgroep-commander-mcp-cloudflare",
+      "target": "packages/mcp-cloudflare/wrangler.jsonc",
+      "deployment_status": "loopback_only",
+      "doc": "Loopback-only MCP contract surface (http://127.0.0.1:8788/mcp). Not deployed to Cloudflare account 3658edc5.",
+      "settings": [
+        {
+          "path": "name",
+          "value": "chefgroep-commander-mcp-cloudflare",
+          "guard": true,
+          "why": "Worker manifest must remain pinned to chefgroep-commander-mcp-cloudflare."
+        },
+        {
+          "path": "workers_dev",
+          "value": false,
+          "allowed": [false],
+          "guard": true,
+          "why": "Loopback-only Worker must never enable public workers.dev ingress."
+        },
+        {
+          "path": "preview_urls",
+          "value": false,
+          "allowed": [false],
+          "guard": true,
+          "why": "Loopback-only Worker must never mint public preview URLs."
+        },
+        {
+          "path": "observability.enabled",
+          "value": false,
+          "allowed": [false],
+          "guard": true,
+          "why": "Cloudflare Workers observability stays off per packages/mcp-cloudflare/README.md."
+        },
+        {
+          "path": "observability.redact_query_string",
+          "value": true,
+          "allowed": [true],
+          "guard": true,
+          "why": "Query-string redaction is explicitly declared even with observability off."
+        },
+        {
+          "path": "observability.logs.invocation_logs",
+          "value": false,
+          "allowed": [false],
+          "guard": true,
+          "why": "Invocation logs must stay off so Authorization headers are never echoed."
+        }
+      ]
+    }
+  ]
+}
