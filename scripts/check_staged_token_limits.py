@@ -74,39 +74,74 @@ def is_authored_candidate(path: str) -> bool:
     return suffix not in BINARY_SUFFIXES and (suffix in AUTHORED_SUFFIXES or name in AUTHORED_NAMES)
 
 
-def git(*args: str) -> bytes:
-    return subprocess.check_output(["git", *args], stderr=subprocess.PIPE)
+def git(*args: str, cwd: str | None = None, input_bytes: bytes | None = None) -> bytes:
+    return subprocess.check_output(
+        ["git", *args],
+        cwd=cwd,
+        input=input_bytes,
+        stderr=subprocess.PIPE,
+    )
 
 
-def staged_blob_id(path: str) -> str | None:
-    """Read the stage-0 blob OID from Git's index, never from the worktree."""
-    entries = git("ls-files", "--full-name", "--stage", "-z", "--", f":(top,literal){path}")
+def load_staged_blob_ids(repo_root: str) -> dict[str, str]:
+    """Load all stage-0 regular-file blob OIDs from Git's index in a single call."""
+    entries = git("ls-files", "--full-name", "--stage", "-z", cwd=repo_root)
+    blob_ids: dict[str, str] = {}
     for entry in entries.split(b"\0"):
         if not entry:
             continue
         metadata, separator, recorded_path = entry.partition(b"\t")
-        if not separator or os.fsdecode(recorded_path) != path:
+        if not separator:
             continue
         mode, object_id, stage = metadata.decode("ascii").split()
         if stage == "0" and mode in ("100644", "100755"):
-            return object_id
-    return None
+            blob_ids[os.fsdecode(recorded_path)] = object_id
+    return blob_ids
+
+
+def staged_blob_sizes(oids: list[str], repo_root: str) -> dict[str, int]:
+    """Resolve blob byte sizes in a single batched git cat-file call."""
+    if not oids:
+        return {}
+    unique_oids = list(dict.fromkeys(oids))
+    payload = "\n".join((*unique_oids, "")).encode("ascii")
+    output = git(
+        "cat-file",
+        "--batch-check=%(objecttype) %(objectsize)",
+        cwd=repo_root,
+        input_bytes=payload,
+    )
+    lines = output.splitlines()
+    if len(lines) != len(unique_oids):
+        raise ValueError("unexpected git cat-file --batch-check output length")
+    sizes: dict[str, int] = {}
+    for oid, raw_line in zip(unique_oids, lines):
+        parts = raw_line.decode("ascii").split()
+        if len(parts) == 2 and parts[0] == "blob":
+            sizes[oid] = int(parts[1])
+    return sizes
 
 
 def main() -> int:
     try:
+        repo_root = os.fsdecode(git("rev-parse", "--show-toplevel").rstrip(b"\r\n"))
         changed = git("diff", "--cached", "--no-renames", "--name-only", "-z",
-                      "--diff-filter=ACDMRT", "--").split(b"\0")
-        paths = [os.fsdecode(raw) for raw in changed if raw]
+                      "--diff-filter=ACDMRT", "--", cwd=repo_root).split(b"\0")
+        candidates = [
+            path for raw in changed if raw
+            if is_authored_candidate(path := os.fsdecode(raw))
+        ]
+        if not candidates:
+            return 0
+        blob_ids = load_staged_blob_ids(repo_root)
+        candidate_oids = [
+            (path, blob_ids[path]) for path in candidates if path in blob_ids
+        ]
+        sizes = staged_blob_sizes([oid for _, oid in candidate_oids], repo_root)
         blocked = False
-        for path in paths:
-            if not is_authored_candidate(path):
-                continue
-            oid = staged_blob_id(path)
-            if oid is None:
-                continue
-            size = int(git("cat-file", "-s", oid))
-            if size <= WARN_BYTES:
+        for path, oid in candidate_oids:
+            size = sizes.get(oid)
+            if size is None or size <= WARN_BYTES:
                 continue
             level = "BLOCK" if size > BLOCK_BYTES else "WARN"
             print(f"token-limit: {level}: {path!r}: staged {size} bytes "

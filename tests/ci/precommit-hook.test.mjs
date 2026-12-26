@@ -28,24 +28,30 @@ function cleanGitEnv(overrides = {}) {
   return { ...env, ...overrides };
 }
 
-function initTempRepo() {
+function initTempRepo(afterCreate) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-staged-gates-'));
-  const env = cleanGitEnv();
-  const git = (args, extraEnv = {}) => {
-    const res = spawnSync('git', args, {
-      cwd: dir,
-      env: { ...env, ...extraEnv },
-      encoding: 'utf8',
-    });
-    return res;
-  };
-  assert.equal(git(['init', '-q', '-b', 'feat/test']).status, 0);
-  assert.equal(git(['config', 'user.name', 'Hook Test']).status, 0);
-  assert.equal(git(['config', 'user.email', 'hook@example.invalid']).status, 0);
-  fs.writeFileSync(path.join(dir, 'README.md'), 'baseline\n');
-  assert.equal(git(['add', 'README.md']).status, 0);
-  assert.equal(git(['-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'baseline']).status, 0);
-  return { dir, env, git };
+  try {
+    if (afterCreate) afterCreate(dir);
+    const env = cleanGitEnv();
+    const git = (args, extraEnv = {}) => {
+      const res = spawnSync('git', args, {
+        cwd: dir,
+        env: { ...env, ...extraEnv },
+        encoding: 'utf8',
+      });
+      return res;
+    };
+    assert.equal(git(['init', '-q', '-b', 'feat/test']).status, 0);
+    assert.equal(git(['config', 'user.name', 'Hook Test']).status, 0);
+    assert.equal(git(['config', 'user.email', 'hook@example.invalid']).status, 0);
+    fs.writeFileSync(path.join(dir, 'README.md'), 'baseline\n');
+    assert.equal(git(['add', 'README.md']).status, 0);
+    assert.equal(git(['-c', 'core.hooksPath=/dev/null', 'commit', '-qm', 'baseline']).status, 0);
+    return { dir, env, git };
+  } catch (err) {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
 }
 
 test('pre-commit runs staged secret, whitespace, and token-limit gates before clearing Git env', () => {
@@ -83,9 +89,13 @@ test('pre-commit runs staged secret, whitespace, and token-limit gates before cl
 });
 
 test('scan-staged-secrets blocks synthetic tokens with redacted output and scopes gitleaks:allow to tests', () => {
-  const { dir, env, git } = initTempRepo();
   const fakeToken = ['ghp', '_', 'a'.repeat(36)].join('');
+  let dir;
   try {
+    const repo = initTempRepo();
+    dir = repo.dir;
+    const { env, git } = repo;
+
     fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'src/config.js'), `export const token = "${fakeToken}";\n`);
     assert.equal(git(['add', 'src/config.js']).status, 0);
@@ -116,41 +126,101 @@ test('scan-staged-secrets blocks synthetic tokens with redacted output and scope
     const allowed = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(allowed.status, 0, allowed.stderr);
 
-    // .env.example with empty/placeholder values passes, but real DB URLs or passwords fail
+    // .env.example with empty/placeholder values and non-secret keys (e.g. MAX_TOKENS=4096) passes
     assert.equal(git(['reset', '-q', 'HEAD']).status, 0);
     fs.writeFileSync(
       path.join(dir, '.env.example'),
-      'DATABASE_URL=postgres://user:<password>@localhost:5432/app\nDB_PASSWORD=\n'
+      [
+        'DATABASE_URL=postgres://user:<password>@localhost:5432/app',
+        'DB_PASSWORD=',
+        'MAX_TOKENS=4096',
+        'SECRET_KEY_LENGTH=32',
+      ].join('\n') + '\n'
     );
     assert.equal(git(['add', '.env.example']).status, 0);
     const placeholderOk = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(placeholderOk.status, 0, placeholderOk.stderr);
 
+    // Placeholder DB URL followed by a real DB URL on the same line must still be caught
     const syntheticDbUrl = [
       'postgres',
       '://admin:',
       'S3cr3tProdPass99',
       '@db.internal:5432/app',
     ].join('');
-    fs.writeFileSync(path.join(dir, '.env.example'), `DATABASE_URL=${syntheticDbUrl}\n`);
+    fs.writeFileSync(
+      path.join(dir, '.env.example'),
+      `DATABASE_URLS=postgres://user:<password>@localhost:5432/app,${syntheticDbUrl}\n`
+    );
     assert.equal(git(['add', '.env.example']).status, 0);
-    const dbUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(dbUrlBlocked.status, 1);
-    assert.equal(dbUrlBlocked.stderr.includes('S3cr3tProdPass99'), false);
+    const secondDbUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(secondDbUrlBlocked.status, 1);
+    assert.equal(secondDbUrlBlocked.stderr.includes('S3cr3tProdPass99'), false);
 
-    fs.writeFileSync(path.join(dir, '.env.example'), 'DB_PASSWORD=RealProdPassword123\n');
+    // Placeholder HTTP URL followed by a real HTTP URL on the same line in .env.example is caught
+    const syntheticHttpUrl = ['https', '://admin:', 'RealHttpPass99', '@b.example'].join('');
+    fs.writeFileSync(
+      path.join(dir, '.env.example'),
+      `ENDPOINTS=https://user:<pass>@a.example,${syntheticHttpUrl}\n`
+    );
     assert.equal(git(['add', '.env.example']).status, 0);
-    const dbPassBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
-    assert.equal(dbPassBlocked.status, 1);
-    assert.equal(dbPassBlocked.stderr.includes('RealProdPassword123'), false);
+    const secondHttpUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(secondHttpUrlBlocked.status, 1);
+    assert.equal(secondHttpUrlBlocked.stderr.includes('RealHttpPass99'), false);
+
+    // Punctuation password after '=' must be fully masked with no suffix leaked
+    const punctuationPass = ['p', '@', 'ssword'].join('');
+    fs.writeFileSync(path.join(dir, '.env.example'), `DB_PASSWORD=${punctuationPass}\n`);
+    assert.equal(git(['add', '.env.example']).status, 0);
+    const punctPassBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(punctPassBlocked.status, 1);
+    assert.equal(punctPassBlocked.stderr.includes(punctuationPass), false);
+    assert.equal(punctPassBlocked.stderr.includes('ssword'), false);
+    assert.match(punctPassBlocked.stderr, /<redacted>/);
+
+    // Anchored SECRET_KEY assignment with real value is still blocked
+    fs.writeFileSync(path.join(dir, '.env.example'), 'APP_SECRET_KEY=RealSecretValue99\n');
+    assert.equal(git(['add', '.env.example']).status, 0);
+    const secretKeyBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(secretKeyBlocked.status, 1);
+    assert.equal(secretKeyBlocked.stderr.includes('RealSecretValue99'), false);
+
+    // Credentialed DB URL with punctuation on a non-'=' line also masks the password
+    assert.equal(git(['reset', '-q', 'HEAD']).status, 0);
+    const punctUrlPass = ['p', '!', 'ss#9word'].join('');
+    fs.writeFileSync(
+      path.join(dir, 'src/config.js'),
+      `connect("postgres://admin:${punctUrlPass}@db.internal:5432/app");\n`
+    );
+    assert.equal(git(['add', 'src/config.js']).status, 0);
+    const punctUrlBlocked = spawnSync('bash', [SECRET_SCANNER], { cwd: dir, env, encoding: 'utf8' });
+    assert.equal(punctUrlBlocked.status, 1);
+    assert.equal(punctUrlBlocked.stderr.includes(punctUrlPass), false);
+    assert.equal(punctUrlBlocked.stderr.includes('9word'), false);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('check_staged_token_limits blocks >30,000-byte authored blobs (including from subdirectories), warns >20,000, and skips lockfiles/generated graphs', () => {
-  const { dir, env, git } = initTempRepo();
+test('initTempRepo removes the temporary directory if setup throws', () => {
+  let createdDir;
+  assert.throws(() => {
+    initTempRepo((dir) => {
+      createdDir = dir;
+      throw new Error('simulated setup failure');
+    });
+  }, /simulated setup failure/);
+  assert.ok(createdDir, 'temp directory was created before setup failed');
+  assert.equal(fs.existsSync(createdDir), false, 'temp directory must be cleaned up on throw');
+});
+
+test('check_staged_token_limits blocks >30,000-byte authored blobs (including from subdirectories and under GIT_LITERAL_PATHSPECS=1), warns >20,000, skips lockfiles/generated graphs, and loads index once', () => {
+  let dir;
   try {
+    const repo = initTempRepo();
+    dir = repo.dir;
+    const { env, git } = repo;
+
     // Lockfile and generated graph artifacts > 30,000 bytes pass
     fs.mkdirSync(path.join(dir, 'docs/graph'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'package-lock.json'), 'a'.repeat(35000));
@@ -173,7 +243,7 @@ test('check_staged_token_limits blocks >30,000-byte authored blobs (including fr
     const stillWarned = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(stillWarned.status, 0, stillWarned.stderr);
 
-    // Staging the > 30,000-byte authored file blocks from both repo root and a subdirectory
+    // Staging the > 30,000-byte authored file blocks from repo root, subdirectory, and with GIT_LITERAL_PATHSPECS=1
     assert.equal(git(['add', 'src/medium.mjs']).status, 0);
     const blocked = spawnSync('python3', [TOKEN_LIMIT_CHECKER], { cwd: dir, env, encoding: 'utf8' });
     assert.equal(blocked.status, 1);
@@ -186,8 +256,41 @@ test('check_staged_token_limits blocks >30,000-byte authored blobs (including fr
     });
     assert.equal(subdirBlocked.status, 1);
     assert.match(subdirBlocked.stderr, /token-limit: BLOCK:/);
+
+    const literalPathspecsBlocked = spawnSync('python3', [TOKEN_LIMIT_CHECKER], {
+      cwd: path.join(dir, 'src'),
+      env: { ...env, GIT_LITERAL_PATHSPECS: '1' },
+      encoding: 'utf8',
+    });
+    assert.equal(literalPathspecsBlocked.status, 1);
+    assert.match(literalPathspecsBlocked.stderr, /token-limit: BLOCK:/);
+
+    // Multiple staged authored files only invoke git ls-files and git cat-file once each
+    fs.writeFileSync(path.join(dir, 'src/a.mjs'), 'export const a = 1;\n');
+    fs.writeFileSync(path.join(dir, 'src/b.mjs'), 'export const b = 2;\n');
+    fs.writeFileSync(path.join(dir, 'src/c.mjs'), 'export const c = 3;\n');
+    assert.equal(git(['add', 'src/a.mjs', 'src/b.mjs', 'src/c.mjs']).status, 0);
+
+    const shimDir = path.join(dir, '.git-shim');
+    const logFile = path.join(dir, '.git-calls.log');
+    const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+    fs.mkdirSync(shimDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(shimDir, 'git'),
+      `#!/usr/bin/env bash\nprintf '%s\\n' "$1" >> "${logFile}"\nexec "${realGit}" "$@"\n`,
+      { mode: 0o755 }
+    );
+    const shimmed = spawnSync('python3', [TOKEN_LIMIT_CHECKER], {
+      cwd: path.join(dir, 'src'),
+      env: { ...env, PATH: `${shimDir}${path.delimiter}${env.PATH ?? ''}` },
+      encoding: 'utf8',
+    });
+    assert.equal(shimmed.status, 1);
+    const calls = fs.readFileSync(logFile, 'utf8').trim().split('\n');
+    assert.equal(calls.filter((cmd) => cmd === 'ls-files').length, 1, `expected 1 ls-files call, got: ${calls.join(', ')}`);
+    assert.equal(calls.filter((cmd) => cmd === 'cat-file').length, 1, `expected 1 cat-file call, got: ${calls.join(', ')}`);
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    if (dir) fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

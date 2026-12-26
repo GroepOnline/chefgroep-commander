@@ -57,6 +57,26 @@ added_lines="$(printf '%s\n' "$diff_out" \
         lv = tolower(v)
         return (lv ~ /^(changeme|placeholder|example|your_[a-z0-9_]+|replace_me|todo|xxx+|dummy|redacted|none|null)$/)
       }
+      function has_real_db_url(rest, cred) {
+        while (match(rest, /(postgres|postgresql|mysql|mariadb|mongodb(\+srv)?|redis|rediss|amqp|amqps):\/\/[^[:space:]\/:@]+:[^[:space:]@]+@/)) {
+          cred = substr(rest, RSTART, RLENGTH)
+          sub(/^[^:]+:\/\/[^:\/@]+:/, "", cred)
+          sub(/@$/, "", cred)
+          if (!is_placeholder(cred)) return 1
+          rest = substr(rest, RSTART + RLENGTH)
+        }
+        return 0
+      }
+      function has_real_http_url(rest, cred) {
+        while (match(rest, /https?:\/\/[^[:space:]\/:@]+:[^[:space:]@]+@/)) {
+          cred = substr(rest, RSTART, RLENGTH)
+          sub(/^[^:]+:\/\/[^:\/@]+:/, "", cred)
+          sub(/@$/, "", cred)
+          if (!is_placeholder(cred)) return 1
+          rest = substr(rest, RSTART + RLENGTH)
+        }
+        return 0
+      }
       /^diff --git / { in_hunk = 0; cur_file = ""; is_test = 0; is_env_tpl = 0; next }
       !in_hunk && /^\+\+\+ b\// {
         cur_file = substr($0, 7)
@@ -68,31 +88,22 @@ added_lines="$(printf '%s\n' "$diff_out" \
       in_hunk && /^\+/ {
         line = substr($0, 2)
         if (is_test && line ~ /gitleaks:allow/) next
-        if (match(line, /(postgres|postgresql|mysql|mariadb|mongodb(\+srv)?|redis|rediss|amqp|amqps):\/\/[^[:space:]\/:@]+:[^[:space:]@]+@/)) {
-          cred = substr(line, RSTART, RLENGTH)
-          sub(/^[^:]+:\/\/[^:\/@]+:/, "", cred)
-          sub(/@$/, "", cred)
-          if (!is_placeholder(cred)) {
-            print "ENV_CRED:" cur_file ": " line
-            next
-          }
+        if (has_real_db_url(line)) {
+          print "ENV_CRED:" cur_file ": " line
+          next
         }
         if (is_env_tpl && line ~ /^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*=/) {
           eq = index(line, "=")
           key = toupper(substr(line, 1, eq - 1))
+          gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
           val = substr(line, eq + 1)
-          if (key ~ /(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|AUTHORIZATION|AUTH_KEY|CLIENT_SECRET|DB_PASS)/ && !is_placeholder(val)) {
+          if (key ~ /(^|_)(PASSWORD|PASSWD|SECRET|TOKEN|API_KEY|PRIVATE_KEY|AUTHORIZATION|AUTH_KEY|CLIENT_SECRET|DB_PASS|SECRET_KEY)$/ && !is_placeholder(val)) {
             print "ENV_CRED:" cur_file ": " line
             next
           }
-          if (match(val, /https?:\/\/[^[:space:]\/:@]+:[^[:space:]@]+@/)) {
-            cred = substr(val, RSTART, RLENGTH)
-            sub(/^[^:]+:\/\/[^:\/@]+:/, "", cred)
-            sub(/@$/, "", cred)
-            if (!is_placeholder(cred)) {
-              print "ENV_CRED:" cur_file ": " line
-              next
-            }
+          if (has_real_http_url(val)) {
+            print "ENV_CRED:" cur_file ": " line
+            next
           }
         }
         print cur_file ": " line
@@ -103,7 +114,11 @@ hits="$(printf '%s\n' "$added_lines" | grep -nEI -e "^ENV_CRED:|$pattern" || tru
 
 if [[ -n "$hits" ]]; then
   echo "possible secret in staged changes (masked):" >&2
-  printf '%s\n' "$hits" | sed -E 's/^([0-9]+:)ENV_CRED:/\1/; s|([A-Za-z0-9_+/=-]{4})[A-Za-z0-9_+/=-]{6,}|\1<redacted>|g' >&2
+  printf '%s\n' "$hits" | sed -E \
+    -e 's/^([0-9]+:)ENV_CRED:/\1/' \
+    -e 's|(://[^[:space:]/@:]+:)[^[:space:]@]+@|\1<redacted>@|g' \
+    -e 's|(=[[:space:]]*)[^[:space:]].*|\1<redacted>|' \
+    -e 's|([A-Za-z0-9_+/=-]{4})[A-Za-z0-9_+/=-]{6,}|\1<redacted>|g' >&2
   echo "remove it, or (in test/fixture/mock files only) add the literal marker: gitleaks:allow" >&2
   exit 1
 fi
