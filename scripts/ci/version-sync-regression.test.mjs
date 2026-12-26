@@ -130,3 +130,85 @@ test('Rust crate directory without workspace members still fails closed', () => 
     assert.match(result.stderr, /missing \[workspace\] members in Cargo\.toml/);
   });
 });
+
+test('resolves repository root from script location when invoked from non-repo cwd', (t) => {
+  const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-version-sync-cwd-'));
+  t.after(() => fs.rmSync(outsideDir, { recursive: true, force: true }));
+  const result = spawnSync(process.execPath, [SCRIPT], { cwd: outsideDir, encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});
+
+test('packages/mcp-cloudflare/package-lock.json parity is enforced', () => {
+  withFixture((root) => {
+    const pkgDir = path.join(root, 'packages/mcp-cloudflare');
+    fs.mkdirSync(pkgDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(pkgDir, 'package.json'),
+      JSON.stringify({ name: '@chefgroep/commander-mcp-cloudflare', version: VERSION }) + '\n'
+    );
+    const lockPath = path.join(pkgDir, 'package-lock.json');
+    const writeLock = (topVersion, nestedVersion) => {
+      fs.writeFileSync(
+        lockPath,
+        JSON.stringify({
+          name: '@chefgroep/commander-mcp-cloudflare',
+          version: topVersion,
+          lockfileVersion: 3,
+          packages: { '': { name: '@chefgroep/commander-mcp-cloudflare', version: nestedVersion } },
+        }) + '\n'
+      );
+    };
+
+    writeLock(VERSION, VERSION);
+    const ok = check(root);
+    assert.equal(ok.status, 0, ok.stderr || ok.stdout);
+
+    writeLock('0.0.9', '0.0.9');
+    const drifted = check(root);
+    assert.notEqual(drifted.status, 0);
+    assert.match(
+      drifted.stderr,
+      /version sync mismatch: packages\/mcp-cloudflare\/package-lock\.json=0\.0\.9 root package\.json=0\.1\.0/
+    );
+
+    writeLock(VERSION, '0.0.9');
+    const split = check(root);
+    assert.notEqual(split.status, 0);
+    assert.match(
+      split.stderr,
+      /packages\/mcp-cloudflare\/package-lock\.json version mismatch: top=0\.1\.0 packages\[""\]=0\.0\.9/
+    );
+
+    for (const invalidJson of ['null\n', '[]\n', '"0.1.0"\n']) {
+      fs.writeFileSync(lockPath, invalidJson);
+      const invalid = check(root);
+      assert.equal(invalid.status, 1, invalid.stderr || invalid.stdout);
+      assert.match(invalid.stderr, /malformed packages\/mcp-cloudflare\/package-lock\.json/);
+      assert.doesNotMatch(invalid.stderr, /TypeError/);
+    }
+  });
+});
+
+test('sibling JSON manifest and lockfile readers reject null, arrays, and primitives without TypeError', () => {
+  const cases = [
+    { relPath: 'package.json', pattern: /malformed root package\.json/ },
+    { relPath: 'package-lock.json', pattern: /malformed root package-lock\.json/ },
+    {
+      relPath: 'packages/mcp-cloudflare/package.json',
+      pattern: /malformed packages\/mcp-cloudflare\/package\.json/,
+    },
+  ];
+  for (const { relPath, pattern } of cases) {
+    for (const invalidJson of ['null\n', '[]\n', '"0.1.0"\n']) {
+      withFixture((root) => {
+        const targetPath = path.join(root, relPath);
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        fs.writeFileSync(targetPath, invalidJson);
+        const result = check(root);
+        assert.equal(result.status, 1, result.stderr || result.stdout);
+        assert.match(result.stderr, pattern);
+        assert.doesNotMatch(result.stderr, /TypeError/);
+      });
+    }
+  }
+});

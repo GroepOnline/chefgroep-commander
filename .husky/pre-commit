@@ -1,3 +1,6 @@
+#!/usr/bin/env sh
+set -e
+
 # Block accidental direct commits to main (override only with ALLOW_MAIN_COMMIT=1).
 current_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
 if [ "$current_branch" = "main" ] && [ "${ALLOW_MAIN_COMMIT:-0}" != "1" ]; then
@@ -17,6 +20,11 @@ node scripts/check-graph-staging.mjs
 node scripts/generate-agent-graph.mjs
 node scripts/generate-agent-graph.mjs --check
 git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
+
+# Scan staged changes for accidental secrets and whitespace errors while
+# GIT_INDEX_FILE still points at Git's final commit index.
+node scripts/ci/check-staged-secrets.mjs
+git diff --cached --check
 
 # Run shared staged secret, whitespace, and token-limit gates while GIT_INDEX_FILE is active.
 staged_gates_tmp="$(mktemp -d)"

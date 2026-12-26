@@ -136,6 +136,8 @@ test('CI has a source check and a review-only refresh workflow, never writes pro
   assert.match(refresh, /--base main --head/);
   assert.match(refresh, /'\.devin\/mcp_config\.example\.json'/);
   assert.match(refresh, /'docs\/DEVIN\.md'/);
+  assert.match(refresh, /'scripts\/agent-graph-inputs\.mjs'/);
+  assert.match(refresh, /'scripts\/package-chatgpt-plugin\.mjs'/);
   assert.doesNotMatch(refresh, /git push origin main/);
   assert.doesNotMatch(refresh, /^  pull_request:/m);
   // Trigger keys under 'on:' are workflow events, never declared jobs.

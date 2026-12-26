@@ -209,9 +209,16 @@ jobs:
           git cat-file -e "${BASE_SHA}^{commit}"
           git diff --check "$BASE_SHA" "$HEAD_SHA"
       - name: Workflow lint
-        run: actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
+        shell: bash
+        run: |
+          shopt -s nullglob
+          actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml .github/workflows/*.yaml
       - name: Repository hygiene guardrail
         run: node scripts/ci/check-repo-hygiene.mjs
+      - name: Verify gate wiring
+        run: python3 scripts/verify_gate.py self-test
+      - name: Cloudflare Worker Wrangler hardening check
+        run: node scripts/ci/check-wrangler-hardening.mjs --check
       - name: CodeQL SARIF upload gate
         run: node scripts/ci/check-codeql-upload-gate.mjs
       - name: Shell lint
@@ -419,16 +426,20 @@ jobs:
         with:
           node-version: '22.23.2'
       - name: Install pinned security scanners
-        run: scripts/ci/install-ci-tool.sh gitleaks zizmor
+        run: scripts/ci/install-ci-tool.sh gitleaks zizmor cargo-audit
       - name: Verify security scanner versions
         run: |
           test "$(gitleaks version)" = "8.24.2"
           test "$(zizmor --version)" = "zizmor 0.10.0"
+          test "$(cargo-audit --version)" = "cargo-audit 0.23.0"
       - name: Install pinned bulk-only dependency auditor
         # Node 22 bundles npm 10, whose Quick Audit fallback sends the whole
         # project tree. npm 11.9 removes that fallback; keep runtime versions
         # unchanged and isolate this scanner from their npm installations.
-        run: npm install --prefix "$RUNNER_TEMP/commander-audit-npm" --ignore-scripts --no-audit --no-fund --package-lock=false npm@11.9.0
+        run: |
+          mkdir -p "$RUNNER_TEMP/commander-audit-npm"
+          cp scripts/ci/audit-npm/package.json scripts/ci/audit-npm/package-lock.json "$RUNNER_TEMP/commander-audit-npm/"
+          npm ci --prefix "$RUNNER_TEMP/commander-audit-npm" --ignore-scripts --no-audit --no-fund
       - name: Dependency vulnerability gate
         run: |
           export PATH="$RUNNER_TEMP/commander-audit-npm/node_modules/.bin:$PATH"
@@ -437,6 +448,8 @@ jobs:
           node --test tests/ci/dependency-audit-provenance.test.mjs
           node scripts/ci/npm-audit-check.mjs
           node scripts/ci/npm-audit-check.mjs packages/mcp-cloudflare
+          node scripts/ci/npm-audit-check.mjs integrations/chatgpt-sites-commander
+          cargo-audit audit
       - name: Working-tree secret scan
         run: gitleaks dir . --no-banner --redact --exit-code 1
       - name: GitHub Actions security audit
