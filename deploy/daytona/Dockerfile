@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     util-linux=2.38.1-5+deb12u4 \
     && rm -rf /var/lib/apt/lists/*
 RUN useradd --no-log-init -m -s /bin/bash cua-operator \
-    && install -d -m 0755 -o cua-operator -g cua-operator /opt/chefgroep/cua
+    && install -d -m 0755 /opt/chefgroep/cua
 COPY acceptance.html /opt/chefgroep/cua/acceptance.html
 RUN chmod 0644 /opt/chefgroep/cua/acceptance.html
 COPY smoke.sh /usr/local/bin/chefgroep-cua-smoke

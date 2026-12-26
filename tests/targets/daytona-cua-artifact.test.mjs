@@ -23,7 +23,11 @@ test('Daytona CUA Dockerfile is built from an exact base digest and installs ful
     assert.ok(file.includes(pkg), pkg);
   }
   assert.match(file, /^RUN useradd --no-log-init -m -s \/bin\/bash cua-operator/m);
-  assert.match(file, /install -d -m 0755 -o cua-operator -g cua-operator \/opt\/chefgroep\/cua/);
+  assert.match(file, /install -d -m 0755 \/opt\/chefgroep\/cua$/m);
+  assert.doesNotMatch(
+    file,
+    /(?:-o\s+cua-operator|-g\s+cua-operator|\bchown\b[^\n]*cua-operator)[^\n]*\/opt\/chefgroep\/cua/
+  );
   assert.doesNotMatch(file, /^COPY\s+--chown=/m);
   assert.match(file, /^COPY acceptance\.html \/opt\/chefgroep\/cua\/acceptance\.html$/m);
   assert.match(file, /^RUN chmod 0644 \/opt\/chefgroep\/cua\/acceptance\.html$/m);
