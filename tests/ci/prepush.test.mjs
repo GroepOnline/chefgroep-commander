@@ -413,6 +413,21 @@ test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
   assert.deepEqual(mergeChecks, [
     ['node', 'scripts/check-merge-integrity.mjs', '--head', otherSha, '--pre', remoteSha],
     ['node', 'scripts/check-merge-integrity.mjs', '--head', secondSha, '--pre', secondRemote],
+    ['node', 'scripts/check-merge-integrity.mjs', '--head', thirdSha],
+  ]);
+
+  // A standalone new-branch push (all-zero remote SHA) still runs quality/merge-integrity.
+  const newBranchChecks = buildChecks({
+    base: baseSha,
+    target: thirdSha,
+    remotePre: null,
+    tests: [],
+  });
+  assert.deepEqual(newBranchChecks.find((c) => c.cls === 'quality/merge-integrity')?.cmd, [
+    'node',
+    'scripts/check-merge-integrity.mjs',
+    '--head',
+    thirdSha,
   ]);
 
   // Also supports explicit --target <sha> CLI argument.

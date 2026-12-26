@@ -173,14 +173,72 @@ test('--head checks an explicit non-HEAD commit against its matching --pre', (t)
   assert.equal(f.run(pre, '--head', rewritten, '--allow', 'a.txt').status, 0);
 });
 
-test('--head with a non-HEAD ref without --pre fails closed', (t) => {
+test('--head without --pre handles new-branch SHAs, branch upstreams, and invalid refs', (t) => {
   const f = fixture(t);
   f.write('a.txt', 'base\n');
   const base = f.commit('base');
-  const result = spawnSync(process.execPath, [script, '--head', base], {
+
+  // New-branch push with raw commit SHA and no --pre is a valid no-op.
+  const noUpstream = spawnSync(process.execPath, [script, '--head', base], {
     cwd: f.dir,
     encoding: 'utf8',
   });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /--pre/);
+  assert.equal(noUpstream.status, 0, noUpstream.stderr);
+  assert.match(noUpstream.stdout, /no upstream/);
+
+  // Invalid --head ref fails closed even without --pre.
+  const invalidHead = spawnSync(process.execPath, [script, '--head', 'does-not-exist'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(invalidHead.status, 2);
+  assert.match(invalidHead.stderr, /does not resolve/);
+
+  // Explicit --pre ref that does not resolve fails closed.
+  const invalidPre = spawnSync(process.execPath, [script, '--pre', 'does-not-exist'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(invalidPre.status, 2);
+  assert.match(invalidPre.stderr, /does not resolve/);
+
+  // Local branch name passed via --head without --pre resolves its own remote-tracking ref.
+  f.git('checkout', '-q', '-b', 'feature');
+  f.write('a.txt', 'ours\n');
+  const pre = f.commit('ours');
+  f.git('update-ref', 'refs/remotes/origin/feature', pre);
+  f.git('reset', '-q', '--hard', 'HEAD~1');
+  f.write('a.txt', 'base\n');
+  f.write('d.txt', 'unrelated\n');
+  f.commit('reverted on feature');
+  f.git('checkout', '-q', 'main');
+
+  const branchCheck = spawnSync(process.execPath, [script, '--head', 'feature'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(branchCheck.status, 1);
+  assert.match(branchCheck.stderr, /LOST a\.txt/);
+});
+
+test('--help usage matches optional --pre/--head flags and rejects missing flag values', (t) => {
+  const f = fixture(t);
+  f.write('a.txt', 'base\n');
+  f.commit('base');
+
+  const help = spawnSync(process.execPath, [script, '--help'], {
+    cwd: f.dir,
+    encoding: 'utf8',
+  });
+  assert.equal(help.status, 0, help.stderr);
+  assert.match(help.stdout, /\[--pre <ref>\] \[--head <ref>\]/);
+
+  for (const flag of ['--head', '--pre', '--allow']) {
+    const missing = spawnSync(process.execPath, [script, flag], {
+      cwd: f.dir,
+      encoding: 'utf8',
+    });
+    assert.equal(missing.status, 2, `${flag} without value must exit 2`);
+    assert.match(missing.stderr, new RegExp(`${flag} requires a value`));
+  }
 });

@@ -14,9 +14,13 @@
 //     to the second parent: our side contributed nothing.
 //     A third state (both sides changed) is reported as a warning for review.
 //
-// Default `pre` is the upstream branch. A first push has no upstream and the
-// check is a no-op.
+// Default `pre` is the upstream branch of `--head` (when `--head` is `HEAD` or
+// a local branch name). A first push or raw commit SHA without `--pre` has no
+// upstream and the check is a no-op after validating `--head` resolves.
 import { execFileSync } from 'node:child_process';
+
+const USAGE =
+  'usage: check-merge-integrity.mjs [--pre <ref>] [--head <ref>] [--allow <path>]... [--strict]';
 
 const args = process.argv.slice(2);
 const allow = new Set();
@@ -24,15 +28,21 @@ let pre = null;
 let headRef = 'HEAD';
 let strict = false;
 
+function requireValue(flag, index) {
+  if (index >= args.length || !args[index]) {
+    console.error(`merge-integrity: ${flag} requires a value`);
+    process.exit(2);
+  }
+  return args[index];
+}
+
 for (let i = 0; i < args.length; i += 1) {
-  if (args[i] === '--pre') pre = args[++i];
-  else if (args[i] === '--head') headRef = args[++i];
-  else if (args[i] === '--allow') allow.add(args[++i]);
+  if (args[i] === '--pre') pre = requireValue('--pre', ++i);
+  else if (args[i] === '--head') headRef = requireValue('--head', ++i);
+  else if (args[i] === '--allow') allow.add(requireValue('--allow', ++i));
   else if (args[i] === '--strict') strict = true;
   else if (args[i] === '--help' || args[i] === '-h') {
-    console.log(
-      'usage: check-merge-integrity.mjs [--pre <ref>] [--head <ref>] [--allow <path>]... [--strict]'
-    );
+    console.log(USAGE);
     process.exit(0);
   } else {
     console.error(`check-merge-integrity: unknown argument ${args[i]}`);
@@ -69,34 +79,40 @@ function branch() {
   }
 }
 
-if (!pre && headRef !== 'HEAD') {
-  if (!headRef) {
-    console.error('merge-integrity: --head requires a <ref> argument');
-    process.exit(2);
+function localBranchName(ref) {
+  if (ref === 'HEAD') return branch();
+  if (ref.startsWith('refs/heads/')) {
+    return gitOk(['show-ref', '--verify', '--quiet', ref]) ? ref.slice('refs/heads/'.length) : null;
   }
-  console.error('merge-integrity: --pre <ref> is required when specifying a non-HEAD --head <ref>');
+  return gitOk(['show-ref', '--verify', '--quiet', `refs/heads/${ref}`]) ? ref : null;
+}
+
+const head = resolve(headRef);
+if (!head) {
+  console.error(`merge-integrity: ${headRef} does not resolve`);
   process.exit(2);
 }
 
-if (!pre && headRef === 'HEAD') {
-  const name = branch();
+const explicitPre = pre !== null;
+if (!pre) {
+  const name = localBranchName(headRef);
   // Prefer the remote-tracking ref: a `push -u HEAD:refs/heads/x` can leave
   // `@{upstream}` pointing at a local ref, which would silently skip the check.
   if (name && resolve(`refs/remotes/origin/${name}`)) pre = `refs/remotes/origin/${name}`;
-  else if (resolve('@{upstream}')) pre = '@{upstream}';
+  else if (name && resolve(`${name}@{upstream}`)) pre = `${name}@{upstream}`;
+  else if (headRef === 'HEAD' && resolve('@{upstream}')) pre = '@{upstream}';
 }
 
 const preOid = pre ? resolve(pre) : null;
 if (!preOid) {
+  if (explicitPre) {
+    console.error(`merge-integrity: ${pre} does not resolve`);
+    process.exit(2);
+  }
   console.log('merge-integrity: no upstream to compare against; nothing to check');
   process.exit(0);
 }
 
-const head = headRef ? resolve(headRef) : null;
-if (!head) {
-  console.error(`merge-integrity: ${headRef || 'HEAD'} does not resolve`);
-  process.exit(2);
-}
 if (head === preOid) {
   console.log('merge-integrity: nothing to push; nothing to check');
   process.exit(0);
