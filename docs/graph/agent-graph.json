@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "a9d058bdd5cec3a96f01c1efb6595e347af3e7f7ef060f0b9012b351ce297738",
+  "input_sha256": "635c197045144eef76f42745e9eb0a8d9461469be3bca1497a058fb9de8885c8",
   "source_files": 178,
-  "test_files": 233,
+  "test_files": 234,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -891,6 +891,14 @@
       "label": "ci/verify-public-mcp.test.mjs",
       "kind": "test",
       "source": "tests/ci/verify-public-mcp.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/wrangler-hardening.test.mjs",
+      "label": "ci/wrangler-hardening.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/wrangler-hardening.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

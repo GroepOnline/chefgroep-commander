@@ -187,7 +187,17 @@ export function runCheck(argv = process.argv.slice(2)) {
     try {
       const livePath = isAbsolute(liveArg) ? liveArg : resolve(ROOT, liveArg);
       const raw = JSON.parse(readFileSync(livePath, 'utf8'));
-      liveWorkers = raw && typeof raw.workers === 'object' ? raw.workers : raw;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error('live data must be a JSON object');
+      }
+      if (Object.hasOwn(raw, 'workers')) {
+        if (!raw.workers || typeof raw.workers !== 'object' || Array.isArray(raw.workers)) {
+          throw new Error('live data "workers" field must be a non-null JSON object');
+        }
+        liveWorkers = raw.workers;
+      } else {
+        liveWorkers = raw;
+      }
     } catch (err) {
       console.error(`check-wrangler-hardening: ERROR: ${err.message}`);
       return EXIT_USAGE;

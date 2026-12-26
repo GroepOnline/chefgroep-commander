@@ -56,3 +56,27 @@ test('live mode treats loopback_only worker absence as clean and flags guard vio
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('live mode fails closed with exit 2 when workers is null or non-object instead of falling back to static mode', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wrangler-hardening-invalid-live-'));
+  try {
+    const cases = [
+      { file: 'workers-null.json', content: JSON.stringify({ workers: null }) },
+      { file: 'workers-array.json', content: JSON.stringify({ workers: [] }) },
+      { file: 'workers-string.json', content: JSON.stringify({ workers: 'invalid' }) },
+      { file: 'root-null.json', content: JSON.stringify(null) },
+    ];
+    for (const { file, content } of cases) {
+      const livePath = join(dir, file);
+      writeFileSync(livePath, content, 'utf8');
+      const res = spawnSync(process.execPath, [SCRIPT, '--live', livePath, '--json'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+      });
+      assert.equal(res.status, 2, `${file}: expected exit 2, got ${res.status}\n${res.stdout}\n${res.stderr}`);
+      assert.match(res.stderr, /check-wrangler-hardening: ERROR:/);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
