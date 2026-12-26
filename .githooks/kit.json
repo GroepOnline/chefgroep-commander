@@ -9,7 +9,7 @@
     "scripts/install-hooks.sh": "94479564291a25a38475aedb394cc76e16712066261ef79eacf1772535865d29",
     "scripts/scan-staged-secrets.sh": "62bf77ed20f3559715c7f160f0f58c32fcc6f77c68d2d4e725bb3a7740321053",
     "scripts/scan_secrets.py": "2394da6a17be722ff4ac30b0ec9b0ff0b37a3130eb0177d659eb10a487244ac7",
-    "scripts/verify_gate.py": "a30995c595de5e03d7c8de1db70e284eacf4a3195babdf6bb89ba473aaf5de1e",
+    "scripts/verify_gate.py": "3b8158d959af886fa85c23ea0e2b46d9da8734058c5caa7d2a23c8854a5d19dc",
     "scripts/verify_gate.sh": "f63bfba7337a20d49cee47774100a5afd35a7e8d267e2f7c66302e06b5d1637f"
   }
 }

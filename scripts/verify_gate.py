@@ -27,7 +27,6 @@ import argparse
 import hashlib
 import json
 import os
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -40,6 +39,10 @@ ZERO_SHA = "0" * 40
 DEFAULT_CANONICAL_GATE = "bash scripts/ci.sh"
 DEFAULT_CI_SCRIPT = "scripts/ci.sh"
 DEFAULT_WORKFLOW_FILE = ".github/workflows/validate.yml"
+ALLOWED_GATE_COMMANDS: dict[str, tuple[str, ...]] = {
+    "bash scripts/ci.sh": ("bash", "scripts/ci.sh"),
+    "bash scripts/ci-local.sh": ("bash", "scripts/ci-local.sh"),
+}
 REF_LINE_PARTS = 4
 
 
@@ -404,14 +407,14 @@ def cmd_gate_command(_args: argparse.Namespace) -> int:
 
 def cmd_run(args: argparse.Namespace) -> int:
     gate = canonical_gate()
+    argv = ALLOWED_GATE_COMMANDS.get(gate)
+    if argv is None:
+        allowed = ", ".join(sorted(ALLOWED_GATE_COMMANDS))
+        raise GateError(
+            f"canonical gate command {gate!r} is not in the allowlist ({allowed})"
+        )
     try:
-        argv = shlex.split(gate)
-    except ValueError as exc:
-        raise GateError(f"cannot parse canonical gate command {gate!r}: {exc}") from exc
-    if not argv:
-        raise GateError("canonical gate command is empty")
-    try:
-        proc = subprocess.run(argv, cwd=str(ROOT), check=False)
+        proc = subprocess.run(list(argv), cwd=str(ROOT), shell=False, check=False)
     except OSError as exc:
         raise GateError(f"cannot execute canonical gate command {gate!r}: {exc}") from exc
     if proc.returncode != 0:
