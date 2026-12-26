@@ -24,7 +24,7 @@ import { LOCAL_ACTION_DISABLED, LocalActionRejection, executeLocalCommand } from
 
 const emptyInput = z.object({}).strict();
 const localActionInput = emptyInput;
-const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost']);
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', '::1', 'localhost']);
 export const MCP_MAX_REQUEST_BYTES = 64 * 1024;
 
 // Pendo MCP Agent Analytics is closed beta. This is a fail-closed preflight,
@@ -55,9 +55,27 @@ export function pendoMcpAnalyticsReadiness(env = {}) {
 }
 
 
+function normalizeHostname(hostname) {
+  return hostname.replace(/^\[|\]$/g, '').toLowerCase();
+}
+
 function isLoopbackRequest(request) {
   try {
-    return LOOPBACK_HOSTNAMES.has(new URL(request.url).hostname);
+    return LOOPBACK_HOSTNAMES.has(normalizeHostname(new URL(request.url).hostname));
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedMcpOrigin(request, requestUrl) {
+  const origin = request.headers.get('origin');
+  if (origin === null) return true;
+  try {
+    const parsed = new URL(origin);
+    if (parsed.origin !== origin) return false;
+    if (parsed.protocol !== requestUrl.protocol) return false;
+    if (!LOOPBACK_HOSTNAMES.has(normalizeHostname(parsed.hostname))) return false;
+    return parsed.host.toLowerCase() === requestUrl.host.toLowerCase();
   } catch {
     return false;
   }
@@ -160,11 +178,135 @@ export function createCommanderMcpServer() {
 
 const mcpHandler = createMcpHandler(createCommanderMcpServer);
 
-function jsonRpc(status, payload) {
+function jsonRpc(status, payload, extraHeaders = {}) {
   return Response.json(payload, {
     status,
-    headers: { 'cache-control': 'no-store' },
+    headers: { 'cache-control': 'no-store', ...extraHeaders },
   });
+}
+
+function chefAuthHeaders(error) {
+  return error.status === 401 || error.status === 403
+    ? { 'www-authenticate': error.challenge || 'Bearer' }
+    : {};
+}
+
+function chefAuthErrorPayload(error, id = null) {
+  return {
+    jsonrpc: '2.0',
+    id,
+    error: {
+      code: error.status === 403 ? -32003 : -32001,
+      message: error.message,
+    },
+  };
+}
+
+function localActionFailurePayload(id = null) {
+  return {
+    jsonrpc: '2.0',
+    id,
+    result: {
+      isError: true,
+      content: [{ type: 'text', text: 'local_action failed' }],
+    },
+  };
+}
+
+function chefAuthErrorResponse(error, id = null) {
+  return jsonRpc(error.status, chefAuthErrorPayload(error, id), chefAuthHeaders(error));
+}
+
+async function parseMcpBatchResponses(response) {
+  const contentType = response.headers.get('content-type') || '';
+  const text = await response.text();
+  if (!text) return [];
+  if (contentType.includes('text/event-stream')) {
+    const messages = [];
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('data: ')) continue;
+      try {
+        const parsed = JSON.parse(line.slice(6));
+        if (Array.isArray(parsed)) {
+          messages.push(...parsed);
+        } else if (parsed && typeof parsed === 'object') {
+          messages.push(parsed);
+        }
+      } catch {
+        // Ignore malformed SSE data frames.
+      }
+    }
+    return messages;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    if (Array.isArray(parsed)) return parsed;
+    if (parsed && typeof parsed === 'object') return [parsed];
+  } catch {
+    // Ignore non-JSON bodies.
+  }
+  return [];
+}
+
+function hasNonNullId(entry) {
+  return Boolean(
+    entry &&
+      typeof entry === 'object' &&
+      !Array.isArray(entry) &&
+      'id' in entry &&
+      entry.id !== null &&
+      entry.id !== undefined
+  );
+}
+
+function combineBatchResponses(rpc, otherResponses, error) {
+  const byId = new Map();
+  const unmatched = [];
+  for (const response of otherResponses) {
+    if (hasNonNullId(response)) {
+      const queue = byId.get(response.id);
+      if (queue) {
+        queue.push(response);
+      } else {
+        byId.set(response.id, [response]);
+      }
+    } else if (response && typeof response === 'object') {
+      unmatched.push(response);
+    }
+  }
+
+  const combined = [];
+  for (const entry of rpc) {
+    if (isLocalActionCall(entry)) {
+      if (hasNonNullId(entry)) {
+        combined.push(
+          error instanceof ChefAuthError
+            ? chefAuthErrorPayload(error, entry.id)
+            : localActionFailurePayload(entry.id)
+        );
+      }
+    } else if (hasNonNullId(entry)) {
+      const queue = byId.get(entry.id);
+      if (queue && queue.length > 0) {
+        combined.push(queue.shift());
+      }
+    }
+  }
+  for (const queue of byId.values()) {
+    combined.push(...queue);
+  }
+  combined.push(...unmatched);
+  return combined;
+}
+
+function isLocalActionCall(entry) {
+  return Boolean(
+    entry &&
+      typeof entry === 'object' &&
+      !Array.isArray(entry) &&
+      entry.method === 'tools/call' &&
+      entry.params?.name === 'local_action'
+  );
 }
 
 async function localActionResponse(request, rpc, env) {
@@ -184,14 +326,7 @@ async function localActionResponse(request, rpc, env) {
       });
     }
     if (error instanceof ChefAuthError) {
-      return jsonRpc(error.status, {
-        jsonrpc: '2.0',
-        id,
-        error: {
-          code: error.status === 403 ? -32003 : -32001,
-          message: error.message,
-        },
-      });
+      return chefAuthErrorResponse(error, id);
     }
     return jsonRpc(200, {
       jsonrpc: '2.0',
@@ -221,6 +356,9 @@ export async function workerFetch(request, env, ctx) {
         headers: { allow: 'POST' },
       });
     }
+    if (!isAllowedMcpOrigin(request, url)) {
+      return new Response('Forbidden', { status: 403 });
+    }
     const mediaType = request.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
     if (mediaType !== 'application/json') {
       return new Response('Unsupported Media Type', { status: 415 });
@@ -235,8 +373,65 @@ export async function workerFetch(request, env, ctx) {
     } catch {
       rpc = null;
     }
-    if (rpc && rpc.method === 'tools/call' && rpc.params?.name === 'local_action') {
+    if (isLocalActionCall(rpc)) {
       return localActionResponse(request, rpc, env);
+    }
+    if (Array.isArray(rpc)) {
+      const hasLocalAction = rpc.some(isLocalActionCall);
+      if (hasLocalAction) {
+        try {
+          await requireExecuteIdentity(request.headers.get('authorization'), env);
+        } catch (error) {
+          const otherEntries = rpc.filter((entry) => !isLocalActionCall(entry));
+          let otherResponses = [];
+          if (otherEntries.length > 0) {
+            if (pendoMcpAnalyticsReadiness(env).requested) {
+              return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
+                status: 503,
+                headers: { 'cache-control': 'no-store' },
+              });
+            }
+            const forwardHeaders = new Headers(bounded.headers);
+            forwardHeaders.delete('content-length');
+            const forwardRequest = new Request(bounded.url, {
+              method: 'POST',
+              headers: forwardHeaders,
+              body: JSON.stringify(otherEntries),
+            });
+            try {
+              const otherResponse = await mcpHandler(forwardRequest, env, ctx);
+              otherResponses = await parseMcpBatchResponses(otherResponse);
+            } catch {
+              otherResponses = otherEntries.filter(hasNonNullId).map((entry) => ({
+                jsonrpc: '2.0',
+                id: entry.id,
+                error: { code: -32603, message: 'Internal error' },
+              }));
+            }
+          }
+          const payload = combineBatchResponses(rpc, otherResponses, error);
+          if (payload.length === 0) {
+            return new Response(null, {
+              status: error instanceof ChefAuthError ? error.status : 202,
+              headers: {
+                'cache-control': 'no-store',
+                ...(error instanceof ChefAuthError ? chefAuthHeaders(error) : {}),
+              },
+            });
+          }
+          if (error instanceof ChefAuthError) {
+            const hasSuccessfulReply = otherResponses.some(
+              (response) => response && typeof response === 'object' && 'result' in response
+            );
+            return jsonRpc(
+              hasSuccessfulReply ? 200 : error.status,
+              payload,
+              chefAuthHeaders(error)
+            );
+          }
+          return jsonRpc(200, payload);
+        }
+      }
     }
     if (pendoMcpAnalyticsReadiness(env).requested) {
       return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
