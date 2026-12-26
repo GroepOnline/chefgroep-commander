@@ -14,6 +14,7 @@ Turns "the gate was green" into a locally verifiable fact and enforces shared
   `.husky/`, and SHA-256 checksums of all managed files against `.githooks/kit.json`.
 
 Commands:
+  run           run the canonical local merge-gate and stamp the staged tree
   record        record a green gate run for the currently staged tree
   check         verify stamps for the commits a push would transfer
   status        human-readable local status (hooks, kit version, stamps, tip)
@@ -26,6 +27,7 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -400,6 +402,25 @@ def cmd_gate_command(_args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    gate = canonical_gate()
+    try:
+        argv = shlex.split(gate)
+    except ValueError as exc:
+        raise GateError(f"cannot parse canonical gate command {gate!r}: {exc}") from exc
+    if not argv:
+        raise GateError("canonical gate command is empty")
+    try:
+        proc = subprocess.run(argv, cwd=str(ROOT), check=False)
+    except OSError as exc:
+        raise GateError(f"cannot execute canonical gate command {gate!r}: {exc}") from exc
+    if proc.returncode != 0:
+        return proc.returncode
+    if getattr(args, "no_record", False):
+        return 0
+    return cmd_record(argparse.Namespace(gate=gate))
+
+
 # -------------------------------------------------------------------- self-test
 
 
@@ -473,7 +494,7 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
            "pre-commit must run git diff --cached --check")
     expect(_mentions(commit_text, "check_staged_token_limits.py"),
            "pre-commit must run scripts/check_staged_token_limits.py")
-    expect(_mentions(commit_text, "verify_gate.py", "gate-command"),
+    expect(_mentions(commit_text, "verify_gate.py", "run"),
            "pre-commit must resolve and run the canonical merge-gate")
     expect(_mentions(commit_text, "verify_gate.py", "record"),
            "pre-commit must stamp the staged tree after a green gate")
@@ -481,7 +502,7 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
            "pre-push must verify stamps through scripts/verify_gate.py")
     expect(_mentions(commit_msg_text, "check-conventional-commit.sh"),
            "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh")
-    expect(_mentions(wrapper_text, "verify_gate.py", "gate-command") and _mentions(wrapper_text, "verify_gate.py", "record"),
+    expect(_mentions(wrapper_text, "verify_gate.py", "run"),
            "scripts/verify_gate.sh must run the gate and record a stamp")
     expect(_mentions(installer_text, "core.hooksPath") and "pre-push" in installer_text,
            "scripts/install-hooks.sh must activate tracked .githooks")
@@ -555,6 +576,14 @@ def build_parser() -> argparse.ArgumentParser:
         description="Record and verify green merge-gate evidence per tree.",
     )
     sub = parser.add_subparsers(dest="command")
+
+    run_cmd = sub.add_parser("run", help="run the canonical local merge-gate and stamp the staged tree on success")
+    run_cmd.add_argument(
+        "--no-record",
+        action="store_true",
+        help="run the canonical merge-gate without recording a tree stamp",
+    )
+    run_cmd.set_defaults(func=cmd_run)
 
     record = sub.add_parser("record", help="stamp the currently staged tree after a green gate run")
     record.add_argument("--gate", default=None, help="gate command that produced the stamp")

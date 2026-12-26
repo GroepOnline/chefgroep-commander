@@ -7,9 +7,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 PY="${CHEF_VERIFY_PYTHON:-python3}"
 
-GATE_CMD="$("$PY" "$ROOT/scripts/verify_gate.py" gate-command)"
-bash -c "$GATE_CMD"
-"$PY" "$ROOT/scripts/verify_gate.py" record --gate "$GATE_CMD"
+exec "$PY" "$ROOT/scripts/verify_gate.py" run

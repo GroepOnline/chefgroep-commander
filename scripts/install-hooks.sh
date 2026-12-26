@@ -9,7 +9,7 @@ if [[ "${CHEF_SKIP_HOOKS_INSTALL:-0}" == "1" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$ROOT"
+cd "$ROOT" || exit 1
 
 if ! command -v git >/dev/null 2>&1 || ! git -C "$ROOT" rev-parse --git-dir >/dev/null 2>&1; then
   echo "hooks install skipped (not inside a git worktree)"

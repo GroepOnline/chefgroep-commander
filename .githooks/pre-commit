@@ -56,11 +56,10 @@ fi
 
 # 5. Run the repository's canonical local merge-gate command.
 if [[ -f "$ROOT/.githooks/repo.json" ]]; then
-  GATE_CMD="$("$PY" "$ROOT/scripts/verify_gate.py" gate-command)"
+  "$PY" "$ROOT/scripts/verify_gate.py" run --no-record
 else
-  GATE_CMD="bash scripts/ci.sh"
+  bash "$ROOT/scripts/ci.sh"
 fi
-(cd "$ROOT" && bash -c "$GATE_CMD")
 
 # 6. Restore the commit operation's Git environment so the staged tree that
 #    gets stamped matches the exact commit Git is about to create.
@@ -73,4 +72,4 @@ fi
 [[ -n "$chef_git_prefix" ]] && export GIT_PREFIX="$chef_git_prefix" || unset GIT_PREFIX
 [[ -n "$chef_git_quarantine_path" ]] && export GIT_QUARANTINE_PATH="$chef_git_quarantine_path" || unset GIT_QUARANTINE_PATH
 
-exec "$PY" "$ROOT/scripts/verify_gate.py" record --gate "$GATE_CMD"
+exec "$PY" "$ROOT/scripts/verify_gate.py" record
