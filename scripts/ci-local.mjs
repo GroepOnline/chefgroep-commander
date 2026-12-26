@@ -465,7 +465,7 @@ export function buildChecks(
       cmd: ['node', '--check', 'scripts/generate-agent-graph.mjs'],
     },
     { cls: 'quality/agent-graph', cmd: ['node', 'scripts/generate-agent-graph.mjs', '--check'] },
-    { cls: 'quality/convergence', cmd: ['node', 'scripts/convergence-contract.mjs'] },
+    { cls: 'quality/convergence', cmd: ['npm', 'run', '--silent', 'check:convergence'] },
     { cls: 'quality/diff-check', kind: 'diff-check' },
     {
       cls: 'quality/actionlint',

@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import {
+  buildChecks as buildCiLocalChecks,
   jqSatisfies,
   nodeSatisfies,
   parseJqVersion,
@@ -68,6 +69,9 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
       if (!addDir('tests/deploy')) return null;
       continue;
     }
+    // docs/WORKSPACE.md is enforced by scripts/workspace-contract.test.cjs,
+    // which runs in the full npm test suite rather than local-verify.
+    if (file === 'docs/WORKSPACE.md') return null;
     // Only explicitly documentation-only changes can skip Node tests.
     // Workflow YAML, shell/Rust sources, config and unrecognised paths can
     // change CI or runtime behaviour; they must fail closed to the full suite.
@@ -98,6 +102,10 @@ export function changedFiles(gitFn = git) {
 // --all, on a widened (null) scope, or when the focused set includes one.
 export function jqRequired(all, tests) {
   return Boolean(all || tests === null || tests.some((t) => t.startsWith('tests/ci/')));
+}
+
+export function buildChecks({ remotePre = null } = {}) {
+  return buildCiLocalChecks('prepush', { remotePre });
 }
 
 export function main(argv = process.argv.slice(2)) {
