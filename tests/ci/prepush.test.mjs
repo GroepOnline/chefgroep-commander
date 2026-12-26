@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import test from 'node:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   changedFiles,
   focusedTests,
@@ -14,14 +16,30 @@ import {
   testEnv,
 } from '../../scripts/prepush.mjs';
 import {
+  PINNED_VERSIONS,
   buildChecks,
   checkCleanWorktree,
   parseArgs,
+  parseToolVersion,
   preflightTools,
+  pushedRemoteSha,
   readTreeStamp,
   runCiLocal,
   writeTreeStamp,
 } from '../../scripts/ci-local.mjs';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+function stubToolVersion(cmd) {
+  if (cmd === 'jq') return { status: 0, stdout: 'jq-1.7.1\n', stderr: '' };
+  if (cmd === 'actionlint')
+    return { status: 0, stdout: `${PINNED_VERSIONS.actionlint}\ninstalled by test\n`, stderr: '' };
+  if (cmd === 'gitleaks') return { status: 0, stdout: `${PINNED_VERSIONS.gitleaks}\n`, stderr: '' };
+  if (cmd === 'zizmor')
+    return { status: 0, stdout: `zizmor ${PINNED_VERSIONS.zizmor}\n`, stderr: '' };
+  if (cmd === 'shellcheck') return { status: 0, stdout: 'version: 0.9.0\n', stderr: '' };
+  return { status: 0, stdout: 'ok\n', stderr: '' };
+}
 
 test('parseJqVersion reads jq --version output', () => {
   assert.deepEqual(parseJqVersion('jq-1.6\n'), { major: 1, minor: 6 });
@@ -268,12 +286,37 @@ test('ci-local preflightTools fails closed on missing tools and directs to insta
 
   const ok = preflightTools('prepush', {
     nodeVersion: '22.23.2',
-    run: (cmd) =>
-      cmd === 'jq'
-        ? { status: 0, stdout: 'jq-1.7.1\n', stderr: '' }
-        : { status: 0, stdout: 'ok\n', stderr: '' },
+    run: (cmd) => stubToolVersion(cmd),
   });
   assert.deepEqual(ok, []);
+});
+
+test('ci-local preflightTools rejects mismatched actionlint, gitleaks, and zizmor versions', () => {
+  assert.equal(parseToolVersion('actionlint', '1.7.11\nextra\n'), '1.7.11');
+  assert.equal(parseToolVersion('gitleaks', 'v8.24.2\n'), '8.24.2');
+  assert.equal(parseToolVersion('zizmor', 'zizmor 0.10.0\n'), '0.10.0');
+
+  const wrongVersions = preflightTools('prepush', {
+    nodeVersion: '22.23.2',
+    run: (cmd) => {
+      if (cmd === 'actionlint') return { status: 0, stdout: '1.7.10\n', stderr: '' };
+      if (cmd === 'gitleaks') return { status: 0, stdout: '8.23.0\n', stderr: '' };
+      if (cmd === 'zizmor') return { status: 0, stdout: 'zizmor 0.9.0\n', stderr: '' };
+      return stubToolVersion(cmd);
+    },
+  });
+  assert.ok(
+    wrongVersions.some((p) => p.startsWith('env/actionlint:') && p.includes('found 1.7.10')),
+    `expected actionlint mismatch error, got: ${wrongVersions.join('; ')}`
+  );
+  assert.ok(
+    wrongVersions.some((p) => p.startsWith('env/gitleaks:') && p.includes('found 8.23.0')),
+    `expected gitleaks mismatch error, got: ${wrongVersions.join('; ')}`
+  );
+  assert.ok(
+    wrongVersions.some((p) => p.startsWith('env/zizmor:') && p.includes('found 0.9.0')),
+    `expected zizmor mismatch error, got: ${wrongVersions.join('; ')}`
+  );
 });
 
 test('ci-local buildChecks keeps full parity between CI profiles and local prepush', () => {
@@ -335,23 +378,22 @@ test('ci-local writes and reuses tree-hash stamps only on clean matching trees',
 
   const executed = [];
   const makeStubRun =
-    (tree, dirty = '') =>
+    (tree, dirty = '', head = headA) =>
     (cmd, args) => {
       executed.push([cmd, ...args].join(' '));
       if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: dirty, stderr: '' };
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
         return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
-        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+        return { status: 0, stdout: `${head}\n`, stderr: '' };
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{tree}')
         return { status: 0, stdout: `${tree}\n`, stderr: '' };
-      if (cmd === 'jq') return { status: 0, stdout: 'jq-1.7.1\n', stderr: '' };
       if (cmd === 'npm' && args[0] === '--version')
-        return { status: 0, stdout: '11.9.0\n', stderr: '' };
-      return { status: 0, stdout: 'ok\n', stderr: '' };
+        return { status: 0, stdout: `${PINNED_VERSIONS.auditNpm}\n`, stderr: '' };
+      return stubToolVersion(cmd);
     };
 
-  // Identical clean tree hits stamp without running npm test.
+  // Identical clean tree + matching HEAD hits stamp without running npm test.
   const logs = [];
   const hitCode = runCiLocal({
     profile: 'prepush',
@@ -362,6 +404,28 @@ test('ci-local writes and reuses tree-hash stamps only on clean matching trees',
   assert.equal(hitCode, 0);
   assert.ok(logs.some((l) => l.includes(`verified clean tree ${treeA} via stamp`)));
   assert.equal(executed.includes('npm test'), false);
+
+  // Same tree SHA with different HEAD must NOT reuse stamp (history-dependent checks must run).
+  executed.length = 0;
+  const headB = 'd'.repeat(40);
+  const diffHeadCode = runCiLocal({
+    profile: 'prepush',
+    run: makeStubRun(treeA, '', headB),
+    log: () => {
+      /* empty */
+    },
+    remotePre: null,
+  });
+  assert.equal(diffHeadCode, 0);
+  assert.equal(executed.includes('npm test'), true);
+  assert.ok(
+    executed.some((c) => c.includes('scripts/ci/release-tag-ownership.mjs')),
+    'same-tree commit with different HEAD must run history-dependent checks'
+  );
+  assert.equal(readTreeStamp(gitDir)?.head, headB);
+
+  // Reset stamp to (treeA, headA) for dirty and treeB checks.
+  writeTreeStamp(gitDir, { tree: treeA, head: headA, profile: 'prepush' });
 
   // Dirty worktree is rejected even when tree SHA matches stamp.
   const dirtyLogs = [];
@@ -379,10 +443,152 @@ test('ci-local writes and reuses tree-hash stamps only on clean matching trees',
   const missCode = runCiLocal({
     profile: 'prepush',
     run: makeStubRun(treeB),
-    log: () => {},
+    log: () => {
+      /* empty */
+    },
     remotePre: null,
   });
   assert.equal(missCode, 0);
   assert.equal(executed.includes('npm test'), true);
   assert.equal(readTreeStamp(gitDir)?.tree, treeB);
+
+  // --no-stamp must neither reuse nor write the stamp.
+  const treeC = 'e'.repeat(40);
+  const headC = 'f'.repeat(40);
+  executed.length = 0;
+  const noStampCode = runCiLocal({
+    profile: 'prepush',
+    argv: ['--no-stamp'],
+    run: makeStubRun(treeC, '', headC),
+    log: () => {
+      /* empty */
+    },
+    remotePre: null,
+  });
+  assert.equal(noStampCode, 0);
+  assert.equal(executed.includes('npm test'), true);
+  assert.equal(
+    readTreeStamp(gitDir)?.tree,
+    treeB,
+    '--no-stamp must not overwrite or create a new stamp'
+  );
+});
+
+test('ci-local filters COMMANDER_* credentials from all gate subprocesses', (t) => {
+  const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-env-'));
+  t.after(() => rmSync(gitDir, { recursive: true, force: true }));
+
+  const seenEnvs = [];
+  const headA = '1'.repeat(40);
+  const treeA = '2'.repeat(40);
+
+  const code = runCiLocal({
+    profile: 'prepush',
+    argv: ['--no-stamp'],
+    env: {
+      ...process.env,
+      COMMANDER_MCP_TOKEN: 'super-secret-token',
+      COMMANDER_DAEMON_SECRET: 'another-secret',
+    },
+    run: (cmd, args, opts = {}) => {
+      seenEnvs.push({ cmd: [cmd, ...args].join(' '), env: opts.env });
+      if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: '', stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
+        return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{tree}')
+        return { status: 0, stdout: `${treeA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{commit}')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'merge-base')
+        return { status: 0, stdout: `${'3'.repeat(40)}\n`, stderr: '' };
+      if (cmd === 'npm' && args[0] === '--version')
+        return { status: 0, stdout: `${PINNED_VERSIONS.auditNpm}\n`, stderr: '' };
+      return stubToolVersion(cmd);
+    },
+    log: () => {
+      /* empty */
+    },
+    remotePre: null,
+  });
+
+  assert.equal(code, 0);
+  assert.ok(seenEnvs.length > 5, 'expected gate subprocesses to run');
+  for (const entry of seenEnvs) {
+    assert.ok(entry.env, `subprocess "${entry.cmd}" must receive explicit sanitized env`);
+    assert.equal(
+      entry.env.COMMANDER_MCP_TOKEN,
+      undefined,
+      `COMMANDER_MCP_TOKEN leaked into "${entry.cmd}"`
+    );
+    assert.equal(
+      entry.env.COMMANDER_DAEMON_SECRET,
+      undefined,
+      `COMMANDER_DAEMON_SECRET leaked into "${entry.cmd}"`
+    );
+    assert.equal(entry.env.COMMANDER_TEST_ISOLATED, '1');
+  }
+});
+
+test('ci-local does not block on open non-TTY stdin outside pre-push hook mode', async () => {
+  let readCalled = false;
+  assert.equal(
+    pushedRemoteSha({
+      profile: 'quality',
+      env: { CI_LOCAL_HOOK: 'pre-push' },
+      isTTY: false,
+      readStdin: () => {
+        readCalled = true;
+        return '';
+      },
+    }),
+    null
+  );
+  assert.equal(
+    pushedRemoteSha({
+      profile: 'prepush',
+      env: {},
+      isTTY: false,
+      readStdin: () => {
+        readCalled = true;
+        return '';
+      },
+    }),
+    null
+  );
+  assert.equal(readCalled, false, 'stdin must not be read outside pre-push hook mode');
+
+  const sha = 'a'.repeat(40);
+  assert.equal(
+    pushedRemoteSha({
+      profile: 'prepush',
+      env: { CI_LOCAL_HOOK: 'pre-push' },
+      isTTY: false,
+      readStdin: () => `refs/heads/main ${sha} refs/heads/main ${sha}\n`,
+    }),
+    sha
+  );
+
+  // Verify real subprocess with an open, never-closed non-TTY stdin pipe exits promptly.
+  const child = spawn(process.execPath, ['scripts/ci-local.mjs', '--profile', 'quality'], {
+    cwd: REPO_ROOT,
+    env: { PATH: '' },
+    stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const exitCode = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error('ci-local hung waiting on open non-TTY stdin pipe'));
+    }, 5000);
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      resolve(code);
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+  });
+  assert.equal(exitCode, 1, 'should fail closed on missing tools without hanging on stdin');
 });

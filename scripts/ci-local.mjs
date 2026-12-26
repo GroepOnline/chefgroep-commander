@@ -61,10 +61,37 @@ export function parsePushLine(line) {
   return remoteSha;
 }
 
-function pushedRemoteSha() {
-  if (process.stdin.isTTY) return null;
+export function parseToolVersion(tool, text) {
+  const firstLine = String(text ?? '')
+    .split('\n')[0]
+    .trim();
+  if (!firstLine) return null;
+  if (tool === 'actionlint') {
+    const match = /^v?(\d+\.\d+\.\d+)\b/.exec(firstLine);
+    return match ? match[1] : null;
+  }
+  if (tool === 'gitleaks') {
+    const match = /^(?:gitleaks(?:\s+version)?\s+)?v?(\d+\.\d+\.\d+)\b/i.exec(firstLine);
+    return match ? match[1] : null;
+  }
+  if (tool === 'zizmor') {
+    const match = /^zizmor\s+v?(\d+\.\d+\.\d+)\b/i.exec(firstLine);
+    return match ? match[1] : null;
+  }
+  return null;
+}
+
+export function pushedRemoteSha({
+  profile = 'prepush',
+  env = process.env,
+  isTTY = process.stdin.isTTY,
+  readStdin = () => readFileSync(0, 'utf8'),
+} = {}) {
+  if (profile !== 'prepush' || env?.CI_LOCAL_HOOK !== 'pre-push' || isTTY) {
+    return null;
+  }
   try {
-    const line = readFileSync(0, 'utf8').split('\n').find(Boolean) ?? '';
+    const line = String(readStdin()).split('\n').find(Boolean) ?? '';
     return parsePushLine(line);
   } catch (err) {
     return err ? null : null;
@@ -152,8 +179,8 @@ export function listShellScripts(root = DEFAULT_ROOT, dirs = ['scripts', 'deploy
   return found.sort();
 }
 
-export function checkCleanWorktree({ cwd = DEFAULT_ROOT, run = defaultRun } = {}) {
-  const status = run('git', ['status', '--porcelain'], { cwd });
+export function checkCleanWorktree({ cwd = DEFAULT_ROOT, env = undefined, run = defaultRun } = {}) {
+  const status = run('git', ['status', '--porcelain'], env ? { cwd, env } : { cwd });
   if (status.status !== 0) {
     return {
       ok: false,
@@ -173,10 +200,11 @@ export function checkCleanWorktree({ cwd = DEFAULT_ROOT, run = defaultRun } = {}
   return { ok: true, dirty: [] };
 }
 
-export function getGitState({ cwd = DEFAULT_ROOT, run = defaultRun } = {}) {
-  const gitDirRes = run('git', ['rev-parse', '--git-dir'], { cwd });
-  const headRes = run('git', ['rev-parse', 'HEAD'], { cwd });
-  const treeRes = run('git', ['rev-parse', 'HEAD^{tree}'], { cwd });
+export function getGitState({ cwd = DEFAULT_ROOT, env = undefined, run = defaultRun } = {}) {
+  const opts = env ? { cwd, env } : { cwd };
+  const gitDirRes = run('git', ['rev-parse', '--git-dir'], opts);
+  const headRes = run('git', ['rev-parse', 'HEAD'], opts);
+  const treeRes = run('git', ['rev-parse', 'HEAD^{tree}'], opts);
   if (gitDirRes.status !== 0 || headRes.status !== 0 || treeRes.status !== 0) {
     return null;
   }
@@ -198,7 +226,9 @@ export function readTreeStamp(gitDir) {
       parsed?.version !== STAMP_VERSION ||
       parsed?.ok !== true ||
       typeof parsed?.tree !== 'string' ||
-      !/^[0-9a-f]{40}$/.test(parsed.tree)
+      !/^[0-9a-f]{40}$/.test(parsed.tree) ||
+      typeof parsed?.head !== 'string' ||
+      !/^[0-9a-f]{40}$/.test(parsed.head)
     ) {
       return null;
     }
@@ -222,6 +252,14 @@ export function writeTreeStamp(gitDir, { tree, head, profile }) {
   writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
   renameSync(tmpPath, stampPath);
   return payload;
+}
+
+function checkPinnedTool(tool, args, expectedVersion, { cwd, env, run }) {
+  const res = run(tool, args, { cwd, env });
+  const found = res.status === 0 ? parseToolVersion(tool, res.stdout) : null;
+  if (found === expectedVersion) return null;
+  const foundDetail = found ? ` (found ${found})` : '';
+  return `env/${tool}: ${tool} ${expectedVersion} required${foundDetail}; install via: scripts/ci/install-ci-tool.sh ${tool}`;
 }
 
 export function preflightTools(
@@ -255,12 +293,17 @@ export function preflightTools(
   }
 
   if (needsQuality) {
-    const actionlint = run('actionlint', ['-version'], { cwd, env });
-    if (actionlint.status !== 0) {
-      problems.push(
-        `env/actionlint: actionlint ${PINNED_VERSIONS.actionlint} required; install via: scripts/ci/install-ci-tool.sh actionlint`
-      );
-    }
+    const actionlintProblem = checkPinnedTool(
+      'actionlint',
+      ['-version'],
+      PINNED_VERSIONS.actionlint,
+      {
+        cwd,
+        env,
+        run,
+      }
+    );
+    if (actionlintProblem) problems.push(actionlintProblem);
     const shellcheck = run('shellcheck', ['--version'], { cwd, env });
     if (shellcheck.status !== 0) {
       problems.push(
@@ -270,18 +313,18 @@ export function preflightTools(
   }
 
   if (needsSecurity) {
-    const gitleaks = run('gitleaks', ['version'], { cwd, env });
-    if (gitleaks.status !== 0) {
-      problems.push(
-        `env/gitleaks: gitleaks ${PINNED_VERSIONS.gitleaks} required; install via: scripts/ci/install-ci-tool.sh gitleaks`
-      );
-    }
-    const zizmor = run('zizmor', ['--version'], { cwd, env });
-    if (zizmor.status !== 0) {
-      problems.push(
-        `env/zizmor: zizmor ${PINNED_VERSIONS.zizmor} required; install via: scripts/ci/install-ci-tool.sh zizmor`
-      );
-    }
+    const gitleaksProblem = checkPinnedTool('gitleaks', ['version'], PINNED_VERSIONS.gitleaks, {
+      cwd,
+      env,
+      run,
+    });
+    if (gitleaksProblem) problems.push(gitleaksProblem);
+    const zizmorProblem = checkPinnedTool('zizmor', ['--version'], PINNED_VERSIONS.zizmor, {
+      cwd,
+      env,
+      run,
+    });
+    if (zizmorProblem) problems.push(zizmorProblem);
   }
 
   return problems;
@@ -472,13 +515,14 @@ export function buildChecks(
   ];
 }
 
-function recordFailures(entries, { cwd = DEFAULT_ROOT, run = defaultRun } = {}) {
-  const dirRes = run('git', ['rev-parse', '--git-dir'], { cwd });
+function recordFailures(entries, { cwd = DEFAULT_ROOT, env = undefined, run = defaultRun } = {}) {
+  const opts = env ? { cwd, env } : { cwd };
+  const dirRes = run('git', ['rev-parse', '--git-dir'], opts);
   if (dirRes.status !== 0) return;
   const rawDir = dirRes.stdout.trim();
   if (!rawDir) return;
   const gitDir = path.isAbsolute(rawDir) ? rawDir : path.resolve(cwd, rawDir);
-  const headRes = run('git', ['rev-parse', 'HEAD'], { cwd });
+  const headRes = run('git', ['rev-parse', 'HEAD'], opts);
   const head = headRes.status === 0 ? headRes.stdout.trim() : '';
   const ts = new Date().toISOString();
   const lines = `${entries.map((entry) => JSON.stringify({ ts, head, ...entry })).join('\n')}\n`;
@@ -515,29 +559,36 @@ export function runCiLocal({
 
   const profile = forcedProfile || parsed.profile;
   const isLocalFullGate = profile === 'prepush' || profile === 'all';
+  const isolatedGateEnv = testEnv(env);
   const remotePre =
-    explicitRemotePre !== undefined ? explicitRemotePre : parsed.remotePre || pushedRemoteSha();
+    explicitRemotePre !== undefined
+      ? explicitRemotePre
+      : parsed.remotePre || pushedRemoteSha({ profile, env });
 
   let gitState = null;
   if (isLocalFullGate) {
-    const clean = checkCleanWorktree({ cwd, run });
+    const clean = checkCleanWorktree({ cwd, env: isolatedGateEnv, run });
     if (!clean.ok) {
       log(`ci-local: worktree/dirty -> ${clean.detail}`);
-      recordFailures([{ class: 'worktree/dirty', detail: clean.detail }], { cwd, run });
+      recordFailures([{ class: 'worktree/dirty', detail: clean.detail }], {
+        cwd,
+        env: isolatedGateEnv,
+        run,
+      });
       return 1;
     }
 
-    gitState = getGitState({ cwd, run });
+    gitState = getGitState({ cwd, env: isolatedGateEnv, run });
     if (gitState && !parsed.noStamp) {
       const stamp = readTreeStamp(gitState.gitDir);
-      if (stamp && stamp.tree === gitState.tree) {
+      if (stamp && stamp.tree === gitState.tree && stamp.head === gitState.head) {
         if (remotePre) {
           log(
             `ci-local: quality/merge-integrity -> node scripts/check-merge-integrity.mjs --pre ${remotePre}`
           );
           const mergeRes = run('node', ['scripts/check-merge-integrity.mjs', '--pre', remotePre], {
             cwd,
-            env,
+            env: isolatedGateEnv,
             stdio,
           });
           if (mergeRes.status !== 0) {
@@ -548,7 +599,7 @@ export function runCiLocal({
                   detail: 'merge-integrity failed on stamped tree',
                 },
               ],
-              { cwd, run }
+              { cwd, env: isolatedGateEnv, run }
             );
             log('ci-local: FAILED quality/merge-integrity');
             return 1;
@@ -562,13 +613,13 @@ export function runCiLocal({
     }
   }
 
-  const problems = preflightTools(profile, { run, env, cwd });
+  const problems = preflightTools(profile, { run, env: isolatedGateEnv, cwd });
   if (problems.length > 0) {
     for (const problem of problems) log(`ci-local: ${problem}`);
     if (isLocalFullGate) {
       recordFailures(
         problems.map((problem) => ({ class: problem.split(':')[0], detail: problem })),
-        { cwd, run }
+        { cwd, env: isolatedGateEnv, run }
       );
     }
     return 1;
@@ -576,26 +627,29 @@ export function runCiLocal({
 
   const checks = buildChecks(profile, { cwd, remotePre });
   const needsAuditNpm = checks.some((check) => check.useAuditNpm);
-  let auditEnv = env;
+  let auditEnv = isolatedGateEnv;
   if (needsAuditNpm) {
-    const resolved = resolveAuditNpmEnv(env, { run, cwd });
+    const resolved = resolveAuditNpmEnv(isolatedGateEnv, { run, cwd });
     if (!resolved.ok) {
       log(`ci-local: ${resolved.detail}`);
       if (isLocalFullGate) {
-        recordFailures([{ class: 'env/npm-audit', detail: resolved.detail }], { cwd, run });
+        recordFailures([{ class: 'env/npm-audit', detail: resolved.detail }], {
+          cwd,
+          env: isolatedGateEnv,
+          run,
+        });
       }
       return 1;
     }
     auditEnv = resolved.env;
   }
 
-  const isolatedTestEnv = testEnv(env);
   const failed = [];
 
   for (const check of checks) {
     if (check.kind === 'diff-check') {
       log(`ci-local: ${check.cls} -> git diff --check`);
-      const res = runDiffCheck({ cwd, env, run, stdio });
+      const res = runDiffCheck({ cwd, env: isolatedGateEnv, run, stdio });
       if (res.status !== 0) {
         failed.push({ class: check.cls, detail: res.detail });
       }
@@ -604,7 +658,7 @@ export function runCiLocal({
 
     const preview = check.cmd.join(' ').slice(0, 120);
     log(`ci-local: ${check.cls} -> ${preview}`);
-    const checkEnv = check.useAuditNpm ? auditEnv : check.useTestEnv ? isolatedTestEnv : env;
+    const checkEnv = check.useAuditNpm ? auditEnv : isolatedGateEnv;
     const res = run(check.cmd[0], check.cmd.slice(1), { cwd, env: checkEnv, stdio });
     if (res.status !== 0) {
       failed.push({ class: check.cls, detail: check.cmd.slice(0, 3).join(' ') });
@@ -613,7 +667,7 @@ export function runCiLocal({
 
   if (failed.length > 0) {
     if (isLocalFullGate) {
-      recordFailures(failed, { cwd, run });
+      recordFailures(failed, { cwd, env: isolatedGateEnv, run });
     }
     log(
       `ci-local: FAILED ${failed.map((item) => item.class).join(', ')} (same classes CI would reject)`
@@ -621,7 +675,7 @@ export function runCiLocal({
     return 1;
   }
 
-  if (isLocalFullGate && gitState) {
+  if (isLocalFullGate && gitState && !parsed.noStamp) {
     writeTreeStamp(gitState.gitDir, {
       tree: gitState.tree,
       head: gitState.head,

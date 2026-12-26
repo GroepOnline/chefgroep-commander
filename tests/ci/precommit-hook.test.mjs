@@ -59,10 +59,17 @@ test('pre-commit enforces staged whitespace and secret checks and clears Git env
     gitleaksCheck > diffCheck && gitleaksCheck < clearGitEnv,
     'staged gitleaks secret scan runs against the final commit index before clearing Git env'
   );
-  assert.match(
-    hook,
-    /scripts\/ci\/install-ci-tool\.sh gitleaks/,
-    'missing gitleaks fails closed with pinned installer guidance'
+  const missingGitleaksGuard =
+    /if\s+!\s+command -v gitleaks\s+>\/dev\/null 2>&1;\s+then[\s\S]*?scripts\/ci\/install-ci-tool\.sh gitleaks[\s\S]*?exit 1\s*\nfi/.exec(
+      hook
+    );
+  assert.ok(
+    missingGitleaksGuard,
+    'missing gitleaks must fail closed (exit 1) with pinned installer guidance'
+  );
+  assert.ok(
+    missingGitleaksGuard.index > diffCheck && missingGitleaksGuard.index < gitleaksCheck,
+    'missing-gitleaks fail-closed guard runs after staged whitespace check and before gitleaks scan'
   );
   assert.ok(clearGitEnv > lintStaged, 'Git hook-local env is cleared after staged index checks');
   assert.ok(hygiene > clearGitEnv, 'hygiene runs with repository-local Git env cleared');

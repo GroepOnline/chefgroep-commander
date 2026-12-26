@@ -2,4 +2,5 @@
 set -e
 unset $(git rev-parse --local-env-vars)
 # Run the shared fail-closed ci-local gate mirrored with .github/workflows/ci.yml.
+export CI_LOCAL_HOOK=pre-push
 node scripts/ci-local.mjs --profile prepush
