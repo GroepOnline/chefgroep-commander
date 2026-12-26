@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
@@ -54,11 +54,37 @@ test('pre-commit preserves local staging checks, secret/whitespace/token gates, 
 test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks conventional commits', () => {
   const pushHook = fs.readFileSync(PREPUSH, 'utf8');
   const commitMsgHook = fs.readFileSync(COMMIT_MSG, 'utf8');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.verify-gate.json'), 'utf8'));
+  const wrapper = fs.readFileSync(path.join(ROOT, manifest.wrapper), 'utf8');
   const gate = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
 
-  assert.match(pushHook, /verify_gate\.py" check --remote-url "\$2"/);
+  assert.match(pushHook, /verify_gate\.py"\s+check\s+--remote-url\s+"\$2"/);
   assert.match(commitMsgHook, /check-conventional-commit\.sh/);
+  assert.equal(manifest.canonical_gate, 'bash scripts/ci-local.sh');
+  assert.equal(manifest.hook_dir, '.githooks');
+  assert.equal(manifest.wrapper, 'scripts/verify_gate.sh');
+  assert.match(wrapper, /^GATE_CMD=\(bash scripts\/ci-local\.sh\)$/m);
+  assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
+  assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
   assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
+  assert.doesNotMatch(pushHook, /^npm run lint$/m, 'avoid running the same lint gate twice');
+  assert.doesNotMatch(pushHook, /\bnpm\s+(?:run\s+)?test\b/);
+  assert.equal(pushHook.includes('npm run typecheck'), false);
+});
+
+test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {
+  const wrapper = fs.readFileSync(path.join(ROOT, 'scripts/verify_gate.sh'), 'utf8');
+  const gateCmd = wrapper.indexOf('\nGATE_CMD=(bash scripts/ci-local.sh)\n');
+  const gateLabel = wrapper.indexOf('\nGATE_LABEL="${GATE_CMD[*]}"\n');
+  const clearGitEnv = wrapper.indexOf('\nunset GIT_DIR');
+  const runGate = wrapper.indexOf('\n"${GATE_CMD[@]}"\n');
+  const record = wrapper.indexOf('verify_gate.py" record --gate "$GATE_LABEL"');
+
+  assert.ok(gateCmd >= 0, 'verify_gate.sh defines canonical GATE_CMD=(bash scripts/ci-local.sh)');
+  assert.ok(gateLabel > gateCmd, 'verify_gate.sh derives GATE_LABEL from GATE_CMD');
+  assert.ok(clearGitEnv >= 0, 'verify_gate.sh clears Git hook-local env before checks');
+  assert.ok(runGate > clearGitEnv, 'canonical gate runs only after Git env isolation');
+  assert.ok(record > runGate, 'verify_gate.py record runs only after canonical gate succeeds');
 });
 
 const PY_HELPERS = `
@@ -68,15 +94,16 @@ from unittest import mock
 
 KIT_FILES = (
     ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
-    ".githooks/kit.json", ".githooks/repo.json", "scripts/verify_gate.sh",
-    "scripts/verify_gate.py", "scripts/install-hooks.sh", "scripts/scan-staged-secrets.sh",
-    "scripts/scan_secrets.py", "scripts/check-conventional-commit.sh",
-    "scripts/check_staged_token_limits.py", "scripts/ci-local.sh",
-    ".github/workflows/ci.yml", ".github/workflows/verify-githooks-kit.yml",
+    ".githooks/kit.json", ".githooks/repo.json", ".verify-gate.json",
+    "scripts/verify_gate.sh", "scripts/verify_gate.py", "scripts/install-hooks.sh",
+    "scripts/scan-staged-secrets.sh", "scripts/scan_secrets.py",
+    "scripts/check-conventional-commit.sh", "scripts/check_staged_token_limits.py",
+    "scripts/ci-local.sh", ".github/workflows/ci.yml",
+    ".github/workflows/verify-githooks-kit.yml",
 )
 EXEC_FILES = (
     ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
-    "scripts/verify_gate.sh", "scripts/install-hooks.sh",
+    "scripts/verify_gate.sh", "scripts/verify_gate.py", "scripts/install-hooks.sh",
     "scripts/scan-staged-secrets.sh", "scripts/check-conventional-commit.sh",
 )
 
@@ -414,7 +441,36 @@ with tempfile.TemporaryDirectory() as tmp:
     err, out = io.StringIO(), io.StringIO()
     with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
         rc = vg.cmd_self_test(argparse.Namespace())
-    assert rc == 1 and "pre-commit must resolve and run the canonical merge-gate (scripts/ci-local.sh)" in err.getvalue(), err.getvalue()
+    assert rc == 1 and "pre-commit must run the canonical merge-gate (verify_gate.py run --no-record)" in err.getvalue(), err.getvalue()
 `
   );
+});
+
+test('verify_gate._create_exclusive_lock wraps non-FileExistsError OSError in GateError', () => {
+  const script = `
+import importlib.util
+from pathlib import Path
+from unittest import mock
+
+spec = importlib.util.spec_from_file_location("verify_gate", Path("scripts/verify_gate.py"))
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+lock_path = Path("/tmp/unwritable-dir/chef-verify-gate.json.lock")
+
+with mock.patch.object(mod.os, "open", side_effect=FileExistsError("exists")):
+    assert mod._create_exclusive_lock(lock_path, "tok") is None
+
+err = PermissionError(13, "Permission denied", str(lock_path))
+with mock.patch.object(mod.os, "open", side_effect=err):
+    try:
+        mod._create_exclusive_lock(lock_path, "tok")
+    except mod.GateError as exc:
+        assert "could not create lock" in str(exc), str(exc)
+        assert str(lock_path) in str(exc), str(exc)
+        assert exc.__cause__ is err
+    else:
+        raise AssertionError("expected GateError when os.open raises PermissionError")
+`;
+  execFileSync('python3', ['-B', '-c', script], { cwd: ROOT, stdio: 'pipe' });
 });

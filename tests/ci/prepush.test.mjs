@@ -178,9 +178,15 @@ test('nodeSatisfies requires Node >=22.22.1, not just major 22', () => {
 test('changedFiles returns null when no main ref resolves', () => {
   const fails = () => ({ status: 1, stdout: '' });
   assert.equal(changedFiles(fails), null);
-  const ok = (args) =>
-    args[0] === 'merge-base' ? { status: 0, stdout: 'abc123\n' } : { status: 0, stdout: 'a.mjs\n' };
+  const seen = [];
+  const ok = (args) => {
+    seen.push(args);
+    return args[0] === 'merge-base'
+      ? { status: 0, stdout: 'abc123\n' }
+      : { status: 0, stdout: 'a.mjs\n' };
+  };
   assert.deepEqual(changedFiles(ok), ['a.mjs']);
+  assert.deepEqual(seen[1], ['diff', '--name-only', '--cached', 'abc123']);
 });
 
 test('jq is required for --all, a widened scope, or a tests/ci selection', () => {

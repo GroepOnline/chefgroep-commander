@@ -1,41 +1,63 @@
 #!/usr/bin/env python3
-"""Mandatory verify-gate ledger & shared .githooks kit v1.0.0 verifier.
+"""Shared config-driven verify-gate ledger: turn "the gate was green" into a checked fact.
 
-Turns "the gate was green" into a locally verifiable fact and enforces shared
-`.githooks` kit parity and checksum integrity across GroepOnline repositories:
+Each repository declares a `.verify-gate.json` manifest pinning:
+  * `verifier_version` and `verifier_sha256` (exact integrity pin of this script)
+  * `canonical_gate` (the command whose green run earns a tree stamp)
+  * `hook_dir` (`.githooks` or `.husky`)
+  * `stamp_mode` (`pre-commit` for fast-gate repos, `wrapper` for heavy-gate repos)
+  * `wrapper`, optional `installer`, `ci_scripts`, and `ci_workflows`
 
-* `.githooks/pre-commit` runs staged secret scanning, whitespace checks,
-  staged token-limit checks, and the repository's canonical local merge gate,
-  then records a stamp for the exact staged tree.
-* `.githooks/commit-msg` validates conventional commit format.
-* `.githooks/pre-push` refuses to push any commit whose tree has no stamp and
-  refuses a push from a dirty worktree/index.
-* `self-test` verifies hook wiring, executable `100755` git modes, absence of
-  `.husky/`, and SHA-256 checksums of all managed files against `.githooks/kit.json`.
+The ledger lives in the worktree's git directory (`chef-verify-gate.json`), so it
+is per clone, never part of a commit, and needs no cleanup. It is an
+accountability mechanism for local automation, not a security boundary: the trust
+anchor for merged code remains the GitHub merge-gate.
 
 Commands:
-  run           run the canonical local merge-gate and stamp the staged tree
-  record        record a green gate run for the currently staged tree
-  check         verify stamps for the commits a push would transfer
-  status        human-readable local status (hooks, kit version, stamps, tip)
-  gate-command  print the repository's canonical local merge-gate command
-  self-test     wiring invariants & kit checksum drift verification
+  record      record a green gate run for the currently staged tree
+  check       verify stamps for the commits a push would transfer
+  status      human-readable local status (hooks, stamps, tip)
+  self-test   wiring and integrity invariants, executed by CI workflows
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
+import datetime
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX fallback
+    msvcrt = None  # type: ignore[assignment]
+
 ROOT = Path(__file__).resolve().parents[1]
+VERIFY_GATE_VERSION = "2.0.0"
+MANIFEST_NAME = ".verify-gate.json"
+MANIFEST_VERSION = 1
 LEDGER_NAME = "chef-verify-gate.json"
 LEDGER_VERSION = 1
+LOCK_TIMEOUT_SECONDS = 30.0
+LOCK_STALE_SECONDS = 60.0
 MAX_ENTRIES = 200
+MAX_UNPUSHED = 200
 ZERO_SHA = "0" * 40
+REF_LINE_PARTS = 4
+VALID_HOOK_DIRS = (".githooks", ".husky")
+VALID_STAMP_MODES = ("pre-commit", "wrapper")
 DEFAULT_CANONICAL_GATE = "bash scripts/ci.sh"
 DEFAULT_CI_SCRIPT = "scripts/ci.sh"
 DEFAULT_WORKFLOW_FILE = ".github/workflows/validate.yml"
@@ -43,14 +65,103 @@ ALLOWED_GATE_COMMANDS: dict[str, tuple[str, ...]] = {
     "bash scripts/ci.sh": ("bash", "scripts/ci.sh"),
     "bash scripts/ci-local.sh": ("bash", "scripts/ci-local.sh"),
 }
-REF_LINE_PARTS = 4
+
+DEFAULT_MANIFEST = {
+    "version": MANIFEST_VERSION,
+    "verifier_version": VERIFY_GATE_VERSION,
+    "verifier_sha256": None,
+    "canonical_gate": "bash scripts/ci.sh",
+    "hook_dir": ".githooks",
+    "stamp_mode": "pre-commit",
+    "wrapper": "scripts/verify_gate.sh",
+    "installer": "scripts/install-hooks.sh",
+    "ci_scripts": ["scripts/ci.sh"],
+    "ci_workflows": [".github/workflows/validate.yml"],
+    "pre_commit_gate_needle": "scripts/ci.sh",
+    "wrapper_gate_needle": "scripts/ci.sh",
+}
 
 
 class GateError(RuntimeError):
     """A gate verification problem that must stop the operation."""
 
 
-# ----------------------------------------------------------------------- config
+# ---------------------------------------------------------------------- manifest
+
+
+def verifier_sha256() -> str:
+    return hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+
+
+def _is_hex_sha256(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
+
+
+def load_manifest(manifest_path: Path | None = None, *, require_file: bool = False) -> dict:
+    path = manifest_path or (ROOT / MANIFEST_NAME)
+    if not path.exists():
+        if require_file or manifest_path is not None:
+            raise GateError(f"missing required gate manifest: {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
+        return dict(DEFAULT_MANIFEST)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise GateError(f"gate manifest is unreadable ({path.name}: {exc})") from exc
+    if not isinstance(data, dict):
+        raise GateError(f"gate manifest must be a JSON object ({path.name})")
+    if data.get("version") != MANIFEST_VERSION:
+        raise GateError(f"unsupported gate manifest version: {data.get('version')!r} (expected {MANIFEST_VERSION})")
+
+    canonical_gate = data.get("canonical_gate")
+    if not isinstance(canonical_gate, str) or not canonical_gate.strip():
+        raise GateError("gate manifest must declare a non-empty 'canonical_gate'")
+    canonical_gate = canonical_gate.strip()
+
+    hook_dir = data.get("hook_dir")
+    if hook_dir not in VALID_HOOK_DIRS:
+        raise GateError(f"gate manifest 'hook_dir' must be one of {VALID_HOOK_DIRS}, got {hook_dir!r}")
+
+    stamp_mode = data.get("stamp_mode")
+    if stamp_mode not in VALID_STAMP_MODES:
+        raise GateError(f"gate manifest 'stamp_mode' must be one of {VALID_STAMP_MODES}, got {stamp_mode!r}")
+
+    wrapper = data.get("wrapper")
+    if not isinstance(wrapper, str) or not wrapper.strip():
+        raise GateError("gate manifest must declare a non-empty 'wrapper'")
+
+    installer = data.get("installer")
+    if installer is not None and (not isinstance(installer, str) or not installer.strip()):
+        raise GateError("gate manifest 'installer' must be a non-empty string or null")
+
+    ci_scripts = data.get("ci_scripts", [])
+    if not isinstance(ci_scripts, list) or not all(isinstance(p, str) and p.strip() for p in ci_scripts):
+        raise GateError("gate manifest 'ci_scripts' must be a list of file paths")
+
+    ci_workflows = data.get("ci_workflows")
+    if not isinstance(ci_workflows, list) or not ci_workflows or not all(isinstance(p, str) and p.strip() for p in ci_workflows):
+        raise GateError("gate manifest 'ci_workflows' must be a non-empty list of workflow paths")
+
+    v_ver = data.get("verifier_version")
+    if not isinstance(v_ver, str) or not v_ver.strip():
+        raise GateError("gate manifest must declare a non-empty 'verifier_version'")
+
+    v_sha = data.get("verifier_sha256")
+    if v_sha is not None and not _is_hex_sha256(v_sha):
+        raise GateError("gate manifest 'verifier_sha256' must be a 64-char lowercase hex SHA-256")
+
+    for needle_key in ("pre_commit_gate_needle", "wrapper_gate_needle"):
+        if needle_key in data:
+            needle = data[needle_key]
+            if not isinstance(needle, str) or not needle.strip():
+                raise GateError(f"gate manifest {needle_key!r} must be a non-empty string")
+
+    normalized = dict(data)
+    normalized["canonical_gate"] = canonical_gate
+    normalized["ci_scripts"] = list(ci_scripts)
+    normalized["ci_workflows"] = list(ci_workflows)
+    normalized.setdefault("pre_commit_gate_needle", canonical_gate)
+    normalized.setdefault("wrapper_gate_needle", canonical_gate)
+    return normalized
 
 
 def load_repo_config(root: Path | None = None) -> dict:
@@ -72,6 +183,10 @@ def canonical_gate(root: Path | None = None) -> str:
     gate = cfg.get("gate_command")
     if isinstance(gate, str) and gate.strip():
         return gate.strip()
+    base = root or ROOT
+    if (base / MANIFEST_NAME).exists():
+        manifest = load_manifest(base / MANIFEST_NAME)
+        return manifest["canonical_gate"]
     return DEFAULT_CANONICAL_GATE
 
 
@@ -91,6 +206,11 @@ def workflow_file_rel(root: Path | None = None) -> str:
     return DEFAULT_WORKFLOW_FILE
 
 
+def _sha256_lf(path: Path) -> str:
+    raw = path.read_bytes().replace(b"\r\n", b"\n")
+    return hashlib.sha256(raw).hexdigest()
+
+
 # --------------------------------------------------------------------------- git
 
 
@@ -106,7 +226,7 @@ def git(*args: str, cwd: Path | None = None, stdin: str | None = None) -> str:
         detail = (proc.stderr or proc.stdout or "").strip().splitlines()
         first = detail[0] if detail else f"git {' '.join(args)} failed"
         raise GateError(first)
-    return proc.stdout.strip()
+    return proc.stdout.rstrip("\r\n")
 
 
 def git_optional(*args: str, cwd: Path | None = None) -> str | None:
@@ -142,12 +262,387 @@ def load_ledger(path: Path) -> dict:
     return data
 
 
+def _process_start_id(pid: int) -> str | None:
+    """Return an OS process-instance start identifier for `pid`, or None if unavailable."""
+    if pid <= 0:
+        return None
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.exists():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        rparen = raw.rfind(")")
+        if rparen == -1:
+            return None
+        fields = raw[rparen + 2 :].split()
+        if len(fields) <= 19 or fields[0] == "Z":
+            return None
+        return f"proc:{fields[19]}"
+    if os.name == "posix":
+        try:
+            proc = subprocess.run(
+                ["ps", "-o", "lstart=", "-p", str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        if proc.returncode == 0 and proc.stdout.strip():
+            return f"ps:{proc.stdout.strip()}"
+    return None
+
+
+def _pid_is_alive(pid: int) -> bool:
+    """Return True if a process with `pid` appears to be running."""
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return True
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.exists():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="replace")
+            rparen = raw.rfind(")")
+            if rparen != -1:
+                fields = raw[rparen + 2 :].split()
+                if fields and fields[0] == "Z":
+                    return False
+        except OSError:
+            return False
+    return True
+
+
+def _read_lock_owner(lock_path: Path) -> tuple[int | None, str | None, str | None]:
+    """Read `(pid, token, proc_start)` metadata from a fallback lockfile."""
+    try:
+        raw = lock_path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None, None, None
+    if not raw:
+        return None, None, None
+    try:
+        payload = json.loads(raw)
+    except ValueError:
+        if raw.isdigit():
+            return int(raw), None, None
+        return None, None, None
+    if not isinstance(payload, dict):
+        return None, None, None
+    pid = payload.get("pid")
+    token = payload.get("token")
+    proc_start = payload.get("proc_start")
+    parsed_pid = pid if isinstance(pid, int) and not isinstance(pid, bool) else None
+    parsed_token = token if isinstance(token, str) and token else None
+    parsed_start = proc_start if isinstance(proc_start, str) and proc_start else None
+    return parsed_pid, parsed_token, parsed_start
+
+
+def _lock_identity(lock_path: Path) -> tuple[int, int, float] | None:
+    """Return `(st_dev, st_ino, st_mtime)` for `lock_path`, or None if absent."""
+    try:
+        st = lock_path.stat()
+    except FileNotFoundError:
+        return None
+    return (st.st_dev, st.st_ino, st.st_mtime)
+
+
+def _is_stale_lock(lock_path: Path, mtime: float) -> bool:
+    """Return True when the lockfile is aged AND its recorded owner is no longer alive."""
+    age = time.time() - mtime
+    if age < LOCK_STALE_SECONDS:
+        return False
+    pid, _token, recorded_start = _read_lock_owner(lock_path)
+    if pid is None or not _pid_is_alive(pid):
+        return True
+    if recorded_start is not None:
+        current_start = _process_start_id(pid)
+        if current_start is not None:
+            return current_start != recorded_start
+    return False
+
+
+def _create_exclusive_lock(lock_path: Path, token: str) -> tuple[int, int] | None:
+    """Atomically create `lock_path` with owner metadata; return `(dev, ino)` or None."""
+    pid = os.getpid()
+    metadata: dict[str, object] = {"pid": pid, "token": token}
+    proc_start = _process_start_id(pid)
+    if proc_start is not None:
+        metadata["proc_start"] = proc_start
+    payload = f"{json.dumps(metadata, sort_keys=True)}\n"
+    try:
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    except FileExistsError:
+        return None
+    except OSError as exc:
+        raise GateError(f"could not create lock {lock_path}: {exc}") from exc
+    try:
+        os.write(fd, payload.encode("utf-8"))
+        os.fsync(fd)
+        st = os.fstat(fd)
+        return (st.st_dev, st.st_ino)
+    finally:
+        os.close(fd)
+
+
+def _release_owned_lock(
+    lock_path: Path,
+    owned_dev: int,
+    owned_ino: int,
+    owned_token: str | None,
+) -> None:
+    """Unlink `lock_path` only if its inode and owner token still match ours."""
+    current = _lock_identity(lock_path)
+    if current is None:
+        return
+    cur_dev, cur_ino, _cur_mtime = current
+    if (cur_dev, cur_ino) != (owned_dev, owned_ino):
+        return
+    _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+    if cur_token != owned_token:
+        return
+    try:
+        lock_path.unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"verify-gate: warning: failed to remove lock file {lock_path}: {exc}",
+            file=sys.stderr,
+        )
+
+
+def _reap_stale_lockfile(
+    lock_path: Path,
+    expected_dev: int,
+    expected_ino: int,
+    expected_token: str | None,
+    reap_token: str,
+) -> bool:
+    """Atomically move a verified-stale lockfile to a unique tombstone and unlink it.
+
+    Returns True when `lock_path` is already absent or was atomically reaped by
+    this caller, and False when another process replaced or owns it.
+    """
+    current = _lock_identity(lock_path)
+    if current is None:
+        return True
+    cur_dev, cur_ino, cur_mtime = current
+    if (cur_dev, cur_ino) != (expected_dev, expected_ino):
+        return False
+    _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+    if cur_token != expected_token:
+        return False
+    if not _is_stale_lock(lock_path, cur_mtime):
+        return False
+    tombstone = lock_path.with_name(f"{lock_path.name}.reap.{reap_token}")
+    try:
+        os.rename(lock_path, tombstone)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        print(
+            f"verify-gate: warning: failed to rename stale lock file {lock_path}: {exc}",
+            file=sys.stderr,
+        )
+        return False
+    try:
+        tombstone.unlink(missing_ok=True)
+    except OSError as exc:
+        print(
+            f"verify-gate: warning: failed to remove tombstoned lock file {tombstone}: {exc}",
+            file=sys.stderr,
+        )
+    return True
+
+
+def _acquire_recovery_lock(
+    recover_path: Path,
+    recover_token: str,
+) -> tuple[int, int] | None:
+    """Acquire `recover_path`, atomically reclaiming a stale one if present."""
+    recover_id = _create_exclusive_lock(recover_path, recover_token)
+    if recover_id is not None:
+        return recover_id
+    current_recover = _lock_identity(recover_path)
+    if current_recover is None or not _is_stale_lock(recover_path, current_recover[2]):
+        return None
+    rec_dev, rec_ino, _rec_mtime = current_recover
+    _rec_pid, stale_recover_token, _rec_start = _read_lock_owner(recover_path)
+    reclaim_path = recover_path.with_name(
+        f"{recover_path.name}.{rec_dev}.{rec_ino}.reclaim"
+    )
+    reclaim_id = _create_exclusive_lock(reclaim_path, recover_token)
+    if reclaim_id is None:
+        stale_reclaim = _lock_identity(reclaim_path)
+        if stale_reclaim is None or not _is_stale_lock(reclaim_path, stale_reclaim[2]):
+            return None
+        _rpid, stale_reclaim_token, _rstart = _read_lock_owner(reclaim_path)
+        if not _reap_stale_lockfile(
+            reclaim_path,
+            stale_reclaim[0],
+            stale_reclaim[1],
+            stale_reclaim_token,
+            recover_token,
+        ):
+            return None
+        reclaim_id = _create_exclusive_lock(reclaim_path, recover_token)
+        if reclaim_id is None:
+            return None
+    try:
+        if not _reap_stale_lockfile(
+            recover_path,
+            rec_dev,
+            rec_ino,
+            stale_recover_token,
+            recover_token,
+        ):
+            return None
+        return _create_exclusive_lock(recover_path, recover_token)
+    finally:
+        _release_owned_lock(reclaim_path, reclaim_id[0], reclaim_id[1], recover_token)
+
+
+def _try_recover_stale_lock(
+    lock_path: Path,
+    expected_dev: int,
+    expected_ino: int,
+    expected_token: str | None,
+    new_token: str,
+) -> tuple[int, int] | None:
+    """Atomically recover a verified-stale lockfile using an exclusive recovery lock."""
+    recover_path = lock_path.with_name(f"{lock_path.name}.recover")
+    recover_token = secrets.token_hex(16)
+    recover_id = _acquire_recovery_lock(recover_path, recover_token)
+    if recover_id is None:
+        return None
+    try:
+        if not _reap_stale_lockfile(
+            lock_path,
+            expected_dev,
+            expected_ino,
+            expected_token,
+            new_token,
+        ):
+            return None
+        return _create_exclusive_lock(lock_path, new_token)
+    finally:
+        _release_owned_lock(recover_path, recover_id[0], recover_id[1], recover_token)
+
+
+def _acquire_msvcrt_lock(lock_file, lock_path: Path) -> None:
+    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+    while True:
+        try:
+            lock_file.seek(0)
+            msvcrt.locking(lock_file.fileno(), msvcrt.LK_NBLCK, 1)
+            return
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                raise GateError(
+                    f"timed out waiting for gate ledger lock ({lock_path.name}): {exc}"
+                ) from exc
+            time.sleep(0.01)
+
+
+def _try_acquire_exclusive_lock(lock_path: Path, owner_token: str) -> tuple[int, int] | None:
+    owned_id = _create_exclusive_lock(lock_path, owner_token)
+    if owned_id is not None:
+        return owned_id
+    identity = _lock_identity(lock_path)
+    if identity is None:
+        return None
+    cur_dev, cur_ino, cur_mtime = identity
+    if not _is_stale_lock(lock_path, cur_mtime):
+        return None
+    _cur_pid, cur_token, _cur_start = _read_lock_owner(lock_path)
+    return _try_recover_stale_lock(lock_path, cur_dev, cur_ino, cur_token, owner_token)
+
+
+def _acquire_exclusive_lockfile(lock_path: Path, owner_token: str) -> tuple[int, int]:
+    deadline = time.monotonic() + LOCK_TIMEOUT_SECONDS
+    while True:
+        owned_id = _try_acquire_exclusive_lock(lock_path, owner_token)
+        if owned_id is not None:
+            return owned_id
+        if time.monotonic() >= deadline:
+            raise GateError(
+                f"timed out waiting for gate ledger lock ({lock_path.name})"
+            )
+        time.sleep(0.01)
+
+
+@contextlib.contextmanager
+def ledger_lock(path: Path):
+    """Serialize concurrent read-modify-write updates to the ledger file.
+
+    Uses `fcntl.flock` on POSIX, `msvcrt.locking` on Windows, and falls back to
+    an atomic `O_CREAT | O_EXCL` lockfile with owner verification and atomic
+    stale-lock recovery when neither OS file-locking module is available.
+    """
+    lock_path = path.with_name(f"{path.name}.lock")
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if fcntl is not None:
+        with lock_path.open("a+", encoding="utf-8") as lock_file:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        return
+
+    if msvcrt is not None:
+        with lock_path.open("a+b") as lock_file:
+            _acquire_msvcrt_lock(lock_file, lock_path)
+            try:
+                yield
+            finally:
+                lock_file.seek(0)
+                msvcrt.locking(lock_file.fileno(), msvcrt.LK_UNLCK, 1)
+        return
+
+    owner_token = secrets.token_hex(16)
+    owned_id = _acquire_exclusive_lockfile(lock_path, owner_token)
+    try:
+        yield
+    finally:
+        _release_owned_lock(lock_path, owned_id[0], owned_id[1], owner_token)
+
+
 def save_ledger(path: Path, ledger: dict) -> None:
     entries = ledger["entries"][-MAX_ENTRIES:]
     payload = {"version": LEDGER_VERSION, "entries": entries}
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_name: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(path.parent),
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as tmp_file:
+            tmp_name = tmp_file.name
+            tmp_file.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            tmp_file.flush()
+            os.fsync(tmp_file.fileno())
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError as exc:
+                print(
+                    f"verify-gate: warning: failed to remove temporary ledger file {tmp_name}: {exc}",
+                    file=sys.stderr,
+                )
 
 
 def stamped_trees(ledger: dict) -> set[str]:
@@ -187,11 +682,28 @@ def bypass_requested() -> bool:
     return os.environ.get("CHEF_VERIFY_PUSH", "").strip().lower() in {"off", "0", "no", "skip"}
 
 
-REMEDIATION = """verify-gate: how to get a verifiable push
-  1. bash scripts/verify_gate.sh          # run the merge-gate, stamp the staged tree
-  2. git commit -am "<message>"          # the pre-commit hook re-runs the gate and stamps
-  3. git push                            # retry; unverified commits are refused
-Escape hatch (CI still enforces the gate): git push --no-verify  |  CHEF_VERIFY_PUSH=off git push"""
+def format_remediation(manifest: dict) -> str:
+    wrapper = manifest["wrapper"]
+    canonical_gate = manifest["canonical_gate"]
+    if manifest["stamp_mode"] == "pre-commit":
+        return (
+            "verify-gate: how to get a verifiable push\n"
+            f"  1. bash {wrapper}          # run the merge-gate ({canonical_gate}), stamp the staged tree\n"
+            "  2. git commit -am \"<message>\"          # the pre-commit hook re-runs the gate and stamps\n"
+            "  3. git push                            # retry; unverified commits are refused\n"
+            "Escape hatch (CI still enforces the gate): git push --no-verify  |  CHEF_VERIFY_PUSH=off git push"
+        )
+    return (
+        "verify-gate: how to get a verifiable push\n"
+        "  1. git add -A && git commit -m \"<message>\"  # ensure worktree and index are clean\n"
+        f"  2. bash {wrapper}                           # run the merge-gate ({canonical_gate}) and stamp HEAD\n"
+        "  3. git push                                 # retry; unverified commits are refused\n"
+        "Escape hatch (CI still enforces the gate): git push --no-verify  |  CHEF_VERIFY_PUSH=off git push"
+    )
+
+
+def utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
 
 
 # ----------------------------------------------------------------------- record
@@ -199,14 +711,23 @@ Escape hatch (CI still enforces the gate): git push --no-verify  |  CHEF_VERIFY_
 
 def cmd_record(args: argparse.Namespace) -> int:
     require_git_repo()
+    manifest = load_manifest(Path(args.manifest) if args.manifest else None)
+    canonical_gate = manifest["canonical_gate"].strip()
+    gate_cmd = args.gate.strip() if args.gate is not None else canonical_gate
+
     path = ledger_path()
-    expected_gate = canonical_gate()
-    gate = args.gate or expected_gate
-    if gate != expected_gate:
+    # A stamp is only meaningful for the gate this repository defines. Without
+    # this, `record --gate true` would mint evidence for a command that proves
+    # nothing.
+    if gate_cmd != canonical_gate:
         raise GateError(
-            f"refusing to record a non-canonical gate command: {gate!r}\n"
-            f"  expected: {expected_gate}"
+            f"refusing to record a non-canonical gate command: {gate_cmd!r}\n"
+            f"  expected: {canonical_gate}"
         )
+    # The stamp certifies the tree the next commit will have (the index), but the
+    # gate just ran against the worktree. If they differ (partial `git add`, or an
+    # edit after staging) the stamped tree would be content no gate ever saw, so
+    # refuse instead of certifying untested bytes.
     if git_optional("diff", "--quiet") is None:
         pending = ", ".join(unstaged_paths()) or "unknown path"
         raise GateError(
@@ -216,28 +737,25 @@ def cmd_record(args: argparse.Namespace) -> int:
             "  fix: git add -A   (or: git stash push --keep-index)  and rerun the gate"
         )
     tree = staged_tree()
-    ledger = load_ledger(path)
-    entries = [e for e in ledger["entries"] if not (isinstance(e, dict) and e.get("tree") == tree)]
-    entries.append(
-        {
-            "tree": tree,
-            "head": head_sha(),
-            "gate": gate,
-            "python": ".".join(str(part) for part in sys.version_info[:3]),
-            "cwd": str(ROOT),
-            "recorded_at": utc_now(),
-        }
-    )
-    ledger["entries"] = entries[-MAX_ENTRIES:]
-    save_ledger(path, ledger)
-    print(f"verify-gate: stamped tree {tree[:12]} for gate '{gate}'")
+    head = head_sha()
+    with ledger_lock(path):
+        ledger = load_ledger(path)
+        entries = [e for e in ledger["entries"] if not (isinstance(e, dict) and e.get("tree") == tree)]
+        entries.append(
+            {
+                "tree": tree,
+                "head": head,
+                "gate": gate_cmd,
+                "verifier_version": VERIFY_GATE_VERSION,
+                "python": ".".join(str(part) for part in sys.version_info[:3]),
+                "cwd": str(ROOT),
+                "recorded_at": utc_now(),
+            }
+        )
+        ledger["entries"] = entries[-MAX_ENTRIES:]
+        save_ledger(path, ledger)
+    print(f"verify-gate: stamped tree {tree[:12]} for gate '{gate_cmd}'")
     return 0
-
-
-def utc_now() -> str:
-    import datetime
-
-    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
 
 
 # ------------------------------------------------------------------------ check
@@ -260,6 +778,12 @@ def parse_ref_lines(raw: str) -> list[tuple[str, str, str, str]]:
 
 
 def destination_heads(remote_url: str | None) -> list[str] | None:
+    """Read refs from the actual push destination, never stale tracking refs.
+
+    Git calls pre-push with the concrete destination URL in $2. A failed read
+    must not silently mark commits verified; when no destination is available
+    to a manual CLI check, fall back only to the pre-push remote_sha baseline.
+    """
     if not remote_url:
         return None
     env = dict(os.environ)
@@ -267,7 +791,11 @@ def destination_heads(remote_url: str | None) -> list[str] | None:
     try:
         proc = subprocess.run(
             ["git", "ls-remote", "--heads", "--", remote_url],
-            cwd=str(ROOT), capture_output=True, text=True, env=env, timeout=15,
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=15,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise GateError("cannot verify current destination refs; refusing the push") from exc
@@ -281,18 +809,26 @@ def destination_heads(remote_url: str | None) -> list[str] | None:
         sha = fields[0]
         if len(sha) not in (40, 64) or any(ch not in "0123456789abcdef" for ch in sha):
             raise GateError("malformed destination ref SHA; refusing the push")
+        # A remote-only object which this clone has not fetched cannot be
+        # excluded from rev-list; ignoring it is safe and conservative.
         if git_optional("cat-file", "-e", f"{sha}^{{commit}}") is not None:
             heads.append(sha)
     return list(dict.fromkeys(heads))
 
 
-MAX_UNPUSHED = 200
-
-
 def unpushed_commits(
-    local_ref: str, remote_ref: str, local_sha: str, remote_sha: str,
+    local_ref: str,
+    remote_ref: str,
+    local_sha: str,
+    remote_sha: str,
     known_destination_heads: list[str] | None,
 ) -> list[str]:
+    """Enumerate commits not present in the *verified* destination.
+
+    The remote SHA from Git's pre-push input describes the updated branch;
+    other exclusions are permitted only when observed at that same actual
+    destination. Never trust refs/remotes/* as proof of remote content.
+    """
     exclusions: list[str] = []
     if remote_sha and remote_sha != ZERO_SHA:
         exclusions.append(f"^{remote_sha}")
@@ -315,6 +851,7 @@ def unpushed_commits(
 
 def cmd_check(args: argparse.Namespace) -> int:
     require_git_repo()
+    manifest = load_manifest(Path(args.manifest) if args.manifest else None)
     if bypass_requested():
         print("verify-gate: bypassed via CHEF_VERIFY_PUSH; the remote merge-gate still applies")
         return 0
@@ -363,7 +900,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         print("verify-gate: refused to push", file=sys.stderr)
         for problem in problems:
             print(f"  - {problem}", file=sys.stderr)
-        print(f"\n{REMEDIATION}", file=sys.stderr)
+        print(f"\n{format_remediation(manifest)}", file=sys.stderr)
         return 1
 
     print(f"verify-gate: {len(updates)} ref update(s), {transferred} commit(s), all trees stamped green")
@@ -373,30 +910,58 @@ def cmd_check(args: argparse.Namespace) -> int:
 # ----------------------------------------------------------------------- status
 
 
-def cmd_status(_args: argparse.Namespace) -> int:
+def hooks_active(hooks_path: str | None, cwd: Path | None = None, hook_dir: str = ".githooks") -> bool:
+    """Return True only when core.hooksPath resolves to this repo's configured hook_dir."""
+    if not hooks_path:
+        return False
+    repo_root = Path(git_optional("rev-parse", "--show-toplevel", cwd=cwd) or (cwd or ROOT)).resolve()
+    expected = (repo_root / hook_dir).resolve()
+    configured = Path(hooks_path).expanduser()
+    if not configured.is_absolute():
+        configured = repo_root / configured
+    try:
+        resolved = configured.resolve()
+    except OSError:
+        return False
+    if hook_dir == ".husky":
+        return resolved == expected or expected in resolved.parents
+    return resolved == expected
+
+
+def _hooks_activation_status(manifest: dict, hooks_path: str | None) -> str:
+    hook_dir = manifest["hook_dir"]
+    if hooks_path and hooks_active(hooks_path, hook_dir=hook_dir):
+        return hooks_path
+    if hook_dir == ".husky":
+        return f"{hooks_path or '<unset>'} (hooks inactive: run 'npm install' or 'npx husky')"
+    installer = manifest.get("installer")
+    hint = f"bash {installer}" if installer else f"git config core.hooksPath {hook_dir}"
+    return f"{hooks_path or '<unset>'} (hooks inactive: {hint})"
+
+
+def cmd_status(args: argparse.Namespace) -> int:
     require_git_repo()
+    manifest = load_manifest(Path(args.manifest) if args.manifest else None)
     hooks_path = git_optional("config", "--get", "core.hooksPath")
     ledger = load_ledger(ledger_path())
     stamped = stamped_trees(ledger)
     tip_tree = git_optional("rev-parse", "HEAD^{tree}")
+    print(f"verify-gate: repo            {ROOT}")
+    print(f"verify-gate: verifier        v{VERIFY_GATE_VERSION} (mode={manifest['stamp_mode']}, hook_dir={manifest['hook_dir']})")
     kit_file = ROOT / ".githooks" / "kit.json"
-    kit_version = "untracked"
     if kit_file.exists():
         try:
             kit_version = str(json.loads(kit_file.read_text(encoding="utf-8")).get("version", "unknown"))
         except (OSError, ValueError):
             kit_version = "invalid"
-    gate = canonical_gate()
-    print(f"verify-gate: repo            {ROOT}")
-    print(f"verify-gate: kit version     {kit_version}")
-    print(f"verify-gate: canonical gate  {gate}")
-    hooks_inactive = not hooks_path or hooks_path == "/dev/null"
-    hooks_display = f"{hooks_path or '<unset>'} (hooks inactive: bash scripts/install-hooks.sh)" if hooks_inactive else hooks_path
-    print(f"verify-gate: core.hooksPath  {hooks_display}")
-    print(f"verify-gate: stamps recorded {len(ledger['entries'])} (tree {tip_tree[:12] if tip_tree else '-'} "
-          f"{'stamped' if tip_tree in stamped else 'not stamped'})")
-    if not stamped:
-        print(f"verify-gate: run '{gate}' via 'bash scripts/verify_gate.sh' to create one")
+        print(f"verify-gate: kit version     {kit_version}")
+    print(f"verify-gate: core.hooksPath  {_hooks_activation_status(manifest, hooks_path)}")
+    print(
+        f"verify-gate: stamps recorded {len(ledger['entries'])} (tree {tip_tree[:12] if tip_tree else '-'} "
+        f"{'stamped' if tip_tree in stamped else 'not stamped'})"
+    )
+    if not stamped or (tip_tree and tip_tree not in stamped):
+        print(f"verify-gate: run '{manifest['canonical_gate']}' via 'bash {manifest['wrapper']}' to create one")
     return 0
 
 
@@ -421,7 +986,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return proc.returncode
     if getattr(args, "no_record", False):
         return 0
-    return cmd_record(argparse.Namespace(gate=gate))
+    return cmd_record(argparse.Namespace(manifest=getattr(args, "manifest", None), gate=gate))
 
 
 # -------------------------------------------------------------------- self-test
@@ -434,51 +999,114 @@ def _mode_is_executable(path: Path) -> bool:
     return git_mode.split()[0].endswith("755")
 
 
-def _non_comment_lines(text: str) -> str:
-    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+def _strip_shell_comment(line: str) -> str:
+    """Strip an unquoted shell/YAML `#` comment from a single line.
+
+    Respects single quotes, double quotes, and backslash escapes, and only
+    treats `#` as starting a comment when it begins a token (at start of line
+    or immediately following whitespace or a shell command separator).
+    """
+    out: list[str] = []
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(line):
+        if escaped:
+            out.append(ch)
+            escaped = False
+            continue
+        if in_single:
+            if ch == "'":
+                in_single = False
+            out.append(ch)
+            continue
+        if in_double:
+            if ch == "\\":
+                escaped = True
+            elif ch == '"':
+                in_double = False
+            out.append(ch)
+            continue
+        if ch == "\\":
+            escaped = True
+            out.append(ch)
+        elif ch == "'":
+            in_single = True
+            out.append(ch)
+        elif ch == '"':
+            in_double = True
+            out.append(ch)
+        elif ch == "#" and (idx == 0 or line[idx - 1] in " \t;&|()<>"):
+            break
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
-def _mentions(text: str, *needles: str) -> bool:
-    """Match shell snippets regardless of how paths and subcommands are quoted."""
-    squashed = text.replace('"', "").replace("'", "")
+def _mentions(text: str, *needles: str, same_line: bool = True) -> bool:
+    """Match shell snippets regardless of how paths and subcommands are quoted.
+
+    Full-line and trailing inline `#` comments are stripped in a quote-aware
+    manner so commented-out commands cannot satisfy static wiring checks.
+    When `same_line` is True (the default), all needles must appear on the
+    same active line so unrelated lines cannot satisfy a single command check.
+    """
+    if not needles or not all(isinstance(needle, str) and bool(needle.strip()) for needle in needles):
+        return False
+    active_lines = [
+        _strip_shell_comment(line).replace('"', "").replace("'", "")
+        for line in text.splitlines()
+    ]
+    if same_line:
+        return any(all(needle in line for needle in needles) for line in active_lines)
+    squashed = "\n".join(active_lines)
     return all(needle in squashed for needle in needles)
 
 
-def _sha256_lf(path: Path) -> str:
-    raw = path.read_bytes().replace(b"\r\n", b"\n")
-    return hashlib.sha256(raw).hexdigest()
+def cmd_self_test(args: argparse.Namespace) -> int:
+    """Wiring and integrity invariants. Runs inside CI workflows and local gates.
 
-
-def cmd_self_test(_args: argparse.Namespace) -> int:
-    """Wiring invariants & shared .githooks kit checksum verification."""
+    Only static facts about the checkout are asserted: manifest schema, pinned
+    verifier version and SHA-256 integrity, hook wiring, tracked executable
+    modes, and CI parity. Local git config (core.hooksPath) is reported by
+    `status`, not required here, so a fresh CI clone satisfies the same
+    invariants.
+    """
     failures: list[str] = []
 
     def expect(condition: bool, message: str) -> None:
         if not condition:
             failures.append(message)
 
-    pre_commit = ROOT / ".githooks" / "pre-commit"
-    pre_push = ROOT / ".githooks" / "pre-push"
-    commit_msg = ROOT / ".githooks" / "commit-msg"
-    kit_manifest = ROOT / ".githooks" / "kit.json"
-    repo_config = ROOT / ".githooks" / "repo.json"
-    wrapper = ROOT / "scripts" / "verify_gate.sh"
-    installer = ROOT / "scripts" / "install-hooks.sh"
-    secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
-    commit_checker = ROOT / "scripts" / "check-conventional-commit.sh"
-    token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
-    tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
-    ci_rel = ci_script_rel()
-    workflow_rel = workflow_file_rel()
-    ci = ROOT / ci_rel
-    workflow = ROOT / workflow_rel
-    reusable_wf = ROOT / ".github" / "workflows" / "verify-githooks-kit.yml"
+    manifest_arg = getattr(args, "manifest", None)
+    manifest_path = Path(manifest_arg) if manifest_arg else (ROOT / MANIFEST_NAME)
+    manifest = load_manifest(manifest_path, require_file=True)
 
-    required_files = (
-        pre_commit, pre_push, commit_msg, kit_manifest, repo_config,
-        wrapper, installer, secret_scanner, commit_checker,
-        token_checker, tracked_secret_scanner, ci, workflow,
+    expect(
+        manifest["verifier_version"] == VERIFY_GATE_VERSION,
+        f"manifest verifier_version={manifest['verifier_version']!r} does not match verifier v{VERIFY_GATE_VERSION}",
     )
+    pinned_sha = manifest.get("verifier_sha256")
+    actual_sha = verifier_sha256()
+    expect(
+        bool(pinned_sha) and pinned_sha == actual_sha,
+        f"manifest verifier_sha256={pinned_sha!r} does not match scripts/verify_gate.py ({actual_sha})",
+    )
+
+    hook_dir = ROOT / manifest["hook_dir"]
+    pre_commit = hook_dir / "pre-commit"
+    pre_push = hook_dir / "pre-push"
+    wrapper = ROOT / manifest["wrapper"]
+    installer = ROOT / manifest["installer"] if manifest.get("installer") else None
+    ci_scripts = [ROOT / p for p in manifest["ci_scripts"]]
+    ci_workflows = [ROOT / p for p in manifest["ci_workflows"]]
+    resolved_self = Path(__file__).resolve()
+    verifier_script = resolved_self if resolved_self.is_relative_to(ROOT) else (ROOT / "scripts" / "verify_gate.py")
+
+    required_files = [pre_commit, pre_push, wrapper, *ci_scripts, *ci_workflows]
+    if installer is not None:
+        required_files.append(installer)
+
     for path in required_files:
         expect(path.exists(), f"missing required file: {path.relative_to(ROOT)}")
     if failures:
@@ -488,92 +1116,167 @@ def cmd_self_test(_args: argparse.Namespace) -> int:
 
     commit_text = pre_commit.read_text(encoding="utf-8")
     push_text = pre_push.read_text(encoding="utf-8")
-    commit_msg_text = commit_msg.read_text(encoding="utf-8")
     wrapper_text = wrapper.read_text(encoding="utf-8")
-    installer_text = installer.read_text(encoding="utf-8")
-    ci_text = ci.read_text(encoding="utf-8")
-    workflow_text = workflow.read_text(encoding="utf-8")
-    reusable_text = reusable_wf.read_text(encoding="utf-8") if reusable_wf.exists() else ""
 
-    expect(_mentions(commit_text, "scan-staged-secrets.sh"),
-           "pre-commit must run scripts/scan-staged-secrets.sh")
-    expect(_mentions(commit_text, "git diff --cached --check"),
-           "pre-commit must run git diff --cached --check")
-    expect(_mentions(commit_text, "check_staged_token_limits.py"),
-           "pre-commit must run scripts/check_staged_token_limits.py")
-    commit_code = _non_comment_lines(commit_text)
+    if manifest["stamp_mode"] == "pre-commit":
+        gate_needle = manifest["pre_commit_gate_needle"]
+        expect(
+            _mentions(commit_text, gate_needle),
+            f"{pre_commit.relative_to(ROOT)} must run the canonical merge-gate ({gate_needle})",
+        )
+        expect(
+            _mentions(commit_text, "verify_gate.py", "record"),
+            f"{pre_commit.relative_to(ROOT)} must stamp the staged tree after a green gate",
+        )
+
     expect(
-        _mentions(commit_code, "verify_gate.py run") or _mentions(commit_code, ci_rel),
-        f"pre-commit must resolve and run the canonical merge-gate ({ci_rel})",
+        _mentions(push_text, "verify_gate.py", "check", "--remote-url", "$2"),
+        f"{pre_push.relative_to(ROOT)} must verify stamps through scripts/verify_gate.py check --remote-url \"$2\"",
     )
-    expect(_mentions(commit_code, "verify_gate.py record"),
-           "pre-commit must stamp the staged tree after a green gate")
-    expect(_mentions(_non_comment_lines(push_text), "verify_gate.py", "check"),
-           "pre-push must verify stamps through scripts/verify_gate.py")
-    expect(_mentions(commit_msg_text, "check-conventional-commit.sh"),
-           "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh")
-    expect(_mentions(wrapper_text, "verify_gate.py", "run"),
-           "scripts/verify_gate.sh must run the gate and record a stamp")
-    expect(_mentions(installer_text, "core.hooksPath") and "pre-push" in installer_text,
-           "scripts/install-hooks.sh must activate tracked .githooks")
-    expect(_mentions(ci_text, "verify_gate.py self-test"),
-           f"{ci_rel} must run scripts/verify_gate.py self-test")
-    wf_has_self_test = _mentions(workflow_text, "verify_gate.py self-test") or (
-        "verify-githooks-kit.yml" in workflow_text and _mentions(reusable_text, "verify_gate.py self-test")
-    )
-    expect(wf_has_self_test,
-           f"{workflow_rel} must run scripts/verify_gate.py self-test (directly or via verify-githooks-kit.yml)")
 
-    # Verify no .husky/ files remain tracked.
-    husky_tracked = git_optional("ls-files", "--", ".husky")
-    expect(not husky_tracked, f"legacy .husky/ files must be removed: {husky_tracked}")
-
-    # Verify executable git mode (100755) on tracked hooks & scripts.
-    exec_files = (
-        pre_commit, pre_push, commit_msg, wrapper, installer,
-        secret_scanner, commit_checker,
+    wrapper_needle = manifest["wrapper_gate_needle"]
+    expect(
+        _mentions(wrapper_text, wrapper_needle) and _mentions(wrapper_text, "verify_gate.py", "record"),
+        f"{wrapper.relative_to(ROOT)} must run the gate ({wrapper_needle}) and record a stamp",
     )
-    for path in exec_files:
+
+    if installer is not None:
+        installer_text = installer.read_text(encoding="utf-8")
+        expect(
+            _mentions(installer_text, "core.hooksPath") and _mentions(installer_text, "pre-push"),
+            f"{installer.relative_to(ROOT)} must activate tracked hooks including pre-push",
+        )
+
+    for script_path in ci_scripts:
+        script_text = script_path.read_text(encoding="utf-8")
+        expect(
+            _mentions(script_text, "verify_gate.py self-test"),
+            f"{script_path.relative_to(ROOT)} must run the gate wiring self-test",
+        )
+
+    reusable_wf = ROOT / ".github" / "workflows" / "verify-githooks-kit.yml"
+    reusable_text = reusable_wf.read_text(encoding="utf-8") if reusable_wf.exists() else ""
+    for workflow_path in ci_workflows:
+        workflow_text = workflow_path.read_text(encoding="utf-8")
+        wf_has_self_test = _mentions(workflow_text, "verify_gate.py self-test") or (
+            "verify-githooks-kit.yml" in workflow_text
+            and _mentions(reusable_text, "verify_gate.py self-test")
+        )
+        expect(
+            wf_has_self_test,
+            f"{workflow_path.relative_to(ROOT)} must run the same wiring self-test",
+        )
+
+    executable_paths = [verifier_script, pre_push, wrapper]
+    if installer is not None:
+        executable_paths.append(installer)
+    if manifest["hook_dir"] == ".githooks" or manifest["stamp_mode"] == "pre-commit":
+        executable_paths.append(pre_commit)
+
+    kit_manifest = ROOT / ".githooks" / "kit.json"
+    kit_version: str | None = None
+    if manifest["hook_dir"] == ".githooks" and kit_manifest.exists():
+        commit_msg = ROOT / ".githooks" / "commit-msg"
+        repo_config = ROOT / ".githooks" / "repo.json"
+        secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
+        commit_checker = ROOT / "scripts" / "check-conventional-commit.sh"
+        token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
+        tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
+        kit_required = (
+            commit_msg,
+            repo_config,
+            secret_scanner,
+            commit_checker,
+            token_checker,
+            tracked_secret_scanner,
+        )
+        for path in kit_required:
+            expect(path.exists(), f"missing required kit file: {path.relative_to(ROOT)}")
+        if commit_msg.exists():
+            commit_msg_text = commit_msg.read_text(encoding="utf-8")
+            expect(
+                _mentions(commit_msg_text, "check-conventional-commit.sh"),
+                "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh",
+            )
+        expect(
+            _mentions(commit_text, "scan-staged-secrets.sh"),
+            "pre-commit must run scripts/scan-staged-secrets.sh",
+        )
+        expect(
+            _mentions(commit_text, "git diff --cached --check"),
+            "pre-commit must run git diff --cached --check",
+        )
+        expect(
+            _mentions(commit_text, "check_staged_token_limits.py"),
+            "pre-commit must run scripts/check_staged_token_limits.py",
+        )
+        if repo_config.exists():
+            repo_cfg = load_repo_config()
+            repo_gate = repo_cfg.get("gate_command")
+            if isinstance(repo_gate, str) and repo_gate.strip():
+                expect(
+                    repo_gate.strip() == manifest["canonical_gate"],
+                    f".githooks/repo.json gate_command ({repo_gate.strip()!r}) must match .verify-gate.json canonical_gate ({manifest['canonical_gate']!r})",
+                )
+        husky_tracked = git_optional("ls-files", "--", ".husky")
+        expect(not husky_tracked, f"legacy .husky/ files must be removed: {husky_tracked}")
+        executable_paths.extend(
+            path for path in (commit_msg, secret_scanner, commit_checker) if path.exists()
+        )
+        try:
+            kit_data = json.loads(kit_manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            failures.append(f"invalid .githooks/kit.json: {exc}")
+            kit_data = {}
+        managed = kit_data.get("managed_files") if isinstance(kit_data, dict) else None
+        raw_ver = kit_data.get("version") if isinstance(kit_data, dict) else None
+        expect(
+            isinstance(raw_ver, str) and bool(raw_ver),
+            ".githooks/kit.json must declare a pinned version",
+        )
+        kit_version = raw_ver if isinstance(raw_ver, str) and raw_ver else None
+        expect(
+            isinstance(managed, dict) and len(managed) >= 9,
+            ".githooks/kit.json must list managed_files checksums",
+        )
+        if isinstance(managed, dict):
+            for rel_path, expected_sha in sorted(managed.items()):
+                target = ROOT / rel_path
+                if not target.exists():
+                    failures.append(f"kit drift: missing managed file {rel_path}")
+                    continue
+                actual_file_sha = _sha256_lf(target)
+                if actual_file_sha != expected_sha:
+                    failures.append(
+                        f"kit drift: {rel_path} checksum mismatch "
+                        f"(expected {str(expected_sha)[:12]}, got {actual_file_sha[:12]})"
+                    )
+
+    for path in executable_paths:
         rel = str(path.relative_to(ROOT))
         tracked = git_optional("ls-files", "-s", "--", rel)
         expect(bool(tracked), f"{rel} is untracked; git add it with mode 100755")
-        expect(_mode_is_executable(path), f"{rel} must be tracked executable (100755)")
+        expect(_mode_is_executable(path), f"{rel} must be tracked executable")
 
-    # Verify managed hook files match pinned .githooks/kit.json checksums.
-    try:
-        kit_data = json.loads(kit_manifest.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        failures.append(f"invalid .githooks/kit.json: {exc}")
-        kit_data = {}
-    managed = kit_data.get("managed_files") if isinstance(kit_data, dict) else None
-    expect(isinstance(kit_data.get("version"), str) and bool(kit_data.get("version")),
-           ".githooks/kit.json must declare a pinned version")
-    expect(isinstance(managed, dict) and len(managed) >= 9,
-           ".githooks/kit.json must list managed_files checksums")
-    if isinstance(managed, dict):
-        for rel_path, expected_sha in sorted(managed.items()):
-            target = ROOT / rel_path
-            if not target.exists():
-                failures.append(f"kit drift: missing managed file {rel_path}")
-                continue
-            actual_sha = _sha256_lf(target)
-            if actual_sha != expected_sha:
-                failures.append(
-                    f"kit drift: {rel_path} checksum mismatch "
-                    f"(expected {str(expected_sha)[:12]}, got {actual_sha[:12]})"
-                )
-
-    ledger_name = LEDGER_NAME
-    for text, label in ((commit_text, "pre-commit"), (push_text, "pre-push"), (wrapper_text, "verify_gate.sh")):
-        expect(ledger_name not in text,
-               f"{label} must not hardcode the ledger name; scripts/verify_gate.py owns it")
+    for text, label in (
+        (commit_text, str(pre_commit.relative_to(ROOT))),
+        (push_text, str(pre_push.relative_to(ROOT))),
+        (wrapper_text, str(wrapper.relative_to(ROOT))),
+    ):
+        expect(
+            LEDGER_NAME not in text,
+            f"{label} must not hardcode the ledger name; scripts/verify_gate.py owns it",
+        )
 
     if failures:
         for failure in failures:
             print(f"verify-gate: {failure}", file=sys.stderr)
         print("verify-gate: gate wiring is inconsistent", file=sys.stderr)
         return 1
-    print(f"verify-gate: hooks, gate wiring, kit v{kit_data.get('version')} checksums and CI parity consistent")
+    if kit_version:
+        print(f"verify-gate: hooks, gate wiring, kit v{kit_version} checksums and CI parity consistent")
+    else:
+        print("verify-gate: hooks, gate wiring and CI parity consistent")
     return 0
 
 
@@ -585,6 +1288,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="verify_gate.py",
         description="Record and verify green merge-gate evidence per tree.",
     )
+    parser.add_argument("--manifest", help="optional path to .verify-gate.json manifest")
     sub = parser.add_subparsers(dest="command")
 
     run_cmd = sub.add_parser("run", help="run the canonical local merge-gate and stamp the staged tree on success")
@@ -596,7 +1300,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_cmd.set_defaults(func=cmd_run)
 
     record = sub.add_parser("record", help="stamp the currently staged tree after a green gate run")
-    record.add_argument("--gate", default=None, help="gate command that produced the stamp")
+    record.add_argument("--gate", default=None, help="gate command that produced the stamp (defaults to manifest canonical_gate)")
     record.set_defaults(func=cmd_record)
 
     check = sub.add_parser("check", help="verify stamps for the commits a push would transfer")
@@ -610,7 +1314,7 @@ def build_parser() -> argparse.ArgumentParser:
     gate_cmd = sub.add_parser("gate-command", help="print canonical local merge-gate command")
     gate_cmd.set_defaults(func=cmd_gate_command)
 
-    self_test = sub.add_parser("self-test", help="assert hook, wrapper, kit checksums and CI wiring")
+    self_test = sub.add_parser("self-test", help="assert manifest, integrity, hook, wrapper and CI wiring")
     self_test.set_defaults(func=cmd_self_test)
 
     return parser
