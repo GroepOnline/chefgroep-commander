@@ -24,21 +24,30 @@ This table describes source configuration, not live capacity or admission proof.
 The workflow files own selectors and permissions; ChefFactory owns the existing
 OCI/ARC infrastructure. A queued job is not a reason to recreate retired hosts,
 add another coordinator, or silently borrow a different product's runner group.
-The only admitted exception is the explicit shared OCI fallback below; it is
-selected for pull requests only when COMMANDER_CI_RUNNER_GROUP is explicitly set.
+The only admitted exception is the explicit shared OCI fallback below; eligible
+workflows route to it when `COMMANDER_CI_RUNNER_GROUP` is set or `inputs.runner_group`
+is selected on `workflow_dispatch`.
 
 | Jobs / workflow                                      | Runner group / label                                                                                        | Trust and output boundary                                                                                                                                             |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`, `codeql.yml`, OCI admission smoke          | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Disposable verification; PR heads must belong to this repository. No release publication authority.                                                                   |
-| `release-artifact.yml` preflight/build, both targets | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Explicit dispatch; tag/source admission before both repeat-build checks. Build success is not publisher admission or provenance acceptance.                           |
-| `release.yml` readiness                              | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Readiness checks, not a deployment or publication.                                                                                                                    |
-| `graph-refresh.yml`                                  | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority.                                                         |
-| `release-publication-probe.yml`                      | `commander-ci-ephemeral` / `commander-ci-oci`                                                               | Read-only publication evidence and focused collector tests on disposable OCI worker; no build, fleet or publisher authority.                                          |
-| `release-artifact.yml` publish, publisher smoke      | `commander-release-publisher` / `self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless` | Trusted rootless account on BC edge. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
+| `ci.yml`, `codeql.yml`                               | `vars.COMMANDER_CI_RUNNER_GROUP` (default `commander-ci-ephemeral` / `commander-ci-oci`, fallback `chefgroep-ci-ephemeral` / `chefgroep-ci-oci`) | Disposable verification; PR heads must belong to this repository. No release publication authority. |
+| `release.yml` readiness                              | `vars.COMMANDER_CI_RUNNER_GROUP` (default `commander-ci-ephemeral` / `commander-ci-oci`, fallback `chefgroep-ci-ephemeral` / `chefgroep-ci-oci`) | Readiness checks, not a deployment or publication. |
+| `graph-refresh.yml`                                  | `vars.COMMANDER_CI_RUNNER_GROUP` (default `commander-ci-ephemeral` / `commander-ci-oci`, fallback `chefgroep-ci-ephemeral` / `chefgroep-ci-oci`) | Main/schedule/dispatch automation with repository write permissions; never a PR event. Not release authority. |
+| `release-publication-probe.yml` (`unit`, `publication`) | `vars.COMMANDER_CI_RUNNER_GROUP` (default `commander-ci-ephemeral` / `commander-ci-oci`, fallback `chefgroep-ci-ephemeral` / `chefgroep-ci-oci`) | Read-only publication evidence and focused collector tests on disposable OCI worker; no build, fleet or publisher authority. |
+| `ci-failure-ledger.yml` (`record`)                   | `vars.COMMANDER_CI_RUNNER_GROUP` (default `commander-ci-ephemeral` / `commander-ci-oci`, fallback `chefgroep-ci-ephemeral` / `chefgroep-ci-oci`) | Default-branch failure classification and hourly backfill; never checks out untrusted PR heads. |
+| `labels.yml` (`sync`)                                | `vars.COMMANDER_CI_RUNNER_GROUP` (default `commander-ci-ephemeral` / `commander-ci-oci`, fallback `chefgroep-ci-ephemeral` / `chefgroep-ci-oci`) | Default-branch label synchronization; never a PR event. |
+| `release-artifact.yml` (`preflight`)                 | `vars.COMMANDER_CI_RUNNER_GROUP` (default `commander-ci-ephemeral` / `commander-ci-oci`, fallback `chefgroep-ci-ephemeral` / `chefgroep-ci-oci`) | Explicit dispatch tag/source admission before both repeat-build checks. |
+| `oci-arc-admission-smoke.yml` (`admission-smoke`)    | Pinned: `commander-ci-ephemeral` / `commander-ci-oci` (allowlisted exception)                               | Intentionally probes the dedicated Commander OCI pool and asserts `commander-ci-oci-*` runner identity. |
+| `release-artifact.yml` (`build`, both targets)       | Pinned: `commander-ci-ephemeral` / `commander-ci-oci` (allowlisted exception)                               | Requires the pinned Rust, Zig, and `cargo-zigbuild` toolchain absent from the shared generic OCI image. Build success is not publisher admission or provenance acceptance. |
+| `release-artifact.yml` publish, publisher smoke      | Pinned: `commander-release-publisher` / `self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless` | Trusted rootless account on BC edge. Publish is an explicit `workflow_dispatch` from `main` with an existing `release_tag`; blank manual dispatch remains build-only. |
 
-`ci.yml` and `codeql.yml` default to the dedicated group but honor
-`vars.COMMANDER_CI_RUNNER_GROUP`; the fallback section below is the merge-gate
-path when the dedicated queue is unavailable.
+All eligible operational and verification workflows (`ci.yml`, `codeql.yml`,
+`release.yml`, `graph-refresh.yml`, `release-publication-probe.yml`,
+`ci-failure-ledger.yml`, `labels.yml`, and `release-artifact.yml` `preflight`)
+default to the dedicated group and honor `vars.COMMANDER_CI_RUNNER_GROUP` (plus
+`workflow_dispatch` `inputs.runner_group`). `tests/ci/runner-fallback.test.mjs`
+enforces this across `.github/workflows/*.yml` and fails on any unallowlisted
+hardcoded `commander-ci-ephemeral` or `commander-ci-oci` selector.
 
 Admission checks the exact PR head or complete push range. Docs-only PRs and
 main pushes produce the required `merge-gate` and `node-compat` receipts without
@@ -85,12 +94,28 @@ gh variable set COMMANDER_CI_RUNNER_GROUP \
   --repo GroepOnline/chefgroep-commander
 ```
 
-`ci.yml` and `codeql.yml` resolve the group as
+`ci.yml`, `codeql.yml`, `release.yml`, `graph-refresh.yml`,
+`release-publication-probe.yml`, `ci-failure-ledger.yml`, `labels.yml`, and
+`release-artifact.yml` (`preflight`) resolve the group as
 `inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || commander-ci-ephemeral`
-and derive the `chefgroep-ci-oci` label from the same value. The pull-request
-run therefore executes on the fallback and produces the normal required checks.
-Unset the variable (or set it back to `commander-ci-ephemeral`) to return to the
-dedicated lane. Job names and branch protection are unchanged.
+and derive the `chefgroep-ci-oci` label from the same value. Setting
+`COMMANDER_CI_RUNNER_GROUP=chefgroep-ci-ephemeral` therefore routes both PR
+merge-gate runs and operational `main`/scheduled/`workflow_run` workflows to the
+admitted shared OCI fallback. Unset the variable (or set it back to
+`commander-ci-ephemeral`) to return to the dedicated lane. Job names and branch
+protection are unchanged.
+
+Allowlisted pool-pinned exceptions that intentionally ignore
+`vars.COMMANDER_CI_RUNNER_GROUP`:
+
+- `oci-arc-admission-smoke.yml` (`admission-smoke`): pinned to
+  `commander-ci-ephemeral` / `commander-ci-oci` because it probes dedicated
+  Commander pool admission directly.
+- `release-artifact.yml` (`build`): pinned to `commander-ci-ephemeral` /
+  `commander-ci-oci` because the shared `chefgroep-ci-oci` image does not ship
+  the pinned Rust, Zig, and `cargo-zigbuild` versions.
+- `release-artifact.yml` (`publish`) and `release-publisher-smoke.yml`
+  (`admission`): pinned to `commander-release-publisher`.
 
 For a one-off exact-head execution that must not wait for the next PR event:
 

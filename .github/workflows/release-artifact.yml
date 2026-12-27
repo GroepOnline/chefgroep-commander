@@ -10,6 +10,14 @@ on:
         description: 'Existing v<semver> tag to publish; blank runs build-only smoke'
         required: false
         type: string
+      runner_group:
+        description: 'OCI runner group for preflight (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
@@ -22,8 +30,8 @@ concurrency:
 jobs:
   preflight:
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 3
     outputs:
       source_sha: ${{ steps.identity.outputs.source_sha }}
