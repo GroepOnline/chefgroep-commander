@@ -10,6 +10,15 @@ on:
   schedule:
     - cron: '17 3 * * *'
   workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
@@ -24,8 +33,8 @@ jobs:
   unit:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -51,8 +60,8 @@ jobs:
   publication:
     if: github.event_name != 'pull_request' && github.repository == 'GroepOnline/chefgroep-commander' && github.ref == 'refs/heads/main'
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -69,7 +78,9 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e /var/run/docker.sock
-          for tool in gh docker git tar curl; do command -v "$tool" >/dev/null; done
+          for tool in gh docker git tar curl; do
+            command -v "$tool" >/dev/null || { echo "missing required CLI: $tool" >&2; exit 1; }
+          done
       - name: Inspect publication and immutable provenance without publishing
         env:
           GH_TOKEN: ${{ github.token }}

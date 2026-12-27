@@ -17,6 +17,15 @@ on:
       - scripts/check-version-sync.mjs
       - scripts/ci/release-tag-ownership.mjs
   workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 # Publication remains exclusive to release-artifact.yml on an explicitly cut tag.
 permissions:
@@ -31,8 +40,8 @@ jobs:
   readiness:
     if: github.ref == 'refs/heads/main'
     runs-on:
-      group: commander-ci-ephemeral
-      labels: commander-ci-oci
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
