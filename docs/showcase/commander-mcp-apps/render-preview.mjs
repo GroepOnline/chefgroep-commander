@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  createAppSurface,
+  DEVICES_UI_URI,
+  WORKSPACE_UI_URI,
+} from '../../../packages/gateway/src/app-surface.mjs';
 
 const root = process.env.COMMANDER_PREVIEW_ROOT ?? process.cwd();
 const modulePath = process.env.COMMANDER_TEST_PLAYWRIGHT_MODULE;
@@ -41,9 +46,11 @@ const browser = await chromium.launch({
   args: ['--disable-background-networking', '--disable-component-update'],
 });
 try {
+  const surface = createAppSurface({ bearerToken: 'preview-token' });
+  const uris = { workspace: WORKSPACE_UI_URI, devices: DEVICES_UI_URI };
   for (const [view, snapshot] of Object.entries(inputs)) {
     const sourcePath = 'packages/gateway/ui/' + view + '.html';
-    const html = await readFile(path.join(root, sourcePath), 'utf8');
+    const html = surface.read(uris[view]).contents[0].text;
     for (const [label, width, height, theme] of [
       ['desktop', 960, 620, 'light'],
       ['mobile', 390, 844, 'dark'],
