@@ -126,14 +126,21 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   const gate = jobBlock(workflow, 'merge-gate');
   assert.match(gate, /^    name: merge-gate\s*$/m);
   assert.match(gate, /^    if: always\(\) && !cancelled\(\)\s*$/m);
-  assert.match(
-    gate,
-    /^    needs: \[pr-policy, quality, node-tests, node-compat, native, security, artifact-smoke\]\s*$/m
-  );
+  assert.deepEqual(parseYaml(workflow).jobs['merge-gate'].needs, [
+    'pr-policy',
+    'quality',
+    'githooks-kit',
+    'node-tests',
+    'node-compat',
+    'native',
+    'security',
+    'artifact-smoke',
+  ]);
   for (const name of [
     'POLICY_RESULT',
     'POLICY_LANE',
     'QUALITY_RESULT',
+    'GITHOOKS_KIT_RESULT',
     'NODE_RESULT',
     'NODE_COMPAT_RESULT',
     'NATIVE_RESULT',
@@ -142,6 +149,16 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
   ]) {
     assert.match(gate, new RegExp(`${name}:`));
   }
+
+  const githooksKitWorkflow = fs.readFileSync(
+    path.join(ROOT, '.github/workflows/verify-githooks-kit.yml'),
+    'utf8'
+  );
+  assertOciFallbackSelector(
+    jobBlock(githooksKitWorkflow, 'verify-githooks-kit'),
+    'verify-githooks-kit'
+  );
+  assert.doesNotMatch(githooksKitWorkflow, /ubuntu-latest/);
 });
 
 test('pr-policy timeout covers measured cold-runner admission work', () => {
@@ -284,6 +301,7 @@ test('merge-gate blocks non-success dependencies without re-entering cancelled r
   const names = [
     'POLICY_RESULT',
     'QUALITY_RESULT',
+    'GITHOOKS_KIT_RESULT',
     'NODE_RESULT',
     'NODE_COMPAT_RESULT',
     'NATIVE_RESULT',
@@ -310,6 +328,7 @@ test('merge-gate blocks non-success dependencies without re-entering cancelled r
     ...successful,
     POLICY_LANE: 'docs',
     QUALITY_RESULT: 'skipped',
+    GITHOOKS_KIT_RESULT: 'skipped',
     NODE_RESULT: 'skipped',
     NODE_COMPAT_RESULT: 'success',
     NATIVE_RESULT: 'skipped',
@@ -798,6 +817,7 @@ test('shared privileged runners reject fork PR payloads before checkout', () => 
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
   for (const name of [
     'quality',
+    'githooks-kit',
     'node-tests',
     'node-compat',
     'native',

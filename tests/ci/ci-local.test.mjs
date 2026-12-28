@@ -1,21 +1,20 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import test from 'node:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PINNED_VERSIONS,
   buildChecks,
-  checkCleanWorktree,
   parseArgs,
   parseToolVersion,
   preflightTools,
   pushedRemoteSha,
-  readTreeStamp,
+  runBranchSecrets,
   runCiLocal,
-  writeTreeStamp,
+  testEnv,
 } from '../../scripts/ci-local.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -34,44 +33,104 @@ function stubToolVersion(cmd) {
 }
 
 test('ci-local parseArgs supports selectable profiles and rejects bypass or unknown flags', () => {
-  assert.deepEqual(parseArgs([]), { profile: 'all', noStamp: false, remotePre: null });
+  assert.deepEqual(parseArgs([]), { profile: 'full', remotePre: null, indexFile: null });
+  assert.deepEqual(parseArgs(['--profile', 'full']), {
+    profile: 'full',
+    remotePre: null,
+    indexFile: null,
+  });
   assert.deepEqual(parseArgs(['--profile', 'quality']), {
     profile: 'quality',
-    noStamp: false,
     remotePre: null,
+    indexFile: null,
   });
   assert.deepEqual(parseArgs(['--profile=security']), {
     profile: 'security',
-    noStamp: false,
     remotePre: null,
+    indexFile: null,
   });
-  assert.deepEqual(parseArgs(['--profile', 'prepush', '--no-stamp']), {
+  assert.deepEqual(parseArgs(['--profile', 'prepush']), {
     profile: 'prepush',
-    noStamp: true,
     remotePre: null,
+    indexFile: null,
   });
-  for (const bad of ['--skip', '--no-verify', '--bypass', '--fast', '--profile=unknown']) {
+  assert.deepEqual(parseArgs(['--all']), {
+    profile: 'all',
+    remotePre: null,
+    indexFile: null,
+  });
+  assert.deepEqual(parseArgs(['--index-file', '/tmp/commit.idx']), {
+    profile: 'full',
+    remotePre: null,
+    indexFile: '/tmp/commit.idx',
+  });
+  assert.deepEqual(parseArgs(['--index-file=/tmp/commit.idx']), {
+    profile: 'full',
+    remotePre: null,
+    indexFile: '/tmp/commit.idx',
+  });
+  assert.ok(parseArgs(['--index-file']).error, 'missing --index-file value must fail closed');
+  assert.ok(parseArgs(['--index-file=']).error, 'empty --index-file= value must fail closed');
+  for (const bad of [
+    '--skip',
+    '--no-verify',
+    '--bypass',
+    '--fast',
+    '--no-stamp',
+    '--profile=unknown',
+  ]) {
     const parsed = parseArgs([bad]);
     assert.ok(parsed.error, `${bad} must be rejected fail-closed`);
   }
 });
 
-test('ci-local checkCleanWorktree blocks dirty worktrees and accepts clean ones', () => {
-  const dirty = checkCleanWorktree({
-    run: () => ({ status: 0, stdout: ' M scripts/ci-local.mjs\n?? scratch.txt\n', stderr: '' }),
+test('ci-local testEnv strips repository-local GIT_* vars and CHEF_COMMIT_INDEX_FILE', () => {
+  const isolated = testEnv({
+    PATH: '/usr/bin',
+    COMMANDER_TOKEN: 'secret',
+    GIT_DIR: '/tmp/repo/.git',
+    GIT_WORK_TREE: '/tmp/repo',
+    GIT_INDEX_FILE: '/tmp/repo/.git/index.lock',
+    GIT_COMMON_DIR: '/tmp/repo/.git',
+    GIT_OBJECT_DIRECTORY: '/tmp/repo/.git/objects',
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: '/tmp/alt',
+    GIT_PREFIX: 'sub/',
+    GIT_QUARANTINE_PATH: '/tmp/quarantine',
+    CHEF_COMMIT_INDEX_FILE: '/tmp/repo/.git/index.tmp',
   });
-  assert.equal(dirty.ok, false);
-  assert.match(dirty.detail, /dirty worktree/i);
+  assert.equal(isolated.COMMANDER_TOKEN, undefined);
+  assert.equal(isolated.GIT_DIR, undefined);
+  assert.equal(isolated.GIT_WORK_TREE, undefined);
+  assert.equal(isolated.GIT_INDEX_FILE, undefined);
+  assert.equal(isolated.GIT_COMMON_DIR, undefined);
+  assert.equal(isolated.GIT_OBJECT_DIRECTORY, undefined);
+  assert.equal(isolated.GIT_ALTERNATE_OBJECT_DIRECTORIES, undefined);
+  assert.equal(isolated.GIT_PREFIX, undefined);
+  assert.equal(isolated.GIT_QUARANTINE_PATH, undefined);
+  assert.equal(isolated.CHEF_COMMIT_INDEX_FILE, undefined);
+  assert.equal(isolated.COMMANDER_TEST_ISOLATED, '1');
+});
 
-  const clean = checkCleanWorktree({
-    run: () => ({ status: 0, stdout: '', stderr: '' }),
-  });
-  assert.equal(clean.ok, true);
-  assert.deepEqual(clean.dirty, []);
+test('ci-local.sh delegates to ci-local.mjs --profile full and canonical test scripts include ci and browser suites', () => {
+  const sh = readFileSync(path.join(REPO_ROOT, 'scripts/ci-local.sh'), 'utf8');
+  assert.match(sh, /^ci_local_args=\(--profile full\)\s*$/m);
+  assert.match(sh, /^node scripts\/ci-local\.mjs "\$\{ci_local_args\[@\]\}"\s*$/m);
+  assert.doesNotMatch(sh, /prepush\.mjs/);
+  assert.match(sh, /scripts\/scan_secrets\.py/);
+  assert.match(sh, /scripts\/verify_gate\.py self-test/);
+
+  const ciLocalSource = readFileSync(path.join(REPO_ROOT, 'scripts/ci-local.mjs'), 'utf8');
+  assert.doesNotMatch(ciLocalSource, /ci-local-stamp\.json/);
+
+  const { scripts } = JSON.parse(readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+  for (const command of ['test', 'test:release']) {
+    assert.match(scripts[command], /scripts\/ci\/\*\.test\.mjs/);
+  }
+  assert.match(scripts.test, /tests\/browser\/\*\.test\.mjs/);
 });
 
 test('ci-local preflightTools fails closed on missing tools and directs to install-ci-tool.sh', () => {
-  const missingAll = preflightTools('prepush', {
+  const missingAll = preflightTools('full', {
     nodeVersion: '22.0.0',
     run: () => ({ status: 127, stdout: '', stderr: 'not found' }),
   });
@@ -101,12 +160,11 @@ test('ci-local preflightTools fails closed on missing tools and directs to insta
   assert.ok(
     missingAll.some(
       (p) =>
-        p.startsWith('env/cargo-audit:') &&
-        p.includes('scripts/ci/install-ci-tool.sh cargo-audit')
+        p.startsWith('env/cargo-audit:') && p.includes('scripts/ci/install-ci-tool.sh cargo-audit')
     )
   );
 
-  const ok = preflightTools('prepush', {
+  const ok = preflightTools('full', {
     nodeVersion: '22.23.2',
     run: (cmd) => stubToolVersion(cmd),
   });
@@ -190,19 +248,23 @@ test('ci-local preflightTools rejects mismatched actionlint, gitleaks, and zizmo
   );
 });
 
-test('ci-local buildChecks keeps full parity between CI profiles and local prepush', () => {
+test('ci-local buildChecks keeps full parity between CI profiles and local full gate', () => {
   const opts = {
     workflows: ['.github/workflows/ci.yml'],
     shellScripts: ['scripts/ci/install-ci-tool.sh'],
   };
   const quality = buildChecks('quality', opts);
   const security = buildChecks('security', opts);
-  const prepush = buildChecks('prepush', opts);
+  const full = buildChecks('full', opts);
+
+  assert.equal(quality.length, 12, 'quality profile must expose all 12 CI quality checks');
+  assert.equal(security.length, 7, 'security profile must expose all 7 CI security checks');
 
   const qualityClasses = quality.map((c) => c.cls);
   for (const cls of [
     'quality/lint',
     'quality/typecheck',
+    'quality/agent-graph-syntax',
     'quality/agent-graph',
     'quality/convergence',
     'quality/diff-check',
@@ -229,123 +291,60 @@ test('ci-local buildChecks keeps full parity between CI profiles and local prepu
     assert.ok(securityClasses.includes(cls), `security profile missing ${cls}`);
   }
 
-  const prepushClasses = prepush.map((c) => c.cls);
-  for (const cls of [...qualityClasses, ...securityClasses, 'node-tests']) {
-    assert.ok(prepushClasses.includes(cls), `prepush profile missing ${cls}`);
+  const fullClasses = full.map((c) => c.cls);
+  for (const cls of [
+    ...qualityClasses,
+    ...securityClasses,
+    'security/branch-secrets',
+    'node-tests',
+  ]) {
+    assert.ok(fullClasses.includes(cls), `full profile missing ${cls}`);
   }
-  const nodeTestsCheck = prepush.find((c) => c.cls === 'node-tests');
-  assert.deepEqual(nodeTestsCheck.cmd, ['npm', 'test'], 'prepush runs full npm test by default');
+  const nodeTestsCheck = full.find((c) => c.cls === 'node-tests');
+  assert.deepEqual(nodeTestsCheck.cmd, ['npm', 'test'], 'full profile runs full npm test');
 });
 
-test('ci-local writes and reuses tree-hash stamps only on clean matching trees', (t) => {
-  const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-stamp-'));
+test('ci-local runs during pre-commit with staged changes and never writes ci-local-stamp.json', (t) => {
+  const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-nostamp-'));
   t.after(() => rmSync(gitDir, { recursive: true, force: true }));
 
-  const treeA = 'a'.repeat(40);
   const headA = 'b'.repeat(40);
-  const treeB = 'c'.repeat(40);
-
-  writeTreeStamp(gitDir, { tree: treeA, head: headA, profile: 'prepush' });
-  const stamp = readTreeStamp(gitDir);
-  assert.equal(stamp?.tree, treeA);
-  assert.equal(stamp?.head, headA);
-  assert.equal(stamp?.ok, true);
-
+  const baseA = 'a'.repeat(40);
   const executed = [];
-  const makeStubRun =
-    (tree, dirty = '', head = headA) =>
-    (cmd, args) => {
+  const logs = [];
+
+  const code = runCiLocal({
+    profile: 'full',
+    run: (cmd, args) => {
       executed.push([cmd, ...args].join(' '));
-      if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: dirty, stderr: '' };
+      if (cmd === 'git' && args[0] === 'status') {
+        return { status: 0, stdout: 'M  scripts/ci-local.mjs\n', stderr: '' };
+      }
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
         return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
-      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
-        return { status: 0, stdout: `${head}\n`, stderr: '' };
-      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{tree}')
-        return { status: 0, stdout: `${tree}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{commit}')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'merge-base')
+        return { status: 0, stdout: `${baseA}\n`, stderr: '' };
       if (cmd === 'npm' && args[0] === '--version')
         return { status: 0, stdout: `${PINNED_VERSIONS.auditNpm}\n`, stderr: '' };
       return stubToolVersion(cmd);
-    };
-
-  // Identical clean tree + matching HEAD hits stamp without running npm test.
-  const logs = [];
-  const hitCode = runCiLocal({
-    profile: 'prepush',
-    run: makeStubRun(treeA),
+    },
     log: (m) => logs.push(m),
     remotePre: null,
   });
-  assert.equal(hitCode, 0);
-  assert.ok(logs.some((l) => l.includes(`verified clean tree ${treeA} via stamp`)));
-  assert.equal(executed.includes('npm test'), false);
 
-  // Same tree SHA with different HEAD must NOT reuse stamp (history-dependent checks must run).
-  executed.length = 0;
-  const headB = 'd'.repeat(40);
-  const diffHeadCode = runCiLocal({
-    profile: 'prepush',
-    run: makeStubRun(treeA, '', headB),
-    log: () => {
-      /* empty */
-    },
-    remotePre: null,
-  });
-  assert.equal(diffHeadCode, 0);
-  assert.equal(executed.includes('npm test'), true);
-  assert.ok(
-    executed.some((c) => c.includes('scripts/ci/release-tag-ownership.mjs')),
-    'same-tree commit with different HEAD must run history-dependent checks'
-  );
-  assert.equal(readTreeStamp(gitDir)?.head, headB);
-
-  // Reset stamp to (treeA, headA) for dirty and treeB checks.
-  writeTreeStamp(gitDir, { tree: treeA, head: headA, profile: 'prepush' });
-
-  // Dirty worktree is rejected even when tree SHA matches stamp.
-  const dirtyLogs = [];
-  const dirtyCode = runCiLocal({
-    profile: 'prepush',
-    run: makeStubRun(treeA, ' M README.md\n'),
-    log: (m) => dirtyLogs.push(m),
-    remotePre: null,
-  });
-  assert.equal(dirtyCode, 1);
-  assert.ok(dirtyLogs.some((l) => l.includes('worktree/dirty')));
-
-  // Different tree SHA invalidates stamp and runs full suite, updating stamp.
-  executed.length = 0;
-  const missCode = runCiLocal({
-    profile: 'prepush',
-    run: makeStubRun(treeB),
-    log: () => {
-      /* empty */
-    },
-    remotePre: null,
-  });
-  assert.equal(missCode, 0);
-  assert.equal(executed.includes('npm test'), true);
-  assert.equal(readTreeStamp(gitDir)?.tree, treeB);
-
-  // --no-stamp must neither reuse nor write the stamp.
-  const treeC = 'e'.repeat(40);
-  const headC = 'f'.repeat(40);
-  executed.length = 0;
-  const noStampCode = runCiLocal({
-    profile: 'prepush',
-    argv: ['--no-stamp'],
-    run: makeStubRun(treeC, '', headC),
-    log: () => {
-      /* empty */
-    },
-    remotePre: null,
-  });
-  assert.equal(noStampCode, 0);
-  assert.equal(executed.includes('npm test'), true);
+  assert.equal(code, 0, `expected pre-commit staged run to pass, logs: ${logs.join('\n')}`);
+  assert.equal(executed.includes('npm test'), true, 'full gate must execute npm test');
   assert.equal(
-    readTreeStamp(gitDir)?.tree,
-    treeB,
-    '--no-stamp must not overwrite or create a new stamp'
+    executed.some((c) => c.startsWith('git status')),
+    false,
+    'ci-local must not block pre-commit on checkCleanWorktree'
+  );
+  assert.equal(
+    existsSync(path.join(gitDir, 'ci-local-stamp.json')),
+    false,
+    'ci-local must not write .git/ci-local-stamp.json'
   );
 });
 
@@ -355,11 +354,9 @@ test('ci-local filters COMMANDER_* credentials from all gate subprocesses', (t) 
 
   const seenEnvs = [];
   const headA = '1'.repeat(40);
-  const treeA = '2'.repeat(40);
 
   const code = runCiLocal({
-    profile: 'prepush',
-    argv: ['--no-stamp'],
+    profile: 'full',
     env: {
       ...process.env,
       COMMANDER_MCP_TOKEN: 'super-secret-token',
@@ -367,13 +364,8 @@ test('ci-local filters COMMANDER_* credentials from all gate subprocesses', (t) 
     },
     run: (cmd, args, opts = {}) => {
       seenEnvs.push({ cmd: [cmd, ...args].join(' '), env: opts.env });
-      if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: '', stderr: '' };
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
         return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
-      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
-        return { status: 0, stdout: `${headA}\n`, stderr: '' };
-      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{tree}')
-        return { status: 0, stdout: `${treeA}\n`, stderr: '' };
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{commit}')
         return { status: 0, stdout: `${headA}\n`, stderr: '' };
       if (cmd === 'git' && args[0] === 'merge-base')
@@ -493,7 +485,7 @@ test('ci-local validates merge-integrity for every pushed ref in multi-ref pushe
     [sha1, sha2]
   );
 
-  const checks = buildChecks('prepush', {
+  const checks = buildChecks('full', {
     remotePre: [sha1, sha2],
     workflows: ['.github/workflows/ci.yml'],
     shellScripts: ['scripts/ci/install-ci-tool.sh'],
@@ -507,25 +499,27 @@ test('ci-local validates merge-integrity for every pushed ref in multi-ref pushe
     ]
   );
 
-  // Stamped tree must still validate every pushed ref and fail if a later ref fails.
+  // Multi-ref run validates every pushed ref and fails if a later ref fails.
   const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-multiref-'));
   t.after(() => rmSync(gitDir, { recursive: true, force: true }));
-  const treeA = '1'.repeat(40);
   const headA = '2'.repeat(40);
-  writeTreeStamp(gitDir, { tree: treeA, head: headA, profile: 'prepush' });
+  const baseA = '1'.repeat(40);
 
   const checkedPres = [];
-  const stampedFailCode = runCiLocal({
-    profile: 'prepush',
+  const multiFailCode = runCiLocal({
+    profile: 'full',
     remotePre: [sha1, sha2],
     run: (cmd, args) => {
-      if (cmd === 'git' && args[0] === 'status') return { status: 0, stdout: '', stderr: '' };
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
         return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
       if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
         return { status: 0, stdout: `${headA}\n`, stderr: '' };
-      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{tree}')
-        return { status: 0, stdout: `${treeA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{commit}')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'merge-base')
+        return { status: 0, stdout: `${baseA}\n`, stderr: '' };
+      if (cmd === 'npm' && args[0] === '--version')
+        return { status: 0, stdout: `${PINNED_VERSIONS.auditNpm}\n`, stderr: '' };
       if (cmd === 'node' && args[0] === 'scripts/check-merge-integrity.mjs') {
         checkedPres.push(args[2]);
         return { status: args[2] === sha2 ? 1 : 0, stdout: '', stderr: '' };
@@ -536,6 +530,120 @@ test('ci-local validates merge-integrity for every pushed ref in multi-ref pushe
       /* empty */
     },
   });
-  assert.equal(stampedFailCode, 1, 'stamped tree must fail when a second pushed ref fails');
+  assert.equal(multiFailCode, 1, 'multi-ref run must fail when a second pushed ref fails');
   assert.deepEqual(checkedPres, [sha1, sha2]);
+});
+
+test('ci-local parseArgs collects every repeated --pre flag and checks each SHA', (t) => {
+  const sha1 = 'a'.repeat(40);
+  const sha2 = 'b'.repeat(40);
+  assert.deepEqual(parseArgs(['--pre', sha1]), {
+    profile: 'full',
+    remotePre: sha1,
+    indexFile: null,
+  });
+  assert.deepEqual(parseArgs(['--pre', sha1, '--pre', sha2]), {
+    profile: 'full',
+    remotePre: [sha1, sha2],
+    indexFile: null,
+  });
+
+  const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-multipre-'));
+  t.after(() => rmSync(gitDir, { recursive: true, force: true }));
+  const headA = '2'.repeat(40);
+  const baseA = '1'.repeat(40);
+
+  const checkedPres = [];
+  const code = runCiLocal({
+    argv: ['--profile', 'full', '--pre', sha1, '--pre', sha2],
+    run: (cmd, args) => {
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
+        return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{commit}')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'merge-base')
+        return { status: 0, stdout: `${baseA}\n`, stderr: '' };
+      if (cmd === 'npm' && args[0] === '--version')
+        return { status: 0, stdout: `${PINNED_VERSIONS.auditNpm}\n`, stderr: '' };
+      if (cmd === 'node' && args[0] === 'scripts/check-merge-integrity.mjs') {
+        checkedPres.push(args[2]);
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return stubToolVersion(cmd);
+    },
+    log: () => {
+      /* empty */
+    },
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(checkedPres, [sha1, sha2]);
+});
+
+test('ci-local security/branch-secrets catches credentials removed in a later commit', (t) => {
+  const tmpRepo = mkdtempSync(path.join(os.tmpdir(), 'commander-branch-secrets-'));
+  t.after(() => rmSync(tmpRepo, { recursive: true, force: true }));
+
+  const git = (args) =>
+    execFileSync('git', args, {
+      cwd: tmpRepo,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      },
+    }).trim();
+
+  git(['init', '-b', 'main']);
+  git(['config', 'gc.auto', '0']);
+  git(['config', 'maintenance.auto', 'false']);
+  writeFileSync(path.join(tmpRepo, 'README.md'), 'clean\n');
+  git(['add', 'README.md']);
+  git(['commit', '-m', 'init']);
+
+  git(['checkout', '-b', 'feat']);
+  const syntheticKey = ['AKIA', 'IOSFODNN7', 'EXAMPLE'].join('');
+  writeFileSync(path.join(tmpRepo, 'config.txt'), `key=${syntheticKey}\n`);
+  git(['add', 'config.txt']);
+  git(['commit', '-m', 'add credential']);
+
+  writeFileSync(path.join(tmpRepo, 'config.txt'), 'key=redacted\n');
+  git(['add', 'config.txt']);
+  git(['commit', '-m', 'remove credential']);
+
+  const res = runBranchSecrets({
+    cwd: tmpRepo,
+    run: (cmd, args, opts) => {
+      if (cmd === 'node' && args[0] === 'scripts/ci/check-staged-secrets.mjs') {
+        const scriptPath = path.join(REPO_ROOT, 'scripts/ci/check-staged-secrets.mjs');
+        try {
+          execFileSync(process.execPath, [scriptPath, ...args.slice(1), '--root', tmpRepo], {
+            cwd: REPO_ROOT,
+            encoding: 'utf8',
+            stdio: 'pipe',
+          });
+          return { status: 0, stdout: '', stderr: '' };
+        } catch (err) {
+          return { status: err.status ?? 1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+        }
+      }
+      try {
+        const stdout = execFileSync(cmd, args, { ...opts, encoding: 'utf8', stdio: 'pipe' });
+        return { status: 0, stdout, stderr: '' };
+      } catch (err) {
+        return { status: err.status ?? 1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+      }
+    },
+    stdio: 'pipe',
+  });
+
+  assert.equal(
+    res.status,
+    1,
+    'branch-secrets must reject a credential added in an earlier commit even after removal'
+  );
 });

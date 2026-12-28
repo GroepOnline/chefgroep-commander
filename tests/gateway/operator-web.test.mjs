@@ -20,6 +20,11 @@ import {
 } from '../../packages/operator-web/src/components.mjs';
 import { clearAuthenticatedState } from '../../packages/operator-web/src/app.mjs';
 import { renderPage } from '../../packages/operator-web/src/pages.mjs';
+import {
+  createAppSurface,
+  DEVICES_UI_URI,
+  WORKSPACE_UI_URI,
+} from '../../packages/gateway/src/app-surface.mjs';
 
 function snapshot(overrides = {}) {
   return {
@@ -593,15 +598,15 @@ test('operator, gateway UI, and ChatGPT Sites define accessible control borders,
     /\.client-guide summary:focus-visible\s*\{\s*outline-offset:\s*-3px;\s*\}/
   );
 
-  for (const uiFile of [
-    '../../packages/gateway/ui/devices.html',
-    '../../packages/gateway/ui/workspace.html',
-  ]) {
-    const uiHtml = read(uiFile);
+  const surface = createAppSurface({ bearerToken: 'operator-web-test-token' });
+  for (const uiUri of [DEVICES_UI_URI, WORKSPACE_UI_URI]) {
+    const uiHtml = surface.read(uiUri).contents[0].text;
     assert.match(
       uiHtml,
       /border:\s*1px solid var\(--color-border-primary,\s*light-dark\(#6f8076,\s*#85968b\)\);/
     );
+    assert.match(uiHtml, /<main>[\s\S]*id="status"[\s\S]*<\/main>/);
+    assert.match(uiHtml, /--color-ring-primary/);
   }
 
   const sitesCss = read('../../integrations/chatgpt-sites-commander/app/globals.css');
