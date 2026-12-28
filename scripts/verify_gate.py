@@ -1063,29 +1063,83 @@ def _mentions(text: str, *needles: str, same_line: bool = True) -> bool:
     return all(needle in squashed for needle in needles)
 
 
-REQUIRED_LF_GITATTR_PATTERNS = (".githooks/*", "*.sh")
+def _git_ls_files_z(root: Path, *pathspecs: str) -> list[str]:
+    proc = subprocess.run(
+        ["git", "ls-files", "-z", "--", *pathspecs],
+        cwd=str(root),
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        return []
+    return [
+        entry
+        for entry in proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+        if entry
+    ]
 
 
-def _gitattributes_missing_lf_rules(path: Path, patterns: tuple[str, ...]) -> list[str] | None:
-    if not path.exists():
+def _gitattributes_missing_lf_rules(
+    root: Path,
+    hook_dir: str = ".githooks",
+) -> list[str] | None:
+    if not (root / ".gitattributes").exists():
         return None
-    lf_pinned: dict[str, bool] = {}
-    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        parts = line.split()
-        if len(parts) < 2:
-            continue
-        pattern, attrs = parts[0], parts[1:]
-        pinned = lf_pinned.get(pattern, False)
-        for attr in attrs:
-            if attr == "eol=lf":
-                pinned = True
-            elif attr in ("-eol", "!eol", "-text", "binary") or attr.startswith("eol="):
-                pinned = False
-        lf_pinned[pattern] = pinned
-    return [pattern for pattern in patterns if not lf_pinned.get(pattern, False)]
+    probe_hook = f"{hook_dir}/__verify_gate_probe__"
+    probe_sh = "__verify_gate_probe__.sh"
+    probe_labels = {
+        probe_hook: f"{hook_dir}/*",
+        probe_sh: "*.sh",
+    }
+
+    candidates: list[str] = [probe_hook, probe_sh]
+    seen: set[str] = set(candidates)
+
+    for rel in _git_ls_files_z(root, f"{hook_dir}/*", "*.sh"):
+        if rel not in seen:
+            seen.add(rel)
+            candidates.append(rel)
+
+    for ga_rel in _git_ls_files_z(root, "**/.gitattributes"):
+        parent = ga_rel.rsplit("/", 1)[0] if "/" in ga_rel else ""
+        if parent:
+            nested_probe = f"{parent}/__verify_gate_probe__.sh"
+            if nested_probe not in seen:
+                seen.add(nested_probe)
+                candidates.append(nested_probe)
+                probe_labels[nested_probe] = f"{parent}/*.sh"
+
+    proc = subprocess.run(
+        [
+            "git",
+            "-c",
+            f"core.attributesfile={os.devnull}",
+            "check-attr",
+            "--stdin",
+            "-z",
+            "text",
+            "eol",
+        ],
+        cwd=str(root),
+        input="\0".join((*candidates, "")).encode("utf-8", errors="surrogateescape"),
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", errors="replace").strip().splitlines()
+        reason = detail[0] if detail else "git check-attr failed"
+        return [f"git check-attr failed ({reason})"]
+
+    tokens = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    attrs_by_path: dict[str, dict[str, str]] = {}
+    for idx in range(0, len(tokens) - 2, 3):
+        rel_path, attr_name, attr_value = tokens[idx], tokens[idx + 1], tokens[idx + 2]
+        attrs_by_path.setdefault(rel_path, {})[attr_name] = attr_value
+
+    unpinned: list[str] = []
+    for candidate in candidates:
+        attrs = attrs_by_path.get(candidate, {})
+        if attrs.get("eol") != "lf" or attrs.get("text") == "unset":
+            unpinned.append(probe_labels.get(candidate, candidate))
+    return unpinned
 
 
 def cmd_self_test(args: argparse.Namespace) -> int:
@@ -1283,17 +1337,18 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         expect(bool(tracked), f"{rel} is untracked; git add it with mode 100755")
         expect(_mode_is_executable(path), f"{rel} must be tracked executable")
 
-    gitattributes = ROOT / ".gitattributes"
-    missing_lf = _gitattributes_missing_lf_rules(gitattributes, REQUIRED_LF_GITATTR_PATTERNS)
+    missing_lf = _gitattributes_missing_lf_rules(ROOT, hook_dir=manifest["hook_dir"])
     if missing_lf is None:
         expect(
             False,
-            "missing .gitattributes with LF line-ending rules for .githooks/* and *.sh",
+            f"missing .gitattributes with LF line-ending rules for {manifest['hook_dir']}/* and *.sh",
         )
-    else:
+    elif missing_lf:
+        preview = ", ".join(missing_lf[:5])
+        extra = f" (+{len(missing_lf) - 5} more)" if len(missing_lf) > 5 else ""
         expect(
-            not missing_lf,
-            f".gitattributes must pin eol=lf for: {', '.join(missing_lf)}",
+            False,
+            f".gitattributes must pin eol=lf for: {preview}{extra}",
         )
 
     for text, label in (
