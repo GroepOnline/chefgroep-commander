@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "17aaa281489a60f49a5d4ad607f217b21bb48fdab701dd3d28973aaa8684c641",
+  "input_sha256": "905802a6a9b3f8b086b05d282fa562e3c11cb79c5ac9f51a1a8b289df275fc76",
   "source_files": 179,
-  "test_files": 239,
+  "test_files": 240,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -707,6 +707,14 @@
       "label": "ci/graph-staging.test.mjs",
       "kind": "test",
       "source": "tests/ci/graph-staging.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/hook-index-and-merge-latch.test.mjs",
+      "label": "ci/hook-index-and-merge-latch.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/hook-index-and-merge-latch.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

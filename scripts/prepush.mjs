@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Local mirror of the CI classes that fail most often (agent-graph drift,
 // version sync, lint, typecheck, node-tests, runtime preflight). Run by
-// .husky/pre-push. There is no skip flag by design: fix the environment or the
-// code, do not bypass the check. Existing tests are run, never modified.
+// .githooks/pre-commit via scripts/ci-local.sh (with .githooks/pre-push
+// verifying tree stamps and remote-tip merge integrity). There is no skip flag
+// by design: fix the environment or the code, do not bypass the check. Existing
+// tests are run, never modified.
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
@@ -82,8 +84,8 @@ export function focusedTests(changed, exists = existsSync, list = (d) => readdir
   return [...found].sort();
 }
 
-function git(args) {
-  return spawnSync('git', args, { encoding: 'utf8' });
+function git(args, env = undefined) {
+  return spawnSync('git', args, env ? { encoding: 'utf8', env } : { encoding: 'utf8' });
 }
 
 // Returns null when no main ref is resolvable: callers must not treat an
@@ -96,21 +98,37 @@ export function mergeBase(gitFn = git, target = 'HEAD') {
   return null;
 }
 
-export function changedFiles(gitFn = git, base = undefined, target = 'HEAD') {
+export function changedFiles(gitFn = git, base = undefined, target = 'HEAD', indexFile = null) {
   const resolvedBase = base === undefined ? mergeBase(gitFn, target) : base;
   if (!resolvedBase) return null;
   const diffArgs =
     target === 'HEAD'
       ? ['diff', '--name-only', '--cached', resolvedBase]
       : ['diff', '--name-only', resolvedBase, target];
-  const diff = gitFn(diffArgs);
+  const diff =
+    target === 'HEAD' && indexFile
+      ? gitFn(diffArgs, { ...process.env, GIT_INDEX_FILE: indexFile })
+      : gitFn(diffArgs);
   if (diff.status === 0) return diff.stdout.split('\n').filter(Boolean);
   return null;
 }
 
+const ISOLATED_GIT_VARS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_PREFIX',
+  'GIT_QUARANTINE_PATH',
+  'CHEF_COMMIT_INDEX_FILE',
+];
+
 export function testEnv() {
   const env = { ...process.env };
   for (const key of Object.keys(env)) if (key.startsWith('COMMANDER_')) delete env[key];
+  for (const key of ISOLATED_GIT_VARS) delete env[key];
   env.COMMANDER_TEST_ISOLATED = '1';
   env.DESKTOP_COMMANDER_DISABLE_TELEMETRY = '1';
   // Fleet hosts may inject an APM agent into every Node process (for example
@@ -225,6 +243,20 @@ function parseTargetArgs(argv) {
   return targets;
 }
 
+function parseIndexFileArg(argv) {
+  let indexFile = null;
+  for (let i = 0; i < argv.length; i += 1) {
+    if (argv[i] === '--index-file') {
+      const value = argv[++i];
+      if (value) indexFile = value;
+    } else if (argv[i].startsWith('--index-file=')) {
+      const value = argv[i].slice('--index-file='.length);
+      if (value) indexFile = value;
+    }
+  }
+  return indexFile;
+}
+
 export function buildChecks({
   base = null,
   target = 'HEAD',
@@ -296,10 +328,20 @@ export function buildChecks({
 
 export function main(
   argv = process.argv.slice(2),
-  { gitFn = git, recordFn = record, pushText = undefined, runFn = spawnSync } = {}
+  {
+    gitFn = git,
+    recordFn = record,
+    pushText = undefined,
+    runFn = spawnSync,
+    indexFile = undefined,
+  } = {}
 ) {
   const all = argv.includes('--all');
   const cliTargets = parseTargetArgs(argv);
+  const commitIndexFile =
+    indexFile !== undefined
+      ? indexFile
+      : parseIndexFileArg(argv) || process.env.CHEF_COMMIT_INDEX_FILE || null;
   const pushInfo = parsePushStdin(pushText === undefined ? readPushStdin() : pushText);
   const targetEntries =
     cliTargets.length > 0
@@ -321,7 +363,7 @@ export function main(
     const fileSet = new Set();
     let diffFailed = false;
     for (const entry of scanTargets) {
-      const files = changedFiles(gitFn, entry.base, entry.target);
+      const files = changedFiles(gitFn, entry.base, entry.target, commitIndexFile);
       if (!files) {
         diffFailed = true;
         break;

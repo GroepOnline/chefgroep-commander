@@ -477,3 +477,86 @@ test('prepush scans pushed non-HEAD commits instead of hardcoding HEAD', () => {
     )
   );
 });
+
+test('changedFiles passes GIT_INDEX_FILE only when explicit indexFile is provided for HEAD', () => {
+  const calls = [];
+  const gitStub = (args, env) => {
+    calls.push({ args, env });
+    return { status: 0, stdout: 'packages/gateway/src/server.mjs\n' };
+  };
+
+  assert.deepEqual(changedFiles(gitStub, 'base123', 'HEAD', '/tmp/custom-index'), [
+    'packages/gateway/src/server.mjs',
+  ]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].args, ['diff', '--name-only', '--cached', 'base123']);
+  assert.equal(calls[0].env?.GIT_INDEX_FILE, '/tmp/custom-index');
+
+  calls.length = 0;
+  assert.deepEqual(changedFiles(gitStub, 'base123', 'deadbeef', '/tmp/custom-index'), [
+    'packages/gateway/src/server.mjs',
+  ]);
+  assert.equal(calls[0].env, undefined, 'non-HEAD commit diffs must not override GIT_INDEX_FILE');
+});
+
+test('main forwards --index-file to changedFiles while keeping testEnv isolated from GIT_* vars', () => {
+  const baseSha = '1'.repeat(40);
+  const diffEnvs = [];
+  const ranChecks = [];
+  const gitStub = (args, env) => {
+    if (args[0] === 'merge-base') return { status: 0, stdout: `${baseSha}\n` };
+    if (args[0] === 'diff' && args[1] === '--name-only' && args[2] === '--cached') {
+      diffEnvs.push(env ?? null);
+      return { status: 0, stdout: 'scripts/prepush.mjs\n' };
+    }
+    return { status: 1, stdout: '' };
+  };
+  const runStub = (cmd, args, opts) => {
+    ranChecks.push({ cmd, args, env: opts?.env });
+    return { status: 0 };
+  };
+
+  const prevGitDir = process.env.GIT_DIR;
+  const prevWorkTree = process.env.GIT_WORK_TREE;
+  const prevIndexFile = process.env.GIT_INDEX_FILE;
+  const prevCommitIndex = process.env.CHEF_COMMIT_INDEX_FILE;
+  process.env.GIT_DIR = '/tmp/fake-git-dir';
+  process.env.GIT_WORK_TREE = '/tmp/fake-work-tree';
+  process.env.GIT_INDEX_FILE = '/tmp/fake-index-file';
+  process.env.CHEF_COMMIT_INDEX_FILE = '/tmp/env-commit-index';
+  try {
+    const exitCode = main(['--index-file', '/tmp/cli-commit-index'], {
+      gitFn: gitStub,
+      recordFn: () => undefined,
+      pushText: '',
+      runFn: runStub,
+    });
+    assert.equal(exitCode, 0);
+    assert.equal(diffEnvs.length, 1);
+    assert.equal(diffEnvs[0]?.GIT_INDEX_FILE, '/tmp/cli-commit-index');
+
+    const nodeTestCheck = ranChecks.find((c) => c.args[0] === 'scripts/local-verify.mjs');
+    assert.ok(nodeTestCheck, 'expected focused local-verify run for scripts/prepush.mjs');
+    assert.equal(nodeTestCheck.env.GIT_DIR, undefined);
+    assert.equal(nodeTestCheck.env.GIT_WORK_TREE, undefined);
+    assert.equal(nodeTestCheck.env.GIT_INDEX_FILE, undefined);
+    assert.equal(nodeTestCheck.env.CHEF_COMMIT_INDEX_FILE, undefined);
+  } finally {
+    if (prevGitDir === undefined) delete process.env.GIT_DIR;
+    else process.env.GIT_DIR = prevGitDir;
+    if (prevWorkTree === undefined) delete process.env.GIT_WORK_TREE;
+    else process.env.GIT_WORK_TREE = prevWorkTree;
+    if (prevIndexFile === undefined) delete process.env.GIT_INDEX_FILE;
+    else process.env.GIT_INDEX_FILE = prevIndexFile;
+    if (prevCommitIndex === undefined) delete process.env.CHEF_COMMIT_INDEX_FILE;
+    else process.env.CHEF_COMMIT_INDEX_FILE = prevCommitIndex;
+  }
+});
+
+test('prepush.mjs header comment documents the active .githooks workflow', () => {
+  const source = readFileSync(new URL('../../scripts/prepush.mjs', import.meta.url), 'utf8');
+  const header = source.split('\n').slice(0, 10).join('\n');
+  assert.doesNotMatch(header, /\.husky\/pre-push/);
+  assert.match(header, /\.githooks\/pre-commit/);
+  assert.match(header, /\.githooks\/pre-push/);
+});
