@@ -171,7 +171,7 @@ test('interactive file embeds exactly the same JSON and ships without remote scr
   for (const id of ['mode', 'search', 'edgeFilters', 'depth', 'detail', 'zoomIn', 'zoomOut'])
     assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /documented-only/);
-  // WCAG 2.2 semantics, structure, focus, and non-text contrast regressions
+  // WCAG 2.2 structural landmarks and semantics regressions
   assert.match(html, /<a class="skip-link" href="#main-content">/);
   assert.match(html, /<main id="main-content" tabindex="-1">/);
   assert.match(html, /<h2 id="viewTitle">/);
@@ -182,15 +182,7 @@ test('interactive file embeds exactly the same JSON and ships without remote scr
   assert.match(html, /<label for="depth">[^<]*<\/label><output id="depthLabel"/);
   assert.doesNotMatch(html, /<label for="depth">[^<]*<output id="depthLabel"/);
   assert.match(html, /<div id="detail" tabindex="-1" aria-live="polite">/);
-  assert.doesNotMatch(html, /'aria-label':`\$\{n\.label\}, \$\{n\.kind\}`/);
-  assert.match(html, /b\.dataset\.node=n\.id/);
-  assert.match(html, /focus\(\{preventScroll:true\}\)/);
-  assert.match(html, /a:focus-visible,#viewport:focus-visible,\[tabindex="-1"\]:focus-visible/);
   assert.match(html, /@media\(prefers-reduced-motion:reduce\)/);
-  assert.match(html, /--line:#5e7896/);
-  assert.match(html, /border:1px solid #7f9ec2/);
-  assert.match(html, /\.edge\{stroke:#7598bd;[^}]*opacity:\.85/);
-  assert.match(html, /fill:'#7598bd'/);
 });
 
 function parseHexRgb(hex) {
@@ -261,6 +253,24 @@ test('interactive viewer CSS tokens meet computed WCAG 2.2 contrast ratios', () 
   assert.ok(arrowMatch, 'arrow marker fill found');
   const arrowFill = parseHexRgb(arrowMatch[1]);
 
+  const focusRuleMatch = css.match(/([^{}]+:focus-visible[^{}]*)\{([^}]*)\}/);
+  assert.ok(focusRuleMatch, 'focus-visible rule found in stylesheet');
+  const focusSelectors = focusRuleMatch[1].split(',').map((s) => s.trim());
+  for (const requiredSelector of [
+    'button:focus-visible',
+    'input:focus-visible',
+    'select:focus-visible',
+    '[role=button]:focus-visible',
+    'a:focus-visible',
+    '#viewport:focus-visible',
+    '[tabindex="-1"]:focus-visible',
+  ]) {
+    assert.ok(focusSelectors.includes(requiredSelector), `focus-visible covers ${requiredSelector}`);
+  }
+  const focusOutlineMatch = focusRuleMatch[2].match(/outline:\s*\d+px\s+solid\s+(#[0-9a-fA-F]{3,6})/);
+  assert.ok(focusOutlineMatch, 'focus-visible defines solid outline color');
+  const focusOutline = parseHexRgb(focusOutlineMatch[1]);
+
   assert.ok(contrastRatio(text, bg) >= 4.5, 'text on bg >= 4.5:1');
   assert.ok(contrastRatio(text, panel) >= 4.5, 'text on panel >= 4.5:1');
   assert.ok(contrastRatio(muted, bg) >= 4.5, 'muted text on bg >= 4.5:1');
@@ -270,6 +280,8 @@ test('interactive viewer CSS tokens meet computed WCAG 2.2 contrast ratios', () 
   assert.ok(contrastRatio(controlBorder, panel) >= 3.0, 'control border on panel >= 3:1');
   assert.ok(contrastRatio(edgeOverBg, bg) >= 3.0, 'composited edge on bg >= 3:1');
   assert.ok(contrastRatio(arrowFill, bg) >= 3.0, 'arrow marker on bg >= 3:1');
+  assert.ok(contrastRatio(focusOutline, bg) >= 3.0, 'focus-visible outline on bg >= 3:1');
+  assert.ok(contrastRatio(focusOutline, panel) >= 3.0, 'focus-visible outline on panel >= 3:1');
 });
 
 function createViewerDomHarness() {
@@ -391,10 +403,15 @@ function createViewerDomHarness() {
   return { document, byId, state };
 }
 
-test('interactive viewer restores focus on selection, falls back to #detail, and exposes full names in <desc>', () => {
+test('interactive viewer restores focus on selection, falls back to #detail, and exposes full names', () => {
   const html = read('docs/graph/agent-graph.html');
   const scriptSource = extractTagContent(html, 'script');
   assert.ok(scriptSource, 'inline script present');
+
+  const maxLenMatch = scriptSource.match(/\bconst labelMaxLen=(\d+)\b/);
+  assert.ok(maxLenMatch, 'viewer defines labelMaxLen truncation cutoff');
+  const labelMaxLen = Number(maxLenMatch[1]);
+  assert.ok(Number.isInteger(labelMaxLen) && labelMaxLen > 1, 'labelMaxLen is a positive integer');
 
   const { document, byId, state } = createViewerDomHarness();
   vm.runInNewContext(scriptSource, { document });
@@ -403,24 +420,37 @@ test('interactive viewer restores focus on selection, falls back to #detail, and
   const detail = byId.get('detail');
   const results = byId.get('results');
 
-  // Verify SVG nodes avoid mismatched aria-label and provide full name in <desc> when truncated.
+  // Verify SVG node buttons expose full untruncated name + kind in aria-label and <desc> when truncated.
   const initialNodes = svg.querySelectorAll('g[data-node]');
   assert.ok(initialNodes.length > 0, 'rendered SVG nodes');
   let truncatedCount = 0;
   for (const nodeEl of initialNodes) {
     assert.equal(nodeEl.getAttribute('role'), 'button');
-    assert.equal(nodeEl.getAttribute('aria-label'), null);
     const id = nodeEl.getAttribute('data-node');
     const record = graph.nodes.find((n) => n.id === id);
     assert.ok(record, id);
+    const ariaLabel = nodeEl.getAttribute('aria-label');
+    assert.ok(ariaLabel, `node ${id} exposes aria-label`);
+    assert.ok(ariaLabel.includes(record.label), `aria-label contains full label for ${id}`);
+    assert.ok(ariaLabel.includes(record.kind), `aria-label contains kind for ${id}`);
+    if (record.status === 'documented-only') {
+      assert.ok(ariaLabel.includes('declared'), `aria-label includes declared status for ${id}`);
+    }
+    const primaryText = nodeEl.children.find(
+      (c) => c.tagName === 'text' && c.getAttribute('class') !== 'small'
+    );
+    assert.ok(primaryText, `node ${id} renders primary <text>`);
     const descEl = nodeEl.children.find((c) => c.tagName === 'desc');
-    if (record.label.length > 23) {
+    if (record.label.length > labelMaxLen) {
       truncatedCount += 1;
+      assert.equal(primaryText.textContent, `${record.label.slice(0, labelMaxLen - 1)}…`);
       assert.ok(descEl, `truncated node ${id} exposes <desc>`);
       assert.ok(descEl.textContent.includes(record.label), `<desc> contains full label for ${id}`);
+    } else {
+      assert.equal(primaryText.textContent, record.label);
     }
   }
-  assert.ok(truncatedCount > 0, 'at least one truncated node exercised <desc>');
+  assert.ok(truncatedCount > 0, 'at least one truncated node exercised truncation and <desc>');
 
   // Selecting an SVG node via keyboard Enter keeps focus on the re-rendered SVG node.
   const targetId = initialNodes[0].getAttribute('data-node');
