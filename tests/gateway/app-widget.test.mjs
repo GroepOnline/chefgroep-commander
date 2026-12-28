@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import { createAppSurface, WORKSPACE_UI_URI } from '../../packages/gateway/src/app-surface.mjs';
 
-const html = fs.readFileSync(
-  new URL('../../packages/gateway/ui/workspace.html', import.meta.url),
-  'utf8'
-);
+const surface = createAppSurface({ bearerToken: 'widget-test-token' });
+const resource = surface.read(WORKSPACE_UI_URI).contents[0];
+const html = resource.text;
 const scriptStart = html.indexOf('<script>');
 const scriptEnd = html.indexOf('</script>', scriptStart + '<script>'.length);
 assert.ok(scriptStart >= 0 && scriptEnd > scriptStart, 'workspace.html must contain an inline script block');
@@ -22,20 +21,34 @@ function widget(t) {
     addEventListener: (name, fn) => listeners.set(name, fn),
     removeEventListener: (name) => listeners.delete(name),
   };
+  const doc = {
+    activeElement: null,
+    getElementById: (id) => element(id),
+  };
   const element = (id) => {
-    if (!elements.has(id))
-      elements.set(id, {
+    if (!elements.has(id)) {
+      const attrs = new Map();
+      const el = {
+        id,
         textContent: '',
         dataset: {},
         hidden: id === 'workspace',
         disabled: id === 'refresh',
+        getAttribute: (name) => (attrs.has(name) ? attrs.get(name) : null),
+        setAttribute: (name, value) => attrs.set(name, String(value)),
+        removeAttribute: (name) => attrs.delete(name),
+        focus() {
+          doc.activeElement = el;
+        },
         addEventListener: (name, fn) => listeners.set(`${id}:${name}`, fn),
-      });
+      };
+      elements.set(id, el);
+    }
     return elements.get(id);
   };
   vm.runInNewContext(script, {
     window,
-    document: { getElementById: element },
+    document: doc,
     setTimeout: (fn) => {
       const id = timers.size + 1;
       timers.set(id, fn);
@@ -55,7 +68,7 @@ function widget(t) {
       },
       source
     );
-  return { sent, timers, element, listeners, parent, message, result };
+  return { sent, timers, element, listeners, parent, message, result, doc };
 }
 const workspace = {
   device_id: 'dev-ui',
@@ -68,6 +81,19 @@ const workspace = {
   },
 };
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test('assembled workspace HTML provides main landmark, host CSS tokens, reduced-motion, and empty CSP domains', () => {
+  assert.deepEqual(resource._meta.ui.csp, { connectDomains: [], resourceDomains: [] });
+  assert.match(html, /<header>[\s\S]*?<\/header>\s*<main>[\s\S]*?id="status"[\s\S]*?id="workspace"[\s\S]*?<\/main>/);
+  assert.match(html, /#status\s*\{\s*color:\s*var\(--color-text-secondary,/);
+  assert.match(html, /#status\[data-error='true'\]\s*\{\s*color:\s*var\(--color-text-danger,/);
+  assert.match(html, /dt\s*\{\s*color:\s*var\(--color-text-secondary,/);
+  assert.match(html, /border-top:\s*1px solid var\(--color-border-secondary,/);
+  assert.match(html, /outline:\s*3px solid var\(--color-ring-primary,/);
+  assert.match(html, /button\[aria-disabled='true'\]/);
+  assert.match(html, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(html, /summary\s*\{[^}]*min-height:\s*24px;/);
+});
 
 test('widget initializes the standard host bridge and renders only parent results as text', async (t) => {
   const w = widget(t);
@@ -88,7 +114,7 @@ test('widget initializes the standard host bridge and renders only parent result
   assert.equal(w.timers.size, 0);
 });
 
-test('widget refresh calls only the read-only inspector and reports failed refresh as stale', async (t) => {
+test('widget refresh calls only the read-only inspector, retains focus via aria-disabled/aria-busy, and reports failed refresh as stale', async (t) => {
   const w = widget(t);
   w.message({
     jsonrpc: '2.0',
@@ -97,18 +123,32 @@ test('widget refresh calls only the read-only inspector and reports failed refre
   });
   await flush();
   w.result(workspace);
+  const refresh = w.element('refresh');
+  refresh.focus();
+  assert.equal(w.doc.activeElement, refresh);
   const click = w.listeners.get('refresh:click')();
   const request = w.sent.at(-1);
   assert.equal(request.method, 'tools/call');
   assert.equal(request.params.name, 'machine.workspace.inspect');
   assert.equal(request.params.arguments.root, workspace.workspace.root);
   assert.equal(request.params.arguments.action, undefined);
-  assert.equal(w.element('refresh').disabled, true);
+  assert.equal(refresh.disabled, false);
+  assert.equal(refresh.getAttribute('aria-disabled'), 'true');
+  assert.equal(refresh.getAttribute('aria-busy'), 'true');
+  assert.equal(w.doc.activeElement, refresh);
+  // Duplicate click while in-flight is blocked without sending another tools/call.
+  await w.listeners.get('refresh:click')();
+  assert.equal(w.sent.filter((m) => m.method === 'tools/call').length, 1);
+  // Simulate host update moving focus away; completion restores focus to #refresh.
+  w.doc.activeElement = null;
   w.message({ jsonrpc: '2.0', id: request.id, error: { message: 'private diagnostic' } });
   await click;
   assert.match(w.element('status').textContent, /out of date/);
   assert.equal(w.element('status').textContent.includes('private diagnostic'), false);
-  assert.equal(w.element('refresh').disabled, false);
+  assert.equal(refresh.disabled, false);
+  assert.equal(refresh.getAttribute('aria-disabled'), null);
+  assert.equal(refresh.getAttribute('aria-busy'), null);
+  assert.equal(w.doc.activeElement, refresh);
   assert.equal(w.timers.size, 0);
 });
 

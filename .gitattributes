@@ -11,3 +11,7 @@
 # Vendored minified third-party bundles are byte-exact copies; do not let
 # `git diff --check` treat their source formatting as a patch error.
 *.min.js whitespace=-trailing-space,-blank-at-eof
+
+# Force LF for shell scripts and git hooks (bash/sh require LF)
+*.sh text eol=lf
+.githooks/* text eol=lf

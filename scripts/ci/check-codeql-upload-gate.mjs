@@ -1,9 +1,14 @@
 #!/usr/bin/env node
-// CI-security preflight: a GHAS-free repository must not make implicit SARIF
-// uploads. Check each CodeQL action step independently so an unrelated
-// upload:never or conditional cannot conceal an unguarded upload step.
-// GitHub code-scanning entitlement is opt-in through the repository variable
-// CODEQL_SARIF_UPLOAD_ENABLED; absent/false means local SARIF artifacts only.
+// CI-security preflight: CodeQL analyze steps must never make implicit SARIF
+// uploads, and upload-sarif steps must stay explicitly gated behind the
+// repository variable CODEQL_SARIF_UPLOAD_ENABLED == 'true'. Check each CodeQL
+// action step independently so an unrelated upload:never or conditional cannot
+// conceal an unguarded upload step.
+//
+// Public GroepOnline/chefgroep-commander sets CODEQL_SARIF_UPLOAD_ENABLED=true
+// to upload live SARIF to GitHub Code Scanning; private forks or mirrors
+// without GHAS leave it unset and retain local SARIF artifacts without HTTP 403
+// failures.
 //
 // Workflows are parsed as YAML rather than line-matched: flow mappings, quoted
 // keys, block/folded scalars, anchors, aliases and merge keys are all legal
@@ -39,11 +44,12 @@ function checkStep(step, label, file, problems) {
 // Every CodeQL action reference must sit in a jobs.<id>.steps[].uses field,
 // where it is validated. A reference anywhere else (a misplaced key, a
 // reusable-workflow `uses`, a template block) cannot be proven safe and is
-// reported instead of ignored. Step `run:` scripts are shell text, not actions.
+// reported instead of ignored. Step `run:` scripts and `name:` labels are
+// non-action text.
 function walk(node, trail, file, problems) {
   if (typeof node === 'string') {
     if (!codeqlAction.test(node)) return;
-    if (stepPath(trail) && trail[4] === 'run') return;
+    if (stepPath(trail) && (trail[4] === 'run' || trail[4] === 'name')) return;
     if (!(stepPath(trail) && trail[4] === 'uses')) {
       problems.push(file + ': unverifiable CodeQL action reference at ' + trail.join('.'));
     }
