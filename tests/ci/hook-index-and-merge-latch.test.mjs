@@ -61,6 +61,7 @@ function setupPreCommitFixture(t) {
     if (executable) fs.chmodSync(dst, 0o755);
   };
 
+  copyRel('.gitattributes');
   copyRel('.githooks/pre-commit', true);
   copyRel('.githooks/pre-push', true);
   copyRel('.githooks/repo.json');
