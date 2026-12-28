@@ -90,7 +90,7 @@ class GateError(RuntimeError):
 
 
 def verifier_sha256() -> str:
-    return hashlib.sha256(Path(__file__).resolve().read_bytes()).hexdigest()
+    return _sha256_lf(Path(__file__).resolve())
 
 
 def _is_hex_sha256(value: object) -> bool:
@@ -1063,6 +1063,31 @@ def _mentions(text: str, *needles: str, same_line: bool = True) -> bool:
     return all(needle in squashed for needle in needles)
 
 
+REQUIRED_LF_GITATTR_PATTERNS = (".githooks/*", "*.sh")
+
+
+def _gitattributes_missing_lf_rules(path: Path, patterns: tuple[str, ...]) -> list[str] | None:
+    if not path.exists():
+        return None
+    lf_pinned: dict[str, bool] = {}
+    for raw_line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        pattern, attrs = parts[0], parts[1:]
+        pinned = lf_pinned.get(pattern, False)
+        for attr in attrs:
+            if attr == "eol=lf":
+                pinned = True
+            elif attr in ("-eol", "!eol", "-text", "binary") or attr.startswith("eol="):
+                pinned = False
+        lf_pinned[pattern] = pinned
+    return [pattern for pattern in patterns if not lf_pinned.get(pattern, False)]
+
+
 def cmd_self_test(args: argparse.Namespace) -> int:
     """Wiring and integrity invariants. Runs inside CI workflows and local gates.
 
@@ -1257,6 +1282,19 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         tracked = git_optional("ls-files", "-s", "--", rel)
         expect(bool(tracked), f"{rel} is untracked; git add it with mode 100755")
         expect(_mode_is_executable(path), f"{rel} must be tracked executable")
+
+    gitattributes = ROOT / ".gitattributes"
+    missing_lf = _gitattributes_missing_lf_rules(gitattributes, REQUIRED_LF_GITATTR_PATTERNS)
+    if missing_lf is None:
+        expect(
+            False,
+            "missing .gitattributes with LF line-ending rules for .githooks/* and *.sh",
+        )
+    else:
+        expect(
+            not missing_lf,
+            f".gitattributes must pin eol=lf for: {', '.join(missing_lf)}",
+        )
 
     for text, label in (
         (commit_text, str(pre_commit.relative_to(ROOT))),
