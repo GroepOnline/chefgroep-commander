@@ -1,362 +1,126 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Commander workspace</title>
-    <style>
-      :root {
-        color-scheme: light dark;
-        font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
-        color: var(--color-text-primary, light-dark(#202522, #e8eeea));
-        background: var(--color-background-primary, light-dark(#fafbf9, #191d1a));
+<style>
+  dl {
+    margin: 0;
+    display: grid;
+    grid-template-columns: 85px minmax(0, 1fr);
+    gap: 9px 16px;
+  }
+  dt {
+    color: var(--color-text-secondary, light-dark(#626e66, #a2afa6));
+  }
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  details {
+    margin-top: 18px;
+    border-top: 1px solid var(--color-border-secondary, light-dark(#dce4de, #3d4940));
+    padding-top: 12px;
+  }
+  summary {
+    cursor: pointer;
+    min-height: 24px;
+    padding: 3px 0;
+    line-height: 1.5;
+  }
+  details dl {
+    margin-top: 12px;
+  }
+  @media (max-width: 360px) {
+    dl {
+      grid-template-columns: 64px minmax(0, 1fr);
+      gap: 8px;
+    }
+  }
+</style>
+<section id="workspace" aria-label="Workspace state" hidden>
+  <dl>
+    <dt>Device</dt>
+    <dd id="device"></dd>
+    <dt>Workspace</dt>
+    <dd id="root"></dd>
+    <dt>Commit</dt>
+    <dd><code id="commit"></code></dd>
+    <dt>Changes</dt>
+    <dd id="dirty"></dd>
+  </dl>
+  <details>
+    <summary>Workspace identity</summary>
+    <dl>
+      <dt>Identity</dt>
+      <dd><code id="identity"></code></dd>
+      <dt>Fingerprint</dt>
+      <dd><code id="fingerprint"></code></dd>
+    </dl>
+  </details>
+</section>
+<script>
+  let latest = null;
+  const bridge = createMcpUiBridge({
+    appName: 'commander-workspace',
+    messages: {
+      loading: 'Inspecting workspace…',
+      cancelled: 'Workspace inspection was cancelled.',
+      refreshing: 'Refreshing workspace…',
+      refreshFailed: 'Refresh failed. The displayed snapshot may be out of date.',
+      connectFailed:
+        'The workspace view could not connect. The tool result remains available in the conversation.',
+    },
+    canRefresh: () => Boolean(latest),
+    refreshRequest: () => ({
+      name: 'machine.workspace.inspect',
+      arguments: { device_id: latest.device_id, root: latest.workspace.root },
+    }),
+    onResult: (result) => {
+      if (bridge.isDisposed()) return;
+      const value = result?.structuredContent;
+      if (result?.isError || !value?.workspace || typeof value.device_id !== 'string') {
+        bridge.status(
+          latest
+            ? 'Inspection failed. The displayed snapshot may be out of date.'
+            : 'Workspace could not be inspected. Ask Commander to check access and the selected device.',
+          true
+        );
+        bridge.reportSize();
+        return;
       }
-      :root[data-theme='light'] {
-        color-scheme: light;
+      const w = value.workspace;
+      if (
+        typeof w.root !== 'string' ||
+        !w.root.trim() ||
+        typeof w.dirty !== 'boolean' ||
+        typeof w.workspace_id !== 'string' ||
+        !w.workspace_id.trim() ||
+        typeof w.fingerprint !== 'string' ||
+        !w.fingerprint.trim() ||
+        (w.head_sha !== null && (typeof w.head_sha !== 'string' || !w.head_sha.trim()))
+      ) {
+        bridge.status(
+          'Inspection returned invalid data. The displayed snapshot may be out of date.',
+          true
+        );
+        bridge.reportSize();
+        return;
       }
-      :root[data-theme='dark'] {
-        color-scheme: dark;
+      latest = value;
+      for (const [id, text] of Object.entries({
+        device: value.device_id,
+        root: w.root,
+        commit: w.head_sha || 'No commit yet',
+        dirty: w.dirty ? 'Uncommitted changes' : 'Clean',
+        identity: w.workspace_id,
+        fingerprint: w.fingerprint,
+      })) {
+        bridge.get(id).textContent = String(text ?? '');
       }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        padding: calc(20px + max(env(safe-area-inset-top, 0px), var(--commander-safe-top, 0px)))
-          calc(20px + max(env(safe-area-inset-right, 0px), var(--commander-safe-right, 0px)))
-          calc(20px + max(env(safe-area-inset-bottom, 0px), var(--commander-safe-bottom, 0px)))
-          calc(20px + max(env(safe-area-inset-left, 0px), var(--commander-safe-left, 0px)));
-      }
-      header {
-        display: flex;
-        align-items: start;
-        justify-content: space-between;
-        gap: 16px;
-      }
-      h1 {
-        font-size: 18px;
-        line-height: 1.3;
-        margin: 0;
-        font-weight: 650;
-      }
-      p {
-        margin: 6px 0 16px;
-      }
-      #status {
-        color: light-dark(#4a6254, #a5c3af);
-      }
-      #status[data-error='true'] {
-        color: light-dark(#9b2929, #ffa7a7);
-      }
-      button {
-        font: inherit;
-        font-weight: 600;
-        color: inherit;
-        background: transparent;
-        border: 1px solid var(--color-border-primary, light-dark(#6f8076, #85968b));
-        border-radius: 6px;
-        padding: 7px 12px;
-        cursor: pointer;
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      button:focus-visible,
-      summary:focus-visible {
-        outline: 3px solid #4b9e70;
-        outline-offset: 3px;
-      }
-      dl {
-        margin: 0;
-        display: grid;
-        grid-template-columns: 85px minmax(0, 1fr);
-        gap: 9px 16px;
-      }
-      dt {
-        color: light-dark(#626e66, #a2afa6);
-      }
-      dd {
-        margin: 0;
-        overflow-wrap: anywhere;
-      }
-      code {
-        font-size: 12px;
-      }
-      details {
-        margin-top: 18px;
-        border-top: 1px solid light-dark(#dce4de, #3d4940);
-        padding-top: 12px;
-      }
-      summary {
-        cursor: pointer;
-      }
-      details dl {
-        margin-top: 12px;
-      }
-      [hidden] {
-        display: none;
-      }
-      @media (max-width: 360px) {
-        body {
-          padding: calc(12px + max(env(safe-area-inset-top, 0px), var(--commander-safe-top, 0px)))
-            calc(12px + max(env(safe-area-inset-right, 0px), var(--commander-safe-right, 0px)))
-            calc(12px + max(env(safe-area-inset-bottom, 0px), var(--commander-safe-bottom, 0px)))
-            calc(12px + max(env(safe-area-inset-left, 0px), var(--commander-safe-left, 0px)));
-        }
-        dl {
-          grid-template-columns: 64px minmax(0, 1fr);
-          gap: 8px;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        * {
-          scroll-behavior: auto;
-        }
-      }
-    </style>
-  </head>
-  <body>
-    <header>
-      <h1>Commander workspace</h1>
-      <button id="refresh" type="button" disabled>Refresh</button>
-    </header>
-    <p id="status" role="status" aria-live="polite">Waiting for workspace data…</p>
-    <section id="workspace" aria-label="Workspace state" hidden>
-      <dl>
-        <dt>Device</dt>
-        <dd id="device"></dd>
-        <dt>Workspace</dt>
-        <dd id="root"></dd>
-        <dt>Commit</dt>
-        <dd><code id="commit"></code></dd>
-        <dt>Changes</dt>
-        <dd id="dirty"></dd>
-      </dl>
-      <details>
-        <summary>Workspace identity</summary>
-        <dl>
-          <dt>Identity</dt>
-          <dd><code id="identity"></code></dd>
-          <dt>Fingerprint</dt>
-          <dd><code id="fingerprint"></code></dd>
-        </dl>
-      </details>
-    </section>
-    <script>
-      (() => {
-        const get = (id) => document.getElementById(id);
-        const pending = new Map();
-        let sequence = 0;
-        let latest = null;
-        let ready = false;
-        let busy = false;
-        let canCallServerTools = false;
-        let disposed = false;
-        const protocolVersion = '2026-01-26';
-        function applyHostContext(ctx) {
-          if (!ctx || typeof ctx !== 'object') return;
-          const root = document.documentElement;
-          if (!root) return;
-          if (ctx.theme === 'light' || ctx.theme === 'dark') {
-            if (root.dataset) root.dataset.theme = ctx.theme;
-          }
-          const insets = ctx.safeAreaInsets;
-          if (insets && typeof insets === 'object' && root.style?.setProperty) {
-            for (const side of ['top', 'right', 'bottom', 'left']) {
-              const value = insets[side];
-              if (Number.isFinite(value) && value >= 0) {
-                root.style.setProperty(`--commander-safe-${side}`, `${Math.min(value, 4096)}px`);
-              }
-            }
-          }
-          const vars = ctx.styles?.variables;
-          if (vars && typeof vars === 'object' && root.style?.setProperty) {
-            for (const [key, val] of Object.entries(vars)) {
-              if (typeof key === 'string' && key.startsWith('--') && typeof val === 'string') {
-                root.style.setProperty(key, val);
-              }
-            }
-          }
-        }
-        function reportSize() {
-          const h = document.body?.scrollHeight;
-          if (ready && !disposed && typeof h === 'number' && h > 0) {
-            notify('ui/notifications/size-changed', { height: h });
-          }
-        }
-        function status(text, error = false) {
-          get('status').textContent = text;
-          get('status').dataset.error = String(error);
-        }
-        function controls() {
-          get('refresh').disabled = !ready || !latest || busy || !canCallServerTools;
-        }
-        function render(result) {
-          if (disposed) return;
-          const value = result?.structuredContent;
-          if (result?.isError || !value?.workspace || typeof value.device_id !== 'string') {
-            status(
-              latest
-                ? 'Inspection failed. The displayed snapshot may be out of date.'
-                : 'Workspace could not be inspected. Ask Commander to check access and the selected device.',
-              true
-            );
-            reportSize();
-            return;
-          }
-          const w = value.workspace;
-          if (
-            typeof w.root !== 'string' ||
-            !w.root.trim() ||
-            typeof w.dirty !== 'boolean' ||
-            typeof w.workspace_id !== 'string' ||
-            !w.workspace_id.trim() ||
-            typeof w.fingerprint !== 'string' ||
-            !w.fingerprint.trim() ||
-            (w.head_sha !== null && (typeof w.head_sha !== 'string' || !w.head_sha.trim()))
-          ) {
-            status(
-              'Inspection returned invalid data. The displayed snapshot may be out of date.',
-              true
-            );
-            reportSize();
-            return;
-          }
-          latest = value;
-          for (const [id, text] of Object.entries({
-            device: value.device_id,
-            root: w.root,
-            commit: w.head_sha || 'No commit yet',
-            dirty: w.dirty ? 'Uncommitted changes' : 'Clean',
-            identity: w.workspace_id,
-            fingerprint: w.fingerprint,
-          })) {
-            get(id).textContent = String(text ?? '');
-          }
-          get('workspace').hidden = false;
-          status('Read-only snapshot. Refresh to check for changes.');
-          controls();
-          reportSize();
-        }
-        function notify(method, params) {
-          window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
-        }
-        function request(method, params) {
-          if (disposed) return Promise.reject(new Error('Commander view closed'));
-          return new Promise((resolve, reject) => {
-            const id = ++sequence;
-            const timer = setTimeout(() => {
-              pending.delete(id);
-              reject(new Error('Host response timed out'));
-            }, 15000);
-            pending.set(id, { resolve, reject, timer });
-            window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
-          });
-        }
-        function dispose() {
-          if (disposed) return;
-          disposed = true;
-          ready = false;
-          busy = false;
-          get('workspace').hidden = true;
-          latest = null;
-          controls();
-          for (const item of pending.values()) {
-            clearTimeout(item.timer);
-            item.reject(new Error('Commander view closed'));
-          }
-          pending.clear();
-          window.removeEventListener('message', onHostMessage);
-          window.removeEventListener('pagehide', dispose);
-        }
-        function onHostMessage(event) {
-          if (disposed) return;
-          if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
-          const message = event.data;
-          if (message.method === 'ping' && message.id !== undefined) {
-            window.parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*');
-            return;
-          }
-          if (message.method === 'ui/resource-teardown' && message.id !== undefined) {
-            dispose();
-            window.parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*');
-            return;
-          }
-          // Host requests have independent IDs and must never resolve an app request.
-          const isResponse =
-            message.method === undefined &&
-            (Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error'));
-          const item = isResponse ? pending.get(message.id) : undefined;
-          if (item) {
-            clearTimeout(item.timer);
-            pending.delete(message.id);
-            if (Object.hasOwn(message, 'error')) item.reject(new Error('Commander request failed'));
-            else item.resolve(message.result);
-            return;
-          }
-          if (message.method === 'ui/notifications/tool-input') {
-            status('Inspecting workspace…');
-          } else if (message.method === 'ui/notifications/tool-cancelled') {
-            status('Workspace inspection was cancelled.', true);
-          } else if (message.method === 'ui/notifications/host-context-changed') {
-            applyHostContext(message.params);
-            reportSize();
-          } else if (message.method === 'ui/notifications/tool-result') {
-            render(message.params);
-          }
-        }
-        window.addEventListener('message', onHostMessage);
-        window.addEventListener('pagehide', dispose);
-        get('refresh').addEventListener('click', async () => {
-          if (disposed || !ready || !latest || busy || !canCallServerTools) return;
-          busy = true;
-          controls();
-          status('Refreshing workspace…');
-          try {
-            render(
-              await request('tools/call', {
-                name: 'machine.workspace.inspect',
-                arguments: { device_id: latest.device_id, root: latest.workspace.root },
-              })
-            );
-          } catch {
-            if (disposed) return;
-            status('Refresh failed. The displayed snapshot may be out of date.', true);
-          } finally {
-            busy = false;
-            controls();
-          }
-        });
-        request('ui/initialize', {
-          appInfo: { name: 'commander-workspace', version: '1.0.0' },
-          appCapabilities: {},
-          protocolVersion,
-        })
-          .then((initResult) => {
-            if (disposed) return;
-            if (initResult?.protocolVersion !== protocolVersion) {
-              throw new Error('Unsupported Commander UI protocol');
-            }
-            const serverTools = initResult?.hostCapabilities?.serverTools;
-            canCallServerTools =
-              serverTools !== null &&
-              typeof serverTools === 'object' &&
-              !Array.isArray(serverTools);
-            ready = true;
-            applyHostContext(initResult?.hostContext);
-            notify('ui/notifications/initialized', {});
-            controls();
-            reportSize();
-          })
-          .catch(() => {
-            if (disposed) return;
-            status(
-              'The workspace view could not connect. The tool result remains available in the conversation.',
-              true
-            );
-          });
-      })();
-    </script>
-  </body>
-</html>
+      bridge.get('workspace').hidden = false;
+      bridge.status('Read-only snapshot. Refresh to check for changes.');
+      bridge.controls();
+      bridge.reportSize();
+    },
+    onDispose: () => {
+      bridge.get('workspace').hidden = true;
+      latest = null;
+    },
+  });
+</script>
