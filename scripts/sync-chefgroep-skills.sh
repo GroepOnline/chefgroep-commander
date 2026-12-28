@@ -114,7 +114,10 @@ userinfo_basic() {
 git_transport() {
   local hdr
   if hdr="$(userinfo_basic "${GIT_URL}")"; then
-    git_quiet -c "http.extraHeader=Authorization: Basic ${hdr}" "$@"
+    GIT_CONFIG_COUNT=1 \
+    GIT_CONFIG_KEY_0="http.extraHeader" \
+    GIT_CONFIG_VALUE_0="Authorization: Basic ${hdr}" \
+    git_quiet "$@"
   else
     git_quiet "$@"
   fi
