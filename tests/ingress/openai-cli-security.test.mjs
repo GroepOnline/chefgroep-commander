@@ -83,8 +83,8 @@ test('CLI read-only commands do not materialize auth header files or temp direct
         },
       });
       assert.equal(res.status, 0, `${cmd} failed: ${res.stderr}`);
-      assert.doesNotMatch(res.stdout, new RegExp(rawToken));
-      assert.doesNotMatch(res.stderr, new RegExp(rawToken));
+      assert.equal(res.stdout.includes(rawToken), false);
+      assert.equal(res.stderr.includes(rawToken), false);
       assert.deepEqual(fs.readdirSync(runtimeDir), [], `${cmd} leaked auth dir in XDG_RUNTIME_DIR`);
     }
   } finally {

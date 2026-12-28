@@ -89,7 +89,9 @@ async function handleStartupError(err) {
     /* best-effort cleanup after startup failure */
   }
   const secretValues = secretValuesFrom(runtime._secrets || {});
-  console.error(redactAdapterText(err instanceof Error ? err.message : String(err), secretValues));
+  process.stderr.write(
+    `${redactAdapterText(err instanceof Error ? err.message : String(err), secretValues)}\n`,
+  );
   process.exit(1);
 }
 
