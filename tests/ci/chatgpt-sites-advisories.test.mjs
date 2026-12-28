@@ -32,7 +32,7 @@ const RESOLVED = Object.freeze({
   sharp: '0.35.5',
   tinypool: '2.1.2',
   undici: '7.30.1',
-  vite: '8.4.4',
+  vite: '8.4.5',
   ws: '8.23.1',
 });
 
