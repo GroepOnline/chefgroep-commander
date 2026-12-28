@@ -11,7 +11,11 @@ import {
   TRUSTED_WEB_CLIENT_ORIGINS,
 } from '../../packages/gateway/src/server.mjs';
 import { RemoteDeviceRouter } from '../../packages/gateway/src/remote-router.mjs';
-import { DEVICES_UI_URI, WORKSPACE_UI_URI } from '../../packages/gateway/src/app-surface.mjs';
+import {
+  createAppSurface,
+  DEVICES_UI_URI,
+  WORKSPACE_UI_URI,
+} from '../../packages/gateway/src/app-surface.mjs';
 import { packagePlugin } from '../../scripts/package-chatgpt-plugin.mjs';
 
 const TOKEN = 'compat-test-token';
@@ -159,10 +163,7 @@ test('app UI exposes Antigravity entrypoints and MCP App devices resource with s
 });
 
 test('workspace MCP App widget handles ping, host theming, tool-input/cancelled, and serverTools capability', async (t) => {
-  const html = fs.readFileSync(
-    new URL('../../packages/gateway/ui/workspace.html', import.meta.url),
-    'utf8'
-  );
+  const html = createAppSurface({ bearerToken: TOKEN }).read(WORKSPACE_UI_URI).contents[0].text;
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const sent = [];
   const timers = new Map();

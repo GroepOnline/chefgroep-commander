@@ -1,15 +1,19 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
+import {
+  createAppSurface,
+  DEVICES_UI_URI,
+  WORKSPACE_UI_URI,
+} from '../../packages/gateway/src/app-surface.mjs';
 
+const surface = createAppSurface({ bearerToken: 'bridge-test-token' });
+const viewUris = { workspace: WORKSPACE_UI_URI, devices: DEVICES_UI_URI };
 const protocolVersion = '2026-01-26';
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 function view(t, name) {
-  const html = fs.readFileSync(
-    new URL(`../../packages/gateway/ui/${name}.html`, import.meta.url),
-    'utf8'
-  );
+  const html = surface.read(viewUris[name]).contents[0].text;
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const sent = [];
   const timers = new Map();
@@ -26,39 +30,51 @@ function view(t, name) {
       if (listeners.get(event) === fn) listeners.delete(event);
     },
   };
+  const doc = {
+    activeElement: null,
+    getElementById: (id) => element(id),
+    createElement: (tag) => ({
+      tag,
+      textContent: '',
+      children: [],
+      appendChild(child) {
+        this.children.push(child);
+      },
+    }),
+    documentElement: {
+      dataset: {},
+      style: { setProperty: (key, value) => styles.set(key, value) },
+    },
+    body,
+  };
   const element = (id) => {
-    if (!elements.has(id))
-      elements.set(id, {
+    if (!elements.has(id)) {
+      const attrs = new Map();
+      const el = {
+        id,
         textContent: '',
         dataset: {},
         hidden: true,
         disabled: true,
         children: [],
+        getAttribute: (key) => (attrs.has(key) ? attrs.get(key) : null),
+        setAttribute: (key, value) => attrs.set(key, String(value)),
+        removeAttribute: (key) => attrs.delete(key),
+        focus() {
+          doc.activeElement = el;
+        },
         appendChild(child) {
           this.children.push(child);
         },
         addEventListener: (event, fn) => listeners.set(`${id}:${event}`, fn),
-      });
+      };
+      elements.set(id, el);
+    }
     return elements.get(id);
   };
   vm.runInNewContext(script, {
     window,
-    document: {
-      getElementById: element,
-      createElement: (tag) => ({
-        tag,
-        textContent: '',
-        children: [],
-        appendChild(child) {
-          this.children.push(child);
-        },
-      }),
-      documentElement: {
-        dataset: {},
-        style: { setProperty: (key, value) => styles.set(key, value) },
-      },
-      body,
-    },
+    document: doc,
     setTimeout: (fn) => {
       const id = ++nextTimer;
       timers.set(id, fn);
@@ -100,7 +116,7 @@ function view(t, name) {
     });
     await flush();
   };
-  return { sent, timers, listeners, element, message, result, initialize, styles, html, body };
+  return { sent, timers, listeners, element, message, result, initialize, styles, html, body, doc };
 }
 
 for (const name of ['workspace', 'devices']) {
@@ -269,6 +285,64 @@ for (const name of ['workspace', 'devices']) {
     assert.equal(w.styles.get('--commander-safe-left'), '12px');
     assert.match(w.html, /env\(safe-area-inset-bottom/);
   });
+
+  test(`${name}: assembled HTML has semantic main landmark, shared host tokens, and focus-retaining refresh`, async (t) => {
+    const w = view(t, name);
+    assert.match(w.html, /<header>[\s\S]*?<\/header>\s*<main>[\s\S]*?id="status"[\s\S]*?<\/main>/);
+    assert.match(w.html, /--color-text-secondary/);
+    assert.match(w.html, /--color-text-danger/);
+    assert.match(w.html, /--color-border-secondary/);
+    assert.match(w.html, /--color-ring-primary/);
+    assert.match(w.html, /@media \(prefers-reduced-motion: reduce\)/);
+    if (name === 'devices') {
+      assert.match(w.html, /<table>\s*<caption class="sr-only">Known Commander devices<\/caption>/);
+      assert.equal((w.html.match(/<th scope="col">/g) || []).length, 3);
+    }
+
+    await w.initialize();
+    w.result();
+    const refresh = w.element('refresh');
+    refresh.focus();
+    const click = w.listeners.get('refresh:click')();
+    assert.equal(refresh.disabled, false);
+    assert.equal(refresh.getAttribute('aria-disabled'), 'true');
+    assert.equal(refresh.getAttribute('aria-busy'), 'true');
+    assert.equal(w.doc.activeElement, refresh);
+    // Duplicate click while busy is ignored.
+    await w.listeners.get('refresh:click')();
+    assert.equal(w.sent.filter((m) => m.method === 'tools/call').length, 1);
+
+    const request = w.sent.at(-1);
+    w.doc.activeElement = null;
+    w.message({
+      jsonrpc: '2.0',
+      id: request.id,
+      result: {
+        structuredContent:
+          name === 'workspace'
+            ? {
+                device_id: 'chosen-device',
+                workspace: {
+                  root: '/work/repo',
+                  workspace_id: 'ws_test',
+                  fingerprint: 'b'.repeat(64),
+                  head_sha: 'a'.repeat(40),
+                  dirty: false,
+                },
+              }
+            : {
+                devices: [
+                  { device_id: 'chosen-device', route_eligibility: 'eligible', health: 'unknown' },
+                ],
+              },
+      },
+    });
+    await click;
+    assert.equal(refresh.disabled, false);
+    assert.equal(refresh.getAttribute('aria-disabled'), null);
+    assert.equal(refresh.getAttribute('aria-busy'), null);
+    assert.equal(w.doc.activeElement, refresh);
+  });
 }
 
 test('workspace: incomplete and malformed refreshes preserve the last valid snapshot as stale', async (t) => {
@@ -329,4 +403,103 @@ test('workspace: the inspector contract permits a null head for a repository wit
   assert.equal(w.element('workspace').hidden, false);
   assert.equal(w.element('commit').textContent, 'No commit yet');
   assert.equal(w.element('refresh').disabled, false);
+});
+
+test('bridge: render failure in onResult clears refreshing status without unhandled rejection and restores controls', async (t) => {
+  const bridgeSource = readFileSync(
+    new URL('../../packages/gateway/ui/bridge.js', import.meta.url),
+    'utf8'
+  );
+  const sent = [];
+  const timers = new Map();
+  const listeners = new Map();
+  const elements = new Map();
+  let nextTimer = 0;
+  const parent = { postMessage: (message) => sent.push(message) };
+  const window = {
+    parent,
+    addEventListener: (event, fn) => listeners.set(event, fn),
+    removeEventListener: (event, fn) => {
+      if (listeners.get(event) === fn) listeners.delete(event);
+    },
+  };
+  const doc = {
+    activeElement: null,
+    getElementById: (id) => element(id),
+    documentElement: { dataset: {}, style: { setProperty: () => {/* empty */} } },
+    body: { scrollHeight: 240 },
+  };
+  const element = (id) => {
+    if (!elements.has(id)) {
+      const attrs = new Map();
+      const el = {
+        id,
+        textContent: '',
+        dataset: {},
+        hidden: true,
+        disabled: true,
+        getAttribute: (key) => (attrs.has(key) ? attrs.get(key) : null),
+        setAttribute: (key, value) => attrs.set(key, String(value)),
+        removeAttribute: (key) => attrs.delete(key),
+        focus() {
+          doc.activeElement = el;
+        },
+        addEventListener: (event, fn) => listeners.set(`${id}:${event}`, fn),
+      };
+      elements.set(id, el);
+    }
+    return elements.get(id);
+  };
+  const context = vm.createContext({
+    window,
+    document: doc,
+    setTimeout: (fn) => {
+      const id = ++nextTimer;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  vm.runInContext(bridgeSource, context);
+  t.after(() => timers.clear());
+
+  context.createMcpUiBridge({
+    appName: 'commander-test',
+    messages: {
+      loading: 'Loading...',
+      cancelled: 'Cancelled',
+      refreshing: 'Refreshing...',
+      refreshFailed: 'Refresh failed',
+      connectFailed: 'Connect failed',
+    },
+    refreshRequest: () => ({ name: 'machine.devices', arguments: {} }),
+    onResult: () => {
+      throw new Error('render boom');
+    },
+  });
+
+  const message = (data) => listeners.get('message')?.({ source: parent, data });
+  message({
+    jsonrpc: '2.0',
+    id: sent[0].id,
+    result: { protocolVersion, hostCapabilities: { serverTools: {} }, hostContext: {} },
+  });
+  await flush();
+
+  const refresh = element('refresh');
+  refresh.focus();
+  const click = listeners.get('refresh:click')();
+  const request = sent.at(-1);
+  assert.equal(request.method, 'tools/call');
+  doc.activeElement = null;
+  message({ jsonrpc: '2.0', id: request.id, result: { structuredContent: { devices: [] } } });
+
+  await click;
+  assert.notEqual(element('status').textContent, 'Refreshing...');
+  assert.equal(element('status').textContent, 'Refresh failed');
+  assert.equal(element('status').dataset.error, 'true');
+  assert.equal(refresh.disabled, false);
+  assert.equal(refresh.getAttribute('aria-disabled'), null);
+  assert.equal(refresh.getAttribute('aria-busy'), null);
+  assert.equal(doc.activeElement, refresh);
 });
