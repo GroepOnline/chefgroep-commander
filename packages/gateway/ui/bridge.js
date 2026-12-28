@@ -181,7 +181,12 @@ function createMcpUiBridge(config) {
         return;
       }
       if (disposed) return;
-      config.onResult(result);
+      try {
+        config.onResult(result);
+      } catch {
+        if (disposed) return;
+        status(config.messages.refreshFailed, true);
+      }
     } finally {
       busy = false;
       controls();

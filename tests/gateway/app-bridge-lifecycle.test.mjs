@@ -405,7 +405,7 @@ test('workspace: the inspector contract permits a null head for a repository wit
   assert.equal(w.element('refresh').disabled, false);
 });
 
-test('bridge: render failure in onResult after a successful refresh does not report refreshFailed and still restores controls', async (t) => {
+test('bridge: render failure in onResult clears refreshing status without unhandled rejection and restores controls', async (t) => {
   const bridgeSource = readFileSync(
     new URL('../../packages/gateway/ui/bridge.js', import.meta.url),
     'utf8'
@@ -426,7 +426,7 @@ test('bridge: render failure in onResult after a successful refresh does not rep
   const doc = {
     activeElement: null,
     getElementById: (id) => element(id),
-    documentElement: { dataset: {}, style: { setProperty: () => {} } },
+    documentElement: { dataset: {}, style: { setProperty: () => {/* empty */} } },
     body: { scrollHeight: 240 },
   };
   const element = (id) => {
@@ -494,9 +494,10 @@ test('bridge: render failure in onResult after a successful refresh does not rep
   doc.activeElement = null;
   message({ jsonrpc: '2.0', id: request.id, result: { structuredContent: { devices: [] } } });
 
-  await assert.rejects(click, /render boom/);
-  assert.notEqual(element('status').textContent, 'Refresh failed');
-  assert.equal(element('status').dataset.error, 'false');
+  await click;
+  assert.notEqual(element('status').textContent, 'Refreshing...');
+  assert.equal(element('status').textContent, 'Refresh failed');
+  assert.equal(element('status').dataset.error, 'true');
   assert.equal(refresh.disabled, false);
   assert.equal(refresh.getAttribute('aria-disabled'), null);
   assert.equal(refresh.getAttribute('aria-busy'), null);
