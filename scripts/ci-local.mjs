@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Single-truth local & CI verification gate for chefgroep-commander.
-// Shared across .githooks/pre-push, scripts/prepush.mjs, npm run ci:local,
-// and .github/workflows/ci.yml (quality and security jobs).
+// Shared across .githooks/pre-commit (via scripts/ci-local.sh), npm run ci-local,
+// npm run ci:local, and .github/workflows/ci.yml (quality and security jobs).
 // Fail-closed by design: no bypass or skip flags.
 import { spawnSync } from 'node:child_process';
 import {
@@ -11,17 +11,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  renameSync,
-  writeFileSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ZERO_SHA = '0'.repeat(40);
-export const STAMP_VERSION = 1;
-export const STAMP_FILENAME = 'ci-local-stamp.json';
-export const VALID_PROFILES = Object.freeze(['all', 'prepush', 'quality', 'security']);
+export const VALID_PROFILES = Object.freeze(['full', 'all', 'prepush', 'quality', 'security']);
 export const PINNED_VERSIONS = Object.freeze({
   actionlint: '1.7.11',
   gitleaks: '8.24.2',
@@ -95,12 +91,12 @@ function normalizeRemotePres(remotePre) {
 }
 
 export function pushedRemoteSha({
-  profile = 'prepush',
+  profile = 'full',
   env = process.env,
   isTTY = process.stdin.isTTY,
   readStdin = () => readFileSync(0, 'utf8'),
 } = {}) {
-  if (profile !== 'prepush' || env?.CI_LOCAL_HOOK !== 'pre-push' || isTTY) {
+  if (!['full', 'prepush', 'all'].includes(profile) || env?.CI_LOCAL_HOOK !== 'pre-push' || isTTY) {
     return [];
   }
   try {
@@ -122,8 +118,7 @@ function defaultRun(cmd, args, options = {}) {
 }
 
 export function parseArgs(argv = []) {
-  let profile = 'all';
-  let noStamp = false;
+  let profile = 'full';
   let remotePre = null;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -131,7 +126,9 @@ export function parseArgs(argv = []) {
     if (arg === '--profile') {
       const next = argv[i + 1];
       if (!next || next.startsWith('-')) {
-        return { error: 'missing value for --profile (expected: all|prepush|quality|security)' };
+        return {
+          error: `missing value for --profile (expected: ${VALID_PROFILES.join('|')})`,
+        };
       }
       profile = next;
       i += 1;
@@ -143,10 +140,6 @@ export function parseArgs(argv = []) {
     }
     if (arg === '--all') {
       profile = 'all';
-      continue;
-    }
-    if (arg === '--no-stamp') {
-      noStamp = true;
       continue;
     }
     if (arg === '--pre') {
@@ -168,7 +161,7 @@ export function parseArgs(argv = []) {
       error: `unsupported profile "${profile}" (expected: ${VALID_PROFILES.join('|')})`,
     };
   }
-  return { profile, noStamp, remotePre };
+  return { profile, remotePre };
 }
 
 export function listWorkflowFiles(root = DEFAULT_ROOT) {
@@ -198,81 +191,6 @@ export function listShellScripts(root = DEFAULT_ROOT, dirs = ['scripts', 'deploy
   return found.sort();
 }
 
-export function checkCleanWorktree({ cwd = DEFAULT_ROOT, env = undefined, run = defaultRun } = {}) {
-  const status = run('git', ['status', '--porcelain'], env ? { cwd, env } : { cwd });
-  if (status.status !== 0) {
-    return {
-      ok: false,
-      detail: `git status failed: ${(status.stderr || status.stdout || '').trim()}`,
-    };
-  }
-  const dirty = String(status.stdout || '')
-    .split('\n')
-    .filter(Boolean);
-  if (dirty.length > 0) {
-    return {
-      ok: false,
-      dirty,
-      detail: `dirty worktree (${dirty.length} uncommitted/untracked path(s)); commit or stash changes before pushing`,
-    };
-  }
-  return { ok: true, dirty: [] };
-}
-
-export function getGitState({ cwd = DEFAULT_ROOT, env = undefined, run = defaultRun } = {}) {
-  const opts = env ? { cwd, env } : { cwd };
-  const gitDirRes = run('git', ['rev-parse', '--git-dir'], opts);
-  const headRes = run('git', ['rev-parse', 'HEAD'], opts);
-  const treeRes = run('git', ['rev-parse', 'HEAD^{tree}'], opts);
-  if (gitDirRes.status !== 0 || headRes.status !== 0 || treeRes.status !== 0) {
-    return null;
-  }
-  const rawGitDir = gitDirRes.stdout.trim();
-  const gitDir = path.isAbsolute(rawGitDir) ? rawGitDir : path.resolve(cwd, rawGitDir);
-  return {
-    gitDir,
-    head: headRes.stdout.trim(),
-    tree: treeRes.stdout.trim(),
-  };
-}
-
-export function readTreeStamp(gitDir) {
-  const stampPath = path.join(gitDir, STAMP_FILENAME);
-  if (!existsSync(stampPath)) return null;
-  try {
-    const parsed = JSON.parse(readFileSync(stampPath, 'utf8'));
-    if (
-      parsed?.version !== STAMP_VERSION ||
-      parsed?.ok !== true ||
-      typeof parsed?.tree !== 'string' ||
-      !/^[0-9a-f]{40}$/.test(parsed.tree) ||
-      typeof parsed?.head !== 'string' ||
-      !/^[0-9a-f]{40}$/.test(parsed.head)
-    ) {
-      return null;
-    }
-    return parsed;
-  } catch (err) {
-    return err ? null : null;
-  }
-}
-
-export function writeTreeStamp(gitDir, { tree, head, profile }) {
-  const stampPath = path.join(gitDir, STAMP_FILENAME);
-  const tmpPath = path.join(gitDir, `${STAMP_FILENAME}.${process.pid}.tmp`);
-  const payload = {
-    version: STAMP_VERSION,
-    ok: true,
-    profile,
-    tree,
-    head,
-    verifiedAt: new Date().toISOString(),
-  };
-  writeFileSync(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
-  renameSync(tmpPath, stampPath);
-  return payload;
-}
-
 function checkPinnedTool(tool, args, expectedVersion, { cwd, env, run }) {
   const res = run(tool, args, { cwd, env });
   const found = res.status === 0 ? parseToolVersion(tool, res.stdout) : null;
@@ -291,9 +209,10 @@ export function preflightTools(
   } = {}
 ) {
   const problems = [];
-  const needsQuality = profile === 'quality' || profile === 'prepush' || profile === 'all';
-  const needsSecurity = profile === 'security' || profile === 'prepush' || profile === 'all';
-  const needsTests = profile === 'prepush' || profile === 'all';
+  const isFullProfile = profile === 'full' || profile === 'prepush' || profile === 'all';
+  const needsQuality = profile === 'quality' || isFullProfile;
+  const needsSecurity = profile === 'security' || isFullProfile;
+  const needsTests = isFullProfile;
 
   if (!nodeSatisfies(nodeVersion)) {
     problems.push(
@@ -613,61 +532,13 @@ export function runCiLocal({
   }
 
   const profile = forcedProfile || parsed.profile;
-  const isLocalFullGate = profile === 'prepush' || profile === 'all';
+  const isLocalFullGate = profile === 'full' || profile === 'prepush' || profile === 'all';
   const isolatedGateEnv = testEnv(env);
   const remotePres = normalizeRemotePres(
     explicitRemotePre !== undefined
       ? explicitRemotePre
       : parsed.remotePre || pushedRemoteSha({ profile, env })
   );
-
-  let gitState = null;
-  if (isLocalFullGate) {
-    const clean = checkCleanWorktree({ cwd, env: isolatedGateEnv, run });
-    if (!clean.ok) {
-      log(`ci-local: worktree/dirty -> ${clean.detail}`);
-      recordFailures([{ class: 'worktree/dirty', detail: clean.detail }], {
-        cwd,
-        env: isolatedGateEnv,
-        run,
-      });
-      return 1;
-    }
-
-    gitState = getGitState({ cwd, env: isolatedGateEnv, run });
-    if (gitState && !parsed.noStamp) {
-      const stamp = readTreeStamp(gitState.gitDir);
-      if (stamp && stamp.tree === gitState.tree && stamp.head === gitState.head) {
-        for (const preSha of remotePres) {
-          log(
-            `ci-local: quality/merge-integrity -> node scripts/check-merge-integrity.mjs --pre ${preSha}`
-          );
-          const mergeRes = run('node', ['scripts/check-merge-integrity.mjs', '--pre', preSha], {
-            cwd,
-            env: isolatedGateEnv,
-            stdio,
-          });
-          if (mergeRes.status !== 0) {
-            recordFailures(
-              [
-                {
-                  class: 'quality/merge-integrity',
-                  detail: `merge-integrity failed on stamped tree (--pre ${preSha})`,
-                },
-              ],
-              { cwd, env: isolatedGateEnv, run }
-            );
-            log('ci-local: FAILED quality/merge-integrity');
-            return 1;
-          }
-        }
-        log(
-          `ci-local: verified clean tree ${gitState.tree} via stamp (verifiedAt=${stamp.verifiedAt})`
-        );
-        return 0;
-      }
-    }
-  }
 
   const problems = preflightTools(profile, { run, env: isolatedGateEnv, cwd });
   if (problems.length > 0) {
@@ -729,14 +600,6 @@ export function runCiLocal({
       `ci-local: FAILED ${failed.map((item) => item.class).join(', ')} (same classes CI would reject)`
     );
     return 1;
-  }
-
-  if (isLocalFullGate && gitState && !parsed.noStamp) {
-    writeTreeStamp(gitState.gitDir, {
-      tree: gitState.tree,
-      head: gitState.head,
-      profile,
-    });
   }
 
   log(`ci-local: ok (${profile})`);

@@ -15,7 +15,12 @@ function readWorkflow(file) {
 }
 
 test('PR workflows never mount docker socket or request elevated host permissions', () => {
-  const prWorkflows = ['ci.yml', 'codeql.yml', 'release-publication-probe.yml'];
+  const prWorkflows = [
+    'ci.yml',
+    'codeql.yml',
+    'release-publication-probe.yml',
+    'verify-githooks-kit.yml',
+  ];
   for (const file of prWorkflows) {
     const content = readWorkflow(file);
     // Docker daemon socket must never be mounted or bound
@@ -38,6 +43,10 @@ test('PR workflows never mount docker socket or request elevated host permission
       `${file} must not reference publisher credentials`
     );
   }
+  const verifyKit = readWorkflow('verify-githooks-kit.yml');
+  assert.match(verifyKit, /commander-ci-ephemeral/);
+  assert.match(verifyKit, /commander-ci-oci/);
+  assert.doesNotMatch(verifyKit, /ubuntu-latest/);
 });
 
 test('release artifact workflow strictly separates build from trusted publish', () => {

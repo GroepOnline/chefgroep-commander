@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "6214c64188e0816d1918fbd2bba3fa2119663a3422b5d61fc5ba7b46209df328",
+  "input_sha256": "7025b9d5252c1ab32dd1bb2053b12b758145a8346f56ac5cc442e8367d7b12eb",
   "source_files": 178,
-  "test_files": 237,
+  "test_files": 236,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -795,14 +795,6 @@
       "label": "ci/precommit-hook.test.mjs",
       "kind": "test",
       "source": "tests/ci/precommit-hook.test.mjs",
-      "detail": "Direct-source imports only; no inferred coverage from filename.",
-      "status": "source-verified"
-    },
-    {
-      "id": "test:tests/ci/prepush.test.mjs",
-      "label": "ci/prepush.test.mjs",
-      "kind": "test",
-      "source": "tests/ci/prepush.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

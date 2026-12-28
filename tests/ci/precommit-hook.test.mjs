@@ -61,7 +61,7 @@ test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks con
   const commitMsgHook = fs.readFileSync(COMMIT_MSG, 'utf8');
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.verify-gate.json'), 'utf8'));
   const wrapper = fs.readFileSync(path.join(ROOT, manifest.wrapper), 'utf8');
-  const gate = fs.readFileSync(path.join(ROOT, 'scripts/prepush.mjs'), 'utf8');
+  const ciLocalSh = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.sh'), 'utf8');
   const ciLocal = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.mjs'), 'utf8');
   const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 
@@ -73,8 +73,10 @@ test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks con
   assert.match(wrapper, /^GATE_CMD=\(bash scripts\/ci-local\.sh\)$/m);
   assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
   assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
-  assert.match(gate, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
+  assert.match(ciLocalSh, /^node scripts\/ci-local\.mjs --profile full "\$@"\s*$/m);
+  assert.doesNotMatch(ciLocalSh, /scripts\/prepush\.mjs/);
   assert.match(ciLocal, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
+  assert.doesNotMatch(ciLocal, /ci-local-stamp\.json/);
   assert.match(ci, /node scripts\/ci-local\.mjs --profile quality/);
   assert.match(ci, /node scripts\/ci-local\.mjs --profile security/);
   assert.doesNotMatch(pushHook, /^npm run lint$/m, 'avoid running the same lint gate twice');
@@ -90,7 +92,8 @@ test('githooks are executable and ci-local/prepare scripts are wired in package.
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   assert.equal(pkg.scripts.prepare, 'bash scripts/install-hooks.sh');
   assert.equal(pkg.scripts['ci-local'], 'bash scripts/ci-local.sh');
-  assert.equal(pkg.scripts['ci:local'], 'node scripts/ci-local.mjs');
+  assert.equal(pkg.scripts['ci:local'], 'node scripts/ci-local.mjs --profile full');
+  assert.equal(pkg.scripts.prepush, 'bash scripts/ci-local.sh');
 });
 
 test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {
