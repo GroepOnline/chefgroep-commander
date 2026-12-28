@@ -103,8 +103,8 @@ jobs:
         with:
           node-version: '22.23.2'
       - name: Initialize CodeQL
-        # github/codeql-action/init@v4.39.6
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3
+        # github/codeql-action/init@v4.39.7
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -118,8 +118,8 @@ jobs:
             paths-ignore:
               - vendor
       - name: Perform CodeQL Analysis
-        # github/codeql-action/analyze@v4.39.6
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3
+        # github/codeql-action/analyze@v4.39.7
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           category: '/language:${{ matrix.language }}'
           ram: 3072
@@ -139,8 +139,8 @@ jobs:
       # fall back to 7-day SARIF workflow artifacts without failing the job.
       - name: Upload SARIF to code scanning
         if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'
-        # github/codeql-action/upload-sarif@v4.39.6
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3
+        # github/codeql-action/upload-sarif@v4.39.7
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           sarif_file: sarif-${{ matrix.language }}
           category: '/language:${{ matrix.language }}'

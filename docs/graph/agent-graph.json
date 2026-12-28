@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "0597d558fdd221fba1ee26572f0a8249a7895a9e3e778e666cf559cf33b7f453",
+  "input_sha256": "1b1711e2cbc0e7a1da571c3f35f0e8aaa44d4f2f27d09e5ecf91d48879ff4741",
   "source_files": 178,
-  "test_files": 237,
+  "test_files": 238,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1731,6 +1731,14 @@
       "label": "ingress/mcp-cloudflare.test.mjs",
       "kind": "test",
       "source": "tests/ingress/mcp-cloudflare.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ingress/openai-cli-security.test.mjs",
+      "label": "ingress/openai-cli-security.test.mjs",
+      "kind": "test",
+      "source": "tests/ingress/openai-cli-security.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -5113,6 +5121,18 @@
         {
           "path": "tests/ingress/mcp-cloudflare.test.mjs",
           "line": 13
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/openai-cli-security.test.mjs",
+      "to": "module:packages/ingress-openai-tunnel",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/openai-cli-security.test.mjs",
+          "line": 7
         }
       ]
     },
