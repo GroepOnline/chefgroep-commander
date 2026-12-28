@@ -231,6 +231,16 @@ test('does not flag CodeQL action text inside a run script', () => {
   assert.deepEqual(validateWorkflow(text), []);
 });
 
+test('does not flag CodeQL action text inside a step name', () => {
+  const text = wf(
+    [
+      '      - name: Verify github/codeql-action/upload-sarif@v4 gate',
+      '        run: echo ok',
+    ].join('\n') + '\n'
+  );
+  assert.deepEqual(validateWorkflow(text), []);
+});
+
 test('reports a CodeQL action reference outside a step uses field', () => {
   const text = 'jobs:\n  scan:\n    uses: github/codeql-action/upload-sarif@v4\n';
   assert.match(validateWorkflow(text).join('\n'), unverifiable);

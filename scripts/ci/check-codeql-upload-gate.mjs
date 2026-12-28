@@ -44,11 +44,12 @@ function checkStep(step, label, file, problems) {
 // Every CodeQL action reference must sit in a jobs.<id>.steps[].uses field,
 // where it is validated. A reference anywhere else (a misplaced key, a
 // reusable-workflow `uses`, a template block) cannot be proven safe and is
-// reported instead of ignored. Step `run:` scripts are shell text, not actions.
+// reported instead of ignored. Step `run:` scripts and `name:` labels are
+// non-action text.
 function walk(node, trail, file, problems) {
   if (typeof node === 'string') {
     if (!codeqlAction.test(node)) return;
-    if (stepPath(trail) && trail[4] === 'run') return;
+    if (stepPath(trail) && (trail[4] === 'run' || trail[4] === 'name')) return;
     if (!(stepPath(trail) && trail[4] === 'uses')) {
       problems.push(file + ': unverifiable CodeQL action reference at ' + trail.join('.'));
     }
