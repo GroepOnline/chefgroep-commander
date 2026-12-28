@@ -170,4 +170,24 @@ test('interactive file embeds exactly the same JSON and ships without remote scr
   for (const id of ['mode', 'search', 'edgeFilters', 'depth', 'detail', 'zoomIn', 'zoomOut'])
     assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /documented-only/);
+  // WCAG 2.2 semantics, structure, focus, and non-text contrast regressions
+  assert.match(html, /<a class="skip-link" href="#main-content">/);
+  assert.match(html, /<main id="main-content" tabindex="-1">/);
+  assert.match(html, /<h2 id="viewTitle">/);
+  assert.doesNotMatch(html, /<strong id="viewTitle">/);
+  assert.match(html, /<div class="viewport" id="viewport" role="region" tabindex="0"/);
+  assert.match(html, /<svg id="graphSvg"[^>]*role="group"/);
+  assert.doesNotMatch(html, /<svg id="graphSvg"[^>]*role="img"/);
+  assert.match(html, /<label for="depth">[^<]*<\/label><output id="depthLabel"/);
+  assert.doesNotMatch(html, /<label for="depth">[^<]*<output id="depthLabel"/);
+  assert.match(html, /<div id="detail" tabindex="-1" aria-live="polite">/);
+  assert.doesNotMatch(html, /'aria-label':`\$\{n\.label\}, \$\{n\.kind\}`/);
+  assert.match(html, /b\.dataset\.node=n\.id/);
+  assert.match(html, /focus\(\{preventScroll:true\}\)/);
+  assert.match(html, /a:focus-visible,#viewport:focus-visible,\[tabindex="-1"\]:focus-visible/);
+  assert.match(html, /@media\(prefers-reduced-motion:reduce\)/);
+  assert.match(html, /--line:#5e7896/);
+  assert.match(html, /border:1px solid #7f9ec2/);
+  assert.match(html, /\.edge\{stroke:#7598bd;[^}]*opacity:\.85/);
+  assert.match(html, /fill:'#7598bd'/);
 });
