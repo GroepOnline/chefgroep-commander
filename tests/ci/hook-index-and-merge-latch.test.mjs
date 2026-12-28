@@ -53,7 +53,7 @@ function setupPreCommitFixture(t) {
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const { git, env } = initDisposableRepo(dir);
 
-  const traceFile = path.join(dir, '.local-verify-trace.json');
+  const traceFile = path.join(dir, '.ci-local-trace.json');
   const copyRel = (rel, executable = false) => {
     const dst = path.join(dir, rel);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
@@ -71,10 +71,9 @@ function setupPreCommitFixture(t) {
   copyRel('scripts/install-hooks.sh', true);
   copyRel('scripts/check_staged_token_limits.py');
   copyRel('scripts/ci-local.sh', true);
-  copyRel('scripts/prepush.mjs', true);
   copyRel('scripts/check-merge-integrity.mjs', true);
 
-  // Stub unrelated repo checks so the fixture exercises the real hook + prepush + local-verify selection.
+  // Stub unrelated repo checks so the fixture exercises the real hook + ci-local.sh + index forwarding.
   writeFile(
     path.join(dir, 'package.json'),
     JSON.stringify(
@@ -109,12 +108,27 @@ function setupPreCommitFixture(t) {
   }
   writeFile(path.join(dir, 'scripts/scan_secrets.py'), 'import sys\nsys.exit(0)\n');
 
-  // Spy local-verify.mjs records selected test arguments and verifies GIT_* isolation.
+  // Spy ci-local.mjs records forwarded CLI args, staged files in the forwarded commit index, and GIT_* isolation.
   writeFile(
-    path.join(dir, 'scripts/local-verify.mjs'),
-    `import fs from 'node:fs';
+    path.join(dir, 'scripts/ci-local.mjs'),
+    `import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+const argv = process.argv.slice(2);
+const idxFlag = argv.indexOf('--index-file');
+const indexFile = idxFlag >= 0 ? argv[idxFlag + 1] : null;
+let stagedFiles = null;
+if (indexFile) {
+  stagedFiles = execFileSync('git', ['diff', '--name-only', '--cached', 'HEAD'], {
+    encoding: 'utf8',
+    env: { ...process.env, GIT_INDEX_FILE: indexFile },
+  })
+    .split('\\n')
+    .filter(Boolean);
+}
 const payload = {
-  argv: process.argv.slice(2),
+  argv,
+  indexFile,
+  stagedFiles,
   gitEnv: {
     GIT_DIR: process.env.GIT_DIR ?? null,
     GIT_WORK_TREE: process.env.GIT_WORK_TREE ?? null,
@@ -123,10 +137,11 @@ const payload = {
   },
 };
 fs.writeFileSync(${JSON.stringify(traceFile)}, JSON.stringify(payload, null, 2));
+console.error('ci-local: ok (full)');
 `
   );
 
-  // Two packages with distinct focused test suites.
+  // Two packages with distinct files to verify partial/all commit index forwarding.
   writeFile(path.join(dir, 'packages/files/src/a.js'), 'export const a = 1;\n');
   writeFile(path.join(dir, 'tests/files/a.test.mjs'), 'export const ok = true;\n');
   writeFile(path.join(dir, 'packages/gateway/src/b.mjs'), 'export const b = 1;\n');
@@ -149,7 +164,7 @@ fs.writeFileSync(${JSON.stringify(traceFile)}, JSON.stringify(payload, null, 2))
   return { dir, git, env, traceFile };
 }
 
-test('git commit --only selects focused tests from the temporary commit index and isolates GIT_* vars', (t) => {
+test('git commit --only forwards the temporary commit index to ci-local.mjs and isolates GIT_* vars', (t) => {
   const { dir, git, env, traceFile } = setupPreCommitFixture(t);
 
   // Stage file A in .git/index, then modify file B in worktree and commit ONLY file B.
@@ -167,12 +182,14 @@ test('git commit --only selects focused tests from the temporary commit index an
     }
   );
 
-  assert.ok(fs.existsSync(traceFile), 'local-verify.mjs must run during pre-commit');
+  assert.ok(fs.existsSync(traceFile), 'ci-local.mjs must run during pre-commit');
   const trace = JSON.parse(fs.readFileSync(traceFile, 'utf8'));
+  assert.deepEqual(trace.argv.slice(0, 2), ['--profile', 'full']);
+  assert.ok(trace.indexFile, 'pre-commit must forward --index-file to ci-local.mjs');
   assert.deepEqual(
-    trace.argv,
-    ['tests/gateway/b.test.mjs'],
-    'focused tests must match file B from the --only temporary index, not staged file A'
+    trace.stagedFiles,
+    ['packages/gateway/src/b.mjs'],
+    'forwarded commit index must match file B from --only, not staged file A'
   );
   assert.deepEqual(trace.gitEnv, {
     GIT_DIR: null,
@@ -182,7 +199,7 @@ test('git commit --only selects focused tests from the temporary commit index an
   });
 });
 
-test('git commit -a selects focused tests from the temporary commit index and stamps the verified tree', (t) => {
+test('git commit -a forwards the temporary commit index to ci-local.mjs and stamps the verified tree', (t) => {
   const { dir, git, env, traceFile } = setupPreCommitFixture(t);
 
   // Modify tracked file B without staging it, then commit with `git commit -a`.
@@ -196,7 +213,8 @@ test('git commit -a selects focused tests from the temporary commit index and st
   assert.equal(commitRes.status, 0, `${commitRes.stdout}\n${commitRes.stderr}`);
 
   const trace = JSON.parse(fs.readFileSync(traceFile, 'utf8'));
-  assert.deepEqual(trace.argv, ['tests/gateway/b.test.mjs']);
+  assert.deepEqual(trace.argv.slice(0, 2), ['--profile', 'full']);
+  assert.deepEqual(trace.stagedFiles, ['packages/gateway/src/b.mjs']);
   assert.deepEqual(trace.gitEnv, {
     GIT_DIR: null,
     GIT_WORK_TREE: null,
@@ -215,17 +233,17 @@ test('git commit -a selects focused tests from the temporary commit index and st
   );
 });
 
-test('ci-local.sh guards empty prepush_args expansion and succeeds with no arguments or index file', (t) => {
+test('ci-local.sh guards empty array expansion and succeeds with no arguments or index file', (t) => {
   const ciLocalSrc = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.sh'), 'utf8');
   assert.doesNotMatch(
     ciLocalSrc,
-    /\$\{#prepush_args\[@\]\}/,
-    'scripts/ci-local.sh must not expand ${#prepush_args[@]} under set -u (fails on Bash < 4.4 when empty)'
+    /\$\{#(?:ci_local|prepush)_args\[@\]\}/,
+    'scripts/ci-local.sh must not expand ${#*_args[@]} under set -u (fails on Bash < 4.4 when empty)'
   );
   assert.match(
     ciLocalSrc,
-    /if\s+\[\[\s+"\$#"\s+-gt\s+0\s+\|\|\s+-n\s+"\$commit_index_file"\s+\]\];\s+then/,
-    'scripts/ci-local.sh must guard empty prepush_args expansion using $# and $commit_index_file for Bash < 4.4'
+    /ci_local_args=\(--profile full\)/,
+    'scripts/ci-local.sh must initialize ci_local_args non-empty with --profile full'
   );
 
   const { dir, git, env, traceFile } = setupPreCommitFixture(t);
@@ -238,10 +256,13 @@ test('ci-local.sh guards empty prepush_args expansion and succeeds with no argum
     encoding: 'utf8',
   });
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
-  assert.match(res.stderr, /prepush: ok/);
-  assert.ok(fs.existsSync(traceFile), 'ci-local.sh should run prepush.mjs with no arguments');
+  assert.match(res.stderr, /ci-local: ok \(full\)/);
+  assert.ok(
+    fs.existsSync(traceFile),
+    'ci-local.sh should run ci-local.mjs with no extra arguments'
+  );
   const trace = JSON.parse(fs.readFileSync(traceFile, 'utf8'));
-  assert.deepEqual(trace.argv, ['tests/gateway/b.test.mjs']);
+  assert.deepEqual(trace.argv, ['--profile', 'full']);
 });
 
 function setupPrePushFixture(t) {
