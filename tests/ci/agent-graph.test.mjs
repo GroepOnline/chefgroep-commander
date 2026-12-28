@@ -182,7 +182,34 @@ test('interactive file embeds exactly the same JSON and ships without remote scr
   assert.match(html, /<label for="depth">[^<]*<\/label><output id="depthLabel"/);
   assert.doesNotMatch(html, /<label for="depth">[^<]*<output id="depthLabel"/);
   assert.match(html, /<div id="detail" tabindex="-1" aria-live="polite">/);
-  assert.match(html, /@media\(prefers-reduced-motion:reduce\)/);
+  const styleCss = extractTagContent(html, 'style');
+  assert.ok(styleCss, 'inline stylesheet present');
+  const reducedMotionMatch = styleCss.match(
+    /@media\(\s*prefers-reduced-motion:\s*reduce\s*\)\{\s*([^{}]+)\{([^}]*)\}\s*\}/
+  );
+  assert.ok(reducedMotionMatch, 'prefers-reduced-motion media block with rule body present');
+  assert.match(reducedMotionMatch[1], /\*/, 'reduced-motion rule targets all elements');
+  const reducedMotionDecls = reducedMotionMatch[2];
+  assert.match(
+    reducedMotionDecls,
+    /\banimation-duration:\s*(?:0(?:\.0+)?m?s|\.01ms)\s*!important|\banimation:\s*none\b/,
+    'reduced-motion block disables animations'
+  );
+  assert.match(
+    reducedMotionDecls,
+    /\banimation-iteration-count:\s*1\s*!important/,
+    'reduced-motion block caps animation iterations'
+  );
+  assert.match(
+    reducedMotionDecls,
+    /\btransition-duration:\s*(?:0(?:\.0+)?m?s|\.01ms)\s*!important|\btransition:\s*none\b/,
+    'reduced-motion block disables transitions'
+  );
+  assert.match(
+    reducedMotionDecls,
+    /\bscroll-behavior:\s*auto\s*!important/,
+    'reduced-motion block disables smooth scrolling'
+  );
 });
 
 function parseHexRgb(hex) {
