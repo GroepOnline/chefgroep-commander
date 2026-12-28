@@ -57,6 +57,9 @@ test('apply downloads pinned asset bytes, checks digest and removes staging (moc
     const digest = createHash('sha256').update(data).digest('hex');
     fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh
 printf '%s\\n' "$*" >> "$COMMANDER_GH_LOG"
+if [ "$1" = "attestation" ] && [ "$2" = "verify" ]; then
+  exit "\${COMMANDER_ATTEST_EXIT:-0}"
+fi
 for arg in "$@"; do output="$arg"; done
 case "$*" in
   *release.tar.gz.sha256*) printf '%s  release.tar.gz\\n' "$COMMANDER_DIGEST" > "$output" ;;
@@ -79,13 +82,29 @@ esac
     });
     assert.equal(r.status, 0, r.stderr);
     const calls = fs.readFileSync(audit, 'utf8').trim().split('\n');
-    assert.equal(calls.length, 2);
-    assert.ok(calls.every((call) => call.includes('release download v0.2.5')));
+    assert.equal(calls.length, 3);
+    assert.ok(calls.slice(0, 2).every((call) => call.includes('release download v0.2.5')));
     assert.match(calls[0], /-p release\.tar\.gz -O/);
     assert.match(calls[1], /-p release\.tar\.gz\.sha256 -O/);
+    assert.match(calls[2], /^attestation verify /);
+    assert.match(calls[2], /--repo GroepOnline\/chefgroep-commander/);
+    assert.match(calls[2], /--signer-workflow GroepOnline\/chefgroep-commander\/\.github\/workflows\/release-artifact\.yml/);
+    assert.match(calls[2], /--cert-oidc-issuer https:\/\/token\.actions\.githubusercontent\.com\/groepteam/);
     const staged = fs.readFileSync(receipt, 'utf8').trim().replace('--artifact=', '');
     assert.equal(fs.existsSync(staged), false, 'staging was not cleaned after install');
     fs.rmSync(receipt);
+    fs.writeFileSync(audit, '');
+    const unattested = spawnSync('bash', [shell, '--apply', '--confirm'], {
+      encoding: 'utf8', timeout: 5000,
+      env: { PATH: `${dir}:/usr/bin:/bin`, COMMANDER_FAKE_JSON: json,
+        COMMANDER_DIGEST: digest, COMMANDER_ARCHIVE: data, COMMANDER_ATTEST_EXIT: '1',
+        COMMANDER_INSTALL_RECEIPT: receipt, COMMANDER_GH_LOG: audit },
+    });
+    assert.equal(unattested.status, 1);
+    assert.match(unattested.stderr, /attestation verification failed/);
+    assert.equal(fs.existsSync(receipt), false, 'installer invoked on unattested artifact');
+    const unattestedStage = fs.readFileSync(audit, 'utf8').match(/-O (\S+)\/release\.tar\.gz/)[1];
+    assert.equal(fs.existsSync(unattestedStage), false, 'staging survived attestation failure');
     fs.writeFileSync(audit, '');
     const tampered = spawnSync('bash', [shell, '--apply', '--confirm'], {
       encoding: 'utf8', timeout: 5000,

@@ -65,6 +65,11 @@ EXPECTED="$(awk '{print $1}' "$STAGE/release.tar.gz.sha256")"
 [[ "$EXPECTED" =~ ^[0-9a-fA-F]{64}$ ]] || { echo "invalid sidecar digest" >&2; exit 1; }
 ACTUAL="$(sha256sum "$STAGE/release.tar.gz" | awk '{print $1}')"
 [[ "${ACTUAL,,}" == "${EXPECTED,,}" ]] || { echo "downloaded artifact sha256 mismatch" >&2; exit 1; }
+gh attestation verify "$STAGE/release.tar.gz" \
+  --repo GroepOnline/chefgroep-commander \
+  --signer-workflow GroepOnline/chefgroep-commander/.github/workflows/release-artifact.yml \
+  --cert-oidc-issuer https://token.actions.githubusercontent.com/groepteam \
+  >/dev/null || { echo "downloaded artifact attestation verification failed" >&2; exit 1; }
 
 "$SCRIPT_DIR/install-artifact.sh" \
   --artifact="$STAGE/release.tar.gz" \
