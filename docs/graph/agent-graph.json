@@ -1,8 +1,8 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "5b0dbb5d2d4c70c9c9d6bdf5130f81f8ac8275cbfc91322144076bc1f3383d85",
-  "source_files": 178,
+  "input_sha256": "c0dacc6d836968e7fdbeac4c1dba82669cb8c86d99398c9ebdd233e18b425985",
+  "source_files": 179,
   "test_files": 239,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
@@ -4213,6 +4213,18 @@
       ]
     },
     {
+      "from": "test:tests/gateway/app-bridge-lifecycle.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/app-bridge-lifecycle.test.mjs",
+          "line": 5
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/app-surface.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -4221,6 +4233,18 @@
         {
           "path": "tests/gateway/app-surface.test.mjs",
           "line": 7
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/app-widget.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/app-widget.test.mjs",
+          "line": 4
         }
       ]
     },
@@ -4665,6 +4689,18 @@
         {
           "path": "tests/gateway/operator-web-origin.test.mjs",
           "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/operator-web.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/operator-web.test.mjs",
+          "line": 23
         }
       ]
     },

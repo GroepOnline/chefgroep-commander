@@ -1,321 +1,94 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Commander devices</title>
-    <style>
-      :root {
-        color-scheme: light dark;
-        font: 14px/1.5 var(--font-sans, system-ui, sans-serif);
-        color: var(--color-text-primary, light-dark(#202522, #e8eeea));
-        background: var(--color-background-primary, light-dark(#fafbf9, #191d1a));
+<style>
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  th,
+  td {
+    text-align: left;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--color-border-secondary, light-dark(#dce4de, #3d4940));
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  th {
+    color: var(--color-text-secondary, light-dark(#626e66, #a2afa6));
+    font-weight: 600;
+  }
+  @media (max-width: 480px) {
+    th,
+    td {
+      padding: 8px 4px;
+    }
+  }
+</style>
+<section id="devices-section" aria-label="Known Commander devices" hidden>
+  <table>
+    <caption class="sr-only">Known Commander devices</caption>
+    <thead>
+      <tr>
+        <th scope="col">Device ID</th>
+        <th scope="col">Eligibility</th>
+        <th scope="col">Health</th>
+      </tr>
+    </thead>
+    <tbody id="devices-body"></tbody>
+  </table>
+</section>
+<script>
+  const bridge = createMcpUiBridge({
+    appName: 'commander-devices',
+    messages: {
+      loading: 'Loading Commander devices…',
+      cancelled: 'Device inventory load was cancelled.',
+      refreshing: 'Refreshing Commander devices…',
+      refreshFailed: 'Refresh failed. The displayed inventory may be out of date.',
+      connectFailed:
+        'The devices view could not connect. The tool result remains available in the conversation.',
+    },
+    refreshRequest: () => ({
+      name: 'machine.devices',
+      arguments: {},
+    }),
+    onResult: (result) => {
+      if (bridge.isDisposed()) return;
+      const value = result?.structuredContent;
+      if (result?.isError || !Array.isArray(value?.devices)) {
+        bridge.status('Could not load Commander device inventory.', true);
+        bridge.reportSize();
+        return;
       }
-      :root[data-theme='light'] {
-        color-scheme: light;
-      }
-      :root[data-theme='dark'] {
-        color-scheme: dark;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        padding: calc(20px + max(env(safe-area-inset-top, 0px), var(--commander-safe-top, 0px)))
-          calc(20px + max(env(safe-area-inset-right, 0px), var(--commander-safe-right, 0px)))
-          calc(20px + max(env(safe-area-inset-bottom, 0px), var(--commander-safe-bottom, 0px)))
-          calc(20px + max(env(safe-area-inset-left, 0px), var(--commander-safe-left, 0px)));
-      }
-      header {
-        display: flex;
-        align-items: start;
-        justify-content: space-between;
-        gap: 16px;
-      }
-      h1 {
-        font-size: 18px;
-        line-height: 1.3;
-        margin: 0;
-        font-weight: 650;
-      }
-      p {
-        margin: 6px 0 16px;
-      }
-      #status {
-        color: var(--color-text-secondary, light-dark(#4a6254, #a5c3af));
-      }
-      #status[data-error='true'] {
-        color: var(--color-text-danger, light-dark(#9b2929, #ffa7a7));
-      }
-      button {
-        font: inherit;
-        font-weight: 600;
-        color: inherit;
-        background: transparent;
-        border: 1px solid var(--color-border-primary, light-dark(#6f8076, #85968b));
-        border-radius: 6px;
-        padding: 7px 12px;
-        cursor: pointer;
-      }
-      button:disabled {
-        opacity: 0.5;
-        cursor: default;
-      }
-      button:focus-visible {
-        outline: 3px solid var(--color-ring-primary, #4b9e70);
-        outline-offset: 3px;
-      }
-      table {
-        width: 100%;
-        border-collapse: collapse;
-        table-layout: fixed;
-      }
-      th,
-      td {
-        text-align: left;
-        padding: 8px 10px;
-        border-bottom: 1px solid var(--color-border-secondary, light-dark(#dce4de, #3d4940));
-        vertical-align: top;
-        overflow-wrap: anywhere;
-      }
-      th {
-        color: var(--color-text-secondary, light-dark(#626e66, #a2afa6));
-        font-weight: 600;
-      }
-      code {
-        font-size: 12px;
-      }
-      @media (max-width: 480px) {
-        th,
-        td {
-          padding: 8px 4px;
+      const tbody = bridge.get('devices-body');
+      if (tbody) {
+        tbody.textContent = '';
+        for (const device of value.devices) {
+          if (!device || typeof device !== 'object') continue;
+          const tr = document.createElement('tr');
+          const tdId = document.createElement('td');
+          const code = document.createElement('code');
+          code.textContent = String(device.device_id ?? '');
+          tdId.appendChild(code);
+          const tdElig = document.createElement('td');
+          tdElig.textContent = String(device.route_eligibility ?? 'unknown');
+          const tdHealth = document.createElement('td');
+          tdHealth.textContent = String(device.health ?? device.status ?? 'unknown');
+          tr.appendChild(tdId);
+          tr.appendChild(tdElig);
+          tr.appendChild(tdHealth);
+          tbody.appendChild(tr);
         }
       }
-      [hidden] {
-        display: none;
-      }
-    </style>
-  </head>
-  <body>
-    <header>
-      <h1>Commander devices</h1>
-      <button id="refresh" type="button" disabled>Refresh</button>
-    </header>
-    <p id="status" role="status" aria-live="polite">Waiting for gateway inventory…</p>
-    <section id="devices-section" aria-label="Known Commander devices" hidden>
-      <table>
-        <thead>
-          <tr>
-            <th>Device ID</th>
-            <th>Eligibility</th>
-            <th>Health</th>
-          </tr>
-        </thead>
-        <tbody id="devices-body"></tbody>
-      </table>
-    </section>
-    <script>
-      (() => {
-        const get = (id) => document.getElementById(id);
-        const pending = new Map();
-        let sequence = 0;
-        let ready = false;
-        let busy = false;
-        let canCallServerTools = false;
-        let disposed = false;
-        const protocolVersion = '2026-01-26';
-        function applyHostContext(ctx) {
-          if (!ctx || typeof ctx !== 'object') return;
-          const root = document.documentElement;
-          if (!root) return;
-          if (ctx.theme === 'light' || ctx.theme === 'dark') {
-            if (root.dataset) root.dataset.theme = ctx.theme;
-          }
-          const insets = ctx.safeAreaInsets;
-          if (insets && typeof insets === 'object' && root.style?.setProperty) {
-            for (const side of ['top', 'right', 'bottom', 'left']) {
-              const value = insets[side];
-              if (Number.isFinite(value) && value >= 0) {
-                root.style.setProperty(`--commander-safe-${side}`, `${Math.min(value, 4096)}px`);
-              }
-            }
-          }
-          const vars = ctx.styles?.variables;
-          if (vars && typeof vars === 'object' && root.style?.setProperty) {
-            for (const [key, val] of Object.entries(vars)) {
-              if (typeof key === 'string' && key.startsWith('--') && typeof val === 'string') {
-                root.style.setProperty(key, val);
-              }
-            }
-          }
-        }
-        function reportSize() {
-          const h = document.body?.scrollHeight;
-          if (ready && !disposed && typeof h === 'number' && h > 0) {
-            notify('ui/notifications/size-changed', { height: h });
-          }
-        }
-        function status(text, error = false) {
-          get('status').textContent = text;
-          get('status').dataset.error = String(error);
-        }
-        function controls() {
-          get('refresh').disabled = !ready || busy || !canCallServerTools;
-        }
-        function render(result) {
-          if (disposed) return;
-          const value = result?.structuredContent;
-          if (result?.isError || !Array.isArray(value?.devices)) {
-            status('Could not load Commander device inventory.', true);
-            reportSize();
-            return;
-          }
-          const tbody = get('devices-body');
-          if (tbody) {
-            tbody.textContent = '';
-            for (const device of value.devices) {
-              if (!device || typeof device !== 'object') continue;
-              const tr = document.createElement('tr');
-              const tdId = document.createElement('td');
-              const code = document.createElement('code');
-              code.textContent = String(device.device_id ?? '');
-              tdId.appendChild(code);
-              const tdElig = document.createElement('td');
-              tdElig.textContent = String(device.route_eligibility ?? 'unknown');
-              const tdHealth = document.createElement('td');
-              tdHealth.textContent = String(device.health ?? device.status ?? 'unknown');
-              tr.appendChild(tdId);
-              tr.appendChild(tdElig);
-              tr.appendChild(tdHealth);
-              tbody.appendChild(tr);
-            }
-          }
-          get('devices-section').hidden = false;
-          status(
-            `${value.devices.length} device(s) known to gateway. Choose an explicit device_id before executing.`
-          );
-          controls();
-          reportSize();
-        }
-        function notify(method, params) {
-          window.parent.postMessage({ jsonrpc: '2.0', method, params }, '*');
-        }
-        function request(method, params) {
-          if (disposed) return Promise.reject(new Error('Commander view closed'));
-          return new Promise((resolve, reject) => {
-            const id = ++sequence;
-            const timer = setTimeout(() => {
-              pending.delete(id);
-              reject(new Error('Host response timed out'));
-            }, 15000);
-            pending.set(id, { resolve, reject, timer });
-            window.parent.postMessage({ jsonrpc: '2.0', id, method, params }, '*');
-          });
-        }
-        function dispose() {
-          if (disposed) return;
-          disposed = true;
-          ready = false;
-          busy = false;
-          get('devices-section').hidden = true;
-          get('devices-body').textContent = '';
-          controls();
-          for (const item of pending.values()) {
-            clearTimeout(item.timer);
-            item.reject(new Error('Commander view closed'));
-          }
-          pending.clear();
-          window.removeEventListener('message', onHostMessage);
-          window.removeEventListener('pagehide', dispose);
-        }
-        function onHostMessage(event) {
-          if (disposed) return;
-          if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
-          const message = event.data;
-          if (message.method === 'ping' && message.id !== undefined) {
-            window.parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*');
-            return;
-          }
-          if (message.method === 'ui/resource-teardown' && message.id !== undefined) {
-            dispose();
-            window.parent.postMessage({ jsonrpc: '2.0', id: message.id, result: {} }, '*');
-            return;
-          }
-          // Host requests have independent IDs and must never resolve an app request.
-          const isResponse =
-            message.method === undefined &&
-            (Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error'));
-          const item = isResponse ? pending.get(message.id) : undefined;
-          if (item) {
-            clearTimeout(item.timer);
-            pending.delete(message.id);
-            if (Object.hasOwn(message, 'error')) item.reject(new Error('Commander request failed'));
-            else item.resolve(message.result);
-            return;
-          }
-          if (message.method === 'ui/notifications/tool-input') {
-            status('Loading Commander devices…');
-          } else if (message.method === 'ui/notifications/tool-cancelled') {
-            status('Device inventory load was cancelled.', true);
-          } else if (message.method === 'ui/notifications/host-context-changed') {
-            applyHostContext(message.params);
-            reportSize();
-          } else if (message.method === 'ui/notifications/tool-result') {
-            render(message.params);
-          }
-        }
-        window.addEventListener('message', onHostMessage);
-        window.addEventListener('pagehide', dispose);
-        get('refresh').addEventListener('click', async () => {
-          if (disposed || !ready || busy || !canCallServerTools) return;
-          busy = true;
-          controls();
-          status('Refreshing Commander devices…');
-          try {
-            render(
-              await request('tools/call', {
-                name: 'machine.devices',
-                arguments: {},
-              })
-            );
-          } catch {
-            if (disposed) return;
-            status('Refresh failed. The displayed inventory may be out of date.', true);
-          } finally {
-            busy = false;
-            controls();
-          }
-        });
-        request('ui/initialize', {
-          appInfo: { name: 'commander-devices', version: '1.0.0' },
-          appCapabilities: {},
-          protocolVersion,
-        })
-          .then((initResult) => {
-            if (disposed) return;
-            if (initResult?.protocolVersion !== protocolVersion) {
-              throw new Error('Unsupported Commander UI protocol');
-            }
-            const serverTools = initResult?.hostCapabilities?.serverTools;
-            canCallServerTools =
-              serverTools !== null &&
-              typeof serverTools === 'object' &&
-              !Array.isArray(serverTools);
-            ready = true;
-            applyHostContext(initResult?.hostContext);
-            notify('ui/notifications/initialized', {});
-            controls();
-            reportSize();
-          })
-          .catch(() => {
-            if (disposed) return;
-            status(
-              'The devices view could not connect. The tool result remains available in the conversation.',
-              true
-            );
-          });
-      })();
-    </script>
-  </body>
-</html>
+      bridge.get('devices-section').hidden = false;
+      bridge.status(
+        `${value.devices.length} device(s) known to gateway. Choose an explicit device_id before executing.`
+      );
+      bridge.controls();
+      bridge.reportSize();
+    },
+    onDispose: () => {
+      bridge.get('devices-section').hidden = true;
+      bridge.get('devices-body').textContent = '';
+    },
+  });
+</script>
