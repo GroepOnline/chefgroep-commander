@@ -4,6 +4,7 @@ import path from 'node:path';
 import { defaultIngressConfigPath } from '../../ingress/src/registry.mjs';
 import { OpenAiTunnelRuntime } from './runtime.mjs';
 import { redactAdapterText } from './redact.mjs';
+import { secretValuesFrom } from './secrets.mjs';
 
 function usage() {
   return 'usage: commander-ingress-openai-tunnel <start|stop|restart|status|health|ready|version> [--config path]';
@@ -59,28 +60,73 @@ try {
 }
 
 let closing = false;
+let exitCode = 0;
 let keepAlive = null;
+let shutdownPromise = null;
 async function shutdown(signal) {
-  if (closing) return;
+  if (closing) return shutdownPromise;
   closing = true;
   if (keepAlive) {
     clearInterval(keepAlive);
     keepAlive = null;
   }
+  shutdownPromise = (async () => {
+    try {
+      await runtime.stop();
+    } finally {
+      print({ event: 'commander.ingress.stopped', signal, ...runtime.snapshot() });
+      process.exit(exitCode);
+    }
+  })();
+  return shutdownPromise;
+}
+
+function registerSignalHandlers() {
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+}
+
+async function handleStartupError(err) {
+  exitCode = 1;
+  const alreadyClosing = closing;
+  closing = true;
+  const secretValues = secretValuesFrom(runtime._secrets || {});
+  const redactedMessage = redactAdapterText(
+    err instanceof Error ? err.message : String(err),
+    secretValues,
+  );
+  if (alreadyClosing) {
+    process.stderr.write(`${redactedMessage}\n`);
+    if (shutdownPromise) {
+      try {
+        await shutdownPromise;
+      } catch {
+        /* best-effort wait for in-flight shutdown */
+      }
+    }
+    process.exit(1);
+  }
   try {
     await runtime.stop();
-  } finally {
-    print({ event: 'commander.ingress.stopped', signal, ...runtime.snapshot() });
-    process.exit(0);
+  } catch {
+    /* best-effort cleanup after startup failure */
   }
+  process.stderr.write(`${redactedMessage}\n`);
+  process.exit(1);
 }
 
 switch (command) {
   case 'start': {
-    const snapshot = await runtime.start();
+    registerSignalHandlers();
+    let snapshot;
+    try {
+      snapshot = await runtime.start();
+    } catch (err) {
+      await handleStartupError(err);
+      break;
+    }
+    if (closing) break;
     print({ event: 'commander.ingress.ready', ...snapshot });
-    process.on('SIGTERM', () => void shutdown('SIGTERM'));
-    process.on('SIGINT', () => void shutdown('SIGINT'));
     // In managed-runtime mode the tunnel-client runs detached, so there is no
     // foreground child keeping the supervisor alive. Hold the event loop open
     // so systemd sees the unit stay active and `stop` can drive `runtimes stop`.
@@ -92,9 +138,19 @@ switch (command) {
   case 'stop':
     print(await runtime.stop());
     break;
-  case 'restart':
-    print(await runtime.restart());
+  case 'restart': {
+    registerSignalHandlers();
+    let snapshot;
+    try {
+      snapshot = await runtime.restart();
+    } catch (err) {
+      await handleStartupError(err);
+      break;
+    }
+    if (closing) break;
+    print(snapshot);
     break;
+  }
   case 'status':
     print(runtime.snapshot());
     break;

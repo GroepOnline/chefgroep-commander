@@ -151,6 +151,31 @@ function cleanupStaleHeaderFiles(baseDir, safeId, currentFileName) {
   }
 }
 
+function ensurePrivateLeafDir(dirPath) {
+  const safeDir = path.resolve(dirPath);
+  const parentDir = path.dirname(safeDir);
+  if (parentDir !== safeDir) {
+    fs.mkdirSync(parentDir, { recursive: true, mode: 0o700 });
+  }
+  try {
+    fs.mkdirSync(safeDir, { mode: 0o700 });
+    return true;
+  } catch (error) {
+    if (error?.code !== 'EEXIST') throw error;
+    const stat = fs.lstatSync(safeDir);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+      throw new Error('auth header directory must be a non-symlink directory');
+    }
+    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+      throw new Error('auth header directory must be owned by current user');
+    }
+    if ((stat.mode & 0o077) !== 0) {
+      fs.chmodSync(safeDir, 0o700);
+    }
+    return false;
+  }
+}
+
 function writePrivateHeaderFile(baseDir, fileName, headerValue) {
   const safeBase = path.resolve(baseDir);
   const safeName = path.basename(fileName);
@@ -219,10 +244,10 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
       authHeaderFile = path.resolve(authHeaderBaseDir, authHeaderName);
       staleCleanupSafeId = safeId;
     } else {
-      authHeaderDir = fs.mkdtempSync(
-        path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'commander-ingress-auth-')
-      );
-      authHeaderBaseDir = path.resolve(authHeaderDir);
+      const runtimeBase = path.resolve((process.env.XDG_RUNTIME_DIR || '').trim() || os.tmpdir());
+      const instanceToken = `${process.pid}-${crypto.randomBytes(12).toString('hex')}`;
+      authHeaderDir = path.resolve(runtimeBase, `commander-ingress-auth-${instanceToken}`);
+      authHeaderBaseDir = authHeaderDir;
       authHeaderName = 'gateway-auth-header';
       authHeaderFile = path.resolve(authHeaderBaseDir, authHeaderName);
     }
@@ -230,10 +255,35 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
       if (staleCleanupSafeId) {
         cleanupStaleHeaderFiles(authHeaderBaseDir, staleCleanupSafeId, authHeaderName);
       }
-      if (authHeaderDir) fs.mkdirSync(authHeaderDir, { recursive: true, mode: 0o700 });
-      return writePrivateHeaderFile(authHeaderBaseDir, authHeaderName, headerValue);
+      let createdAuthDir = false;
+      if (authHeaderDir) {
+        createdAuthDir = ensurePrivateLeafDir(authHeaderDir);
+      }
+      try {
+        return writePrivateHeaderFile(authHeaderBaseDir, authHeaderName, headerValue);
+      } catch (error) {
+        if (createdAuthDir && authHeaderDir) {
+          try {
+            fs.rmSync(authHeaderDir, { recursive: true, force: true });
+          } catch {
+            /* best-effort cleanup of partial auth directory */
+          }
+        }
+        throw error;
+      }
     };
     cleanupAuthHeaderFile = () => {
+      if (authHeaderDir) {
+        let stat;
+        try {
+          stat = fs.lstatSync(authHeaderDir);
+        } catch (error) {
+          if (error?.code === 'ENOENT') return;
+          throw error;
+        }
+        if (stat.isSymbolicLink() || !stat.isDirectory()) return;
+        if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) return;
+      }
       const target = path.resolve(authHeaderBaseDir, authHeaderName);
       if (path.dirname(target) === authHeaderBaseDir) {
         fs.rmSync(target, { force: true });
@@ -243,8 +293,6 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
   }
 
   try {
-    ensureAuthHeaderFile?.();
-
     const argv = [binaryPath];
     if (useManagedRuntime) {
       argv.push('runtimes', 'connect', adapter.alias, '--json');
