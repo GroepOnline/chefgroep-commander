@@ -292,8 +292,9 @@ export function buildChecks({
     { cls: 'quality/typecheck', cmd: ['npm', 'run', '--silent', 'typecheck'] },
     { cls: 'quality/convergence', cmd: ['npm', 'run', '--silent', 'check:convergence'] },
     { cls: 'quality/repo-hygiene', cmd: ['node', 'scripts/ci/check-repo-hygiene.mjs'] },
-    // ci-failure class guard: ungated CodeQL SARIF uploads fail on this
-    // GHAS-free org (solutions/codeql-sarif-upload-needs-ghas).
+    // ci-failure class guard: require explicit CODEQL_SARIF_UPLOAD_ENABLED
+    // opt-in (enabled on public chefgroep-commander; safe local-artifact
+    // fallback on private forks/mirrors without GHAS).
     { cls: 'ci/codeql-upload-gate', cmd: ['node', 'scripts/ci/check-codeql-upload-gate.mjs'] },
     // ci-failure class guard: the readiness job fails when product source
     // changes after the version's own tag (solutions/release/
