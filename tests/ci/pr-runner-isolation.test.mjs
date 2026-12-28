@@ -28,7 +28,7 @@ function hasDockerSocketMount(content) {
     const node = stack.pop();
     if (!node || typeof node !== 'object') continue;
     if (Array.isArray(node.volumes)) {
-      if (node.volumes.some((entry) => String(entry).includes('docker.sock'))) {
+      if (node.volumes.some((entry) => (JSON.stringify(entry) ?? '').includes('docker.sock'))) {
         return true;
       }
     }
@@ -39,12 +39,30 @@ function hasDockerSocketMount(content) {
   return false;
 }
 
-test('hasDockerSocketMount catches multi-line YAML volumes lists and CLI flags without false positives', () => {
+test('hasDockerSocketMount catches multi-line YAML volumes lists, object-form entries, and CLI flags without false positives', () => {
   assert.equal(
     hasDockerSocketMount(
       'jobs:\n  build:\n    container:\n      image: node:22\n      volumes:\n        - /var/run/docker.sock:/var/run/docker.sock\n'
     ),
     true
+  );
+  assert.equal(
+    hasDockerSocketMount(
+      'jobs:\n  build:\n    container:\n      image: node:22\n      volumes: [{ source: /var/run/docker.sock, target: /var/run/docker.sock }]\n'
+    ),
+    true
+  );
+  assert.equal(
+    hasDockerSocketMount(
+      'jobs:\n  build:\n    container:\n      image: node:22\n      volumes:\n        - type: bind\n          source: /var/run/docker.sock\n          target: /var/run/docker.sock\n'
+    ),
+    true
+  );
+  assert.equal(
+    hasDockerSocketMount(
+      'jobs:\n  build:\n    container:\n      image: node:22\n      volumes: [{ source: /tmp/cache, target: /cache }]\n'
+    ),
+    false
   );
   assert.equal(
     hasDockerSocketMount(
