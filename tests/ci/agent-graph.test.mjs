@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PLUGIN_SKILLS } from '../../scripts/package-chatgpt-plugin.mjs';
@@ -170,4 +171,339 @@ test('interactive file embeds exactly the same JSON and ships without remote scr
   for (const id of ['mode', 'search', 'edgeFilters', 'depth', 'detail', 'zoomIn', 'zoomOut'])
     assert.ok(html.includes(`id="${id}"`), id);
   assert.match(html, /documented-only/);
+  // WCAG 2.2 structural landmarks and semantics regressions
+  assert.match(html, /<a class="skip-link" href="#main-content">/);
+  assert.match(html, /<main id="main-content" tabindex="-1">/);
+  assert.match(html, /<h2 id="viewTitle">/);
+  assert.doesNotMatch(html, /<strong id="viewTitle">/);
+  assert.match(html, /<div class="viewport" id="viewport" role="region" tabindex="0"/);
+  assert.match(html, /<svg id="graphSvg"[^>]*role="group"/);
+  assert.doesNotMatch(html, /<svg id="graphSvg"[^>]*role="img"/);
+  assert.match(html, /<label for="depth">[^<]*<\/label><output id="depthLabel"/);
+  assert.doesNotMatch(html, /<label for="depth">[^<]*<output id="depthLabel"/);
+  assert.match(html, /<div id="detail" tabindex="-1" aria-live="polite">/);
+  const styleCss = extractTagContent(html, 'style');
+  assert.ok(styleCss, 'inline stylesheet present');
+  const reducedMotionMatch = styleCss.match(
+    /@media\(\s*prefers-reduced-motion:\s*reduce\s*\)\{\s*([^{}]+)\{([^}]*)\}\s*\}/
+  );
+  assert.ok(reducedMotionMatch, 'prefers-reduced-motion media block with rule body present');
+  assert.match(reducedMotionMatch[1], /\*/, 'reduced-motion rule targets all elements');
+  const reducedMotionDecls = reducedMotionMatch[2];
+  assert.match(
+    reducedMotionDecls,
+    /\banimation-duration:\s*(?:0(?:\.0+)?m?s|\.01ms)\s*!important|\banimation:\s*none\b/,
+    'reduced-motion block disables animations'
+  );
+  assert.match(
+    reducedMotionDecls,
+    /\banimation-iteration-count:\s*1\s*!important/,
+    'reduced-motion block caps animation iterations'
+  );
+  assert.match(
+    reducedMotionDecls,
+    /\btransition-duration:\s*(?:0(?:\.0+)?m?s|\.01ms)\s*!important|\btransition:\s*none\b/,
+    'reduced-motion block disables transitions'
+  );
+  assert.match(
+    reducedMotionDecls,
+    /\bscroll-behavior:\s*auto\s*!important/,
+    'reduced-motion block disables smooth scrolling'
+  );
+});
+
+function parseHexRgb(hex) {
+  const clean = hex.replace('#', '');
+  const full =
+    clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean;
+  return [
+    Number.parseInt(full.slice(0, 2), 16),
+    Number.parseInt(full.slice(2, 4), 16),
+    Number.parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function relativeLuminance([r, g, b]) {
+  const linear = [r, g, b].map((channel) => {
+    const s = channel / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrastRatio(fgRgb, bgRgb) {
+  const l1 = relativeLuminance(fgRgb);
+  const l2 = relativeLuminance(bgRgb);
+  const [light, dark] = l1 >= l2 ? [l1, l2] : [l2, l1];
+  return (light + 0.05) / (dark + 0.05);
+}
+
+function compositeOver(fgRgb, bgRgb, alpha) {
+  return fgRgb.map((c, i) => Math.round(c * alpha + bgRgb[i] * (1 - alpha)));
+}
+
+function extractTagContent(html, tagName) {
+  const openTag = `<${tagName}>`;
+  const closeTag = `</${tagName}>`;
+  const start = html.indexOf(openTag);
+  if (start === -1) return null;
+  const contentStart = start + openTag.length;
+  const end = html.indexOf(closeTag, contentStart);
+  return end === -1 ? null : html.slice(contentStart, end);
+}
+
+test('interactive viewer CSS tokens meet computed WCAG 2.2 contrast ratios', () => {
+  const html = read('docs/graph/agent-graph.html');
+  const css = extractTagContent(html, 'style');
+  assert.ok(css, 'inline stylesheet present');
+
+  const token = (name) => {
+    const m = css.match(new RegExp(`${name}:(#[0-9a-fA-F]{3,6})`));
+    assert.ok(m, `CSS token ${name} found`);
+    return parseHexRgb(m[1]);
+  };
+  const bg = token('--bg');
+  const panel = token('--panel');
+  const line = token('--line');
+  const text = token('--text');
+  const muted = token('--muted');
+
+  const borderMatch = css.match(/button,input,select\{[^}]*border:1px solid (#[0-9a-fA-F]{3,6})/);
+  assert.ok(borderMatch, 'control border color found');
+  const controlBorder = parseHexRgb(borderMatch[1]);
+
+  const edgeMatch = css.match(/\.edge\{[^}]*stroke:(#[0-9a-fA-F]{3,6})[^}]*opacity:([0-9.]+)/);
+  assert.ok(edgeMatch, 'edge stroke and opacity found');
+  const edgeOverBg = compositeOver(parseHexRgb(edgeMatch[1]), bg, Number(edgeMatch[2]));
+
+  const arrowMatch = html.match(/id:'arrow'[\s\S]*?fill:'(#[0-9a-fA-F]{3,6})'/);
+  assert.ok(arrowMatch, 'arrow marker fill found');
+  const arrowFill = parseHexRgb(arrowMatch[1]);
+
+  const focusRuleMatch = css.match(/([^{}]+:focus-visible[^{}]*)\{([^}]*)\}/);
+  assert.ok(focusRuleMatch, 'focus-visible rule found in stylesheet');
+  const focusSelectors = focusRuleMatch[1].split(',').map((s) => s.trim());
+  for (const requiredSelector of [
+    'button:focus-visible',
+    'input:focus-visible',
+    'select:focus-visible',
+    '[role=button]:focus-visible',
+    'a:focus-visible',
+    '#viewport:focus-visible',
+    '[tabindex="-1"]:focus-visible',
+  ]) {
+    assert.ok(focusSelectors.includes(requiredSelector), `focus-visible covers ${requiredSelector}`);
+  }
+  const focusOutlineMatch = focusRuleMatch[2].match(/outline:\s*\d+px\s+solid\s+(#[0-9a-fA-F]{3,6})/);
+  assert.ok(focusOutlineMatch, 'focus-visible defines solid outline color');
+  const focusOutline = parseHexRgb(focusOutlineMatch[1]);
+
+  assert.ok(contrastRatio(text, bg) >= 4.5, 'text on bg >= 4.5:1');
+  assert.ok(contrastRatio(text, panel) >= 4.5, 'text on panel >= 4.5:1');
+  assert.ok(contrastRatio(muted, bg) >= 4.5, 'muted text on bg >= 4.5:1');
+  assert.ok(contrastRatio(muted, panel) >= 4.5, 'muted text on panel >= 4.5:1');
+  assert.ok(contrastRatio(line, bg) >= 3.0, 'panel divider on bg >= 3:1');
+  assert.ok(contrastRatio(line, panel) >= 3.0, 'panel divider on panel >= 3:1');
+  assert.ok(contrastRatio(controlBorder, panel) >= 3.0, 'control border on panel >= 3:1');
+  assert.ok(contrastRatio(edgeOverBg, bg) >= 3.0, 'composited edge on bg >= 3:1');
+  assert.ok(contrastRatio(arrowFill, bg) >= 3.0, 'arrow marker on bg >= 3:1');
+  assert.ok(contrastRatio(focusOutline, bg) >= 3.0, 'focus-visible outline on bg >= 3:1');
+  assert.ok(contrastRatio(focusOutline, panel) >= 3.0, 'focus-visible outline on panel >= 3:1');
+});
+
+function createViewerDomHarness() {
+  const byId = new Map();
+  const state = { activeElement: null, focusCalls: [] };
+
+  class StubElement {
+    constructor(tag, id = '') {
+      this.tagName = tag.toLowerCase();
+      this.id = id;
+      this.attrs = new Map();
+      this.dataset = {};
+      this.style = {};
+      this.children = [];
+      this.listeners = new Map();
+      this.textContent = '';
+      this.value = '';
+      this.selectedOptions = [{ textContent: 'Agent routes' }];
+      if (id) byId.set(id, this);
+    }
+    setAttribute(k, v) {
+      const str = String(v);
+      this.attrs.set(k, str);
+      if (k === 'id') {
+        this.id = str;
+        byId.set(str, this);
+      }
+    }
+    getAttribute(k) {
+      return this.attrs.has(k) ? this.attrs.get(k) : null;
+    }
+    append(...nodes) {
+      for (const node of nodes) {
+        if (node?.tagName === '#fragment') {
+          this.children.push(...node.children);
+        } else if (node && typeof node === 'object') {
+          this.children.push(node);
+        }
+      }
+    }
+    replaceChildren(...nodes) {
+      this.children = [];
+      this.append(...nodes);
+    }
+    addEventListener(type, fn) {
+      if (!this.listeners.has(type)) this.listeners.set(type, []);
+      this.listeners.get(type).push(fn);
+    }
+    dispatch(type, event = {}) {
+      for (const fn of this.listeners.get(type) ?? []) {
+        const syntheticEvent = {
+          defaultPrevented: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+          target: this,
+          ...event,
+        };
+        fn(syntheticEvent);
+      }
+    }
+    scrollIntoView() {
+      this.scrolledIntoView = true;
+    }
+    focus(opts) {
+      state.activeElement = this;
+      state.focusCalls.push({ el: this, opts });
+    }
+    querySelectorAll(selector) {
+      const found = [];
+      const walk = (node) => {
+        for (const child of node.children) {
+          if (
+            (selector === 'g[data-node]' &&
+              child.tagName === 'g' &&
+              child.getAttribute('data-node')) ||
+            (selector === 'button[data-node]' && child.tagName === 'button' && child.dataset.node)
+          ) {
+            found.push(child);
+          }
+          walk(child);
+        }
+      };
+      walk(this);
+      return found;
+    }
+  }
+
+  for (const id of [
+    'fingerprint',
+    'edgeFilters',
+    'graphSvg',
+    'counts',
+    'viewTitle',
+    'mode',
+    'viewMessage',
+    'detail',
+    'results',
+    'search',
+    'depth',
+    'depthLabel',
+    'clear',
+    'reset',
+    'zoomIn',
+    'zoomOut',
+    'zoomReset',
+    'viewport',
+  ]) {
+    byId.set(id, new StubElement('div', id));
+  }
+  byId.get('detail').setAttribute('tabindex', '-1');
+
+  const document = {
+    getElementById: (id) => byId.get(id) ?? null,
+    createElement: (tag) => new StubElement(tag),
+    createElementNS: (_ns, tag) => new StubElement(tag),
+    createDocumentFragment: () => new StubElement('#fragment'),
+  };
+  return { document, byId, state };
+}
+
+test('interactive viewer restores focus on selection, falls back to #detail, and exposes full names', () => {
+  const html = read('docs/graph/agent-graph.html');
+  const scriptSource = extractTagContent(html, 'script');
+  assert.ok(scriptSource, 'inline script present');
+
+  const maxLenMatch = scriptSource.match(/\bconst labelMaxLen=(\d+)\b/);
+  assert.ok(maxLenMatch, 'viewer defines labelMaxLen truncation cutoff');
+  const labelMaxLen = Number(maxLenMatch[1]);
+  assert.ok(Number.isInteger(labelMaxLen) && labelMaxLen > 1, 'labelMaxLen is a positive integer');
+
+  const { document, byId, state } = createViewerDomHarness();
+  vm.runInNewContext(scriptSource, { document });
+
+  const svg = byId.get('graphSvg');
+  const detail = byId.get('detail');
+  const results = byId.get('results');
+
+  // Verify SVG node buttons expose full untruncated name + kind in aria-label and <desc> when truncated.
+  const initialNodes = svg.querySelectorAll('g[data-node]');
+  assert.ok(initialNodes.length > 0, 'rendered SVG nodes');
+  let truncatedCount = 0;
+  for (const nodeEl of initialNodes) {
+    assert.equal(nodeEl.getAttribute('role'), 'button');
+    const id = nodeEl.getAttribute('data-node');
+    const record = graph.nodes.find((n) => n.id === id);
+    assert.ok(record, id);
+    const ariaLabel = nodeEl.getAttribute('aria-label');
+    assert.ok(ariaLabel, `node ${id} exposes aria-label`);
+    assert.ok(ariaLabel.includes(record.label), `aria-label contains full label for ${id}`);
+    assert.ok(ariaLabel.includes(record.kind), `aria-label contains kind for ${id}`);
+    if (record.status === 'documented-only') {
+      assert.ok(ariaLabel.includes('declared'), `aria-label includes declared status for ${id}`);
+    }
+    const primaryText = nodeEl.children.find(
+      (c) => c.tagName === 'text' && c.getAttribute('class') !== 'small'
+    );
+    assert.ok(primaryText, `node ${id} renders primary <text>`);
+    const descEl = nodeEl.children.find((c) => c.tagName === 'desc');
+    if (record.label.length > labelMaxLen) {
+      truncatedCount += 1;
+      assert.equal(primaryText.textContent, `${record.label.slice(0, labelMaxLen - 1)}…`);
+      assert.ok(descEl, `truncated node ${id} exposes <desc>`);
+      assert.ok(descEl.textContent.includes(record.label), `<desc> contains full label for ${id}`);
+    } else {
+      assert.equal(primaryText.textContent, record.label);
+    }
+  }
+  assert.ok(truncatedCount > 0, 'at least one truncated node exercised truncation and <desc>');
+
+  // Selecting an SVG node via keyboard Enter keeps focus on the re-rendered SVG node.
+  const targetId = initialNodes[0].getAttribute('data-node');
+  initialNodes[0].dispatch('keydown', { key: 'Enter' });
+  assert.equal(state.activeElement?.getAttribute('data-node'), targetId);
+  assert.equal(state.activeElement?.getAttribute('aria-pressed'), 'true');
+  assert.equal(state.focusCalls.at(-1)?.opts?.preventScroll, true);
+
+  // Deselecting the same SVG node moves focus to #detail instead of dropping it.
+  state.activeElement.dispatch('click');
+  assert.equal(state.activeElement, detail);
+  assert.equal(state.focusCalls.at(-1)?.opts?.preventScroll, true);
+
+  // Selecting a #results list button restores focus to that list button after re-render.
+  const listButtons = results.querySelectorAll('button[data-node]');
+  assert.ok(listButtons.length > 0, 'rendered results list buttons');
+  const listNodeId = listButtons[0].dataset.node;
+  listButtons[0].dispatch('click');
+  assert.equal(state.activeElement?.dataset.node, listNodeId);
+  assert.equal(state.focusCalls.at(-1)?.opts?.preventScroll, true);
+
+  // Activating a relation button inside #detail moves focus to #detail.
+  const relationsUl = detail.children.find((c) => c.id === 'relations');
+  const relationBtn = relationsUl?.children[0]?.children.find((c) => c.tagName === 'button');
+  assert.ok(relationBtn, 'detail panel renders a relation button');
+  relationBtn.dispatch('click');
+  assert.equal(state.activeElement, detail);
+  assert.equal(state.focusCalls.at(-1)?.opts?.preventScroll, true);
 });
