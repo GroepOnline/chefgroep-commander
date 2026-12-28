@@ -167,6 +167,11 @@ export class OpenAiTunnelRuntime {
             });
           } catch { /* best-effort cleanup of the managed runtime */ }
         }
+        try {
+          this._plan?.cleanupAuthHeaderFile?.();
+        } catch {
+          /* best-effort cleanup of auth header file on startup failure */
+        }
         this._state = 'failed';
         this._lastErrorClass = err.code || 'spawn';
         this.persistStatus();

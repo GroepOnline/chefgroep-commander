@@ -108,11 +108,7 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
       });
       assert.ok(plan.auth_header_file);
       assert.notEqual(plan.auth_header_file, bearerFile);
-      const stat = fs.statSync(plan.auth_header_file);
-      assert.equal(stat.mode & 0o777, 0o600);
-      const headerValue = fs.readFileSync(plan.auth_header_file, 'utf8').trim();
-      assert.equal(headerValue, `Bearer ${rawToken}`);
-      assert.equal(bearerAuthorized(headerValue, configured), true);
+      assert.equal(fs.existsSync(plan.auth_header_file), false);
 
       // Raw token never appears in argv or env.
       assert.equal(plan.argv.join(' ').includes(rawToken), false);
@@ -125,6 +121,15 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
           plan.argv.includes(`--mcp.extra-headers=Authorization: file:${plan.auth_header_file}`),
         );
       }
+
+      plan.ensureAuthHeaderFile();
+      const stat = fs.statSync(plan.auth_header_file);
+      assert.equal(stat.mode & 0o777, 0o600);
+      const headerValue = fs.readFileSync(plan.auth_header_file, 'utf8').trim();
+      assert.equal(headerValue, `Bearer ${rawToken}`);
+      assert.equal(bearerAuthorized(headerValue, configured), true);
+      plan.cleanupAuthHeaderFile();
+      assert.equal(fs.existsSync(plan.auth_header_file), false);
     }
 
     // Already-prefixed legacy files are not double-prefixed.
@@ -136,14 +141,17 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
       useManagedRuntime: false,
       binaryPath: FAKE_BIN,
     });
+    assert.equal(fs.existsSync(prefixedPlan.auth_header_file), false);
+    prefixedPlan.ensureAuthHeaderFile();
     assert.equal(fs.readFileSync(prefixedPlan.auth_header_file, 'utf8').trim(), `Bearer ${rawToken}`);
+    prefixedPlan.cleanupAuthHeaderFile();
 
-    // Runtime stop removes the runtime header file and restart re-creates it cleanly.
+    // Runtime load does not materialize the header file; start creates it, stop removes it, restart recreates it.
     runtime = new OpenAiTunnelRuntime();
     await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
     runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
     const headerPath = runtime._plan.auth_header_file;
-    assert.equal(fs.existsSync(headerPath), true);
+    assert.equal(fs.existsSync(headerPath), false);
     try {
       await runtime.start();
       assert.equal(fs.existsSync(headerPath), true);
@@ -172,13 +180,15 @@ test('tunnel process plan rejects invalid or escaping status_file and gateway_be
   try {
     const baseSecrets = loadAdapterSecrets(harness.adapter.secrets);
 
-    // Valid contained gateway_bearer_file without pre-loaded gateway_bearer succeeds.
+    // Valid contained gateway_bearer_file without pre-loaded gateway_bearer succeeds lazily.
     const directFilePlan = buildProcessPlan({
       adapter: harness.adapter,
       secrets: { ...baseSecrets, gateway_bearer: null, gateway_bearer_file: bearerFile },
       useManagedRuntime: false,
       binaryPath: FAKE_BIN,
     });
+    assert.equal(fs.existsSync(directFilePlan.auth_header_file), false);
+    directFilePlan.ensureAuthHeaderFile();
     assert.equal(fs.readFileSync(directFilePlan.auth_header_file, 'utf8').trim(), `Bearer ${rawToken}`);
     directFilePlan.cleanupAuthHeaderFile();
 
@@ -189,6 +199,8 @@ test('tunnel process plan rejects invalid or escaping status_file and gateway_be
       useManagedRuntime: false,
       binaryPath: FAKE_BIN,
     });
+    assert.equal(fs.existsSync(emptyStringFallbackPlan.auth_header_file), false);
+    emptyStringFallbackPlan.ensureAuthHeaderFile();
     assert.equal(
       fs.readFileSync(emptyStringFallbackPlan.auth_header_file, 'utf8').trim(),
       `Bearer ${rawToken}`,
@@ -283,6 +295,27 @@ test('tunnel process plan cleans up auth header file and temp dir when plan buil
       /secret leaked into argv/,
     );
     assert.deepEqual(fs.readdirSync(runtimeDir), []);
+
+    // When status_file is absent, buildProcessPlan creates no dir until ensureAuthHeaderFile() runs,
+    // and ensureAuthHeaderFile() refuses to follow a pre-planted symlink at the leaf directory.
+    const lazyPlan = buildProcessPlan({
+      adapter: adapterWithoutStatus,
+      secrets: { ...baseSecrets, gateway_bearer: rawToken },
+      useManagedRuntime: false,
+      binaryPath: FAKE_BIN,
+    });
+    assert.deepEqual(fs.readdirSync(runtimeDir), []);
+    const decoyDir = path.join(harness.root, 'decoy');
+    fs.mkdirSync(decoyDir, { mode: 0o700 });
+    fs.symlinkSync(decoyDir, path.dirname(lazyPlan.auth_header_file));
+    assert.throws(() => lazyPlan.ensureAuthHeaderFile(), /non-symlink directory/);
+    assert.deepEqual(fs.readdirSync(decoyDir), []);
+    fs.unlinkSync(path.dirname(lazyPlan.auth_header_file));
+    lazyPlan.ensureAuthHeaderFile();
+    assert.equal(fs.statSync(path.dirname(lazyPlan.auth_header_file)).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(lazyPlan.auth_header_file).mode & 0o777, 0o600);
+    lazyPlan.cleanupAuthHeaderFile();
+    assert.deepEqual(fs.readdirSync(runtimeDir), []);
   } finally {
     if (previousXdgRuntimeDir === undefined) {
       delete process.env.XDG_RUNTIME_DIR;
@@ -328,8 +361,8 @@ test('concurrent runtimes sharing adapter ID and status_file dir get distinct au
     assert.equal(path.dirname(headerA), path.dirname(harness.statusFile));
     assert.equal(path.dirname(headerB), path.dirname(harness.statusFile));
     assert.notEqual(headerA, headerB);
-    assert.equal(fs.existsSync(headerA), true);
-    assert.equal(fs.existsSync(headerB), true);
+    assert.equal(fs.existsSync(headerA), false);
+    assert.equal(fs.existsSync(headerB), false);
 
     await runtimeA.start();
     await runtimeB.start();
@@ -356,7 +389,7 @@ test('concurrent runtimes sharing adapter ID and status_file dir get distinct au
   }
 });
 
-test('buildProcessPlan cleans up stale auth-header files from dead PIDs without removing live-PID files', async () => {
+test('ensureAuthHeaderFile cleans up stale auth-header files from dead PIDs without removing live-PID files', async () => {
   const harness = await makeAdapterHarness();
   const rawToken = 'commander-gateway-raw-token-stale-cleanup-012345';
   const baseSecrets = loadAdapterSecrets(harness.adapter.secrets);
@@ -400,6 +433,12 @@ test('buildProcessPlan cleans up stale auth-header files from dead PIDs without 
       useManagedRuntime: false,
       binaryPath: FAKE_BIN,
     });
+
+    // buildProcessPlan() is side-effect-free on disk until ensureAuthHeaderFile() runs.
+    assert.equal(fs.existsSync(plan.auth_header_file), false);
+    assert.equal(fs.existsSync(staleHeader), true);
+
+    plan.ensureAuthHeaderFile();
 
     // Dead-PID header and temp files for this adapter are removed.
     assert.equal(fs.existsSync(staleHeader), false);
