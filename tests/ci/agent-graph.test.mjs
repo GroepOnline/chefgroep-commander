@@ -223,11 +223,20 @@ function compositeOver(fgRgb, bgRgb, alpha) {
   return fgRgb.map((c, i) => Math.round(c * alpha + bgRgb[i] * (1 - alpha)));
 }
 
+function extractTagContent(html, tagName) {
+  const openTag = `<${tagName}>`;
+  const closeTag = `</${tagName}>`;
+  const start = html.indexOf(openTag);
+  if (start === -1) return null;
+  const contentStart = start + openTag.length;
+  const end = html.indexOf(closeTag, contentStart);
+  return end === -1 ? null : html.slice(contentStart, end);
+}
+
 test('interactive viewer CSS tokens meet computed WCAG 2.2 contrast ratios', () => {
   const html = read('docs/graph/agent-graph.html');
-  const styleMatch = html.match(/<style>([\s\S]*?)<\/style>/);
-  assert.ok(styleMatch, 'inline stylesheet present');
-  const css = styleMatch[1];
+  const css = extractTagContent(html, 'style');
+  assert.ok(css, 'inline stylesheet present');
 
   const token = (name) => {
     const m = css.match(new RegExp(`${name}:(#[0-9a-fA-F]{3,6})`));
@@ -311,7 +320,15 @@ function createViewerDomHarness() {
     }
     dispatch(type, event = {}) {
       for (const fn of this.listeners.get(type) ?? []) {
-        fn({ preventDefault() {}, target: this, ...event });
+        const syntheticEvent = {
+          defaultPrevented: false,
+          preventDefault() {
+            this.defaultPrevented = true;
+          },
+          target: this,
+          ...event,
+        };
+        fn(syntheticEvent);
       }
     }
     scrollIntoView() {
@@ -361,7 +378,7 @@ function createViewerDomHarness() {
     'zoomReset',
     'viewport',
   ]) {
-    new StubElement('div', id);
+    byId.set(id, new StubElement('div', id));
   }
   byId.get('detail').setAttribute('tabindex', '-1');
 
@@ -376,11 +393,11 @@ function createViewerDomHarness() {
 
 test('interactive viewer restores focus on selection, falls back to #detail, and exposes full names in <desc>', () => {
   const html = read('docs/graph/agent-graph.html');
-  const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
-  assert.ok(scriptMatch, 'inline script present');
+  const scriptSource = extractTagContent(html, 'script');
+  assert.ok(scriptSource, 'inline script present');
 
   const { document, byId, state } = createViewerDomHarness();
-  vm.runInNewContext(scriptMatch[1], { document });
+  vm.runInNewContext(scriptSource, { document });
 
   const svg = byId.get('graphSvg');
   const detail = byId.get('detail');
