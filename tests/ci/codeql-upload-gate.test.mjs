@@ -33,6 +33,15 @@ test('the real codeql.yml workflow passes the gate', () => {
   assert.deepEqual(validateWorkflow(text, 'codeql.yml'), []);
 });
 
+test('the real codeql.yml documents public SARIF upload opt-in without stale private-repo claims', () => {
+  const text = readFileSync(new URL('../../.github/workflows/codeql.yml', import.meta.url), 'utf8');
+  assert.match(text, /upload:\s*never/);
+  assert.match(text, /if:\s*vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'/);
+  assert.match(text, /uses:\s*github\/codeql-action\/upload-sarif@[0-9a-f]{40}/);
+  assert.doesNotMatch(text, /This private repo sits in a free org/i);
+  assert.doesNotMatch(text, /on a private\s+#?\s*repository/i);
+});
+
 test('permits local SARIF extraction and explicitly opted-in upload', () => {
   assert.deepEqual(validateWorkflow(wf(analyzer + uploader)), []);
 });

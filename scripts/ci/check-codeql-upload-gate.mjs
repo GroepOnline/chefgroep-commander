@@ -1,9 +1,14 @@
 #!/usr/bin/env node
-// CI-security preflight: a GHAS-free repository must not make implicit SARIF
-// uploads. Check each CodeQL action step independently so an unrelated
-// upload:never or conditional cannot conceal an unguarded upload step.
-// GitHub code-scanning entitlement is opt-in through the repository variable
-// CODEQL_SARIF_UPLOAD_ENABLED; absent/false means local SARIF artifacts only.
+// CI-security preflight: CodeQL analyze steps must never make implicit SARIF
+// uploads, and upload-sarif steps must stay explicitly gated behind the
+// repository variable CODEQL_SARIF_UPLOAD_ENABLED == 'true'. Check each CodeQL
+// action step independently so an unrelated upload:never or conditional cannot
+// conceal an unguarded upload step.
+//
+// Public GroepOnline/chefgroep-commander sets CODEQL_SARIF_UPLOAD_ENABLED=true
+// to upload live SARIF to GitHub Code Scanning; private forks or mirrors
+// without GHAS leave it unset and retain local SARIF artifacts without HTTP 403
+// failures.
 //
 // Workflows are parsed as YAML rather than line-matched: flow mappings, quoted
 // keys, block/folded scalars, anchors, aliases and merge keys are all legal
