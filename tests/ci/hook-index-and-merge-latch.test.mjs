@@ -216,10 +216,15 @@ test('git commit -a selects focused tests from the temporary commit index and st
 
 test('ci-local.sh guards empty prepush_args expansion and succeeds with no arguments or index file', (t) => {
   const ciLocalSrc = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.sh'), 'utf8');
+  assert.doesNotMatch(
+    ciLocalSrc,
+    /\$\{#prepush_args\[@\]\}/,
+    'scripts/ci-local.sh must not expand ${#prepush_args[@]} under set -u (fails on Bash < 4.4 when empty)'
+  );
   assert.match(
     ciLocalSrc,
-    /if\s+\[\[\s+"?\$\{#prepush_args\[@\]\}"?\s+-gt\s+0\s+\]\];\s+then/,
-    'scripts/ci-local.sh must guard empty prepush_args expansion under set -u for Bash < 4.4'
+    /if\s+\[\[\s+"\$#"\s+-gt\s+0\s+\|\|\s+-n\s+"\$commit_index_file"\s+\]\];\s+then/,
+    'scripts/ci-local.sh must guard empty prepush_args expansion using $# and $commit_index_file for Bash < 4.4'
   );
 
   const { dir, git, env, traceFile } = setupPreCommitFixture(t);

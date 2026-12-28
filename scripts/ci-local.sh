@@ -14,7 +14,7 @@ if [[ -n "$commit_index_file" ]]; then
   prepush_args+=(--index-file "$commit_index_file")
 fi
 
-if [[ "${#prepush_args[@]}" -gt 0 ]]; then
+if [[ "$#" -gt 0 || -n "$commit_index_file" ]]; then
   node scripts/prepush.mjs "${prepush_args[@]}"
 else
   node scripts/prepush.mjs
