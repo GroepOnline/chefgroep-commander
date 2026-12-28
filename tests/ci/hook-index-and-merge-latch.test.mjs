@@ -182,7 +182,7 @@ test('git commit --only selects focused tests from the temporary commit index an
 });
 
 test('git commit -a selects focused tests from the temporary commit index and stamps the verified tree', (t) => {
-  const { dir, env, traceFile } = setupPreCommitFixture(t);
+  const { dir, git, env, traceFile } = setupPreCommitFixture(t);
 
   // Modify tracked file B without staging it, then commit with `git commit -a`.
   writeFile(path.join(dir, 'packages/gateway/src/b.mjs'), 'export const b = 3;\n');
@@ -202,6 +202,40 @@ test('git commit -a selects focused tests from the temporary commit index and st
     GIT_INDEX_FILE: null,
     CHEF_COMMIT_INDEX_FILE: null,
   });
+
+  const committedTree = git('rev-parse', 'HEAD^{tree}');
+  const ledgerPath = path.join(dir, '.git', 'chef-verify-gate.json');
+  assert.ok(fs.existsSync(ledgerPath), 'pre-commit must record a verify-gate ledger');
+  const ledger = JSON.parse(fs.readFileSync(ledgerPath, 'utf8'));
+  const stampedTrees = ledger.entries.map((entry) => entry.tree);
+  assert.ok(
+    stampedTrees.includes(committedTree),
+    `expected stamped trees ${JSON.stringify(stampedTrees)} to include committed tree ${committedTree}`
+  );
+});
+
+test('ci-local.sh guards empty prepush_args expansion and succeeds with no arguments or index file', (t) => {
+  const ciLocalSrc = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.sh'), 'utf8');
+  assert.match(
+    ciLocalSrc,
+    /if\s+\[\[\s+"?\$\{#prepush_args\[@\]\}"?\s+-gt\s+0\s+\]\];\s+then/,
+    'scripts/ci-local.sh must guard empty prepush_args expansion under set -u for Bash < 4.4'
+  );
+
+  const { dir, git, env, traceFile } = setupPreCommitFixture(t);
+  writeFile(path.join(dir, 'packages/gateway/src/b.mjs'), 'export const b = 4;\n');
+  git('add', 'packages/gateway/src/b.mjs');
+
+  const res = spawnSync('bash', ['scripts/ci-local.sh'], {
+    cwd: dir,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
+  assert.match(res.stderr, /prepush: ok/);
+  assert.ok(fs.existsSync(traceFile), 'ci-local.sh should run prepush.mjs with no arguments');
+  const trace = JSON.parse(fs.readFileSync(traceFile, 'utf8'));
+  assert.deepEqual(trace.argv, ['tests/gateway/b.test.mjs']);
 });
 
 function setupPrePushFixture(t) {

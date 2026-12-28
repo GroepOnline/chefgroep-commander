@@ -14,6 +14,10 @@ if [[ -n "$commit_index_file" ]]; then
   prepush_args+=(--index-file "$commit_index_file")
 fi
 
-node scripts/prepush.mjs "${prepush_args[@]}"
+if [[ "${#prepush_args[@]}" -gt 0 ]]; then
+  node scripts/prepush.mjs "${prepush_args[@]}"
+else
+  node scripts/prepush.mjs
+fi
 "$PY" scripts/scan_secrets.py
 "$PY" scripts/verify_gate.py self-test
