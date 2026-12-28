@@ -60,20 +60,25 @@ try {
 }
 
 let closing = false;
+let exitCode = 0;
 let keepAlive = null;
+let shutdownPromise = null;
 async function shutdown(signal) {
-  if (closing) return;
+  if (closing) return shutdownPromise;
   closing = true;
   if (keepAlive) {
     clearInterval(keepAlive);
     keepAlive = null;
   }
-  try {
-    await runtime.stop();
-  } finally {
-    print({ event: 'commander.ingress.stopped', signal, ...runtime.snapshot() });
-    process.exit(0);
-  }
+  shutdownPromise = (async () => {
+    try {
+      await runtime.stop();
+    } finally {
+      print({ event: 'commander.ingress.stopped', signal, ...runtime.snapshot() });
+      process.exit(exitCode);
+    }
+  })();
+  return shutdownPromise;
 }
 
 function registerSignalHandlers() {
@@ -82,17 +87,31 @@ function registerSignalHandlers() {
 }
 
 async function handleStartupError(err) {
-  if (closing) return;
+  exitCode = 1;
+  const alreadyClosing = closing;
   closing = true;
+  const secretValues = secretValuesFrom(runtime._secrets || {});
+  const redactedMessage = redactAdapterText(
+    err instanceof Error ? err.message : String(err),
+    secretValues,
+  );
+  if (alreadyClosing) {
+    process.stderr.write(`${redactedMessage}\n`);
+    if (shutdownPromise) {
+      try {
+        await shutdownPromise;
+      } catch {
+        /* best-effort wait for in-flight shutdown */
+      }
+    }
+    process.exit(1);
+  }
   try {
     await runtime.stop();
   } catch {
     /* best-effort cleanup after startup failure */
   }
-  const secretValues = secretValuesFrom(runtime._secrets || {});
-  process.stderr.write(
-    `${redactAdapterText(err instanceof Error ? err.message : String(err), secretValues)}\n`,
-  );
+  process.stderr.write(`${redactedMessage}\n`);
   process.exit(1);
 }
 

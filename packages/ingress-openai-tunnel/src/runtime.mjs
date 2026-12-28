@@ -212,11 +212,21 @@ export class OpenAiTunnelRuntime {
       });
     }
     await this.#killChild();
-    this._plan?.cleanupAuthHeaderFile?.();
-    this._lastCleanupError = null;
+    let cleanupError = null;
+    try {
+      this._plan?.cleanupAuthHeaderFile?.();
+      this._lastCleanupError = null;
+    } catch (errCleanup) {
+      const secrets = secretValuesFrom(this._secrets || {});
+      cleanupError = redactAdapterError(errCleanup, secrets);
+      this._lastCleanupError = cleanupError.message;
+    }
     this._state = 'stopped';
     this._startedAt = null;
     this.persistStatus();
+    if (cleanupError) {
+      process.stderr.write(`commander.ingress.auth_cleanup_failed: ${cleanupError.message}\n`);
+    }
     return this.snapshot();
   }
 

@@ -283,27 +283,29 @@ test('managed-runtime startup failure surfaces and persists redacted cleanup_err
     runtime._plan.cleanupAuthHeaderFile = () => {
       throw new Error(`EACCES removing auth file with ${rawToken}`);
     };
-
-    let caught = null;
     try {
-      await runtime.start();
-    } catch (err) {
-      caught = err;
+      let caught = null;
+      try {
+        await runtime.start();
+      } catch (err) {
+        caught = err;
+      }
+      assert.ok(caught, 'expected runtime.start() to reject');
+      assert.match(caught.message, /adapter not ready/);
+      assert.ok(typeof caught.cleanup_error === 'string' && caught.cleanup_error.includes('EACCES'));
+      assert.equal(caught.cleanup_error.includes(rawToken), false);
+      assert.equal(runtime.snapshot().state, 'failed');
+      assert.equal(runtime.snapshot().cleanup_error, caught.cleanup_error);
+
+      const persisted = JSON.parse(fs.readFileSync(runtime.statusFilePath(), 'utf8'));
+      assert.equal(persisted.cleanup_error, caught.cleanup_error);
+      const logged = stderrChunks.join('');
+      assert.ok(logged.includes('commander.ingress.auth_cleanup_failed'));
+      assert.equal(logged.includes(rawToken), false);
+    } finally {
+      runtime._plan.cleanupAuthHeaderFile = origCleanup;
+      origCleanup();
     }
-    assert.ok(caught, 'expected runtime.start() to reject');
-    assert.match(caught.message, /adapter not ready/);
-    assert.ok(typeof caught.cleanup_error === 'string' && caught.cleanup_error.includes('EACCES'));
-    assert.equal(caught.cleanup_error.includes(rawToken), false);
-    assert.equal(runtime.snapshot().state, 'failed');
-    assert.equal(runtime.snapshot().cleanup_error, caught.cleanup_error);
-
-    const persisted = JSON.parse(fs.readFileSync(runtime.statusFilePath(), 'utf8'));
-    assert.equal(persisted.cleanup_error, caught.cleanup_error);
-    const logged = stderrChunks.join('');
-    assert.ok(logged.includes('commander.ingress.auth_cleanup_failed'));
-    assert.equal(logged.includes(rawToken), false);
-
-    origCleanup();
   } finally {
     process.stderr.write = origStderrWrite;
     if (prevXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
@@ -400,6 +402,64 @@ process.exit(0);
     if (cli.exitCode == null && !cli.killed) {
       cli.kill('SIGKILL');
     }
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('runtime.stop() transitions to stopped and persists redacted cleanup_error when auth file removal fails', async () => {
+  const harness = await makeAdapterHarness({ omitStatusFile: true });
+  const rawToken = 'commander-stop-cleanup-fail-token-0123456789abcdef';
+  const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'gateway-bearer');
+  fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
+  harness.adapter.secrets.gateway_bearer_file = bearerFile;
+
+  const runtimeDir = path.join(harness.root, 'xdg-runtime');
+  const stateHome = path.join(harness.root, 'xdg-state');
+  fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(stateHome, { recursive: true, mode: 0o700 });
+
+  const prevXdg = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtimeDir;
+  const stderrChunks = [];
+  const origStderrWrite = process.stderr.write.bind(process.stderr);
+  process.stderr.write = (chunk, ...rest) => {
+    stderrChunks.push(String(chunk));
+    return origStderrWrite(chunk, ...rest);
+  };
+  try {
+    const runtime = new OpenAiTunnelRuntime({
+      env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir, XDG_STATE_HOME: stateHome },
+    });
+    await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
+    runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+    await runtime.start();
+    assert.equal(runtime.snapshot().state, 'running');
+
+    const origCleanup = runtime._plan.cleanupAuthHeaderFile;
+    runtime._plan.cleanupAuthHeaderFile = () => {
+      throw new Error(`EPERM removing auth file with ${rawToken}`);
+    };
+    try {
+      const snap = await runtime.stop();
+      assert.equal(snap.state, 'stopped');
+      assert.ok(typeof snap.cleanup_error === 'string' && snap.cleanup_error.includes('EPERM'));
+      assert.equal(snap.cleanup_error.includes(rawToken), false);
+
+      const persisted = JSON.parse(fs.readFileSync(runtime.statusFilePath(), 'utf8'));
+      assert.equal(persisted.state, 'stopped');
+      assert.equal(persisted.cleanup_error, snap.cleanup_error);
+
+      const logged = stderrChunks.join('');
+      assert.ok(logged.includes('commander.ingress.auth_cleanup_failed'));
+      assert.equal(logged.includes(rawToken), false);
+    } finally {
+      runtime._plan.cleanupAuthHeaderFile = origCleanup;
+      origCleanup();
+    }
+  } finally {
+    process.stderr.write = origStderrWrite;
+    if (prevXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
+    else process.env.XDG_RUNTIME_DIR = prevXdg;
     fs.rmSync(harness.root, { recursive: true, force: true });
   }
 });

@@ -12,17 +12,6 @@ import { OpenAiTunnelRuntime } from '../../packages/ingress-openai-tunnel/src/ru
 import { loadAdapterSecrets } from '../../packages/ingress-openai-tunnel/src/secrets.mjs';
 import { FAKE_BIN, makeAdapterHarness, reservePort, tunnelId } from './helpers.mjs';
 
-function readFileWithMode(filePath) {
-  const fd = fs.openSync(filePath, 'r');
-  try {
-    const stat = fs.fstatSync(fd);
-    assert.equal(stat.isFile(), true);
-    return { mode: stat.mode & 0o777, text: fs.readFileSync(fd, 'utf8') };
-  } finally {
-    fs.closeSync(fd);
-  }
-}
-
 test('adapter cannot bypass gateway policy or execute OS commands itself', async () => {
   const harness = await makeAdapterHarness();
   const secrets = loadAdapterSecrets(harness.adapter.secrets);
@@ -134,11 +123,12 @@ test('tunnel process plan formats Bearer Authorization header via 0600 file with
       }
 
       plan.ensureAuthHeaderFile();
-      const { mode, text } = readFileWithMode(plan.auth_header_file);
-      assert.equal(mode, 0o600);
-      const headerValue = text.trim();
+      const headerValue = fs.readFileSync(plan.auth_header_file, 'utf8').trim();
       assert.equal(headerValue, `Bearer ${rawToken}`);
       assert.equal(bearerAuthorized(headerValue, configured), true);
+      const stat = fs.lstatSync(plan.auth_header_file);
+      assert.equal(stat.isFile(), true);
+      assert.equal(stat.mode & 0o777, 0o600);
       plan.cleanupAuthHeaderFile();
       assert.equal(fs.existsSync(plan.auth_header_file), false);
     }
