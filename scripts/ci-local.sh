@@ -6,6 +6,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 PY="${CHEF_VERIFY_PYTHON:-python3}"
 
-node scripts/prepush.mjs "$@"
+commit_index_file="${CHEF_COMMIT_INDEX_FILE:-}"
+unset CHEF_COMMIT_INDEX_FILE
+
+prepush_args=("$@")
+if [[ -n "$commit_index_file" ]]; then
+  prepush_args+=(--index-file "$commit_index_file")
+fi
+
+node scripts/prepush.mjs "${prepush_args[@]}"
 "$PY" scripts/scan_secrets.py
 "$PY" scripts/verify_gate.py self-test
