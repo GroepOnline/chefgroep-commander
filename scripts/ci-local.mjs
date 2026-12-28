@@ -42,11 +42,24 @@ export function nodeSatisfies(version = process.versions.node) {
   return major > 22 || (major === 22 && (minor > 22 || (minor === 22 && patch >= 1)));
 }
 
+const ISOLATED_GIT_VARS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_PREFIX',
+  'GIT_QUARANTINE_PATH',
+  'CHEF_COMMIT_INDEX_FILE',
+];
+
 export function testEnv(baseEnv = process.env) {
   const env = { ...baseEnv };
   for (const key of Object.keys(env)) {
     if (key.startsWith('COMMANDER_')) delete env[key];
   }
+  for (const key of ISOLATED_GIT_VARS) delete env[key];
   env.COMMANDER_TEST_ISOLATED = '1';
   env.DESKTOP_COMMANDER_DISABLE_TELEMETRY = '1';
   env.DD_TRACE_ENABLED = 'false';
@@ -120,6 +133,7 @@ function defaultRun(cmd, args, options = {}) {
 export function parseArgs(argv = []) {
   let profile = 'full';
   const remotePres = [];
+  let indexFile = null;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -151,6 +165,23 @@ export function parseArgs(argv = []) {
       i += 1;
       continue;
     }
+    if (arg === '--index-file') {
+      const next = argv[i + 1];
+      if (!next || next.startsWith('-')) {
+        return { error: 'missing value for --index-file' };
+      }
+      indexFile = next;
+      i += 1;
+      continue;
+    }
+    if (arg.startsWith('--index-file=')) {
+      const value = arg.slice('--index-file='.length);
+      if (!value) {
+        return { error: 'missing value for --index-file' };
+      }
+      indexFile = value;
+      continue;
+    }
     return {
       error: `unknown or disallowed flag "${arg}" (ci-local is fail-closed; no bypass flags exist)`,
     };
@@ -163,7 +194,7 @@ export function parseArgs(argv = []) {
   }
   const remotePre =
     remotePres.length === 0 ? null : remotePres.length === 1 ? remotePres[0] : remotePres;
-  return { profile, remotePre };
+  return { profile, remotePre, indexFile };
 }
 
 export function listWorkflowFiles(root = DEFAULT_ROOT) {

@@ -24,4 +24,14 @@ PY="${CHEF_VERIFY_PYTHON:-python3}"
   echo "verify-gate: missing push destination from Git; refusing" >&2
   exit 1
 }
-exec "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
+ref_lines="$(cat)"
+
+printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
+
+while read -r _local_ref local_sha _remote_ref remote_sha _extra; do
+  [[ -n "${local_sha:-}" && -n "${remote_sha:-}" ]] || continue
+  if [[ "$local_sha" =~ ^0+$ || "$remote_sha" =~ ^0+$ ]]; then
+    continue
+  fi
+  node "$ROOT/scripts/check-merge-integrity.mjs" --head "$local_sha" --pre "$remote_sha"
+done <<< "$ref_lines"

@@ -14,6 +14,7 @@ import {
   pushedRemoteSha,
   runBranchSecrets,
   runCiLocal,
+  testEnv,
 } from '../../scripts/ci-local.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -32,27 +33,44 @@ function stubToolVersion(cmd) {
 }
 
 test('ci-local parseArgs supports selectable profiles and rejects bypass or unknown flags', () => {
-  assert.deepEqual(parseArgs([]), { profile: 'full', remotePre: null });
+  assert.deepEqual(parseArgs([]), { profile: 'full', remotePre: null, indexFile: null });
   assert.deepEqual(parseArgs(['--profile', 'full']), {
     profile: 'full',
     remotePre: null,
+    indexFile: null,
   });
   assert.deepEqual(parseArgs(['--profile', 'quality']), {
     profile: 'quality',
     remotePre: null,
+    indexFile: null,
   });
   assert.deepEqual(parseArgs(['--profile=security']), {
     profile: 'security',
     remotePre: null,
+    indexFile: null,
   });
   assert.deepEqual(parseArgs(['--profile', 'prepush']), {
     profile: 'prepush',
     remotePre: null,
+    indexFile: null,
   });
   assert.deepEqual(parseArgs(['--all']), {
     profile: 'all',
     remotePre: null,
+    indexFile: null,
   });
+  assert.deepEqual(parseArgs(['--index-file', '/tmp/commit.idx']), {
+    profile: 'full',
+    remotePre: null,
+    indexFile: '/tmp/commit.idx',
+  });
+  assert.deepEqual(parseArgs(['--index-file=/tmp/commit.idx']), {
+    profile: 'full',
+    remotePre: null,
+    indexFile: '/tmp/commit.idx',
+  });
+  assert.ok(parseArgs(['--index-file']).error, 'missing --index-file value must fail closed');
+  assert.ok(parseArgs(['--index-file=']).error, 'empty --index-file= value must fail closed');
   for (const bad of [
     '--skip',
     '--no-verify',
@@ -66,9 +84,37 @@ test('ci-local parseArgs supports selectable profiles and rejects bypass or unkn
   }
 });
 
+test('ci-local testEnv strips repository-local GIT_* vars and CHEF_COMMIT_INDEX_FILE', () => {
+  const isolated = testEnv({
+    PATH: '/usr/bin',
+    COMMANDER_TOKEN: 'secret',
+    GIT_DIR: '/tmp/repo/.git',
+    GIT_WORK_TREE: '/tmp/repo',
+    GIT_INDEX_FILE: '/tmp/repo/.git/index.lock',
+    GIT_COMMON_DIR: '/tmp/repo/.git',
+    GIT_OBJECT_DIRECTORY: '/tmp/repo/.git/objects',
+    GIT_ALTERNATE_OBJECT_DIRECTORIES: '/tmp/alt',
+    GIT_PREFIX: 'sub/',
+    GIT_QUARANTINE_PATH: '/tmp/quarantine',
+    CHEF_COMMIT_INDEX_FILE: '/tmp/repo/.git/index.tmp',
+  });
+  assert.equal(isolated.COMMANDER_TOKEN, undefined);
+  assert.equal(isolated.GIT_DIR, undefined);
+  assert.equal(isolated.GIT_WORK_TREE, undefined);
+  assert.equal(isolated.GIT_INDEX_FILE, undefined);
+  assert.equal(isolated.GIT_COMMON_DIR, undefined);
+  assert.equal(isolated.GIT_OBJECT_DIRECTORY, undefined);
+  assert.equal(isolated.GIT_ALTERNATE_OBJECT_DIRECTORIES, undefined);
+  assert.equal(isolated.GIT_PREFIX, undefined);
+  assert.equal(isolated.GIT_QUARANTINE_PATH, undefined);
+  assert.equal(isolated.CHEF_COMMIT_INDEX_FILE, undefined);
+  assert.equal(isolated.COMMANDER_TEST_ISOLATED, '1');
+});
+
 test('ci-local.sh delegates to ci-local.mjs --profile full and canonical test scripts include ci and browser suites', () => {
   const sh = readFileSync(path.join(REPO_ROOT, 'scripts/ci-local.sh'), 'utf8');
-  assert.match(sh, /^node scripts\/ci-local\.mjs --profile full "\$@"\s*$/m);
+  assert.match(sh, /^ci_local_args=\(--profile full\)\s*$/m);
+  assert.match(sh, /^node scripts\/ci-local\.mjs "\$\{ci_local_args\[@\]\}"\s*$/m);
   assert.doesNotMatch(sh, /prepush\.mjs/);
   assert.match(sh, /scripts\/scan_secrets\.py/);
   assert.match(sh, /scripts\/verify_gate\.py self-test/);
@@ -491,10 +537,15 @@ test('ci-local validates merge-integrity for every pushed ref in multi-ref pushe
 test('ci-local parseArgs collects every repeated --pre flag and checks each SHA', (t) => {
   const sha1 = 'a'.repeat(40);
   const sha2 = 'b'.repeat(40);
-  assert.deepEqual(parseArgs(['--pre', sha1]), { profile: 'full', remotePre: sha1 });
+  assert.deepEqual(parseArgs(['--pre', sha1]), {
+    profile: 'full',
+    remotePre: sha1,
+    indexFile: null,
+  });
   assert.deepEqual(parseArgs(['--pre', sha1, '--pre', sha2]), {
     profile: 'full',
     remotePre: [sha1, sha2],
+    indexFile: null,
   });
 
   const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-multipre-'));

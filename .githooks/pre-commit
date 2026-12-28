@@ -45,6 +45,15 @@ chef_git_alternate_object_directories="${GIT_ALTERNATE_OBJECT_DIRECTORIES:-}"
 chef_git_prefix="${GIT_PREFIX:-}"
 chef_git_quarantine_path="${GIT_QUARANTINE_PATH:-}"
 
+chef_commit_index_file=""
+if [[ -n "$chef_git_index_file" ]]; then
+  if [[ "$chef_git_index_file" = /* || "$chef_git_index_file" =~ ^[A-Za-z]:[\\/] ]]; then
+    chef_commit_index_file="$chef_git_index_file"
+  else
+    chef_commit_index_file="$PWD/$chef_git_index_file"
+  fi
+fi
+
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR \
   GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_PREFIX \
   GIT_QUARANTINE_PATH
@@ -56,7 +65,11 @@ fi
 
 # 5. Run the repository's canonical local merge-gate command.
 if [[ -f "$ROOT/.githooks/repo.json" ]]; then
-  "$PY" "$ROOT/scripts/verify_gate.py" run --no-record
+  if [[ -n "$chef_commit_index_file" ]]; then
+    CHEF_COMMIT_INDEX_FILE="$chef_commit_index_file" "$PY" "$ROOT/scripts/verify_gate.py" run --no-record
+  else
+    "$PY" "$ROOT/scripts/verify_gate.py" run --no-record
+  fi
 else
   bash "$ROOT/scripts/ci.sh"
 fi

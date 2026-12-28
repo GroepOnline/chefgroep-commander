@@ -73,7 +73,8 @@ test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks con
   assert.match(wrapper, /^GATE_CMD=\(bash scripts\/ci-local\.sh\)$/m);
   assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
   assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
-  assert.match(ciLocalSh, /^node scripts\/ci-local\.mjs --profile full "\$@"\s*$/m);
+  assert.match(ciLocalSh, /^ci_local_args=\(--profile full\)\s*$/m);
+  assert.match(ciLocalSh, /^node scripts\/ci-local\.mjs "\$\{ci_local_args\[@\]\}"\s*$/m);
   assert.doesNotMatch(ciLocalSh, /scripts\/prepush\.mjs/);
   assert.match(ciLocal, /cls: 'quality\/lint', cmd: \['npm', 'run', '--silent', 'lint'\]/);
   assert.doesNotMatch(ciLocal, /ci-local-stamp\.json/);

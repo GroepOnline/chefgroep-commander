@@ -6,6 +6,17 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 1
 PY="${CHEF_VERIFY_PYTHON:-python3}"
 
-node scripts/ci-local.mjs --profile full "$@"
+commit_index_file="${CHEF_COMMIT_INDEX_FILE:-}"
+unset CHEF_COMMIT_INDEX_FILE
+
+ci_local_args=(--profile full)
+if [[ "$#" -gt 0 ]]; then
+  ci_local_args+=("$@")
+fi
+if [[ -n "$commit_index_file" ]]; then
+  ci_local_args+=(--index-file "$commit_index_file")
+fi
+
+node scripts/ci-local.mjs "${ci_local_args[@]}"
 "$PY" scripts/scan_secrets.py
 "$PY" scripts/verify_gate.py self-test
