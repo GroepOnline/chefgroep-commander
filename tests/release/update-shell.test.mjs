@@ -58,6 +58,9 @@ test('apply downloads pinned asset bytes, checks digest and removes staging (moc
     fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh
 printf '%s\\n' "$*" >> "$COMMANDER_GH_LOG"
 if [ "$1" = "attestation" ] && [ "$2" = "verify" ]; then
+  if [ -n "\${COMMANDER_ATTEST_STDERR:-}" ]; then
+    printf '%s\\n' "\$COMMANDER_ATTEST_STDERR" >&2
+  fi
   exit "\${COMMANDER_ATTEST_EXIT:-0}"
 fi
 for arg in "$@"; do output="$arg"; done
@@ -98,10 +101,13 @@ esac
       encoding: 'utf8', timeout: 5000,
       env: { PATH: `${dir}:/usr/bin:/bin`, COMMANDER_FAKE_JSON: json,
         COMMANDER_DIGEST: digest, COMMANDER_ARCHIVE: data, COMMANDER_ATTEST_EXIT: '1',
+        COMMANDER_ATTEST_STDERR: 'verifier-diagnostic-stderr-marker',
         COMMANDER_INSTALL_RECEIPT: receipt, COMMANDER_GH_LOG: audit },
     });
     assert.equal(unattested.status, 1);
     assert.match(unattested.stderr, /attestation verification failed/);
+    assert.doesNotMatch(unattested.stderr, /verifier-diagnostic-stderr-marker/);
+    assert.doesNotMatch(unattested.stdout, /verifier-diagnostic-stderr-marker/);
     assert.equal(fs.existsSync(receipt), false, 'installer invoked on unattested artifact');
     const unattestedStage = fs.readFileSync(audit, 'utf8').match(/-O (\S+)\/release\.tar\.gz/)[1];
     assert.equal(fs.existsSync(unattestedStage), false, 'staging survived attestation failure');
