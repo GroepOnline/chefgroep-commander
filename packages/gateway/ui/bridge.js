@@ -171,11 +171,17 @@ function createMcpUiBridge(config) {
     controls();
     status(config.messages.refreshing);
     try {
-      const toolCall = config.refreshRequest();
-      config.onResult(await request('tools/call', toolCall));
-    } catch {
+      let result;
+      try {
+        const toolCall = config.refreshRequest();
+        result = await request('tools/call', toolCall);
+      } catch {
+        if (disposed) return;
+        status(config.messages.refreshFailed, true);
+        return;
+      }
       if (disposed) return;
-      status(config.messages.refreshFailed, true);
+      config.onResult(result);
     } finally {
       busy = false;
       controls();

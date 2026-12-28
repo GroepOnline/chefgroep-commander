@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "3d48fa6fd7bba019962406b689a416546d711585be0d86370f2add5d36a38f34",
+  "input_sha256": "7ae6ac4b0900ea192278992f382dc264bcb5edf881e569dc423cc2a771671a52",
   "source_files": 179,
   "test_files": 237,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -4204,7 +4204,7 @@
       "evidence": [
         {
           "path": "tests/gateway/app-bridge-lifecycle.test.mjs",
-          "line": 4
+          "line": 5
         }
       ]
     },

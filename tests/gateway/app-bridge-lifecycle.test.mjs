@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import test from 'node:test';
 import {
@@ -402,4 +403,102 @@ test('workspace: the inspector contract permits a null head for a repository wit
   assert.equal(w.element('workspace').hidden, false);
   assert.equal(w.element('commit').textContent, 'No commit yet');
   assert.equal(w.element('refresh').disabled, false);
+});
+
+test('bridge: render failure in onResult after a successful refresh does not report refreshFailed and still restores controls', async (t) => {
+  const bridgeSource = readFileSync(
+    new URL('../../packages/gateway/ui/bridge.js', import.meta.url),
+    'utf8'
+  );
+  const sent = [];
+  const timers = new Map();
+  const listeners = new Map();
+  const elements = new Map();
+  let nextTimer = 0;
+  const parent = { postMessage: (message) => sent.push(message) };
+  const window = {
+    parent,
+    addEventListener: (event, fn) => listeners.set(event, fn),
+    removeEventListener: (event, fn) => {
+      if (listeners.get(event) === fn) listeners.delete(event);
+    },
+  };
+  const doc = {
+    activeElement: null,
+    getElementById: (id) => element(id),
+    documentElement: { dataset: {}, style: { setProperty: () => {} } },
+    body: { scrollHeight: 240 },
+  };
+  const element = (id) => {
+    if (!elements.has(id)) {
+      const attrs = new Map();
+      const el = {
+        id,
+        textContent: '',
+        dataset: {},
+        hidden: true,
+        disabled: true,
+        getAttribute: (key) => (attrs.has(key) ? attrs.get(key) : null),
+        setAttribute: (key, value) => attrs.set(key, String(value)),
+        removeAttribute: (key) => attrs.delete(key),
+        focus() {
+          doc.activeElement = el;
+        },
+        addEventListener: (event, fn) => listeners.set(`${id}:${event}`, fn),
+      };
+      elements.set(id, el);
+    }
+    return elements.get(id);
+  };
+  const context = vm.createContext({
+    window,
+    document: doc,
+    setTimeout: (fn) => {
+      const id = ++nextTimer;
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id),
+  });
+  vm.runInContext(bridgeSource, context);
+  t.after(() => timers.clear());
+
+  context.createMcpUiBridge({
+    appName: 'commander-test',
+    messages: {
+      loading: 'Loading...',
+      cancelled: 'Cancelled',
+      refreshing: 'Refreshing...',
+      refreshFailed: 'Refresh failed',
+      connectFailed: 'Connect failed',
+    },
+    refreshRequest: () => ({ name: 'machine.devices', arguments: {} }),
+    onResult: () => {
+      throw new Error('render boom');
+    },
+  });
+
+  const message = (data) => listeners.get('message')?.({ source: parent, data });
+  message({
+    jsonrpc: '2.0',
+    id: sent[0].id,
+    result: { protocolVersion, hostCapabilities: { serverTools: {} }, hostContext: {} },
+  });
+  await flush();
+
+  const refresh = element('refresh');
+  refresh.focus();
+  const click = listeners.get('refresh:click')();
+  const request = sent.at(-1);
+  assert.equal(request.method, 'tools/call');
+  doc.activeElement = null;
+  message({ jsonrpc: '2.0', id: request.id, result: { structuredContent: { devices: [] } } });
+
+  await assert.rejects(click, /render boom/);
+  assert.notEqual(element('status').textContent, 'Refresh failed');
+  assert.equal(element('status').dataset.error, 'false');
+  assert.equal(refresh.disabled, false);
+  assert.equal(refresh.getAttribute('aria-disabled'), null);
+  assert.equal(refresh.getAttribute('aria-busy'), null);
+  assert.equal(doc.activeElement, refresh);
 });
