@@ -9,7 +9,7 @@ const read = (name) =>
 
 test('Daytona CUA Dockerfile is built from an exact base digest and installs full desktop + CDP browser', () => {
   const file = read('Dockerfile');
-  assert.match(file, /^FROM node:22-bookworm-slim@sha256:[a-f0-9]{64}$/m);
+  assert.match(file, /^FROM node:26-bookworm-slim@sha256:[a-f0-9]{64}$/m);
   for (const pkg of [
     'chromium=',
     'xvfb=',

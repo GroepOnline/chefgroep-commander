@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
+FROM node:26-bookworm-slim@sha256:91800df00693b328158b9ed5ed77eb28d63afdba500fed37789eed57dc17e214
 ENV DEBIAN_FRONTEND=noninteractive DISPLAY=:99 LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates=20250419~deb12u2 \
