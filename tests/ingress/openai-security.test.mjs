@@ -13,9 +13,7 @@ import { loadAdapterSecrets } from '../../packages/ingress-openai-tunnel/src/sec
 import { FAKE_BIN, makeAdapterHarness, reservePort, tunnelId } from './helpers.mjs';
 
 function readFileWithMode(filePath) {
-  const flags =
-    fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
-  const fd = fs.openSync(filePath, flags);
+  const fd = fs.openSync(filePath, 'r');
   try {
     const stat = fs.fstatSync(fd);
     assert.equal(stat.isFile(), true);
