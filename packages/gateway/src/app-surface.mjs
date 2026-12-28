@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { assembleMcpUiView } from './mcp-ui-shell.mjs';
 import { createOperatorWeb, operatorSnapshot } from './web-app.mjs';
 
 export const WORKSPACE_UI_URI = 'ui://commander/workspace-v1.html';
@@ -44,8 +44,16 @@ export function createAppSurface({ bearerToken, authConfigured = false, domain }
     }
     origin = url.origin;
   }
-  const html = readFileSync(new URL('../ui/workspace.html', import.meta.url), 'utf8');
-  const devicesHtml = readFileSync(new URL('../ui/devices.html', import.meta.url), 'utf8');
+  const html = assembleMcpUiView({
+    fragmentUrl: new URL('../ui/workspace.html', import.meta.url),
+    title: 'Commander workspace',
+    initialStatus: 'Waiting for workspace data…',
+  });
+  const devicesHtml = assembleMcpUiView({
+    fragmentUrl: new URL('../ui/devices.html', import.meta.url),
+    title: 'Commander devices',
+    initialStatus: 'Waiting for gateway inventory…',
+  });
   const resource = {
     uri: WORKSPACE_UI_URI,
     name: 'commander-workspace',
