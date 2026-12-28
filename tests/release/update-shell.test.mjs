@@ -59,7 +59,7 @@ test('apply downloads pinned asset bytes, checks digest and removes staging (moc
 printf '%s\\n' "$*" >> "$COMMANDER_GH_LOG"
 if [ "$1" = "attestation" ] && [ "$2" = "verify" ]; then
   if [ -n "\${COMMANDER_ATTEST_STDERR:-}" ]; then
-    printf '%s\\n' "\$COMMANDER_ATTEST_STDERR" >&2
+    printf '%s\\n' "$COMMANDER_ATTEST_STDERR" >&2
   fi
   exit "\${COMMANDER_ATTEST_EXIT:-0}"
 fi
