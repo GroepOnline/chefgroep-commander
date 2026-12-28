@@ -38,6 +38,7 @@ export class OpenAiTunnelRuntime {
     this._startedAt = null;
     this._state = 'stopped';
     this._lastErrorClass = null;
+    this._lastCleanupError = null;
     this._plan = null;
     this._adapter = null;
     this._secrets = null;
@@ -115,6 +116,7 @@ export class OpenAiTunnelRuntime {
       mcp_url: this._adapter?.mcp_url || null,
       pid: this._child?.pid || null,
       use_managed_runtime: this._useManaged,
+      ...(this._lastCleanupError ? { cleanup_error: this._lastCleanupError } : {}),
     };
   }
 
@@ -138,6 +140,7 @@ export class OpenAiTunnelRuntime {
     if (!this._plan) throw Object.assign(new Error('runtime not loaded'), { code: 'NOT_LOADED' });
     const epoch = ++this._epoch;
     this._stopping = false;
+    this._lastCleanupError = null;
     this._state = 'starting';
     this.persistStatus();
     try {
@@ -167,15 +170,24 @@ export class OpenAiTunnelRuntime {
             });
           } catch { /* best-effort cleanup of the managed runtime */ }
         }
+        const secrets = secretValuesFrom(this._secrets || {});
+        let cleanupError = null;
         try {
           this._plan?.cleanupAuthHeaderFile?.();
-        } catch {
-          /* best-effort cleanup of auth header file on startup failure */
+          this._lastCleanupError = null;
+        } catch (errCleanup) {
+          cleanupError = redactAdapterError(errCleanup, secrets);
+          this._lastCleanupError = cleanupError.message;
         }
         this._state = 'failed';
         this._lastErrorClass = err.code || 'spawn';
         this.persistStatus();
-        throw redactAdapterError(err, secretValuesFrom(this._secrets || {}));
+        const redactedErr = redactAdapterError(err, secrets);
+        if (cleanupError) {
+          redactedErr.cleanup_error = cleanupError.message;
+          process.stderr.write(`commander.ingress.auth_cleanup_failed: ${cleanupError.message}\n`);
+        }
+        throw redactedErr;
       }
       // Foreground supervision: a slow or failed start must not permanently
       // give up. Schedule a backoff retry so the supervisor keeps trying.
@@ -201,6 +213,7 @@ export class OpenAiTunnelRuntime {
     }
     await this.#killChild();
     this._plan?.cleanupAuthHeaderFile?.();
+    this._lastCleanupError = null;
     this._state = 'stopped';
     this._startedAt = null;
     this.persistStatus();

@@ -83,6 +83,7 @@ function registerSignalHandlers() {
 
 async function handleStartupError(err) {
   if (closing) return;
+  closing = true;
   try {
     await runtime.stop();
   } catch {

@@ -246,3 +246,160 @@ setInterval(() => {}, 60_000);
     fs.rmSync(harness.root, { recursive: true, force: true });
   }
 });
+
+test('managed-runtime startup failure surfaces and persists redacted cleanup_error when auth file removal fails', async () => {
+  const harness = await makeAdapterHarness({
+    supervision: 'managed-runtime',
+    omitStatusFile: true,
+  });
+  const rawToken = 'commander-cleanup-fail-token-0123456789abcdef';
+  const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'gateway-bearer');
+  fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
+  harness.adapter.secrets.gateway_bearer_file = bearerFile;
+
+  const runtimeDir = path.join(harness.root, 'xdg-runtime');
+  const stateHome = path.join(harness.root, 'xdg-state');
+  fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(stateHome, { recursive: true, mode: 0o700 });
+
+  const prevXdg = process.env.XDG_RUNTIME_DIR;
+  process.env.XDG_RUNTIME_DIR = runtimeDir;
+  const stderrChunks = [];
+  const origStderrWrite = process.stderr.write.bind(process.stderr);
+  process.stderr.write = (chunk, ...rest) => {
+    stderrChunks.push(String(chunk));
+    return origStderrWrite(chunk, ...rest);
+  };
+  try {
+    const runtime = new OpenAiTunnelRuntime({
+      readyTimeoutMs: 150,
+      env: { ...process.env, XDG_RUNTIME_DIR: runtimeDir, XDG_STATE_HOME: stateHome },
+    });
+    await runtime.load(harness.config, { platform: process.platform, arch: process.arch });
+    runtime._plan.env.FAKE_TUNNEL_STATE_DIR = harness.stateDir;
+    runtime._plan.env.FAKE_TUNNEL_NO_HEALTH = '1';
+
+    const origCleanup = runtime._plan.cleanupAuthHeaderFile;
+    runtime._plan.cleanupAuthHeaderFile = () => {
+      throw new Error(`EACCES removing auth file with ${rawToken}`);
+    };
+
+    let caught = null;
+    try {
+      await runtime.start();
+    } catch (err) {
+      caught = err;
+    }
+    assert.ok(caught, 'expected runtime.start() to reject');
+    assert.match(caught.message, /adapter not ready/);
+    assert.ok(typeof caught.cleanup_error === 'string' && caught.cleanup_error.includes('EACCES'));
+    assert.equal(caught.cleanup_error.includes(rawToken), false);
+    assert.equal(runtime.snapshot().state, 'failed');
+    assert.equal(runtime.snapshot().cleanup_error, caught.cleanup_error);
+
+    const persisted = JSON.parse(fs.readFileSync(runtime.statusFilePath(), 'utf8'));
+    assert.equal(persisted.cleanup_error, caught.cleanup_error);
+    const logged = stderrChunks.join('');
+    assert.ok(logged.includes('commander.ingress.auth_cleanup_failed'));
+    assert.equal(logged.includes(rawToken), false);
+
+    origCleanup();
+  } finally {
+    process.stderr.write = origStderrWrite;
+    if (prevXdg === undefined) delete process.env.XDG_RUNTIME_DIR;
+    else process.env.XDG_RUNTIME_DIR = prevXdg;
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('CLI SIGTERM during failed-startup cleanup still exits 1 and prints redacted startup error', async () => {
+  const harness = await makeAdapterHarness({
+    supervision: 'managed-runtime',
+    omitStatusFile: true,
+  });
+  const rawToken = 'commander-signal-during-cleanup-0123456789abcdef';
+  const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'gateway-bearer');
+  fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
+  harness.adapter.secrets.gateway_bearer_file = bearerFile;
+
+  const stopCountFile = path.join(harness.root, 'stop-count.txt');
+  const stopStartedFile = path.join(harness.root, 'second-stop-started');
+  const failingBin = path.join(harness.root, 'slow-stop-tunnel-client.mjs');
+  const failingSha = writeExecutableScript(
+    failingBin,
+    `#!/usr/bin/env node
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+if (args.includes('--version')) {
+  process.stdout.write('tunnel-client version 0.0.14\\n');
+  process.exit(0);
+}
+if (args[0] === 'runtimes' && args[1] === '--help') {
+  process.stdout.write('runtimes connect|status|stop\\n');
+  process.exit(0);
+}
+if (args[0] === 'runtimes' && args[1] === 'connect') {
+  process.stderr.write('connect failed with Bearer ${rawToken}\\n');
+  process.exit(1);
+}
+if (args[0] === 'runtimes' && args[1] === 'stop') {
+  const prev = fs.existsSync(${JSON.stringify(stopCountFile)})
+    ? Number(fs.readFileSync(${JSON.stringify(stopCountFile)}, 'utf8').trim())
+    : 0;
+  const next = prev + 1;
+  fs.writeFileSync(${JSON.stringify(stopCountFile)}, String(next));
+  if (next >= 2) {
+    fs.writeFileSync(${JSON.stringify(stopStartedFile)}, String(process.pid));
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+  }
+  process.exit(0);
+}
+process.exit(0);
+`,
+  );
+  harness.adapter.binary_path = failingBin;
+  harness.adapter.binary_sha256 = failingSha;
+  fs.writeFileSync(harness.configPath, `${JSON.stringify(harness.config, null, 2)}\n`);
+
+  const runtimeDir = path.join(harness.root, 'xdg-runtime');
+  const stateHome = path.join(harness.root, 'xdg-state');
+  fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(stateHome, { recursive: true, mode: 0o700 });
+
+  const cli = spawn(process.execPath, [CLI_BIN, 'start', '--config', harness.configPath], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: {
+      ...process.env,
+      XDG_RUNTIME_DIR: runtimeDir,
+      XDG_STATE_HOME: stateHome,
+    },
+  });
+  let stdout = '';
+  let stderr = '';
+  cli.stdout.on('data', (chunk) => {
+    stdout += chunk.toString();
+  });
+  cli.stderr.on('data', (chunk) => {
+    stderr += chunk.toString();
+  });
+
+  try {
+    const enteredStop = await waitFor(() => fs.existsSync(stopStartedFile), 5000, 10);
+    assert.ok(enteredStop, `expected handleStartupError to invoke runtime.stop(); stderr=${stderr}`);
+
+    cli.kill('SIGTERM');
+    const exitCode = await new Promise((resolve) => {
+      cli.once('exit', (code) => resolve(code));
+    });
+    assert.equal(exitCode, 1, `expected startup failure exit code 1, got ${exitCode}; stdout=${stdout}; stderr=${stderr}`);
+    assert.match(stderr, /\[REDACTED\]/);
+    assert.equal(stderr.includes(rawToken), false);
+    assert.equal(stdout.includes('commander.ingress.stopped'), false);
+    assert.deepEqual(fs.readdirSync(runtimeDir), []);
+  } finally {
+    if (cli.exitCode == null && !cli.killed) {
+      cli.kill('SIGKILL');
+    }
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
+});
