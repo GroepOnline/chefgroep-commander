@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import test from 'node:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +12,7 @@ import {
   parseToolVersion,
   preflightTools,
   pushedRemoteSha,
+  runBranchSecrets,
   runCiLocal,
 } from '../../scripts/ci-local.mjs';
 
@@ -245,7 +246,12 @@ test('ci-local buildChecks keeps full parity between CI profiles and local full 
   }
 
   const fullClasses = full.map((c) => c.cls);
-  for (const cls of [...qualityClasses, ...securityClasses, 'node-tests']) {
+  for (const cls of [
+    ...qualityClasses,
+    ...securityClasses,
+    'security/branch-secrets',
+    'node-tests',
+  ]) {
     assert.ok(fullClasses.includes(cls), `full profile missing ${cls}`);
   }
   const nodeTestsCheck = full.find((c) => c.cls === 'node-tests');
@@ -480,4 +486,113 @@ test('ci-local validates merge-integrity for every pushed ref in multi-ref pushe
   });
   assert.equal(multiFailCode, 1, 'multi-ref run must fail when a second pushed ref fails');
   assert.deepEqual(checkedPres, [sha1, sha2]);
+});
+
+test('ci-local parseArgs collects every repeated --pre flag and checks each SHA', (t) => {
+  const sha1 = 'a'.repeat(40);
+  const sha2 = 'b'.repeat(40);
+  assert.deepEqual(parseArgs(['--pre', sha1]), { profile: 'full', remotePre: sha1 });
+  assert.deepEqual(parseArgs(['--pre', sha1, '--pre', sha2]), {
+    profile: 'full',
+    remotePre: [sha1, sha2],
+  });
+
+  const gitDir = mkdtempSync(path.join(os.tmpdir(), 'commander-ci-multipre-'));
+  t.after(() => rmSync(gitDir, { recursive: true, force: true }));
+  const headA = '2'.repeat(40);
+  const baseA = '1'.repeat(40);
+
+  const checkedPres = [];
+  const code = runCiLocal({
+    argv: ['--profile', 'full', '--pre', sha1, '--pre', sha2],
+    run: (cmd, args) => {
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === '--git-dir')
+        return { status: 0, stdout: `${gitDir}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{commit}')
+        return { status: 0, stdout: `${headA}\n`, stderr: '' };
+      if (cmd === 'git' && args[0] === 'merge-base')
+        return { status: 0, stdout: `${baseA}\n`, stderr: '' };
+      if (cmd === 'npm' && args[0] === '--version')
+        return { status: 0, stdout: `${PINNED_VERSIONS.auditNpm}\n`, stderr: '' };
+      if (cmd === 'node' && args[0] === 'scripts/check-merge-integrity.mjs') {
+        checkedPres.push(args[2]);
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      return stubToolVersion(cmd);
+    },
+    log: () => {
+      /* empty */
+    },
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(checkedPres, [sha1, sha2]);
+});
+
+test('ci-local security/branch-secrets catches credentials removed in a later commit', (t) => {
+  const tmpRepo = mkdtempSync(path.join(os.tmpdir(), 'commander-branch-secrets-'));
+  t.after(() => rmSync(tmpRepo, { recursive: true, force: true }));
+
+  const git = (args) =>
+    execFileSync('git', args, {
+      cwd: tmpRepo,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: 'Test',
+        GIT_AUTHOR_EMAIL: 'test@example.com',
+        GIT_COMMITTER_NAME: 'Test',
+        GIT_COMMITTER_EMAIL: 'test@example.com',
+      },
+    }).trim();
+
+  git(['init', '-b', 'main']);
+  git(['config', 'gc.auto', '0']);
+  git(['config', 'maintenance.auto', 'false']);
+  writeFileSync(path.join(tmpRepo, 'README.md'), 'clean\n');
+  git(['add', 'README.md']);
+  git(['commit', '-m', 'init']);
+
+  git(['checkout', '-b', 'feat']);
+  const syntheticKey = ['AKIA', 'IOSFODNN7', 'EXAMPLE'].join('');
+  writeFileSync(path.join(tmpRepo, 'config.txt'), `key=${syntheticKey}\n`);
+  git(['add', 'config.txt']);
+  git(['commit', '-m', 'add credential']);
+
+  writeFileSync(path.join(tmpRepo, 'config.txt'), 'key=redacted\n');
+  git(['add', 'config.txt']);
+  git(['commit', '-m', 'remove credential']);
+
+  const res = runBranchSecrets({
+    cwd: tmpRepo,
+    run: (cmd, args, opts) => {
+      if (cmd === 'node' && args[0] === 'scripts/ci/check-staged-secrets.mjs') {
+        const scriptPath = path.join(REPO_ROOT, 'scripts/ci/check-staged-secrets.mjs');
+        try {
+          execFileSync(process.execPath, [scriptPath, ...args.slice(1), '--root', tmpRepo], {
+            cwd: REPO_ROOT,
+            encoding: 'utf8',
+            stdio: 'pipe',
+          });
+          return { status: 0, stdout: '', stderr: '' };
+        } catch (err) {
+          return { status: err.status ?? 1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+        }
+      }
+      try {
+        const stdout = execFileSync(cmd, args, { ...opts, encoding: 'utf8', stdio: 'pipe' });
+        return { status: 0, stdout, stderr: '' };
+      } catch (err) {
+        return { status: err.status ?? 1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
+      }
+    },
+    stdio: 'pipe',
+  });
+
+  assert.equal(
+    res.status,
+    1,
+    'branch-secrets must reject a credential added in an earlier commit even after removal'
+  );
 });

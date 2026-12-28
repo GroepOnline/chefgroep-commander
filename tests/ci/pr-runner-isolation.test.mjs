@@ -14,6 +14,52 @@ function readWorkflow(file) {
   return fs.readFileSync(path.join(ROOT, '.github/workflows', file), 'utf8');
 }
 
+function hasDockerSocketMount(content) {
+  // Catch single-line CLI bind flags (-v, --volume, --mount) and multi-line YAML volumes lists.
+  if (/(?:^|[\s"'=])(?:-v|--volume|--mount)\b[^\n]*docker\.sock/.test(content)) {
+    return true;
+  }
+  if (/^([ \t]*)volumes:[ \t]*(?:#[^\n]*)?(?:\n\1[ \t]+[^\n]*)*docker\.sock/m.test(content)) {
+    return true;
+  }
+  const parsed = parse(content);
+  const stack = [parsed];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (!node || typeof node !== 'object') continue;
+    if (Array.isArray(node.volumes)) {
+      if (node.volumes.some((entry) => String(entry).includes('docker.sock'))) {
+        return true;
+      }
+    }
+    for (const value of Object.values(node)) {
+      if (value && typeof value === 'object') stack.push(value);
+    }
+  }
+  return false;
+}
+
+test('hasDockerSocketMount catches multi-line YAML volumes lists and CLI flags without false positives', () => {
+  assert.equal(
+    hasDockerSocketMount(
+      'jobs:\n  build:\n    container:\n      image: node:22\n      volumes:\n        - /var/run/docker.sock:/var/run/docker.sock\n'
+    ),
+    true
+  );
+  assert.equal(
+    hasDockerSocketMount(
+      'jobs:\n  build:\n    steps:\n      - run: docker run -v /var/run/docker.sock:/var/run/docker.sock alpine\n'
+    ),
+    true
+  );
+  assert.equal(
+    hasDockerSocketMount(
+      'jobs:\n  build:\n    steps:\n      - run: test ! -e /var/run/docker.sock\n'
+    ),
+    false
+  );
+});
+
 test('PR workflows never mount docker socket or request elevated host permissions', () => {
   const prWorkflows = [
     'ci.yml',
@@ -24,11 +70,7 @@ test('PR workflows never mount docker socket or request elevated host permission
   for (const file of prWorkflows) {
     const content = readWorkflow(file);
     // Docker daemon socket must never be mounted or bound
-    assert.doesNotMatch(
-      content,
-      /(?:volumes:|-v).*docker\.sock/,
-      `${file} must not mount docker.sock`
-    );
+    assert.equal(hasDockerSocketMount(content), false, `${file} must not mount docker.sock`);
     // Sudo execution is forbidden in disposable PR jobs
     assert.doesNotMatch(content, /sudo\s+/, `${file} must not run sudo`);
     // Publisher secrets / write tokens are forbidden in PR jobs
@@ -43,10 +85,13 @@ test('PR workflows never mount docker socket or request elevated host permission
       `${file} must not reference publisher credentials`
     );
   }
-  const verifyKit = readWorkflow('verify-githooks-kit.yml');
-  assert.match(verifyKit, /commander-ci-ephemeral/);
-  assert.match(verifyKit, /commander-ci-oci/);
-  assert.doesNotMatch(verifyKit, /ubuntu-latest/);
+  const verifyKit = parse(readWorkflow('verify-githooks-kit.yml'));
+  assert.deepEqual(verifyKit.jobs['verify-githooks-kit']['runs-on'], {
+    group:
+      "${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}",
+    labels:
+      "${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}",
+  });
 });
 
 test('release artifact workflow strictly separates build from trusted publish', () => {

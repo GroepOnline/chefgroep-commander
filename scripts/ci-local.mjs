@@ -119,7 +119,7 @@ function defaultRun(cmd, args, options = {}) {
 
 export function parseArgs(argv = []) {
   let profile = 'full';
-  let remotePre = null;
+  const remotePres = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -147,7 +147,7 @@ export function parseArgs(argv = []) {
       if (!next || !/^[0-9a-f]{40}$/.test(next)) {
         return { error: 'invalid or missing 40-char SHA for --pre' };
       }
-      remotePre = next;
+      remotePres.push(next);
       i += 1;
       continue;
     }
@@ -161,6 +161,8 @@ export function parseArgs(argv = []) {
       error: `unsupported profile "${profile}" (expected: ${VALID_PROFILES.join('|')})`,
     };
   }
+  const remotePre =
+    remotePres.length === 0 ? null : remotePres.length === 1 ? remotePres[0] : remotePres;
   return { profile, remotePre };
 }
 
@@ -485,6 +487,7 @@ export function buildChecks(
     },
     ...qualityChecks,
     ...securityChecks,
+    { cls: 'security/branch-secrets', kind: 'branch-secrets' },
     { cls: 'node-tests', cmd: ['npm', 'test'], useTestEnv: true },
   ];
 }
@@ -513,6 +516,22 @@ function runDiffCheck({ cwd, env, run, stdio }) {
     : ['diff', '--check'];
   const res = run('git', args, { cwd, env, stdio });
   return { status: res.status ?? 1, detail: `git ${args.join(' ')}` };
+}
+
+export function runBranchSecrets({
+  cwd = DEFAULT_ROOT,
+  env = process.env,
+  run = defaultRun,
+  stdio = 'inherit',
+} = {}) {
+  const range = resolveDiffRange({ cwd, env, run });
+  if (!range.ok) {
+    return { status: 1, detail: range.detail };
+  }
+  const commitRange = range.baseSha ? `${range.baseSha}..${range.headSha}` : range.headSha;
+  const args = ['scripts/ci/check-staged-secrets.mjs', '--range', commitRange];
+  const res = run('node', args, { cwd, env, stdio });
+  return { status: res.status ?? 1, detail: `node ${args.join(' ')}` };
 }
 
 export function runCiLocal({
@@ -577,6 +596,15 @@ export function runCiLocal({
     if (check.kind === 'diff-check') {
       log(`ci-local: ${check.cls} -> git diff --check`);
       const res = runDiffCheck({ cwd, env: isolatedGateEnv, run, stdio });
+      if (res.status !== 0) {
+        failed.push({ class: check.cls, detail: res.detail });
+      }
+      continue;
+    }
+
+    if (check.kind === 'branch-secrets') {
+      log(`ci-local: ${check.cls} -> node scripts/ci/check-staged-secrets.mjs --range`);
+      const res = runBranchSecrets({ cwd, env: isolatedGateEnv, run, stdio });
       if (res.status !== 0) {
         failed.push({ class: check.cls, detail: res.detail });
       }
