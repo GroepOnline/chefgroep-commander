@@ -9,6 +9,7 @@ import { requireDeviceAddress } from './address.mjs';
 import { createGraphRuntime } from '../../graph/src/index.js';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp-version.mjs';
+import { createMcpSessionStore } from './mcp-session-store.mjs';
 import {
   createOAuthAuthenticator,
   GatewayAuthenticationError,
@@ -1049,7 +1050,6 @@ export function createGateway(options) {
     for (const item of rec.live) armScreenshotExpiry(item.path, item.remainingMs);
   }
 
-  const mcpSessions = new Map();
   let runtimeClosing;
   const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
   const mcpSessionTtlMs =
@@ -1061,18 +1061,13 @@ export function createGateway(options) {
       ? options.maxMcpSessions
       : DEFAULT_MAX_MCP_SESSIONS;
   const sessionNow = typeof options.now === 'function' ? options.now : Date.now;
-
-  function pruneMcpSessions(nowMs = sessionNow()) {
-    for (const [sid, session] of mcpSessions) {
-      const last = session.lastSeen ?? session.created ?? 0;
-      if (nowMs - last >= mcpSessionTtlMs) mcpSessions.delete(sid);
-    }
-    while (mcpSessions.size >= maxMcpSessions) {
-      const oldest = mcpSessions.keys().next().value;
-      if (oldest === undefined) break;
-      mcpSessions.delete(oldest);
-    }
-  }
+  const sessionStore = createMcpSessionStore({
+    ttlMs: mcpSessionTtlMs,
+    maxSessions: maxMcpSessions,
+    now: sessionNow,
+  });
+  const mcpSessions = sessionStore.sessions;
+  const { evictSession, prune: pruneMcpSessions } = sessionStore;
 
   function requestMeta(identity, fromCache, cacheRedacted = false) {
     return {
@@ -2127,7 +2122,6 @@ export function createGateway(options) {
   }
 
   const observability = createObservability({ env: options.observabilityEnv ?? process.env });
-  const sseStreams = new Map();
 
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '';
@@ -2348,7 +2342,7 @@ export function createGateway(options) {
       const nowMs = sessionNow();
       const session = mcpSessions.get(sessionId);
       if (session && nowMs - (session.lastSeen ?? session.created ?? 0) >= mcpSessionTtlMs) {
-        mcpSessions.delete(sessionId);
+        evictSession(sessionId);
       }
       const active = mcpSessions.get(sessionId);
       if (!active) {
@@ -2374,7 +2368,7 @@ export function createGateway(options) {
         );
         return null;
       }
-      active.lastSeen = nowMs;
+      sessionStore.touch(sessionId, active, nowMs);
       headers['MCP-Protocol-Version'] = active.protocolVersion;
       return sessionId;
     }
@@ -2409,9 +2403,9 @@ export function createGateway(options) {
         Connection: 'keep-alive',
       });
       res.write(': connected\n\n');
-      sseStreams.set(res, streamSessionId);
+      sessionStore.trackSseStream(res, streamSessionId);
       const cleanupStream = () => {
-        sseStreams.delete(res);
+        sessionStore.untrackSseStream(res);
         if (!res.writableEnded) {
           try {
             res.end();
@@ -2426,17 +2420,7 @@ export function createGateway(options) {
     }
 
     if (req.method === 'DELETE') {
-      mcpSessions.delete(validatedSessionId);
-      for (const [stream, streamSid] of sseStreams) {
-        if (streamSid === validatedSessionId) {
-          sseStreams.delete(stream);
-          try {
-            stream.end();
-          } catch {
-            /* ignore */
-          }
-        }
-      }
+      evictSession(validatedSessionId);
       res.writeHead(204, headers);
       res.end();
       return;
@@ -2657,15 +2641,7 @@ export function createGateway(options) {
     runtimeClosing = (async () => {
       for (const timer of screenshotExpiryTimers.values()) clearTimeout(timer);
       screenshotExpiryTimers.clear();
-      for (const stream of sseStreams.keys()) {
-        try {
-          stream.end();
-          stream.destroy?.();
-        } catch {
-          /* ignore */
-        }
-      }
-      sseStreams.clear();
+      sessionStore.closeAllStreams();
       const serverResults = await Promise.allSettled(
         [server, ...extraServers].map(
           (item) =>
