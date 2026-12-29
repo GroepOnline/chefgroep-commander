@@ -196,6 +196,8 @@ jobs:
       - name: Verify gate wiring
         run: python3 scripts/verify_gate.py self-test
       - name: Tracked token-limit gate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 scripts/check_staged_token_limits.py --tracked
 
   githooks-kit:

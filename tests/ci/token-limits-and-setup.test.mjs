@@ -24,11 +24,11 @@ function initRepo(dir) {
   return git;
 }
 
-function runTokenGate(cwd, args = []) {
+function runTokenGate(cwd, args = [], extraEnv = {}) {
   return spawnSync('python3', [TOKEN_SCRIPT, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', BASE_SHA: '', ...extraEnv },
   });
 }
 
@@ -87,7 +87,7 @@ test('check_staged_token_limits.py enforces legacy caps, blocks +1 byte growth, 
   assert.equal(bypassRes.status, 1, `staged repo.json must not raise cap: ${bypassRes.stderr}`);
 
   // 5. New non-legacy file over 30,000 bytes fails.
-  git('checkout', '--', '.githooks/repo.json', legacyPath);
+  git('checkout', 'HEAD', '--', '.githooks/repo.json', legacyPath);
   git('reset', '-q', 'HEAD');
   fs.writeFileSync(path.join(repo, 'packages/core/new-big.mjs'), 'x'.repeat(30_001), 'utf8');
   git('add', 'packages/core/new-big.mjs');
@@ -130,7 +130,7 @@ test('check_staged_token_limits.py --tracked enforces caps across all tracked bl
   assert.match(growRes.stderr, /BLOCK:.*tracked 32001 bytes exceeds legacy cap 32000 bytes/);
 
   // New >30KB file fails --tracked.
-  git('checkout', '--', legacyPath);
+  git('checkout', 'HEAD', '--', legacyPath);
   git('reset', '-q', 'HEAD');
   fs.writeFileSync(path.join(repo, 'packages/core/oversize.mjs'), 'y'.repeat(30_001), 'utf8');
   git('add', 'packages/core/oversize.mjs');
@@ -141,6 +141,137 @@ test('check_staged_token_limits.py --tracked enforces caps across all tracked bl
   // Unknown flag fails closed with exit 2.
   const badFlag = runTokenGate(repo, ['--skip']);
   assert.equal(badFlag.status, 2);
+});
+
+test('check_staged_token_limits.py --tracked blocks PRs from raising or adding legacy caps', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-ratchet-caps-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = initRepo(repo);
+
+  const legacyPath = 'packages/core/legacy.mjs';
+  const legacyCap = 32_000;
+  fs.mkdirSync(path.join(repo, '.githooks'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'packages/core'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [legacyPath]: legacyCap },
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, legacyPath), 'a'.repeat(legacyCap), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base');
+  const baseSha = git('rev-parse', 'HEAD').trim();
+
+  // 1. PR commit that raises an existing legacy cap alongside growing the file must fail.
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [legacyPath]: legacyCap + 500 },
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, legacyPath), 'a'.repeat(legacyCap + 500), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'raise legacy cap and grow file');
+
+  const raisedFlagRes = runTokenGate(repo, ['--tracked', '--base', baseSha]);
+  assert.equal(raisedFlagRes.status, 1, `expected --tracked --base to block raised cap: ${raisedFlagRes.stderr}`);
+  assert.match(raisedFlagRes.stderr, /BLOCK:.*legacy cap raised from 32000 to 32500 bytes/);
+  assert.match(raisedFlagRes.stderr, /BLOCK:.*tracked 32500 bytes exceeds legacy cap 32000 bytes/);
+
+  const raisedEnvRes = runTokenGate(repo, ['--tracked'], { BASE_SHA: baseSha });
+  assert.equal(raisedEnvRes.status, 1, `expected BASE_SHA env to block raised cap: ${raisedEnvRes.stderr}`);
+  assert.match(raisedEnvRes.stderr, /BLOCK:.*legacy cap raised from 32000 to 32500 bytes/);
+
+  // 2. PR commit that adds a brand-new legacy cap for a new >30KB file must fail.
+  git('reset', '-q', '--hard', baseSha);
+  const newPath = 'packages/core/new-oversize.mjs';
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [legacyPath]: legacyCap, [newPath]: 35_000 },
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, newPath), 'b'.repeat(35_000), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'add new legacy cap');
+
+  const addedCapRes = runTokenGate(repo, ['--tracked', '--base', baseSha]);
+  assert.equal(addedCapRes.status, 1, `expected --tracked --base to block new legacy cap: ${addedCapRes.stderr}`);
+  assert.match(addedCapRes.stderr, /BLOCK:.*legacy cap 35000 bytes added/);
+
+  // 3. PR commit that shrinks a legacy cap and file must pass.
+  git('reset', '-q', '--hard', baseSha);
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [legacyPath]: legacyCap - 100 },
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, legacyPath), 'a'.repeat(legacyCap - 100), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'shrink legacy cap');
+
+  const shrinkRes = runTokenGate(repo, ['--tracked', '--base', baseSha]);
+  assert.equal(shrinkRes.status, 0, `expected shrinking legacy cap to pass: ${shrinkRes.stderr}`);
+});
+
+test('check_staged_token_limits.py --tracked validates initial legacy cap adoption against base blob sizes', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-initial-caps-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = initRepo(repo);
+
+  const legacyPath = 'packages/core/existing-big.mjs';
+  const baseSize = 33_000;
+  fs.mkdirSync(path.join(repo, '.githooks'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'packages/core'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({ token_limit_exclude: [] }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, legacyPath), 'a'.repeat(baseSize), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base without legacy caps');
+  const baseSha = git('rev-parse', 'HEAD').trim();
+
+  // Exact base blob size passes initial adoption.
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [legacyPath]: baseSize },
+    }),
+    'utf8'
+  );
+  git('add', '.githooks/repo.json');
+  git('commit', '-q', '-m', 'adopt exact legacy cap');
+  const exactRes = runTokenGate(repo, ['--tracked', '--base', baseSha]);
+  assert.equal(exactRes.status, 0, `expected exact initial cap to pass: ${exactRes.stderr}`);
+
+  // Inflating cap above base blob size fails even during initial adoption.
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [legacyPath]: baseSize + 10 },
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, legacyPath), 'a'.repeat(baseSize + 10), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'inflate initial cap');
+  const inflatedRes = runTokenGate(repo, ['--tracked', '--base', baseSha]);
+  assert.equal(inflatedRes.status, 1, `expected inflated initial cap to fail: ${inflatedRes.stderr}`);
+  assert.match(inflatedRes.stderr, /BLOCK:.*exceeds base .* blob size 33000 bytes/);
 });
 
 test('repo.json and .staged-gates.json keep exclusions and 25 legacy caps aligned', () => {
@@ -188,7 +319,10 @@ test('pre-commit runs staged whitespace and token-limit checks once and CI enfor
   assert.equal(preCommit.match(/git diff --cached --check/g)?.length, 1);
   assert.equal(preCommit.match(/check_staged_token_limits\.py/g)?.length, 1);
 
-  assert.match(ciWorkflow, /python3 scripts\/check_staged_token_limits\.py --tracked/);
+  assert.match(
+    ciWorkflow,
+    /Tracked token-limit gate[\s\S]*?BASE_SHA:[\s\S]*?python3 scripts\/check_staged_token_limits\.py --tracked/
+  );
 });
 
 test('Devin blueprint and cloud-agent-install.sh match package.json and AGENTS.md', () => {

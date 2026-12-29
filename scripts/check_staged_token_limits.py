@@ -53,14 +53,14 @@ def _normalize_path(path: str) -> str:
     return path.replace("\\", "/").removeprefix("./").rstrip("/")
 
 
-def load_repo_config() -> tuple[frozenset[str], dict[str, int]]:
+def _load_repo_config_with_presence(ref: str = "HEAD") -> tuple[frozenset[str], dict[str, int], bool]:
     try:
-        raw_bytes = git("show", "HEAD:.githooks/repo.json")
+        raw_bytes = git("show", f"{ref}:.githooks/repo.json")
         data = json.loads(raw_bytes.decode("utf-8"))
     except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
-        return frozenset(), {}
+        return frozenset(), {}, False
     if not isinstance(data, dict):
-        return frozenset(), {}
+        return frozenset(), {}, False
 
     raw_excludes = data.get("token_limit_exclude")
     excludes: frozenset[str] = frozenset()
@@ -73,11 +73,12 @@ def load_repo_config() -> tuple[frozenset[str], dict[str, int]]:
             if normalized
         )
 
+    has_legacy_caps = "token_limit_legacy_caps" in data
     raw_caps = data.get("token_limit_legacy_caps")
     legacy_caps: dict[str, int] = {}
     if raw_caps is not None:
         if not isinstance(raw_caps, dict):
-            raise ValueError("token_limit_legacy_caps in .githooks/repo.json must be an object")
+            raise ValueError(f"token_limit_legacy_caps in {ref}:.githooks/repo.json must be an object")
         for key, value in raw_caps.items():
             if not isinstance(key, str) or not isinstance(value, int) or isinstance(value, bool) or value <= 0:
                 raise ValueError(f"invalid token_limit_legacy_caps entry for {key!r}: {value!r}")
@@ -85,6 +86,11 @@ def load_repo_config() -> tuple[frozenset[str], dict[str, int]]:
             if normalized:
                 legacy_caps[normalized] = value
 
+    return excludes, legacy_caps, has_legacy_caps
+
+
+def load_repo_config(ref: str = "HEAD") -> tuple[frozenset[str], dict[str, int]]:
+    excludes, legacy_caps, _ = _load_repo_config_with_presence(ref)
     return excludes, legacy_caps
 
 
@@ -174,6 +180,33 @@ def tracked_blob_ids() -> dict[str, str]:
     return _parse_ls_files_stage(entries)
 
 
+def _parse_ls_tree(entries: bytes) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        metadata, separator, recorded_path = entry.partition(b"\t")
+        if not separator:
+            continue
+        parts = metadata.decode("ascii").split()
+        if len(parts) != 3:
+            continue
+        mode, obj_type, object_id = parts
+        if obj_type == "blob" and mode in ("100644", "100755"):
+            result[_normalize_path(os.fsdecode(recorded_path))] = object_id
+    return result
+
+
+def tree_blob_ids(ref: str, paths: list[str]) -> dict[str, str]:
+    if not paths:
+        return {}
+    result: dict[str, str] = {}
+    for chunk in _iter_path_batches(paths):
+        entries = git("ls-tree", "-z", ref, "--", *chunk, literal_paths=True)
+        result.update(_parse_ls_tree(entries))
+    return result
+
+
 def staged_blob_id(path: str) -> str | None:
     return staged_blob_ids([path]).get(path)
 
@@ -198,22 +231,143 @@ def effective_block_bytes(path: str, legacy_caps: dict[str, int]) -> tuple[int, 
     return BLOCK_BYTES, False
 
 
-def _parse_args(argv: list[str]) -> bool:
+def _is_zero_sha(ref: str) -> bool:
+    return len(ref) >= 40 and all(ch == "0" for ch in ref)
+
+
+def _verify_commit(ref: str) -> str:
+    try:
+        out = git("rev-parse", "--verify", f"{ref}^{{commit}}")
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"invalid baseline commit ref: {ref!r}") from exc
+    return out.decode("ascii").strip()
+
+
+def _resolve_base_ref(explicit_base: str | None) -> str | None:
+    if explicit_base is not None:
+        cleaned = explicit_base.strip()
+        if not cleaned or _is_zero_sha(cleaned):
+            raise ValueError(f"invalid --base ref: {explicit_base!r}")
+        return _verify_commit(cleaned)
+    env_base = os.environ.get("BASE_SHA", "").strip()
+    if env_base and not _is_zero_sha(env_base):
+        return _verify_commit(env_base)
+    try:
+        out = git("merge-base", "HEAD", "origin/main")
+    except subprocess.CalledProcessError:
+        return None
+    resolved = out.decode("ascii").strip()
+    return resolved or None
+
+
+def enforce_legacy_caps_ratchet(
+    head_caps: dict[str, int],
+    base_ref: str,
+) -> tuple[dict[str, int], bool]:
+    _, base_caps, base_has_caps = _load_repo_config_with_presence(base_ref)
+    short_base = base_ref[:12]
+    blocked = False
+    enforced: dict[str, int] = {}
+
+    if base_has_caps:
+        for path, head_cap in sorted(head_caps.items()):
+            base_cap = base_caps.get(path)
+            if base_cap is None:
+                if head_cap > BLOCK_BYTES:
+                    print(
+                        f"token-limit: BLOCK: {path!r}: legacy cap {head_cap} bytes added "
+                        f"in .githooks/repo.json (absent in base {short_base}; new legacy caps are forbidden)",
+                        file=sys.stderr,
+                    )
+                    blocked = True
+                continue
+            if head_cap > base_cap:
+                print(
+                    f"token-limit: BLOCK: {path!r}: legacy cap raised from {base_cap} to {head_cap} bytes "
+                    f"(+{head_cap - base_cap} bytes vs base {short_base}; legacy caps may only stay flat or shrink)",
+                    file=sys.stderr,
+                )
+                blocked = True
+                enforced[path] = base_cap
+            else:
+                enforced[path] = head_cap
+        return enforced, blocked
+
+    # Initial adoption: base ref has no token_limit_legacy_caps yet.
+    # Every declared cap must match an existing oversized blob in base_ref and may not exceed its base size.
+    cap_paths = sorted(head_caps.keys())
+    base_oids = tree_blob_ids(base_ref, cap_paths)
+    base_sizes = staged_blob_sizes(list(base_oids.values()))
+    for path in cap_paths:
+        head_cap = head_caps[path]
+        if head_cap <= BLOCK_BYTES:
+            continue
+        oid = base_oids.get(path)
+        if oid is None:
+            print(
+                f"token-limit: BLOCK: {path!r}: legacy cap {head_cap} bytes added for file "
+                f"absent in base {short_base}",
+                file=sys.stderr,
+            )
+            blocked = True
+            continue
+        base_size = base_sizes[oid]
+        if base_size <= BLOCK_BYTES:
+            print(
+                f"token-limit: BLOCK: {path!r}: legacy cap {head_cap} bytes added for file "
+                f"<= {BLOCK_BYTES} bytes ({base_size} bytes) in base {short_base}",
+                file=sys.stderr,
+            )
+            blocked = True
+            continue
+        if head_cap > base_size:
+            print(
+                f"token-limit: BLOCK: {path!r}: legacy cap {head_cap} bytes exceeds base {short_base} "
+                f"blob size {base_size} bytes (+{head_cap - base_size} bytes)",
+                file=sys.stderr,
+            )
+            blocked = True
+            enforced[path] = base_size
+        else:
+            enforced[path] = head_cap
+    return enforced, blocked
+
+
+def _parse_args(argv: list[str]) -> tuple[bool, str | None]:
     tracked = False
-    for arg in argv:
+    base_ref: str | None = None
+    idx = 0
+    while idx < len(argv):
+        arg = argv[idx]
         if arg == "--tracked":
             tracked = True
+            idx += 1
+        elif arg == "--base":
+            if idx + 1 >= len(argv):
+                raise ValueError("--base requires a git commit or ref argument")
+            base_ref = argv[idx + 1]
+            idx += 2
+        elif arg.startswith("--base="):
+            base_ref = arg.removeprefix("--base=")
+            idx += 1
         else:
-            raise ValueError(f"unsupported argument: {arg!r} (expected optional --tracked)")
-    return tracked
+            raise ValueError(f"unsupported argument: {arg!r} (expected optional --tracked [--base <ref>])")
+    if base_ref is not None and not tracked:
+        raise ValueError("--base may only be used with --tracked")
+    return tracked, base_ref
 
 
 def main(argv: list[str] | None = None) -> int:
     try:
         args = sys.argv[1:] if argv is None else argv
-        tracked_mode = _parse_args(args)
+        tracked_mode, explicit_base = _parse_args(args)
         extra_excludes, legacy_caps = load_repo_config()
+        blocked = False
         if tracked_mode:
+            base_ref = _resolve_base_ref(explicit_base)
+            if base_ref is not None:
+                legacy_caps, ratchet_blocked = enforce_legacy_caps_ratchet(legacy_caps, base_ref)
+                blocked = blocked or ratchet_blocked
             all_blobs = tracked_blob_ids()
             candidates = sorted(path for path in all_blobs if is_authored_candidate(path, extra_excludes))
             blob_ids = {path: all_blobs[path] for path in candidates}
@@ -224,7 +378,6 @@ def main(argv: list[str] | None = None) -> int:
             candidates = [path for path in paths if is_authored_candidate(path, extra_excludes)]
             blob_ids = staged_blob_ids(candidates)
         sizes = staged_blob_sizes(list(blob_ids.values()))
-        blocked = False
         scope_label = "tracked" if tracked_mode else "staged"
         for path in candidates:
             oid = blob_ids.get(path)
