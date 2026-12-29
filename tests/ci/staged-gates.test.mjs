@@ -123,9 +123,16 @@ test('scripts/scan-staged-secrets.sh fallback rejects generic secret assignments
   const urlPw = ['secret', 'pass'].join('');
   const realPrefixed = ['your-real-', 'pass-2024abc'].join('');
   const slashPw = ['pa/ss', '1234'].join('');
+  const akiaTok = ['AKIA', '0123456789ABCDEF'].join('');
+  const skTok = ['sk-', '0123456789abcdefghij'].join('');
+  const skLiveTok = ['sk_live_', '0123456789abcdef'].join('');
 
   const blockedCases = [
     ['config/app.env.template', `API_PASSWORD=${pwVal}\n`, pwVal],
+    ['config/app.env.template', `api_password=${pwVal}\n`, pwVal],
+    ['config/app.env.template', `db_password=${pwVal}\n`, pwVal],
+    ['config/app.env.template', `export secret_key="${skVal}"\n`, skVal],
+    ['config/app.env.template', `Api_Token='${skVal}'\n`, skVal],
     ['config/app.env.template', `SECRET_KEY=${skVal}\n`, skVal],
     ['config/app.env.template', `ACCESS_TOKEN="${skVal}"\n`, skVal],
     ['config/app.env.template', `DB_PASSWORD=${realPrefixed}\n`, '2024abc'],
@@ -133,6 +140,7 @@ test('scripts/scan-staged-secrets.sh fallback rejects generic secret assignments
     ['src/db.txt', `postgres://app:${slashPw}@db.prod.example.com/app\n`, slashPw],
     ['src/spoof.txt', `https://user:${urlPw}@localhost.evil.example/db\n`, urlPw],
     ['src/non_test.txt', `API_PASSWORD=${pwVal} # allowlist secret:${pwVal}\n`, pwVal],
+    ['tests/boundary_sep.test.txt', `${akiaTok} ${skTok} # allowlist secret:${akiaTok}\n`, skTok],
   ];
   for (const [rel, content, secretFrag] of blockedCases) {
     const res = runScan(rel, content);
@@ -144,6 +152,7 @@ test('scripts/scan-staged-secrets.sh fallback rejects generic secret assignments
 
   const allowedCases = [
     ['config/app.env.template', 'API_SECRET_KEY=example_placeholder_value_here\n'],
+    ['config/app.env.template', 'api_secret_key=example_placeholder_value_here\n'],
     ['config/app.env.template', 'API_SECRET_KEY=${MY_SECRET_FROM_ENV}\n'],
     ['config/app.env.template', 'API_SECRET_KEY=<placeholder-secret>\n'],
     ['config/app.env.template', 'API_SECRET_KEY=xxxxxxxxxxxxxxxx\n'],
@@ -152,7 +161,10 @@ test('scripts/scan-staged-secrets.sh fallback rejects generic secret assignments
     ['src/local_v6.txt', 'redis://default:localpassword123@[::1]:6379/0\n'],
     ['src/doc.txt', 'https://user:<password>@example.com/api\n'],
     ['tests/fixture.test.txt', `API_PASSWORD=${pwVal} # allowlist secret:${pwVal}\n`],
+    ['tests/fixture_lower.test.txt', `api_password=${pwVal} # allowlist secret:${pwVal}\n`],
     ['tests/url.test.txt', `https://user:${urlPw}@example.com/api # gitleaks:allow:${urlPw}\n`],
+    ['tests/boundary_adj.test.txt', `${akiaTok}${skTok} # allowlist secret:${akiaTok}\n`],
+    ['tests/boundary_live.test.txt', `${akiaTok}${skLiveTok} # allowlist secret:${akiaTok}\n`],
   ];
   for (const [rel, content] of allowedCases) {
     const res = runScan(rel, content);
