@@ -257,7 +257,7 @@ test('workspace search preserves deterministic ordering, slicing, case-insensiti
   }
 });
 
-test('workspace search caches ancestor directory lstat per request and skips nested symlinks', async (t) => {
+test('workspace search revalidates ancestor directories per file and skips nested symlinks', async (t) => {
   const ctx = await setup();
   try {
     const sharedDir = path.join(ctx.root, 'shared');
@@ -283,8 +283,14 @@ test('workspace search caches ancestor directory lstat per request and skips nes
 
     const first = await ctx.tx.search({ root: ctx.root, query: 'symlink-secret-marker' });
     assert.deepEqual(first.matches, []);
-    assert.equal(counts.get(sharedDir), 1, 'shared ancestor dir lstat should run once per search');
-    assert.equal(counts.get(deepDir), 1, 'nested ancestor dir lstat should run once per search');
+    assert.ok(
+      (counts.get(sharedDir) ?? 0) >= 7,
+      'shared ancestor dir must be revalidated via lstat on every file open'
+    );
+    assert.ok(
+      (counts.get(deepDir) ?? 0) >= 7,
+      'nested ancestor dir must be revalidated via lstat on every file open'
+    );
     assert.equal(
       counts.get(path.join(deepDir, 'nested-link.txt')),
       1,
@@ -295,16 +301,6 @@ test('workspace search caches ancestor directory lstat per request and skips nes
     assert.deepEqual(second.matches, [
       { path: 'shared/deep/file-5.txt', line: 1, text: 'content-5' },
     ]);
-    assert.equal(
-      counts.get(sharedDir),
-      2,
-      'ancestor dir cache must not persist across separate search calls'
-    );
-    assert.equal(
-      counts.get(deepDir),
-      2,
-      'nested ancestor dir cache must not persist across separate search calls'
-    );
   } finally {
     await fs.rm(ctx.parent, { recursive: true, force: true });
   }

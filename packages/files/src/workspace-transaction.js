@@ -39,34 +39,7 @@ function relativeName(root, target) {
   return path.relative(root, target) || '.';
 }
 
-function verifyCachedAncestorDir(dirPath, dirCache) {
-  let pending = dirCache.get(dirPath);
-  if (!pending) {
-    pending = (async () => {
-      const stat = await fsp.lstat(dirPath);
-      if (stat.isSymbolicLink()) {
-        throw new WorkspaceTransactionError(
-          'workspace symlink traversal is forbidden',
-          'WORKSPACE_SYMLINK_FORBIDDEN'
-        );
-      }
-      if (!stat.isDirectory()) {
-        throw new WorkspaceTransactionError(
-          'workspace parent is not a directory',
-          'WORKSPACE_INVALID_PATH'
-        );
-      }
-    })();
-    dirCache.set(dirPath, pending);
-  }
-  return pending;
-}
-
-async function resolveSafe(
-  root,
-  input = '.',
-  { kind = 'any', allowMissingFinal = false, dirCache = null } = {}
-) {
+async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal = false } = {}) {
   if (typeof input !== 'string' || !input || path.isAbsolute(input)) {
     throw new WorkspaceTransactionError(
       'workspace path must be a non-empty relative path',
@@ -101,10 +74,6 @@ async function resolveSafe(
   let current = root;
   for (let i = 0; i < parts.length; i += 1) {
     current = path.join(current, parts[i]);
-    if (dirCache && i < parts.length - 1) {
-      await verifyCachedAncestorDir(current, dirCache);
-      continue;
-    }
     let stat;
     try {
       stat = await fsp.lstat(current);
@@ -184,7 +153,6 @@ function scanBufferLines(buf, { rel, needle, ignoreCase, limit }) {
 async function searchCandidate({
   root,
   rel,
-  dirCache,
   files,
   getBuffer,
   needle,
@@ -193,7 +161,7 @@ async function searchCandidate({
 }) {
   let abs;
   try {
-    abs = await resolveSafe(root, rel, { kind: 'file', dirCache });
+    abs = await resolveSafe(root, rel, { kind: 'file' });
   } catch (err) {
     if (err instanceof WorkspaceTransactionError && err.code === 'WORKSPACE_SYMLINK_FORBIDDEN') {
       return [];
@@ -326,7 +294,6 @@ export class WorkspaceTransactionEngine {
       return { workspace, query, matches: [], truncated: false };
     }
 
-    const dirCache = new Map();
     const limit = maxResults + 1;
     const results = new Array(candidates.length);
     const matches = [];
@@ -372,7 +339,6 @@ export class WorkspaceTransactionEngine {
           const fileMatches = await searchCandidate({
             root: workspace.root,
             rel: candidates[idx],
-            dirCache,
             files: this.files,
             getBuffer,
             needle,
