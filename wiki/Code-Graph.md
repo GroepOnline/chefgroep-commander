@@ -1,6 +1,6 @@
 # Generated code graph
 
-> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `6c08ee844da70a7f7f831114bdc409085e3a816de2d640185c40645ef4d8dd32`. Inputs: 470 tracked files.
+> Source-generated; edit source, not this file. Run `node scripts/generate-agent-graph.mjs`. Fingerprint: `6accafa938011cbe9d6e84ffa89fc36c6e32c2195b0fa9df4aaae282707f9c30`. Inputs: 471 tracked files.
 
 Static dependencies: 21 modules and 34 typed inter-module edges. Imported modules are compile/source relationships, not live runtime calls. Vendor and generated artifacts are excluded.
 

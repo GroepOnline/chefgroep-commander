@@ -1,8 +1,8 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "6c08ee844da70a7f7f831114bdc409085e3a816de2d640185c40645ef4d8dd32",
-  "source_files": 179,
+  "input_sha256": "6accafa938011cbe9d6e84ffa89fc36c6e32c2195b0fa9df4aaae282707f9c30",
+  "source_files": 180,
   "test_files": 242,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
@@ -2944,7 +2944,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 52
+          "line": 53
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2960,10 +2960,6 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 39
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 40
         },
         {
@@ -2973,6 +2969,10 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 42
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 43
         }
       ]
     },
@@ -3000,10 +3000,6 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 36
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 37
         },
         {
@@ -3012,15 +3008,19 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 47
+          "line": 39
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 49
+          "line": 48
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 50
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 51
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -3052,7 +3052,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 51
+          "line": 52
         }
       ]
     },
@@ -3088,7 +3088,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 35
+          "line": 36
         }
       ]
     },
@@ -3100,7 +3100,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 581
+          "line": 582
         }
       ]
     },
@@ -3112,7 +3112,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 635
+          "line": 636
         }
       ]
     },
@@ -3124,7 +3124,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 651
+          "line": 652
         }
       ]
     },
@@ -3136,7 +3136,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 587
+          "line": 588
         }
       ]
     },
@@ -3148,7 +3148,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 737
+          "line": 738
         }
       ]
     },
@@ -3160,7 +3160,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 717
+          "line": 718
         }
       ]
     },
@@ -3172,7 +3172,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 751
+          "line": 752
         }
       ]
     },
@@ -3184,11 +3184,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 669
+          "line": 670
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1293
+          "line": 1246
         }
       ]
     },
