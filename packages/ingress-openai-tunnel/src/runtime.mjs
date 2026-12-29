@@ -8,7 +8,7 @@ import { binarySupportsRuntimes, verifyPinnedBinary } from './binary.mjs';
 import { validateOpenAiTunnelAdapter } from './config.mjs';
 import { loadAdapterSecrets, secretValuesFrom } from './secrets.mjs';
 import { translateIngressPrincipal } from './principal.mjs';
-import { buildProcessPlan, computeBackoff } from './process-plan.mjs';
+import { buildProcessEnv, buildProcessPlan, computeBackoff } from './process-plan.mjs';
 import { redactAdapterError, redactAdapterText } from './redact.mjs';
 
 function sleep(ms) {
@@ -53,7 +53,7 @@ export class OpenAiTunnelRuntime {
     return this._adapter;
   }
 
-  async load(rawConfig, { lockPath, platform, arch } = {}) {
+  async load(rawConfig, { lockPath, platform, arch, buildPlan = true } = {}) {
     const loaded = loadIngressConfig(rawConfig, {
       validators: { 'openai-secure-mcp-tunnel': validateOpenAiTunnelAdapter },
     });
@@ -85,12 +85,14 @@ export class OpenAiTunnelRuntime {
     this._verified = verified;
     this._useManaged = Boolean(useManaged);
     this._principal = translateIngressPrincipal(adapter);
-    this._plan = buildProcessPlan({
-      adapter,
-      secrets,
-      useManagedRuntime: this._useManaged,
-      binaryPath: verified.path,
-    });
+    this._plan = buildPlan
+      ? buildProcessPlan({
+          adapter,
+          secrets,
+          useManagedRuntime: this._useManaged,
+          binaryPath: verified.path,
+        })
+      : null;
     return this.snapshot();
   }
 
@@ -137,7 +139,15 @@ export class OpenAiTunnelRuntime {
   }
 
   async start() {
-    if (!this._plan) throw Object.assign(new Error('runtime not loaded'), { code: 'NOT_LOADED' });
+    if (!this._adapter) {
+      throw Object.assign(new Error('runtime not loaded'), { code: 'NOT_LOADED' });
+    }
+    if (!this._plan) {
+      throw Object.assign(
+        new Error('runtime loaded without process plan (read-only); reload with buildPlan: true before start()'),
+        { code: 'PLAN_NOT_BUILT' },
+      );
+    }
     const epoch = ++this._epoch;
     this._stopping = false;
     this._lastCleanupError = null;
@@ -204,11 +214,25 @@ export class OpenAiTunnelRuntime {
       clearTimeout(this._monitor);
       this._monitor = null;
     }
-    if (this._useManaged && this._adapter && this._plan) {
+    if (this._useManaged && this._adapter && this._verified) {
+      let stopEnv = this._plan?.env;
+      if (!stopEnv) {
+        try {
+          stopEnv = this._secrets
+            ? buildProcessEnv({
+                adapter: this._adapter,
+                secrets: this._secrets,
+                useManagedRuntime: this._useManaged,
+              })
+            : this.env;
+        } catch {
+          stopEnv = this.env;
+        }
+      }
       this.spawnSyncImpl(this._verified.path, ['runtimes', 'stop', this._adapter.alias], {
         encoding: 'utf8',
         timeout: 8000,
-        env: this._plan.env,
+        env: stopEnv,
       });
     }
     await this.#killChild();

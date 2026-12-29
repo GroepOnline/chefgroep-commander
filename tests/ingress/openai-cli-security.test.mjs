@@ -463,3 +463,105 @@ test('runtime.stop() transitions to stopped and persists redacted cleanup_error 
     fs.rmSync(harness.root, { recursive: true, force: true });
   }
 });
+
+test('CLI stop terminates detached managed-runtime tunnel client without materializing auth header files', async () => {
+  const harness = await makeAdapterHarness({
+    supervision: 'managed-runtime',
+    omitStatusFile: true,
+  });
+  let detached = null;
+  try {
+    const rawToken = 'commander-cli-managed-stop-token-0123456789abcdef';
+    const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'gateway-bearer');
+    fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
+    harness.adapter.secrets.gateway_bearer_file = bearerFile;
+
+    const managedPidFile = path.join(harness.root, 'managed.pid');
+    const stopLogFile = path.join(harness.root, 'stop-called.txt');
+    const managedBin = path.join(harness.root, 'managed-stop-tunnel-client.mjs');
+    const managedSha = writeExecutableScript(
+      managedBin,
+      `#!/usr/bin/env node
+import fs from 'node:fs';
+const args = process.argv.slice(2);
+if (args.includes('--version')) {
+  process.stdout.write('tunnel-client version 0.0.14\\n');
+  process.exit(0);
+}
+if (args[0] === 'runtimes' && args[1] === '--help') {
+  process.stdout.write('runtimes connect|status|stop\\n');
+  process.exit(0);
+}
+if (args[0] === 'runtimes' && args[1] === 'stop') {
+  fs.writeFileSync(${JSON.stringify(stopLogFile)}, args[2] || '');
+  if (fs.existsSync(${JSON.stringify(managedPidFile)})) {
+    const pid = Number(fs.readFileSync(${JSON.stringify(managedPidFile)}, 'utf8').trim());
+    if (Number.isInteger(pid) && pid > 0) {
+      try {
+        process.kill(pid, 'SIGTERM');
+      } catch {
+        /* already exited */
+      }
+    }
+  }
+  process.exit(0);
+}
+process.exit(0);
+`,
+    );
+    harness.adapter.binary_path = managedBin;
+    harness.adapter.binary_sha256 = managedSha;
+    fs.writeFileSync(harness.configPath, `${JSON.stringify(harness.config, null, 2)}\n`);
+
+    const runtimeDir = path.join(harness.root, 'xdg-runtime');
+    const stateHome = path.join(harness.root, 'xdg-state');
+    fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(stateHome, { recursive: true, mode: 0o700 });
+
+    detached = spawn(
+      process.execPath,
+      ['-e', 'process.on("SIGTERM", () => process.exit(0)); setInterval(() => {}, 60_000);'],
+      {
+        detached: true,
+        stdio: 'ignore',
+      },
+    );
+    detached.unref();
+    fs.writeFileSync(managedPidFile, String(detached.pid));
+
+    process.kill(detached.pid, 0);
+    const res = spawnSync(process.execPath, [CLI_BIN, 'stop', '--config', harness.configPath], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        XDG_RUNTIME_DIR: runtimeDir,
+        XDG_STATE_HOME: stateHome,
+      },
+    });
+    assert.equal(res.status, 0, `stop failed: ${res.stderr}`);
+    const parsed = JSON.parse(res.stdout.trim());
+    assert.equal(parsed.state, 'stopped');
+    assert.equal(res.stdout.includes(rawToken), false);
+    assert.equal(res.stderr.includes(rawToken), false);
+    assert.equal(fs.existsSync(stopLogFile), true, 'CLI stop must invoke runtimes stop for managed runtimes');
+    const exited = await waitFor(() => {
+      try {
+        process.kill(detached.pid, 0);
+        return false;
+      } catch (err) {
+        return err?.code === 'ESRCH';
+      }
+    }, 3000, 25);
+    assert.equal(exited, true, 'detached managed tunnel client must be stopped');
+    assert.deepEqual(fs.readdirSync(runtimeDir), [], 'CLI stop must not materialize auth dirs');
+  } finally {
+    if (detached?.pid) {
+      try {
+        process.kill(detached.pid, 'SIGKILL');
+      } catch {
+        /* already exited */
+      }
+    }
+    fs.rmSync(harness.root, { recursive: true, force: true });
+  }
+});
