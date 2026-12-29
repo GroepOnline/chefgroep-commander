@@ -144,8 +144,20 @@ with tempfile.TemporaryDirectory() as tmp:
     err, out = io.StringIO(), io.StringIO()
     with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
         rc = vg.cmd_self_test(argparse.Namespace())
-    assert rc == 1, f"expected rc=1 when script missing, got {rc}"
+    assert rc == 1, f"expected rc=1 when workflow omits validator invocation, got {rc}"
     assert "scripts/check-conventional-commit.sh" in err.getvalue(), err.getvalue()
+
+    # Restore kit wiring and verify missing scripts/check-conventional-commit.sh is rejected.
+    shutil.copy2(repo_root / ".githooks" / "kit.json", troot / ".githooks" / "kit.json")
+    shutil.copy2(repo_root / ".github" / "workflows" / "conventional-commit.yml", wf)
+    manifest["hook_dir"] = ".githooks"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    (troot / "scripts" / "check-conventional-commit.sh").unlink()
+    err, out = io.StringIO(), io.StringIO()
+    with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
+        rc = vg.cmd_self_test(argparse.Namespace())
+    assert rc == 1, f"expected rc=1 when script missing, got {rc}"
+    assert "missing required kit file: scripts/check-conventional-commit.sh" in err.getvalue(), err.getvalue()
 `;
   const proc = spawnSync('python3', ['-'], { cwd: ROOT, input: py, encoding: 'utf8' });
   assert.equal(proc.status, 0, `${proc.stdout}\n${proc.stderr}`);
