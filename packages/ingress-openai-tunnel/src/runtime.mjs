@@ -53,7 +53,7 @@ export class OpenAiTunnelRuntime {
     return this._adapter;
   }
 
-  async load(rawConfig, { lockPath, platform, arch } = {}) {
+  async load(rawConfig, { lockPath, platform, arch, buildPlan = true } = {}) {
     const loaded = loadIngressConfig(rawConfig, {
       validators: { 'openai-secure-mcp-tunnel': validateOpenAiTunnelAdapter },
     });
@@ -85,12 +85,14 @@ export class OpenAiTunnelRuntime {
     this._verified = verified;
     this._useManaged = Boolean(useManaged);
     this._principal = translateIngressPrincipal(adapter);
-    this._plan = buildProcessPlan({
-      adapter,
-      secrets,
-      useManagedRuntime: this._useManaged,
-      binaryPath: verified.path,
-    });
+    this._plan = buildPlan
+      ? buildProcessPlan({
+          adapter,
+          secrets,
+          useManagedRuntime: this._useManaged,
+          binaryPath: verified.path,
+        })
+      : null;
     return this.snapshot();
   }
 
