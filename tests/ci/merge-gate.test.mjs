@@ -678,22 +678,51 @@ test('source scans ignore metadata-only events while screenshot corrections rema
     .split('  push:\n')[1]
     ?.split('  pull_request:\n')[0]
     ?.split('    paths:\n')[1];
-  const prPaths = codeql
-    .split('  pull_request:\n')[1]
-    ?.split('  schedule:\n')[0]
-    ?.split('    paths:\n')[1];
+  const prTrigger = codeql.split('  pull_request:\n')[1]?.split('  schedule:\n')[0];
   assert.ok(pushPaths);
-  assert.equal(pushPaths, prPaths, 'main and PR scans cover the same source paths');
+  assert.ok(prTrigger);
+  assert.doesNotMatch(
+    prTrigger,
+    /^\s+paths(?:-ignore)?:/m,
+    'pull_request trigger must not use top-level path filters that deadlock required checks'
+  );
+  const scopeStep = codeql
+    .split('- name: Detect relevant file changes\n')[1]
+    ?.split('\n      - name: ')[0];
+  assert.ok(
+    scopeStep,
+    'CodeQL must gate PR analysis via an in-job Detect relevant file changes step'
+  );
+  assert.ok(
+    scopeStep.includes('.github/workflows/*|.github/actions/*'),
+    'PR scope filter must cover workflow and action paths'
+  );
   for (const extension of ['js', 'jsx', 'cjs', 'mjs', 'ts', 'tsx', 'cts', 'mts', 'html']) {
     assert.ok(pushPaths.includes(`'**/*.${extension}'`), `CodeQL must cover .${extension} sources`);
+    assert.ok(
+      scopeStep.includes(`*.${extension}`),
+      `PR scope filter must cover .${extension} sources`
+    );
   }
   assert.ok(
     pushPaths.includes("'**/tsconfig*.json'"),
     'TypeScript extraction config must trigger scans'
   );
   assert.ok(
+    scopeStep.includes('tsconfig*.json|*/tsconfig*.json'),
+    'PR scope filter must cover TypeScript extraction configs'
+  );
+  assert.ok(
+    scopeStep.includes('package.json|*/package.json|package-lock.json|*/package-lock.json'),
+    'PR scope filter must cover package manifests'
+  );
+  assert.ok(
     pushPaths.includes("'!docs/graph/agent-graph.html'"),
     'generated graph data needs no duplicate scan'
+  );
+  assert.ok(
+    scopeStep.includes('docs/graph/agent-graph.html)'),
+    'PR scope filter must skip generated agent-graph HTML'
   );
   assert.match(ui, /types:.*edited/);
   assert.match(ui, /github\.event\.changes\.body != null/);

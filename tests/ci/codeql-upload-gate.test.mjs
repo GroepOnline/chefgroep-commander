@@ -42,6 +42,118 @@ test('the real codeql.yml documents public SARIF upload opt-in without stale pri
   assert.doesNotMatch(text, /on a private\s+#?\s*repository/i);
 });
 
+function extractPullRequestBlock(uncommented) {
+  const onMatch = uncommented.match(/^on:\n([\s\S]*?)(?=^[A-Za-z0-9_-]+:|(?![\s\S]))/m);
+  if (!onMatch) return null;
+  const prMatch = onMatch[1].match(
+    /^  pull_request:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:|(?![\s\S]))/m
+  );
+  return prMatch ? prMatch[1] : null;
+}
+
+function extractWorkflowSteps(uncommented) {
+  const stepsMatch = uncommented.match(
+    /^    steps:\n([\s\S]*?)(?=^  [A-Za-z0-9_-]+:|^[A-Za-z0-9_-]+:|(?![\s\S]))/m
+  );
+  if (!stepsMatch) return [];
+  return stepsMatch[1]
+    .split(/(?=^      - )/m)
+    .map((block) => block.trimEnd())
+    .filter((block) => /^      - /.test(block));
+}
+
+function findStepByName(steps, stepName) {
+  return steps.find((step) => step.startsWith(`      - name: ${stepName}`));
+}
+
+test('the real codeql.yml omits pull_request paths filters and gates heavy steps with fail-closed diffing', () => {
+  const raw = readFileSync(new URL('../../.github/workflows/codeql.yml', import.meta.url), 'utf8');
+  const uncommented = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/(^|\s)#.*$/, ''))
+    .join('\n');
+
+  const prBlock = extractPullRequestBlock(uncommented);
+  assert.ok(prBlock, 'pull_request trigger block missing');
+  assert.doesNotMatch(
+    prBlock,
+    /\bpaths(?:-ignore)?:/,
+    'pull_request must not use top-level paths or paths-ignore filter'
+  );
+
+  const steps = extractWorkflowSteps(uncommented);
+  const checkoutStep = findStepByName(steps, 'Checkout');
+  assert.ok(checkoutStep, 'Checkout step missing');
+  assert.match(
+    checkoutStep,
+    /fetch-depth:\s*\$\{\{\s*github\.event_name != 'pull_request' && 1 \|\| 0\s*\}\}/
+  );
+
+  const scopeStep = findStepByName(steps, 'Detect relevant file changes');
+  assert.ok(scopeStep, 'Detect relevant file changes step missing');
+  assert.match(scopeStep, /^\s+id:\s*scope$/m);
+  assert.doesNotMatch(scopeStep, /<\s*<\(\s*git\b/, 'git diff must not run in process substitution');
+  assert.match(
+    scopeStep,
+    /if ! changed_files="\$\(git -c core\.quotePath=false diff --no-renames --name-only "\$\{BASE_SHA\}\.\.\.HEAD"\)"/
+  );
+  assert.match(
+    scopeStep,
+    /git diff failed;[\s\S]*?echo "should_run=true" >> "\$GITHUB_OUTPUT"/
+  );
+
+  for (const heavyStepName of [
+    'Prepare Node for TypeScript extraction',
+    'Initialize CodeQL',
+    'Perform CodeQL Analysis',
+    'Upload SARIF to code scanning',
+    'Archive SARIF artifact',
+  ]) {
+    const step = findStepByName(steps, heavyStepName);
+    assert.ok(step, `Missing expected step: ${heavyStepName}`);
+    assert.match(
+      step,
+      /^        if:[^\n]*steps\.scope\.outputs\.should_run == 'true'/m,
+      `Step "${heavyStepName}" must be gated on steps.scope.outputs.should_run == 'true'`
+    );
+  }
+});
+
+test('workflow contract helpers catch multi-line pull_request paths filters and ungated heavy steps', () => {
+  const withPrPaths = [
+    'on:',
+    '  push:',
+    '    branches: [main]',
+    '  pull_request:',
+    '    types: [opened, synchronize]',
+    '    paths:',
+    "      - '**/*.mjs'",
+    '  schedule:',
+    "    - cron: '47 5 * * 1'",
+  ].join('\n');
+  const prBlock = extractPullRequestBlock(withPrPaths);
+  assert.ok(prBlock);
+  assert.match(prBlock, /\bpaths(?:-ignore)?:/);
+
+  const withUngatedAnalyze = [
+    'jobs:',
+    '  analyze:',
+    '    steps:',
+    '      - name: Initialize CodeQL',
+    "        if: steps.scope.outputs.should_run == 'true'",
+    '        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c',
+    '      - name: Perform CodeQL Analysis',
+    '        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c',
+  ].join('\n');
+  const steps = extractWorkflowSteps(withUngatedAnalyze);
+  const analyzeStep = findStepByName(steps, 'Perform CodeQL Analysis');
+  assert.ok(analyzeStep);
+  assert.doesNotMatch(
+    analyzeStep,
+    /^        if:[^\n]*steps\.scope\.outputs\.should_run == 'true'/m
+  );
+});
+
 test('permits local SARIF extraction and explicitly opted-in upload', () => {
   assert.deepEqual(validateWorkflow(wf(analyzer + uploader)), []);
 });
@@ -185,6 +297,14 @@ test('accepts a ${{ }}-wrapped opt-in condition', () => {
   const safe = uploader.replace(
     "vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'",
     "${{ vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true' }}"
+  );
+  assert.deepEqual(validateWorkflow(wf(safe)), []);
+});
+
+test('accepts an opt-in condition narrowed by a conjunctive step output guard', () => {
+  const safe = uploader.replace(
+    "vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'",
+    "vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true' && steps.scope.outputs.should_run == 'true'"
   );
   assert.deepEqual(validateWorkflow(wf(safe)), []);
 });
