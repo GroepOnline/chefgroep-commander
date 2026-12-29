@@ -1934,7 +1934,7 @@ export function createGateway(options) {
 
       if (name === 'machine.service') {
         try {
-          const result = serviceController.execute({
+          const result = await serviceController.execute({
             principal: identity.principal,
             action: typeof args.action === 'string' ? args.action : 'status',
             scope: typeof args.scope === 'string' ? args.scope : 'user',
