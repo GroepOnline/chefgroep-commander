@@ -9,6 +9,7 @@ const MAX_READ_BYTES = 1024 * 1024;
 const MAX_LIST_ENTRIES = 1000;
 const MAX_SEARCH_RESULTS = 500;
 const MAX_SEARCH_FILE_BYTES = 512 * 1024;
+const SEARCH_CONCURRENCY = 24;
 const MAX_SNAPSHOT_FILES = 100;
 
 export class WorkspaceTransactionError extends Error {
@@ -38,7 +39,34 @@ function relativeName(root, target) {
   return path.relative(root, target) || '.';
 }
 
-async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal = false } = {}) {
+function verifyCachedAncestorDir(dirPath, dirCache) {
+  let pending = dirCache.get(dirPath);
+  if (!pending) {
+    pending = (async () => {
+      const stat = await fsp.lstat(dirPath);
+      if (stat.isSymbolicLink()) {
+        throw new WorkspaceTransactionError(
+          'workspace symlink traversal is forbidden',
+          'WORKSPACE_SYMLINK_FORBIDDEN'
+        );
+      }
+      if (!stat.isDirectory()) {
+        throw new WorkspaceTransactionError(
+          'workspace parent is not a directory',
+          'WORKSPACE_INVALID_PATH'
+        );
+      }
+    })();
+    dirCache.set(dirPath, pending);
+  }
+  return pending;
+}
+
+async function resolveSafe(
+  root,
+  input = '.',
+  { kind = 'any', allowMissingFinal = false, dirCache = null } = {}
+) {
   if (typeof input !== 'string' || !input || path.isAbsolute(input)) {
     throw new WorkspaceTransactionError(
       'workspace path must be a non-empty relative path',
@@ -73,6 +101,10 @@ async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal 
   let current = root;
   for (let i = 0; i < parts.length; i += 1) {
     current = path.join(current, parts[i]);
+    if (dirCache && i < parts.length - 1) {
+      await verifyCachedAncestorDir(current, dirCache);
+      continue;
+    }
     let stat;
     try {
       stat = await fsp.lstat(current);
@@ -108,7 +140,7 @@ async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal 
 
 // Path policy is checked before opening. Parent directories must remain trusted
 // and stable: a no-follow leaf open is not atomic traversal of the whole path.
-async function readSearchFile(file) {
+async function readSearchFile(file, sharedBuffer = null) {
   const flags =
     fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
   let handle;
@@ -121,7 +153,7 @@ async function readSearchFile(file) {
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > MAX_SEARCH_FILE_BYTES) return null;
-    const buffer = Buffer.alloc(MAX_SEARCH_FILE_BYTES + 1);
+    const buffer = sharedBuffer ?? Buffer.alloc(MAX_SEARCH_FILE_BYTES + 1);
     let length = 0;
     while (length < buffer.length) {
       const { bytesRead } = await handle.read(buffer, length, buffer.length - length, length);
@@ -132,6 +164,45 @@ async function readSearchFile(file) {
   } finally {
     await handle.close();
   }
+}
+
+function scanBufferLines(buf, { rel, needle, ignoreCase, limit }) {
+  if (buf === null || buf.includes(0)) return [];
+  const text = buf.toString('utf8');
+  if (!(ignoreCase ? text.toLowerCase() : text).includes(needle)) return [];
+  const lines = text.split('\n');
+  const fileMatches = [];
+  for (let i = 0; i < lines.length && fileMatches.length < limit; i += 1) {
+    const haystack = ignoreCase ? lines[i].toLowerCase() : lines[i];
+    if (haystack.includes(needle)) {
+      fileMatches.push({ path: rel, line: i + 1, text: lines[i].slice(0, 1000) });
+    }
+  }
+  return fileMatches;
+}
+
+async function searchCandidate({
+  root,
+  rel,
+  dirCache,
+  files,
+  getBuffer,
+  needle,
+  ignoreCase,
+  limit,
+}) {
+  let abs;
+  try {
+    abs = await resolveSafe(root, rel, { kind: 'file', dirCache });
+  } catch (err) {
+    if (err instanceof WorkspaceTransactionError && err.code === 'WORKSPACE_SYMLINK_FORBIDDEN') {
+      return [];
+    }
+    throw err;
+  }
+  files.resolve(abs, 'read');
+  const buf = await readSearchFile(abs, getBuffer());
+  return scanBufferLines(buf, { rel, needle, ignoreCase, limit });
 }
 
 async function trackedCandidates(root) {
@@ -250,27 +321,78 @@ export class WorkspaceTransactionEngine {
     }
     const maxResults = boundedInt(max_results, 100, MAX_SEARCH_RESULTS, 'max_results');
     const needle = ignore_case ? query.toLowerCase() : query;
-    const matches = [];
-    for (const rel of await trackedCandidates(workspace.root)) {
-      if (matches.length > maxResults) break;
-      let abs;
-      try {
-        abs = await resolveSafe(workspace.root, rel, { kind: 'file' });
-      } catch (err) {
-        if (err instanceof WorkspaceTransactionError && err.code === 'WORKSPACE_SYMLINK_FORBIDDEN')
-          continue;
-        throw err;
-      }
-      this.files.resolve(abs, 'read');
-      const buf = await readSearchFile(abs);
-      if (buf === null || buf.includes(0)) continue;
-      const lines = buf.toString('utf8').split('\n');
-      for (let i = 0; i < lines.length && matches.length <= maxResults; i += 1) {
-        const haystack = ignore_case ? lines[i].toLowerCase() : lines[i];
-        if (haystack.includes(needle))
-          matches.push({ path: rel, line: i + 1, text: lines[i].slice(0, 1000) });
-      }
+    const candidates = await trackedCandidates(workspace.root);
+    if (candidates.length === 0) {
+      return { workspace, query, matches: [], truncated: false };
     }
+
+    const dirCache = new Map();
+    const limit = maxResults + 1;
+    const results = new Array(candidates.length);
+    const matches = [];
+    let nextIndex = 0;
+    let committedPrefix = 0;
+    let firstErrorIdx = candidates.length;
+    let stop = false;
+    let fatalError = null;
+
+    const drainPrefix = () => {
+      while (committedPrefix < candidates.length && results[committedPrefix] !== undefined) {
+        const entry = results[committedPrefix];
+        results[committedPrefix] = undefined;
+        committedPrefix += 1;
+        if (entry.error) {
+          if (matches.length <= maxResults) {
+            fatalError = entry.error;
+            stop = true;
+          }
+          return;
+        }
+        for (const match of entry.matches) {
+          matches.push(match);
+          if (matches.length > maxResults) {
+            stop = true;
+            return;
+          }
+        }
+      }
+    };
+
+    const runWorker = async () => {
+      let sharedBuffer = null;
+      const getBuffer = () => {
+        sharedBuffer ??= Buffer.alloc(MAX_SEARCH_FILE_BYTES + 1);
+        return sharedBuffer;
+      };
+      while (!stop) {
+        const idx = nextIndex;
+        if (idx >= firstErrorIdx) break;
+        nextIndex += 1;
+        try {
+          const fileMatches = await searchCandidate({
+            root: workspace.root,
+            rel: candidates[idx],
+            dirCache,
+            files: this.files,
+            getBuffer,
+            needle,
+            ignoreCase: ignore_case,
+            limit,
+          });
+          results[idx] = { matches: fileMatches };
+        } catch (err) {
+          results[idx] = { error: err };
+          if (idx < firstErrorIdx) firstErrorIdx = idx;
+        }
+        drainPrefix();
+      }
+    };
+
+    const workerCount = Math.min(SEARCH_CONCURRENCY, candidates.length);
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    drainPrefix();
+    if (fatalError) throw fatalError;
+
     return {
       workspace,
       query,
