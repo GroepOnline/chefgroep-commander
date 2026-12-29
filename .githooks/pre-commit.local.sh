@@ -25,7 +25,25 @@ git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/age
 # Scan staged changes with repo-specific secret rules while GIT_INDEX_FILE is active.
 node scripts/ci/check-staged-secrets.mjs
 # Run shared staged secret, whitespace, and token-limit gates while GIT_INDEX_FILE is active.
+staged_gates_tarball="tools/staged-gates/groeponline-staged-gates-1.1.0.tgz"
+staged_gates_sha256="6104a55c6625930da18da0956bec804f8015a81fbd1223169296291538cb4c76"
+if [[ ! -f "$staged_gates_tarball" ]]; then
+  echo "staged-gates: missing pinned tarball $staged_gates_tarball" >&2
+  exit 1
+fi
+staged_gates_actual_sha256=""
+if command -v sha256sum >/dev/null 2>&1; then
+  staged_gates_actual_sha256="$(sha256sum "$staged_gates_tarball" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+  staged_gates_actual_sha256="$(shasum -a 256 "$staged_gates_tarball" | awk '{print $1}')"
+else
+  staged_gates_actual_sha256="$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"));' "$staged_gates_tarball")"
+fi
+if [[ "$staged_gates_actual_sha256" != "$staged_gates_sha256" ]]; then
+  echo "staged-gates: tarball SHA-256 mismatch for $staged_gates_tarball (expected $staged_gates_sha256, got ${staged_gates_actual_sha256:-missing})" >&2
+  exit 1
+fi
 staged_gates_tmp="$(mktemp -d)"
 trap 'rm -rf "${staged_gates_tmp:-}"' EXIT
-tar -xzf tools/staged-gates/groeponline-staged-gates-1.0.0.tgz -C "$staged_gates_tmp"
+tar -xzf "$staged_gates_tarball" -C "$staged_gates_tmp"
 node "$staged_gates_tmp/package/bin/chefgroep-staged-gates.mjs" staged
