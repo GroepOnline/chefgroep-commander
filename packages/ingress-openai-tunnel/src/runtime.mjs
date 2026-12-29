@@ -139,7 +139,15 @@ export class OpenAiTunnelRuntime {
   }
 
   async start() {
-    if (!this._plan) throw Object.assign(new Error('runtime not loaded'), { code: 'NOT_LOADED' });
+    if (!this._adapter) {
+      throw Object.assign(new Error('runtime not loaded'), { code: 'NOT_LOADED' });
+    }
+    if (!this._plan) {
+      throw Object.assign(
+        new Error('runtime loaded without process plan (read-only); reload with buildPlan: true before start()'),
+        { code: 'PLAN_NOT_BUILT' },
+      );
+    }
     const epoch = ++this._epoch;
     this._stopping = false;
     this._lastCleanupError = null;
@@ -206,11 +214,21 @@ export class OpenAiTunnelRuntime {
       clearTimeout(this._monitor);
       this._monitor = null;
     }
-    if (this._useManaged && this._adapter && this._plan) {
+    if (this._useManaged && this._adapter && this._verified) {
+      const stopEnv =
+        this._plan?.env ||
+        (this._secrets
+          ? buildProcessPlan({
+              adapter: this._adapter,
+              secrets: this._secrets,
+              useManagedRuntime: this._useManaged,
+              binaryPath: this._verified.path,
+            }).env
+          : this.env);
       this.spawnSyncImpl(this._verified.path, ['runtimes', 'stop', this._adapter.alias], {
         encoding: 'utf8',
         timeout: 8000,
-        env: this._plan.env,
+        env: stopEnv,
       });
     }
     await this.#killChild();

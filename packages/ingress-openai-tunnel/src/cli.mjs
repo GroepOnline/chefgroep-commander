@@ -28,7 +28,7 @@ if (!command || command === '--help' || command === '-h') {
 }
 
 if (!COMMANDS.has(command)) {
-  console.error(usage());
+  process.stderr.write(`${usage()}\n`);
   process.exit(2);
 }
 
@@ -49,7 +49,7 @@ try {
     print({ type: 'openai-secure-mcp-tunnel', version: null, state: 'stopped' });
     process.exit(0);
   }
-  await runtime.load(raw, { buildPlan: command === 'start' || command === 'restart' });
+  await runtime.load(raw, { buildPlan: command === 'start' || command === 'stop' || command === 'restart' });
 } catch (err) {
   if (command === 'status' || command === 'health' || command === 'ready' || command === 'version') {
     print({

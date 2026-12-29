@@ -192,3 +192,63 @@ test('runtime probes remain fail-closed when injected fetch returns non-ok', asy
   assert.equal((await runtime.health()).healthy, false);
   assert.equal((await runtime.ready()).ready, false);
 });
+
+test('start() distinguishes unloaded runtime from read-only load (buildPlan: false)', async () => {
+  const unloaded = new OpenAiTunnelRuntime();
+  await assert.rejects(() => unloaded.start(), (err) => {
+    assert.equal(err.code, 'NOT_LOADED');
+    assert.match(err.message, /runtime not loaded/i);
+    return true;
+  });
+
+  const harness = await makeAdapterHarness();
+  try {
+    const runtime = new OpenAiTunnelRuntime();
+    await runtime.load(harness.config, {
+      platform: process.platform,
+      arch: process.arch,
+      buildPlan: false,
+    });
+    await assert.rejects(() => runtime.start(), (err) => {
+      assert.equal(err.code, 'PLAN_NOT_BUILT');
+      assert.match(err.message, /read-only|buildPlan/i);
+      return true;
+    });
+  } finally {
+    await fs.rm(harness.root, { recursive: true, force: true });
+  }
+});
+
+test('stop() still invokes runtimes stop for managed runtime even when loaded with buildPlan: false', async () => {
+  const harness = await makeAdapterHarness({ supervision: 'managed-runtime' });
+  const stopCalls = [];
+  const runtime = new OpenAiTunnelRuntime({
+    spawnSyncImpl: (cmd, args, opts) => {
+      if (args?.[0] === 'runtimes' && args?.[1] === 'stop') {
+        stopCalls.push({ cmd, args, env: opts?.env });
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      if (args?.includes('--version')) {
+        return { status: 0, stdout: 'tunnel-client version 0.0.14\n', stderr: '' };
+      }
+      if (args?.[0] === 'runtimes' && args?.[1] === '--help') {
+        return { status: 0, stdout: 'runtimes connect|status|stop\n', stderr: '' };
+      }
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  });
+  try {
+    await runtime.load(harness.config, {
+      platform: process.platform,
+      arch: process.arch,
+      buildPlan: false,
+    });
+    const snap = await runtime.stop();
+    assert.equal(snap.state, 'stopped');
+    assert.equal(stopCalls.length, 1);
+    assert.deepEqual(stopCalls[0].args, ['runtimes', 'stop', runtime.adapter.alias]);
+    assert.ok(stopCalls[0].env?.CONTROL_PLANE_TUNNEL_ID);
+  } finally {
+    await fs.rm(harness.root, { recursive: true, force: true });
+  }
+});
