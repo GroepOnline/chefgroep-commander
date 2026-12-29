@@ -15,7 +15,34 @@
       "tests/ci/merge-gate.test.mjs"
     ],
     "excludePrefixes": [],
-    "excludeDirs": []
+    "excludeDirs": [],
+    "legacyCaps": {
+      ".compound-engineering/artifacts/plans/2026-08-30-002-feat-complete-m4-sequence-m5-plan.md": 43067,
+      ".compound-engineering/artifacts/plans/2026-08-31-004-feat-revive-stale-node-contracts-plan.md": 30833,
+      ".compound-engineering/artifacts/plans/2026-09-12-1836-feat-branch-consolidation-pstack-plan.md": 31821,
+      "crates/commanderd/src/process.rs": 57288,
+      "crates/commanderd/src/snapshot.rs": 75128,
+      "docs/audit/2026-09-14-retirement-workloads/retirement-workloads.json": 63107,
+      "docs/audit/2026-09-14-vendor-ancestor/disposable-detach.json": 39588,
+      "docs/audit/2026-09-19-provenance-forensics.json": 70328,
+      "docs/audit/commander-sarif-review-2026-11-07.json": 39546,
+      "docs/audit/commander-stack-review-2026-11-07.json": 142213,
+      "docs/audits/2026-10-29-docs-inventory.md": 85217,
+      "packages/gateway/src/server.mjs": 106585,
+      "packages/gateway/src/web-app.mjs": 35649,
+      "packages/jobs/src/supervisor.js": 54786,
+      "packages/mcp-compat/src/server.ts": 60934,
+      "packages/mcp-compat/src/utils/system-info.ts": 30925,
+      "packages/operator-web/src/operator.css": 35776,
+      "packages/targets/src/space.js": 31023,
+      "tests/deploy/fleet-inventory.test.mjs": 33486,
+      "tests/gateway/oauth.test.mjs": 46011,
+      "tests/gateway/remote-router.test.mjs": 33338,
+      "tests/gateway/screenshot.test.mjs": 53984,
+      "tests/gateway/streamable-http.test.mjs": 40719,
+      "tests/ingress/mcp-cloudflare.test.mjs": 33157,
+      "tests/targets/cua-spaces-mcp.test.mjs": 34215
+    }
   },
   "secrets": {
     "excludeFiles": [

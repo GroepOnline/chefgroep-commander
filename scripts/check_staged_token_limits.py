@@ -49,22 +49,48 @@ AUTHORED_NAMES = frozenset({
 })
 
 
-def load_repo_exclusions() -> frozenset[str]:
+def _normalize_path(path: str) -> str:
+    return path.replace("\\", "/").removeprefix("./").rstrip("/")
+
+
+def load_repo_config() -> tuple[frozenset[str], dict[str, int]]:
     try:
         raw_bytes = git("show", "HEAD:.githooks/repo.json")
         data = json.loads(raw_bytes.decode("utf-8"))
     except (OSError, subprocess.CalledProcessError, UnicodeDecodeError, ValueError):
-        return frozenset()
-    raw = data.get("token_limit_exclude") if isinstance(data, dict) else None
-    if isinstance(raw, list):
-        return frozenset(
+        return frozenset(), {}
+    if not isinstance(data, dict):
+        return frozenset(), {}
+
+    raw_excludes = data.get("token_limit_exclude")
+    excludes: frozenset[str] = frozenset()
+    if isinstance(raw_excludes, list):
+        excludes = frozenset(
             normalized
-            for item in raw
+            for item in raw_excludes
             if isinstance(item, str)
-            for normalized in (item.replace("\\", "/").removeprefix("./").rstrip("/"),)
+            for normalized in (_normalize_path(item),)
             if normalized
         )
-    return frozenset()
+
+    raw_caps = data.get("token_limit_legacy_caps")
+    legacy_caps: dict[str, int] = {}
+    if raw_caps is not None:
+        if not isinstance(raw_caps, dict):
+            raise ValueError("token_limit_legacy_caps in .githooks/repo.json must be an object")
+        for key, value in raw_caps.items():
+            if not isinstance(key, str) or not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise ValueError(f"invalid token_limit_legacy_caps entry for {key!r}: {value!r}")
+            normalized = _normalize_path(key)
+            if normalized:
+                legacy_caps[normalized] = value
+
+    return excludes, legacy_caps
+
+
+def load_repo_exclusions() -> frozenset[str]:
+    excludes, _ = load_repo_config()
+    return excludes
 
 
 def is_authored_candidate(path: str, extra_excludes: frozenset[str]) -> bool:
@@ -115,6 +141,23 @@ def _iter_path_batches(paths: list[str], max_bytes: int = MAX_PATHSPEC_BATCH_BYT
     return batches
 
 
+def _parse_ls_files_stage(entries: bytes, wanted: set[str] | None = None) -> dict[str, str]:
+    result: dict[str, str] = {}
+    for entry in entries.split(b"\0"):
+        if not entry:
+            continue
+        metadata, separator, recorded_path = entry.partition(b"\t")
+        if not separator:
+            continue
+        decoded = os.fsdecode(recorded_path)
+        if wanted is not None and decoded not in wanted:
+            continue
+        mode, object_id, stage = metadata.decode("ascii").split()
+        if stage == "0" and mode in ("100644", "100755"):
+            result[decoded] = object_id
+    return result
+
+
 def staged_blob_ids(paths: list[str]) -> dict[str, str]:
     if not paths:
         return {}
@@ -122,19 +165,13 @@ def staged_blob_ids(paths: list[str]) -> dict[str, str]:
     result: dict[str, str] = {}
     for chunk in _iter_path_batches(paths):
         entries = git("ls-files", "--stage", "-z", "--", *chunk, literal_paths=True)
-        for entry in entries.split(b"\0"):
-            if not entry:
-                continue
-            metadata, separator, recorded_path = entry.partition(b"\t")
-            if not separator:
-                continue
-            decoded = os.fsdecode(recorded_path)
-            if decoded not in wanted:
-                continue
-            mode, object_id, stage = metadata.decode("ascii").split()
-            if stage == "0" and mode in ("100644", "100755"):
-                result[decoded] = object_id
+        result.update(_parse_ls_files_stage(entries, wanted=wanted))
     return result
+
+
+def tracked_blob_ids() -> dict[str, str]:
+    entries = git("ls-files", "--stage", "-z")
+    return _parse_ls_files_stage(entries)
 
 
 def staged_blob_id(path: str) -> str | None:
@@ -153,38 +190,78 @@ def staged_blob_sizes(oids: list[str]) -> dict[str, int]:
     return {oid: int(line) for oid, line in zip(unique_oids, lines)}
 
 
-def main() -> int:
+def effective_block_bytes(path: str, legacy_caps: dict[str, int]) -> tuple[int, bool]:
+    normalized = _normalize_path(path)
+    cap = legacy_caps.get(normalized)
+    if cap is not None and cap > BLOCK_BYTES:
+        return cap, True
+    return BLOCK_BYTES, False
+
+
+def _parse_args(argv: list[str]) -> bool:
+    tracked = False
+    for arg in argv:
+        if arg == "--tracked":
+            tracked = True
+        else:
+            raise ValueError(f"unsupported argument: {arg!r} (expected optional --tracked)")
+    return tracked
+
+
+def main(argv: list[str] | None = None) -> int:
     try:
-        extra_excludes = load_repo_exclusions()
-        changed = git("diff", "--cached", "--no-renames", "--name-only", "-z",
-                      "--diff-filter=ACDMRT", "--").split(b"\0")
-        paths = [os.fsdecode(raw) for raw in changed if raw]
-        candidates = [path for path in paths if is_authored_candidate(path, extra_excludes)]
-        blob_ids = staged_blob_ids(candidates)
+        args = sys.argv[1:] if argv is None else argv
+        tracked_mode = _parse_args(args)
+        extra_excludes, legacy_caps = load_repo_config()
+        if tracked_mode:
+            all_blobs = tracked_blob_ids()
+            candidates = sorted(path for path in all_blobs if is_authored_candidate(path, extra_excludes))
+            blob_ids = {path: all_blobs[path] for path in candidates}
+        else:
+            changed = git("diff", "--cached", "--no-renames", "--name-only", "-z",
+                          "--diff-filter=ACDMRT", "--").split(b"\0")
+            paths = [os.fsdecode(raw) for raw in changed if raw]
+            candidates = [path for path in paths if is_authored_candidate(path, extra_excludes)]
+            blob_ids = staged_blob_ids(candidates)
         sizes = staged_blob_sizes(list(blob_ids.values()))
         blocked = False
+        scope_label = "tracked" if tracked_mode else "staged"
         for path in candidates:
             oid = blob_ids.get(path)
             if oid is None:
                 continue
             size = sizes[oid]
-            if size <= WARN_BYTES:
-                continue
-            level = "BLOCK" if size > BLOCK_BYTES else "WARN"
-            print(f"token-limit: {level}: {path!r}: staged {size} bytes "
-                  f"(~{size / 4:,.1f} tokens; warning >5,000, block >7,500)",
-                  file=sys.stderr)
-            blocked |= size > BLOCK_BYTES
+            limit, is_legacy = effective_block_bytes(path, legacy_caps)
+            if size > limit:
+                if is_legacy:
+                    print(f"token-limit: BLOCK: {path!r}: {scope_label} {size} bytes "
+                          f"exceeds legacy cap {limit} bytes (+{size - limit} bytes; "
+                          f"legacy files may not grow)",
+                          file=sys.stderr)
+                else:
+                    print(f"token-limit: BLOCK: {path!r}: {scope_label} {size} bytes "
+                          f"(~{size / 4:,.1f} tokens; warning >5,000, block >7,500)",
+                          file=sys.stderr)
+                blocked = True
+            elif not tracked_mode and size > WARN_BYTES:
+                if is_legacy:
+                    print(f"token-limit: WARN: {path!r}: staged {size} bytes "
+                          f"(~{size / 4:,.1f} tokens; within legacy cap {limit} bytes)",
+                          file=sys.stderr)
+                else:
+                    print(f"token-limit: WARN: {path!r}: staged {size} bytes "
+                          f"(~{size / 4:,.1f} tokens; warning >5,000, block >7,500)",
+                          file=sys.stderr)
         if blocked:
             print("token-limit: Split oversized files into smaller modules or components "
                   "with one responsibility each. Extract shared helpers/services, "
                   "separate tests by feature, then git add the split files and retry. "
-                  "Only staged Git blobs are measured, not worktree copies.",
+                  "Only indexed Git blobs are measured, not worktree copies.",
                   file=sys.stderr)
             return 1
         return 0
     except (OSError, subprocess.CalledProcessError, ValueError) as exc:
-        print(f"token-limit: unable to inspect staged Git blobs: {exc}", file=sys.stderr)
+        print(f"token-limit: unable to inspect Git blobs: {exc}", file=sys.stderr)
         return 2
 
 

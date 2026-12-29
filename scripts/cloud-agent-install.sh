@@ -196,9 +196,11 @@ if [ "${1:-}" = "--node-only" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 2. Install Node dependencies from the lockfile.
+# 2. Install Node dependencies from the lockfiles and wire .githooks.
 # ---------------------------------------------------------------------------
-npm ci
+npm ci --ignore-scripts --no-audit --no-fund
+npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
+npm run prepare
 
 # ---------------------------------------------------------------------------
 # 3. Fetch Rust deps and build the native commanderd release binary so the
