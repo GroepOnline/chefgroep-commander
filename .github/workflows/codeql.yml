@@ -101,8 +101,15 @@ jobs:
             echo "should_run=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          changed_files=""
+          if ! changed_files="$(git -c core.quotePath=false diff --no-renames --name-only "${BASE_SHA}...HEAD")"; then
+            echo "git diff failed; running CodeQL analysis for ${LANGUAGE}."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           matched="false"
           while IFS= read -r file; do
+            [ -n "$file" ] || continue
             case "$LANGUAGE" in
               actions)
                 case "$file" in
@@ -123,7 +130,7 @@ jobs:
                 esac
                 ;;
             esac
-          done < <(git -c core.quotePath=false diff --name-only "${BASE_SHA}..HEAD")
+          done <<< "$changed_files"
           if [ "$matched" = "true" ]; then
             echo "Relevant files changed for ${LANGUAGE}; running CodeQL analysis."
           else
