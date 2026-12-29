@@ -125,6 +125,7 @@ KIT_FILES = (
     "scripts/check-conventional-commit.sh", "scripts/check_staged_token_limits.py",
     "scripts/ci-local.sh", ".github/workflows/ci.yml",
     ".github/workflows/verify-githooks-kit.yml",
+    ".github/workflows/conventional-commit.yml",
 )
 EXEC_FILES = (
     ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",

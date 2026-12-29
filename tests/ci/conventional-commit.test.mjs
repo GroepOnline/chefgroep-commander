@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const SCRIPT = path.join(ROOT, 'scripts', 'check-conventional-commit.sh');
+
+test('check-conventional-commit.sh --subject accepts expanded types, Linear 1GR-* scopes, and multi-scopes', () => {
+  const valid = [
+    'security(ci): mask auth header',
+    'security: bound webhook reads',
+    'a11y: fix focus order',
+    'ci(1GR-2641): wire workflow',
+    'chore(hooks,ci): add gate',
+    'ci(1GR-2641,hooks): wire workflow and hooks',
+    'fix(git/hooks)!: breaking change',
+    'fixup! feat: base',
+    'Merge pull request #1 from GroepOnline/main',
+    'Revert "feat: old"',
+  ];
+  for (const subject of valid) {
+    const res = spawnSync('bash', [SCRIPT, '--subject', subject], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 0, `expected valid subject ${JSON.stringify(subject)}: ${res.stderr}`);
+  }
+});
+
+test('check-conventional-commit.sh --subject rejects invalid scopes and non-conventional subjects', () => {
+  const invalid = [
+    'Convert workspace guard and git helpers to async APIs (#631)',
+    'chore(hooks,): trailing comma',
+    'chore(,ci): leading comma',
+    'chore(hooks,,ci): empty segment',
+    'chore(): empty scope',
+    'chore(UPPER): invalid uppercase scope',
+    'chore(1GR-): missing ticket digits',
+    'chore(1GR-abc): non-digit ticket',
+    '',
+  ];
+  for (const subject of invalid) {
+    const res = spawnSync('bash', [SCRIPT, '--subject', subject], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    assert.equal(res.status, 1, `expected rejection for ${JSON.stringify(subject)}`);
+    assert.match(res.stderr, /conventional commit required/);
+  }
+  const missing = spawnSync('bash', [SCRIPT, '--subject'], { cwd: ROOT, encoding: 'utf8' });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /usage:/);
+});
+
+test('verify_gate.py self-test fails if conventional-commit.yml is removed or stops invoking the script', () => {
+  const py = `
+import argparse, importlib.util, io, pathlib, shutil, subprocess, tempfile
+from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
+
+repo_root = pathlib.Path.cwd()
+spec = importlib.util.spec_from_file_location("vg_cc", repo_root / "scripts" / "verify_gate.py")
+vg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vg)
+
+files = (
+    ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
+    ".githooks/kit.json", ".githooks/repo.json", ".verify-gate.json", ".gitattributes",
+    "scripts/verify_gate.sh", "scripts/verify_gate.py", "scripts/install-hooks.sh",
+    "scripts/scan-staged-secrets.sh", "scripts/scan_secrets.py",
+    "scripts/check-conventional-commit.sh", "scripts/check_staged_token_limits.py",
+    "scripts/ci-local.sh", ".github/workflows/ci.yml",
+    ".github/workflows/verify-githooks-kit.yml", ".github/workflows/conventional-commit.yml",
+)
+with tempfile.TemporaryDirectory() as tmp:
+    troot = pathlib.Path(tmp)
+    subprocess.run(["git", "init", "-q"], cwd=troot, check=True)
+    for rel in files:
+        dst = troot / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(repo_root / rel, dst)
+    subprocess.run(["git", "add", "-A"], cwd=troot, check=True)
+
+    wf = troot / ".github" / "workflows" / "conventional-commit.yml"
+    wf.unlink()
+    err, out = io.StringIO(), io.StringIO()
+    with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
+        rc = vg.cmd_self_test(argparse.Namespace())
+    assert rc == 1, f"expected rc=1 when missing, got {rc}"
+    assert "conventional-commit.yml" in err.getvalue(), err.getvalue()
+
+    wf.write_text("name: Conventional Commit\\njobs:\\n  noop:\\n    steps:\\n      - run: echo ok\\n", encoding="utf-8")
+    err, out = io.StringIO(), io.StringIO()
+    with mock.patch.object(vg, "ROOT", troot), redirect_stderr(err), redirect_stdout(out):
+        rc = vg.cmd_self_test(argparse.Namespace())
+    assert rc == 1, f"expected rc=1 when script missing, got {rc}"
+    assert "scripts/check-conventional-commit.sh" in err.getvalue(), err.getvalue()
+`;
+  const proc = spawnSync('python3', ['-'], { cwd: ROOT, input: py, encoding: 'utf8' });
+  assert.equal(proc.status, 0, `${proc.stdout}\n${proc.stderr}`);
+});

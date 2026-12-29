@@ -1277,6 +1277,16 @@ def cmd_self_test(args: argparse.Namespace) -> int:
                 _mentions(commit_msg_text, "check-conventional-commit.sh"),
                 "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh",
             )
+        conv_commit_wf = ROOT / ".github" / "workflows" / "conventional-commit.yml"
+        conv_commit_text = conv_commit_wf.read_text(encoding="utf-8") if conv_commit_wf.exists() else ""
+        expect(
+            conv_commit_wf.exists(),
+            "missing required workflow: .github/workflows/conventional-commit.yml",
+        )
+        expect(
+            _mentions(conv_commit_text, "scripts/check-conventional-commit.sh"),
+            ".github/workflows/conventional-commit.yml must invoke scripts/check-conventional-commit.sh",
+        )
         expect(
             _mentions(commit_text, "scan-staged-secrets.sh"),
             "pre-commit must run scripts/scan-staged-secrets.sh",
