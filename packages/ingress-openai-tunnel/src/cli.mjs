@@ -20,9 +20,16 @@ const configFlag = args.indexOf('--config');
 const configPath =
   configFlag >= 0 ? args[configFlag + 1] : process.env.COMMANDER_INGRESS_CONFIG || defaultIngressConfigPath();
 
+const COMMANDS = new Set(['start', 'stop', 'restart', 'status', 'health', 'ready', 'version']);
+
 if (!command || command === '--help' || command === '-h') {
   console.error(usage());
   process.exit(command ? 0 : 2);
+}
+
+if (!COMMANDS.has(command)) {
+  console.error(usage());
+  process.exit(2);
 }
 
 let raw = '{"adapters":[]}';
@@ -42,7 +49,7 @@ try {
     print({ type: 'openai-secure-mcp-tunnel', version: null, state: 'stopped' });
     process.exit(0);
   }
-  await runtime.load(raw);
+  await runtime.load(raw, { buildPlan: command === 'start' || command === 'restart' });
 } catch (err) {
   if (command === 'status' || command === 'health' || command === 'ready' || command === 'version') {
     print({
