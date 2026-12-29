@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import {
   FileEngine,
@@ -26,6 +27,8 @@ async function setup() {
   const snapshots = path.join(parent, 'snapshots');
   await fs.mkdir(root);
   git(root, 'init', '-q');
+  git(root, 'config', 'maintenance.auto', 'false');
+  git(root, 'config', 'gc.auto', '0');
   git(root, 'config', 'user.email', 'test@example.invalid');
   git(root, 'config', 'user.name', 'Commander Test');
   await fs.writeFile(path.join(root, 'tracked.txt'), 'alpha\nbeta\n');
@@ -198,6 +201,159 @@ test('workspace revert expected_hash refuses a stale restore target', async () =
       (err) => err instanceof StaleHashError && err.code === 'STALE_HASH'
     );
     assert.equal(await fs.readFile(path.join(ctx.root, 'tracked.txt'), 'utf8'), 'external\n');
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
+});
+
+test('workspace search preserves deterministic ordering, slicing, case-insensitivity, binary/size skipping, and early truncation', async () => {
+  const ctx = await setup();
+  try {
+    await fs.mkdir(path.join(ctx.root, 'a', 'nested'), { recursive: true });
+    await fs.mkdir(path.join(ctx.root, 'b', 'nested'), { recursive: true });
+    const longLine = `PREFIX-${'z'.repeat(1200)}-Needle-END`;
+    await fs.writeFile(
+      path.join(ctx.root, 'a', 'nested', '01.txt'),
+      `miss\nfirst Needle line\nthird NEEDLE line\n`
+    );
+    await fs.writeFile(path.join(ctx.root, 'a', 'nested', '02.txt'), `${longLine}\n`);
+    await fs.writeFile(
+      path.join(ctx.root, 'a', 'nested', 'bin.dat'),
+      Buffer.from('Needle\0binary\n')
+    );
+    await fs.writeFile(
+      path.join(ctx.root, 'a', 'nested', 'oversized.txt'),
+      `${'x'.repeat(512 * 1024 + 10)}Needle\n`
+    );
+    await fs.writeFile(path.join(ctx.root, 'b', 'nested', '01.txt'), 'final needle hit\n');
+
+    const full = await ctx.tx.search({
+      root: ctx.root,
+      query: 'needle',
+      ignore_case: true,
+      max_results: 10,
+    });
+    assert.equal(full.truncated, false);
+    assert.deepEqual(full.matches, [
+      { path: 'a/nested/01.txt', line: 2, text: 'first Needle line' },
+      { path: 'a/nested/01.txt', line: 3, text: 'third NEEDLE line' },
+      { path: 'a/nested/02.txt', line: 1, text: longLine.slice(0, 1000) },
+      { path: 'b/nested/01.txt', line: 1, text: 'final needle hit' },
+    ]);
+
+    const truncated = await ctx.tx.search({
+      root: ctx.root,
+      query: 'needle',
+      ignore_case: true,
+      max_results: 2,
+    });
+    assert.equal(truncated.truncated, true);
+    assert.deepEqual(truncated.matches, [
+      { path: 'a/nested/01.txt', line: 2, text: 'first Needle line' },
+      { path: 'a/nested/01.txt', line: 3, text: 'third NEEDLE line' },
+    ]);
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
+});
+
+test('workspace search revalidates ancestor directories per file and skips nested symlinks', async (t) => {
+  const ctx = await setup();
+  try {
+    const sharedDir = path.join(ctx.root, 'shared');
+    const deepDir = path.join(sharedDir, 'deep');
+    await fs.mkdir(deepDir, { recursive: true });
+    for (let i = 0; i < 6; i += 1) {
+      await fs.writeFile(path.join(deepDir, `file-${i}.txt`), `content-${i}\n`);
+    }
+    const outsideFile = path.join(ctx.parent, 'outside-secret.txt');
+    await fs.writeFile(outsideFile, 'symlink-secret-marker\n');
+    await fs.symlink(outsideFile, path.join(deepDir, 'nested-link.txt'));
+    const outsideDir = path.join(ctx.parent, 'outside-dir');
+    await fs.mkdir(outsideDir);
+    await fs.writeFile(path.join(outsideDir, 'in-dir.txt'), 'symlink-secret-marker\n');
+    await fs.symlink(outsideDir, path.join(sharedDir, 'linked-dir'));
+
+    const counts = new Map();
+    const origLstat = fs.lstat.bind(fs);
+    t.mock.method(fs, 'lstat', async (target, ...args) => {
+      counts.set(target, (counts.get(target) ?? 0) + 1);
+      return origLstat(target, ...args);
+    });
+
+    const first = await ctx.tx.search({ root: ctx.root, query: 'symlink-secret-marker' });
+    assert.deepEqual(first.matches, []);
+    assert.ok(
+      (counts.get(sharedDir) ?? 0) >= 7,
+      'shared ancestor dir must be revalidated via lstat on every file open'
+    );
+    assert.ok(
+      (counts.get(deepDir) ?? 0) >= 7,
+      'nested ancestor dir must be revalidated via lstat on every file open'
+    );
+    assert.equal(
+      counts.get(path.join(deepDir, 'nested-link.txt')),
+      1,
+      'leaf symlink must still be lstat checked'
+    );
+
+    const second = await ctx.tx.search({ root: ctx.root, query: 'content-5' });
+    assert.deepEqual(second.matches, [
+      { path: 'shared/deep/file-5.txt', line: 1, text: 'content-5' },
+    ]);
+  } finally {
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  }
+});
+
+test('workspace search reuses worker buffers and bounds allocations on multi-hundred-file repos', async (t) => {
+  const ctx = await setup();
+  try {
+    const dirs = 15;
+    const filesPerDir = 20;
+    for (let d = 0; d < dirs; d += 1) {
+      const dir = path.join(ctx.root, `pkg-${String(d).padStart(2, '0')}`, 'src');
+      await fs.mkdir(dir, { recursive: true });
+      await Promise.all(
+        Array.from({ length: filesPerDir }, (_, f) =>
+          fs.writeFile(
+            path.join(dir, `mod-${String(f).padStart(2, '0')}.js`),
+            `export const value_${d}_${f} = ${d * 100 + f};\n`
+          )
+        )
+      );
+    }
+    git(ctx.root, 'add', '.');
+    git(ctx.root, 'commit', '-qm', 'benchmark fixture');
+
+    let allocBytes = 0;
+    let allocCount = 0;
+    const origAlloc = Buffer.alloc;
+    t.mock.method(Buffer, 'alloc', (size, ...rest) => {
+      allocBytes += size;
+      allocCount += 1;
+      return origAlloc.call(Buffer, size, ...rest);
+    });
+
+    const t0 = performance.now();
+    const miss = await ctx.tx.search({ root: ctx.root, query: '__nonexistent_symbol_999__' });
+    const elapsedMs = performance.now() - t0;
+
+    assert.equal(miss.matches.length, 0);
+    assert.equal(miss.truncated, false);
+    assert.ok(
+      allocBytes < 20 * 1024 * 1024,
+      `expected < 20 MiB allocated across ${dirs * filesPerDir} files, got ${(allocBytes / (1024 * 1024)).toFixed(2)} MiB (${allocCount} allocs, ${elapsedMs.toFixed(1)} ms)`
+    );
+    assert.ok(
+      allocCount <= 32,
+      `expected bounded worker buffer reuse (<= 32 allocs), got ${allocCount}`
+    );
+
+    const hit = await ctx.tx.search({ root: ctx.root, query: 'value_14_19' });
+    assert.deepEqual(hit.matches, [
+      { path: 'pkg-14/src/mod-19.js', line: 1, text: 'export const value_14_19 = 1419;' },
+    ]);
   } finally {
     await fs.rm(ctx.parent, { recursive: true, force: true });
   }
