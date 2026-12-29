@@ -1,6 +1,6 @@
 # Generated agent, tool and CI graph
 
-> Generated from source; do not edit manually. SHA-256 input fingerprint: `bd151339dbed0514647ce5820c12c524f1c17da0ae75d5601140fdf628231ca5`. Source files: 179. Direct-import test files: 239.
+> Generated from source; do not edit manually. SHA-256 input fingerprint: `def6485f654a63a1a2739335e503622426fcc02fe912c5fb3c71c2d2b33eeb1d`. Source files: 179. Direct-import test files: 240.
 
 ## Client and agent entrypoints
 
@@ -88,7 +88,7 @@ All 9 documented client entries originate from README.md and client documentatio
 - rust: 2
 - skill: 14
 - surface: 5
-- test: 239
+- test: 240
 - tool: 8
 - workflow: 2
 
