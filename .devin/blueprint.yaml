@@ -33,10 +33,10 @@ initialize:
       cd "$(git rev-parse --show-toplevel)"
       export PATH="$HOME/.local/share/chefgroep-commander/node22-bin:$PATH"
       node -e 'const m=process.versions.node.split(".").map(Number); if (m[0]!==22||m[1]<22||(m[1]===22&&m[2]<1)) process.exit(2)'
-      HUSKY=0 npm ci --ignore-scripts --no-audit --no-fund
+      npm ci --ignore-scripts --no-audit --no-fund
       npm ci --prefix packages/mcp-cloudflare --ignore-scripts --no-audit --no-fund
-      # --ignore-scripts skipped `prepare`: reinstall the Husky hooks explicitly
-      # so prepush/pre-commit gates still run inside Devin sessions.
+      # --ignore-scripts skipped `prepare`: install the `.githooks` hooks explicitly
+      # via `bash scripts/install-hooks.sh` so pre-commit/pre-push gates run inside Devin sessions.
       npm run prepare
   - name: Materialize the pinned Rust toolchain and fetch locked deps
     run: |
@@ -83,10 +83,11 @@ knowledge:
       export PATH="$HOME/.local/share/chefgroep-commander/node22-bin:$PATH"
   - name: lint
     contents: |
-      npm run lint (ESLint + repo policy checks). npm run typecheck and
-      npm run lint:sync are the adjacent static gates.
-      Husky hooks are real (prepare: husky): installs in this blueprint ran
-      with HUSKY=0 only for npm ci; for interactive work hooks stay active.
+      npm run lint runs `node --check` over an explicit first-party file list.
+      npm run typecheck and npm run lint:sync are the adjacent static gates.
+      Git hooks live in `.githooks` and are installed by `npm run prepare`
+      (`bash scripts/install-hooks.sh`); installs use `--ignore-scripts` for
+      `npm ci` and then run `npm run prepare` explicitly so hooks stay active.
   - name: test
     contents: |
       npm test runs the JS suite. Use
