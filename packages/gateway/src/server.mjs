@@ -1050,6 +1050,7 @@ export function createGateway(options) {
   }
 
   const mcpSessions = new Map();
+  const sseStreams = new Map();
   let runtimeClosing;
   const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
   const mcpSessionTtlMs =
@@ -1062,15 +1063,30 @@ export function createGateway(options) {
       : DEFAULT_MAX_MCP_SESSIONS;
   const sessionNow = typeof options.now === 'function' ? options.now : Date.now;
 
+  function evictSession(sessionId) {
+    if (sessionId === null || sessionId === undefined) return;
+    mcpSessions.delete(sessionId);
+    for (const [stream, streamSid] of sseStreams) {
+      if (streamSid === sessionId) {
+        sseStreams.delete(stream);
+        try {
+          stream.end();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+
   function pruneMcpSessions(nowMs = sessionNow()) {
     for (const [sid, session] of mcpSessions) {
       const last = session.lastSeen ?? session.created ?? 0;
-      if (nowMs - last >= mcpSessionTtlMs) mcpSessions.delete(sid);
+      if (nowMs - last >= mcpSessionTtlMs) evictSession(sid);
     }
     while (mcpSessions.size >= maxMcpSessions) {
       const oldest = mcpSessions.keys().next().value;
       if (oldest === undefined) break;
-      mcpSessions.delete(oldest);
+      evictSession(oldest);
     }
   }
 
@@ -2127,7 +2143,6 @@ export function createGateway(options) {
   }
 
   const observability = createObservability({ env: options.observabilityEnv ?? process.env });
-  const sseStreams = new Map();
 
   const server = http.createServer(async (req, res) => {
     const origin = req.headers.origin || '';
@@ -2348,7 +2363,7 @@ export function createGateway(options) {
       const nowMs = sessionNow();
       const session = mcpSessions.get(sessionId);
       if (session && nowMs - (session.lastSeen ?? session.created ?? 0) >= mcpSessionTtlMs) {
-        mcpSessions.delete(sessionId);
+        evictSession(sessionId);
       }
       const active = mcpSessions.get(sessionId);
       if (!active) {
@@ -2375,6 +2390,8 @@ export function createGateway(options) {
         return null;
       }
       active.lastSeen = nowMs;
+      mcpSessions.delete(sessionId);
+      mcpSessions.set(sessionId, active);
       headers['MCP-Protocol-Version'] = active.protocolVersion;
       return sessionId;
     }
@@ -2426,17 +2443,7 @@ export function createGateway(options) {
     }
 
     if (req.method === 'DELETE') {
-      mcpSessions.delete(validatedSessionId);
-      for (const [stream, streamSid] of sseStreams) {
-        if (streamSid === validatedSessionId) {
-          sseStreams.delete(stream);
-          try {
-            stream.end();
-          } catch {
-            /* ignore */
-          }
-        }
-      }
+      evictSession(validatedSessionId);
       res.writeHead(204, headers);
       res.end();
       return;
