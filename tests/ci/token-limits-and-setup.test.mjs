@@ -310,9 +310,9 @@ test('pre-commit runs staged whitespace and token-limit checks once and CI enfor
   const localHook = fs.readFileSync(path.join(ROOT, '.githooks/pre-commit.local.sh'), 'utf8');
   const ciWorkflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
 
-  assert.match(localHook, /node scripts\/ci\/check-staged-secrets\.mjs/);
-  assert.doesNotMatch(localHook, /chefgroep-staged-gates\.mjs/);
-  assert.doesNotMatch(localHook, /groeponline-staged-gates/);
+  assert.match(localHook, /chefgroep-staged-gates\.mjs"\s+verify-hooks\b/);
+  assert.doesNotMatch(localHook, /chefgroep-staged-gates(?:\.mjs)?["']?\s+staged\b/);
+  assert.doesNotMatch(localHook, /scripts\/ci\/check-staged-secrets\.mjs/);
   assert.doesNotMatch(localHook, /git diff --cached --check/);
   assert.doesNotMatch(localHook, /check_staged_token_limits\.py/);
 
