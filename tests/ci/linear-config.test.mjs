@@ -36,22 +36,27 @@ test('PR template includes the Linear, Notion, and Cloudflare integration checkl
   assert.match(content, /commander-dev-edge/);
 });
 
-test('linear-linkage.yml pins a 40-char SHA, enforces 1GR linkage, and scopes permissions', () => {
+test('linear-linkage.yml runs natively with SHA-pinned github-script, 1GR enforcement, scoped permissions, and OCI fallback selector', () => {
   const workflowPath = path.join(root, '.github/workflows/linear-linkage.yml');
   const content = stripYamlComments(readFileSync(workflowPath, 'utf8'));
 
+  // Public repository chefgroep-commander cannot call reusable workflows in
+  // private repository GroepOnline/.github (GitHub Actions rejects with 0 jobs).
+  assert.doesNotMatch(content, /GroepOnline\/\.github\/\.github\/workflows\/linear-linkage-reusable\.yml/);
+  assert.doesNotMatch(content, /78fc7281ac7a56a805e158130e7f5aaa4327ba89/);
   assert.match(
     content,
-    /^\s*uses:\s*GroepOnline\/\.github\/\.github\/workflows\/linear-linkage-reusable\.yml@[0-9a-f]{40}\s*$/m
+    /^\s*uses:\s*actions\/github-script@[0-9a-f]{40}\s*$/m
   );
-  assert.doesNotMatch(content, /78fc7281ac7a56a805e158130e7f5aaa4327ba89/);
   assert.match(content, /^permissions:\s*\{\}\s*$/m);
   assert.match(content, /^    permissions:\n      contents: read\n      pull-requests: read\s*$/m);
-  assert.match(content, /^      enforce:\s*true\s*$/m);
+  assert.match(content, /^\s*LINKAGE_TEAM_PREFIX:\s*'1GR'\s*$/m);
+  assert.match(content, /^\s*LINKAGE_ENFORCE:\s*'true'\s*$/m);
   assert.match(
     content,
     /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/
   );
+  assert.match(content, /vars\.COMMANDER_CI_RUNNER_GROUP/);
 });
 
 test('no workflow in .github/workflows uses ubuntu-latest', () => {

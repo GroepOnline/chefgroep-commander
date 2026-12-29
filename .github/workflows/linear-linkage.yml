@@ -1,22 +1,162 @@
 name: Linear linkage
 
+# NOTE: GroepOnline/chefgroep-commander is a PUBLIC repository, whereas
+# GroepOnline/.github is PRIVATE. GitHub Actions forbids public repositories
+# from calling reusable workflows in private repositories (even with
+# access_level: organization), which caused 0-job admission failures.
+# This workflow therefore runs the exact same 1GR linkage enforcement logic
+# natively (mirroring GroepOnline/.github/.github/workflows/linear-linkage-reusable.yml@2b41dfcc540bb8bbf7b5302cb355f3509079057f)
+# on Commander's dynamic OCI runner pool.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize, labeled, unlabeled, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
 
 permissions: {}
 
 concurrency:
-  group: linear-linkage-${{ github.event.pull_request.number || github.ref }}
+  group: linear-linkage-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
   linear-linkage:
-    if: github.event.pull_request.head.repo.full_name == github.repository
+    name: Linear linkage
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on:
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read
-    uses: GroepOnline/.github/.github/workflows/linear-linkage-reusable.yml@2b41dfcc540bb8bbf7b5302cb355f3509079057f
-    with:
-      team_prefix: '1GR'
-      enforce: true
+    steps:
+      - name: Validate Linear issue linkage
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          LINKAGE_TEAM_PREFIX: '1GR'
+          LINKAGE_ENFORCE: 'true'
+          LINKAGE_EXEMPT_ACTORS: 'dependabot[bot],renovate[bot],github-actions[bot]'
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            if (!pr) {
+              core.info('No pull_request payload present; skipping Linear linkage check.');
+              return;
+            }
+
+            const teamPrefix = String(process.env.LINKAGE_TEAM_PREFIX ?? '1GR').trim();
+            if (!/^[A-Za-z0-9]{1,10}$/.test(teamPrefix)) {
+              core.setFailed(`Invalid team_prefix input: "${teamPrefix}". Expected 1-10 alphanumeric characters.`);
+              return;
+            }
+
+            const enforce = String(process.env.LINKAGE_ENFORCE ?? 'false').toLowerCase() === 'true';
+
+            const exemptActors = new Set(
+              String(process.env.LINKAGE_EXEMPT_ACTORS ?? 'dependabot[bot],renovate[bot],github-actions[bot]')
+                .split(/[\n,]+/)
+                .map((entry) => entry.trim().toLowerCase())
+                .filter(Boolean)
+            );
+
+            const author = String(pr.user?.login ?? '').trim();
+            const title = String(pr.title ?? '');
+            const branch = String(pr.head?.ref ?? '');
+            const body = String(pr.body ?? '');
+            const labels = (pr.labels ?? [])
+              .map((label) => String(label?.name ?? '').trim().toLowerCase())
+              .filter(Boolean);
+
+            const pattern = new RegExp(`(?<![A-Za-z0-9])${teamPrefix}-[1-9][0-9]*(?![0-9])`, 'i');
+            const hasExemptLabel = labels.includes('ci:no-linear-issue');
+            const hasExemptLine = /^\s*LINEAR-EXEMPT:[ \t]*\S+/m.test(body);
+
+            async function writeSummary(lines) {
+              if (!core.summary || typeof core.summary.addRaw !== 'function') {
+                return;
+              }
+              await core.summary.addRaw(`${lines.join('\n')}\n`).write();
+            }
+
+            if (author && exemptActors.has(author.toLowerCase())) {
+              core.info(`Exempt actor "${author}" bypassed Linear linkage check.`);
+              await writeSummary([
+                '### Linear linkage: exempt (actor)',
+                '',
+                `- **Author**: \`${author}\` (in \`exempt_actors\`)`,
+                `- **Mode**: \`${enforce ? 'enforce' : 'warn'}\``,
+              ]);
+              return;
+            }
+
+            if (hasExemptLabel && hasExemptLine) {
+              core.info('PR exempted via ci:no-linear-issue label and LINEAR-EXEMPT line.');
+              await writeSummary([
+                '### Linear linkage: exempt (label + justification)',
+                '',
+                '- **Exemption**: Label `ci:no-linear-issue` and `LINEAR-EXEMPT:` line present in PR body.',
+                `- **Mode**: \`${enforce ? 'enforce' : 'warn'}\``,
+              ]);
+              return;
+            }
+
+            const sources = [
+              ['PR title', title],
+              ['head branch', branch],
+              ['PR body', body],
+            ];
+            for (const [sourceName, value] of sources) {
+              const match = value.match(pattern);
+              if (match) {
+                const matchedId = match[0].toUpperCase();
+                core.info(`Found Linear issue reference ${matchedId} in ${sourceName}.`);
+                await writeSummary([
+                  '### Linear linkage: passed',
+                  '',
+                  `- **Issue**: \`${matchedId}\` (matched in ${sourceName})`,
+                  `- **Mode**: \`${enforce ? 'enforce' : 'warn'}\``,
+                ]);
+                return;
+              }
+            }
+
+            const missingMessage = [
+              `Missing Linear issue reference matching ${teamPrefix}-<number> (for example ${teamPrefix}-2641) in PR title, head branch, or PR body.`,
+              `Add a ${teamPrefix}-<number> reference, or apply label "ci:no-linear-issue" together with a "LINEAR-EXEMPT: <reason>" line in the PR body.`,
+            ].join(' ');
+
+            const partialExemptionNote =
+              hasExemptLabel !== hasExemptLine
+                ? `- **Note**: Exemption requires **both** label \`ci:no-linear-issue\` (${hasExemptLabel ? 'present' : 'missing'}) and a non-empty \`LINEAR-EXEMPT: <reason>\` line in the PR body (${hasExemptLine ? 'present' : 'missing'}).`
+                : null;
+
+            const summaryLines = [
+              `### Linear linkage: ${enforce ? 'failed' : 'warning (rollout phase 1)'}`,
+              '',
+              `No valid \`${teamPrefix}-<number>\` Linear issue reference was found in the PR title, head branch (\`${branch || 'unknown'}\`), or PR body.`,
+              '',
+              ...(partialExemptionNote ? [partialExemptionNote, ''] : []),
+              '**How to fix:**',
+              `1. Add a valid Linear issue key (for example \`${teamPrefix}-2641\`) to the PR title, branch name, or PR description.`,
+              '2. For truly untracked maintenance/chores, add the `ci:no-linear-issue` label **and** a `LINEAR-EXEMPT: <reason>` line to the PR body.',
+              '',
+              `- **Required pattern**: \`(?<![A-Za-z0-9])${teamPrefix}-[1-9][0-9]*(?![0-9])\``,
+              `- **Enforcement mode**: \`${enforce ? 'enforce (fail-closed)' : 'warn-only (non-blocking)'}\``,
+            ];
+
+            await writeSummary(summaryLines);
+
+            if (enforce) {
+              core.setFailed(missingMessage);
+            } else {
+              core.warning(missingMessage, { title: 'Linear issue linkage missing' });
+            }
