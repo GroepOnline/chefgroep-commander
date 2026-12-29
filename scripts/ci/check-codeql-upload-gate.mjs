@@ -22,7 +22,7 @@ const workflowsDir = fileURLToPath(new URL('../../.github/workflows', import.met
 // GitHub resolves owner/repo of `uses:` case-insensitively.
 const codeqlAction = /github\/codeql-action\/(analyze|upload-sarif)@/i;
 const safeUploadCondition =
-  /^\s*(?:vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'|\$\{\{\s*vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'\s*\}\})\s*$/;
+  /^\s*(?:vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'(?:\s*&&\s*steps\.[A-Za-z0-9_-]+\.outputs\.[A-Za-z0-9_-]+\s*==\s*'true')?|\$\{\{\s*vars\.CODEQL_SARIF_UPLOAD_ENABLED\s*==\s*'true'(?:\s*&&\s*steps\.[A-Za-z0-9_-]+\.outputs\.[A-Za-z0-9_-]+\s*==\s*'true')?\s*\}\})\s*$/;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 
