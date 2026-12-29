@@ -6,11 +6,13 @@ usage() {
   echo "check-conventional-commit: usage: $0 <commit-msg-file> | --subject <text>" >&2
 }
 
+mode="file"
 if [[ "${1:-}" == "--subject" ]]; then
   if [[ "$#" -ne 2 ]]; then
     usage
     exit 2
   fi
+  mode="subject"
   subject="$(printf '%s\n' "$2" | head -n 1 | sed -e 's/[[:space:]]*$//' || true)"
 else
   msg_file="${1:-}"
@@ -21,11 +23,13 @@ else
   subject="$(grep -vE '^[[:space:]]*(#|$)' "$msg_file" | head -n 1 | sed -e 's/[[:space:]]*$//' || true)"
 fi
 
-case "$subject" in
-  "fixup! "*|"squash! "*|"amend! "*)
-    exit 0
-    ;;
-esac
+if [[ "$mode" == "file" ]]; then
+  case "$subject" in
+    "fixup! "*|"squash! "*|"amend! "*)
+      exit 0
+      ;;
+  esac
+fi
 
 if printf '%s' "$subject" | grep -qE '^(Merge (branch|pull request|remote-tracking branch|tag) |Revert ")'; then
   exit 0
