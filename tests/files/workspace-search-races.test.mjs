@@ -122,6 +122,50 @@ test('workspace search refuses a leaf symlink substituted after path validation'
   assert.equal(await fs.readFile(outside, 'utf8'), 'outside-policy-marker\n');
 });
 
+test('workspace search rejects a previously visited ancestor directory swapped for an outside symlink', async (t) => {
+  const { parent, root, tx } = await setup(t);
+  const subDir = path.join(root, 'sub');
+  const outsideDir = path.join(parent, 'outside-dir');
+  await fs.mkdir(subDir);
+  await fs.mkdir(outsideDir);
+
+  // Create more files than SEARCH_CONCURRENCY (24) so later candidates in `sub/`
+  // are guaranteed to be resolved after the directory swap completes.
+  for (let i = 0; i < 25; i += 1) {
+    const name = `${String(i).padStart(2, '0')}.txt`;
+    await fs.writeFile(path.join(subDir, name), 'safe-content\n');
+    await fs.writeFile(path.join(outsideDir, name), 'safe-content\n');
+  }
+  await fs.writeFile(path.join(subDir, 'z-after-swap.txt'), 'safe-content\n');
+  await fs.writeFile(path.join(outsideDir, 'z-after-swap.txt'), 'outside-ancestor-secret\n');
+
+  const origLstat = fs.lstat.bind(fs);
+  let swapped = false;
+  let swapPromise = null;
+  t.mock.method(fs, 'lstat', async (target, ...args) => {
+    const stat = await origLstat(target, ...args);
+    if (target === subDir && !swapped) {
+      swapped = true;
+      swapPromise = (async () => {
+        await fs.rm(subDir, { recursive: true, force: true });
+        await fs.symlink(outsideDir, subDir);
+      })();
+      await swapPromise;
+    } else if (swapPromise) {
+      await swapPromise;
+    }
+    return stat;
+  });
+
+  const result = await tx.search({ root, query: 'outside-ancestor-secret' });
+  assert.equal(swapped, true, 'the ancestor directory swap must be exercised');
+  assert.deepEqual(
+    result.matches,
+    [],
+    'files under a directory swapped for an outside symlink must not be read'
+  );
+});
+
 test('workspace search does not wait for a FIFO substituted after path validation', async (t) => {
   const { parent, root, file } = await setup(t);
   // Use an owned child with a deadline: the regressed blocking open must fail
