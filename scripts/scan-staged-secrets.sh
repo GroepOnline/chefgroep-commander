@@ -109,10 +109,10 @@ is_loopback_host() {
 
 pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----|(AKIA|ASIA)[0-9A-Z]{16}|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|(^|[^A-Za-z0-9_-])sk_(live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"
 redact_pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----|(AKIA|ASIA)[0-9A-Z]{16}|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|sk_(live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
-env_assign_grep_pattern=$'\t ''[[:space:]]*([Ee][Xx][Pp][Oo][Rr][Tt][[:space:]]+)?([A-Za-z][A-Za-z0-9_]*)?([Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss]_[Kk][Ee][Yy]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll])[A-Za-z0-9_]*[[:space:]]*='
-env_assign_pattern='^[[:space:]]*(export[[:space:]]+)?([A-Za-z][A-Za-z0-9_]*)?(SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|CREDENTIAL)[A-Za-z0-9_]*[[:space:]]*=[[:space:]]*("([^"]{16,})"|'\''([^'\'']{16,})'\''|([^[:space:]'\''"#][^[:space:]'\''"]{15,}))[[:space:]]*(#.*)?$'
+env_assign_grep_pattern=$'\t ''[[:space:]]*([Ee][Xx][Pp][Oo][Rr][Tt][[:space:]]+)?([A-Za-z][A-Za-z0-9_]*_)?([Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss]_[Kk][Ee][Yy]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll])(_[A-Za-z0-9_]+)?[[:space:]]*='
+env_assign_pattern='^[[:space:]]*(export[[:space:]]+)?([A-Za-z][A-Za-z0-9_]*_)?(SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|CREDENTIAL)(_[A-Za-z0-9_]+)?[[:space:]]*=[[:space:]]*("([^"]{16,})"|'\''([^'\'']{16,})'\''|([^[:space:]'\''"#][^[:space:]'\''"]{15,}))[[:space:]]*(#.*)?$'
 cred_url_grep_pattern='://[^/[:space:]:@]+:[^[:space:]@]{4,}@[^[:space:]/?#'\''"<>`]+'
-cred_url_pattern='(^|[^A-Za-z0-9_])(https?|postgres(ql)?|mysql|mongodb(\+srv)?|redis|rediss|amqp|amqps)://[^/[:space:]:@]+:([^[:space:]@]{4,})@([^[:space:]/?#'\''"<>`]+)'
+cred_url_pattern='(^|[^A-Za-z0-9_])(https?|postgres(ql)?|mysql|mongodb([+]srv)?|redis|rediss|amqp|amqps)://[^/[:space:]:@]+:([^[:space:]@]{4,})@([^[:space:]/?#'\''"<>`]+)'
 
 diff_out="$(git -c core.quotePath=false diff --cached --no-color --no-renames -U0)"
 raw_hits="$(printf '%s\n' "$diff_out" \
@@ -173,7 +173,7 @@ if [[ -n "$raw_hits" ]]; then
     if [[ "$has_unexempt_secret" != "1" ]]; then
       shopt -s nocasematch
       if [[ "$hit_content" =~ $env_assign_pattern ]]; then
-        env_val="${BASH_REMATCH[5]:-${BASH_REMATCH[6]:-${BASH_REMATCH[7]:-}}}"
+        env_val="${BASH_REMATCH[6]:-${BASH_REMATCH[7]:-${BASH_REMATCH[8]:-}}}"
         shopt -u nocasematch
         if [[ -n "$env_val" ]] \
           && ! is_placeholder_value "$env_val" \

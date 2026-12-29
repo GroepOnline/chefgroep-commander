@@ -129,6 +129,7 @@ test('scripts/scan-staged-secrets.sh fallback rejects generic secret assignments
 
   const blockedCases = [
     ['config/app.env.template', `API_PASSWORD=${pwVal}\n`, pwVal],
+    ['config/app.env.template', `API_TOKEN=${pwVal}\n`, pwVal],
     ['config/app.env.template', `api_password=${pwVal}\n`, pwVal],
     ['config/app.env.template', `db_password=${pwVal}\n`, pwVal],
     ['config/app.env.template', `export secret_key="${skVal}"\n`, skVal],
@@ -138,6 +139,7 @@ test('scripts/scan-staged-secrets.sh fallback rejects generic secret assignments
     ['config/app.env.template', `DB_PASSWORD=${realPrefixed}\n`, '2024abc'],
     ['src/client.txt', `https://user:${urlPw}@example.com/api\n`, urlPw],
     ['src/db.txt', `postgres://app:${slashPw}@db.prod.example.com/app\n`, slashPw],
+    ['src/mongo.txt', `mongodb+srv://user:${urlPw}@cluster0.example.net/db\n`, urlPw],
     ['src/spoof.txt', `https://user:${urlPw}@localhost.evil.example/db\n`, urlPw],
     ['src/non_test.txt', `API_PASSWORD=${pwVal} # allowlist secret:${pwVal}\n`, pwVal],
     ['tests/boundary_sep.test.txt', `${akiaTok} ${skTok} # allowlist secret:${akiaTok}\n`, skTok],
@@ -156,6 +158,8 @@ test('scripts/scan-staged-secrets.sh fallback rejects generic secret assignments
     ['config/app.env.template', 'API_SECRET_KEY=${MY_SECRET_FROM_ENV}\n'],
     ['config/app.env.template', 'API_SECRET_KEY=<placeholder-secret>\n'],
     ['config/app.env.template', 'API_SECRET_KEY=xxxxxxxxxxxxxxxx\n'],
+    ['config/app.env.template', 'MAX_TOKENS=gpt-4-turbo-preview-long-name\n'],
+    ['config/app.env.template', 'TOKENIZER_MODEL=gpt-4-turbo-preview-long-name\n'],
     ['src/local.txt', 'postgres://user:pass@localhost:5432/db\n'],
     ['src/local_ip.txt', 'postgres://dev:localpassword123@127.0.0.1:5432/dev\n'],
     ['src/local_v6.txt', 'redis://default:localpassword123@[::1]:6379/0\n'],
