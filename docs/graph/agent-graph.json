@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "18871da45179637e3c51b999d92dd734cf48e02f310e86c31567693270e30bec",
+  "input_sha256": "d309f844c3851d556bf03787824cbf19235393004974e70fc8f0ff6ad0351193",
   "source_files": 179,
-  "test_files": 239,
+  "test_files": 240,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -875,6 +875,14 @@
       "label": "ci/stack-parallelize.test.mjs",
       "kind": "test",
       "source": "tests/ci/stack-parallelize.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/staged-gates.test.mjs",
+      "label": "ci/staged-gates.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/staged-gates.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

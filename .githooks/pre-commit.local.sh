@@ -22,10 +22,11 @@ node scripts/check-graph-staging.mjs
 node scripts/generate-agent-graph.mjs
 node scripts/generate-agent-graph.mjs --check
 git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/agent-graph.html wiki/Agent-Graph.md wiki/Code-Graph.md
-# Scan staged changes with repo-specific secret rules while GIT_INDEX_FILE is active.
-node scripts/ci/check-staged-secrets.mjs
-# Run shared staged secret, whitespace, and token-limit gates while GIT_INDEX_FILE is active.
+# Staged secret scanning, whitespace checks, and token-limit checks run once in
+# .githooks/pre-commit (shared .githooks kit) using exclusions aligned between
+# .githooks/repo.json and .staged-gates.json. Running verify-hooks here verifies
+# @groeponline/staged-gates wiring without duplicating staged checks.
 staged_gates_tmp="$(mktemp -d)"
 trap 'rm -rf "${staged_gates_tmp:-}"' EXIT
 tar -xzf tools/staged-gates/groeponline-staged-gates-1.0.0.tgz -C "$staged_gates_tmp"
-node "$staged_gates_tmp/package/bin/chefgroep-staged-gates.mjs" staged
+node "$staged_gates_tmp/package/bin/chefgroep-staged-gates.mjs" verify-hooks
