@@ -23,7 +23,7 @@ test('pre-commit preserves local staging checks, secret/whitespace/token gates, 
   const stagingGuard = local.indexOf('node scripts/check-graph-staging.mjs');
   const generate = local.indexOf('node scripts/generate-agent-graph.mjs\n');
   const stageOutputs = local.indexOf('git add -- docs/graph/agent-graph.json');
-  const localSecretScan = local.indexOf('node scripts/ci/check-staged-secrets.mjs');
+  const verifyHooks = local.indexOf('chefgroep-staged-gates.mjs" verify-hooks');
 
   assert.ok(lintStaged >= 0, 'lint-staged remains the first staged-file gate');
   assert.ok(
@@ -34,8 +34,13 @@ test('pre-commit preserves local staging checks, secret/whitespace/token gates, 
   assert.ok(generate > stagingGuard, 'outputs regenerate only on a consistent index/worktree pair');
   assert.ok(stageOutputs > generate, 'known generated paths are staged after regeneration');
   assert.ok(
-    localSecretScan > stageOutputs,
-    'repo-specific staged secret scan runs on final commit index after staging generated outputs'
+    verifyHooks > stageOutputs,
+    'pre-commit.local.sh verifies staged-gates hook wiring after staging generated outputs'
+  );
+  assert.equal(
+    local.includes('scripts/ci/check-staged-secrets.mjs'),
+    false,
+    'pre-commit.local.sh must not duplicate staged secret scanning run by .githooks/pre-commit'
   );
 
   const localStep = hook.indexOf('pre-commit.local.sh');
@@ -562,6 +567,13 @@ test('pre-commit.local.sh always runs hash-verified copied tarball even with tam
     assert.equal(spawnSync('git', ['init', '-q', '-b', 'feat/test'], { cwd: tmp, env }).status, 0);
     spawnSync('git', ['config', 'maintenance.auto', 'false'], { cwd: tmp, env });
     spawnSync('git', ['config', 'gc.auto', '0'], { cwd: tmp, env });
+    assert.equal(
+      spawnSync('git', ['add', '--chmod=+x', '--', '.githooks/pre-commit.local.sh'], {
+        cwd: tmp,
+        env,
+      }).status,
+      0
+    );
 
     const hookEnv = { ...env, PATH: `${path.join(tmp, 'stub-bin')}:${env.PATH ?? ''}` };
     const okRun = spawnSync('bash', ['.githooks/pre-commit.local.sh'], {
