@@ -33,11 +33,11 @@ if [[ ! -f "$staged_gates_tarball" ]]; then
 fi
 staged_gates_actual_sha256=""
 if command -v sha256sum >/dev/null 2>&1; then
-  staged_gates_actual_sha256="$(sha256sum "$staged_gates_tarball" | awk '{print $1}')"
+  staged_gates_actual_sha256="$(sha256sum "$staged_gates_tarball" | awk '{print $1}')" || staged_gates_actual_sha256=""
 elif command -v shasum >/dev/null 2>&1; then
-  staged_gates_actual_sha256="$(shasum -a 256 "$staged_gates_tarball" | awk '{print $1}')"
+  staged_gates_actual_sha256="$(shasum -a 256 "$staged_gates_tarball" | awk '{print $1}')" || staged_gates_actual_sha256=""
 else
-  staged_gates_actual_sha256="$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"));' "$staged_gates_tarball")"
+  staged_gates_actual_sha256="$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"));' "$staged_gates_tarball")" || staged_gates_actual_sha256=""
 fi
 if [[ "$staged_gates_actual_sha256" != "$staged_gates_sha256" ]]; then
   echo "staged-gates: tarball SHA-256 mismatch for $staged_gates_tarball (expected $staged_gates_sha256, got ${staged_gates_actual_sha256:-missing})" >&2
