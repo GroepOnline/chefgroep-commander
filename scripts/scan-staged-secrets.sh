@@ -37,9 +37,82 @@ if command -v gitleaks >/dev/null 2>&1; then
   exec gitleaks protect --staged --redact --no-banner
 fi
 
-# 3. 12-family regex fallback on added staged diff lines (with token boundary on sk-).
+# 3. Regex fallback on added staged diff lines: 12-family tokens (with token
+# boundary on sk-), generic secret assignments, and credentialed URLs.
+shopt -u nocasematch
+
+is_allowlisted_token() {
+  local is_test="$1"
+  local content="$2"
+  local tok="$3"
+  [[ "$is_test" == "1" ]] || return 1
+  local prev_nocase=0
+  shopt -q nocasematch && prev_nocase=1
+  shopt -u nocasematch
+  local padded="${content} "
+  local matched=1
+  if [[ "$padded" == *"allowlist secret:${tok}"[[:space:]]* ]] \
+    || [[ "$padded" == *"gitleaks:allow:${tok}"[[:space:]]* ]]; then
+    matched=0
+  fi
+  if (( prev_nocase == 1 )); then
+    shopt -s nocasematch
+  fi
+  return "$matched"
+}
+
+is_placeholder_value() {
+  local v="$1"
+  v="${v#"${v%%[![:space:]]*}"}"
+  v="${v%"${v##*[![:space:]]}"}"
+  [[ -z "$v" ]] && return 0
+
+  local first_char="${v:0:1}"
+  if (( ${#v} >= 8 )) && [[ -z "${v//"$first_char"/}" ]]; then
+    return 0
+  fi
+
+  local prev_nocase=0
+  shopt -q nocasematch && prev_nocase=1
+  shopt -s nocasematch
+  local placeholder_re='^(<[^>]+>|\$\{[^}]+\}|\$[A-Z0-9_]+|%(s|d)|x{4,}|0{4,}|1{4,}|a{4,}|replace[-_]?me|change[-_]?me|not[-_]?a[-_]?secret|(your|example|sample|dummy|fake|placeholder|redacted|test)([-_](api|key|token|secret|value|pass|password|passwd|credential|placeholder|example|sample|dummy|fake|test|here|me))*)$'
+  local matched=1
+  if [[ "$v" =~ $placeholder_re ]]; then
+    matched=0
+  fi
+  if (( prev_nocase == 0 )); then
+    shopt -u nocasematch
+  fi
+  return "$matched"
+}
+
+is_loopback_host() {
+  local hp="$1"
+  local host="$hp"
+  if [[ "$host" =~ ^(\[[0-9A-Fa-f:]+\])(:[0-9]+)?$ ]]; then
+    host="${BASH_REMATCH[1]}"
+  elif [[ "$host" =~ ^([^:]+)(:[0-9]+)?$ ]]; then
+    host="${BASH_REMATCH[1]}"
+  fi
+  local prev_nocase=0
+  shopt -q nocasematch && prev_nocase=1
+  shopt -s nocasematch
+  local matched=1
+  if [[ "$host" == "localhost" || "$host" == "127.0.0.1" || "$host" == "[::1]" ]]; then
+    matched=0
+  fi
+  if (( prev_nocase == 0 )); then
+    shopt -u nocasematch
+  fi
+  return "$matched"
+}
+
 pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----|(AKIA|ASIA)[0-9A-Z]{16}|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|(^|[^A-Za-z0-9_-])sk-[A-Za-z0-9_-]{20,}|(^|[^A-Za-z0-9_-])sk_(live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}"
 redact_pattern="-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----|(AKIA|ASIA)[0-9A-Z]{16}|tskey-(api|auth|oauth|client|secret)-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{20,}|sk_(live|test)_[A-Za-z0-9]{16,}|npm_[A-Za-z0-9]{36}|glpat-[A-Za-z0-9_-]{20}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"
+env_assign_grep_pattern=$'\t ''[[:space:]]*([Ee][Xx][Pp][Oo][Rr][Tt][[:space:]]+)?([A-Za-z][A-Za-z0-9_]*_)?([Ss][Ee][Cc][Rr][Ee][Tt]|[Tt][Oo][Kk][Ee][Nn]|[Aa][Pp][Ii]_[Kk][Ee][Yy]|[Aa][Cc][Cc][Ee][Ss][Ss]_[Kk][Ee][Yy]|[Pp][Rr][Ii][Vv][Aa][Tt][Ee]_[Kk][Ee][Yy]|[Pp][Aa][Ss][Ss][Ww][Oo][Rr][Dd]|[Pp][Aa][Ss][Ss][Ww][Dd]|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll])(_[A-Za-z0-9_]+)?[[:space:]]*='
+env_assign_pattern='^[[:space:]]*(export[[:space:]]+)?([A-Za-z][A-Za-z0-9_]*_)?(SECRET|TOKEN|API_KEY|ACCESS_KEY|PRIVATE_KEY|PASSWORD|PASSWD|CREDENTIAL)(_[A-Za-z0-9_]+)?[[:space:]]*=[[:space:]]*("([^"]{16,})"|'\''([^'\'']{16,})'\''|([^[:space:]'\''"#][^[:space:]'\''"]{15,}))[[:space:]]*(#.*)?$'
+cred_url_grep_pattern='://[^/[:space:]:@]+:[^[:space:]@]{4,}@[^[:space:]/?#'\''"<>`]+'
+cred_url_pattern='(^|[^A-Za-z0-9_])(https?|postgres(ql)?|mysql|mongodb([+]srv)?|redis|rediss|amqp|amqps)://[^/[:space:]:@]+:([^[:space:]@]{4,})@([^[:space:]/?#'\''"<>`]+)'
 
 diff_out="$(git -c core.quotePath=false diff --cached --no-color --no-renames -U0)"
 raw_hits="$(printf '%s\n' "$diff_out" \
@@ -62,39 +135,90 @@ raw_hits="$(printf '%s\n' "$diff_out" \
         line_no = cur_line
         cur_line++
         line = substr($0, 2)
+        sub(/\r$/, "", line)
         printf "%s\t%d\t%d\t %s\n", cur_file, line_no, is_test, line
       }
     ' \
-  | grep -EI -e "$pattern" || true)"
+  | grep -EI -e "$pattern" -e "$env_assign_grep_pattern" -e "$cred_url_grep_pattern" || true)"
 
 if [[ -n "$raw_hits" ]]; then
   reported_hits=""
   while IFS=$'\t' read -r hit_file hit_line hit_is_test hit_content; do
     [[ -z "$hit_file" || -z "$hit_line" ]] && continue
-    has_marker=0
-    if [[ "$hit_is_test" == "1" && "$hit_content" =~ allowlist\ secret:|gitleaks:allow: ]]; then
-      has_marker=1
-    fi
     has_unexempt_secret=0
     remaining="$hit_content"
+    offset=0
     while [[ "$remaining" =~ $pattern ]]; do
       matched="${BASH_REMATCH[0]}"
       [[ -z "$matched" ]] && break
-      remaining="${remaining#*"$matched"}"
+      before="${remaining%%"$matched"*}"
+      match_start=$((offset + ${#before}))
+      offset=$((match_start + ${#matched}))
+      remaining="${hit_content:offset}"
       token="$matched"
       if [[ "$token" =~ ^[^A-Za-z0-9_-](sk-|sk_) ]]; then
         token="${token:1}"
-      fi
-      if [[ "$has_marker" == "1" ]]; then
-        padded="${hit_content} "
-        if [[ "$padded" == *"allowlist secret:${token}"[[:space:]]* ]] \
-          || [[ "$padded" == *"gitleaks:allow:${token}"[[:space:]]* ]]; then
+      elif [[ "$token" == sk-* || "$token" == sk_* ]] && (( match_start > 0 )); then
+        prev_char="${hit_content:match_start-1:1}"
+        if [[ "$prev_char" =~ ^[A-Za-z0-9_-]$ ]]; then
           continue
         fi
+      fi
+      if is_allowlisted_token "$hit_is_test" "$hit_content" "$token"; then
+        continue
       fi
       has_unexempt_secret=1
       break
     done
+    if [[ "$has_unexempt_secret" != "1" ]]; then
+      shopt -s nocasematch
+      if [[ "$hit_content" =~ $env_assign_pattern ]]; then
+        env_val="${BASH_REMATCH[6]:-${BASH_REMATCH[7]:-${BASH_REMATCH[8]:-}}}"
+        shopt -u nocasematch
+        if [[ -n "$env_val" ]] \
+          && ! is_placeholder_value "$env_val" \
+          && ! is_allowlisted_token "$hit_is_test" "$hit_content" "$env_val"; then
+          has_unexempt_secret=1
+        fi
+      else
+        shopt -u nocasematch
+      fi
+    fi
+    if [[ "$has_unexempt_secret" != "1" ]]; then
+      shopt -s nocasematch
+      remaining_url="$hit_content"
+      url_offset=0
+      while [[ "$remaining_url" =~ $cred_url_pattern ]]; do
+        url_match="${BASH_REMATCH[0]}"
+        url_prefix="${BASH_REMATCH[1]}"
+        url_pass="${BASH_REMATCH[5]}"
+        url_host="${BASH_REMATCH[6]}"
+        [[ -z "$url_match" ]] && break
+        url_before="${remaining_url%%"$url_match"*}"
+        url_start=$((url_offset + ${#url_before}))
+        url_offset=$((url_start + ${#url_match}))
+        remaining_url="${hit_content:url_offset}"
+        url_token="$url_match"
+        if [[ -n "$url_prefix" ]]; then
+          url_token="${url_token:1}"
+        elif (( url_start > 0 )); then
+          url_prev="${hit_content:url_start-1:1}"
+          if [[ "$url_prev" =~ ^[A-Za-z0-9_]$ ]]; then
+            continue
+          fi
+        fi
+        if is_placeholder_value "$url_pass" || is_loopback_host "$url_host"; then
+          continue
+        fi
+        if is_allowlisted_token "$hit_is_test" "$hit_content" "$url_pass" \
+          || is_allowlisted_token "$hit_is_test" "$hit_content" "$url_token"; then
+          continue
+        fi
+        has_unexempt_secret=1
+        break
+      done
+      shopt -u nocasematch
+    fi
     if [[ "$has_unexempt_secret" != "1" ]]; then
       continue
     fi
