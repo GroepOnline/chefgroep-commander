@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "f2322dbd8a770c23052d32e621f5815fd04deaff01bec2a1e14498b6b68cb49b",
+  "input_sha256": "3fe1c22299d8accdfc85f392b6d0d5b46cf67d8f2c01bd16f9d59ec187fcd99a",
   "source_files": 179,
   "test_files": 240,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -3008,7 +3008,7 @@
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
-          "line": 2
+          "line": 3
         }
       ]
     },
