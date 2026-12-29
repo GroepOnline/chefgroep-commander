@@ -519,6 +519,13 @@ test('sessionless loopback GET /mcp stream stays open across named session evict
   const s2 = await initSession();
   const s3 = await initSession();
   assert.ok(s1 && s2 && s3);
+  assert.equal(gw.sessionCount(), 2);
+  const evictedRes = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'mcp-session-id': s1 },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'ping' }),
+  });
+  assert.equal(evictedRes.status, 404);
   await expectProbeOpen();
 
   // Trigger DELETE /mcp
@@ -534,6 +541,148 @@ test('sessionless loopback GET /mcp stream stays open across named session evict
   const s4 = await initSession();
   assert.ok(s4);
   await expectProbeOpen();
+});
+
+test('per-session SSE index cleans up only evicted sessions across client closes and batch pruning', async (t) => {
+  let clock = 4_000_000;
+  const gw = createGateway({
+    deviceId: 'dev-sse-index',
+    bearerToken: TOKEN,
+    mcpSessionTtlMs: 1_000,
+    maxMcpSessions: 4,
+    now: () => clock,
+  });
+  const { url } = await gw.listen();
+  t.after(() => gw.close());
+
+  async function initSession() {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${TOKEN}` },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'sse-index-test', version: '1' },
+        },
+      }),
+    });
+    assert.equal(res.status, 200);
+    return res.headers.get('mcp-session-id');
+  }
+
+  async function pingSession(sessionId, id) {
+    return fetch(url, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Bearer ${TOKEN}`,
+        'mcp-session-id': sessionId,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' }),
+    });
+  }
+
+  async function openSse(sessionId) {
+    const controller = new AbortController();
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        accept: 'text/event-stream',
+        authorization: `Bearer ${TOKEN}`,
+        'mcp-session-id': sessionId,
+      },
+      signal: controller.signal,
+    });
+    assert.equal(res.status, 200);
+    const reader = res.body.getReader();
+    const first = await reader.read();
+    assert.equal(first.done, false);
+    assert.equal(Buffer.from(first.value).toString('utf8'), ': connected\n\n');
+    let pending = null;
+    const readNext = () => {
+      if (!pending) {
+        pending = reader.read().then(
+          (chunk) => {
+            pending = null;
+            return chunk;
+          },
+          () => {
+            pending = null;
+            return { done: true };
+          }
+        );
+      }
+      return pending;
+    };
+    return {
+      async closeClient() {
+        controller.abort();
+        await reader.cancel().catch(() => undefined);
+      },
+      async expectOpen(waitMs = 60) {
+        const state = await Promise.race([
+          readNext().then((chunk) => (chunk.done ? 'closed' : 'data')),
+          new Promise((resolve) => setTimeout(() => resolve('open'), waitMs)),
+        ]);
+        assert.equal(state, 'open');
+      },
+      async expectClosed(timeoutMs = 1_000) {
+        const state = await Promise.race([
+          readNext().then((chunk) => (chunk.done ? 'closed' : 'data')),
+          new Promise((resolve) => setTimeout(() => resolve('timeout'), timeoutMs)),
+        ]);
+        assert.equal(state, 'closed');
+      },
+    };
+  }
+
+  // Create 4 sessions: s1 has 2 streams, s2 has 1 stream, s3 has 2 streams, s4 has 0 streams.
+  const s1 = await initSession();
+  const s2 = await initSession();
+  const s3 = await initSession();
+  const s4 = await initSession();
+  assert.equal(gw.sessionCount(), 4);
+
+  const s1StreamA = await openSse(s1);
+  const s1StreamB = await openSse(s1);
+  const s2Stream = await openSse(s2);
+  const s3StreamA = await openSse(s3);
+  const s3StreamB = await openSse(s3);
+
+  // Client-close one stream of s1 (leaving s1StreamB tracked) and the only stream of s2.
+  await s1StreamA.closeClient();
+  await s2Stream.closeClient();
+
+  // Keep s3 active across TTL boundary while s1, s2, and s4 expire.
+  clock += 600;
+  assert.equal((await pingSession(s3, 10)).status, 200);
+  clock += 600;
+
+  // Trigger batch TTL pruning via initialize: s1, s2, s4 are evicted; s3 survives with both streams.
+  const s5 = await initSession();
+  assert.ok(s5);
+  assert.equal(gw.sessionCount(), 2);
+  await s1StreamB.expectClosed();
+  await s3StreamA.expectOpen();
+  await s3StreamB.expectOpen();
+  assert.equal((await pingSession(s1, 11)).status, 404);
+  assert.equal((await pingSession(s2, 12)).status, 404);
+  assert.equal((await pingSession(s4, 13)).status, 404);
+  assert.equal((await pingSession(s3, 14)).status, 200);
+
+  // Deleting s3 closes both of its remaining indexed streams.
+  const delRes = await fetch(url, {
+    method: 'DELETE',
+    headers: { authorization: `Bearer ${TOKEN}`, 'mcp-session-id': s3 },
+  });
+  assert.equal(delRes.status, 204);
+  await s3StreamA.expectClosed();
+  await s3StreamB.expectClosed();
+  assert.equal(gw.sessionCount(), 1);
 });
 
 test('2025-03-26 streamable HTTP accepts JSON-RPC batches without dropping requests', async (t) => {

@@ -1051,6 +1051,7 @@ export function createGateway(options) {
 
   const mcpSessions = new Map();
   const sseStreams = new Map();
+  const sseStreamsBySession = new Map();
   let runtimeClosing;
   const allowedOrigins = parseAllowedOrigins(options.allowedOrigins);
   const mcpSessionTtlMs =
@@ -1063,17 +1064,42 @@ export function createGateway(options) {
       : DEFAULT_MAX_MCP_SESSIONS;
   const sessionNow = typeof options.now === 'function' ? options.now : Date.now;
 
+  function trackSseStream(stream, sessionId) {
+    sseStreams.set(stream, sessionId);
+    if (sessionId !== null && sessionId !== undefined) {
+      let streams = sseStreamsBySession.get(sessionId);
+      if (!streams) {
+        streams = new Set();
+        sseStreamsBySession.set(sessionId, streams);
+      }
+      streams.add(stream);
+    }
+  }
+
+  function untrackSseStream(stream) {
+    const sessionId = sseStreams.get(stream);
+    sseStreams.delete(stream);
+    if (sessionId !== null && sessionId !== undefined) {
+      const streams = sseStreamsBySession.get(sessionId);
+      if (streams) {
+        streams.delete(stream);
+        if (streams.size === 0) sseStreamsBySession.delete(sessionId);
+      }
+    }
+  }
+
   function evictSession(sessionId) {
     if (sessionId === null || sessionId === undefined) return;
     mcpSessions.delete(sessionId);
-    for (const [stream, streamSid] of sseStreams) {
-      if (streamSid === sessionId) {
-        sseStreams.delete(stream);
-        try {
-          stream.end();
-        } catch {
-          /* ignore */
-        }
+    const streams = sseStreamsBySession.get(sessionId);
+    if (!streams) return;
+    sseStreamsBySession.delete(sessionId);
+    for (const stream of streams) {
+      sseStreams.delete(stream);
+      try {
+        stream.end();
+      } catch {
+        /* ignore */
       }
     }
   }
@@ -2426,9 +2452,9 @@ export function createGateway(options) {
         Connection: 'keep-alive',
       });
       res.write(': connected\n\n');
-      sseStreams.set(res, streamSessionId);
+      trackSseStream(res, streamSessionId);
       const cleanupStream = () => {
-        sseStreams.delete(res);
+        untrackSseStream(res);
         if (!res.writableEnded) {
           try {
             res.end();
@@ -2673,6 +2699,7 @@ export function createGateway(options) {
         }
       }
       sseStreams.clear();
+      sseStreamsBySession.clear();
       const serverResults = await Promise.allSettled(
         [server, ...extraServers].map(
           (item) =>
