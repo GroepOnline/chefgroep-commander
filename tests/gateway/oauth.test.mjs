@@ -920,7 +920,7 @@ test('scoped file and service policies retain their original restrictions', asyn
   });
   assert.equal(files.policy.principal.id, 'base');
   const service = new SystemdServiceController({ policy: base, systemctlPath: '/must-not-run' });
-  assert.throws(
+  await assert.rejects(
     () => service.execute({ unit: 'test.service', principal: { id: 'alice', kind: 'oauth' } }),
     { name: 'PolicyDeniedError' }
   );
