@@ -469,17 +469,19 @@ test('CLI stop terminates detached managed-runtime tunnel client without materia
     supervision: 'managed-runtime',
     omitStatusFile: true,
   });
-  const rawToken = 'commander-cli-managed-stop-token-0123456789abcdef';
-  const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'gateway-bearer');
-  fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
-  harness.adapter.secrets.gateway_bearer_file = bearerFile;
+  let detached = null;
+  try {
+    const rawToken = 'commander-cli-managed-stop-token-0123456789abcdef';
+    const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'gateway-bearer');
+    fs.writeFileSync(bearerFile, `${rawToken}\n`, { mode: 0o600 });
+    harness.adapter.secrets.gateway_bearer_file = bearerFile;
 
-  const managedPidFile = path.join(harness.root, 'managed.pid');
-  const stopLogFile = path.join(harness.root, 'stop-called.txt');
-  const managedBin = path.join(harness.root, 'managed-stop-tunnel-client.mjs');
-  const managedSha = writeExecutableScript(
-    managedBin,
-    `#!/usr/bin/env node
+    const managedPidFile = path.join(harness.root, 'managed.pid');
+    const stopLogFile = path.join(harness.root, 'stop-called.txt');
+    const managedBin = path.join(harness.root, 'managed-stop-tunnel-client.mjs');
+    const managedSha = writeExecutableScript(
+      managedBin,
+      `#!/usr/bin/env node
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 if (args.includes('--version')) {
@@ -506,28 +508,27 @@ if (args[0] === 'runtimes' && args[1] === 'stop') {
 }
 process.exit(0);
 `,
-  );
-  harness.adapter.binary_path = managedBin;
-  harness.adapter.binary_sha256 = managedSha;
-  fs.writeFileSync(harness.configPath, `${JSON.stringify(harness.config, null, 2)}\n`);
+    );
+    harness.adapter.binary_path = managedBin;
+    harness.adapter.binary_sha256 = managedSha;
+    fs.writeFileSync(harness.configPath, `${JSON.stringify(harness.config, null, 2)}\n`);
 
-  const runtimeDir = path.join(harness.root, 'xdg-runtime');
-  const stateHome = path.join(harness.root, 'xdg-state');
-  fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
-  fs.mkdirSync(stateHome, { recursive: true, mode: 0o700 });
+    const runtimeDir = path.join(harness.root, 'xdg-runtime');
+    const stateHome = path.join(harness.root, 'xdg-state');
+    fs.mkdirSync(runtimeDir, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(stateHome, { recursive: true, mode: 0o700 });
 
-  const detached = spawn(
-    process.execPath,
-    ['-e', 'process.on("SIGTERM", () => process.exit(0)); setInterval(() => {}, 60_000);'],
-    {
-      detached: true,
-      stdio: 'ignore',
-    },
-  );
-  detached.unref();
-  fs.writeFileSync(managedPidFile, String(detached.pid));
+    detached = spawn(
+      process.execPath,
+      ['-e', 'process.on("SIGTERM", () => process.exit(0)); setInterval(() => {}, 60_000);'],
+      {
+        detached: true,
+        stdio: 'ignore',
+      },
+    );
+    detached.unref();
+    fs.writeFileSync(managedPidFile, String(detached.pid));
 
-  try {
     process.kill(detached.pid, 0);
     const res = spawnSync(process.execPath, [CLI_BIN, 'stop', '--config', harness.configPath], {
       encoding: 'utf8',
@@ -554,10 +555,12 @@ process.exit(0);
     assert.equal(exited, true, 'detached managed tunnel client must be stopped');
     assert.deepEqual(fs.readdirSync(runtimeDir), [], 'CLI stop must not materialize auth dirs');
   } finally {
-    try {
-      process.kill(detached.pid, 'SIGKILL');
-    } catch {
-      /* already exited */
+    if (detached?.pid) {
+      try {
+        process.kill(detached.pid, 'SIGKILL');
+      } catch {
+        /* already exited */
+      }
     }
     fs.rmSync(harness.root, { recursive: true, force: true });
   }

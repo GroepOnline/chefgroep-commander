@@ -202,7 +202,7 @@ function writePrivateHeaderFile(baseDir, fileName, headerValue) {
   return targetFile;
 }
 
-export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPath }) {
+export function buildProcessEnv({ adapter, secrets, useManagedRuntime = false } = {}) {
   const env = buildChildEnv({
     CONTROL_PLANE_TUNNEL_ID: secrets.tunnel_id,
     MCP_SERVER_URL: adapter.mcp_url,
@@ -216,6 +216,14 @@ export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPa
   delete env.OPENAI_API_KEY;
   delete env.CONTROL_PLANE_API_KEY;
   assertNoAdminKey(env);
+  if (useManagedRuntime && secrets.api_key_file) {
+    env.CONTROL_PLANE_API_KEY = 'file:' + secrets.api_key_file;
+  }
+  return env;
+}
+
+export function buildProcessPlan({ adapter, secrets, useManagedRuntime, binaryPath }) {
+  const env = buildProcessEnv({ adapter, secrets, useManagedRuntime });
 
   let authHeaderFile = null;
   let authHeaderDir = null;

@@ -8,7 +8,7 @@ import { binarySupportsRuntimes, verifyPinnedBinary } from './binary.mjs';
 import { validateOpenAiTunnelAdapter } from './config.mjs';
 import { loadAdapterSecrets, secretValuesFrom } from './secrets.mjs';
 import { translateIngressPrincipal } from './principal.mjs';
-import { buildProcessPlan, computeBackoff } from './process-plan.mjs';
+import { buildProcessEnv, buildProcessPlan, computeBackoff } from './process-plan.mjs';
 import { redactAdapterError, redactAdapterText } from './redact.mjs';
 
 function sleep(ms) {
@@ -215,16 +215,20 @@ export class OpenAiTunnelRuntime {
       this._monitor = null;
     }
     if (this._useManaged && this._adapter && this._verified) {
-      const stopEnv =
-        this._plan?.env ||
-        (this._secrets
-          ? buildProcessPlan({
-              adapter: this._adapter,
-              secrets: this._secrets,
-              useManagedRuntime: this._useManaged,
-              binaryPath: this._verified.path,
-            }).env
-          : this.env);
+      let stopEnv = this._plan?.env;
+      if (!stopEnv) {
+        try {
+          stopEnv = this._secrets
+            ? buildProcessEnv({
+                adapter: this._adapter,
+                secrets: this._secrets,
+                useManagedRuntime: this._useManaged,
+              })
+            : this.env;
+        } catch {
+          stopEnv = this.env;
+        }
+      }
       this.spawnSyncImpl(this._verified.path, ['runtimes', 'stop', this._adapter.alias], {
         encoding: 'utf8',
         timeout: 8000,

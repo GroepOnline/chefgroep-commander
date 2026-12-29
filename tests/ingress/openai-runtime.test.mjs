@@ -252,3 +252,43 @@ test('stop() still invokes runtimes stop for managed runtime even when loaded wi
     await fs.rm(harness.root, { recursive: true, force: true });
   }
 });
+
+test('stop() after buildPlan: false still stops managed runtime when status_file has .. and gateway bearer is set', async () => {
+  const harness = await makeAdapterHarness({ supervision: 'managed-runtime' });
+  const stopCalls = [];
+  const runtime = new OpenAiTunnelRuntime({
+    spawnSyncImpl: (cmd, args, opts) => {
+      if (args?.[0] === 'runtimes' && args?.[1] === 'stop') {
+        stopCalls.push({ cmd, args, env: opts?.env });
+        return { status: 0, stdout: '', stderr: '' };
+      }
+      if (args?.includes('--version')) {
+        return { status: 0, stdout: 'tunnel-client version 0.0.14\n', stderr: '' };
+      }
+      if (args?.[0] === 'runtimes' && args?.[1] === '--help') {
+        return { status: 0, stdout: 'runtimes connect|status|stop\n', stderr: '' };
+      }
+      return { status: 0, stdout: '', stderr: '' };
+    },
+  });
+  try {
+    const bearerFile = path.join(path.dirname(harness.adapter.secrets.api_key_file), 'gateway-bearer');
+    await fs.writeFile(bearerFile, 'test-bearer-token-0123456789abcdef\n', { mode: 0o600 });
+    harness.adapter.secrets.gateway_bearer_file = bearerFile;
+    harness.adapter.status_file = path.join(harness.root, 'nested', '..', 'status.json');
+
+    await runtime.load(harness.config, {
+      platform: process.platform,
+      arch: process.arch,
+      buildPlan: false,
+    });
+    const snap = await runtime.stop();
+    assert.equal(snap.state, 'stopped');
+    assert.equal(stopCalls.length, 1);
+    assert.deepEqual(stopCalls[0].args, ['runtimes', 'stop', runtime.adapter.alias]);
+    assert.ok(stopCalls[0].env?.CONTROL_PLANE_TUNNEL_ID);
+    assert.equal(stopCalls[0].env?.CONTROL_PLANE_API_KEY, `file:${harness.adapter.secrets.api_key_file}`);
+  } finally {
+    await fs.rm(harness.root, { recursive: true, force: true });
+  }
+});
