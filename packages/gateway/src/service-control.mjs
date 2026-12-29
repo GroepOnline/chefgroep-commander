@@ -80,9 +80,9 @@ export class SystemdServiceController {
       if (err?.killed === true || err?.code === 'ETIMEDOUT') {
         throw new ServiceControlError('systemctl execution failed', 'SERVICE_TIMEOUT');
       }
-      if (typeof err?.code === 'number') {
+      if (typeof err?.code === 'number' || err?.signal) {
         throw new ServiceControlError('systemctl command failed', 'SERVICE_COMMAND_FAILED', {
-          exit_code: err.code,
+          exit_code: typeof err?.code === 'number' ? err.code : null,
         });
       }
       throw new ServiceControlError('systemctl execution failed', 'SERVICE_SPAWN_FAILED');

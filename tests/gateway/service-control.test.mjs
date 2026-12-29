@@ -8,7 +8,7 @@ import { Policy, PolicyDeniedError } from '../../packages/policy/src/index.js';
 import { ServiceControlError, SystemdServiceController } from '../../packages/gateway/src/service-control.mjs';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 
-async function fakeSystemctl({ delayMs = 0, exitCode = 0, stdoutBytes = 0 } = {}) {
+async function fakeSystemctl({ delayMs = 0, exitCode = 0, stdoutBytes = 0, killSignal = null } = {}) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'commander-systemctl-'));
   await fsp.writeFile(path.join(dir, 'package.json'), '{"type":"module"}');
   const log = path.join(dir, 'calls.jsonl');
@@ -19,8 +19,13 @@ const args=process.argv.slice(2);
 const delayMs=${Number(delayMs)};
 const exitCode=${Number(exitCode)};
 const stdoutBytes=${Number(stdoutBytes)};
+const killSignal=${JSON.stringify(killSignal)};
 function finish() {
   fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args,secret:process.env.CHEF_FAKE_SERVICE_TOKEN||null})+'\\n');
+  if (killSignal) {
+    process.kill(process.pid, killSignal);
+    return;
+  }
   if (stdoutBytes > 0) {
     process.stdout.write('x'.repeat(stdoutBytes));
   } else if (args.includes('show')) {
@@ -93,9 +98,10 @@ test('service control is capability gated before spawning and validates unit nam
   );
 });
 
-test('service control maps timeout, non-zero exit, spawn, and maxBuffer errors', async () => {
+test('service control maps timeout, non-zero exit, signal, spawn, and maxBuffer errors', async () => {
   const slowFake = await fakeSystemctl({ delayMs: 2_000 });
   const failingFake = await fakeSystemctl({ exitCode: 3 });
+  const signalFake = await fakeSystemctl({ killSignal: 'SIGTERM' });
   const noisyFake = await fakeSystemctl({ stdoutBytes: 80 * 1024 });
   try {
     const timeoutCtl = new SystemdServiceController({
@@ -114,6 +120,14 @@ test('service control maps timeout, non-zero exit, spawn, and maxBuffer errors',
       (err) => err instanceof ServiceControlError && err.code === 'SERVICE_COMMAND_FAILED' && err.details.exit_code === 3,
     );
 
+    const signalCtl = new SystemdServiceController({ policy: trusted(), systemctlPath: signalFake.bin });
+    await assert.rejects(
+      () => signalCtl.execute({ action: 'status', scope: 'user', unit: 'demo.service' }),
+      (err) => err instanceof ServiceControlError
+        && err.code === 'SERVICE_COMMAND_FAILED'
+        && err.details.exit_code === null,
+    );
+
     const missingCtl = new SystemdServiceController({ policy: trusted(), systemctlPath: '/definitely/not/systemctl' });
     await assert.rejects(
       () => missingCtl.execute({ action: 'status', scope: 'user', unit: 'demo.service' }),
@@ -128,6 +142,7 @@ test('service control maps timeout, non-zero exit, spawn, and maxBuffer errors',
   } finally {
     await fsp.rm(slowFake.dir, { recursive: true, force: true });
     await fsp.rm(failingFake.dir, { recursive: true, force: true });
+    await fsp.rm(signalFake.dir, { recursive: true, force: true });
     await fsp.rm(noisyFake.dir, { recursive: true, force: true });
   }
 });
