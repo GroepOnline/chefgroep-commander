@@ -4,9 +4,7 @@ on:
   pull_request:
     types: [opened, edited, reopened, synchronize, labeled, unlabeled, ready_for_review]
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 concurrency:
   group: linear-linkage-${{ github.event.pull_request.number || github.ref }}
@@ -14,7 +12,11 @@ concurrency:
 
 jobs:
   linear-linkage:
-    uses: GroepOnline/.github/.github/workflows/linear-linkage-reusable.yml@78fc7281ac7a56a805e158130e7f5aaa4327ba89
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: GroepOnline/.github/.github/workflows/linear-linkage-reusable.yml@2b41dfcc540bb8bbf7b5302cb355f3509079057f
     with:
       team_prefix: '1GR'
-      enforce: false
+      enforce: true
