@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "3d8d8aa8bd9d64ac246d019b638a56099d8b94357ed89b86d17ba491e85fa0e3",
-  "source_files": 179,
-  "test_files": 239,
+  "input_sha256": "6accafa938011cbe9d6e84ffa89fc36c6e32c2195b0fa9df4aaae282707f9c30",
+  "source_files": 180,
+  "test_files": 242,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -687,6 +687,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/conventional-commit.test.mjs",
+      "label": "ci/conventional-commit.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/conventional-commit.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/dependency-audit-provenance.test.mjs",
       "label": "ci/dependency-audit-provenance.test.mjs",
       "kind": "test",
@@ -879,6 +887,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/ci/staged-gates.test.mjs",
+      "label": "ci/staged-gates.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/staged-gates.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/ci/staged-secrets.test.mjs",
       "label": "ci/staged-secrets.test.mjs",
       "kind": "test",
@@ -915,6 +931,14 @@
       "label": "ci/test-timing-report.test.mjs",
       "kind": "test",
       "source": "tests/ci/test-timing-report.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/token-limits-and-setup.test.mjs",
+      "label": "ci/token-limits-and-setup.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/token-limits-and-setup.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2920,7 +2944,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 52
+          "line": 53
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2936,10 +2960,6 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 39
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 40
         },
         {
@@ -2949,6 +2969,10 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 42
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 43
         }
       ]
     },
@@ -2976,10 +3000,6 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 36
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 37
         },
         {
@@ -2988,19 +3008,23 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 47
+          "line": 39
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 49
+          "line": 48
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 50
         },
         {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 51
+        },
+        {
           "path": "packages/gateway/src/service-control.mjs",
-          "line": 2
+          "line": 3
         }
       ]
     },
@@ -3028,7 +3052,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 51
+          "line": 52
         }
       ]
     },
@@ -3064,7 +3088,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 35
+          "line": 36
         }
       ]
     },
@@ -3076,7 +3100,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 581
+          "line": 582
         }
       ]
     },
@@ -3088,7 +3112,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 635
+          "line": 636
         }
       ]
     },
@@ -3100,7 +3124,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 651
+          "line": 652
         }
       ]
     },
@@ -3112,7 +3136,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 587
+          "line": 588
         }
       ]
     },
@@ -3124,7 +3148,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 737
+          "line": 738
         }
       ]
     },
@@ -3136,7 +3160,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 717
+          "line": 718
         }
       ]
     },
@@ -3148,7 +3172,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 751
+          "line": 752
         }
       ]
     },
@@ -3160,11 +3184,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 669
+          "line": 670
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1251
+          "line": 1246
         }
       ]
     },
@@ -3861,6 +3885,10 @@
         {
           "path": "tests/browser/operator-web.test.mjs",
           "line": 9
+        },
+        {
+          "path": "tests/browser/operator-web.test.mjs",
+          "line": 10
         }
       ]
     },
@@ -4196,7 +4224,7 @@
       "evidence": [
         {
           "path": "tests/files/workspace-transaction.test.mjs",
-          "line": 15
+          "line": 16
         }
       ]
     },
@@ -4208,7 +4236,7 @@
       "evidence": [
         {
           "path": "tests/files/workspace-transaction.test.mjs",
-          "line": 16
+          "line": 17
         }
       ]
     },
@@ -6472,7 +6500,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 426
+          "line": 430
         }
       ]
     },
@@ -6484,7 +6512,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 199
+          "line": 203
         }
       ]
     },
@@ -6496,7 +6524,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 489
+          "line": 493
         }
       ]
     },
@@ -6508,7 +6536,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 354
+          "line": 358
         }
       ]
     },
@@ -6520,7 +6548,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 282
+          "line": 286
         }
       ]
     },
@@ -6532,7 +6560,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 204
+          "line": 208
         }
       ]
     },
@@ -6568,7 +6596,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 389
+          "line": 393
         }
       ]
     },

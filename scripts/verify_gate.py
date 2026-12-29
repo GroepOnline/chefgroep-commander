@@ -1252,7 +1252,20 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     if manifest["hook_dir"] == ".githooks" or manifest["stamp_mode"] == "pre-commit":
         executable_paths.append(pre_commit)
 
+    commit_checker_path = ROOT / "scripts" / "check-conventional-commit.sh"
     kit_manifest = ROOT / ".githooks" / "kit.json"
+    if commit_checker_path.exists() or (manifest["hook_dir"] == ".githooks" and kit_manifest.exists()):
+        conv_commit_wf = ROOT / ".github" / "workflows" / "conventional-commit.yml"
+        conv_commit_text = conv_commit_wf.read_text(encoding="utf-8") if conv_commit_wf.exists() else ""
+        expect(
+            conv_commit_wf.exists(),
+            "missing required workflow: .github/workflows/conventional-commit.yml",
+        )
+        expect(
+            _mentions(conv_commit_text, "scripts/check-conventional-commit.sh"),
+            ".github/workflows/conventional-commit.yml must invoke scripts/check-conventional-commit.sh",
+        )
+
     kit_version: str | None = None
     if manifest["hook_dir"] == ".githooks" and kit_manifest.exists():
         commit_msg = ROOT / ".githooks" / "commit-msg"

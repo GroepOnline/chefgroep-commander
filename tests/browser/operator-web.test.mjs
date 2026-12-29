@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { createAppSurface, WORKSPACE_UI_URI } from '../../packages/gateway/src/app-surface.mjs';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { createOperatorWeb } from '../../packages/gateway/src/web-app.mjs';
 
@@ -451,5 +452,94 @@ test(
         assert.deepEqual(failures, []);
       });
     }
+  }
+);
+
+test(
+  'workspace widget reflows definition lists without overlap at 320px',
+  {
+    skip:
+      !modulePath || !executablePath
+        ? 'explicit installed browser and Playwright module required'
+        : false,
+    timeout: 90000,
+  },
+  async (t) => {
+    const html = createAppSurface({ bearerToken: 'test' }).read(WORKSPACE_UI_URI).contents[0].text;
+    const { chromium } = await import(pathToFileURL(modulePath).href);
+    const browser = await chromium.launch({
+      executablePath,
+      headless: true,
+      args: ['--disable-background-networking', '--disable-component-update'],
+    });
+    t.after(() => browser.close());
+    const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
+    t.after(() => context.close());
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const pageErrors = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await page.setContent(html);
+    await page.evaluate(() => {
+      window.postMessage(
+        {
+          jsonrpc: '2.0',
+          method: 'ui/notifications/tool-result',
+          params: {
+            structuredContent: {
+              device_id: 'dev-linux-01',
+              workspace: {
+                root: '/home/operator/workspaces/chefgroep-commander',
+                workspace_id: 'ws_0123456789abcdef0123456789abcdef',
+                head_sha: '2e9040cdd506a37be1a7ea8f047cd38eddf130fa',
+                dirty: true,
+                fingerprint: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+              },
+            },
+          },
+        },
+        '*'
+      );
+    });
+    await page.locator('#workspace:not([hidden])').waitFor();
+    await page.locator('details summary').click();
+    await page.locator('details[open]').waitFor();
+    const layout = await page.evaluate(() => {
+      const pairs = [];
+      for (const dt of document.querySelectorAll('dt')) {
+        const dd = dt.nextElementSibling;
+        const range = document.createRange();
+        range.selectNodeContents(dt);
+        const dtRect = range.getBoundingClientRect();
+        const ddRect = dd.getBoundingClientRect();
+        const overlaps = !(
+          dtRect.right <= ddRect.left ||
+          dtRect.left >= ddRect.right ||
+          dtRect.bottom <= ddRect.top ||
+          dtRect.top >= ddRect.bottom
+        );
+        pairs.push({
+          label: dt.textContent,
+          dtWidth: dtRect.width,
+          ddWidth: ddRect.width,
+          overlaps,
+        });
+      }
+      return {
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+        pairs,
+      };
+    });
+    assert.ok(
+      layout.scrollWidth <= layout.innerWidth,
+      `expected no horizontal overflow (${layout.scrollWidth} <= ${layout.innerWidth})`
+    );
+    assert.equal(layout.pairs.length, 6);
+    for (const pair of layout.pairs) {
+      assert.ok(pair.dtWidth > 0 && pair.ddWidth > 0, `expected visible geometry for ${pair.label}`);
+      assert.equal(pair.overlaps, false, `expected no overlap between ${pair.label} and its value`);
+    }
+    assert.deepEqual(pageErrors, []);
   }
 );

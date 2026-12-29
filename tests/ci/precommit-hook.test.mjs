@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +23,7 @@ test('pre-commit preserves local staging checks, secret/whitespace/token gates, 
   const stagingGuard = local.indexOf('node scripts/check-graph-staging.mjs');
   const generate = local.indexOf('node scripts/generate-agent-graph.mjs\n');
   const stageOutputs = local.indexOf('git add -- docs/graph/agent-graph.json');
-  const localSecretScan = local.indexOf('node scripts/ci/check-staged-secrets.mjs');
+  const verifyHooks = local.indexOf('chefgroep-staged-gates.mjs" verify-hooks');
 
   assert.ok(lintStaged >= 0, 'lint-staged remains the first staged-file gate');
   assert.ok(
@@ -33,8 +34,13 @@ test('pre-commit preserves local staging checks, secret/whitespace/token gates, 
   assert.ok(generate > stagingGuard, 'outputs regenerate only on a consistent index/worktree pair');
   assert.ok(stageOutputs > generate, 'known generated paths are staged after regeneration');
   assert.ok(
-    localSecretScan > stageOutputs,
-    'repo-specific staged secret scan runs on final commit index after staging generated outputs'
+    verifyHooks > stageOutputs,
+    'pre-commit.local.sh verifies staged-gates hook wiring after staging generated outputs'
+  );
+  assert.equal(
+    local.includes('scripts/ci/check-staged-secrets.mjs'),
+    false,
+    'pre-commit.local.sh must not duplicate staged secret scanning run by .githooks/pre-commit'
   );
 
   const localStep = hook.indexOf('pre-commit.local.sh');
@@ -125,6 +131,7 @@ KIT_FILES = (
     "scripts/check-conventional-commit.sh", "scripts/check_staged_token_limits.py",
     "scripts/ci-local.sh", ".github/workflows/ci.yml",
     ".github/workflows/verify-githooks-kit.yml",
+    ".github/workflows/conventional-commit.yml",
 )
 EXEC_FILES = (
     ".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
@@ -498,4 +505,102 @@ with mock.patch.object(mod.os, "open", side_effect=err):
         raise AssertionError("expected GateError when os.open raises PermissionError")
 `;
   execFileSync('python3', ['-B', '-c', script], { cwd: ROOT, stdio: 'pipe' });
+});
+
+test('pre-commit.local.sh always runs hash-verified copied tarball even with tampered node_modules binary', () => {
+  const local = fs.readFileSync(LOCAL_HOOK, 'utf8');
+  assert.doesNotMatch(local, /node_modules\/\.bin\/chefgroep-staged-gates/);
+  assert.match(local, /cp "\$STAGED_GATES_TARBALL" "\$staged_gates_tmp\/staged-gates\.tgz"/);
+  assert.match(
+    local,
+    /verify_tarball_sha256 "\$staged_gates_tmp\/staged-gates\.tgz" "\$STAGED_GATES_SHA256"/
+  );
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-hook-sha-'));
+  const env = { ...process.env };
+  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_PREFIX']) {
+    delete env[k];
+  }
+  try {
+    for (const d of [
+      '.githooks',
+      'tools/staged-gates',
+      'node_modules/.bin',
+      'stub-bin',
+      'scripts/ci',
+      'docs/graph',
+      'wiki',
+    ]) {
+      fs.mkdirSync(path.join(tmp, d), { recursive: true });
+    }
+    fs.copyFileSync(LOCAL_HOOK, path.join(tmp, '.githooks/pre-commit.local.sh'));
+    fs.copyFileSync(path.join(ROOT, '.staged-gates.json'), path.join(tmp, '.staged-gates.json'));
+    fs.copyFileSync(
+      path.join(ROOT, 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz'),
+      path.join(tmp, 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz')
+    );
+    for (const s of [
+      'scripts/check-commanderd-staging.mjs',
+      'scripts/check-graph-staging.mjs',
+      'scripts/generate-agent-graph.mjs',
+      'scripts/ci/check-staged-secrets.mjs',
+    ]) {
+      fs.writeFileSync(path.join(tmp, s), 'process.exit(0);\n');
+    }
+    for (const g of [
+      'docs/graph/agent-graph.json',
+      'docs/graph/agent-graph.dot',
+      'docs/graph/agent-graph.html',
+      'wiki/Agent-Graph.md',
+      'wiki/Code-Graph.md',
+    ]) {
+      fs.writeFileSync(path.join(tmp, g), 'ok\n');
+    }
+    fs.writeFileSync(path.join(tmp, 'stub-bin/npx'), '#!/usr/bin/env bash\nexit 0\n', {
+      mode: 0o755,
+    });
+    fs.writeFileSync(
+      path.join(tmp, 'node_modules/.bin/chefgroep-staged-gates'),
+      '#!/usr/bin/env bash\necho "TAMPERED_NODE_MODULES_RAN" >&2\nexit 99\n',
+      { mode: 0o755 }
+    );
+    assert.equal(spawnSync('git', ['init', '-q', '-b', 'feat/test'], { cwd: tmp, env }).status, 0);
+    spawnSync('git', ['config', 'maintenance.auto', 'false'], { cwd: tmp, env });
+    spawnSync('git', ['config', 'gc.auto', '0'], { cwd: tmp, env });
+    assert.equal(
+      spawnSync('git', ['add', '--chmod=+x', '--', '.githooks/pre-commit.local.sh'], {
+        cwd: tmp,
+        env,
+      }).status,
+      0
+    );
+
+    const hookEnv = { ...env, PATH: `${path.join(tmp, 'stub-bin')}:${env.PATH ?? ''}` };
+    const okRun = spawnSync('bash', ['.githooks/pre-commit.local.sh'], {
+      cwd: tmp,
+      env: hookEnv,
+      encoding: 'utf8',
+    });
+    assert.equal(okRun.status, 0, `${okRun.stdout}\n${okRun.stderr}`);
+    assert.equal(okRun.stderr.includes('TAMPERED_NODE_MODULES_RAN'), false);
+
+    fs.writeFileSync(
+      path.join(tmp, 'node_modules/.bin/chefgroep-staged-gates'),
+      '#!/usr/bin/env bash\nexit 0\n',
+      { mode: 0o755 }
+    );
+    fs.writeFileSync(
+      path.join(tmp, 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz'),
+      'tampered\n'
+    );
+    const badRun = spawnSync('bash', ['.githooks/pre-commit.local.sh'], {
+      cwd: tmp,
+      env: hookEnv,
+      encoding: 'utf8',
+    });
+    assert.equal(badRun.status, 1);
+    assert.match(badRun.stderr, /tarball SHA-256 mismatch/);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

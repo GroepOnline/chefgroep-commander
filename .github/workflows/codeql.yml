@@ -28,22 +28,6 @@ on:
     # Labels/body edits do not change the analyzed source. Oversize approval
     # takes effect with the next push, matching the primary admission gate.
     types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - '.github/workflows/**'
-      - '.github/actions/**'
-      - '**/*.js'
-      - '**/*.jsx'
-      - '**/*.cjs'
-      - '**/*.mjs'
-      - '**/*.ts'
-      - '**/*.tsx'
-      - '**/*.cts'
-      - '**/*.mts'
-      - '**/*.html'
-      - '**/tsconfig*.json'
-      - '**/package.json'
-      - '**/package-lock.json'
-      - '!docs/graph/agent-graph.html'
   schedule:
     - cron: '47 5 * * 1'
   workflow_dispatch:
@@ -97,12 +81,69 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: ${{ github.event_name != 'pull_request' && 1 || 0 }}
           persist-credentials: false
+      - name: Detect relevant file changes
+        id: scope
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          LANGUAGE: ${{ matrix.language }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ] || [ -z "$BASE_SHA" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
+            echo "Base commit unavailable locally; running CodeQL analysis for ${LANGUAGE}."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed_files=""
+          if ! changed_files="$(git -c core.quotePath=false diff --no-renames --name-only "${BASE_SHA}...HEAD")"; then
+            echo "git diff failed; running CodeQL analysis for ${LANGUAGE}."
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          matched="false"
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            case "$LANGUAGE" in
+              actions)
+                case "$file" in
+                  .github/workflows/*|.github/actions/*)
+                    matched="true"
+                    break
+                    ;;
+                esac
+                ;;
+              javascript-typescript)
+                case "$file" in
+                  docs/graph/agent-graph.html)
+                    ;;
+                  *.js|*.jsx|*.cjs|*.mjs|*.ts|*.tsx|*.cts|*.mts|*.html|tsconfig*.json|*/tsconfig*.json|package.json|*/package.json|package-lock.json|*/package-lock.json|.github/workflows/codeql.yml)
+                    matched="true"
+                    break
+                    ;;
+                esac
+                ;;
+            esac
+          done <<< "$changed_files"
+          if [ "$matched" = "true" ]; then
+            echo "Relevant files changed for ${LANGUAGE}; running CodeQL analysis."
+          else
+            echo "No relevant files changed for ${LANGUAGE}; fast-passing required CodeQL check."
+          fi
+          echo "should_run=${matched}" >> "$GITHUB_OUTPUT"
       - name: Prepare Node for TypeScript extraction
+        if: steps.scope.outputs.should_run == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22.23.2'
       - name: Initialize CodeQL
+        if: steps.scope.outputs.should_run == 'true'
         # github/codeql-action/init@v4.39.7
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
@@ -118,6 +159,7 @@ jobs:
             paths-ignore:
               - vendor
       - name: Perform CodeQL Analysis
+        if: steps.scope.outputs.should_run == 'true'
         # github/codeql-action/analyze@v4.39.7
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
@@ -138,14 +180,14 @@ jobs:
       # Code Scanning. Private forks/mirrors leaving the variable unset safely
       # fall back to 7-day SARIF workflow artifacts without failing the job.
       - name: Upload SARIF to code scanning
-        if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'
+        if: vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true' && steps.scope.outputs.should_run == 'true'
         # github/codeql-action/upload-sarif@v4.39.7
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
         with:
           sarif_file: sarif-${{ matrix.language }}
           category: '/language:${{ matrix.language }}'
       - name: Archive SARIF artifact
-        if: vars.CODEQL_SARIF_UPLOAD_ENABLED != 'true'
+        if: vars.CODEQL_SARIF_UPLOAD_ENABLED != 'true' && steps.scope.outputs.should_run == 'true'
         # actions/upload-artifact@v7.0.2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

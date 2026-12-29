@@ -2,11 +2,13 @@
   dl {
     margin: 0;
     display: grid;
-    grid-template-columns: 85px minmax(0, 1fr);
+    grid-template-columns: minmax(85px, max-content) minmax(0, 1fr);
     gap: 9px 16px;
   }
   dt {
     color: var(--color-text-secondary, light-dark(#626e66, #a2afa6));
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   dd {
     margin: 0;
@@ -28,8 +30,11 @@
   }
   @media (max-width: 360px) {
     dl {
-      grid-template-columns: 64px minmax(0, 1fr);
-      gap: 8px;
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px 0;
+    }
+    dt:not(:first-child) {
+      margin-top: 10px;
     }
   }
 </style>
