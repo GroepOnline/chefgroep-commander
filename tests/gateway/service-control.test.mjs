@@ -8,7 +8,7 @@ import { Policy, PolicyDeniedError } from '../../packages/policy/src/index.js';
 import { ServiceControlError, SystemdServiceController } from '../../packages/gateway/src/service-control.mjs';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 
-async function fakeSystemctl() {
+async function fakeSystemctl({ delayMs = 0, exitCode = 0, stdoutBytes = 0 } = {}) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'commander-systemctl-'));
   await fsp.writeFile(path.join(dir, 'package.json'), '{"type":"module"}');
   const log = path.join(dir, 'calls.jsonl');
@@ -16,8 +16,23 @@ async function fakeSystemctl() {
   await fsp.writeFile(bin, `#!/usr/bin/env node
 const fs=require('node:fs');
 const args=process.argv.slice(2);
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args,secret:process.env.CHEF_FAKE_SERVICE_TOKEN||null})+'\\n');
-if(args.includes('show')) process.stdout.write('Id=demo.service\\nLoadState=loaded\\nActiveState=active\\nSubState=running\\nUnitFileState=enabled\\n');
+const delayMs=${Number(delayMs)};
+const exitCode=${Number(exitCode)};
+const stdoutBytes=${Number(stdoutBytes)};
+function finish() {
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({args,secret:process.env.CHEF_FAKE_SERVICE_TOKEN||null})+'\\n');
+  if (stdoutBytes > 0) {
+    process.stdout.write('x'.repeat(stdoutBytes));
+  } else if (args.includes('show')) {
+    process.stdout.write('Id=demo.service\\nLoadState=loaded\\nActiveState=active\\nSubState=running\\nUnitFileState=enabled\\n');
+  }
+  if (exitCode !== 0) process.exit(exitCode);
+}
+if (delayMs > 0) {
+  setTimeout(finish, delayMs);
+} else {
+  finish();
+}
 `, { mode: 0o700 });
   return { dir, log, bin };
 }
@@ -35,7 +50,7 @@ test('service status is typed, user-scoped and does not inherit unrelated secret
   process.env.CHEF_FAKE_SERVICE_TOKEN='must-not-leak';
   try {
     const ctl=new SystemdServiceController({policy:trusted(),systemctlPath:fake.bin});
-    const result=ctl.execute({action:'status',scope:'user',unit:'demo.service'});
+    const result=await ctl.execute({action:'status',scope:'user',unit:'demo.service'});
     assert.equal(result.observed.active_state,'active');
     const seen=calls(fake.log);
     assert.deepEqual(seen[0].args.slice(0,3),['--user','show','demo.service']);
@@ -47,10 +62,10 @@ test('service mutation plans by default and applies only when explicit', async (
   const fake=await fakeSystemctl();
   try {
     const ctl=new SystemdServiceController({policy:trusted(),systemctlPath:fake.bin});
-    const plan=ctl.execute({action:'restart',scope:'user',unit:'demo.service'});
+    const plan=await ctl.execute({action:'restart',scope:'user',unit:'demo.service'});
     assert.equal(plan.planned,true);
     assert.equal(calls(fake.log).some(c=>c.args.includes('restart')),false);
-    const applied=ctl.execute({action:'restart',scope:'user',unit:'demo.service',apply:true});
+    const applied=await ctl.execute({action:'restart',scope:'user',unit:'demo.service',apply:true});
     assert.equal(applied.applied,true);
     assert.ok(calls(fake.log).some(c=>c.args.join(' ')==='--user restart demo.service'));
   } finally { await fsp.rm(fake.dir,{recursive:true,force:true}); }
@@ -59,23 +74,62 @@ test('system scope is native systemctl without --user', async () => {
   const fake=await fakeSystemctl();
   try {
     const ctl=new SystemdServiceController({policy:trusted(),systemctlPath:fake.bin});
-    ctl.execute({action:'start',scope:'system',unit:'demo.service',apply:true});
+    await ctl.execute({action:'start',scope:'system',unit:'demo.service',apply:true});
     assert.ok(calls(fake.log).some(c=>c.args.join(' ')==='start demo.service'));
   } finally { await fsp.rm(fake.dir,{recursive:true,force:true}); }
 });
 
-test('service control is capability gated before spawning and validates unit names', () => {
+test('service control is capability gated before spawning and validates unit names', async () => {
   const sandboxed=Policy.forMcp({allowedDirectories:[]});
   const ctl=new SystemdServiceController({policy:sandboxed,systemctlPath:'/definitely/not/systemctl'});
-  assert.throws(
+  await assert.rejects(
     () => ctl.execute({action:'restart',scope:'user',unit:'demo.service',apply:true}),
     PolicyDeniedError,
   );
   const trustedCtl=new SystemdServiceController({policy:trusted(),systemctlPath:'/definitely/not/systemctl'});
-  assert.throws(
+  await assert.rejects(
     () => trustedCtl.execute({action:'restart',scope:'user',unit:'../demo.service',apply:true}),
     (err)=>err instanceof ServiceControlError && err.code==='SERVICE_INVALID',
   );
+});
+
+test('service control maps timeout, non-zero exit, spawn, and maxBuffer errors', async () => {
+  const slowFake = await fakeSystemctl({ delayMs: 2_000 });
+  const failingFake = await fakeSystemctl({ exitCode: 3 });
+  const noisyFake = await fakeSystemctl({ stdoutBytes: 80 * 1024 });
+  try {
+    const timeoutCtl = new SystemdServiceController({
+      policy: trusted(),
+      systemctlPath: slowFake.bin,
+      timeoutMs: 80,
+    });
+    await assert.rejects(
+      () => timeoutCtl.execute({ action: 'status', scope: 'user', unit: 'demo.service' }),
+      (err) => err instanceof ServiceControlError && err.code === 'SERVICE_TIMEOUT',
+    );
+
+    const failCtl = new SystemdServiceController({ policy: trusted(), systemctlPath: failingFake.bin });
+    await assert.rejects(
+      () => failCtl.execute({ action: 'status', scope: 'user', unit: 'demo.service' }),
+      (err) => err instanceof ServiceControlError && err.code === 'SERVICE_COMMAND_FAILED' && err.details.exit_code === 3,
+    );
+
+    const missingCtl = new SystemdServiceController({ policy: trusted(), systemctlPath: '/definitely/not/systemctl' });
+    await assert.rejects(
+      () => missingCtl.execute({ action: 'status', scope: 'user', unit: 'demo.service' }),
+      (err) => err instanceof ServiceControlError && err.code === 'SERVICE_SPAWN_FAILED',
+    );
+
+    const maxBufCtl = new SystemdServiceController({ policy: trusted(), systemctlPath: noisyFake.bin });
+    await assert.rejects(
+      () => maxBufCtl.execute({ action: 'status', scope: 'user', unit: 'demo.service' }),
+      (err) => err instanceof ServiceControlError && err.code === 'SERVICE_SPAWN_FAILED',
+    );
+  } finally {
+    await fsp.rm(slowFake.dir, { recursive: true, force: true });
+    await fsp.rm(failingFake.dir, { recursive: true, force: true });
+    await fsp.rm(noisyFake.dir, { recursive: true, force: true });
+  }
 });
 
 async function rpc(url, body, sid) {
@@ -118,5 +172,53 @@ test('machine.service keeps default gateway denied and trusted gateway plan-befo
     await trustedGw.close();
     await fsp.rm(cwd,{recursive:true,force:true});
     await fsp.rm(fake.dir,{recursive:true,force:true});
+  }
+});
+
+test('machine.service yields event loop so concurrent /healthz probes complete before slow systemctl exits', async () => {
+  const fake = await fakeSystemctl({ delayMs: 350 });
+  const cwd = await fsp.mkdtemp(path.join(os.tmpdir(), 'commander-service-concurrent-'));
+  const trustedPolicy = Policy.trusted({ allowedDirectories: [cwd], capabilities: ['system.service:*'] });
+  const gw = createGateway({
+    deviceId: 'dev-service-concurrent',
+    cwd,
+    allowedDirectories: [cwd],
+    taskPolicy: trustedPolicy,
+    systemctlPath: fake.bin,
+  });
+  const listen = await gw.listen();
+  try {
+    const sid = await init(listen.url);
+    let serviceDoneAt = 0;
+    const servicePromise = rpc(
+      listen.url,
+      serviceCall('dev-service-concurrent', { action: 'status', scope: 'user', unit: 'demo.service' }, 10),
+      sid,
+    ).then((res) => {
+      serviceDoneAt = Date.now();
+      return res;
+    });
+
+    // Give the RPC a brief head start so systemctl is actively sleeping when /healthz fires.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    const healthResponses = await Promise.all([
+      fetch(listen.healthUrl),
+      fetch(listen.healthUrl),
+    ]);
+    const healthDoneAt = Date.now();
+    for (const res of healthResponses) {
+      assert.equal(res.status, 200);
+      await res.text();
+    }
+    assert.equal(serviceDoneAt, 0, 'concurrent /healthz probes should complete before slow systemctl exits');
+
+    const serviceResult = await servicePromise;
+    assert.equal(serviceResult.json.result.structuredContent.observed.active_state, 'active');
+    assert.ok(healthDoneAt < serviceDoneAt, `expected healthz (${healthDoneAt}) to finish before systemctl (${serviceDoneAt})`);
+  } finally {
+    await gw.close();
+    await fsp.rm(cwd, { recursive: true, force: true });
+    await fsp.rm(fake.dir, { recursive: true, force: true });
   }
 });
