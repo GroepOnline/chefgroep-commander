@@ -189,6 +189,14 @@ test('accepts a ${{ }}-wrapped opt-in condition', () => {
   assert.deepEqual(validateWorkflow(wf(safe)), []);
 });
 
+test('accepts an opt-in condition narrowed by a conjunctive step output guard', () => {
+  const safe = uploader.replace(
+    "vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'",
+    "vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true' && steps.scope.outputs.should_run == 'true'"
+  );
+  assert.deepEqual(validateWorkflow(wf(safe)), []);
+});
+
 test('rejects a ${{ }}-wrapped condition with an extra clause', () => {
   const unsafe = uploader.replace(
     "vars.CODEQL_SARIF_UPLOAD_ENABLED == 'true'",
