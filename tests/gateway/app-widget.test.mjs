@@ -95,6 +95,21 @@ test('assembled workspace HTML provides main landmark, host CSS tokens, reduced-
   assert.match(html, /summary\s*\{[^}]*min-height:\s*24px;/);
 });
 
+test('assembled workspace HTML reflows definition lists to a single column at 360px and below', () => {
+  assert.match(
+    html,
+    /dl\s*\{[^}]*grid-template-columns:\s*minmax\(85px,\s*max-content\)\s+minmax\(0,\s*1fr\);/
+  );
+  assert.match(html, /dt\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere;/);
+  const narrowBlocks = [...html.matchAll(/@media\s*\(max-width:\s*360px\)\s*\{([\s\S]*?)\n  \}/g)];
+  const dlNarrowBlock = narrowBlocks.find(([, body]) => /\bdl\s*\{/.test(body));
+  assert.ok(dlNarrowBlock, 'expected @media (max-width: 360px) dl reflow block');
+  assert.match(dlNarrowBlock[1], /grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  assert.match(dlNarrowBlock[1], /gap:\s*2px\s+0;/);
+  assert.match(dlNarrowBlock[1], /dt:not\(:first-child\)\s*\{[^}]*margin-top:\s*10px;/);
+  assert.doesNotMatch(dlNarrowBlock[1], /64px/);
+});
+
 test('widget initializes the standard host bridge and renders only parent results as text', async (t) => {
   const w = widget(t);
   assert.equal(w.sent[0].method, 'ui/initialize');
