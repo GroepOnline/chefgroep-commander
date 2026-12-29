@@ -26,7 +26,37 @@ git add -- docs/graph/agent-graph.json docs/graph/agent-graph.dot docs/graph/age
 # .githooks/pre-commit (shared .githooks kit) using exclusions aligned between
 # .githooks/repo.json and .staged-gates.json. Running verify-hooks here verifies
 # @groeponline/staged-gates wiring without duplicating staged checks.
+STAGED_GATES_TARBALL="tools/staged-gates/groeponline-staged-gates-1.1.0.tgz"
+STAGED_GATES_SHA256="6104a55c6625930da18da0956bec804f8015a81fbd1223169296291538cb4c76"
+
+verify_tarball_sha256() {
+  local tarball="$1"
+  local expected="$2"
+  local actual=""
+  if [[ ! -f "$tarball" ]]; then
+    echo "staged-gates: missing pinned tarball $tarball" >&2
+    exit 1
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    actual="$(sha256sum "$tarball" | awk '{print $1}')" || actual=""
+  elif command -v shasum >/dev/null 2>&1; then
+    actual="$(shasum -a 256 "$tarball" | awk '{print $1}')" || actual=""
+  else
+    actual="$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"));' "$tarball")" || actual=""
+  fi
+  if [[ "$actual" != "$expected" ]]; then
+    echo "staged-gates: tarball SHA-256 mismatch for $tarball (expected $expected, got ${actual:-missing})" >&2
+    exit 1
+  fi
+}
+
 staged_gates_tmp="$(mktemp -d)"
 trap 'rm -rf "${staged_gates_tmp:-}"' EXIT
-tar -xzf tools/staged-gates/groeponline-staged-gates-1.0.0.tgz -C "$staged_gates_tmp"
+if [[ ! -f "$STAGED_GATES_TARBALL" ]]; then
+  echo "staged-gates: missing pinned tarball $STAGED_GATES_TARBALL" >&2
+  exit 1
+fi
+cp "$STAGED_GATES_TARBALL" "$staged_gates_tmp/staged-gates.tgz"
+verify_tarball_sha256 "$staged_gates_tmp/staged-gates.tgz" "$STAGED_GATES_SHA256"
+tar -xzf "$staged_gates_tmp/staged-gates.tgz" -C "$staged_gates_tmp"
 node "$staged_gates_tmp/package/bin/chefgroep-staged-gates.mjs" verify-hooks

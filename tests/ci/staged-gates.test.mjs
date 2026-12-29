@@ -73,7 +73,7 @@ test('.githooks/pre-commit.local.sh avoids duplicate staged scanners while passi
 
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'commander-staged-gates-'));
   t.after(() => rmSync(tmpDir, { recursive: true, force: true }));
-  const tarball = path.join(root, 'tools/staged-gates/groeponline-staged-gates-1.0.0.tgz');
+  const tarball = path.join(root, 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz');
   execFileSync('tar', ['-xzf', tarball, '-C', tmpDir], { cwd: root });
 
   const cli = path.join(tmpDir, 'package/bin/chefgroep-staged-gates.mjs');
