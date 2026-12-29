@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { buildChildEnv } from '../../jobs/src/env.js';
 
 const ACTIONS = new Set(['status', 'start', 'stop', 'restart', 'enable', 'disable']);
@@ -58,43 +58,61 @@ export class SystemdServiceController {
   }
 
   #run(args) {
-    if (process.platform !== 'linux') throw new ServiceControlError('systemd service control requires Linux', 'SERVICE_UNSUPPORTED');
-    const result = spawnSync(this.systemctlPath, args, {
-      encoding: 'utf8', env: childEnv(), timeout: this.timeoutMs,
-      maxBuffer: 64 * 1024, windowsHide: true,
+    if (process.platform !== 'linux') {
+      return Promise.reject(new ServiceControlError('systemd service control requires Linux', 'SERVICE_UNSUPPORTED'));
+    }
+    return new Promise((resolve, reject) => {
+      execFile(
+        this.systemctlPath,
+        args,
+        {
+          encoding: 'utf8',
+          env: childEnv(),
+          timeout: this.timeoutMs,
+          maxBuffer: 64 * 1024,
+          windowsHide: true,
+        },
+        (err, stdout) => {
+          if (err) {
+            if (err.killed || err.code === 'ETIMEDOUT') {
+              reject(new ServiceControlError('systemctl execution failed', 'SERVICE_TIMEOUT'));
+              return;
+            }
+            if (typeof err.code === 'number') {
+              reject(new ServiceControlError('systemctl command failed', 'SERVICE_COMMAND_FAILED', {
+                exit_code: err.code,
+              }));
+              return;
+            }
+            reject(new ServiceControlError('systemctl execution failed', 'SERVICE_SPAWN_FAILED'));
+            return;
+          }
+          resolve(stdout);
+        },
+      );
     });
-    if (result.error) {
-      const code = result.error.code === 'ETIMEDOUT' ? 'SERVICE_TIMEOUT' : 'SERVICE_SPAWN_FAILED';
-      throw new ServiceControlError('systemctl execution failed', code);
-    }
-    if (result.status !== 0) {
-      throw new ServiceControlError('systemctl command failed', 'SERVICE_COMMAND_FAILED', {
-        exit_code: result.status,
-      });
-    }
-    return result.stdout;
   }
 
-  #status(scope, unit) {
-    const stdout = this.#run(this.#args(scope, [
+  async #status(scope, unit) {
+    const stdout = await this.#run(this.#args(scope, [
       'show', unit, '--no-pager',
       '--property=Id,LoadState,ActiveState,SubState,UnitFileState',
     ]));
     return { scope, unit, ...parseShow(stdout) };
   }
 
-  execute({ action = 'status', scope = 'user', unit, apply = false, principal } = {}) {
+  async execute({ action = 'status', scope = 'user', unit, apply = false, principal } = {}) {
     validate(action, scope, unit);
     const policy = principal ? this.policy.lease({ principal }) : this.policy;
     policy.assertService(`${action}:${scope}:${unit}`);
     if (action === 'status') {
-      return { action, applied: false, planned: false, observed: this.#status(scope, unit) };
+      return { action, applied: false, planned: false, observed: await this.#status(scope, unit) };
     }
     if (apply !== true) {
-      return { action, applied: false, planned: true, observed: this.#status(scope, unit) };
+      return { action, applied: false, planned: true, observed: await this.#status(scope, unit) };
     }
-    this.#run(this.#args(scope, [action, unit]));
-    return { action, applied: true, planned: false, observed: this.#status(scope, unit) };
+    await this.#run(this.#args(scope, [action, unit]));
+    return { action, applied: true, planned: false, observed: await this.#status(scope, unit) };
   }
 }
 
