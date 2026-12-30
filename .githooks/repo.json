@@ -48,5 +48,8 @@
     "tests/jobs/idempotency-store.test.mjs",
     "tests/policy/secrets.test.mjs",
     "tests/targets/space-execution.test.mjs"
+  ],
+  "hygiene_exclude": [
+    "vendor/upstream-desktop-commander/package.json"
   ]
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pre-push gate (shared .githooks kit v1.0.0):
+# Pre-push gate (shared .githooks kit v2.0.0):
 # Refuse to transfer commits that no green merge-gate run covers.
 #
 # Enable once per clone:
@@ -26,6 +26,7 @@ PY="${CHEF_VERIFY_PYTHON:-python3}"
 }
 ref_lines="$(cat)"
 
+bash "$ROOT/scripts/check-linear-linkage-local.sh"
 printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
 
 while read -r _local_ref local_sha _remote_ref remote_sha _extra; do
