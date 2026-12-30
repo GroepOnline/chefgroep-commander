@@ -268,7 +268,7 @@ with tempfile.TemporaryDirectory() as tmp:
   );
 });
 
-test('check_staged_token_limits.py reads repo.json from HEAD and batches git lookups', () => {
+test('check_staged_token_limits.py reads staged :.githooks/repo.json and batches git lookups', () => {
   runPy(
     'check_staged_token_limits test',
     `
@@ -284,13 +284,20 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["git", "add", ".githooks/repo.json"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=repo, check=True)
 
+    # Unstaged worktree edit to repo.json must not exempt big.js.
     (repo / ".githooks" / "repo.json").write_text(json.dumps({"token_limit_exclude": ["big.js"]}), encoding="utf-8")
     (repo / "big.js").write_text("x" * 35_000, encoding="utf-8")
-    subprocess.run(["git", "add", ".githooks/repo.json", "big.js"], cwd=repo, check=True)
-    res = subprocess.run(["python3", str(script)], cwd=repo, capture_output=True, text=True)
-    assert res.returncode == 1, f"staged repo.json exempted big.js: {res.stderr}"
+    subprocess.run(["git", "add", "big.js"], cwd=repo, check=True)
+    res_unstaged = subprocess.run(["python3", str(script)], cwd=repo, capture_output=True, text=True)
+    assert res_unstaged.returncode == 1, f"unstaged worktree repo.json exempted big.js: {res_unstaged.stderr}"
+
+    # Staging repo.json alongside big.js applies the staged exclusion immediately.
+    subprocess.run(["git", "add", ".githooks/repo.json"], cwd=repo, check=True)
+    res_staged = subprocess.run(["python3", str(script)], cwd=repo, capture_output=True, text=True)
+    assert res_staged.returncode == 0, f"staged repo.json should exempt big.js: {res_staged.stderr}"
 
     subprocess.run(["git", "reset", "-q", "HEAD", "--", ".githooks/repo.json", "big.js"], cwd=repo, check=True)
+    subprocess.run(["git", "checkout", "-q", "HEAD", "--", ".githooks/repo.json"], cwd=repo, check=True)
     (repo / "big.js").unlink()
     for i in range(10):
         (repo / f"f{i}.js").write_text("const a = 1;\\n", encoding="utf-8")
