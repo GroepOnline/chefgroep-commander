@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const BANNED_STATE_COMPONENTS: &[&str] = &[".claude-server-commander", ".desktop-commander-device"];
@@ -117,7 +118,7 @@ fn is_false(value: &bool) -> bool {
 pub struct RuntimeLedger {
     path: PathBuf,
     snapshot: RuntimeSnapshot,
-    dirty: bool,
+    dirty: AtomicBool,
 }
 
 impl RuntimeLedger {
@@ -128,7 +129,7 @@ impl RuntimeLedger {
             return Ok(Self {
                 path,
                 snapshot: RuntimeSnapshot::empty(device_id),
-                dirty: false,
+                dirty: AtomicBool::new(false),
             });
         }
         let bytes = fs::read(&path)?;
@@ -146,7 +147,7 @@ impl RuntimeLedger {
         Ok(Self {
             path,
             snapshot,
-            dirty: false,
+            dirty: AtomicBool::new(false),
         })
     }
 
@@ -155,12 +156,12 @@ impl RuntimeLedger {
     }
 
     pub fn snapshot_mut(&mut self) -> &mut RuntimeSnapshot {
-        self.dirty = true;
+        *self.dirty.get_mut() = true;
         &mut self.snapshot
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.dirty
+        self.dirty.load(Ordering::Relaxed)
     }
 
     pub fn native_cleanup_pending_count(&self) -> usize {
@@ -189,15 +190,15 @@ impl RuntimeLedger {
         file.sync_all()?;
         fs::rename(&tmp, &self.path)?;
         sync_parent(&self.path)?;
+        self.dirty.store(false, Ordering::Relaxed);
         Ok(())
     }
 
     pub fn persist_if_dirty(&mut self) -> io::Result<bool> {
-        if !self.dirty {
+        if !self.is_dirty() {
             return Ok(false);
         }
         self.persist()?;
-        self.dirty = false;
         Ok(true)
     }
 
@@ -264,7 +265,9 @@ impl RuntimeLedger {
                 dirty = true;
             }
         }
-        self.dirty |= dirty;
+        if dirty {
+            *self.dirty.get_mut() = true;
+        }
         summary
     }
 
@@ -346,7 +349,9 @@ impl RuntimeLedger {
                 dirty = true;
             }
         }
-        self.dirty |= dirty;
+        if dirty {
+            *self.dirty.get_mut() = true;
+        }
         summary.cleanup_pending = self.native_cleanup_pending_count();
         summary
     }
@@ -789,6 +794,22 @@ mod tests {
         assert_eq!(again.cleanup_pending, 1);
         assert!(!verified.is_dirty());
         assert!(!verified.persist_if_dirty().unwrap());
+        let _ = fs::remove_file(path);
+    }
+
+    #[test]
+    fn explicit_persist_clears_dirty_flag_for_subsequent_conditional_persist() {
+        let path = test_path("explicit-persist-clears-dirty");
+        let mut ledger = RuntimeLedger::load_or_new(&path, "dev_explicit").unwrap();
+        ledger
+            .snapshot_mut()
+            .jobs
+            .push(running_job("job_explicit", i32::MAX));
+        assert!(ledger.is_dirty());
+
+        ledger.persist().unwrap();
+        assert!(!ledger.is_dirty());
+        assert!(!ledger.persist_if_dirty().unwrap());
         let _ = fs::remove_file(path);
     }
 }
