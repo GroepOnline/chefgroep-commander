@@ -117,6 +117,7 @@ fn is_false(value: &bool) -> bool {
 pub struct RuntimeLedger {
     path: PathBuf,
     snapshot: RuntimeSnapshot,
+    dirty: bool,
 }
 
 impl RuntimeLedger {
@@ -127,6 +128,7 @@ impl RuntimeLedger {
             return Ok(Self {
                 path,
                 snapshot: RuntimeSnapshot::empty(device_id),
+                dirty: false,
             });
         }
         let bytes = fs::read(&path)?;
@@ -141,7 +143,11 @@ impl RuntimeLedger {
                 ),
             ));
         }
-        Ok(Self { path, snapshot })
+        Ok(Self {
+            path,
+            snapshot,
+            dirty: false,
+        })
     }
 
     pub fn snapshot(&self) -> &RuntimeSnapshot {
@@ -149,7 +155,12 @@ impl RuntimeLedger {
     }
 
     pub fn snapshot_mut(&mut self) -> &mut RuntimeSnapshot {
+        self.dirty = true;
         &mut self.snapshot
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
     }
 
     pub fn native_cleanup_pending_count(&self) -> usize {
@@ -181,6 +192,15 @@ impl RuntimeLedger {
         Ok(())
     }
 
+    pub fn persist_if_dirty(&mut self) -> io::Result<bool> {
+        if !self.dirty {
+            return Ok(false);
+        }
+        self.persist()?;
+        self.dirty = false;
+        Ok(true)
+    }
+
     pub fn reconcile(&mut self) -> ReconcileSummary {
         let tasks_checked = self
             .snapshot
@@ -200,6 +220,7 @@ impl RuntimeLedger {
             ..ReconcileSummary::default()
         };
         let now = now_ms();
+        let mut dirty = false;
         for job in &mut self.snapshot.jobs {
             if !job.state.is_running() {
                 continue;
@@ -214,6 +235,7 @@ impl RuntimeLedger {
                     job.reason = Some("process_missing_after_restart".to_string());
                     job.updated_at_ms = now;
                     summary.jobs_lost += 1;
+                    dirty = true;
                 }
             }
         }
@@ -239,8 +261,10 @@ impl RuntimeLedger {
                 task.reason = Some("linked_job_not_running_after_restart".to_string());
                 task.updated_at_ms = now;
                 summary.tasks_lost += 1;
+                dirty = true;
             }
         }
+        self.dirty |= dirty;
         summary
     }
 
@@ -255,6 +279,7 @@ impl RuntimeLedger {
         let mut summary = NativeOrphanSummary::default();
         let now = now_ms();
         let mut lost_job_ids = std::collections::HashSet::new();
+        let mut dirty = false;
 
         for job in &mut self.snapshot.jobs {
             if job.runtime_owner.as_deref() != Some("commanderd") {
@@ -271,6 +296,7 @@ impl RuntimeLedger {
                 job.cleanup_pending = true;
                 job.reason = Some("native_owner_restart_cleanup_unverified".to_string());
                 job.updated_at_ms = now;
+                dirty = true;
             }
             if !job.state.is_running() {
                 continue;
@@ -282,6 +308,7 @@ impl RuntimeLedger {
             job.updated_at_ms = now;
             lost_job_ids.insert(job.job_id.clone());
             summary.jobs_lost += 1;
+            dirty = true;
         }
 
         let running_job_ids: std::collections::HashSet<_> = self
@@ -316,8 +343,10 @@ impl RuntimeLedger {
                 );
                 task.updated_at_ms = now;
                 summary.tasks_lost += 1;
+                dirty = true;
             }
         }
+        self.dirty |= dirty;
         summary.cleanup_pending = self.native_cleanup_pending_count();
         summary
     }
@@ -689,5 +718,77 @@ mod tests {
             .join("runtime.json");
         let err = RuntimeLedger::load_or_new(path, "dev_test").unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn clean_reconcile_skips_conditional_persist_for_missing_and_clean_files() {
+        let missing_path = test_path("clean-missing");
+        let mut ledger = RuntimeLedger::load_or_new(&missing_path, "dev_clean").unwrap();
+        assert!(!ledger.is_dirty());
+        let summary = ledger.reconcile();
+        assert_eq!(summary.jobs_lost, 0);
+        assert_eq!(summary.tasks_lost, 0);
+        assert!(!ledger.is_dirty());
+        assert!(!ledger.persist_if_dirty().unwrap());
+        assert!(!missing_path.exists());
+
+        let native_summary = ledger.reconcile_native_orphans();
+        assert_eq!(native_summary.jobs_lost, 0);
+        assert_eq!(native_summary.tasks_lost, 0);
+        assert!(!ledger.is_dirty());
+        assert!(!ledger.persist_if_dirty().unwrap());
+        assert!(!missing_path.exists());
+
+        // Explicitly persisting an empty ledger still writes unconditionally.
+        ledger.persist().unwrap();
+        assert!(missing_path.exists());
+
+        let mut reloaded = RuntimeLedger::load_or_new(&missing_path, "dev_clean").unwrap();
+        assert!(!reloaded.is_dirty());
+        reloaded.reconcile();
+        assert!(!reloaded.is_dirty());
+        assert!(!reloaded.persist_if_dirty().unwrap());
+        reloaded.reconcile_native_orphans();
+        assert!(!reloaded.is_dirty());
+        assert!(!reloaded.persist_if_dirty().unwrap());
+        let _ = fs::remove_file(missing_path);
+    }
+
+    #[test]
+    fn dirty_mutations_and_legacy_lost_upgrade_persist_and_clear_dirty_flag() {
+        let path = test_path("legacy-dirty-persist");
+        let mut ledger = RuntimeLedger::load_or_new(&path, "dev_legacy").unwrap();
+        assert!(!ledger.is_dirty());
+        let mut legacy_job = running_job("job_legacy_lost", i32::MAX);
+        legacy_job.runtime_owner = Some("commanderd".to_string());
+        legacy_job.state = RuntimeState::Lost;
+        legacy_job.reason = Some("native_owner_restart_not_reattachable".to_string());
+        ledger.snapshot_mut().jobs.push(legacy_job);
+        assert!(ledger.is_dirty());
+        assert!(ledger.persist_if_dirty().unwrap());
+        assert!(!ledger.is_dirty());
+        assert!(!ledger.persist_if_dirty().unwrap());
+
+        let mut reloaded = RuntimeLedger::load_or_new(&path, "dev_legacy").unwrap();
+        assert!(!reloaded.is_dirty());
+        let summary = reloaded.reconcile_native_orphans();
+        assert_eq!(summary.jobs_lost, 0);
+        assert_eq!(summary.cleanup_pending, 1);
+        assert!(reloaded.is_dirty());
+        assert!(reloaded.persist_if_dirty().unwrap());
+        assert!(!reloaded.is_dirty());
+
+        let mut verified = RuntimeLedger::load_or_new(&path, "dev_legacy").unwrap();
+        assert!(verified.snapshot().jobs[0].cleanup_pending);
+        assert_eq!(
+            verified.snapshot().jobs[0].reason.as_deref(),
+            Some("native_owner_restart_cleanup_unverified")
+        );
+        // Subsequent clean restart under quarantine must not mark dirty.
+        let again = verified.reconcile_native_orphans();
+        assert_eq!(again.cleanup_pending, 1);
+        assert!(!verified.is_dirty());
+        assert!(!verified.persist_if_dirty().unwrap());
+        let _ = fs::remove_file(path);
     }
 }
