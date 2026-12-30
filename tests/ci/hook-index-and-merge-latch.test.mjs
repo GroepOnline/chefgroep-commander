@@ -64,10 +64,16 @@ function setupPreCommitFixture(t) {
   };
 
   copyRel('.gitattributes');
+  copyRel('.githooks/commit-msg', true);
+  copyRel('.githooks/kit.json');
   copyRel('.githooks/pre-commit', true);
   copyRel('.githooks/pre-push', true);
   copyRel('.githooks/repo.json');
   copyRel('.verify-gate.json');
+  copyRel('.github/workflows/conventional-commit.yml');
+  copyRel('scripts/check-conventional-commit.sh', true);
+  copyRel('scripts/scan-staged-secrets.sh', true);
+  copyRel('scripts/scan_secrets.py');
   copyRel('scripts/verify_gate.py', true);
   copyRel('scripts/verify_gate.sh', true);
   copyRel('scripts/install-hooks.sh', true);
@@ -108,7 +114,6 @@ function setupPreCommitFixture(t) {
   ]) {
     writeFile(path.join(dir, stub), 'process.exit(0);\n');
   }
-  writeFile(path.join(dir, 'scripts/scan_secrets.py'), 'import sys\nsys.exit(0)\n');
 
   // Spy ci-local.mjs records forwarded CLI args, staged files in the forwarded commit index, and GIT_* isolation.
   writeFile(
@@ -205,7 +210,10 @@ test('ci-local.sh --tracked uses CHEF_COMMIT_INDEX_FILE and ignores unrelated ov
   const { dir, git, env } = setupPreCommitFixture(t);
 
   // Stage an unrelated oversized (>30KB) file A in .git/index, then modify small file B.
-  writeFile(path.join(dir, 'packages/files/src/a.js'), `export const big = '${'x'.repeat(35_000)}';\n`);
+  writeFile(
+    path.join(dir, 'packages/files/src/a.js'),
+    `export const big = '${'x'.repeat(35_000)}';\n`
+  );
   git('add', 'packages/files/src/a.js');
   writeFile(path.join(dir, 'packages/gateway/src/b.mjs'), 'export const b = 2;\n');
 
