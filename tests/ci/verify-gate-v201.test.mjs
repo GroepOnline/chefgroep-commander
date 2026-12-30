@@ -221,3 +221,41 @@ with tempfile.TemporaryDirectory() as tmp:
     assert list(git_dir.glob("*.tmp")) == []
 `);
 });
+
+test('verify_gate.py _check_hook_and_wrapper_wiring records missing or unreadable installer without traceback', () => {
+  runPy(`
+import importlib.util, pathlib, tempfile
+from unittest import mock
+
+repo_root = pathlib.Path.cwd()
+spec = importlib.util.spec_from_file_location("vg_wiring", repo_root / "scripts" / "verify_gate.py")
+vg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vg)
+
+manifest = {
+    "stamp_mode": "pre-commit",
+    "pre_commit_gate_needle": "verify_gate.py run --no-record",
+    "wrapper": "scripts/verify_gate.sh",
+    "wrapper_gate_needle": "verify_gate.py run",
+    "installer": "scripts/install-hooks.sh",
+}
+texts = {
+    "pre_commit": "python3 scripts/verify_gate.py run --no-record\\npython3 scripts/verify_gate.py record\\n",
+    "pre_push": 'python3 scripts/verify_gate.py check --remote-url "$2"\\n',
+    "wrapper": "python3 scripts/verify_gate.py run\\n",
+}
+with tempfile.TemporaryDirectory() as tmp:
+    troot = pathlib.Path(tmp)
+    (troot / "scripts").mkdir(parents=True)
+    failures = []
+    with mock.patch.object(vg, "ROOT", troot):
+        vg._check_hook_and_wrapper_wiring(manifest, troot / ".githooks", texts, failures)
+    assert any("missing required file: scripts/install-hooks.sh" in f for f in failures), failures
+
+    (troot / "scripts" / "install-hooks.sh").mkdir()
+    failures_os = []
+    with mock.patch.object(vg, "ROOT", troot):
+        vg._check_hook_and_wrapper_wiring(manifest, troot / ".githooks", texts, failures_os)
+    assert any("unable to read scripts/install-hooks.sh" in f for f in failures_os), failures_os
+`);
+});

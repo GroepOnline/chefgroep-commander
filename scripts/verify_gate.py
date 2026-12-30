@@ -1186,10 +1186,19 @@ def _check_hook_and_wrapper_wiring(
     if not wrapper_ok:
         failures.append(f"{wrapper.relative_to(ROOT)} must run the gate ({wrapper_needle}) and record a stamp")
 
-    if installer is not None:
+    if installer is None:
+        return
+    rel_installer = installer.relative_to(ROOT)
+    if not installer.exists():
+        failures.append(f"missing required file: {rel_installer}")
+        return
+    try:
         installer_text = installer.read_text(encoding="utf-8")
-        if not (_mentions(installer_text, "core.hooksPath") and _mentions(installer_text, "pre-push")):
-            failures.append(f"{installer.relative_to(ROOT)} must activate tracked hooks including pre-push")
+    except OSError as exc:
+        failures.append(f"unable to read {rel_installer}: {exc}")
+        return
+    if not (_mentions(installer_text, "core.hooksPath") and _mentions(installer_text, "pre-push")):
+        failures.append(f"{rel_installer} must activate tracked hooks including pre-push")
 
 
 def _check_ci_parity(
