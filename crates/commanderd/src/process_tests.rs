@@ -1,0 +1,295 @@
+use super::*;
+use crate::runtime::process_exists;
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+
+fn test_path(name: &str) -> PathBuf {
+    env::temp_dir().join(format!(
+        "commanderd-process-{name}-{}-{}.json",
+        std::process::id(),
+        now_ms()
+    ))
+}
+
+fn supervisor(name: &str) -> (NativeProcessSupervisor, PathBuf) {
+    let path = test_path(name);
+    let ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    (NativeProcessSupervisor::new("dev_native", ledger), path)
+}
+
+fn request(job_id: &str, command: &str) -> SpawnRequest {
+    SpawnRequest {
+        session_id: "ses_native".into(),
+        job_id: job_id.into(),
+        command: command.into(),
+        executable: None,
+        args: Vec::new(),
+        cwd: "/tmp".into(),
+        env: HashMap::new(),
+    }
+}
+
+#[test]
+fn output_ring_wrap_around_retains_exact_tail_and_monotonic_cursor() {
+    let mut ring = OutputRing::new(16);
+    let chunks: [&[u8]; 7] = [
+        b"012345", b"6789ab", b"cdefGH", b"IJKLMN", b"OPQRST", b"UVWXYZ", b"012345",
+    ];
+    let mut full = Vec::new();
+    for chunk in chunks {
+        ring.append(chunk);
+        full.extend_from_slice(chunk);
+    }
+    assert_eq!(ring.cursor, full.len() as u64);
+    assert_eq!(ring.bytes.len(), 16);
+    let expected = String::from_utf8_lossy(&full[full.len() - 16..]).into_owned();
+    assert_eq!(ring.text(), expected);
+    // Confirm wrap-around actually exercised both VecDeque slices.
+    assert!(!ring.bytes.as_slices().1.is_empty());
+}
+
+#[test]
+fn output_ring_handles_chunks_larger_than_cap() {
+    let mut ring = OutputRing::new(10);
+    ring.append(b"seed");
+    ring.append(b"0123456789abcdefghij");
+    assert_eq!(ring.cursor, 24);
+    assert_eq!(ring.bytes.len(), 10);
+    assert_eq!(ring.text(), "abcdefghij");
+
+    // Also handle chunk exactly equal to cap.
+    ring.append(b"ABCDEFGHIJ");
+    assert_eq!(ring.cursor, 34);
+    assert_eq!(ring.text(), "ABCDEFGHIJ");
+}
+
+#[test]
+fn output_ring_preserves_multibyte_utf8_across_wrap_boundary() {
+    // Sweep across many byte alignments so 2-, 3-, and 4-byte UTF-8 sequences and
+    // invalid bytes straddle the internal ring wrap boundary at every split offset.
+    let samples: &[&[u8]] = &[
+        "é".as_bytes(),
+        "中".as_bytes(),
+        "🚀".as_bytes(),
+        "aé中🚀z".as_bytes(),
+        b"\xff\x80",
+        b"\xf0\x9f",
+    ];
+
+    for pad in 0..40usize {
+        let mut ring = OutputRing::new(16);
+        let mut expected_bytes = Vec::new();
+
+        let prefix = vec![b'x'; pad];
+        ring.append(&prefix);
+        expected_bytes.extend_from_slice(&prefix);
+
+        for sample in samples {
+            ring.append(sample);
+            expected_bytes.extend_from_slice(sample);
+
+            assert_eq!(ring.cursor, expected_bytes.len() as u64);
+            let tail_start = expected_bytes.len().saturating_sub(16);
+            let expected = String::from_utf8_lossy(&expected_bytes[tail_start..]).into_owned();
+            assert_eq!(ring.text(), expected);
+        }
+    }
+}
+
+#[test]
+fn output_ring_handles_zero_cap_without_retaining_bytes() {
+    let mut ring = OutputRing::new(0);
+    ring.last_output_at_ms = 0;
+    ring.append(b"hello world");
+    assert_eq!(ring.cursor, 11);
+    assert_eq!(ring.bytes.len(), 0);
+    assert_eq!(ring.text(), "");
+    assert!(ring.last_output_at_ms > 0);
+}
+
+#[test]
+fn output_ring_grows_lazily_for_small_writes() {
+    let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
+    ring.append(b"small output");
+    assert_eq!(ring.cursor, 12);
+    assert_eq!(ring.text(), "small output");
+    assert!(
+        ring.bytes.capacity() < DEFAULT_RING_BYTES,
+        "small writes must not allocate full 1 MiB ring upfront"
+    );
+}
+
+#[test]
+fn output_ring_streams_high_volume_without_overallocating() {
+    let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
+    let chunk_size = 8 * 1024;
+    let total_bytes = 64 * 1024 * 1024;
+    let chunks = total_bytes / chunk_size;
+    let chunks_to_fill = DEFAULT_RING_BYTES / chunk_size;
+    let mut chunk = vec![b'x'; chunk_size];
+    let mut steady_state_cap = 0usize;
+
+    for idx in 0..chunks {
+        chunk[0] = b'a' + u8::try_from(idx % 26).expect("mod 26 fits in u8");
+        ring.append(&chunk);
+        if idx + 1 == chunks_to_fill {
+            steady_state_cap = ring.bytes.capacity();
+        }
+    }
+
+    assert_eq!(ring.cursor, total_bytes as u64);
+    assert_eq!(ring.bytes.len(), DEFAULT_RING_BYTES);
+    assert!(
+        steady_state_cap <= DEFAULT_RING_BYTES,
+        "backing capacity {} exceeded cap {}",
+        steady_state_cap,
+        DEFAULT_RING_BYTES
+    );
+    assert_eq!(
+        ring.bytes.capacity(),
+        steady_state_cap,
+        "backing capacity grew during steady-state streaming"
+    );
+    let text = ring.text();
+    assert_eq!(text.len(), DEFAULT_RING_BYTES);
+    let expected_first =
+        char::from(b'a' + u8::try_from((chunks - chunks_to_fill) % 26).expect("mod 26 fits"));
+    assert_eq!(text.chars().next(), Some(expected_first));
+}
+
+#[test]
+fn wait_for_exit_on_bin_true_completes_well_under_15ms() {
+    let dir = if std::path::Path::new("/dev/shm").is_dir() {
+        PathBuf::from("/dev/shm")
+    } else {
+        env::temp_dir()
+    };
+    let path = dir.join(format!(
+        "commanderd-process-fast-exit-{}-{}.json",
+        std::process::id(),
+        now_ms()
+    ));
+    let ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    let mut supervisor = NativeProcessSupervisor::new("dev_native", ledger);
+    let mut durations = Vec::with_capacity(5);
+    for index in 0..5 {
+        let job_id = format!("job_fast_exit_{index}");
+        let mut req = request(&job_id, "");
+        req.executable = Some("/bin/true".into());
+        supervisor.spawn(req).unwrap();
+        let started = Instant::now();
+        let result = supervisor
+            .wait_for(
+                &job_id,
+                WaitPolicy::Exit,
+                Duration::from_secs(2),
+                None,
+                Duration::from_millis(50),
+            )
+            .unwrap();
+        durations.push(started.elapsed());
+        assert_eq!(result.wait_reason, "exit");
+        assert_eq!(result.snapshot.state, RuntimeState::Exited);
+        assert_eq!(result.snapshot.exit_code, Some(0));
+    }
+    durations.sort();
+    let median = durations[durations.len() / 2];
+    assert!(
+        median < Duration::from_millis(15),
+        "expected event-driven wait_for median < 15ms, got {:?} (all: {:?})",
+        median,
+        durations
+    );
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn wait_for_regex_wakes_on_output_without_polling_delay() {
+    let (mut supervisor, path) = supervisor("event-regex");
+    supervisor
+        .spawn(request(
+            "job_event_regex",
+            "read line; printf 'token:%s' \"$line\"; /bin/sleep 5",
+        ))
+        .unwrap();
+    supervisor
+        .write_stdin("job_event_regex", "awake\n")
+        .unwrap();
+    let started = Instant::now();
+    let result = supervisor
+        .wait_for(
+            "job_event_regex",
+            WaitPolicy::Regex,
+            Duration::from_secs(2),
+            Some("token:awake"),
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(result.wait_reason, "regex");
+    assert_eq!(result.snapshot.state, RuntimeState::Running);
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "regex wait took too long: {elapsed:?}"
+    );
+    let cancelled = supervisor.cancel("job_event_regex").unwrap();
+    assert_eq!(cancelled.state, RuntimeState::Cancelled);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn wait_for_idle_returns_when_output_goes_quiet() {
+    let (mut supervisor, path) = supervisor("event-idle");
+    supervisor
+        .spawn(request("job_event_idle", "printf burst; /bin/sleep 5"))
+        .unwrap();
+    let started = Instant::now();
+    let result = supervisor
+        .wait_for(
+            "job_event_idle",
+            WaitPolicy::Idle,
+            Duration::from_secs(2),
+            None,
+            Duration::from_millis(60),
+        )
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(result.wait_reason, "idle");
+    assert_eq!(result.snapshot.state, RuntimeState::Running);
+    assert_eq!(result.snapshot.stdout, "burst");
+    assert!(
+        elapsed < Duration::from_millis(500),
+        "idle wait should return promptly after idle threshold, took {elapsed:?}"
+    );
+    let cancelled = supervisor.cancel("job_event_idle").unwrap();
+    assert_eq!(cancelled.state, RuntimeState::Cancelled);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn wait_for_exit_timeout_cancels_process_group_promptly() {
+    let (mut supervisor, path) = supervisor("event-timeout");
+    supervisor
+        .spawn(request("job_event_timeout", "/bin/sleep 30"))
+        .unwrap();
+    let started = Instant::now();
+    let result = supervisor
+        .wait_for(
+            "job_event_timeout",
+            WaitPolicy::Exit,
+            Duration::from_millis(60),
+            None,
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(result.wait_reason, "timeout");
+    assert_eq!(result.snapshot.state, RuntimeState::Cancelled);
+    assert!(!process_exists(result.snapshot.pid));
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "timeout cancellation took too long: {elapsed:?}"
+    );
+    let _ = fs::remove_file(path);
+}
