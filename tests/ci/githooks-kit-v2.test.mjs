@@ -43,6 +43,11 @@ test('githooks-kit v2.0.0 manifest wires parity hygiene and Linear linkage scrip
     hygieneIdx > tokenIdx,
     'ci-local.sh must run check_ci_parity_hygiene.py --tracked after token limits'
   );
+  assert.match(
+    ciLocal,
+    /GIT_INDEX_FILE="\$commit_index_file"\s+"\$PY"\s+scripts\/check_ci_parity_hygiene\.py --tracked/,
+    'ci-local.sh must pass GIT_INDEX_FILE to check_ci_parity_hygiene.py when commit_index_file is set'
+  );
 });
 
 test('check_ci_parity_hygiene.py --tracked passes clean on the repository', () => {
