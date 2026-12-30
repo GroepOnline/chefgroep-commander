@@ -28,7 +28,7 @@ function runTokenGate(cwd, args = [], extraEnv = {}) {
   return spawnSync('python3', [TOKEN_SCRIPT, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', BASE_SHA: '', ...extraEnv },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', BASE_SHA: '', CI: '', ...extraEnv },
   });
 }
 
@@ -359,6 +359,39 @@ test('check_staged_token_limits.py enforces initial-adoption ratchet in staged m
     0,
     `expected valid initial adoption cap to pass: ${validInitialRes.stderr}`
   );
+});
+
+test('check_staged_token_limits.py --tracked warns locally and fails closed in CI when baseline is unavailable', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-unresolved-base-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = initRepo(repo);
+
+  const legacyPath = 'packages/core/legacy.mjs';
+  fs.mkdirSync(path.join(repo, '.githooks'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'packages/core'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({ token_limit_exclude: [], token_limit_legacy_caps: { [legacyPath]: 32_000 } }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, legacyPath), 'a'.repeat(32_000), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'init');
+
+  // Local run without origin/main warns rather than silently skipping.
+  const localRes = runTokenGate(repo, ['--tracked']);
+  assert.equal(localRes.status, 0, `expected local --tracked to warn and pass: ${localRes.stderr}`);
+  assert.match(
+    localRes.stderr,
+    /WARN: unable to resolve baseline \(origin\/main unavailable\); skipping legacy cap ratchet/
+  );
+
+  // CI run without origin/main or BASE_SHA fails closed.
+  for (const ciVal of ['1', 'true', 'yes']) {
+    const ciRes = runTokenGate(repo, ['--tracked'], { CI: ciVal });
+    assert.equal(ciRes.status, 1, `expected CI=${ciVal} to fail closed: ${ciRes.stdout}`);
+    assert.match(ciRes.stderr, /BLOCK: unable to resolve baseline/);
+  }
 });
 
 test('repo.json and .staged-gates.json keep exclusions and 25 legacy caps aligned', () => {

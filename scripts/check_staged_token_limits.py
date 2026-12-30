@@ -300,6 +300,10 @@ def _is_zero_sha(ref: str) -> bool:
     return len(ref) >= 40 and all(ch == "0" for ch in ref)
 
 
+def _is_truthy_env(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ("1", "true", "yes")
+
+
 def _verify_commit(ref: str) -> str:
     try:
         out = git("rev-parse", "--verify", f"{ref}^{{commit}}")
@@ -498,6 +502,18 @@ def check_tracked(explicit_base: str | None = None) -> int:
     if base_ref is not None:
         legacy_caps, ratchet_blocked = enforce_legacy_caps_ratchet(legacy_caps, base_ref)
         blocked = blocked or ratchet_blocked
+    elif legacy_caps:
+        if _is_truthy_env("CI"):
+            print(
+                "token-limit: BLOCK: unable to resolve baseline (origin/main unavailable and BASE_SHA unset) "
+                "in CI; cannot verify legacy cap ratchet",
+                file=sys.stderr,
+            )
+            return 1
+        print(
+            "token-limit: WARN: unable to resolve baseline (origin/main unavailable); skipping legacy cap ratchet",
+            file=sys.stderr,
+        )
     all_blobs = tracked_blob_ids()
     candidates = sorted(path for path in all_blobs if is_authored_candidate(path, extra_excludes))
     blob_ids = {path: all_blobs[path] for path in candidates}
