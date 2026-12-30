@@ -238,7 +238,7 @@ jobs:
               except OSError as exc:
                   print(f"warning: could not read {py_path}: {exc}", file=sys.stderr)
                   return True
-              return bool(re.search(r"(?m)^\s*dependencies\s*=\s*\[", text)) or "[tool.poetry.dependencies]" in text
+              return bool(re.search(r"(?m)^\s*dependencies\s*=\s*\[\s*(?!\])", text)) or "[tool.poetry.dependencies]" in text
 
 
           def iter_workflow_and_action_files(repo_root: Path) -> list[Path]:
@@ -309,7 +309,7 @@ jobs:
                       if rt_match:
                           key, raw_val = rt_match.group(1), rt_match.group(2).strip()
                           val = raw_val.strip("'\"")
-                          if rel.startswith(".github/actions/") and val.startswith("${{") and val.endswith("}}"):
+                          if rel.startswith(".github/actions/") and val.startswith("\x24{{") and val.endswith("}}"):
                               continue
                           if key.endswith("-file"):
                               target_file = repo_root / val
