@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -13,6 +13,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 
 const DEFAULT_RING_BYTES: usize = 1024 * 1024;
 const DEFAULT_TERMINAL_HISTORY: usize = 256;
+const OUTPUT_REFRESH_CADENCE: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -146,6 +147,13 @@ fn push_utf8_lossy(out: &mut String, bytes: &[u8]) {
     }
 }
 
+#[derive(Debug, Default)]
+struct WaitState {
+    output_seq: u64,
+    exit_seq: u64,
+    active_readers: usize,
+}
+
 #[derive(Debug)]
 struct NativeJob {
     session_id: String,
@@ -155,6 +163,8 @@ struct NativeJob {
     stdout: Arc<Mutex<OutputRing>>,
     stderr: Arc<Mutex<OutputRing>>,
     readers: Vec<thread::JoinHandle<()>>,
+    notify: Arc<(Mutex<WaitState>, Condvar)>,
+    exit_watcher_started: bool,
     started: Instant,
     state: RuntimeState,
     exit_code: Option<i32>,
@@ -162,7 +172,6 @@ struct NativeJob {
 }
 
 const DRAIN_DEADLINE: Duration = Duration::from_millis(500);
-const DRAIN_QUIESCE: Duration = Duration::from_millis(20);
 
 impl NativeJob {
     /// Wait for the stdout/stderr reader threads to reach EOF so the terminal
@@ -171,22 +180,25 @@ impl NativeJob {
     /// Readers block on `read()` until their pipe reaches EOF. Once the child is
     /// reaped its write ends are closed, so EOF normally arrives immediately. A
     /// surviving grandchild that inherited the pipe could otherwise hold it open
-    /// forever, so instead of an unbounded join we wait until output settles or
-    /// a short deadline elapses, then detach any still-running readers.
+    /// forever, so instead of an unbounded join we wait until all readers finish
+    /// or a short deadline elapses, then detach any still-running readers.
     fn drain_readers(&mut self) {
-        let started = Instant::now();
-        loop {
-            if self.readers.iter().all(|reader| reader.is_finished()) {
-                for reader in self.readers.drain(..) {
-                    let _ = reader.join();
-                }
-                return;
+        let (lock, cvar) = &*self.notify;
+        let all_done = match lock.lock() {
+            Ok(state) => match cvar
+                .wait_timeout_while(state, DRAIN_DEADLINE, |state| state.active_readers > 0)
+            {
+                Ok((guard, _)) => guard.active_readers == 0,
+                Err(_) => false,
+            },
+            Err(_) => false,
+        };
+        if all_done {
+            for reader in self.readers.drain(..) {
+                let _ = reader.join();
             }
-            if started.elapsed() >= DRAIN_DEADLINE {
-                self.readers.clear();
-                return;
-            }
-            thread::sleep(DRAIN_QUIESCE);
+        } else {
+            self.readers.clear();
         }
     }
 }
@@ -198,6 +210,8 @@ pub struct NativeProcessSupervisor {
     terminal: HashMap<String, ProcessSnapshot>,
     terminal_order: VecDeque<String>,
     ring_bytes: usize,
+    #[cfg(test)]
+    last_wait_refreshes: usize,
 }
 
 impl NativeProcessSupervisor {
@@ -209,6 +223,8 @@ impl NativeProcessSupervisor {
             terminal: HashMap::new(),
             terminal_order: VecDeque::new(),
             ring_bytes: DEFAULT_RING_BYTES,
+            #[cfg(test)]
+            last_wait_refreshes: 0,
         }
     }
 
@@ -262,12 +278,32 @@ impl NativeProcessSupervisor {
         let pgid = pid;
         let stdout = Arc::new(Mutex::new(OutputRing::new(self.ring_bytes)));
         let stderr = Arc::new(Mutex::new(OutputRing::new(self.ring_bytes)));
-        let mut readers = Vec::new();
-        if let Some(stream) = child.stdout.take() {
-            readers.push(spawn_reader(stream, Arc::clone(&stdout)));
+        let stdout_stream = child.stdout.take();
+        let stderr_stream = child.stderr.take();
+        let active_readers =
+            usize::from(stdout_stream.is_some()) + usize::from(stderr_stream.is_some());
+        let notify = Arc::new((
+            Mutex::new(WaitState {
+                output_seq: 0,
+                exit_seq: 0,
+                active_readers,
+            }),
+            Condvar::new(),
+        ));
+        let mut readers = Vec::with_capacity(active_readers);
+        if let Some(stream) = stdout_stream {
+            readers.push(spawn_reader(
+                stream,
+                Arc::clone(&stdout),
+                Arc::clone(&notify),
+            ));
         }
-        if let Some(stream) = child.stderr.take() {
-            readers.push(spawn_reader(stream, Arc::clone(&stderr)));
+        if let Some(stream) = stderr_stream {
+            readers.push(spawn_reader(
+                stream,
+                Arc::clone(&stderr),
+                Arc::clone(&notify),
+            ));
         }
 
         let job = NativeJob {
@@ -278,6 +314,8 @@ impl NativeProcessSupervisor {
             stdout,
             stderr,
             readers,
+            notify,
+            exit_watcher_started: false,
             started: Instant::now(),
             state: RuntimeState::Running,
             exit_code: None,
@@ -510,7 +548,29 @@ impl NativeProcessSupervisor {
             _ => None,
         };
 
+        #[cfg(test)]
+        {
+            self.last_wait_refreshes = 0;
+        }
+        let mut last_output_refresh: Option<Instant> = None;
+
         loop {
+            let (observed_output_seq, observed_exit_seq) = self
+                .jobs
+                .get(job_id)
+                .and_then(|job| {
+                    job.notify
+                        .0
+                        .lock()
+                        .ok()
+                        .map(|state| (state.output_seq, state.exit_seq))
+                })
+                .unwrap_or((0, 0));
+
+            #[cfg(test)]
+            {
+                self.last_wait_refreshes += 1;
+            }
             let snapshot = self.refresh(job_id)?;
             if snapshot.state != RuntimeState::Running {
                 return Ok(WaitResult {
@@ -529,14 +589,21 @@ impl NativeProcessSupervisor {
                 }
             }
 
-            if policy == WaitPolicy::Idle && self.idle_for(job_id)? >= idle {
-                return Ok(WaitResult {
-                    snapshot,
-                    wait_reason: "idle".into(),
-                });
-            }
+            let idle_elapsed = if policy == WaitPolicy::Idle {
+                let elapsed_idle = self.idle_for(job_id)?;
+                if elapsed_idle >= idle {
+                    return Ok(WaitResult {
+                        snapshot,
+                        wait_reason: "idle".into(),
+                    });
+                }
+                Some(elapsed_idle)
+            } else {
+                None
+            };
 
-            if self.elapsed(job_id)? >= timeout {
+            let elapsed = self.elapsed(job_id)?;
+            if elapsed >= timeout {
                 if policy == WaitPolicy::Exit {
                     let snapshot = self.cancel(job_id)?;
                     return Ok(WaitResult {
@@ -549,7 +616,71 @@ impl NativeProcessSupervisor {
                     wait_reason: "timeout".into(),
                 });
             }
-            thread::sleep(Duration::from_millis(20));
+
+            let (notify, deadline) = {
+                let job = self
+                    .jobs
+                    .get_mut(job_id)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
+                if !job.exit_watcher_started {
+                    job.exit_watcher_started = true;
+                    let pid = i32::try_from(job.child.id())
+                        .map_err(|_| io::Error::other("child pid overflows i32"))?;
+                    let watcher_notify = Arc::clone(&job.notify);
+                    thread::spawn(move || {
+                        wait_for_child_exit_nowait(pid);
+                        let (lock, cvar) = &*watcher_notify;
+                        if let Ok(mut state) = lock.lock() {
+                            state.exit_seq = state.exit_seq.wrapping_add(1);
+                            cvar.notify_all();
+                        }
+                    });
+                }
+                (Arc::clone(&job.notify), job.started.checked_add(timeout))
+            };
+
+            let mut wait_duration = timeout.saturating_sub(elapsed);
+            if let Some(elapsed_idle) = idle_elapsed {
+                wait_duration = wait_duration.min(idle.saturating_sub(elapsed_idle));
+            }
+            if wait_duration.is_zero() {
+                continue;
+            }
+            let (lock, cvar) = &*notify;
+            if let Ok(state) = lock.lock() {
+                if policy == WaitPolicy::Regex {
+                    match cvar.wait_timeout_while(state, wait_duration, |state| {
+                        state.exit_seq == observed_exit_seq
+                            && state.output_seq == observed_output_seq
+                    }) {
+                        Ok((state, _))
+                            if state.exit_seq == observed_exit_seq
+                                && state.output_seq != observed_output_seq =>
+                        {
+                            let now = Instant::now();
+                            if let Some(next_allowed) = last_output_refresh
+                                .and_then(|prev| prev.checked_add(OUTPUT_REFRESH_CADENCE))
+                            {
+                                let mut coalesce = next_allowed.saturating_duration_since(now);
+                                if let Some(limit) = deadline {
+                                    coalesce = coalesce.min(limit.saturating_duration_since(now));
+                                }
+                                if !coalesce.is_zero() {
+                                    let _ = cvar.wait_timeout_while(state, coalesce, |state| {
+                                        state.exit_seq == observed_exit_seq
+                                    });
+                                }
+                            }
+                            last_output_refresh = Some(Instant::now());
+                        }
+                        _ => {}
+                    }
+                } else {
+                    let _ = cvar.wait_timeout_while(state, wait_duration, |state| {
+                        state.exit_seq == observed_exit_seq
+                    });
+                }
+            };
         }
     }
 
@@ -791,11 +922,33 @@ impl NativeProcessSupervisor {
     }
 }
 
-fn spawn_reader<R>(mut stream: R, ring: Arc<Mutex<OutputRing>>) -> thread::JoinHandle<()>
+struct ReaderExitGuard {
+    notify: Arc<(Mutex<WaitState>, Condvar)>,
+}
+
+impl Drop for ReaderExitGuard {
+    fn drop(&mut self) {
+        let (lock, cvar) = &*self.notify;
+        if let Ok(mut state) = lock.lock() {
+            state.active_readers = state.active_readers.saturating_sub(1);
+            state.output_seq = state.output_seq.wrapping_add(1);
+            cvar.notify_all();
+        }
+    }
+}
+
+fn spawn_reader<R>(
+    mut stream: R,
+    ring: Arc<Mutex<OutputRing>>,
+    notify: Arc<(Mutex<WaitState>, Condvar)>,
+) -> thread::JoinHandle<()>
 where
     R: Read + Send + 'static,
 {
     thread::spawn(move || {
+        let _guard = ReaderExitGuard {
+            notify: Arc::clone(&notify),
+        };
         let mut buffer = [0_u8; 8192];
         loop {
             match stream.read(&mut buffer) {
@@ -806,12 +959,48 @@ where
                     } else {
                         break;
                     }
+                    let (lock, cvar) = &*notify;
+                    if let Ok(mut state) = lock.lock() {
+                        state.output_seq = state.output_seq.wrapping_add(1);
+                        cvar.notify_all();
+                    }
                 }
                 Err(_) => break,
             }
         }
     })
 }
+
+#[cfg(unix)]
+pub(crate) fn wait_for_child_exit_nowait(pid: i32) {
+    let Ok(wait_pid) = libc::id_t::try_from(pid) else {
+        return;
+    };
+    if wait_pid == 0 {
+        return;
+    }
+    loop {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let rc = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                wait_pid,
+                &mut info,
+                libc::WEXITED | libc::WNOWAIT,
+            )
+        };
+        if rc == 0 {
+            return;
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return;
+        }
+    }
+}
+
+#[cfg(not(unix))]
+pub(crate) fn wait_for_child_exit_nowait(_pid: i32) {}
 
 fn apply_exit_status(job: &mut NativeJob, status: ExitStatus) {
     job.exit_code = status.code();
@@ -1434,180 +1623,8 @@ mod tests {
         assert_eq!(job.state, RuntimeState::Exited);
         let _ = fs::remove_file(path);
     }
-
-    #[test]
-    fn metadata_only_snapshot_omits_output_while_preserving_cursors_and_state() {
-        let (mut supervisor, path) = supervisor("metadata-only");
-        supervisor
-            .spawn(request(
-                "job_meta",
-                "printf hello-stdout; printf hello-stderr >&2; /bin/sleep 10",
-            ))
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut meta = supervisor.refresh_with_options("job_meta", false).unwrap();
-        while (meta.stdout_cursor < 12 || meta.stderr_cursor < 12) && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(10));
-            meta = supervisor.refresh_with_options("job_meta", false).unwrap();
-        }
-        assert_eq!(meta.state, RuntimeState::Running);
-        assert!(meta.pid > 0);
-        assert_eq!(meta.pgid, meta.pid);
-        assert_eq!(meta.stdout, "");
-        assert_eq!(meta.stderr, "");
-        assert_eq!(meta.stdout_cursor, 12);
-        assert_eq!(meta.stderr_cursor, 12);
-
-        let full_running = supervisor.snapshot("job_meta").unwrap();
-        assert_eq!(full_running.stdout, "hello-stdout");
-        assert_eq!(full_running.stderr, "hello-stderr");
-        assert_eq!(full_running.stdout_cursor, 12);
-        assert_eq!(full_running.stderr_cursor, 12);
-
-        let cancelled = supervisor.cancel("job_meta").unwrap();
-        assert_eq!(cancelled.state, RuntimeState::Cancelled);
-        assert_eq!(cancelled.stdout, "hello-stdout");
-        assert_eq!(cancelled.stderr, "hello-stderr");
-
-        let meta_terminal = supervisor.refresh_with_options("job_meta", false).unwrap();
-        assert_eq!(meta_terminal.state, RuntimeState::Cancelled);
-        assert_eq!(meta_terminal.stdout, "");
-        assert_eq!(meta_terminal.stderr, "");
-        assert_eq!(meta_terminal.stdout_cursor, 12);
-        assert_eq!(meta_terminal.stderr_cursor, 12);
-
-        let full_terminal = supervisor.refresh("job_meta").unwrap();
-        assert_eq!(full_terminal.state, RuntimeState::Cancelled);
-        assert_eq!(full_terminal.stdout, "hello-stdout");
-        assert_eq!(full_terminal.stderr, "hello-stderr");
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn output_ring_wrap_around_retains_exact_tail_and_monotonic_cursor() {
-        let mut ring = OutputRing::new(16);
-        let chunks: [&[u8]; 7] = [
-            b"012345", b"6789ab", b"cdefGH", b"IJKLMN", b"OPQRST", b"UVWXYZ", b"012345",
-        ];
-        let mut full = Vec::new();
-        for chunk in chunks {
-            ring.append(chunk);
-            full.extend_from_slice(chunk);
-        }
-        assert_eq!(ring.cursor, full.len() as u64);
-        assert_eq!(ring.bytes.len(), 16);
-        let expected = String::from_utf8_lossy(&full[full.len() - 16..]).into_owned();
-        assert_eq!(ring.text(), expected);
-        // Confirm wrap-around actually exercised both VecDeque slices.
-        assert!(!ring.bytes.as_slices().1.is_empty());
-    }
-
-    #[test]
-    fn output_ring_handles_chunks_larger_than_cap() {
-        let mut ring = OutputRing::new(10);
-        ring.append(b"seed");
-        ring.append(b"0123456789abcdefghij");
-        assert_eq!(ring.cursor, 24);
-        assert_eq!(ring.bytes.len(), 10);
-        assert_eq!(ring.text(), "abcdefghij");
-
-        // Also handle chunk exactly equal to cap.
-        ring.append(b"ABCDEFGHIJ");
-        assert_eq!(ring.cursor, 34);
-        assert_eq!(ring.text(), "ABCDEFGHIJ");
-    }
-
-    #[test]
-    fn output_ring_preserves_multibyte_utf8_across_wrap_boundary() {
-        // Sweep across many byte alignments so 2-, 3-, and 4-byte UTF-8 sequences and
-        // invalid bytes straddle the internal ring wrap boundary at every split offset.
-        let samples: &[&[u8]] = &[
-            "é".as_bytes(),
-            "中".as_bytes(),
-            "🚀".as_bytes(),
-            "aé中🚀z".as_bytes(),
-            b"\xff\x80",
-            b"\xf0\x9f",
-        ];
-
-        for pad in 0..40usize {
-            let mut ring = OutputRing::new(16);
-            let mut expected_bytes = Vec::new();
-
-            let prefix = vec![b'x'; pad];
-            ring.append(&prefix);
-            expected_bytes.extend_from_slice(&prefix);
-
-            for sample in samples {
-                ring.append(sample);
-                expected_bytes.extend_from_slice(sample);
-
-                assert_eq!(ring.cursor, expected_bytes.len() as u64);
-                let tail_start = expected_bytes.len().saturating_sub(16);
-                let expected = String::from_utf8_lossy(&expected_bytes[tail_start..]).into_owned();
-                assert_eq!(ring.text(), expected);
-            }
-        }
-    }
-
-    #[test]
-    fn output_ring_handles_zero_cap_without_retaining_bytes() {
-        let mut ring = OutputRing::new(0);
-        ring.last_output_at_ms = 0;
-        ring.append(b"hello world");
-        assert_eq!(ring.cursor, 11);
-        assert_eq!(ring.bytes.len(), 0);
-        assert_eq!(ring.text(), "");
-        assert!(ring.last_output_at_ms > 0);
-    }
-
-    #[test]
-    fn output_ring_grows_lazily_for_small_writes() {
-        let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
-        ring.append(b"small output");
-        assert_eq!(ring.cursor, 12);
-        assert_eq!(ring.text(), "small output");
-        assert!(
-            ring.bytes.capacity() < DEFAULT_RING_BYTES,
-            "small writes must not allocate full 1 MiB ring upfront"
-        );
-    }
-
-    #[test]
-    fn output_ring_streams_high_volume_without_overallocating() {
-        let mut ring = OutputRing::new(DEFAULT_RING_BYTES);
-        let chunk_size = 8 * 1024;
-        let total_bytes = 64 * 1024 * 1024;
-        let chunks = total_bytes / chunk_size;
-        let chunks_to_fill = DEFAULT_RING_BYTES / chunk_size;
-        let mut chunk = vec![b'x'; chunk_size];
-        let mut steady_state_cap = 0usize;
-
-        for idx in 0..chunks {
-            chunk[0] = b'a' + u8::try_from(idx % 26).expect("mod 26 fits in u8");
-            ring.append(&chunk);
-            if idx + 1 == chunks_to_fill {
-                steady_state_cap = ring.bytes.capacity();
-            }
-        }
-
-        assert_eq!(ring.cursor, total_bytes as u64);
-        assert_eq!(ring.bytes.len(), DEFAULT_RING_BYTES);
-        assert!(
-            steady_state_cap <= DEFAULT_RING_BYTES,
-            "backing capacity {} exceeded cap {}",
-            steady_state_cap,
-            DEFAULT_RING_BYTES
-        );
-        assert_eq!(
-            ring.bytes.capacity(),
-            steady_state_cap,
-            "backing capacity grew during steady-state streaming"
-        );
-        let text = ring.text();
-        assert_eq!(text.len(), DEFAULT_RING_BYTES);
-        let expected_first =
-            char::from(b'a' + u8::try_from((chunks - chunks_to_fill) % 26).expect("mod 26 fits"));
-        assert_eq!(text.chars().next(), Some(expected_first));
-    }
 }
+
+#[cfg(test)]
+#[path = "process_tests.rs"]
+mod extra_tests;
