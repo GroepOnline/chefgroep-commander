@@ -13,6 +13,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 
 const DEFAULT_RING_BYTES: usize = 1024 * 1024;
 const DEFAULT_TERMINAL_HISTORY: usize = 256;
+const OUTPUT_REFRESH_CADENCE: Duration = Duration::from_millis(20);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -148,7 +149,8 @@ fn push_utf8_lossy(out: &mut String, bytes: &[u8]) {
 
 #[derive(Debug, Default)]
 struct WaitState {
-    seq: u64,
+    output_seq: u64,
+    exit_seq: u64,
     active_readers: usize,
 }
 
@@ -208,6 +210,8 @@ pub struct NativeProcessSupervisor {
     terminal: HashMap<String, ProcessSnapshot>,
     terminal_order: VecDeque<String>,
     ring_bytes: usize,
+    #[cfg(test)]
+    last_wait_refreshes: usize,
 }
 
 impl NativeProcessSupervisor {
@@ -219,6 +223,8 @@ impl NativeProcessSupervisor {
             terminal: HashMap::new(),
             terminal_order: VecDeque::new(),
             ring_bytes: DEFAULT_RING_BYTES,
+            #[cfg(test)]
+            last_wait_refreshes: 0,
         }
     }
 
@@ -278,7 +284,8 @@ impl NativeProcessSupervisor {
             usize::from(stdout_stream.is_some()) + usize::from(stderr_stream.is_some());
         let notify = Arc::new((
             Mutex::new(WaitState {
-                seq: 0,
+                output_seq: 0,
+                exit_seq: 0,
                 active_readers,
             }),
             Condvar::new(),
@@ -541,13 +548,29 @@ impl NativeProcessSupervisor {
             _ => None,
         };
 
+        #[cfg(test)]
+        {
+            self.last_wait_refreshes = 0;
+        }
+        let mut last_output_refresh: Option<Instant> = None;
+
         loop {
-            let observed_seq = self
+            let (observed_output_seq, observed_exit_seq) = self
                 .jobs
                 .get(job_id)
-                .and_then(|job| job.notify.0.lock().ok().map(|state| state.seq))
-                .unwrap_or(0);
+                .and_then(|job| {
+                    job.notify
+                        .0
+                        .lock()
+                        .ok()
+                        .map(|state| (state.output_seq, state.exit_seq))
+                })
+                .unwrap_or((0, 0));
 
+            #[cfg(test)]
+            {
+                self.last_wait_refreshes += 1;
+            }
             let snapshot = self.refresh(job_id)?;
             if snapshot.state != RuntimeState::Running {
                 return Ok(WaitResult {
@@ -594,25 +617,26 @@ impl NativeProcessSupervisor {
                 });
             }
 
-            let notify = {
+            let (notify, deadline) = {
                 let job = self
                     .jobs
                     .get_mut(job_id)
                     .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unknown job"))?;
                 if !job.exit_watcher_started {
                     job.exit_watcher_started = true;
-                    let pid = job.child.id() as i32;
+                    let pid = i32::try_from(job.child.id())
+                        .map_err(|_| io::Error::other("child pid overflows i32"))?;
                     let watcher_notify = Arc::clone(&job.notify);
                     thread::spawn(move || {
                         wait_for_child_exit_nowait(pid);
                         let (lock, cvar) = &*watcher_notify;
                         if let Ok(mut state) = lock.lock() {
-                            state.seq = state.seq.wrapping_add(1);
+                            state.exit_seq = state.exit_seq.wrapping_add(1);
                             cvar.notify_all();
                         }
                     });
                 }
-                Arc::clone(&job.notify)
+                (Arc::clone(&job.notify), job.started + timeout)
             };
 
             let mut wait_duration = timeout.saturating_sub(elapsed);
@@ -624,8 +648,37 @@ impl NativeProcessSupervisor {
             }
             let (lock, cvar) = &*notify;
             if let Ok(state) = lock.lock() {
-                let _ = cvar
-                    .wait_timeout_while(state, wait_duration, |state| state.seq == observed_seq);
+                if policy == WaitPolicy::Regex {
+                    if let Ok((state, _)) = cvar.wait_timeout_while(state, wait_duration, |state| {
+                        state.exit_seq == observed_exit_seq
+                            && state.output_seq == observed_output_seq
+                    }) {
+                        if state.exit_seq == observed_exit_seq
+                            && state.output_seq != observed_output_seq
+                        {
+                            let now = Instant::now();
+                            if let Some(prev) = last_output_refresh {
+                                let next_allowed = prev + OUTPUT_REFRESH_CADENCE;
+                                if now < next_allowed {
+                                    let remaining_timeout = deadline.saturating_duration_since(now);
+                                    let coalesce = next_allowed
+                                        .saturating_duration_since(now)
+                                        .min(remaining_timeout);
+                                    if !coalesce.is_zero() {
+                                        let _ = cvar.wait_timeout_while(state, coalesce, |state| {
+                                            state.exit_seq == observed_exit_seq
+                                        });
+                                    }
+                                }
+                            }
+                            last_output_refresh = Some(Instant::now());
+                        }
+                    }
+                } else {
+                    let _ = cvar.wait_timeout_while(state, wait_duration, |state| {
+                        state.exit_seq == observed_exit_seq
+                    });
+                }
             };
         }
     }
@@ -877,7 +930,7 @@ impl Drop for ReaderExitGuard {
         let (lock, cvar) = &*self.notify;
         if let Ok(mut state) = lock.lock() {
             state.active_readers = state.active_readers.saturating_sub(1);
-            state.seq = state.seq.wrapping_add(1);
+            state.output_seq = state.output_seq.wrapping_add(1);
             cvar.notify_all();
         }
     }
@@ -907,7 +960,7 @@ where
                     }
                     let (lock, cvar) = &*notify;
                     if let Ok(mut state) = lock.lock() {
-                        state.seq = state.seq.wrapping_add(1);
+                        state.output_seq = state.output_seq.wrapping_add(1);
                         cvar.notify_all();
                     }
                 }
@@ -919,7 +972,10 @@ where
 
 #[cfg(unix)]
 pub(crate) fn wait_for_child_exit_nowait(pid: i32) {
-    if pid <= 0 {
+    let Ok(wait_pid) = libc::id_t::try_from(pid) else {
+        return;
+    };
+    if wait_pid == 0 {
         return;
     }
     loop {
@@ -927,7 +983,7 @@ pub(crate) fn wait_for_child_exit_nowait(pid: i32) {
         let rc = unsafe {
             libc::waitid(
                 libc::P_PID,
-                pid as libc::id_t,
+                wait_pid,
                 &mut info,
                 libc::WEXITED | libc::WNOWAIT,
             )
@@ -1564,54 +1620,6 @@ mod tests {
             .find(|job| job.job_id == "job_race_done")
             .unwrap();
         assert_eq!(job.state, RuntimeState::Exited);
-        let _ = fs::remove_file(path);
-    }
-
-    #[test]
-    fn metadata_only_snapshot_omits_output_while_preserving_cursors_and_state() {
-        let (mut supervisor, path) = supervisor("metadata-only");
-        supervisor
-            .spawn(request(
-                "job_meta",
-                "printf hello-stdout; printf hello-stderr >&2; /bin/sleep 10",
-            ))
-            .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(2);
-        let mut meta = supervisor.refresh_with_options("job_meta", false).unwrap();
-        while (meta.stdout_cursor < 12 || meta.stderr_cursor < 12) && Instant::now() < deadline {
-            thread::sleep(Duration::from_millis(10));
-            meta = supervisor.refresh_with_options("job_meta", false).unwrap();
-        }
-        assert_eq!(meta.state, RuntimeState::Running);
-        assert!(meta.pid > 0);
-        assert_eq!(meta.pgid, meta.pid);
-        assert_eq!(meta.stdout, "");
-        assert_eq!(meta.stderr, "");
-        assert_eq!(meta.stdout_cursor, 12);
-        assert_eq!(meta.stderr_cursor, 12);
-
-        let full_running = supervisor.snapshot("job_meta").unwrap();
-        assert_eq!(full_running.stdout, "hello-stdout");
-        assert_eq!(full_running.stderr, "hello-stderr");
-        assert_eq!(full_running.stdout_cursor, 12);
-        assert_eq!(full_running.stderr_cursor, 12);
-
-        let cancelled = supervisor.cancel("job_meta").unwrap();
-        assert_eq!(cancelled.state, RuntimeState::Cancelled);
-        assert_eq!(cancelled.stdout, "hello-stdout");
-        assert_eq!(cancelled.stderr, "hello-stderr");
-
-        let meta_terminal = supervisor.refresh_with_options("job_meta", false).unwrap();
-        assert_eq!(meta_terminal.state, RuntimeState::Cancelled);
-        assert_eq!(meta_terminal.stdout, "");
-        assert_eq!(meta_terminal.stderr, "");
-        assert_eq!(meta_terminal.stdout_cursor, 12);
-        assert_eq!(meta_terminal.stderr_cursor, 12);
-
-        let full_terminal = supervisor.refresh("job_meta").unwrap();
-        assert_eq!(full_terminal.state, RuntimeState::Cancelled);
-        assert_eq!(full_terminal.stdout, "hello-stdout");
-        assert_eq!(full_terminal.stderr, "hello-stderr");
         let _ = fs::remove_file(path);
     }
 }

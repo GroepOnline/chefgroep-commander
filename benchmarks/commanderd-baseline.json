@@ -1,18 +1,18 @@
 {
   "schema_version": 2,
   "claim": "Measure release commanderd supervise-json idle RSS/CPU and cold run-json /bin/true. Compare with a fresh stock Node process. commanderd also persists a ledger; these cold timings do not measure equivalent feature work or hot execution.",
-  "measured_at": "2026-12-30T07:07:41.862Z",
+  "measured_at": "2026-12-30T08:01:09.898Z",
   "source": {
-    "git_head": "9458c7390af10de49b56a13201ffc7db8ab0d5be",
-    "sha256": "2de82117df8ac2fff95b502b9c9690ff024bf396fb81ebafc07f46571658494c"
+    "git_head": "49cf4435eb3d0ed645e3a62fa7395d827b14a997",
+    "sha256": "8dc43892759b44fa4ef9a932d78f598ece1fcdf1702ce919f92a279f1105ec38"
   },
   "host": {
     "hostname": "devbox",
     "nproc": 4,
     "loadavg": [
-      0.87,
-      0.7,
-      0.35
+      0.55,
+      0.35,
+      0.31
     ],
     "node": "v22.23.5",
     "node_executable": "/opt/nvm/versions/node/v22.23.5/bin/node",
@@ -21,12 +21,12 @@
   },
   "binary": {
     "path": "target/release/commanderd",
-    "bytes": 3699816,
-    "sha256": "1363fa830f8de0fcee1dd6c956c50fd7c90a5e3307f49232e1e4e4388645c4a1",
+    "bytes": 3700976,
+    "sha256": "cc800a15f8e8cfbbb4eaaae5d540f496c7f7077768a6b48cdb1fec263237c189",
     "profile": "release",
     "rustc": "rustc 1.98.0 (88d9e12ae 2026-08-18)"
   },
-  "verdict": "Idle commanderd median 2428 KiB RSS, CPU below 1% of one core at this clock resolution. Idle Node median 24644 KiB RSS, CPU below 1% of one core at this clock resolution. Cold /bin/true: commanderd median 50.19 ms, Node median 69.02 ms. Five complete pairs; both runtimes include startup, and commanderd also writes its ledger.",
+  "verdict": "Idle commanderd median 2428 KiB RSS, CPU below 1% of one core at this clock resolution. Idle Node median 24644 KiB RSS, CPU below 1% of one core at this clock resolution. Cold /bin/true: commanderd median 45.08 ms, Node median 72.12 ms. Five complete pairs; both runtimes include startup, and commanderd also writes its ledger.",
   "idle": {
     "sample_ms": 1000,
     "stabilization_ms": 200,
@@ -37,8 +37,8 @@
       "rss_kib": {
         "n": 5,
         "median": 2428,
-        "min": 2324,
-        "max": 2464
+        "min": 2328,
+        "max": 2444
       },
       "cpu_pct_one_core": {
         "n": 5,
@@ -55,7 +55,7 @@
         "n": 5,
         "median": 24644,
         "min": 24644,
-        "max": 24644
+        "max": 24648
       },
       "cpu_pct_one_core": {
         "n": 5,
@@ -69,15 +69,15 @@
     "pairs": 5,
     "commanderd_ms": {
       "n": 5,
-      "median": 50.188726,
-      "min": 48.289679,
-      "max": 68.583629
+      "median": 45.07757,
+      "min": 43.978242,
+      "max": 50.407548
     },
     "node_ms": {
       "n": 5,
-      "median": 69.021038,
-      "min": 63.309641,
-      "max": 70.145533
+      "median": 72.118703,
+      "min": 65.321473,
+      "max": 79.433938
     }
   },
   "errors": [],
@@ -85,9 +85,9 @@
     "note": "The no-args exit-2 usage path measures startup without spawning a job. Its gap to run-json also includes request parsing, fork/exec and ledger persistence; it does not isolate those costs.",
     "no_args_ms": {
       "n": 5,
-      "median": 4.327297,
-      "min": 3.901117,
-      "max": 4.54928
+      "median": 5.065036,
+      "min": 4.48158,
+      "max": 6.332703
     }
   },
   "checklist": {

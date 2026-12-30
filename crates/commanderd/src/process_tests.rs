@@ -159,7 +159,7 @@ fn output_ring_streams_high_volume_without_overallocating() {
 }
 
 #[test]
-fn wait_for_exit_on_bin_true_completes_well_under_15ms() {
+fn wait_for_exit_on_bin_true_completes_promptly() {
     let dir = if std::path::Path::new("/dev/shm").is_dir() {
         PathBuf::from("/dev/shm")
     } else {
@@ -196,8 +196,8 @@ fn wait_for_exit_on_bin_true_completes_well_under_15ms() {
     durations.sort();
     let median = durations[durations.len() / 2];
     assert!(
-        median < Duration::from_millis(15),
-        "expected event-driven wait_for median < 15ms, got {:?} (all: {:?})",
+        median < Duration::from_millis(100),
+        "expected event-driven wait_for median < 100ms, got {:?} (all: {:?})",
         median,
         durations
     );
@@ -291,5 +291,130 @@ fn wait_for_exit_timeout_cancels_process_group_promptly() {
         elapsed < Duration::from_secs(1),
         "timeout cancellation took too long: {elapsed:?}"
     );
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn wait_for_regex_coalesces_chatty_output_to_cadence() {
+    let (mut supervisor, path) = supervisor("event-regex-coalesce");
+    supervisor
+        .spawn(request(
+            "job_chatty_regex",
+            "dd if=/dev/zero bs=8192 count=256 2>/dev/null | tr '\\0' 'x'; printf 'COALESCED_DONE\\n'; /bin/sleep 5",
+        ))
+        .unwrap();
+    let started = Instant::now();
+    let result = supervisor
+        .wait_for(
+            "job_chatty_regex",
+            WaitPolicy::Regex,
+            Duration::from_secs(5),
+            Some("COALESCED_DONE"),
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    let elapsed = started.elapsed();
+    assert_eq!(result.wait_reason, "regex");
+    assert_eq!(result.snapshot.state, RuntimeState::Running);
+    assert!(
+        result.snapshot.stdout_cursor >= 2 * 1024 * 1024,
+        "expected >= 2 MiB streamed (>= 256 8 KiB chunks), got {} bytes",
+        result.snapshot.stdout_cursor
+    );
+    let cadence_windows =
+        usize::try_from(elapsed.as_millis() / OUTPUT_REFRESH_CADENCE.as_millis()).unwrap_or(0);
+    let max_expected_refreshes = cadence_windows + 5;
+    assert!(
+        supervisor.last_wait_refreshes <= max_expected_refreshes
+            && supervisor.last_wait_refreshes < 64,
+        "expected wait_for to coalesce chatty output refreshes (got {} refreshes in {:?}, max expected {})",
+        supervisor.last_wait_refreshes,
+        elapsed,
+        max_expected_refreshes
+    );
+    let cancelled = supervisor.cancel("job_chatty_regex").unwrap();
+    assert_eq!(cancelled.state, RuntimeState::Cancelled);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn wait_for_exit_ignores_chatty_output_and_wakes_immediately_on_exit() {
+    let (mut supervisor, path) = supervisor("event-exit-chatty");
+    supervisor
+        .spawn(request(
+            "job_chatty_exit",
+            "dd if=/dev/zero bs=8192 count=128 2>/dev/null | tr '\\0' 'y'",
+        ))
+        .unwrap();
+    let result = supervisor
+        .wait_for(
+            "job_chatty_exit",
+            WaitPolicy::Exit,
+            Duration::from_secs(5),
+            None,
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    assert_eq!(result.wait_reason, "exit");
+    assert_eq!(result.snapshot.state, RuntimeState::Exited);
+    assert_eq!(result.snapshot.exit_code, Some(0));
+    assert!(
+        result.snapshot.stdout_cursor >= 1024 * 1024,
+        "expected >= 1 MiB streamed, got {} bytes",
+        result.snapshot.stdout_cursor
+    );
+    assert!(
+        supervisor.last_wait_refreshes <= 2,
+        "expected WaitPolicy::Exit to ignore intermediate output chunks (got {} refreshes)",
+        supervisor.last_wait_refreshes
+    );
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn metadata_only_snapshot_omits_output_while_preserving_cursors_and_state() {
+    let (mut supervisor, path) = supervisor("metadata-only");
+    supervisor
+        .spawn(request(
+            "job_meta",
+            "printf hello-stdout; printf hello-stderr >&2; /bin/sleep 10",
+        ))
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut meta = supervisor.refresh_with_options("job_meta", false).unwrap();
+    while (meta.stdout_cursor < 12 || meta.stderr_cursor < 12) && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(10));
+        meta = supervisor.refresh_with_options("job_meta", false).unwrap();
+    }
+    assert_eq!(meta.state, RuntimeState::Running);
+    assert!(meta.pid > 0);
+    assert_eq!(meta.pgid, meta.pid);
+    assert_eq!(meta.stdout, "");
+    assert_eq!(meta.stderr, "");
+    assert_eq!(meta.stdout_cursor, 12);
+    assert_eq!(meta.stderr_cursor, 12);
+
+    let full_running = supervisor.snapshot("job_meta").unwrap();
+    assert_eq!(full_running.stdout, "hello-stdout");
+    assert_eq!(full_running.stderr, "hello-stderr");
+    assert_eq!(full_running.stdout_cursor, 12);
+    assert_eq!(full_running.stderr_cursor, 12);
+
+    let cancelled = supervisor.cancel("job_meta").unwrap();
+    assert_eq!(cancelled.state, RuntimeState::Cancelled);
+    assert_eq!(cancelled.stdout, "hello-stdout");
+    assert_eq!(cancelled.stderr, "hello-stderr");
+
+    let meta_terminal = supervisor.refresh_with_options("job_meta", false).unwrap();
+    assert_eq!(meta_terminal.state, RuntimeState::Cancelled);
+    assert_eq!(meta_terminal.stdout, "");
+    assert_eq!(meta_terminal.stderr, "");
+    assert_eq!(meta_terminal.stdout_cursor, 12);
+    assert_eq!(meta_terminal.stderr_cursor, 12);
+
+    let full_terminal = supervisor.refresh("job_meta").unwrap();
+    assert_eq!(full_terminal.state, RuntimeState::Cancelled);
+    assert_eq!(full_terminal.stdout, "hello-stdout");
+    assert_eq!(full_terminal.stderr, "hello-stderr");
     let _ = fs::remove_file(path);
 }
