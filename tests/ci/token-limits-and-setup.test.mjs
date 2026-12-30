@@ -28,7 +28,7 @@ function runTokenGate(cwd, args = [], extraEnv = {}) {
   return spawnSync('python3', [TOKEN_SCRIPT, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', BASE_SHA: '', ...extraEnv },
+    env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', BASE_SHA: '', CI: '', ...extraEnv },
   });
 }
 
@@ -272,6 +272,126 @@ test('check_staged_token_limits.py --tracked validates initial legacy cap adopti
   const inflatedRes = runTokenGate(repo, ['--tracked', '--base', baseSha]);
   assert.equal(inflatedRes.status, 1, `expected inflated initial cap to fail: ${inflatedRes.stderr}`);
   assert.match(inflatedRes.stderr, /BLOCK:.*exceeds base .* blob size 33000 bytes/);
+});
+
+test('check_staged_token_limits.py enforces initial-adoption ratchet in staged mode when HEAD has no caps yet', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-staged-initial-caps-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = initRepo(repo);
+
+  const existingBig = 'packages/core/existing-big.mjs';
+  const newBig = 'packages/core/new-big.mjs';
+  const headSize = 33_000;
+  fs.mkdirSync(path.join(repo, '.githooks'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'packages/core'), { recursive: true });
+
+  // 1. Unborn HEAD: staging a legacy cap for a new >30KB file must be blocked.
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({ token_limit_exclude: [], token_limit_legacy_caps: { [newBig]: 35_000 } }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, newBig), 'x'.repeat(35_000), 'utf8');
+  git('add', '-A');
+  const unbornRes = runTokenGate(repo);
+  assert.equal(unbornRes.status, 1, `expected unborn HEAD staged cap to fail: ${unbornRes.stderr}`);
+  assert.match(unbornRes.stderr, /BLOCK:.*unborn HEAD/);
+
+  // Reset and create an initial HEAD commit with no legacy caps yet and one pre-existing oversized file.
+  git('rm', '--cached', '-q', '-r', '.');
+  fs.unlinkSync(path.join(repo, newBig));
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({ token_limit_exclude: [] }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, existingBig), 'a'.repeat(headSize), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'base without legacy caps');
+
+  // 2. Staging a brand-new oversized file with a new legacy cap must be blocked.
+  fs.writeFileSync(path.join(repo, newBig), 'b'.repeat(35_000), 'utf8');
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({ token_limit_exclude: [], token_limit_legacy_caps: { [newBig]: 35_000 } }),
+    'utf8'
+  );
+  git('add', '.githooks/repo.json', newBig);
+  const newCapRes = runTokenGate(repo);
+  assert.equal(newCapRes.status, 1, `expected staged cap for new file to fail: ${newCapRes.stderr}`);
+  assert.match(newCapRes.stderr, /BLOCK:.*absent in base/);
+
+  // 3. Staging an inflated cap above HEAD's blob size must be blocked.
+  git('reset', '-q', 'HEAD');
+  fs.unlinkSync(path.join(repo, newBig));
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [existingBig]: headSize + 50 },
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, existingBig), 'a'.repeat(headSize + 50), 'utf8');
+  git('add', '.githooks/repo.json', existingBig);
+  const inflatedStagedRes = runTokenGate(repo);
+  assert.equal(
+    inflatedStagedRes.status,
+    1,
+    `expected inflated staged initial cap to fail: ${inflatedStagedRes.stderr}`
+  );
+  assert.match(inflatedStagedRes.stderr, /BLOCK:.*exceeds base .* blob size 33000 bytes/);
+
+  // 4. Legitimate initial adoption matching HEAD's blob size passes in staged mode.
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({
+      token_limit_exclude: [],
+      token_limit_legacy_caps: { [existingBig]: headSize },
+    }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, existingBig), 'a'.repeat(headSize), 'utf8');
+  git('add', '.githooks/repo.json', existingBig);
+  const validInitialRes = runTokenGate(repo);
+  assert.equal(
+    validInitialRes.status,
+    0,
+    `expected valid initial adoption cap to pass: ${validInitialRes.stderr}`
+  );
+});
+
+test('check_staged_token_limits.py --tracked warns locally and fails closed in CI when baseline is unavailable', (t) => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-unresolved-base-'));
+  t.after(() => fs.rmSync(repo, { recursive: true, force: true }));
+  const git = initRepo(repo);
+
+  const legacyPath = 'packages/core/legacy.mjs';
+  fs.mkdirSync(path.join(repo, '.githooks'), { recursive: true });
+  fs.mkdirSync(path.join(repo, 'packages/core'), { recursive: true });
+  fs.writeFileSync(
+    path.join(repo, '.githooks/repo.json'),
+    JSON.stringify({ token_limit_exclude: [], token_limit_legacy_caps: { [legacyPath]: 32_000 } }),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(repo, legacyPath), 'a'.repeat(32_000), 'utf8');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'init');
+
+  // Local run without origin/main warns rather than silently skipping.
+  const localRes = runTokenGate(repo, ['--tracked']);
+  assert.equal(localRes.status, 0, `expected local --tracked to warn and pass: ${localRes.stderr}`);
+  assert.match(
+    localRes.stderr,
+    /WARN: unable to resolve baseline \(origin\/main unavailable\); skipping legacy cap ratchet/
+  );
+
+  // CI run without origin/main or BASE_SHA fails closed.
+  for (const ciVal of ['1', 'true', 'yes']) {
+    const ciRes = runTokenGate(repo, ['--tracked'], { CI: ciVal });
+    assert.equal(ciRes.status, 1, `expected CI=${ciVal} to fail closed: ${ciRes.stdout}`);
+    assert.match(ciRes.stderr, /BLOCK: unable to resolve baseline/);
+  }
 });
 
 test('repo.json and .staged-gates.json keep exclusions and 25 legacy caps aligned', () => {

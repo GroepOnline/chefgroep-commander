@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function cleanGitEnv(extra = {}) {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', ...extra };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' };
   for (const key of [
     'GIT_DIR',
     'GIT_WORK_TREE',
@@ -20,10 +20,12 @@ function cleanGitEnv(extra = {}) {
     'GIT_PREFIX',
     'GIT_QUARANTINE_PATH',
     'CHEF_COMMIT_INDEX_FILE',
+    'CI',
+    'BASE_SHA',
   ]) {
     delete env[key];
   }
-  return env;
+  return { ...env, ...extra };
 }
 
 function writeFile(filePath, content) {
@@ -202,6 +204,49 @@ test('git commit --only forwards the temporary commit index to ci-local.mjs and 
     GIT_INDEX_FILE: null,
     CHEF_COMMIT_INDEX_FILE: null,
   });
+});
+
+test('ci-local.sh --tracked uses CHEF_COMMIT_INDEX_FILE and ignores unrelated oversized files in .git/index', (t) => {
+  const { dir, git, env } = setupPreCommitFixture(t);
+
+  // Stage an unrelated oversized (>30KB) file A in .git/index, then modify small file B.
+  writeFile(
+    path.join(dir, 'packages/files/src/a.js'),
+    `export const big = '${'x'.repeat(35_000)}';\n`
+  );
+  git('add', 'packages/files/src/a.js');
+  writeFile(path.join(dir, 'packages/gateway/src/b.mjs'), 'export const b = 2;\n');
+
+  // 1. Direct ci-local.sh with CHEF_COMMIT_INDEX_FILE pointing to a temp index (HEAD + small B) must exit 0.
+  const tempIndex = path.join(dir, '.git', 'index.partial-test');
+  const tempEnv = { ...env, GIT_INDEX_FILE: tempIndex };
+  execFileSync('git', ['read-tree', 'HEAD'], { cwd: dir, env: tempEnv });
+  execFileSync('git', ['add', 'packages/gateway/src/b.mjs'], { cwd: dir, env: tempEnv });
+  const ciRes = spawnSync('bash', ['scripts/ci-local.sh'], {
+    cwd: dir,
+    env: { ...env, CHEF_COMMIT_INDEX_FILE: tempIndex },
+    encoding: 'utf8',
+  });
+  assert.equal(
+    ciRes.status,
+    0,
+    `ci-local.sh with CHEF_COMMIT_INDEX_FILE must ignore unrelated oversized file in .git/index:\n${ciRes.stdout}\n${ciRes.stderr}`
+  );
+  assert.match(ciRes.stdout, /token-limit: checked \d+ tracked authored files, 0 over limit/);
+
+  // 2. Real git commit --only must pass the token-limit gate (not block on unrelated staged file A).
+  const commitRes = spawnSync(
+    'git',
+    ['commit', '-q', '--only', 'packages/gateway/src/b.mjs', '-m', 'feat: update b only'],
+    {
+      cwd: dir,
+      env,
+      encoding: 'utf8',
+    }
+  );
+  const combined = `${commitRes.stdout}\n${commitRes.stderr}`;
+  assert.match(combined, /token-limit: checked \d+ tracked authored files, 0 over limit/);
+  assert.doesNotMatch(combined, /token-limit: BLOCK/);
 });
 
 test('git commit -a forwards the temporary commit index to ci-local.mjs and stamps the verified tree', (t) => {

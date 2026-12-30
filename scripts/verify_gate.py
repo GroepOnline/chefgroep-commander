@@ -1418,7 +1418,7 @@ def _staged_gates_cmd_enforced(
     errexit: bool,
 ) -> bool:
     cmd, prev_op, next_op = items[idx]
-    if not _cmd_invokes_staged_gates(cmd):
+    if (cmd and cmd[0] == "if") or not _cmd_invokes_staged_gates(cmd):
         return False
     if prev_op in ("||", "&&"):
         return False

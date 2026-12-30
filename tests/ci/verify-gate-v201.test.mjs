@@ -129,6 +129,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "chefgroep-staged-gates staged || true",
         "true || chefgroep-staged-gates staged",
         "if chefgroep-staged-gates staged || true; then",
+        "if chefgroep-staged-gates staged; then",
     ):
         pc3.write_text(orig3.replace("chefgroep-staged-gates staged", bogus), encoding="utf-8")
         kit3["managed_files"][".githooks/pre-commit"] = sha256_lf(pc3)
@@ -140,7 +141,6 @@ with tempfile.TemporaryDirectory() as tmp:
         "pnpm exec chefgroep-staged-gates staged",
         "npx --no-install chefgroep-staged-gates staged",
         "chefgroep-staged-gates staged || exit 1",
-        "if chefgroep-staged-gates staged; then",
     ):
         pc3.write_text(orig3.replace("chefgroep-staged-gates staged", valid), encoding="utf-8")
         kit3["managed_files"][".githooks/pre-commit"] = sha256_lf(pc3)
