@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function cleanGitEnv(extra = {}) {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', ...extra };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' };
   for (const key of [
     'GIT_DIR',
     'GIT_WORK_TREE',
@@ -20,10 +20,12 @@ function cleanGitEnv(extra = {}) {
     'GIT_PREFIX',
     'GIT_QUARANTINE_PATH',
     'CHEF_COMMIT_INDEX_FILE',
+    'CI',
+    'BASE_SHA',
   ]) {
     delete env[key];
   }
-  return env;
+  return { ...env, ...extra };
 }
 
 function writeFile(filePath, content) {
