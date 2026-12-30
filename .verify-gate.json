@@ -7,12 +7,8 @@
   "stamp_mode": "pre-commit",
   "wrapper": "scripts/verify_gate.sh",
   "installer": "scripts/install-hooks.sh",
-  "ci_scripts": [
-    "scripts/ci-local.sh"
-  ],
-  "ci_workflows": [
-    ".github/workflows/ci.yml"
-  ],
+  "ci_scripts": ["scripts/ci-local.sh"],
+  "ci_workflows": [".github/workflows/ci.yml"],
   "pre_commit_gate_needle": "verify_gate.py run --no-record",
   "wrapper_gate_needle": "bash scripts/ci-local.sh"
 }
