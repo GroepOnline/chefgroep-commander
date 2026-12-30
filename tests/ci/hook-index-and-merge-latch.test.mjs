@@ -78,6 +78,8 @@ function setupPreCommitFixture(t) {
   copyRel('scripts/verify_gate.sh', true);
   copyRel('scripts/install-hooks.sh', true);
   copyRel('scripts/check_staged_token_limits.py');
+  copyRel('scripts/check_ci_parity_hygiene.py', true);
+  copyRel('scripts/check-linear-linkage-local.sh', true);
   copyRel('scripts/ci-local.sh', true);
   copyRel('scripts/check-merge-integrity.mjs', true);
 
@@ -332,6 +334,7 @@ function setupPrePushFixture(t) {
     ['.githooks/pre-push', true],
     ['.verify-gate.json', false],
     ['scripts/verify_gate.py', true],
+    ['scripts/check-linear-linkage-local.sh', true],
     ['scripts/check-merge-integrity.mjs', true],
   ]) {
     const dst = path.join(localDir, rel);
@@ -361,13 +364,13 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
   const { localDir, git, env, stampCurrentTree } = setupPrePushFixture(t);
 
   // Create and push a feature branch carrying a change to app.txt.
-  git('checkout', '-q', '-b', 'feat/latch');
+  git('checkout', '-q', '-b', 'feat/1GR-0-latch');
   writeFile(path.join(localDir, 'app.txt'), 'feature-change\n');
   git('add', 'app.txt');
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: change app');
 
-  const firstPush = spawnSync('git', ['push', '-u', 'origin', 'feat/latch'], {
+  const firstPush = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-0-latch'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
@@ -385,7 +388,7 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: unrelated rewrite');
 
-  const secondPush = spawnSync('git', ['push', '--force', 'origin', 'feat/latch'], {
+  const secondPush = spawnSync('git', ['push', '--force', 'origin', 'feat/1GR-0-latch'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
@@ -397,20 +400,20 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
 test('pre-push allows branch deletion without failing merge-integrity on all-zero local SHA', (t) => {
   const { localDir, git, env, stampCurrentTree } = setupPrePushFixture(t);
 
-  git('checkout', '-q', '-b', 'feat/delete-me');
+  git('checkout', '-q', '-b', 'feat/1GR-0-delete-me');
   writeFile(path.join(localDir, 'note.txt'), 'hello\n');
   git('add', 'note.txt');
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: temp branch');
 
-  const pushNew = spawnSync('git', ['push', '-u', 'origin', 'feat/delete-me'], {
+  const pushNew = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-0-delete-me'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
   });
   assert.equal(pushNew.status, 0, `${pushNew.stdout}\n${pushNew.stderr}`);
 
-  const deletePush = spawnSync('git', ['push', 'origin', ':feat/delete-me'], {
+  const deletePush = spawnSync('git', ['push', 'origin', ':feat/1GR-0-delete-me'], {
     cwd: localDir,
     env,
     encoding: 'utf8',

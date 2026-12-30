@@ -25,3 +25,4 @@ if [[ -n "$commit_index_file" ]]; then
 else
   "$PY" scripts/check_staged_token_limits.py --tracked
 fi
+"$PY" scripts/check_ci_parity_hygiene.py --tracked

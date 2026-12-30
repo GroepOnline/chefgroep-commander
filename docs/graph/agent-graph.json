@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "a44957ebbb558bd1f18b7d765e521d127819149fa4f438524d37ec6bd5899467",
+  "input_sha256": "d94fbb5d66c5e871c1e5bf930c2ced5d3b2e153c7bf4d6d4fdb2d728900e52cd",
   "source_files": 182,
-  "test_files": 244,
+  "test_files": 245,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -707,6 +707,14 @@
       "label": "ci/failure-classes.test.mjs",
       "kind": "test",
       "source": "tests/ci/failure-classes.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/githooks-kit-v2.test.mjs",
+      "label": "ci/githooks-kit-v2.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/githooks-kit-v2.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

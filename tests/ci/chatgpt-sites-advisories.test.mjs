@@ -36,7 +36,7 @@ const RESOLVED = Object.freeze({
   ws: '8.23.1',
 });
 
-const bare = (version) => String(version).replace(/^[~^]/, '');
+const bare = (version) => String(version).replace(/^(?:>=|[~^])/, '');
 const REQUIRED_PRESENT = Object.freeze([
   'react',
   'react-dom',
@@ -66,7 +66,7 @@ test('chatgpt site manifest pins the audited-clean versions', () => {
   assert.equal(bare(manifest.dependencies.vinext), '1.4.9');
   assert.equal(bare(manifest.devDependencies.vite), RESOLVED.vite);
   for (const name of ['image-size', 'sharp', 'tinypool', 'undici', 'ws']) {
-    assert.equal(manifest.overrides?.[name], RESOLVED[name], name);
+    assert.equal(manifest.overrides?.[name], `>=${RESOLVED[name]}`, name);
   }
   assert.equal(manifest.overrides?.fflate, '^0.7.5');
   assert.equal(manifest.overrides?.['fast-uri'], '^3.1.9');
