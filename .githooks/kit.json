@@ -1,11 +1,12 @@
 {
   "kit": "groeponline/githooks-kit",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "managed_files": {
     ".githooks/commit-msg": "e125ffd96712f07402e3a77eac5cc2822f3c49bd2d07d804b45a0fb09e6a9c59",
     ".githooks/pre-commit": "5c9b0a6b2a78a4020f658daa053e5e15c1ca7258ba71ebe52b09a2f90951257f",
     ".githooks/pre-push": "80b4191267b83186ff9d0277267d65b55ba545bdc67c9f90338decd4cf7c1d5d",
     "scripts/check-conventional-commit.sh": "9e9e47638a0c5baad971c1659708faaa28eb7afb348d04b3790035464b1b73cd",
+    "scripts/check_staged_token_limits.py": "601047734fa25b5be05d2a252dd58aaef3c38b454e5e0c0c6d6bfb311b6ef3d6",
     "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
     "scripts/scan-staged-secrets.sh": "f71bf5fd23ddef89168ab9b9d8cf77932ad5b6669e693fbc9c07f9768c6f619d",
     "scripts/scan_secrets.py": "561a988968d897f83cdad50a988ee1f62b0fc1a1115cef507c9ec186b828a074",

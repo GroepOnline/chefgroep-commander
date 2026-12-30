@@ -20,3 +20,4 @@ fi
 node scripts/ci-local.mjs "${ci_local_args[@]}"
 "$PY" scripts/scan_secrets.py
 "$PY" scripts/verify_gate.py self-test
+"$PY" scripts/check_staged_token_limits.py --tracked
