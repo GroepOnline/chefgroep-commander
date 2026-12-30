@@ -110,7 +110,7 @@ impl RequestOutcome {
 pub fn run_stdio(state_path: PathBuf, device_id: String) -> io::Result<()> {
     let mut ledger = RuntimeLedger::load_or_new(state_path, &device_id)?;
     let reconcile = ledger.reconcile_native_orphans();
-    ledger.persist()?;
+    ledger.persist_if_dirty()?;
     let mut supervisor = NativeProcessSupervisor::new(&device_id, ledger);
 
     let stdout = io::stdout();

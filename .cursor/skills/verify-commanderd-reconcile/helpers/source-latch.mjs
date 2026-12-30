@@ -93,7 +93,9 @@ export function hasStartupReconcile(source) {
   const call = new RegExp(
     `^(?:let\\s+(?:mut\\s+)?[A-Za-z_]\\w*\\s*=\\s*)?${receiver}\\s*\\.\\s*reconcile_native_orphans\\s*\\(\\s*\\)$`
   );
-  const persist = new RegExp(`^${receiver}\\s*\\.\\s*persist\\s*\\(\\s*\\)\\s*\\?$`);
+  const persist = new RegExp(
+    `^${receiver}\\s*\\.\\s*persist(?:_if_dirty)?\\s*\\(\\s*\\)\\s*\\?$`
+  );
   let ledger;
   for (const statement of statements) {
     const invoked = call.exec(statement);

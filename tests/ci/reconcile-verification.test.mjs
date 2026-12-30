@@ -30,6 +30,15 @@ test('source latch follows the real startup call across receivers and formatting
     hasStartupReconcile(body("let brace = '}'; ledger.reconcile_native_orphans();")),
     true
   );
+  assert.equal(
+    hasStartupReconcile(
+      body('ledger.reconcile_native_orphans();').replace(
+        'ledger.persist()?;',
+        'ledger.persist_if_dirty()?;'
+      )
+    ),
+    true
+  );
 });
 
 test('comments, literals, other functions and conditional calls cannot satisfy startup latch', () => {
@@ -66,6 +75,24 @@ test('comments, literals, other functions and conditional calls cannot satisfy s
       body('ledger.reconcile_native_orphans();').replace(
         'ledger.persist()?;',
         'let deferred = || ledger.persist()?;'
+      )
+    ),
+    false
+  );
+  assert.equal(
+    hasStartupReconcile(
+      body('ledger.reconcile_native_orphans();').replace(
+        'ledger.persist()?;',
+        'if false { ledger.persist_if_dirty()?; }'
+      )
+    ),
+    false
+  );
+  assert.equal(
+    hasStartupReconcile(
+      body('ledger.reconcile_native_orphans();').replace(
+        'ledger.persist()?;',
+        'let deferred = || ledger.persist_if_dirty()?;'
       )
     ),
     false
