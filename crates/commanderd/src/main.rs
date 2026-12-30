@@ -79,7 +79,7 @@ fn reconcile(args: &[String]) -> Result<(), Box<dyn Error>> {
     let path = PathBuf::from(state);
     let mut ledger = RuntimeLedger::load_or_new(&path, &device_id)?;
     let summary = ledger.reconcile();
-    ledger.persist()?;
+    ledger.persist_if_dirty()?;
     let output = ReconcileOutput {
         device_id,
         state_path: path.display().to_string(),
@@ -103,7 +103,7 @@ fn run_json() -> Result<(), Box<dyn Error>> {
     let mut ledger =
         RuntimeLedger::load_or_new(PathBuf::from(&input.state_path), &input.device_id)?;
     ledger.reconcile_native_orphans();
-    ledger.persist()?;
+    ledger.persist_if_dirty()?;
     let mut supervisor = NativeProcessSupervisor::new(&input.device_id, ledger);
     let started = Instant::now();
     if input.executable.is_none() && input.command.is_empty() {
