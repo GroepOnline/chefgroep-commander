@@ -399,37 +399,24 @@ def enforce_legacy_caps_ratchet(
 
 
 def _ratchet_staged_legacy_caps(staged_caps: dict[str, int]) -> tuple[dict[str, int], bool]:
-    """Prevent staged .githooks/repo.json edits from raising caps above HEAD."""
-    raw_head = _read_git_blob_optional(f"HEAD:{REPO_CONFIG_PATH}")
-    if raw_head is None:
-        return staged_caps, False
-    _, head_caps, head_has_caps = _parse_repo_config(raw_head, f"HEAD:{REPO_CONFIG_PATH}")
-    if not head_has_caps:
-        return staged_caps, False
-    enforced: dict[str, int] = {}
-    blocked = False
-    for path, staged_cap in sorted(staged_caps.items()):
-        head_cap = head_caps.get(path)
-        if head_cap is None:
+    """Prevent staged .githooks/repo.json edits from adding or raising legacy caps above HEAD."""
+    if not staged_caps:
+        return {}, False
+    try:
+        head_commit = _verify_commit("HEAD")
+    except ValueError:
+        enforced: dict[str, int] = {}
+        blocked = False
+        for path, staged_cap in sorted(staged_caps.items()):
             if staged_cap > BLOCK_BYTES:
                 print(
                     f"token-limit: BLOCK: {path!r}: staged legacy cap {staged_cap} bytes added "
-                    "in .githooks/repo.json (absent in HEAD; new legacy caps are forbidden)",
+                    "in .githooks/repo.json (unborn HEAD; new legacy caps are forbidden)",
                     file=sys.stderr,
                 )
                 blocked = True
-            continue
-        if staged_cap > head_cap:
-            print(
-                f"token-limit: BLOCK: {path!r}: staged legacy cap raised from {head_cap} to {staged_cap} bytes "
-                f"(+{staged_cap - head_cap} bytes vs HEAD; legacy caps may only stay flat or shrink)",
-                file=sys.stderr,
-            )
-            blocked = True
-            enforced[path] = head_cap
-        else:
-            enforced[path] = staged_cap
-    return enforced, blocked
+        return enforced, blocked
+    return enforce_legacy_caps_ratchet(staged_caps, head_commit)
 
 
 def _parse_args(argv: list[str]) -> tuple[bool, str | None]:
