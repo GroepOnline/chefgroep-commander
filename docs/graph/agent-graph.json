@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "fbfd7403cb9de7c452a0ef069bfdc989328ff04ba95fd1543eec7158d6886353",
+  "input_sha256": "4dff11d0ee36b3cdf6b2c2d768f1a64123025eb52093633f971dfd9d197a664c",
   "source_files": 180,
-  "test_files": 242,
+  "test_files": 243,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -715,6 +715,14 @@
       "label": "ci/graph-staging.test.mjs",
       "kind": "test",
       "source": "tests/ci/graph-staging.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/hono-grpc-js-advisories.test.mjs",
+      "label": "ci/hono-grpc-js-advisories.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/hono-grpc-js-advisories.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
