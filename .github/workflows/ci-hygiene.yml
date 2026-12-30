@@ -238,7 +238,7 @@ jobs:
               except OSError as exc:
                   print(f"warning: could not read {py_path}: {exc}", file=sys.stderr)
                   return True
-              return bool(re.search(r"(?m)^\s*dependencies\s*=\s*\[\s*(?!\])", text)) or "[tool.poetry.dependencies]" in text
+              return bool(re.search(r"(?m)^\s*dependencies\s*=\s*\[(?!\s*\])\s*", text)) or "[tool.poetry.dependencies]" in text
 
 
           def iter_workflow_and_action_files(repo_root: Path) -> list[Path]:
