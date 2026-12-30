@@ -1,23 +1,7 @@
 #!/usr/bin/env python3
-"""Shared config-driven verify-gate ledger: turn "the gate was green" into a checked fact.
+"""Shared config-driven verify-gate ledger (`.verify-gate.json`, per-worktree `chef-verify-gate.json`).
 
-Each repository declares a `.verify-gate.json` manifest pinning:
-  * `verifier_version` and `verifier_sha256` (exact integrity pin of this script)
-  * `canonical_gate` (the command whose green run earns a tree stamp)
-  * `hook_dir` (`.githooks` or `.husky`)
-  * `stamp_mode` (`pre-commit` for fast-gate repos, `wrapper` for heavy-gate repos)
-  * `wrapper`, optional `installer`, `ci_scripts`, and `ci_workflows`
-
-The ledger lives in the worktree's git directory (`chef-verify-gate.json`), so it
-is per clone, never part of a commit, and needs no cleanup. It is an
-accountability mechanism for local automation, not a security boundary: the trust
-anchor for merged code remains the GitHub merge-gate.
-
-Commands:
-  record      record a green gate run for the currently staged tree
-  check       verify stamps for the commits a push would transfer
-  status      human-readable local status (hooks, stamps, tip)
-  self-test   wiring and integrity invariants, executed by CI workflows
+Commands: record, check, status, self-test.
 """
 from __future__ import annotations
 
@@ -27,6 +11,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -45,7 +30,7 @@ except ImportError:  # pragma: no cover - POSIX fallback
     msvcrt = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parents[1]
-VERIFY_GATE_VERSION = "2.0.0"
+VERIFY_GATE_VERSION = "2.0.1"
 MANIFEST_NAME = ".verify-gate.json"
 MANIFEST_VERSION = 1
 LEDGER_NAME = "chef-verify-gate.json"
@@ -58,6 +43,7 @@ ZERO_SHA = "0" * 40
 REF_LINE_PARTS = 4
 VALID_HOOK_DIRS = (".githooks", ".husky")
 VALID_STAMP_MODES = ("pre-commit", "wrapper")
+VALID_STAGED_CHECKS = ("standard", "chefgroep-staged-gates")
 DEFAULT_CANONICAL_GATE = "bash scripts/ci.sh"
 DEFAULT_CI_SCRIPT = "scripts/ci.sh"
 DEFAULT_WORKFLOW_FILE = ".github/workflows/validate.yml"
@@ -86,7 +72,7 @@ class GateError(RuntimeError):
     """A gate verification problem that must stop the operation."""
 
 
-# ---------------------------------------------------------------------- manifest
+# --- manifest
 
 
 def verifier_sha256() -> str:
@@ -155,6 +141,13 @@ def load_manifest(manifest_path: Path | None = None, *, require_file: bool = Fal
             if not isinstance(needle, str) or not needle.strip():
                 raise GateError(f"gate manifest {needle_key!r} must be a non-empty string")
 
+    if "staged_checks" in data and data["staged_checks"] is not None:
+        staged_checks = data["staged_checks"]
+        if staged_checks not in VALID_STAGED_CHECKS:
+            raise GateError(
+                f"gate manifest 'staged_checks' must be one of {VALID_STAGED_CHECKS}, got {staged_checks!r}"
+            )
+
     normalized = dict(data)
     normalized["canonical_gate"] = canonical_gate
     normalized["ci_scripts"] = list(ci_scripts)
@@ -211,7 +204,7 @@ def _sha256_lf(path: Path) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-# --------------------------------------------------------------------------- git
+# --- git
 
 
 def git(*args: str, cwd: Path | None = None, stdin: str | None = None) -> str:
@@ -241,7 +234,7 @@ def require_git_repo(cwd: Path | None = None) -> None:
         raise GateError(f"not a git repository: {cwd or ROOT}")
 
 
-# ------------------------------------------------------------------------ ledger
+# --- ledger
 
 
 def ledger_path(cwd: Path | None = None) -> Path:
@@ -653,7 +646,7 @@ def stamped_trees(ledger: dict) -> set[str]:
     return trees
 
 
-# --------------------------------------------------------------------- evidence
+# --- evidence
 
 
 def head_sha(cwd: Path | None = None) -> str | None:
@@ -706,7 +699,7 @@ def utc_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
 
 
-# ----------------------------------------------------------------------- record
+# --- record
 
 
 def cmd_record(args: argparse.Namespace) -> int:
@@ -758,7 +751,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
-# ------------------------------------------------------------------------ check
+# --- check
 
 
 def parse_ref_lines(raw: str) -> list[tuple[str, str, str, str]]:
@@ -907,7 +900,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0
 
 
-# ----------------------------------------------------------------------- status
+# --- status
 
 
 def hooks_active(hooks_path: str | None, cwd: Path | None = None, hook_dir: str = ".githooks") -> bool:
@@ -989,7 +982,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     return cmd_record(argparse.Namespace(manifest=getattr(args, "manifest", None), gate=gate))
 
 
-# -------------------------------------------------------------------- self-test
+# --- self-test
 
 
 def _mode_is_executable(path: Path) -> bool:
@@ -1082,7 +1075,7 @@ def _gitattributes_missing_lf_rules(
     root: Path,
     hook_dir: str = ".githooks",
 ) -> list[str] | None:
-    if not (root / ".gitattributes").exists():
+    if not (root / ".gitattributes").exists() or not _git_ls_files_z(root, ".gitattributes"):
         return None
     probe_hook = f"{hook_dir}/__verify_gate_probe__"
     probe_sh = "__verify_gate_probe__.sh"
@@ -1114,6 +1107,7 @@ def _gitattributes_missing_lf_rules(
             "-c",
             f"core.attributesfile={os.devnull}",
             "check-attr",
+            "--cached",
             "--stdin",
             "-z",
             "text",
@@ -1214,8 +1208,16 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     )
 
     wrapper_needle = manifest["wrapper_gate_needle"]
+    wrapper_ok = (
+        (_mentions(wrapper_text, wrapper_needle) and _mentions(wrapper_text, "verify_gate.py", "record"))
+        or (
+            wrapper_needle == "verify_gate.py run"
+            and _mentions(wrapper_text, "verify_gate.py", "run")
+            and not _mentions(wrapper_text, "--no-record")
+        )
+    )
     expect(
-        _mentions(wrapper_text, wrapper_needle) and _mentions(wrapper_text, "verify_gate.py", "record"),
+        wrapper_ok,
         f"{wrapper.relative_to(ROOT)} must run the gate ({wrapper_needle}) and record a stamp",
     )
 
@@ -1252,36 +1254,74 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     if manifest["hook_dir"] == ".githooks" or manifest["stamp_mode"] == "pre-commit":
         executable_paths.append(pre_commit)
 
-    commit_checker_path = ROOT / "scripts" / "check-conventional-commit.sh"
+    commit_checker = ROOT / "scripts" / "check-conventional-commit.sh"
     kit_manifest = ROOT / ".githooks" / "kit.json"
-    if commit_checker_path.exists() or (manifest["hook_dir"] == ".githooks" and kit_manifest.exists()):
-        conv_commit_wf = ROOT / ".github" / "workflows" / "conventional-commit.yml"
-        conv_commit_text = conv_commit_wf.read_text(encoding="utf-8") if conv_commit_wf.exists() else ""
-        expect(
-            conv_commit_wf.exists(),
-            "missing required workflow: .github/workflows/conventional-commit.yml",
+    is_githooks = manifest["hook_dir"] == ".githooks"
+    if commit_checker.exists() or is_githooks:
+        cc_wf = ROOT / ".github" / "workflows" / "conventional-commit.yml"
+        cc_text = cc_wf.read_text(encoding="utf-8") if cc_wf.exists() else ""
+        expect(cc_wf.exists(), "missing required workflow: .github/workflows/conventional-commit.yml")
+        cc_lines = [_strip_shell_comment(ln).strip() for ln in cc_text.splitlines()]
+        pr_t = r"['\"]?\$\{\{\s*github\.event\.pull_request\.title\s*\}\}['\"]?"
+        tvars = {
+            m.group(1)
+            for ln in cc_lines
+            if (m := re.match(rf"^([A-Za-z_]\w*)\s*:\s*{pr_t}$", ln))
+        }
+        cc_ok = any(
+            (m := re.match(r"^(?:-\s+)?(?:run:\s*)?(?:(?:ba)?sh\s+|\./)?scripts/check-conventional-commit\.sh\s+--subject\s+(.+)$", ln))
+            and (
+                re.fullmatch(pr_t, m.group(1))
+                or ((vm := re.fullmatch(r'"?\$\{?([A-Za-z_]\w*)\}?"?', m.group(1))) and vm.group(1) in tvars)
+            )
+            for ln in cc_lines
         )
         expect(
-            _mentions(conv_commit_text, "scripts/check-conventional-commit.sh"),
-            ".github/workflows/conventional-commit.yml must invoke scripts/check-conventional-commit.sh",
+            cc_ok,
+            ".github/workflows/conventional-commit.yml must invoke scripts/check-conventional-commit.sh --subject with github.event.pull_request.title",
         )
 
     kit_version: str | None = None
-    if manifest["hook_dir"] == ".githooks" and kit_manifest.exists():
+    if is_githooks:
+        kit_data: dict | None = None
+        if not kit_manifest.exists():
+            failures.append("missing required kit manifest: .githooks/kit.json")
+        else:
+            try:
+                parsed_kit = json.loads(kit_manifest.read_text(encoding="utf-8"))
+                kit_data = parsed_kit if isinstance(parsed_kit, dict) else {}
+            except (OSError, ValueError) as exc:
+                failures.append(f"invalid .githooks/kit.json: {exc}")
+                kit_data = {}
+
+        staged_checks = manifest.get("staged_checks")
+        if staged_checks is None and isinstance(kit_data, dict) and "staged_checks" in kit_data:
+            kit_staged = kit_data.get("staged_checks")
+            if kit_staged in VALID_STAGED_CHECKS:
+                staged_checks = kit_staged
+            else:
+                failures.append(
+                    f".githooks/kit.json 'staged_checks' must be one of {VALID_STAGED_CHECKS}, got {kit_staged!r}"
+                )
+        if staged_checks is None:
+            staged_checks = "standard"
+
         commit_msg = ROOT / ".githooks" / "commit-msg"
         repo_config = ROOT / ".githooks" / "repo.json"
         secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
-        commit_checker = ROOT / "scripts" / "check-conventional-commit.sh"
         token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
         tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
-        kit_required = (
-            commit_msg,
-            repo_config,
-            secret_scanner,
-            commit_checker,
-            token_checker,
-            tracked_secret_scanner,
-        )
+        if staged_checks == "chefgroep-staged-gates":
+            kit_required: tuple[Path, ...] = (commit_msg, repo_config, commit_checker)
+        else:
+            kit_required = (
+                commit_msg,
+                repo_config,
+                secret_scanner,
+                commit_checker,
+                token_checker,
+                tracked_secret_scanner,
+            )
         for path in kit_required:
             expect(path.exists(), f"missing required kit file: {path.relative_to(ROOT)}")
         if commit_msg.exists():
@@ -1290,18 +1330,24 @@ def cmd_self_test(args: argparse.Namespace) -> int:
                 _mentions(commit_msg_text, "check-conventional-commit.sh"),
                 "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh",
             )
-        expect(
-            _mentions(commit_text, "scan-staged-secrets.sh"),
-            "pre-commit must run scripts/scan-staged-secrets.sh",
-        )
-        expect(
-            _mentions(commit_text, "git diff --cached --check"),
-            "pre-commit must run git diff --cached --check",
-        )
-        expect(
-            _mentions(commit_text, "check_staged_token_limits.py"),
-            "pre-commit must run scripts/check_staged_token_limits.py",
-        )
+        if staged_checks == "chefgroep-staged-gates":
+            expect(
+                _mentions(commit_text, "chefgroep-staged-gates"),
+                "pre-commit must run chefgroep-staged-gates",
+            )
+        else:
+            expect(
+                _mentions(commit_text, "scan-staged-secrets.sh"),
+                "pre-commit must run scripts/scan-staged-secrets.sh",
+            )
+            expect(
+                _mentions(commit_text, "git diff --cached --check"),
+                "pre-commit must run git diff --cached --check",
+            )
+            expect(
+                _mentions(commit_text, "check_staged_token_limits.py"),
+                "pre-commit must run scripts/check_staged_token_limits.py",
+            )
         if repo_config.exists():
             repo_cfg = load_repo_config()
             repo_gate = repo_cfg.get("gate_command")
@@ -1315,34 +1361,31 @@ def cmd_self_test(args: argparse.Namespace) -> int:
         executable_paths.extend(
             path for path in (commit_msg, secret_scanner, commit_checker) if path.exists()
         )
-        try:
-            kit_data = json.loads(kit_manifest.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            failures.append(f"invalid .githooks/kit.json: {exc}")
-            kit_data = {}
-        managed = kit_data.get("managed_files") if isinstance(kit_data, dict) else None
-        raw_ver = kit_data.get("version") if isinstance(kit_data, dict) else None
-        expect(
-            isinstance(raw_ver, str) and bool(raw_ver),
-            ".githooks/kit.json must declare a pinned version",
-        )
-        kit_version = raw_ver if isinstance(raw_ver, str) and raw_ver else None
-        expect(
-            isinstance(managed, dict) and len(managed) >= 9,
-            ".githooks/kit.json must list managed_files checksums",
-        )
-        if isinstance(managed, dict):
-            for rel_path, expected_sha in sorted(managed.items()):
-                target = ROOT / rel_path
-                if not target.exists():
-                    failures.append(f"kit drift: missing managed file {rel_path}")
-                    continue
-                actual_file_sha = _sha256_lf(target)
-                if actual_file_sha != expected_sha:
-                    failures.append(
-                        f"kit drift: {rel_path} checksum mismatch "
-                        f"(expected {str(expected_sha)[:12]}, got {actual_file_sha[:12]})"
-                    )
+        if kit_data is not None:
+            managed = kit_data.get("managed_files")
+            raw_ver = kit_data.get("version")
+            expect(
+                isinstance(raw_ver, str) and bool(raw_ver),
+                ".githooks/kit.json must declare a pinned version",
+            )
+            kit_version = raw_ver if isinstance(raw_ver, str) and raw_ver else None
+            min_managed = 9 if staged_checks == "standard" else 5
+            expect(
+                isinstance(managed, dict) and len(managed) >= min_managed,
+                ".githooks/kit.json must list managed_files checksums",
+            )
+            if isinstance(managed, dict):
+                for rel_path, expected_sha in sorted(managed.items()):
+                    target = ROOT / rel_path
+                    if not target.exists():
+                        failures.append(f"kit drift: missing managed file {rel_path}")
+                        continue
+                    actual_file_sha = _sha256_lf(target)
+                    if actual_file_sha != expected_sha:
+                        failures.append(
+                            f"kit drift: {rel_path} checksum mismatch "
+                            f"(expected {str(expected_sha)[:12]}, got {actual_file_sha[:12]})"
+                        )
 
     for path in executable_paths:
         rel = str(path.relative_to(ROOT))
@@ -1386,7 +1429,7 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     return 0
 
 
-# ------------------------------------------------------------------------- main
+# --- main
 
 
 def build_parser() -> argparse.ArgumentParser:

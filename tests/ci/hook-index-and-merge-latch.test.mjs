@@ -62,10 +62,16 @@ function setupPreCommitFixture(t) {
   };
 
   copyRel('.gitattributes');
+  copyRel('.githooks/commit-msg', true);
+  copyRel('.githooks/kit.json');
   copyRel('.githooks/pre-commit', true);
   copyRel('.githooks/pre-push', true);
   copyRel('.githooks/repo.json');
   copyRel('.verify-gate.json');
+  copyRel('.github/workflows/conventional-commit.yml');
+  copyRel('scripts/check-conventional-commit.sh', true);
+  copyRel('scripts/scan-staged-secrets.sh', true);
+  copyRel('scripts/scan_secrets.py');
   copyRel('scripts/verify_gate.py', true);
   copyRel('scripts/verify_gate.sh', true);
   copyRel('scripts/install-hooks.sh', true);
@@ -106,7 +112,6 @@ function setupPreCommitFixture(t) {
   ]) {
     writeFile(path.join(dir, stub), 'process.exit(0);\n');
   }
-  writeFile(path.join(dir, 'scripts/scan_secrets.py'), 'import sys\nsys.exit(0)\n');
 
   // Spy ci-local.mjs records forwarded CLI args, staged files in the forwarded commit index, and GIT_* isolation.
   writeFile(
