@@ -23,6 +23,6 @@ concurrency:
 jobs:
   ui-showcase:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft != true && (github.event.action != 'edited' || github.event.changes.body != null)
-    uses: GroepOnline/design-system/.github/workflows/ui-showcase-reusable.yml@01dd0e594ff23772806eea79c68166897c8de9ff
+    uses: GroepOnline/design-system/.github/workflows/ui-showcase-reusable.yml@0f29d44701a821b56b88fb5508a25badc08d7f0e
     with:
       runner_label: chefgroep-ci-oci
