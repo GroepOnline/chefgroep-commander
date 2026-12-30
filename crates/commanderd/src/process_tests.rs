@@ -418,3 +418,29 @@ fn metadata_only_snapshot_omits_output_while_preserving_cursors_and_state() {
     assert_eq!(full_terminal.stderr, "hello-stderr");
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn wait_for_handles_unrepresentable_timeout_without_panicking() {
+    let (mut supervisor, path) = supervisor("event-max-timeout");
+    supervisor
+        .spawn(request(
+            "job_max_timeout",
+            "printf 'first\\n'; /bin/sleep 0.02; printf 'READY\\n'; /bin/sleep 5",
+        ))
+        .unwrap();
+    let result = supervisor
+        .wait_for(
+            "job_max_timeout",
+            WaitPolicy::Regex,
+            Duration::MAX,
+            Some("READY"),
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    assert_eq!(result.wait_reason, "regex");
+    assert_eq!(result.snapshot.state, RuntimeState::Running);
+    assert!(result.snapshot.stdout.contains("READY"));
+    let cancelled = supervisor.cancel("job_max_timeout").unwrap();
+    assert_eq!(cancelled.state, RuntimeState::Cancelled);
+    let _ = fs::remove_file(path);
+}

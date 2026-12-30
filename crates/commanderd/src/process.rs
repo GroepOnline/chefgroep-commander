@@ -636,7 +636,7 @@ impl NativeProcessSupervisor {
                         }
                     });
                 }
-                (Arc::clone(&job.notify), job.started + timeout)
+                (Arc::clone(&job.notify), job.started.checked_add(timeout))
             };
 
             let mut wait_duration = timeout.saturating_sub(elapsed);
@@ -649,30 +649,31 @@ impl NativeProcessSupervisor {
             let (lock, cvar) = &*notify;
             if let Ok(state) = lock.lock() {
                 if policy == WaitPolicy::Regex {
-                    if let Ok((state, _)) = cvar.wait_timeout_while(state, wait_duration, |state| {
+                    match cvar.wait_timeout_while(state, wait_duration, |state| {
                         state.exit_seq == observed_exit_seq
                             && state.output_seq == observed_output_seq
                     }) {
-                        if state.exit_seq == observed_exit_seq
-                            && state.output_seq != observed_output_seq
+                        Ok((state, _))
+                            if state.exit_seq == observed_exit_seq
+                                && state.output_seq != observed_output_seq =>
                         {
                             let now = Instant::now();
-                            if let Some(prev) = last_output_refresh {
-                                let next_allowed = prev + OUTPUT_REFRESH_CADENCE;
-                                if now < next_allowed {
-                                    let remaining_timeout = deadline.saturating_duration_since(now);
-                                    let coalesce = next_allowed
-                                        .saturating_duration_since(now)
-                                        .min(remaining_timeout);
-                                    if !coalesce.is_zero() {
-                                        let _ = cvar.wait_timeout_while(state, coalesce, |state| {
-                                            state.exit_seq == observed_exit_seq
-                                        });
-                                    }
+                            if let Some(next_allowed) = last_output_refresh
+                                .and_then(|prev| prev.checked_add(OUTPUT_REFRESH_CADENCE))
+                            {
+                                let mut coalesce = next_allowed.saturating_duration_since(now);
+                                if let Some(limit) = deadline {
+                                    coalesce = coalesce.min(limit.saturating_duration_since(now));
+                                }
+                                if !coalesce.is_zero() {
+                                    let _ = cvar.wait_timeout_while(state, coalesce, |state| {
+                                        state.exit_seq == observed_exit_seq
+                                    });
                                 }
                             }
                             last_output_refresh = Some(Instant::now());
                         }
+                        _ => {}
                     }
                 } else {
                     let _ = cvar.wait_timeout_while(state, wait_duration, |state| {
