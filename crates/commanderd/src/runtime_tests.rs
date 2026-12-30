@@ -91,7 +91,7 @@ fn native_restart_never_signals_a_historical_process_group() {
         });
     }
     let mut child = OwnedFixture(command.spawn().unwrap());
-    let pid = child.0.id() as i32;
+    let pid = i32::try_from(child.0.id()).expect("child PID must fit in i32");
     let path = test_path("native-orphan");
     let mut ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
     let mut job = running_job("job_native_orphan", pid);
