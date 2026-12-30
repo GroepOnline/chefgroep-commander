@@ -1,0 +1,548 @@
+name: CI supply-chain hygiene
+
+# NOTE: GroepOnline/chefgroep-commander is a PUBLIC repository, whereas
+# GroepOnline/.github is PRIVATE. GitHub Actions forbids public repositories
+# from calling reusable workflows in private repositories (even with
+# access_level: organization). This workflow therefore runs the exact same
+# CI supply-chain hygiene gate natively (mirroring
+# GroepOnline/.github/.github/workflows/ci-hygiene-reusable.yml) on
+# Commander's dynamic OCI runner pool.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
+
+permissions: {}
+
+concurrency:
+  group: ci-hygiene-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  ci-hygiene:
+    name: CI supply-chain hygiene
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on:
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Validate workflow SHA pins, runtime versions, runner labels, and Dependabot coverage
+        shell: bash
+        env:
+          HYGIENE_IS_PRIVATE_REPO: 'false'
+          HYGIENE_EXCLUDE_MANIFEST_DIRS: 'vendor/upstream-desktop-commander'
+          HYGIENE_CANONICAL_CHECKOUT_SHA: '3d3c42e5aac5ba805825da76410c181273ba90b1'
+          HYGIENE_CANONICAL_UI_SHOWCASE_SHA: '0f29d44701a821b56b88fb5508a25badc08d7f0e'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          #!/usr/bin/env python3
+          """Fleet CI supply-chain hygiene checker for GroepOnline repositories.
+
+          Validates:
+          1. All non-local `uses:` references in workflows and composite actions are pinned
+             to 40-char commit SHAs.
+          2. Canonical SHA pins for `actions/checkout` and `ui-showcase-reusable.yml`.
+          3. Exact `X.Y.Z` runtime pins (`node-version`, `python-version`) or valid
+             `*-version-file` references, plus a root `.node-version` file.
+          4. Private-repo runner policy (no GitHub-hosted `ubuntu-*`/`macos-*`/`windows-*`
+             runners outside explicitly allowed mirror-only workflows guarded by
+             `github.repository != '...'`).
+          5. Complete `.github/dependabot.yml` coverage for non-vendored dependency-bearing
+             `package.json`, `requirements*.txt`, and `pyproject.toml` manifests.
+
+          Stdlib-only (no PyYAML required).
+          """
+
+          from __future__ import annotations
+
+          import argparse
+          import json
+          import os
+          import re
+          import sys
+          from pathlib import Path
+          from typing import Iterable
+
+          DEFAULT_CHECKOUT_SHA = "3d3c42e5aac5ba805825da76410c181273ba90b1"
+          DEFAULT_UI_SHOWCASE_SHA = "0f29d44701a821b56b88fb5508a25badc08d7f0e"
+          UI_SHOWCASE_PREFIX = "GroepOnline/design-system/.github/workflows/ui-showcase-reusable.yml@"
+
+          SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
+          SEMVER_EXACT_RE = re.compile(r"^\d+\.\d+\.\d+$")
+          USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*['\"]?([^'\"#\s]+)['\"]?")
+          RUNTIME_KEY_RE = re.compile(
+              r"^\s*(node-version|python-version|node-version-file|python-version-file):\s*(.+?)\s*$"
+          )
+          HOSTED_RUNNER_RE = re.compile(
+              r"\b(ubuntu-(?:latest|\d+\.\d+(?:-arm)?)|macos-(?:latest|\d+)|windows-(?:latest|\d+))\b"
+          )
+          IGNORE_WALK_DIRS = frozenset(
+              {
+                  ".git",
+                  "node_modules",
+                  ".venv",
+                  "venv",
+                  "dist",
+                  "build",
+                  ".next",
+                  ".astro",
+                  "__pycache__",
+                  ".mypy_cache",
+                  ".pytest_cache",
+              }
+          )
+
+
+          def strip_inline_comment(line: str) -> str:
+              """Strip unquoted YAML inline comments."""
+              in_single = False
+              in_double = False
+              for idx, ch in enumerate(line):
+                  if ch == "'" and not in_double:
+                      in_single = not in_single
+                  elif ch == '"' and not in_single:
+                      in_double = not in_double
+                  elif ch == "#" and not in_single and not in_double:
+                      if idx == 0 or line[idx - 1].isspace():
+                          return line[:idx]
+              return line
+
+
+          def parse_csv_set(raw: str) -> set[str]:
+              """Split comma/newline separated values into a normalized set."""
+              items: set[str] = set()
+              for token in re.split(r"[\n,]+", raw or ""):
+                  cleaned = token.strip().strip("/")
+                  if cleaned:
+                      items.add(cleaned)
+              return items
+
+
+          def normalize_dir(path_str: str) -> str:
+              """Normalize a Dependabot directory path to '/' or '/a/b'."""
+              cleaned = path_str.strip().strip("'\"")
+              if not cleaned or cleaned in (".", "/"):
+                  return "/"
+              return f"/{cleaned.strip('/')}"
+
+
+          def parse_dependabot_directories(dependabot_path: Path) -> dict[str, set[str]]:
+              """Parse package-ecosystem -> set of covered directories from dependabot.yml."""
+              covered: dict[str, set[str]] = {}
+              if not dependabot_path.is_file():
+                  return covered
+
+              current_eco: str | None = None
+              in_directories = False
+              directories_indent = -1
+
+              for raw_line in dependabot_path.read_text(encoding="utf-8").splitlines():
+                  line = strip_inline_comment(raw_line).rstrip()
+                  if not line.strip():
+                      continue
+                  indent = len(line) - len(line.lstrip(" "))
+                  stripped = line.strip()
+
+                  eco_match = re.match(r"^(?:-\s+)?package-ecosystem:\s*['\"]?([A-Za-z0-9_-]+)['\"]?$", stripped)
+                  if eco_match:
+                      current_eco = eco_match.group(1).lower()
+                      covered.setdefault(current_eco, set())
+                      in_directories = False
+                      continue
+
+                  if current_eco is None:
+                      continue
+
+                  if in_directories and indent <= directories_indent and not stripped.startswith("-"):
+                      in_directories = False
+
+                  dir_single = re.match(r"^directory:\s*['\"]?([^'\"]+)['\"]?$", stripped)
+                  if dir_single:
+                      covered[current_eco].add(normalize_dir(dir_single.group(1)))
+                      in_directories = False
+                      continue
+
+                  dir_inline_list = re.match(r"^directories:\s*\[(.*)\]$", stripped)
+                  if dir_inline_list:
+                      for item in dir_inline_list.group(1).split(","):
+                          item = item.strip()
+                          if item:
+                              covered[current_eco].add(normalize_dir(item))
+                      in_directories = False
+                      continue
+
+                  if re.match(r"^directories:\s*$", stripped):
+                      in_directories = True
+                      directories_indent = indent
+                      continue
+
+                  if in_directories and stripped.startswith("-"):
+                      val = stripped[1:].strip()
+                      if val:
+                          covered[current_eco].add(normalize_dir(val))
+
+              return covered
+
+
+          def package_json_has_dependencies(pkg_path: Path) -> bool:
+              """Return True if package.json declares any non-empty dependency map."""
+              try:
+                  data = json.loads(pkg_path.read_text(encoding="utf-8"))
+              except (OSError, json.JSONDecodeError) as exc:
+                  print(f"warning: could not parse {pkg_path}: {exc}", file=sys.stderr)
+                  return True
+              if not isinstance(data, dict):
+                  return False
+              for key in ("dependencies", "devDependencies", "optionalDependencies"):
+                  val = data.get(key)
+                  if isinstance(val, dict) and len(val) > 0:
+                      return True
+              return False
+
+
+          def requirements_txt_has_packages(req_path: Path) -> bool:
+              """Return True if a requirements*.txt file declares at least one package."""
+              try:
+                  lines = req_path.read_text(encoding="utf-8").splitlines()
+              except OSError as exc:
+                  print(f"warning: could not read {req_path}: {exc}", file=sys.stderr)
+                  return True
+              for raw in lines:
+                  stripped = raw.strip()
+                  if not stripped or stripped.startswith("#") or stripped.startswith("-r ") or stripped.startswith("--"):
+                      continue
+                  return True
+              return False
+
+
+          def pyproject_has_dependencies(py_path: Path) -> bool:
+              """Return True if pyproject.toml declares project or poetry dependencies."""
+              try:
+                  text = py_path.read_text(encoding="utf-8")
+              except OSError as exc:
+                  print(f"warning: could not read {py_path}: {exc}", file=sys.stderr)
+                  return True
+              return bool(re.search(r"(?m)^\s*dependencies\s*=\s*\[(?!\s*\])\s*", text)) or "[tool.poetry.dependencies]" in text
+
+
+          def iter_workflow_and_action_files(repo_root: Path) -> list[Path]:
+              """Collect all workflow files and composite action files."""
+              files: list[Path] = []
+              wf_dir = repo_root / ".github" / "workflows"
+              if wf_dir.is_dir():
+                  for ext in ("*.yml", "*.yaml"):
+                      files.extend(sorted(wf_dir.glob(ext)))
+              actions_dir = repo_root / ".github" / "actions"
+              if actions_dir.is_dir():
+                  for pattern in ("*/action.yml", "*/action.yaml"):
+                      files.extend(sorted(actions_dir.glob(pattern)))
+              return sorted(set(files))
+
+
+          def check_uses_and_runtime_pins(
+              repo_root: Path,
+              yaml_files: Iterable[Path],
+              canonical_checkout_sha: str,
+              canonical_ui_showcase_sha: str,
+          ) -> list[str]:
+              """Validate action SHA pins, canonical pins, and exact runtime version pins."""
+              errors: list[str] = []
+
+              root_node_version = repo_root / ".node-version"
+              if not root_node_version.is_file():
+                  errors.append("missing root .node-version file (expected exact X.Y.Z Node version)")
+              else:
+                  val = root_node_version.read_text(encoding="utf-8").strip()
+                  if not SEMVER_EXACT_RE.match(val):
+                      errors.append(f".node-version must contain an exact X.Y.Z version (found {val!r})")
+
+              for path in yaml_files:
+                  rel = path.relative_to(repo_root).as_posix()
+                  lines = path.read_text(encoding="utf-8").splitlines()
+                  for lineno, raw_line in enumerate(lines, 1):
+                      line = strip_inline_comment(raw_line)
+                      if not line.strip():
+                          continue
+
+                      uses_match = USES_RE.match(line)
+                      if uses_match:
+                          ref = uses_match.group(1)
+                          if not ref.startswith("./") and not ref.startswith("docker://"):
+                              if "@" not in ref:
+                                  errors.append(f"{rel}:{lineno}: unpinned action/workflow reference '{ref}' (pin to a 40-char commit SHA)")
+                              else:
+                                  target, rev = ref.rsplit("@", 1)
+                                  if not SHA40_RE.match(rev):
+                                      errors.append(f"{rel}:{lineno}: non-SHA pin '{ref}' (pin to a 40-char commit SHA)")
+                                  elif target == "actions/checkout" and canonical_checkout_sha and rev != canonical_checkout_sha:
+                                      errors.append(
+                                          f"{rel}:{lineno}: stale actions/checkout SHA '{rev}' "
+                                          f"(expected canonical '{canonical_checkout_sha}')"
+                                      )
+                                  elif (
+                                      ref.startswith(UI_SHOWCASE_PREFIX)
+                                      and canonical_ui_showcase_sha
+                                      and rev != canonical_ui_showcase_sha
+                                  ):
+                                      errors.append(
+                                          f"{rel}:{lineno}: stale ui-showcase-reusable.yml SHA '{rev}' "
+                                          f"(expected canonical '{canonical_ui_showcase_sha}')"
+                                      )
+
+                      rt_match = RUNTIME_KEY_RE.match(line)
+                      if rt_match:
+                          key, raw_val = rt_match.group(1), rt_match.group(2).strip()
+                          val = raw_val.strip("'\"")
+                          if rel.startswith(".github/actions/") and val.startswith("\x24{{") and val.endswith("}}"):
+                              continue
+                          if key.endswith("-file"):
+                              target_file = repo_root / val
+                              if not target_file.is_file():
+                                  errors.append(f"{rel}:{lineno}: {key} references missing file '{val}'")
+                              else:
+                                  file_ver = target_file.read_text(encoding="utf-8").strip()
+                                  if not SEMVER_EXACT_RE.match(file_ver):
+                                      errors.append(
+                                          f"{rel}:{lineno}: {key} target '{val}' must contain exact X.Y.Z version (found {file_ver!r})"
+                                      )
+                          else:
+                              if not SEMVER_EXACT_RE.match(val):
+                                  errors.append(
+                                      f"{rel}:{lineno}: floating {key} '{val}' "
+                                      f"(use an exact X.Y.Z version or {key}-file)"
+                                  )
+
+              return errors
+
+
+          def check_private_repo_runners(
+              repo_root: Path,
+              is_private_repo: bool,
+              allowed_hosted_runner_workflows: set[str],
+          ) -> list[str]:
+              """Ensure private repos do not run on GitHub-hosted runners."""
+              if not is_private_repo:
+                  return []
+              errors: list[str] = []
+              wf_dir = repo_root / ".github" / "workflows"
+              if not wf_dir.is_dir():
+                  return errors
+
+              for ext in ("*.yml", "*.yaml"):
+                  for wf_path in sorted(wf_dir.glob(ext)):
+                      rel = wf_path.relative_to(repo_root).as_posix()
+                      text = wf_path.read_text(encoding="utf-8")
+                      lines = text.splitlines()
+                      for lineno, raw_line in enumerate(lines, 1):
+                          line = strip_inline_comment(raw_line)
+                          if "runs-on:" not in line:
+                              continue
+                          hosted = HOSTED_RUNNER_RE.search(line)
+                          if not hosted:
+                              continue
+                          if wf_path.name in allowed_hosted_runner_workflows:
+                              if "github.repository !=" not in text:
+                                  errors.append(
+                                      f"{rel}:{lineno}: allowed hosted-runner workflow '{wf_path.name}' "
+                                      f"must guard against running in the private upstream repo via 'github.repository !='"
+                                  )
+                              continue
+                          errors.append(
+                              f"{rel}:{lineno}: private-repo workflow uses GitHub-hosted runner '{hosted.group(1)}' "
+                              f"(use an approved self-hosted runner such as chefgroep-ci-oci or chefgroep-nl-deploy)"
+                          )
+              return errors
+
+
+          def is_excluded_dir(rel_dir: str, exclude_dirs: set[str]) -> bool:
+              """Return True if rel_dir matches or is inside any excluded directory."""
+              norm = rel_dir.strip("/")
+              for ex in exclude_dirs:
+                  if norm == ex or norm.startswith(f"{ex}/"):
+                      return True
+              return False
+
+
+          def check_dependabot_coverage(repo_root: Path, exclude_manifest_dirs: set[str]) -> list[str]:
+              """Verify all non-vendored dependency-bearing npm and Python manifests are in dependabot.yml."""
+              errors: list[str] = []
+              dependabot_path = repo_root / ".github" / "dependabot.yml"
+              if not dependabot_path.is_file():
+                  return ["missing .github/dependabot.yml"]
+
+              covered = parse_dependabot_directories(dependabot_path)
+              npm_dirs = covered.get("npm", set())
+              pip_dirs = covered.get("pip", set())
+
+              for dirpath, dirnames, filenames in os.walk(repo_root):
+                  dirnames[:] = sorted(d for d in dirnames if d not in IGNORE_WALK_DIRS)
+                  rel_dir = Path(dirpath).relative_to(repo_root).as_posix()
+                  if rel_dir == ".":
+                      rel_dir = ""
+                  if rel_dir and is_excluded_dir(rel_dir, exclude_manifest_dirs):
+                      dirnames[:] = []
+                      continue
+
+                  norm_dir = normalize_dir(rel_dir)
+
+                  if "package.json" in filenames:
+                      pkg_path = Path(dirpath) / "package.json"
+                      if package_json_has_dependencies(pkg_path) and norm_dir not in npm_dirs:
+                          manifest_rel = pkg_path.relative_to(repo_root).as_posix()
+                          errors.append(
+                              f"{manifest_rel}: npm manifest directory '{norm_dir}' is not covered in .github/dependabot.yml "
+                              f"(add '{norm_dir}' under package-ecosystem: npm or add to exclude_manifest_dirs)"
+                          )
+
+                  has_pip_manifest = False
+                  pip_sample = ""
+                  for fn in sorted(filenames):
+                      if fn.startswith("requirements") and fn.endswith(".txt"):
+                          req_path = Path(dirpath) / fn
+                          if requirements_txt_has_packages(req_path):
+                              has_pip_manifest = True
+                              pip_sample = req_path.relative_to(repo_root).as_posix()
+                              break
+                      if fn == "pyproject.toml":
+                          py_path = Path(dirpath) / fn
+                          if pyproject_has_dependencies(py_path):
+                              has_pip_manifest = True
+                              pip_sample = py_path.relative_to(repo_root).as_posix()
+                              break
+
+                  if has_pip_manifest and norm_dir not in pip_dirs:
+                      errors.append(
+                          f"{pip_sample}: Python manifest directory '{norm_dir}' is not covered in .github/dependabot.yml "
+                          f"(add '{norm_dir}' under package-ecosystem: pip or add to exclude_manifest_dirs)"
+                      )
+
+              return errors
+
+
+          def audit_repository(
+              repo_root: Path,
+              *,
+              is_private_repo: bool = True,
+              allowed_hosted_runner_workflows: set[str] | None = None,
+              exclude_manifest_dirs: set[str] | None = None,
+              canonical_checkout_sha: str = DEFAULT_CHECKOUT_SHA,
+              canonical_ui_showcase_sha: str = DEFAULT_UI_SHOWCASE_SHA,
+          ) -> list[str]:
+              """Run all CI supply-chain hygiene checks and return a list of violations."""
+              yaml_files = iter_workflow_and_action_files(repo_root)
+              violations: list[str] = []
+              violations.extend(
+                  check_uses_and_runtime_pins(
+                      repo_root,
+                      yaml_files,
+                      canonical_checkout_sha,
+                      canonical_ui_showcase_sha,
+                  )
+              )
+              violations.extend(
+                  check_private_repo_runners(
+                      repo_root,
+                      is_private_repo,
+                      allowed_hosted_runner_workflows or set(),
+                  )
+              )
+              violations.extend(check_dependabot_coverage(repo_root, exclude_manifest_dirs or set()))
+              return violations
+
+
+          def build_parser() -> argparse.ArgumentParser:
+              parser = argparse.ArgumentParser(description="Validate GroepOnline CI supply-chain hygiene.")
+              parser.add_argument("--repo-root", default=".", help="Path to repository root (default: .)")
+              parser.add_argument(
+                  "--is-private-repo",
+                  default=os.environ.get("HYGIENE_IS_PRIVATE_REPO", "true"),
+                  help="Whether the repository is private (true/false)",
+              )
+              parser.add_argument(
+                  "--allowed-hosted-runner-workflows",
+                  default=os.environ.get("HYGIENE_ALLOWED_HOSTED_RUNNER_WORKFLOWS", ""),
+                  help="Comma/newline-separated workflow filenames allowed to keep guarded hosted runners",
+              )
+              parser.add_argument(
+                  "--exclude-manifest-dirs",
+                  default=os.environ.get("HYGIENE_EXCLUDE_MANIFEST_DIRS", ""),
+                  help="Comma/newline-separated relative directories excluded from Dependabot manifest checks",
+              )
+              parser.add_argument(
+                  "--canonical-checkout-sha",
+                  default=os.environ.get("HYGIENE_CANONICAL_CHECKOUT_SHA", DEFAULT_CHECKOUT_SHA),
+                  help="Expected 40-char SHA for actions/checkout",
+              )
+              parser.add_argument(
+                  "--canonical-ui-showcase-sha",
+                  default=os.environ.get("HYGIENE_CANONICAL_UI_SHOWCASE_SHA", DEFAULT_UI_SHOWCASE_SHA),
+                  help="Expected 40-char SHA for GroepOnline/design-system ui-showcase-reusable.yml",
+              )
+              return parser
+
+
+          def write_step_summary(repo_name: str, violations: list[str]) -> None:
+              summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "").strip()
+              if not summary_path:
+                  return
+              lines = [
+                  f"### CI hygiene gate: {'failed' if violations else 'passed'} (`{repo_name}`)",
+                  "",
+              ]
+              if not violations:
+                  lines.append("All workflow SHA pins, canonical SHAs, exact runtime pins, runner policies, and Dependabot manifest coverage checks passed.")
+              else:
+                  lines.append(f"Found {len(violations)} CI hygiene violation(s):")
+                  lines.append("")
+                  for err in violations:
+                      lines.append(f"- {err}")
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+
+
+          def main(argv: list[str] | None = None) -> int:
+              args = build_parser().parse_args(argv)
+              repo_root = Path(args.repo_root).resolve()
+              is_private = str(args.is_private_repo).strip().lower() in ("true", "1", "yes")
+              allowed_hosted = parse_csv_set(args.allowed_hosted_runner_workflows)
+              exclude_dirs = parse_csv_set(args.exclude_manifest_dirs)
+
+              violations = audit_repository(
+                  repo_root,
+                  is_private_repo=is_private,
+                  allowed_hosted_runner_workflows=allowed_hosted,
+                  exclude_manifest_dirs=exclude_dirs,
+                  canonical_checkout_sha=args.canonical_checkout_sha.strip(),
+                  canonical_ui_showcase_sha=args.canonical_ui_showcase_sha.strip(),
+              )
+              write_step_summary(repo_root.name, violations)
+
+              if violations:
+                  print(f"ci-hygiene: FAILED with {len(violations)} violation(s):", file=sys.stderr)
+                  for err in violations:
+                      print(f"  - {err}", file=sys.stderr)
+                  return 1
+
+              print(f"ci-hygiene: OK ({repo_root.name})")
+              return 0
+
+
+          if __name__ == "__main__":
+              raise SystemExit(main())
+          PY
