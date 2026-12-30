@@ -122,13 +122,26 @@ with tempfile.TemporaryDirectory() as tmp:
         "#!/usr/bin/env bash\\nset -euo pipefail\\nchefgroep-staged-gates staged\\n"
         "python3 scripts/verify_gate.py run --no-record\\nexec python3 scripts/verify_gate.py record\\n"
     )
-    for bogus in ("echo chefgroep-staged-gates", "echo chefgroep-staged-gates staged", 'TOOL="chefgroep-staged-gates staged"'):
+    for bogus in (
+        "echo chefgroep-staged-gates",
+        "echo chefgroep-staged-gates staged",
+        'TOOL="chefgroep-staged-gates staged"',
+        "chefgroep-staged-gates staged || true",
+        "true || chefgroep-staged-gates staged",
+        "if chefgroep-staged-gates staged || true; then",
+    ):
         pc3.write_text(orig3.replace("chefgroep-staged-gates staged", bogus), encoding="utf-8")
         kit3["managed_files"][".githooks/pre-commit"] = sha256_lf(pc3)
         (repo3 / ".githooks" / "kit.json").write_text(json.dumps(kit3) + "\\n", encoding="utf-8")
         res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo3, capture_output=True, text=True)
         assert res.returncode == 1 and "chefgroep-staged-gates" in res.stderr, (bogus, res.stderr)
-    for valid in ("exec chefgroep-staged-gates staged", "pnpm exec chefgroep-staged-gates staged", "npx --no-install chefgroep-staged-gates staged"):
+    for valid in (
+        "exec chefgroep-staged-gates staged",
+        "pnpm exec chefgroep-staged-gates staged",
+        "npx --no-install chefgroep-staged-gates staged",
+        "chefgroep-staged-gates staged || exit 1",
+        "if chefgroep-staged-gates staged; then",
+    ):
         pc3.write_text(orig3.replace("chefgroep-staged-gates staged", valid), encoding="utf-8")
         kit3["managed_files"][".githooks/pre-commit"] = sha256_lf(pc3)
         (repo3 / ".githooks" / "kit.json").write_text(json.dumps(kit3) + "\\n", encoding="utf-8")
@@ -205,7 +218,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for p in procs:
             out, err = p.communicate(timeout=15)
             assert p.returncode == 0, out + err
-    except subprocess.TimeoutExpired:
+    except BaseException:
         for p in procs:
             if p.poll() is None:
                 p.kill()

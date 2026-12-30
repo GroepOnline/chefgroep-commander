@@ -1284,8 +1284,8 @@ _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _STAGED_GATES_BINS = frozenset({"chefgroep-staged-gates", "chefgroep-staged-gates.mjs"})
 
 
-def _split_shell_commands(line: str) -> list[list[str]]:
-    """Split an active shell line into tokenized simple commands."""
+def _split_shell_commands_with_ops(line: str) -> list[tuple[list[str], str | None, str | None]]:
+    """Split an active shell line into (tokens, prev_op, next_op) tuples."""
     try:
         lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
         lexer.whitespace_split = True
@@ -1293,6 +1293,7 @@ def _split_shell_commands(line: str) -> list[list[str]]:
     except ValueError:
         return []
     commands: list[list[str]] = []
+    ops: list[str] = []
     current: list[str] = []
     for tok in raw_tokens:
         if tok not in (";", "&&", "||", "&", "|"):
@@ -1300,15 +1301,23 @@ def _split_shell_commands(line: str) -> list[list[str]]:
             continue
         if current:
             commands.append(current)
+            ops.append(tok)
             current = []
     if current:
         commands.append(current)
-    return commands
+    result: list[tuple[list[str], str | None, str | None]] = []
+    for idx, cmd in enumerate(commands):
+        prev_op = ops[idx - 1] if idx > 0 else None
+        next_op = ops[idx] if idx < len(ops) else None
+        result.append((cmd, prev_op, next_op))
+    return result
 
 
 def _strip_cmd_prefixes(tokens: list[str]) -> list[str]:
-    """Strip leading env assignments and exec/command/env wrappers."""
+    """Strip leading shell keyword `if`, env assignments, and exec/command/env wrappers."""
     idx = 0
+    if tokens and tokens[0] == "if":
+        idx = 1
     while idx < len(tokens):
         tok = tokens[idx]
         if _ENV_ASSIGN_RE.match(tok) or tok in ("exec", "command", "env"):
@@ -1316,6 +1325,51 @@ def _strip_cmd_prefixes(tokens: list[str]) -> list[str]:
             continue
         break
     return tokens[idx:]
+
+
+def _cmd_uses_exec(tokens: list[str]) -> bool:
+    for tok in tokens:
+        if _ENV_ASSIGN_RE.match(tok):
+            continue
+        return tok == "exec"
+    return False
+
+
+def _shebang_sets_errexit(first_line: str) -> bool:
+    if not first_line.startswith("#!"):
+        return False
+    parts = first_line[2:].split()
+    return any(p.startswith("-") and not p.startswith("--") and "e" in p[1:] for p in parts[1:])
+
+
+def _update_errexit(cmd: list[str], errexit: bool) -> bool:
+    if not cmd or cmd[0] != "set":
+        return errexit
+    idx = 1
+    while idx < len(cmd):
+        arg = cmd[idx]
+        if arg == "--":
+            break
+        if arg in ("-o", "+o") and idx + 1 < len(cmd):
+            if cmd[idx + 1] == "errexit":
+                errexit = arg == "-o"
+            idx += 2
+            continue
+        if arg.startswith("-") and not arg.startswith("--") and "e" in arg[1:]:
+            errexit = True
+        elif arg.startswith("+") and "e" in arg[1:]:
+            errexit = False
+        idx += 1
+    return errexit
+
+
+def _is_nonzero_exit_cmd(cmd: list[str]) -> bool:
+    if len(cmd) != 2 or cmd[0] not in ("exit", "return"):
+        return False
+    code = cmd[1]
+    if code in ("$?", "${?}"):
+        return True
+    return code.isdigit() and int(code) != 0
 
 
 def _first_positional(args: list[str]) -> tuple[int, str] | None:
@@ -1358,14 +1412,39 @@ def _cmd_invokes_staged_gates(tokens: list[str]) -> bool:
     return False
 
 
+def _staged_gates_cmd_enforced(
+    items: list[tuple[list[str], str | None, str | None]],
+    idx: int,
+    errexit: bool,
+) -> bool:
+    cmd, prev_op, next_op = items[idx]
+    if not _cmd_invokes_staged_gates(cmd):
+        return False
+    if prev_op in ("||", "&&"):
+        return False
+    if next_op in ("&", "|", "&&"):
+        return False
+    if next_op == "||":
+        next_cmd = items[idx + 1][0] if idx + 1 < len(items) else []
+        return _is_nonzero_exit_cmd(next_cmd)
+    if _cmd_uses_exec(cmd):
+        return True
+    return errexit
+
+
 def _invokes_staged_gates(text: str) -> bool:
-    """Return True iff the hook script actively invokes `chefgroep-staged-gates staged`."""
-    for line in text.splitlines():
+    """Return True iff the hook script unconditionally runs `chefgroep-staged-gates staged` and propagates failure."""
+    lines = text.splitlines()
+    errexit = _shebang_sets_errexit(lines[0]) if lines else False
+    for line in lines:
         active = _strip_shell_comment(line).strip()
         if not active:
             continue
-        if any(_cmd_invokes_staged_gates(cmd) for cmd in _split_shell_commands(active)):
-            return True
+        items = _split_shell_commands_with_ops(active)
+        for idx, (cmd, _prev_op, _next_op) in enumerate(items):
+            errexit = _update_errexit(cmd, errexit)
+            if _staged_gates_cmd_enforced(items, idx, errexit):
+                return True
     return False
 
 
