@@ -1,4 +1,6 @@
-use crate::process::{NativeProcessSupervisor, ProcessSnapshot, SpawnRequest};
+use crate::process::{
+    wait_for_child_exit_nowait, NativeProcessSupervisor, ProcessSnapshot, SpawnRequest,
+};
 use crate::runtime::{NativeOrphanSummary, RuntimeLedger, RuntimeSnapshot, RuntimeState};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -108,7 +110,7 @@ impl RequestOutcome {
 pub fn run_stdio(state_path: PathBuf, device_id: String) -> io::Result<()> {
     let mut ledger = RuntimeLedger::load_or_new(state_path, &device_id)?;
     let reconcile = ledger.reconcile_native_orphans();
-    ledger.persist()?;
+    ledger.persist_if_dirty()?;
     let mut supervisor = NativeProcessSupervisor::new(&device_id, ledger);
 
     let stdout = io::stdout();
@@ -221,34 +223,6 @@ fn spawn_exit_watcher(job_id: String, pid: i32, tx: Sender<LoopEvent>) {
         let _ = tx.send(LoopEvent::ChildExited { job_id });
     });
 }
-
-#[cfg(unix)]
-fn wait_for_child_exit_nowait(pid: i32) {
-    if pid <= 0 {
-        return;
-    }
-    loop {
-        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
-        let rc = unsafe {
-            libc::waitid(
-                libc::P_PID,
-                pid as libc::id_t,
-                &mut info,
-                libc::WEXITED | libc::WNOWAIT,
-            )
-        };
-        if rc == 0 {
-            return;
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
-            return;
-        }
-    }
-}
-
-#[cfg(not(unix))]
-fn wait_for_child_exit_nowait(_pid: i32) {}
 
 fn handle_request(
     supervisor: &mut NativeProcessSupervisor,

@@ -239,3 +239,159 @@ fn shutdown_acknowledgement_ends_the_protocol_before_the_next_request() {
     ));
     client.finish();
 }
+
+#[test]
+fn clean_reconcile_and_supervise_startups_skip_writing_ledger() {
+    let dir = Directory(std::env::temp_dir().join(format!(
+        "commanderd-clean-startup-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    fs::create_dir(&dir.0).unwrap();
+    let missing_path = dir.0.join("missing-runtime.json");
+
+    // Clean reconcile on a non-existent ledger must not create the file.
+    let output = Command::new(env!("CARGO_BIN_EXE_commanderd"))
+        .args(["reconcile", "--state"])
+        .arg(&missing_path)
+        .args(["--device", "dev_quarantine"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "reconcile failed: {output:?}");
+    assert!(
+        !missing_path.exists(),
+        "clean reconcile unexpectedly created ledger file"
+    );
+
+    // Clean supervise-json on a non-existent ledger must not create the file.
+    let mut client = Client::start(&missing_path);
+    let ready = client.read();
+    assert_eq!(ready["event"], "ready");
+    assert_eq!(ready["reconcile"]["jobs_lost"], 0);
+    assert_eq!(ready["reconcile"]["cleanup_pending"], 0);
+    assert!(
+        !missing_path.exists(),
+        "clean supervise-json unexpectedly created ledger file"
+    );
+    let shutdown = client.request(json!({"id": 1, "action": "shutdown"}));
+    assert_eq!(shutdown["ok"], true);
+    client.finish();
+    assert!(!missing_path.exists());
+
+    // Clean existing ledger (compact JSON without trailing newline) must remain
+    // byte-for-byte untouched across reconcile and supervise-json startups.
+    let clean_path = dir.0.join("clean-runtime.json");
+    let compact_bytes = serde_json::to_vec(&json!({
+        "schema_version": chefgroep_commander_protocol::SCHEMA_VERSION,
+        "device_id": "dev_quarantine",
+        "sessions": [],
+        "jobs": [{
+            "job_id": "done_job",
+            "session_id": "ses",
+            "pid": 12345,
+            "pgid": 12345,
+            "state": "exited",
+            "exit_code": 0,
+            "signal": null,
+            "runtime_owner": "commanderd",
+            "reason": null,
+            "updated_at_ms": 1
+        }],
+        "tasks": []
+    }))
+    .unwrap();
+    fs::write(&clean_path, &compact_bytes).unwrap();
+
+    let output = Command::new(env!("CARGO_BIN_EXE_commanderd"))
+        .args(["reconcile", "--state"])
+        .arg(&clean_path)
+        .args(["--device", "dev_quarantine"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        fs::read(&clean_path).unwrap(),
+        compact_bytes,
+        "clean reconcile rewrote an already-clean ledger"
+    );
+
+    let mut client = Client::start(&clean_path);
+    assert_eq!(client.read()["event"], "ready");
+    assert_eq!(
+        fs::read(&clean_path).unwrap(),
+        compact_bytes,
+        "clean supervise-json rewrote an already-clean ledger"
+    );
+    let shutdown = client.request(json!({"id": 2, "action": "shutdown"}));
+    assert_eq!(shutdown["ok"], true);
+    client.finish();
+    assert_eq!(fs::read(&clean_path).unwrap(), compact_bytes);
+}
+
+#[test]
+fn legacy_lost_upgrade_persists_before_ready_event() {
+    let dir = Directory(std::env::temp_dir().join(format!(
+        "commanderd-legacy-upgrade-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    )));
+    fs::create_dir(&dir.0).unwrap();
+    let path = dir.0.join("runtime.json");
+    let legacy = json!({
+        "schema_version": chefgroep_commander_protocol::SCHEMA_VERSION,
+        "device_id": "dev_quarantine",
+        "sessions": [],
+        "jobs": [{
+            "job_id": "legacy_lost",
+            "session_id": "ses",
+            "pid": 99999,
+            "pgid": 99999,
+            "state": "lost",
+            "exit_code": null,
+            "signal": null,
+            "runtime_owner": "commanderd",
+            "reason": "native_owner_restart_not_reattachable",
+            "updated_at_ms": 1
+        }],
+        "tasks": []
+    });
+    fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+
+    let mut client = Client::start(&path);
+    let ready = client.read();
+    assert_eq!(ready["event"], "ready");
+    assert_eq!(ready["reconcile"]["jobs_lost"], 0);
+    assert_eq!(ready["reconcile"]["cleanup_pending"], 1);
+
+    // Upgraded quarantine must already be persisted to disk at the ready boundary.
+    let persisted = RuntimeLedger::load_or_new(&path, "dev_quarantine").unwrap();
+    assert!(persisted.snapshot().jobs[0].cleanup_pending);
+    assert_eq!(
+        persisted.snapshot().jobs[0].reason.as_deref(),
+        Some("native_owner_restart_cleanup_unverified")
+    );
+
+    let spawned = client.request(json!({
+        "id": 1,
+        "action": "spawn",
+        "session_id": "ses",
+        "job_id": "blocked_job",
+        "executable": "/bin/true",
+        "cwd": dir.0
+    }));
+    assert_eq!(spawned["ok"], false);
+    assert!(spawned["error"]
+        .as_str()
+        .unwrap()
+        .starts_with("native_cleanup_pending:"));
+
+    let shutdown = client.request(json!({"id": 2, "action": "shutdown"}));
+    assert_eq!(shutdown["ok"], true);
+    client.finish();
+}

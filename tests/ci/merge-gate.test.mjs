@@ -500,17 +500,15 @@ test('first-party workflows pin third-party actions to immutable commits', () =>
   }
 });
 
-test('checkout stays on extraheader auth so symlink workspaces can fetch', () => {
-  // actions/checkout@v5.1.0. v6+ stores the token behind includeIf.gitdir, which
-  // does not match when the runner _work directory is a symlink.
-  const extraheaderCheckout = 'fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09';
+test('checkout stays pinned to canonical v7.0.1 SHA across core workflows', () => {
+  const canonicalCheckout = '3d3c42e5aac5ba805825da76410c181273ba90b1';
   for (const source of [workflow, artifactWorkflow]) {
     const checkouts = [...source.matchAll(/actions\/checkout@([0-9a-f]{40})/g)].map(
       (match) => match[1]
     );
     assert.ok(checkouts.length > 0);
     for (const sha of checkouts) {
-      assert.equal(sha, extraheaderCheckout);
+      assert.equal(sha, canonicalCheckout);
     }
   }
 });

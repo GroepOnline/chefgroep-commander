@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 function cleanGitEnv(extra = {}) {
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', ...extra };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null' };
   for (const key of [
     'GIT_DIR',
     'GIT_WORK_TREE',
@@ -20,10 +20,12 @@ function cleanGitEnv(extra = {}) {
     'GIT_PREFIX',
     'GIT_QUARANTINE_PATH',
     'CHEF_COMMIT_INDEX_FILE',
+    'CI',
+    'BASE_SHA',
   ]) {
     delete env[key];
   }
-  return env;
+  return { ...env, ...extra };
 }
 
 function writeFile(filePath, content) {
@@ -62,14 +64,22 @@ function setupPreCommitFixture(t) {
   };
 
   copyRel('.gitattributes');
+  copyRel('.githooks/commit-msg', true);
+  copyRel('.githooks/kit.json');
   copyRel('.githooks/pre-commit', true);
   copyRel('.githooks/pre-push', true);
   copyRel('.githooks/repo.json');
   copyRel('.verify-gate.json');
+  copyRel('.github/workflows/conventional-commit.yml');
+  copyRel('scripts/check-conventional-commit.sh', true);
+  copyRel('scripts/scan-staged-secrets.sh', true);
+  copyRel('scripts/scan_secrets.py');
   copyRel('scripts/verify_gate.py', true);
   copyRel('scripts/verify_gate.sh', true);
   copyRel('scripts/install-hooks.sh', true);
   copyRel('scripts/check_staged_token_limits.py');
+  copyRel('scripts/check_ci_parity_hygiene.py', true);
+  copyRel('scripts/check-linear-linkage-local.sh', true);
   copyRel('scripts/ci-local.sh', true);
   copyRel('scripts/check-merge-integrity.mjs', true);
 
@@ -106,7 +116,6 @@ function setupPreCommitFixture(t) {
   ]) {
     writeFile(path.join(dir, stub), 'process.exit(0);\n');
   }
-  writeFile(path.join(dir, 'scripts/scan_secrets.py'), 'import sys\nsys.exit(0)\n');
 
   // Spy ci-local.mjs records forwarded CLI args, staged files in the forwarded commit index, and GIT_* isolation.
   writeFile(
@@ -199,6 +208,49 @@ test('git commit --only forwards the temporary commit index to ci-local.mjs and 
   });
 });
 
+test('ci-local.sh --tracked uses CHEF_COMMIT_INDEX_FILE and ignores unrelated oversized files in .git/index', (t) => {
+  const { dir, git, env } = setupPreCommitFixture(t);
+
+  // Stage an unrelated oversized (>30KB) file A in .git/index, then modify small file B.
+  writeFile(
+    path.join(dir, 'packages/files/src/a.js'),
+    `export const big = '${'x'.repeat(35_000)}';\n`
+  );
+  git('add', 'packages/files/src/a.js');
+  writeFile(path.join(dir, 'packages/gateway/src/b.mjs'), 'export const b = 2;\n');
+
+  // 1. Direct ci-local.sh with CHEF_COMMIT_INDEX_FILE pointing to a temp index (HEAD + small B) must exit 0.
+  const tempIndex = path.join(dir, '.git', 'index.partial-test');
+  const tempEnv = { ...env, GIT_INDEX_FILE: tempIndex };
+  execFileSync('git', ['read-tree', 'HEAD'], { cwd: dir, env: tempEnv });
+  execFileSync('git', ['add', 'packages/gateway/src/b.mjs'], { cwd: dir, env: tempEnv });
+  const ciRes = spawnSync('bash', ['scripts/ci-local.sh'], {
+    cwd: dir,
+    env: { ...env, CHEF_COMMIT_INDEX_FILE: tempIndex },
+    encoding: 'utf8',
+  });
+  assert.equal(
+    ciRes.status,
+    0,
+    `ci-local.sh with CHEF_COMMIT_INDEX_FILE must ignore unrelated oversized file in .git/index:\n${ciRes.stdout}\n${ciRes.stderr}`
+  );
+  assert.match(ciRes.stdout, /token-limit: checked \d+ tracked authored files, 0 over limit/);
+
+  // 2. Real git commit --only must pass the token-limit gate (not block on unrelated staged file A).
+  const commitRes = spawnSync(
+    'git',
+    ['commit', '-q', '--only', 'packages/gateway/src/b.mjs', '-m', 'feat: update b only'],
+    {
+      cwd: dir,
+      env,
+      encoding: 'utf8',
+    }
+  );
+  const combined = `${commitRes.stdout}\n${commitRes.stderr}`;
+  assert.match(combined, /token-limit: checked \d+ tracked authored files, 0 over limit/);
+  assert.doesNotMatch(combined, /token-limit: BLOCK/);
+});
+
 test('git commit -a forwards the temporary commit index to ci-local.mjs and stamps the verified tree', (t) => {
   const { dir, git, env, traceFile } = setupPreCommitFixture(t);
 
@@ -282,6 +334,7 @@ function setupPrePushFixture(t) {
     ['.githooks/pre-push', true],
     ['.verify-gate.json', false],
     ['scripts/verify_gate.py', true],
+    ['scripts/check-linear-linkage-local.sh', true],
     ['scripts/check-merge-integrity.mjs', true],
   ]) {
     const dst = path.join(localDir, rel);
@@ -311,13 +364,13 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
   const { localDir, git, env, stampCurrentTree } = setupPrePushFixture(t);
 
   // Create and push a feature branch carrying a change to app.txt.
-  git('checkout', '-q', '-b', 'feat/latch');
+  git('checkout', '-q', '-b', 'feat/1GR-0-latch');
   writeFile(path.join(localDir, 'app.txt'), 'feature-change\n');
   git('add', 'app.txt');
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: change app');
 
-  const firstPush = spawnSync('git', ['push', '-u', 'origin', 'feat/latch'], {
+  const firstPush = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-0-latch'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
@@ -335,7 +388,7 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: unrelated rewrite');
 
-  const secondPush = spawnSync('git', ['push', '--force', 'origin', 'feat/latch'], {
+  const secondPush = spawnSync('git', ['push', '--force', 'origin', 'feat/1GR-0-latch'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
@@ -347,20 +400,20 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
 test('pre-push allows branch deletion without failing merge-integrity on all-zero local SHA', (t) => {
   const { localDir, git, env, stampCurrentTree } = setupPrePushFixture(t);
 
-  git('checkout', '-q', '-b', 'feat/delete-me');
+  git('checkout', '-q', '-b', 'feat/1GR-0-delete-me');
   writeFile(path.join(localDir, 'note.txt'), 'hello\n');
   git('add', 'note.txt');
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: temp branch');
 
-  const pushNew = spawnSync('git', ['push', '-u', 'origin', 'feat/delete-me'], {
+  const pushNew = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-0-delete-me'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
   });
   assert.equal(pushNew.status, 0, `${pushNew.stdout}\n${pushNew.stderr}`);
 
-  const deletePush = spawnSync('git', ['push', 'origin', ':feat/delete-me'], {
+  const deletePush = spawnSync('git', ['push', 'origin', ':feat/1GR-0-delete-me'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
