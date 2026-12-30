@@ -13,6 +13,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -171,15 +172,20 @@ def load_repo_config(root: Path | None = None) -> dict:
     return data
 
 
-def canonical_gate(root: Path | None = None) -> str:
+def canonical_gate(
+    root: Path | None = None,
+    manifest_path: Path | None = None,
+) -> str:
+    if manifest_path is not None:
+        return load_manifest(manifest_path, require_file=True)["canonical_gate"].strip()
+    base = root or ROOT
+    default_manifest = base / MANIFEST_NAME
+    if default_manifest.exists():
+        return load_manifest(default_manifest)["canonical_gate"].strip()
     cfg = load_repo_config(root)
     gate = cfg.get("gate_command")
     if isinstance(gate, str) and gate.strip():
         return gate.strip()
-    base = root or ROOT
-    if (base / MANIFEST_NAME).exists():
-        manifest = load_manifest(base / MANIFEST_NAME)
-        return manifest["canonical_gate"]
     return DEFAULT_CANONICAL_GATE
 
 
@@ -704,18 +710,21 @@ def utc_now() -> str:
 
 def cmd_record(args: argparse.Namespace) -> int:
     require_git_repo()
-    manifest = load_manifest(Path(args.manifest) if args.manifest else None)
-    canonical_gate = manifest["canonical_gate"].strip()
-    gate_cmd = args.gate.strip() if args.gate is not None else canonical_gate
+    manifest_arg = getattr(args, "manifest", None)
+    manifest_path = Path(manifest_arg) if manifest_arg else None
+    expected_gate = (
+        canonical_gate(manifest_path=manifest_path) if manifest_path is not None else canonical_gate()
+    )
+    gate_cmd = args.gate.strip() if args.gate is not None else expected_gate
 
     path = ledger_path()
     # A stamp is only meaningful for the gate this repository defines. Without
     # this, `record --gate true` would mint evidence for a command that proves
     # nothing.
-    if gate_cmd != canonical_gate:
+    if gate_cmd != expected_gate:
         raise GateError(
             f"refusing to record a non-canonical gate command: {gate_cmd!r}\n"
-            f"  expected: {canonical_gate}"
+            f"  expected: {expected_gate}"
         )
     # The stamp certifies the tree the next commit will have (the index), but the
     # gate just ran against the worktree. If they differ (partial `git add`, or an
@@ -958,13 +967,18 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_gate_command(_args: argparse.Namespace) -> int:
-    print(canonical_gate())
+def cmd_gate_command(args: argparse.Namespace) -> int:
+    manifest_arg = getattr(args, "manifest", None)
+    manifest_path = Path(manifest_arg) if manifest_arg else None
+    gate = canonical_gate(manifest_path=manifest_path) if manifest_path is not None else canonical_gate()
+    print(gate)
     return 0
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    gate = canonical_gate()
+    manifest_arg = getattr(args, "manifest", None)
+    manifest_path = Path(manifest_arg) if manifest_arg else None
+    gate = canonical_gate(manifest_path=manifest_path) if manifest_path is not None else canonical_gate()
     argv = ALLOWED_GATE_COMMANDS.get(gate)
     if argv is None:
         allowed = ", ".join(sorted(ALLOWED_GATE_COMMANDS))
@@ -979,7 +993,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         return proc.returncode
     if getattr(args, "no_record", False):
         return 0
-    return cmd_record(argparse.Namespace(manifest=getattr(args, "manifest", None), gate=gate))
+    return cmd_record(argparse.Namespace(manifest=manifest_arg, gate=gate))
 
 
 # --- self-test
@@ -1193,7 +1207,7 @@ def _check_ci_parity(
     for workflow_path in ci_workflows:
         workflow_text = workflow_path.read_text(encoding="utf-8")
         wf_has_self_test = _mentions(workflow_text, "verify_gate.py self-test") or (
-            "verify-githooks-kit.yml" in workflow_text
+            _mentions(workflow_text, "verify-githooks-kit.yml")
             and _mentions(reusable_text, "verify_gate.py self-test")
         )
         if not wf_has_self_test:
@@ -1257,10 +1271,99 @@ def _resolve_staged_checks(
     return "standard"
 
 
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_STAGED_GATES_BINS = frozenset({"chefgroep-staged-gates", "chefgroep-staged-gates.mjs"})
+
+
+def _split_shell_commands(line: str) -> list[list[str]]:
+    """Split an active shell line into tokenized simple commands."""
+    try:
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
+        lexer.whitespace_split = True
+        raw_tokens = list(lexer)
+    except ValueError:
+        return []
+    commands: list[list[str]] = []
+    current: list[str] = []
+    for tok in raw_tokens:
+        if tok not in (";", "&&", "||", "&", "|"):
+            current.append(tok)
+            continue
+        if current:
+            commands.append(current)
+            current = []
+    if current:
+        commands.append(current)
+    return commands
+
+
+def _strip_cmd_prefixes(tokens: list[str]) -> list[str]:
+    """Strip leading env assignments and exec/command/env wrappers."""
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if _ENV_ASSIGN_RE.match(tok) or tok in ("exec", "command", "env"):
+            idx += 1
+            continue
+        break
+    return tokens[idx:]
+
+
+def _first_positional(args: list[str]) -> tuple[int, str] | None:
+    for idx, arg in enumerate(args):
+        if not arg.startswith("-"):
+            return idx, arg
+    return None
+
+
+def _cmd_invokes_staged_gates(tokens: list[str]) -> bool:
+    """Return True iff a tokenized simple command invokes chefgroep-staged-gates staged."""
+    cmd_tokens = _strip_cmd_prefixes(tokens)
+    if len(cmd_tokens) < 2:
+        return False
+    exe = cmd_tokens[0].rsplit("/", 1)[-1]
+    args = cmd_tokens[1:]
+    if exe in _STAGED_GATES_BINS:
+        return "staged" in args
+    if exe == "node":
+        pos = _first_positional(args)
+        if pos is None or any(flag in ("-e", "--eval", "-p", "--print") for flag in args[: pos[0]]):
+            return False
+        idx, script = pos
+        return script.rsplit("/", 1)[-1] in _STAGED_GATES_BINS and "staged" in args[idx + 1 :]
+    if exe == "npx":
+        pos = _first_positional(args)
+        if pos is None:
+            return False
+        idx, pkg = pos
+        return pkg in ("chefgroep-staged-gates", "@groeponline/staged-gates") and "staged" in args[idx + 1 :]
+    if exe == "pnpm":
+        pos = _first_positional(args)
+        if pos is None:
+            return False
+        idx, sub = pos
+        rest = args[idx + 1 :]
+        if sub == "exec":
+            return _cmd_invokes_staged_gates(rest)
+        return sub in ("chefgroep-staged-gates", "@groeponline/staged-gates") and "staged" in rest
+    return False
+
+
+def _invokes_staged_gates(text: str) -> bool:
+    """Return True iff the hook script actively invokes `chefgroep-staged-gates staged`."""
+    for line in text.splitlines():
+        active = _strip_shell_comment(line).strip()
+        if not active:
+            continue
+        if any(_cmd_invokes_staged_gates(cmd) for cmd in _split_shell_commands(active)):
+            return True
+    return False
+
+
 def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: list[str]) -> None:
     if staged_checks == "chefgroep-staged-gates":
-        if not _mentions(commit_text, "chefgroep-staged-gates"):
-            failures.append("pre-commit must run chefgroep-staged-gates")
+        if not _invokes_staged_gates(commit_text):
+            failures.append("pre-commit must invoke chefgroep-staged-gates staged")
         return
     for needle, label in (
         ("scan-staged-secrets.sh", "scripts/scan-staged-secrets.sh"),
@@ -1503,6 +1606,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     run_cmd = sub.add_parser("run", help="run the canonical local merge-gate and stamp the staged tree on success")
+    run_cmd.add_argument("--manifest", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     run_cmd.add_argument(
         "--no-record",
         action="store_true",
@@ -1511,6 +1615,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_cmd.set_defaults(func=cmd_run)
 
     record = sub.add_parser("record", help="stamp the currently staged tree after a green gate run")
+    record.add_argument("--manifest", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
     record.add_argument("--gate", default=None, help="gate command that produced the stamp (defaults to manifest canonical_gate)")
     record.set_defaults(func=cmd_record)
 

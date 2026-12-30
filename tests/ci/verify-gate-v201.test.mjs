@@ -116,6 +116,56 @@ with tempfile.TemporaryDirectory() as tmp:
     (repo3 / ".githooks" / "kit.json").write_text(json.dumps(kit3) + "\\n", encoding="utf-8")
     bad3 = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo3, capture_output=True, text=True)
     assert bad3.returncode == 1 and "chefgroep-staged-gates" in bad3.stderr, bad3.stderr
+
+    # 4. Non-executing chefgroep-staged-gates mentions must fail while real invocations pass
+    orig3 = (
+        "#!/usr/bin/env bash\\nset -euo pipefail\\nchefgroep-staged-gates staged\\n"
+        "python3 scripts/verify_gate.py run --no-record\\nexec python3 scripts/verify_gate.py record\\n"
+    )
+    for bogus in ("echo chefgroep-staged-gates", "echo chefgroep-staged-gates staged", 'TOOL="chefgroep-staged-gates staged"'):
+        pc3.write_text(orig3.replace("chefgroep-staged-gates staged", bogus), encoding="utf-8")
+        kit3["managed_files"][".githooks/pre-commit"] = sha256_lf(pc3)
+        (repo3 / ".githooks" / "kit.json").write_text(json.dumps(kit3) + "\\n", encoding="utf-8")
+        res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo3, capture_output=True, text=True)
+        assert res.returncode == 1 and "chefgroep-staged-gates" in res.stderr, (bogus, res.stderr)
+    for valid in ("exec chefgroep-staged-gates staged", "pnpm exec chefgroep-staged-gates staged", "npx --no-install chefgroep-staged-gates staged"):
+        pc3.write_text(orig3.replace("chefgroep-staged-gates staged", valid), encoding="utf-8")
+        kit3["managed_files"][".githooks/pre-commit"] = sha256_lf(pc3)
+        (repo3 / ".githooks" / "kit.json").write_text(json.dumps(kit3) + "\\n", encoding="utf-8")
+        res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo3, capture_output=True, text=True)
+        assert res.returncode == 0, (valid, res.stdout + res.stderr)
+
+    # 5. Commented-out verify-githooks-kit.yml reusable workflow must fail self-test
+    repo5 = make_repo(pathlib.Path(tmp), "repo5", "standard")
+    (repo5 / ".github" / "workflows" / "verify-githooks-kit.yml").write_text(
+        "name: Kit\\njobs:\\n  k:\\n    steps:\\n      - run: python3 scripts/verify_gate.py self-test\\n",
+        encoding="utf-8",
+    )
+    ci5 = repo5 / ".github" / "workflows" / "ci.yml"
+    ci5.write_text("name: CI\\njobs:\\n  kit:\\n    uses: ./.github/workflows/verify-githooks-kit.yml\\n", encoding="utf-8")
+    ok5 = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo5, capture_output=True, text=True)
+    assert ok5.returncode == 0, ok5.stdout + ok5.stderr
+    ci5.write_text("name: CI\\njobs:\\n  kit:\\n    # uses: ./.github/workflows/verify-githooks-kit.yml\\n    steps:\\n      - run: echo ok\\n", encoding="utf-8")
+    bad5 = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo5, capture_output=True, text=True)
+    assert bad5.returncode == 1 and ".github/workflows/ci.yml" in bad5.stderr, bad5.stderr
+
+    # 6. cmd_run and cmd_record align on manifest canonical_gate even when repo.json differs or --manifest is passed
+    repo6 = make_repo(pathlib.Path(tmp), "repo6", "standard")
+    (repo6 / "scripts" / "ci.sh").write_text("#!/usr/bin/env bash\\nexit 0\\n", encoding="utf-8")
+    (repo6 / "scripts" / "ci.sh").chmod(0o755)
+    (repo6 / "scripts" / "ci-local.sh").write_text("#!/usr/bin/env bash\\nexit 0\\n", encoding="utf-8")
+    (repo6 / "scripts" / "ci-local.sh").chmod(0o755)
+    (repo6 / ".githooks" / "repo.json").write_text(json.dumps({"gate_command": "bash scripts/ci.sh"}) + "\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo6, check=True)
+    run6 = subprocess.run(["python3", "scripts/verify_gate.py", "run"], cwd=repo6, capture_output=True, text=True)
+    assert run6.returncode == 0 and "bash scripts/ci-local.sh" in run6.stdout, run6.stdout + run6.stderr
+    alt = json.loads((repo6 / ".verify-gate.json").read_text(encoding="utf-8"))
+    alt["canonical_gate"] = "bash scripts/ci.sh"
+    alt_path = repo6 / ".verify-gate-alt.json"
+    alt_path.write_text(json.dumps(alt) + "\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "-A"], cwd=repo6, check=True)
+    run6_alt = subprocess.run(["python3", "scripts/verify_gate.py", "--manifest", str(alt_path), "run"], cwd=repo6, capture_output=True, text=True)
+    assert run6_alt.returncode == 0 and "bash scripts/ci.sh" in run6_alt.stdout, run6_alt.stdout + run6_alt.stderr
 `);
 });
 
@@ -151,9 +201,17 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.Popen(["python3", "-c", worker, t], cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         for t in trees
     ]
-    for p in procs:
-        out, err = p.communicate(timeout=15)
-        assert p.returncode == 0, out + err
+    try:
+        for p in procs:
+            out, err = p.communicate(timeout=15)
+            assert p.returncode == 0, out + err
+    except subprocess.TimeoutExpired:
+        for p in procs:
+            if p.poll() is None:
+                p.kill()
+        for p in procs:
+            p.communicate()
+        raise
 
     git_dir = pathlib.Path(subprocess.check_output(["git", "rev-parse", "--absolute-git-dir"], cwd=repo, text=True).strip())
     ledger = json.loads((git_dir / "chef-verify-gate.json").read_text(encoding="utf-8"))
