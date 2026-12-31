@@ -19,9 +19,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ZERO_SHA = '0'.repeat(40);
 export const VALID_PROFILES = Object.freeze(['full', 'all', 'prepush', 'quality', 'security']);
 export const PINNED_VERSIONS = Object.freeze({
-  actionlint: '1.7.11',
+  actionlint: '1.7.12',
   gitleaks: '8.24.2',
-  zizmor: '0.10.0',
+  zizmor: '1.33.1',
   cargoAudit: '0.23.0',
   auditNpm: '12.2.3',
 });
@@ -488,7 +488,11 @@ export function buildChecks(
     },
     {
       cls: 'security/zizmor',
-      cmd: ['zizmor', '--no-online-audits', ...workflowFiles],
+      cmd: ['zizmor', '--offline', '--no-progress', ...workflowFiles],
+    },
+    {
+      cls: 'security/workflow-policy',
+      cmd: ['python3', 'scripts/lint_workflow_policy.py', '--check'],
     },
   ];
 

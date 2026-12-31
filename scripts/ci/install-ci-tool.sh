@@ -19,16 +19,21 @@ fetch() {
 }
 
 install_actionlint() {
-  local version=1.7.11 archive tmp
-  archive="actionlint_${version}_linux_amd64.tar.gz"
+  local version=1.7.12 archive tmp arch checksum asset_id
+  case "$(uname -m)" in
+    x86_64) arch=amd64; checksum=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8; asset_id=384924896 ;;
+    aarch64 | arm64) arch=arm64; checksum=325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6; asset_id=384924897 ;;
+    *) echo 'unsupported actionlint tool architecture' >&2; return 1 ;;
+  esac
+  archive="actionlint_${version}_linux_${arch}.tar.gz"
   tmp="$(mktemp -d)"
   fetch "https://github.com/rhysd/actionlint/releases/download/v${version}/${archive}" \
-    "$tmp/$archive" 900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a \
-    'https://api.github.com/repos/rhysd/actionlint/releases/assets/355827683'
+    "$tmp/$archive" "$checksum" \
+    "https://api.github.com/repos/rhysd/actionlint/releases/assets/${asset_id}"
   tar -xzf "$tmp/$archive" -C "$tmp" actionlint
   install -m 0755 "$tmp/actionlint" "$BIN_DIR/actionlint"
   rm -rf "$tmp"
-  [[ "$("$BIN_DIR/actionlint" -version | head -n1)" == 1.7.11 ]]
+  [[ "$("$BIN_DIR/actionlint" -version | head -n1)" == "$version" ]]
 }
 
 install_gitleaks() {
@@ -45,25 +50,21 @@ install_gitleaks() {
 }
 
 install_zizmor() {
-  local wheel tmp
-  wheel="zizmor-0.10.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+  local version=1.33.1 archive tmp target checksum asset_id
+  case "$(uname -m)" in
+    x86_64) target=x86_64-unknown-linux-gnu; checksum=3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43; asset_id=780655958 ;;
+    aarch64 | arm64) target=aarch64-unknown-linux-gnu; checksum=aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35; asset_id=780655950 ;;
+    *) echo 'unsupported zizmor tool architecture' >&2; return 1 ;;
+  esac
+  archive="zizmor-${target}.tar.gz"
   tmp="$(mktemp -d)"
-  fetch "https://files.pythonhosted.org/packages/d3/b3/8768f5bcdaaaf48dd9e250400926cae30b02bddd1f5e294fda5d65e79da8/${wheel}" \
-    "$tmp/$wheel" 01743f434d8dacd3d4009999e92ddf2952c2138bfc10ab2eb1e2e592f31cb0a2
-  python3 - "$tmp/$wheel" "$BIN_DIR/zizmor" <<'PY'
-import os
-import sys
-import zipfile
-wheel, output = sys.argv[1:]
-member = 'zizmor-0.10.0.data/scripts/zizmor'
-with zipfile.ZipFile(wheel) as archive:
-    payload = archive.read(member)
-with open(output, 'wb') as handle:
-    handle.write(payload)
-os.chmod(output, 0o755)
-PY
+  fetch "https://github.com/zizmorcore/zizmor/releases/download/v${version}/${archive}" \
+    "$tmp/$archive" "$checksum" \
+    "https://api.github.com/repos/zizmorcore/zizmor/releases/assets/${asset_id}"
+  tar -xzf "$tmp/$archive" -C "$tmp" zizmor
+  install -m 0755 "$tmp/zizmor" "$BIN_DIR/zizmor"
   rm -rf "$tmp"
-  [[ "$("$BIN_DIR/zizmor" --version)" == 'zizmor 0.10.0' ]]
+  [[ "$("$BIN_DIR/zizmor" --version)" == "zizmor ${version}" ]]
 }
 
 install_jq() {
