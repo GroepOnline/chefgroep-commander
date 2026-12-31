@@ -29,8 +29,15 @@ DEFAULT_SECURITY_GATE_WORKFLOWS = frozenset({
     "verify-githooks-kit.yml",
 })
 
-SECRETS_EXPR_RE = re.compile(r"\bsecrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\s*\[)")
-CHECKOUT_RE = re.compile(r"\buses:\s*['\"]?actions/checkout@")
+SECRETS_EXPR_RE = re.compile(
+    r"(?:"
+    r"(?<!\.)\bsecrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\s*\[)"
+    r"|\btojson\s*\(\s*secrets\b"
+    r"|\$\{\{[^}]*(?<!\.)\bsecrets\b"
+    r")",
+    re.IGNORECASE,
+)
+CHECKOUT_RE = re.compile(r"\buses:\s*['\"]?actions/checkout@", re.IGNORECASE)
 TEST_STEP_RE = re.compile(
     r"(?:"
     r"\bpytest\b|"
@@ -46,7 +53,7 @@ TEST_STEP_RE = re.compile(
     r")"
 )
 CONTINUE_ON_ERROR_RE = re.compile(
-    r"^\s*(?:-\s+)?continue-on-error:\s*(?P<value>.+?)\s*$",
+    r"^\s*(?:-\s+)?['\"]?continue-on-error['\"]?\s*:\s*(?P<value>.+?)\s*$",
     re.IGNORECASE,
 )
 JOB_KEY_RE = re.compile(r"^(\s+)([A-Za-z0-9_-]+):\s*$")
@@ -95,7 +102,11 @@ def _strip_comment(line: str) -> str:
     in_single = False
     in_double = False
     for idx, ch in enumerate(line):
-        if ch == "'" and not in_double:
+        if (
+            ch == "'"
+            and not in_double
+            and (in_single or idx == 0 or line[idx - 1].isspace() or line[idx - 1] in ":,[{(")
+        ):
             in_single = not in_single
         elif ch == '"' and not in_single:
             in_double = not in_double
