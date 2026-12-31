@@ -400,3 +400,125 @@ test('recordJob does not call synchronous fs.fsyncSync on the hot path', async (
     await fs.rm(persistDir, { recursive: true, force: true });
   }
 });
+
+test('dispose() during an in-flight async write never lets an older snapshot overwrite the newest ledger state', async (t) => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-inflight-'));
+  try {
+    const ledgerErrors = [];
+    const ledger = new RuntimeLedgerAdapter({
+      device_id: 'dev_inflight',
+      persistDir,
+      onError: (err) => ledgerErrors.push(err),
+    });
+
+    const originalWriteFile = fs.writeFile;
+    let signalWriteStarted;
+    const writeStarted = new Promise((resolve) => {
+      signalWriteStarted = resolve;
+    });
+    let releaseWrite;
+    const writeReleased = new Promise((resolve) => {
+      releaseWrite = resolve;
+    });
+    let pausedOnce = false;
+
+    t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
+      if (!pausedOnce && String(filePath).includes('runtime.json.tmp-')) {
+        pausedOnce = true;
+        signalWriteStarted();
+        await writeReleased;
+      }
+      return originalWriteFile.call(fs, filePath, data, options);
+    });
+
+    // Queue an initial running state whose async flush pauses inside fsp.writeFile.
+    ledger.recordJob({
+      job_id: 'job_race',
+      session_id: 'ses_race',
+      state: 'running',
+    });
+    await writeStarted;
+
+    // While the older async write is in flight, record a newer terminal state and dispose().
+    ledger.recordJob(
+      {
+        job_id: 'job_race',
+        session_id: 'ses_race',
+        state: 'cancelled',
+      },
+      'supervisor_dispose'
+    );
+    ledger.dispose();
+
+    // Release the superseded async write and let its promise settle.
+    releaseWrite();
+    await ledger.flush();
+
+    const saved = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
+    const job = saved.jobs.find((entry) => entry.job_id === 'job_race');
+    assert.equal(job?.state, 'cancelled');
+    assert.equal(job?.reason, 'supervisor_dispose');
+    assert.deepEqual(ledgerErrors, []);
+
+    const remainingFiles = await fs.readdir(persistDir);
+    assert.deepEqual(remainingFiles, ['runtime.json']);
+  } finally {
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('async flush serializes atomic rename synchronously so dispose() cannot race with an in-flight rename', async (t) => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-rename-race-'));
+  try {
+    const ledgerErrors = [];
+    const ledger = new RuntimeLedgerAdapter({
+      device_id: 'dev_rename_race',
+      persistDir,
+      onError: (err) => ledgerErrors.push(err),
+    });
+
+    const originalRename = fs.rename;
+    const renameSpy = t.mock.method(fs, 'rename', async (src, dest) => {
+      // If _writeAtomicAsync used await fsp.rename, a synchronous dispose()
+      // interleaved here would be overwritten when originalRename completes.
+      ledger.recordJob(
+        {
+          job_id: 'job_rename_race',
+          session_id: 'ses_rename_race',
+          state: 'cancelled',
+        },
+        'supervisor_dispose'
+      );
+      ledger.dispose();
+      return originalRename.call(fs, src, dest);
+    });
+
+    ledger.recordJob({
+      job_id: 'job_rename_race',
+      session_id: 'ses_rename_race',
+      state: 'running',
+    });
+    await ledger.flush();
+
+    assert.equal(renameSpy.mock.callCount(), 0);
+
+    // Subsequent dispose() after the serialized rename persists the newest state cleanly.
+    ledger.recordJob(
+      {
+        job_id: 'job_rename_race',
+        session_id: 'ses_rename_race',
+        state: 'cancelled',
+      },
+      'supervisor_dispose'
+    );
+    ledger.dispose();
+
+    const saved = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
+    const job = saved.jobs.find((entry) => entry.job_id === 'job_rename_race');
+    assert.equal(job?.state, 'cancelled');
+    assert.equal(job?.reason, 'supervisor_dispose');
+    assert.deepEqual(ledgerErrors, []);
+  } finally {
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});

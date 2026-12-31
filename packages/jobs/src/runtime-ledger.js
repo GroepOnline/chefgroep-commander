@@ -261,31 +261,38 @@ export class RuntimeLedgerAdapter {
 
   async _drainAsync() {
     while (this._hasPending() && !this._disposed) {
+      const gen = this._generation;
       const batchSessions = this._pendingSessions;
       const batchJobs = this._pendingJobs;
       const batchTasks = this._pendingTasks;
       this._pendingSessions = new Map();
       this._pendingJobs = new Map();
       this._pendingTasks = new Map();
-      this._inFlightBatch = {
+      const inFlight = {
         sessions: batchSessions,
         jobs: batchJobs,
         tasks: batchTasks,
       };
+      this._inFlightBatch = inFlight;
       try {
-        await this._flushBatchAsync(batchSessions, batchJobs, batchTasks);
-        this._lastFlushError = null;
+        await this._flushBatchAsync(batchSessions, batchJobs, batchTasks, gen);
+        if (!this._disposed && this._generation === gen) {
+          this._lastFlushError = null;
+        }
       } catch (err) {
-        this._restoreBatch(batchSessions, batchJobs, batchTasks);
-        throw err;
+        if (!this._disposed && this._generation === gen) {
+          this._restoreBatch(batchSessions, batchJobs, batchTasks);
+          throw err;
+        }
       } finally {
-        this._inFlightBatch = null;
+        if (this._inFlightBatch === inFlight) {
+          this._inFlightBatch = null;
+        }
       }
     }
   }
 
-  async _flushBatchAsync(batchSessions, batchJobs, batchTasks) {
-    const gen = this._generation;
+  async _flushBatchAsync(batchSessions, batchJobs, batchTasks, gen = this._generation) {
     const diskState = await this._loadAsync();
     if (this._disposed || this._generation !== gen) return;
 
@@ -312,11 +319,14 @@ export class RuntimeLedgerAdapter {
         });
         return;
       }
-      await fsp.rename(tmp, this.file);
+      // Synchronous rename serializes atomically with flushSync()/dispose()
+      // so an in-flight async flush cannot overwrite a newer sync snapshot.
+      fs.renameSync(tmp, this.file);
     } catch (err) {
       await fsp.unlink(tmp).catch(() => {
         // Best-effort cleanup on failed write/rename.
       });
+      if (this._disposed || this._generation !== gen) return;
       throw err;
     }
     if (this._disposed || this._generation !== gen) return;
