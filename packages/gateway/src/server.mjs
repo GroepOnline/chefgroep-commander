@@ -47,6 +47,7 @@ import {
 import { ServiceControlError, SystemdServiceController } from './service-control.mjs';
 import { probeNativeCommanderd, runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
 import { readGatewayReleaseIdentity } from './release-identity.mjs';
+import { SERVER_CARD_PATH, gatewayCapabilities, handleServerCardRequest } from './server-card.mjs';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
 import { CommanderdClient } from '../../jobs/src/commanderd-client.js';
 import { Policy, PolicyDeniedError } from '../../policy/src/index.js';
@@ -1168,10 +1169,7 @@ export function createGateway(options) {
     if (method === 'initialize') {
       return jsonRpcResult(id, {
         protocolVersion: negotiateMcpProtocolVersion(params?.protocolVersion),
-        capabilities: {
-          tools: { listChanged: false },
-          ...(appSurface ? { resources: { listChanged: false } } : {}),
-        },
+        capabilities: gatewayCapabilities(appSurface),
         serverInfo: {
           name: 'chefgroep-commander-gateway',
           version: releaseIdentity?.version ?? '0.0.0',
@@ -1485,7 +1483,10 @@ export function createGateway(options) {
                 })
               : await hopRouter.forward(addr.device_id, msg);
           // The remote challenge belongs to the gateway hop, not the local caller.
-          if (forwarded?.result?.isError === true && forwarded.result._meta?.['mcp/www_authenticate']) {
+          if (
+            forwarded?.result?.isError === true &&
+            forwarded.result._meta?.['mcp/www_authenticate']
+          ) {
             return jsonRpcError(id, -32002, 'Remote device unavailable', {
               code: 'REMOTE_DEVICE_UNAVAILABLE',
             });
@@ -2246,6 +2247,20 @@ export function createGateway(options) {
       return;
     }
 
+    if (url.pathname === SERVER_CARD_PATH) {
+      handleServerCardRequest(req, res, {
+        headers,
+        resolveEndpoint: () => protectedResourceUrl(req),
+        releaseIdentity,
+        appSurface,
+        oauth,
+        authorizationServer,
+        bearerToken,
+        authConfigured,
+      });
+      return;
+    }
+
     if (operatorWeb) {
       const handled = await operatorWeb.handle(req, res, url, {
         host,
@@ -2442,7 +2457,11 @@ export function createGateway(options) {
     }
 
     if (runtimeClosing) {
-      res.writeHead(503, { ...headers, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.writeHead(503, {
+        ...headers,
+        'Content-Type': 'application/json',
+        'Cache-Control': 'no-store',
+      });
       res.end(JSON.stringify({ error: 'Gateway is shutting down', code: 'GATEWAY_CLOSING' }));
       return;
     }

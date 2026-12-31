@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import http from 'node:http';
+import os from 'node:os';
+import test from 'node:test';
+import { SUPPORTED_MCP_PROTOCOL_VERSIONS } from '../../packages/gateway/src/mcp-version.mjs';
+import { OAUTH_SCOPES } from '../../packages/gateway/src/oauth.mjs';
+import { createGateway } from '../../packages/gateway/src/server.mjs';
+import {
+  MCP_APP_MIME_TYPE,
+  SERVER_CARD_PATH,
+  buildGatewayServerCard,
+  gatewayCapabilities,
+} from '../../packages/gateway/src/server-card.mjs';
+
+const BEARER_TOKEN = 'server-card-secret-token-value';
+const SERVICE_TOKEN = crypto.randomBytes(24).toString('base64url');
+const OAUTH_RESOURCE = 'https://commander.example/mcp';
+const OAUTH_ISSUER = 'https://identity.example';
+
+function rawRequest({ port, method = 'GET', path = SERVER_CARD_PATH, headers = {} }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        method,
+        path,
+        headers,
+        setHost: false,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          resolve({
+            status: res.statusCode,
+            headers: res.headers,
+            text: Buffer.concat(chunks).toString('utf8'),
+          });
+        });
+      }
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+test('gatewayCapabilities includes MCP Apps extension only when appSurface is active', () => {
+  assert.deepEqual(gatewayCapabilities(null), {
+    tools: { listChanged: false },
+  });
+  assert.deepEqual(gatewayCapabilities({}), {
+    tools: { listChanged: false },
+    resources: { listChanged: false },
+    extensions: {
+      'io.modelcontextprotocol/ui': {
+        mimeTypes: [MCP_APP_MIME_TYPE],
+      },
+    },
+  });
+});
+
+test('buildGatewayServerCard reflects live capabilities and authentication modes', () => {
+  const endpoint = 'https://commander.example/mcp';
+  const anonymous = buildGatewayServerCard({
+    endpoint,
+    releaseIdentity: { version: '1.2.3' },
+    appSurface: null,
+    oauth: null,
+    authorizationServer: null,
+    bearerToken: null,
+    authConfigured: false,
+  });
+  assert.equal(anonymous.schemaVersion, '1.0');
+  assert.deepEqual(anonymous.serverInfo, {
+    name: 'chefgroep-commander-gateway',
+    version: '1.2.3',
+  });
+  assert.equal(anonymous.endpoint, endpoint);
+  assert.equal(anonymous.transport, 'streamable-http');
+  assert.deepEqual(anonymous.supportedProtocolVersions, [...SUPPORTED_MCP_PROTOCOL_VERSIONS]);
+  assert.deepEqual(anonymous.capabilities, { tools: { listChanged: false } });
+  assert.deepEqual(anonymous.authentication, { required: false, type: 'none' });
+
+  const withAuthServerOnly = buildGatewayServerCard({
+    endpoint,
+    releaseIdentity: { version: '1.2.3' },
+    appSurface: {},
+    oauth: null,
+    authorizationServer: OAUTH_ISSUER,
+    bearerToken: BEARER_TOKEN,
+    authConfigured: true,
+  });
+  assert.deepEqual(withAuthServerOnly.capabilities.extensions, {
+    'io.modelcontextprotocol/ui': {
+      mimeTypes: ['text/html;profile=mcp-app'],
+    },
+  });
+  assert.deepEqual(withAuthServerOnly.authentication, {
+    required: true,
+    type: 'oauth2',
+    protocol: 'oauth2.1',
+    issuer: OAUTH_ISSUER,
+    resource: endpoint,
+    protectedResourceMetadata: 'https://commander.example/.well-known/oauth-protected-resource/mcp',
+    authorizationServerMetadata: `${OAUTH_ISSUER}/.well-known/oauth-authorization-server`,
+    scopesSupported: [...OAUTH_SCOPES],
+    bearerMethodsSupported: ['header'],
+  });
+});
+
+test('GET /.well-known/mcp/server-card.json serves unauthenticated metadata with appUi enabled and bearer auth', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-secret-inventory-name',
+    cwd: os.tmpdir(),
+    bearerToken: BEARER_TOKEN,
+    appUi: true,
+  });
+  const addr = await gw.listen();
+  t.after(() => gw.close());
+
+  const res = await fetch(new URL(SERVER_CARD_PATH, addr.url), {
+    headers: { Origin: 'https://chatgpt.com' },
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/json');
+  assert.equal(res.headers.get('cache-control'), 'no-store');
+  assert.equal(res.headers.get('access-control-allow-origin'), 'https://chatgpt.com');
+  assert.equal(res.headers.get('vary'), 'Origin');
+
+  const rawText = await res.text();
+  assert.equal(rawText.includes(BEARER_TOKEN), false);
+  assert.equal(rawText.includes('dev-secret-inventory-name'), false);
+
+  const card = JSON.parse(rawText);
+  assert.equal(card.schemaVersion, '1.0');
+  assert.equal(card.serverInfo.name, 'chefgroep-commander-gateway');
+  assert.equal(typeof card.serverInfo.version, 'string');
+  assert.equal(card.title, 'ChefGroep Commander');
+  assert.equal(typeof card.description, 'string');
+  assert.equal(card.endpoint, addr.url);
+  assert.equal(card.transport, 'streamable-http');
+  assert.deepEqual(card.supportedProtocolVersions, [...SUPPORTED_MCP_PROTOCOL_VERSIONS]);
+  assert.deepEqual(card.capabilities, {
+    tools: { listChanged: false },
+    resources: { listChanged: false },
+    extensions: {
+      'io.modelcontextprotocol/ui': {
+        mimeTypes: ['text/html;profile=mcp-app'],
+      },
+    },
+  });
+  assert.deepEqual(card.authentication, {
+    required: true,
+    type: 'bearer',
+    bearerMethodsSupported: ['header'],
+  });
+});
+
+test('GET /.well-known/mcp/server-card.json omits UI capabilities when appUi is disabled and reflects anonymous loopback', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-headless',
+    cwd: os.tmpdir(),
+    appUi: false,
+  });
+  const addr = await gw.listen();
+  t.after(() => gw.close());
+
+  const res = await fetch(new URL(SERVER_CARD_PATH, addr.url));
+  assert.equal(res.status, 200);
+  const card = await res.json();
+  assert.deepEqual(card.capabilities, { tools: { listChanged: false } });
+  assert.equal(card.capabilities.resources, undefined);
+  assert.equal(card.capabilities.extensions, undefined);
+  assert.deepEqual(card.authentication, { required: false, type: 'none' });
+});
+
+test('GET /.well-known/mcp/server-card.json advertises OAuth metadata without leaking secrets', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-oauth-card',
+    cwd: os.tmpdir(),
+    appUi: true,
+    oauth: {
+      resource: OAUTH_RESOURCE,
+      authorizationServer: OAUTH_ISSUER,
+      introspectionUrl: `${OAUTH_ISSUER}/v1/introspect`,
+      serviceToken: SERVICE_TOKEN,
+      plane: 'internal',
+    },
+  });
+  const addr = await gw.listen();
+  t.after(() => gw.close());
+
+  const res = await fetch(new URL(SERVER_CARD_PATH, addr.url));
+  assert.equal(res.status, 200);
+  const rawText = await res.text();
+  assert.equal(rawText.includes(SERVICE_TOKEN), false);
+  assert.equal(rawText.includes('dev-oauth-card'), false);
+  assert.equal(rawText.includes('/v1/introspect'), false);
+
+  const card = JSON.parse(rawText);
+  assert.equal(card.endpoint, addr.url);
+  assert.deepEqual(card.authentication, {
+    required: true,
+    type: 'oauth2',
+    protocol: 'oauth2.1',
+    issuer: OAUTH_ISSUER,
+    resource: OAUTH_RESOURCE,
+    protectedResourceMetadata: 'https://commander.example/.well-known/oauth-protected-resource/mcp',
+    authorizationServerMetadata: `${OAUTH_ISSUER}/.well-known/oauth-authorization-server`,
+    scopesSupported: [...OAUTH_SCOPES],
+    bearerMethodsSupported: ['header'],
+  });
+});
+
+test('OPTIONS /.well-known/mcp/server-card.json returns 204 with CORS headers and unsupported methods return 405', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-cors-card',
+    cwd: os.tmpdir(),
+    bearerToken: BEARER_TOKEN,
+    appUi: true,
+  });
+  const addr = await gw.listen();
+  t.after(() => gw.close());
+
+  const preflight = await fetch(new URL(SERVER_CARD_PATH, addr.url), {
+    method: 'OPTIONS',
+    headers: { Origin: 'https://claude.ai' },
+  });
+  assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://claude.ai');
+  assert.match(preflight.headers.get('access-control-allow-methods') || '', /\bGET\b/);
+  assert.match(preflight.headers.get('access-control-allow-methods') || '', /\bOPTIONS\b/);
+  assert.equal(preflight.headers.get('vary'), 'Origin');
+
+  for (const method of ['POST', 'PUT', 'DELETE']) {
+    const res = await fetch(new URL(SERVER_CARD_PATH, addr.url), { method });
+    assert.equal(res.status, 405, method);
+    assert.equal(res.headers.get('allow'), 'GET, OPTIONS', method);
+    assert.deepEqual(await res.json(), { error: 'method not allowed' });
+  }
+});
+
+test('GET /.well-known/mcp/server-card.json rejects malformed Host headers with HTTP 400', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-host-card',
+    cwd: os.tmpdir(),
+    bearerToken: BEARER_TOKEN,
+    appUi: true,
+  });
+  const addr = await gw.listen();
+  t.after(() => gw.close());
+
+  const port = Number(new URL(addr.url).port);
+  for (const badHost of ['evil.example/inject', 'bad host', 'evil.example:99999', '']) {
+    const res = await rawRequest({
+      port,
+      method: 'GET',
+      path: SERVER_CARD_PATH,
+      headers: { Host: badHost },
+    });
+    assert.equal(res.status, 400, `Host=${JSON.stringify(badHost)}`);
+    assert.equal(res.headers['content-type'], 'application/json');
+    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.deepEqual(JSON.parse(res.text), { error: 'invalid host' });
+  }
+});

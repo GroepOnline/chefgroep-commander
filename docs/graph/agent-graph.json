@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "972d31144d34cb07231d37889fb96aab75def011b26042d052e42884acfe7da9",
-  "source_files": 182,
-  "test_files": 245,
+  "input_sha256": "e80fed074743291cf4734d274af5df5e28be715b197eba7d814bd51658624d55",
+  "source_files": 183,
+  "test_files": 246,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1615,6 +1615,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/server-card.test.mjs",
+      "label": "gateway/server-card.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/server-card.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/service-cli.test.mjs",
       "label": "gateway/service-cli.test.mjs",
       "kind": "test",
@@ -2968,7 +2976,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 53
+          "line": 54
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -3040,11 +3048,11 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 50
+          "line": 51
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 51
+          "line": 52
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -3076,7 +3084,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 52
+          "line": 53
         }
       ]
     },
@@ -3124,7 +3132,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 582
+          "line": 583
         }
       ]
     },
@@ -3136,7 +3144,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 636
+          "line": 637
         }
       ]
     },
@@ -3148,7 +3156,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 652
+          "line": 653
         }
       ]
     },
@@ -3160,7 +3168,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 588
+          "line": 589
         }
       ]
     },
@@ -3172,7 +3180,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 738
+          "line": 739
         }
       ]
     },
@@ -3184,7 +3192,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 718
+          "line": 719
         }
       ]
     },
@@ -3196,7 +3204,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 752
+          "line": 753
         }
       ]
     },
@@ -3208,11 +3216,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 670
+          "line": 671
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1246
+          "line": 1244
         }
       ]
     },
@@ -4953,6 +4961,30 @@
         {
           "path": "tests/gateway/screenshot.test.mjs",
           "line": 16
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/server-card.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/server-card.test.mjs",
+          "line": 6
+        },
+        {
+          "path": "tests/gateway/server-card.test.mjs",
+          "line": 7
+        },
+        {
+          "path": "tests/gateway/server-card.test.mjs",
+          "line": 8
+        },
+        {
+          "path": "tests/gateway/server-card.test.mjs",
+          "line": 9
         }
       ]
     },
