@@ -133,7 +133,8 @@ test('Cloud install bootstraps portable CE skills and optional ChefGroep meta-sk
   assert.doesNotMatch(install, /CHEFGROEP_SKILLS_REPO=github.com\//);
   const settings = JSON.parse(fs.readFileSync(path.join(ROOT, '.cursor/settings.json'), 'utf8'));
   assert.equal(settings.plugins?.['compound-engineering']?.enabled, false);
-  assert.equal(settings.enabledPlugins?.['chef-identity-plane@chefgroep'], true);
+  assert.equal(settings.enabledPlugins?.['chefgroep-identity@chefgroep-operators'], true);
+  assert.equal(settings.enabledPlugins?.['chef-identity-plane@chefgroep'], undefined);
   assert.equal(fs.existsSync(path.join(ROOT, '.cursor/skills/chefgroep-arena/SKILL.md')), true);
   assert.equal(fs.existsSync(path.join(ROOT, '.cursor/skills/chefgroep-arena/PROMOTION.md')), true);
   assert.equal(
