@@ -1,14 +1,18 @@
 {
   "version": 1,
   "verifier_version": "2.0.1",
-  "verifier_sha256": "042e5e0e80523738afff794e16ef927d759a90641e223cb5b45c776cdc8041e5",
+  "verifier_sha256": "be85c57e65010fbd167b81fe2581140af49aec41736bdcf2b2c186e3632f2aab",
   "canonical_gate": "bash scripts/ci-local.sh",
   "hook_dir": ".githooks",
   "stamp_mode": "pre-commit",
   "wrapper": "scripts/verify_gate.sh",
   "installer": "scripts/install-hooks.sh",
-  "ci_scripts": ["scripts/ci-local.sh"],
-  "ci_workflows": [".github/workflows/ci.yml"],
+  "ci_scripts": [
+    "scripts/ci-local.sh"
+  ],
+  "ci_workflows": [
+    ".github/workflows/ci.yml"
+  ],
   "pre_commit_gate_needle": "verify_gate.py run --no-record",
   "wrapper_gate_needle": "bash scripts/ci-local.sh"
 }

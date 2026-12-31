@@ -1514,6 +1514,7 @@ def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: li
         ("scan-staged-secrets.sh", "scripts/scan-staged-secrets.sh"),
         ("git diff --cached --check", "git diff --cached --check"),
         ("check_staged_token_limits.py", "scripts/check_staged_token_limits.py"),
+        ("check_ci_parity_hygiene.py --staged", "scripts/check_ci_parity_hygiene.py --staged"),
     ):
         if not _mentions(commit_text, needle):
             failures.append(f"pre-commit must run {label}")
@@ -1584,6 +1585,7 @@ def _check_githooks_kit(
     secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
     token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
     tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
+    hygiene_checker = ROOT / "scripts" / "check_ci_parity_hygiene.py"
     if staged_checks == "chefgroep-staged-gates":
         kit_required: tuple[Path, ...] = (commit_msg, repo_config, commit_checker)
     else:
@@ -1594,6 +1596,7 @@ def _check_githooks_kit(
             commit_checker,
             token_checker,
             tracked_secret_scanner,
+            hygiene_checker,
         )
     for path in kit_required:
         if not path.exists():
