@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 
+import { ACCESS_TOKEN_JWT_TYPES } from '../../packages/gateway/src/jwt.mjs';
 import { createOAuthAuthenticator } from '../../packages/gateway/src/oauth.mjs';
 
 const issuer = 'https://identity.example';
@@ -80,4 +81,58 @@ test('ES256 JWKS rejects altered signatures and RSA algorithm confusion', async 
   const tampered = [h, p, (s[0] === 'A' ? 'B' : 'A') + s.slice(1)].join('.');
   await assert.rejects(() => auth.authenticate('Bearer ' + tampered), { status: 401 });
   await assert.rejects(() => auth.authenticate('Bearer ' + sign({}, { alg: 'RS256' })), { status: 401 });
+});
+
+test('ES256 JWKS admits RFC 9068 and legacy jwt typ headers and rejects omitted or generic application/jwt typ values', async () => {
+  const auth = makeAuth();
+  for (const typ of ['JWT', 'jwt', 'at+jwt', 'application/at+jwt', 'AT+JWT', 'Application/At+Jwt']) {
+    const identity = await auth.authenticate('Bearer ' + sign({}, { typ }));
+    assert.equal(identity.kind, 'oauth');
+    assert.equal(identity.sub, 'alice');
+  }
+  for (const typ of [
+    undefined,
+    'application/jwt',
+    'secevent+jwt',
+    'dpop+jwt',
+    'logout+jwt',
+    '',
+    ' at+jwt ',
+    123,
+    {},
+  ]) {
+    await assert.rejects(() => auth.authenticate('Bearer ' + sign({}, { typ })), {
+      status: 401,
+      code: 'invalid_token',
+    });
+  }
+});
+
+test('ES256 JWKS supports strict RFC 9068 allowedJwtTypes and rejects OIDC ID-token-shaped claims', async () => {
+  const strictAuth = makeAuth({ allowedJwtTypes: ACCESS_TOKEN_JWT_TYPES });
+  for (const typ of ['at+jwt', 'application/at+jwt', 'AT+JWT', 'Application/At+Jwt']) {
+    const identity = await strictAuth.authenticate('Bearer ' + sign({}, { typ }));
+    assert.equal(identity.kind, 'oauth');
+    assert.equal(identity.sub, 'alice');
+  }
+  for (const typ of [undefined, 'JWT', 'jwt', 'application/jwt']) {
+    await assert.rejects(() => strictAuth.authenticate('Bearer ' + sign({}, { typ })), {
+      status: 401,
+      code: 'invalid_token',
+    });
+  }
+
+  const defaultAuth = makeAuth();
+  for (const idTokenClaims of [
+    { scope: undefined },
+    { nonce: 'oidc-nonce-123' },
+    { at_hash: 'access-token-hash' },
+    { c_hash: 'code-hash' },
+    { s_hash: 'state-hash' },
+  ]) {
+    await assert.rejects(() => defaultAuth.authenticate('Bearer ' + sign(idTokenClaims, { typ: 'JWT' })), {
+      status: 401,
+      code: 'invalid_token',
+    });
+  }
 });
