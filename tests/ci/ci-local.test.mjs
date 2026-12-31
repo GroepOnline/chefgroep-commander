@@ -172,13 +172,13 @@ test('ci-local preflightTools fails closed on missing tools and directs to insta
 });
 
 test('ci-local preflightTools rejects mismatched actionlint, gitleaks, and zizmor versions', () => {
-  assert.equal(parseToolVersion('actionlint', '1.7.11\nextra\n'), '1.7.11');
+  assert.equal(parseToolVersion('actionlint', '1.7.12\nextra\n'), '1.7.12');
   assert.equal(parseToolVersion('gitleaks', 'v8.24.2\n'), '8.24.2');
-  assert.equal(parseToolVersion('zizmor', 'zizmor 0.10.0\n'), '0.10.0');
+  assert.equal(parseToolVersion('zizmor', 'zizmor 1.33.1\n'), '1.33.1');
   assert.equal(parseToolVersion('cargo-audit', 'cargo-audit 0.23.0\n'), '0.23.0');
 
   // Reject trailing prerelease, build metadata, or extra version segments.
-  for (const bad of ['1.7.11-rc1', '1.7.11+custom', 'v1.7.11-beta.1', '1.7.11.1']) {
+  for (const bad of ['1.7.12-rc1', '1.7.12+custom', 'v1.7.12-beta.1', '1.7.12.1']) {
     assert.equal(
       parseToolVersion('actionlint', `${bad}\n`),
       null,
@@ -192,7 +192,7 @@ test('ci-local preflightTools rejects mismatched actionlint, gitleaks, and zizmo
       `gitleaks must reject suffixed version "${bad}"`
     );
   }
-  for (const bad of ['zizmor 0.10.0-rc1', 'zizmor 0.10.0+custom', 'zizmor v0.10.0-alpha.1']) {
+  for (const bad of ['zizmor 1.33.1-rc1', 'zizmor 1.33.1+custom', 'zizmor v1.33.1-alpha.1']) {
     assert.equal(
       parseToolVersion('zizmor', `${bad}\n`),
       null,
@@ -258,7 +258,7 @@ test('ci-local buildChecks keeps full parity between CI profiles and local full 
   const full = buildChecks('full', opts);
 
   assert.equal(quality.length, 12, 'quality profile must expose all 12 CI quality checks');
-  assert.equal(security.length, 7, 'security profile must expose all 7 CI security checks');
+  assert.equal(security.length, 8, 'security profile must expose all 8 CI security checks');
 
   const qualityClasses = quality.map((c) => c.cls);
   for (const cls of [
@@ -287,6 +287,7 @@ test('ci-local buildChecks keeps full parity between CI profiles and local full 
     'security/cargo-audit',
     'security/gitleaks',
     'security/zizmor',
+    'security/workflow-policy',
   ]) {
     assert.ok(securityClasses.includes(cls), `security profile missing ${cls}`);
   }
