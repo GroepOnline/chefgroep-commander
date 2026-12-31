@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "071d3706450fe51e2ef4b3fc3c08f7d8bf6793870dbfd35a8aefcc63da46c15a",
+  "input_sha256": "dfd39786127ef62380f40f097965a1265321a712f97b866ba29a2b96e185262a",
   "source_files": 183,
-  "test_files": 247,
+  "test_files": 248,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -979,6 +979,14 @@
       "label": "ci/verify-public-mcp.test.mjs",
       "kind": "test",
       "source": "tests/ci/verify-public-mcp.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ci/workflow-policy.test.mjs",
+      "label": "ci/workflow-policy.test.mjs",
+      "kind": "test",
+      "source": "tests/ci/workflow-policy.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -6600,7 +6608,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 432
+          "line": 434
         }
       ]
     },
@@ -6612,7 +6620,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 205
+          "line": 207
         }
       ]
     },
@@ -6624,7 +6632,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 495
+          "line": 497
         }
       ]
     },
@@ -6636,7 +6644,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 360
+          "line": 362
         }
       ]
     },
@@ -6648,7 +6656,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 288
+          "line": 290
         }
       ]
     },
@@ -6660,7 +6668,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 210
+          "line": 212
         }
       ]
     },
@@ -6696,7 +6704,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 395
+          "line": 397
         }
       ]
     },
