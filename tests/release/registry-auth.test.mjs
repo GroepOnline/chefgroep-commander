@@ -69,7 +69,7 @@ test('registry login survives the publishing step for the HOME-based OCI attesta
   );
   assert.equal(login.status, 0, login.stderr);
   assert.doesNotMatch(
-    step('Gate and publish GitHub Release'),
+    step('Gate and stage GitHub Release'),
     /trap[^\n]*DOCKER_CONFIG|rm[^\n]*DOCKER_CONFIG/
   );
   assert.match(
@@ -278,7 +278,7 @@ test('image publication executes the exact main repair while preserving tagged s
   git('commit', '-qm', 'missing publisher');
   const missing = git('rev-parse', 'HEAD');
   git('checkout', '-q', '--detach', source);
-  const command = step('Gate and publish GitHub Release').match(
+  const command = step('Gate and stage GitHub Release').match(
     /git show "\$MAIN_SHA:scripts\/publish-release-images\.sh" \|\n\s+bash -s --[^\n]+/
   )?.[0];
   assert.ok(command, 'publication must select the exact main script');

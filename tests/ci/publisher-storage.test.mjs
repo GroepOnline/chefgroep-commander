@@ -194,7 +194,7 @@ test('cold publication admission follows the unchanged baseline and precedes reg
   const cold = workflow.indexOf('# BEGIN publisher cold capacity contract');
   const coldEnd = workflow.indexOf('# END publisher cold capacity contract');
   const auth = workflow.indexOf('- name: Prepare isolated registry authentication');
-  const publish = workflow.indexOf('- name: Gate and publish GitHub Release');
+  const publish = workflow.indexOf('- name: Gate and stage GitHub Release');
   assert.ok(baseline >= 0 && baseline < cold && cold < coldEnd && coldEnd < auth && auth < publish);
   assert.match(extract('release-artifact.yml'), /"\$free" -ge 4194304/);
   assert.doesNotMatch(read('release-publisher-smoke.yml'), /publisher cold capacity/);

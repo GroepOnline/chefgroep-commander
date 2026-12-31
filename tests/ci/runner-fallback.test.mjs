@@ -34,6 +34,8 @@ const PINNED_EPHEMERAL_ALLOWLIST = new Map([
 ]);
 
 const PINNED_PUBLISHER_JOBS = [
+  'release-artifact.yml:stage',
+  'release-artifact.yml:attest',
   'release-artifact.yml:publish',
   'release-publisher-smoke.yml:admission',
 ];
