@@ -218,33 +218,39 @@ mod tests {
         ))
     }
 
-    #[test]
-    fn run_json_fast_exit_persists_once_with_exited_state() {
-        let state_path = unique_temp_path("run-json-fast");
-        let input = RunJsonInput {
+    fn run_json_input(
+        state_path: &std::path::Path,
+        suffix: &str,
+        command: String,
+        executable: Option<&str>,
+        stdin: Option<String>,
+    ) -> RunJsonInput {
+        RunJsonInput {
             state_path: state_path.display().to_string(),
-            device_id: "dev_run_json_fast".into(),
-            session_id: "ses_fast".into(),
-            job_id: "job_run_json_fast".into(),
-            command: String::new(),
-            executable: Some("/bin/true".into()),
+            device_id: format!("dev_run_json_{suffix}"),
+            session_id: format!("ses_{suffix}"),
+            job_id: format!("job_run_json_{suffix}"),
+            command,
+            executable: executable.map(str::to_string),
             args: Vec::new(),
-            stdin: None,
+            stdin,
             cwd: "/tmp".into(),
             env: HashMap::new(),
             timeout_ms: Some(5_000),
             wait: Some("exit".into()),
-        };
+        }
+    }
+
+    #[test]
+    fn run_json_fast_exit_persists_once_with_exited_state() {
+        let state_path = unique_temp_path("run-json-fast");
+        let input = run_json_input(&state_path, "fast", String::new(), Some("/bin/true"), None);
 
         let (output, supervisor) = execute_run_json(input).unwrap();
         assert_eq!(output.wait_reason, "exit");
         assert_eq!(output.snapshot.state, RuntimeState::Exited);
         assert_eq!(output.snapshot.exit_code, Some(0));
-        assert_eq!(
-            supervisor.ledger_persist_count(),
-            1,
-            "regression: run-json must persist only once for an immediate exit"
-        );
+        assert_eq!(supervisor.ledger_persist_count(), 1);
 
         let ledger = RuntimeLedger::load_or_new(&state_path, "dev_run_json_fast").unwrap();
         let record = ledger
@@ -289,30 +295,14 @@ mod tests {
             false
         });
 
-        let input = RunJsonInput {
-            state_path: state_path.display().to_string(),
-            device_id: "dev_run_json_slow".into(),
-            session_id: "ses_slow".into(),
-            job_id: "job_run_json_slow".into(),
-            command: format!(
-                "while [ ! -f '{}' ]; do /bin/sleep 0.01; done",
-                sentinel.display()
-            ),
-            executable: None,
-            args: Vec::new(),
-            stdin: None,
-            cwd: "/tmp".into(),
-            env: HashMap::new(),
-            timeout_ms: Some(5_000),
-            wait: Some("exit".into()),
-        };
+        let command = format!(
+            "while [ ! -f '{}' ]; do /bin/sleep 0.01; done",
+            sentinel.display()
+        );
+        let input = run_json_input(&state_path, "slow", command, None, None);
 
         let (output, supervisor) = execute_run_json(input).unwrap();
-        let saw_running_on_disk = watcher.join().unwrap();
-        assert!(
-            saw_running_on_disk,
-            "slow run-json job must persist Running after grace window before exiting"
-        );
+        assert!(watcher.join().unwrap());
         assert_eq!(output.wait_reason, "exit");
         assert_eq!(output.snapshot.state, RuntimeState::Exited);
         assert_eq!(output.snapshot.exit_code, Some(0));
@@ -336,29 +326,19 @@ mod tests {
         let sentinel = unique_temp_path("run-json-stdin-err-sentinel");
         let _ = fs::remove_file(&sentinel);
 
-        let input = RunJsonInput {
-            state_path: state_path.display().to_string(),
-            device_id: "dev_run_json_stdin_err".into(),
-            session_id: "ses_stdin_err".into(),
-            job_id: "job_run_json_stdin_err".into(),
-            command: format!(
-                "exec 0<&-; i=0; while [ ! -f '{0}' ] && [ $i -lt 200 ]; do /bin/sleep 0.01; i=$((i+1)); done; rm -f '{0}'",
-                sentinel.display()
-            ),
-            executable: None,
-            args: Vec::new(),
-            stdin: Some("x".repeat(256 * 1024)),
-            cwd: "/tmp".into(),
-            env: HashMap::new(),
-            timeout_ms: Some(5_000),
-            wait: Some("exit".into()),
-        };
-
-        let result = execute_run_json(input);
-        assert!(
-            result.is_err(),
-            "writing 256 KiB to a child that closed stdin must return an error"
+        let command = format!(
+            "exec 0<&-; i=0; while [ ! -f '{0}' ] && [ $i -lt 200 ]; do /bin/sleep 0.01; i=$((i+1)); done; rm -f '{0}'",
+            sentinel.display()
         );
+        let input = run_json_input(
+            &state_path,
+            "stdin_err",
+            command,
+            None,
+            Some("x".repeat(256 * 1024)),
+        );
+
+        assert!(execute_run_json(input).is_err());
 
         let ledger = RuntimeLedger::load_or_new(&state_path, "dev_run_json_stdin_err").unwrap();
         let record = ledger
@@ -381,57 +361,34 @@ mod tests {
         let state_path = test_dir.join("runtime.json");
         let pid_path = test_dir.join("child.pid");
 
-        let input = RunJsonInput {
-            state_path: state_path.display().to_string(),
-            device_id: "dev_run_json_flush_fail".into(),
-            session_id: "ses_flush_fail".into(),
-            job_id: "job_run_json_flush_fail".into(),
-            command: format!(
-                "printf '%s' \"$$\" > '{pid}'; mkdir -p '{state}'; exec 0<&-; i=0; while [ $i -lt 200 ]; do /bin/sleep 0.05; i=$((i+1)); done",
-                pid = pid_path.display(),
-                state = state_path.display(),
-            ),
-            executable: None,
-            args: Vec::new(),
-            stdin: Some("x".repeat(256 * 1024)),
-            cwd: "/tmp".into(),
-            env: HashMap::new(),
-            timeout_ms: Some(5_000),
-            wait: Some("exit".into()),
-        };
+        let command = format!(
+            "printf '%s' \"$$\" > '{pid}'; mkdir -p '{state}'; exec 0<&-; i=0; while [ $i -lt 200 ]; do /bin/sleep 0.05; i=$((i+1)); done",
+            pid = pid_path.display(),
+            state = state_path.display(),
+        );
+        let input = run_json_input(
+            &state_path,
+            "flush_fail",
+            command,
+            None,
+            Some("x".repeat(256 * 1024)),
+        );
 
         let error = match execute_run_json(input) {
-            Ok(_) => panic!(
-                "writing 256 KiB to a child that closed stdin and blocked ledger persistence must fail"
-            ),
+            Ok(_) => panic!("expected stdin/flush failure"),
             Err(error) => error,
         };
         let message = error.to_string();
-        assert!(
-            message.contains("failed to persist deferred spawn record"),
-            "flush persistence error must not be discarded, got: {message}"
-        );
-        assert!(
-            message.contains("unpersisted child terminated"),
-            "unpersisted child must be explicitly terminated on flush failure, got: {message}"
-        );
+        assert!(message.contains("failed to persist deferred spawn record"));
+        assert!(message.contains("unpersisted child terminated"));
 
         let pid: i32 = fs::read_to_string(&pid_path)
-            .expect("child should have written its pid before closing stdin")
+            .unwrap()
             .trim()
             .parse()
-            .expect("child pid should be a valid integer");
-        let rc = unsafe { libc::kill(pid, 0) };
-        assert_eq!(
-            rc, -1,
-            "unpersisted child (pid {pid}) must be terminated and reaped before execute_run_json returns"
-        );
-        assert_eq!(
-            io::Error::last_os_error().raw_os_error(),
-            Some(libc::ESRCH),
-            "terminated child pid {pid} must no longer exist"
-        );
-
+            .unwrap();
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
         let _ = fs::remove_dir_all(&test_dir);
     }
 }
