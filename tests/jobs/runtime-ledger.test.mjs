@@ -237,8 +237,8 @@ test('cleanup_pending is an optional boolean compatible with legacy records', as
 
 test('a stale ledger writer cannot overwrite newly corrupt persistence', async () => {
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-stale-invalid-'));
+  const ledger = new RuntimeLedgerAdapter({ device_id: 'dev_stale', persistDir });
   try {
-    const ledger = new RuntimeLedgerAdapter({ device_id: 'dev_stale', persistDir });
     ledger.recordSession({ session_id: 'ses_before', cwd: '/tmp', status: 'open' });
     await ledger.flush();
     const file = path.join(persistDir, 'runtime.json');
@@ -248,6 +248,11 @@ test('a stale ledger writer cannot overwrite newly corrupt persistence', async (
     await assert.rejects(() => ledger.flush(), /runtime ledger is corrupt/);
     assert.equal(await fs.readFile(file, 'utf8'), invalid);
   } finally {
+    try {
+      ledger.dispose();
+    } catch {
+      // Expected: runtime.json is intentionally corrupt in this test; dispose still cancels retries.
+    }
     await fs.rm(persistDir, { recursive: true, force: true });
   }
 });
@@ -423,7 +428,8 @@ test('dispose() during an in-flight async write never lets an older snapshot ove
     let pausedOnce = false;
 
     t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
-      if (!pausedOnce && String(filePath).includes('runtime.json.tmp-')) {
+      const target = String(filePath);
+      if (!pausedOnce && target.startsWith(persistDir) && target.includes('runtime.json.tmp-')) {
         pausedOnce = true;
         signalWriteStarted();
         await writeReleased;
@@ -487,7 +493,8 @@ test('async flush serializes atomic rename synchronously so dispose() cannot rac
 
     t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
       const result = await originalWriteFile.call(fs, filePath, data, options);
-      if (!interleaved && String(filePath).includes('runtime.json.tmp-')) {
+      const target = String(filePath);
+      if (!interleaved && target.startsWith(persistDir) && target.includes('runtime.json.tmp-')) {
         interleaved = true;
         // Temp file is now written on disk; interleave dispose() right before
         // _writeAtomicAsync reaches the generation check and fs.renameSync().
@@ -547,7 +554,8 @@ test('failed background flush automatically retries and persists restored batch 
     });
 
     t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
-      if (String(filePath).includes('runtime.json.tmp-')) {
+      const target = String(filePath);
+      if (target.startsWith(persistDir) && target.includes('runtime.json.tmp-')) {
         writeAttempts += 1;
         if (writeAttempts === 1) {
           const err = new Error('transient disk write failure');
@@ -620,7 +628,8 @@ test('concurrent RuntimeLedgerAdapter instances sharing a persistDir serialize w
     });
 
     t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
-      if (String(filePath).includes('runtime.json.tmp-')) {
+      const target = String(filePath);
+      if (target.startsWith(persistDir) && target.includes('runtime.json.tmp-')) {
         writeCount += 1;
         if (writeCount === 1) {
           signalFirstWriteStarted();
