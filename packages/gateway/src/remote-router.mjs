@@ -80,7 +80,7 @@ function parseSseJsonRpc(raw, deviceId, expectedId = undefined) {
     try {
       const parsed = JSON.parse(payload);
       if (Array.isArray(parsed)) {
-        messages.push(...parsed);
+        for (const message of parsed) messages.push(message);
       } else {
         messages.push(parsed);
       }
@@ -114,6 +114,10 @@ function parseSseJsonRpc(raw, deviceId, expectedId = undefined) {
       (msg) => msg && typeof msg === 'object' && Object.hasOwn(msg, 'id') && msg.id === expectedId
     );
     if (matched) return matched;
+    throw new RemoteRouteError(
+      `remote device ${deviceId} returned SSE response with unexpected id`,
+      'REMOTE_PROTOCOL_ERROR'
+    );
   }
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const msg = messages[index];

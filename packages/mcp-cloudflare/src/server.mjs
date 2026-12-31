@@ -309,12 +309,18 @@ function isLocalActionCall(entry) {
   );
 }
 
-async function localActionResponse(request, rpc, env) {
+export async function localActionResponse(
+  request,
+  rpc,
+  env,
+  { execute = executeLocalCommand } = {}
+) {
   const isNotification = !Object.hasOwn(rpc, 'id');
   const id = rpc.id ?? null;
+  let result;
   try {
     await requireExecuteIdentity(request.headers.get('authorization'), env);
-    await executeLocalCommand();
+    result = await execute();
   } catch (error) {
     if (error instanceof LocalActionRejection) {
       if (isNotification) {
@@ -353,6 +359,15 @@ async function localActionResponse(request, rpc, env) {
   if (isNotification) {
     return new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } });
   }
+  const formattedResult =
+    result && typeof result === 'object' && Array.isArray(result.content)
+      ? result
+      : textResult(result ?? { ok: true });
+  return jsonRpc(200, {
+    jsonrpc: '2.0',
+    id,
+    result: formattedResult,
+  });
 }
 
 export async function workerFetch(request, env, ctx) {

@@ -600,6 +600,36 @@ test(
   }
 );
 
+test(
+  'HttpMcpClient handles large SSE JSON batch arrays and chunk-split SSE frames without RangeError',
+  { timeout: 5000 },
+  async (t) => {
+    const url = await server(t, (req, res) => {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        const message = JSON.parse(body);
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        // 200_000 items exceed V8 Function.prototype.apply/spread argument limits
+        // while remaining well under MAX_RESPONSE_BYTES (16 MiB).
+        const filler = Array.from({ length: 200_000 }, () => 0);
+        const batch = [...filler, { jsonrpc: '2.0', id: message.id, result: { largeBatch: true } }];
+        const frame = `event: message\ndata: ${JSON.stringify(batch)}\n\n`;
+        const splitAt = Math.floor(frame.length / 2);
+        res.write(frame.slice(0, splitAt));
+        res.end(frame.slice(splitAt));
+      });
+    });
+
+    const client = new HttpMcpClient(url, { token: '' });
+    const result = await client.call('ping');
+    assert.deepEqual(result, { largeBatch: true });
+    await client.close();
+  }
+);
+
 test('commander-stdio permits 40s+ timeout budgets for machine.screenshot and machine.run', () => {
   assert.equal(
     toolTimeoutMs({

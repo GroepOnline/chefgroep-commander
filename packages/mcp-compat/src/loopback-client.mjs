@@ -60,8 +60,11 @@ function parseBoundedSse(raw, expectedId) {
     dataLines = [];
     if (!payload) return;
     const parsed = JSON.parse(payload);
-    if (Array.isArray(parsed)) messages.push(...parsed);
-    else messages.push(parsed);
+    if (Array.isArray(parsed)) {
+      for (const message of parsed) messages.push(message);
+    } else {
+      messages.push(parsed);
+    }
   };
   for (const line of raw.split(/\r\n|\n|\r/)) {
     if (line === '') {

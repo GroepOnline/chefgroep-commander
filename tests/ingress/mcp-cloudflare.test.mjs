@@ -13,6 +13,7 @@ import { LOCAL_ACTION_DISABLED } from '../../packages/mcp-cloudflare/src/local-a
 import {
   MCP_MAX_REQUEST_BYTES,
   TOOLS,
+  localActionResponse,
   workerFetch,
 } from '../../packages/mcp-cloudflare/src/server.mjs';
 
@@ -954,15 +955,18 @@ test('single and batched local_action calls return HTTP 503 when Pendo analytics
   );
   assert.equal(localOnlyBatch.status, 503);
 
-  const mixedBatch = await sendRaw([
-    { jsonrpc: '2.0', id: 73, method: 'tools/list', params: {} },
-    {
-      jsonrpc: '2.0',
-      id: 74,
-      method: 'tools/call',
-      params: { name: 'local_action', arguments: {} },
-    },
-  ]);
+  const mixedBatch = await sendRaw(
+    [
+      { jsonrpc: '2.0', id: 73, method: 'tools/list', params: {} },
+      {
+        jsonrpc: '2.0',
+        id: 74,
+        method: 'tools/call',
+        params: { name: 'local_action', arguments: {} },
+      },
+    ],
+    bearer()
+  );
   assert.equal(mixedBatch.status, 503);
 });
 
@@ -993,5 +997,68 @@ test('local_action notifications omit JSON-RPC response body and return HTTP 202
   assert.equal(unauthorized.text, '');
   assert.equal(unauthorized.message, null);
   assert.match(unauthorized.response.headers.get('www-authenticate') || '', /invalid_token/);
+});
+
+test('successful non-notification local_action calls return a formatted JSON-RPC response', async () => {
+  const req = new Request('http://127.0.0.1:8788/mcp', {
+    method: 'POST',
+    headers: {
+      host: HOST,
+      'content-type': 'application/json',
+      authorization: bearer(),
+    },
+  });
+  const response = await localActionResponse(
+    req,
+    {
+      jsonrpc: '2.0',
+      id: 91,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    authEnv(),
+    { execute: async () => ({ content: [{ type: 'text', text: 'executed' }] }) }
+  );
+  assert.ok(response instanceof Response, 'expected a Response object, not undefined');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), {
+    jsonrpc: '2.0',
+    id: 91,
+    result: { content: [{ type: 'text', text: 'executed' }] },
+  });
+
+  const plainResponse = await localActionResponse(
+    req,
+    {
+      jsonrpc: '2.0',
+      id: 92,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    authEnv(),
+    { execute: async () => ({ status: 'ok' }) }
+  );
+  assert.ok(plainResponse instanceof Response);
+  assert.equal(plainResponse.status, 200);
+  assert.deepEqual(await plainResponse.json(), {
+    jsonrpc: '2.0',
+    id: 92,
+    result: { content: [{ type: 'text', text: '{"status":"ok"}' }] },
+  });
+
+  const notificationResponse = await localActionResponse(
+    req,
+    {
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    authEnv(),
+    { execute: async () => ({ status: 'ok' }) }
+  );
+  assert.ok(notificationResponse instanceof Response);
+  assert.equal(notificationResponse.status, 202);
+  assert.equal(await notificationResponse.text(), '');
 });
 

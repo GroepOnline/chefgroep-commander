@@ -1087,6 +1087,12 @@ test('remote router rejects empty, malformed, and oversized text/event-stream re
     ['empty SSE', ': just a comment\n\n', 1024, /empty SSE/i],
     ['malformed SSE JSON', 'data: {not-json}\n\n', 1024, /invalid JSON/i],
     ['oversized SSE', `data: ${'x'.repeat(200)}\n\n`, 64, /maximum size/i],
+    [
+      'mismatched SSE id',
+      `event: message\ndata: ${JSON.stringify({ jsonrpc: '2.0', id: 999, result: { wrong: true } })}\n\n`,
+      1024,
+      /unexpected id/i,
+    ],
   ]) {
     const router = new RemoteDeviceRouter({
       routes: { dev_sse: 'https://sse.remote.example' },
