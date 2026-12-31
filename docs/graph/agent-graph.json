@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "8feae50a1df1eb566c12ee6030860f4f4528ee0e1c58888aab55c6216ba3b1ac",
-  "source_files": 183,
-  "test_files": 246,
+  "input_sha256": "d7f46f35a99c612f4d6240c5e1d3648be0e1de3cb6cc047f481a303a78af3a29",
+  "source_files": 184,
+  "test_files": 249,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1519,6 +1519,14 @@
       "status": "source-verified"
     },
     {
+      "id": "test:tests/gateway/oauth-scopes-introspection.test.mjs",
+      "label": "gateway/oauth-scopes-introspection.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-scopes-introspection.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
       "id": "test:tests/gateway/oauth.test.mjs",
       "label": "gateway/oauth.test.mjs",
       "kind": "test",
@@ -1579,6 +1587,14 @@
       "label": "gateway/release-identity.test.mjs",
       "kind": "test",
       "source": "tests/gateway/release-identity.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/remote-router-transport.test.mjs",
+      "label": "gateway/remote-router-transport.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/remote-router-transport.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -1779,6 +1795,14 @@
       "label": "ingress/local-action-disabled.test.mjs",
       "kind": "test",
       "source": "tests/ingress/local-action-disabled.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/ingress/mcp-cloudflare-local-action.test.mjs",
+      "label": "ingress/mcp-cloudflare-local-action.test.mjs",
+      "kind": "test",
+      "source": "tests/ingress/mcp-cloudflare-local-action.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -2976,7 +3000,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 54
+          "line": 63
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -2992,19 +3016,19 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 40
+          "line": 49
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 41
+          "line": 50
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 42
+          "line": 51
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 43
+          "line": 52
         }
       ]
     },
@@ -3032,15 +3056,11 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 37
+          "line": 46
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 38
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
-          "line": 39
+          "line": 47
         },
         {
           "path": "packages/gateway/src/server.mjs",
@@ -3048,11 +3068,15 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 51
+          "line": 57
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 52
+          "line": 60
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 61
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -3084,7 +3108,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 53
+          "line": 62
         }
       ]
     },
@@ -3120,7 +3144,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 36
+          "line": 45
         }
       ]
     },
@@ -3132,7 +3156,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 597
+          "line": 460
         }
       ]
     },
@@ -3144,7 +3168,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 651
+          "line": 514
         }
       ]
     },
@@ -3156,7 +3180,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 667
+          "line": 530
         }
       ]
     },
@@ -3168,7 +3192,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 603
+          "line": 466
         }
       ]
     },
@@ -3180,7 +3204,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 753
+          "line": 616
         }
       ]
     },
@@ -3192,7 +3216,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 733
+          "line": 596
         }
       ]
     },
@@ -3204,7 +3228,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 767
+          "line": 630
         }
       ]
     },
@@ -3216,11 +3240,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 685
+          "line": 548
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1258
+          "line": 1121
         }
       ]
     },
@@ -4645,6 +4669,22 @@
       ]
     },
     {
+      "from": "test:tests/gateway/oauth-scopes-introspection.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/oauth-scopes-introspection.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/oauth-scopes-introspection.test.mjs",
+          "line": 6
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/oauth.test.mjs",
       "to": "module:packages/files",
       "kind": "direct-test-import",
@@ -4805,6 +4845,18 @@
       ]
     },
     {
+      "from": "test:tests/gateway/remote-router-transport.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/remote-router-transport.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/remote-router.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -4832,39 +4884,39 @@
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 164
+          "line": 149
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 196
+          "line": 181
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 233
+          "line": 218
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 271
+          "line": 256
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 325
+          "line": 310
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 387
+          "line": 372
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 466
+          "line": 451
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 518
+          "line": 503
         },
         {
           "path": "tests/gateway/remote-router.test.mjs",
-          "line": 911
+          "line": 739
         }
       ]
     },
@@ -5205,6 +5257,30 @@
         {
           "path": "tests/ingress/local-action-disabled.test.mjs",
           "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/mcp-cloudflare-local-action.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/mcp-cloudflare-local-action.test.mjs",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/mcp-cloudflare-local-action.test.mjs",
+      "to": "module:packages/mcp-cloudflare",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/mcp-cloudflare-local-action.test.mjs",
+          "line": 4
         }
       ]
     },

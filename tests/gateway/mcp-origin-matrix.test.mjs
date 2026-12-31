@@ -384,4 +384,3 @@ test('Host validation accepts explicit default ports (:80 on HTTP, :443 on HTTPS
     await authed.close();
   }
 });
-
