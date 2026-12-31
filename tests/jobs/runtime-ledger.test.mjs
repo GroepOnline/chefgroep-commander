@@ -330,24 +330,24 @@ test('coalesced async flushes prune oldest terminal records while retaining runn
 test('JobSupervisor.dispose() synchronously flushes pending supervisor_dispose state and leaves no background writes', async () => {
   const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-dispose-'));
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-dispose-cwd-'));
-  const device_id = newId('dev');
+  const deviceId = newId('dev');
   const ledgerErrors = [];
   const runtimeLedger = new RuntimeLedgerAdapter({
-    device_id,
+    device_id: deviceId,
     persistDir,
     onError: (err) => ledgerErrors.push(err),
   });
   const supervisor = new JobSupervisor({
-    device_id,
+    device_id: deviceId,
     host: 'test',
     persistDir,
     runtimeLedger,
     policy: Policy.trusted({ capabilities: ['process.shell'] }),
   });
   try {
-    const session = supervisor.openSession({ device_id, cwd });
+    const session = supervisor.openSession({ device_id: deviceId, cwd });
     const job = supervisor.spawnSync({
-      device_id,
+      device_id: deviceId,
       session_id: session.session_id,
       command: 'sleep 8',
       wait: 'timeout',
