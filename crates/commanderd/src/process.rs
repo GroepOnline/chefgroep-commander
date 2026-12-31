@@ -914,6 +914,7 @@ impl NativeProcessSupervisor {
     /// child signaling is only attempted when `waitid` proves the child is
     /// still our unreaped direct child.
     pub fn terminate_unpersisted_job(&mut self, job_id: &str) -> io::Result<()> {
+        let mut ownership_error = None;
         let mut group_kill_error = None;
         let mut reap_error = None;
         if let Some(job) = self.jobs.get_mut(job_id) {
@@ -936,29 +937,63 @@ impl NativeProcessSupervisor {
                 Err(error) => {
                     // Ownership could not be verified (e.g. ECHILD): refuse to
                     // signal either the PGID or PID.
-                    return Err(error);
+                    ownership_error = Some(error);
                 }
             }
-            match job.child.kill().and_then(|()| job.child.wait()) {
-                Ok(exit) => {
-                    job.drain_readers();
-                    apply_exit_status(job, exit);
-                    job.state = RuntimeState::Cancelled;
-                    job.spawn_persist_deadline = None;
+            if ownership_error.is_none() {
+                match job.child.kill().and_then(|()| job.child.wait()) {
+                    Ok(exit) => {
+                        job.drain_readers();
+                        apply_exit_status(job, exit);
+                        job.state = RuntimeState::Cancelled;
+                        job.spawn_persist_deadline = None;
+                    }
+                    Err(error) => reap_error = Some(error),
                 }
-                Err(error) => reap_error = Some(error),
             }
         } else {
             return Ok(());
         }
+        if let Some(error) = ownership_error {
+            return Err(self.mark_cleanup_unverified_and_wrap_error(
+                job_id,
+                "native_child_ownership_unverified",
+                error,
+            ));
+        }
         if let Some(error) = reap_error {
-            return Err(error);
+            return Err(self.mark_cleanup_unverified_and_wrap_error(
+                job_id,
+                "native_job_reap_failed",
+                error,
+            ));
+        }
+        if let Some(error) = group_kill_error {
+            let wrapped = self.mark_cleanup_unverified_and_wrap_error(
+                job_id,
+                "native_group_cleanup_failed",
+                error,
+            );
+            self.archive_terminal(job_id);
+            return Err(wrapped);
         }
         self.archive_terminal(job_id);
-        if let Some(error) = group_kill_error {
-            return Err(error);
-        }
         Ok(())
+    }
+
+    fn mark_cleanup_unverified_and_wrap_error(
+        &mut self,
+        job_id: &str,
+        reason: &str,
+        error: io::Error,
+    ) -> io::Error {
+        if let Err(persist_error) = self.mark_cleanup_unverified(job_id, reason) {
+            return io::Error::new(
+                error.kind(),
+                format!("{error}; failed to persist cleanup_pending marker: {persist_error}"),
+            );
+        }
+        error
     }
 
     fn flush_deferred_spawn_persist_if_due(&mut self, job_id: &str) -> io::Result<()> {

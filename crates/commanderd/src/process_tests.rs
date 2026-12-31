@@ -737,3 +737,136 @@ fn terminate_unpersisted_job_kills_and_reaps_running_child_without_ledger_write(
     assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn terminate_unpersisted_job_marks_cleanup_unverified_on_group_kill_failure() {
+    struct AnchorChild(Child);
+    impl Drop for AnchorChild {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let (mut supervisor, path) = supervisor("terminate-unpersisted-group-fail");
+    supervisor
+        .spawn_deferred(
+            request("job_group_moved", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+
+    // Spawn an anchor process in its own group and a replacement child placed
+    // in the anchor's group, so `owned_child_exited` sees a waitable direct
+    // child whose PGID no longer matches its recorded PID/PGID (`PermissionDenied`).
+    let mut anchor_cmd = Command::new("/bin/sleep");
+    anchor_cmd.arg("30");
+    unsafe {
+        anchor_cmd.pre_exec(|| {
+            if libc::setpgid(0, 0) == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let anchor = AnchorChild(anchor_cmd.spawn().unwrap());
+    let anchor_pgid = i32::try_from(anchor.0.id()).unwrap();
+
+    let mut moved_cmd = Command::new("/bin/sleep");
+    moved_cmd.arg("30");
+    unsafe {
+        moved_cmd.pre_exec(move || {
+            if libc::setpgid(0, anchor_pgid) == -1 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let moved_child = moved_cmd.spawn().unwrap();
+    let moved_pid = i32::try_from(moved_child.id()).unwrap();
+
+    let job = supervisor.jobs.get_mut("job_group_moved").unwrap();
+    let _ = kill_group(job.pgid, libc::SIGKILL);
+    let _ = job.child.wait();
+    job.child = moved_child;
+    job.pgid = moved_pid;
+
+    let error = supervisor
+        .terminate_unpersisted_job("job_group_moved")
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+
+    // Direct child was still killed and reaped, while the anchor group was untouched.
+    assert_eq!(unsafe { libc::kill(moved_pid, 0) }, -1);
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    assert_eq!(unsafe { libc::kill(anchor_pgid, 0) }, 0);
+
+    // Cleanup failure must be quarantined in the ledger and block fresh work.
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+    let reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    assert_eq!(reloaded.native_cleanup_pending_count(), 1);
+    let record = reloaded
+        .snapshot()
+        .jobs
+        .iter()
+        .find(|item| item.job_id == "job_group_moved")
+        .expect("group-kill failure must record cleanup_pending in ledger");
+    assert!(record.cleanup_pending);
+    assert_eq!(record.runtime_owner.as_deref(), Some("commanderd"));
+    assert_eq!(
+        record.reason.as_deref(),
+        Some("native_group_cleanup_failed")
+    );
+    let blocked = supervisor
+        .spawn(request("job_blocked_after_group_fail", "true"))
+        .unwrap_err();
+    assert!(blocked.to_string().starts_with("native_cleanup_pending:"));
+
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn terminate_unpersisted_job_marks_cleanup_unverified_on_ownership_failure() {
+    let (mut supervisor, path) = supervisor("terminate-unpersisted-echild");
+    supervisor
+        .spawn_deferred(
+            request("job_unowned_echild", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+
+    // Reap the child out from under the supervisor so `owned_child_exited`
+    // fails with ECHILD.
+    let job = supervisor.jobs.get_mut("job_unowned_echild").unwrap();
+    kill_group(job.pgid, libc::SIGKILL).unwrap();
+    job.child.wait().unwrap();
+
+    let error = supervisor
+        .terminate_unpersisted_job("job_unowned_echild")
+        .unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(libc::ECHILD));
+
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+    let reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    assert_eq!(reloaded.native_cleanup_pending_count(), 1);
+    let record = reloaded
+        .snapshot()
+        .jobs
+        .iter()
+        .find(|item| item.job_id == "job_unowned_echild")
+        .expect("ownership failure must record cleanup_pending in ledger");
+    assert!(record.cleanup_pending);
+    assert_eq!(record.runtime_owner.as_deref(), Some("commanderd"));
+    assert_eq!(
+        record.reason.as_deref(),
+        Some("native_child_ownership_unverified")
+    );
+    let blocked = supervisor
+        .spawn(request("job_blocked_after_echild", "true"))
+        .unwrap_err();
+    assert!(blocked.to_string().starts_with("native_cleanup_pending:"));
+
+    let _ = fs::remove_file(path);
+}
