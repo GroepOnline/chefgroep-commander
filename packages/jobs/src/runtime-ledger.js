@@ -91,7 +91,7 @@ function getLastWrittenSeq(filePath, kind, id) {
   return FILE_COORDINATION.get(path.resolve(filePath))?.lastWrittenSeq.get(`${kind}:${id}`) ?? 0;
 }
 
-function recordCommittedBatch(filePath, sessionsMap, jobsMap, tasksMap, merged) {
+function recordCommittedBatch(filePath, { sessions: sessionsMap, jobs: jobsMap, tasks: tasksMap }, merged) {
   if (!filePath) return;
   const { lastWrittenSeq } = getFileCoordination(filePath);
   for (const [id, entry] of sessionsMap.entries()) {
@@ -447,15 +447,18 @@ export class RuntimeLedgerAdapter {
 
         const merged = this._applyBatch(diskState, batchSessions, batchJobs, batchTasks);
         const payload = this._serialize(merged);
-        const committed = await this._writeAtomicAsync(
+        const batch = {
+          sessions: batchSessions,
+          jobs: batchJobs,
+          tasks: batchTasks,
+        };
+        const committed = await this._writeAtomicAsync({
           payload,
           gen,
           fileGen,
-          batchSessions,
-          batchJobs,
-          batchTasks,
-          merged
-        );
+          batch,
+          merged,
+        });
         if (this._disposed || this._generation !== gen) return;
         if (!committed) continue;
 
@@ -469,7 +472,7 @@ export class RuntimeLedgerAdapter {
     });
   }
 
-  async _writeAtomicAsync(payload, gen, fileGen, batchSessions, batchJobs, batchTasks, merged) {
+  async _writeAtomicAsync({ payload, gen, fileGen, batch, merged }) {
     if (!this.file || this._disposed || this._generation !== gen) return false;
     if (getFileGeneration(this.file) !== fileGen) return false;
     const tmp = this._nextTempPath();
@@ -489,7 +492,7 @@ export class RuntimeLedgerAdapter {
       // across all adapters sharing this ledger file.
       fs.renameSync(tmp, this.file);
       bumpFileGeneration(this.file);
-      recordCommittedBatch(this.file, batchSessions, batchJobs, batchTasks, merged);
+      recordCommittedBatch(this.file, batch, merged);
     } catch (err) {
       await fsp.unlink(tmp).catch(() => {
         // Best-effort cleanup on failed write/rename.
@@ -576,7 +579,11 @@ export class RuntimeLedgerAdapter {
         const merged = this._applyBatch(diskState, batchSessions, batchJobs, batchTasks);
         this._writeAtomicSync(this._serialize(merged));
         bumpFileGeneration(this.file);
-        recordCommittedBatch(this.file, batchSessions, batchJobs, batchTasks, merged);
+        recordCommittedBatch(
+          this.file,
+          { sessions: batchSessions, jobs: batchJobs, tasks: batchTasks },
+          merged
+        );
         this.state = merged;
         this._rebuildIndexes();
         this._lastFlushError = null;
