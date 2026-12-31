@@ -216,14 +216,15 @@ test('artifact workflow is locked to exact-head native build and strict installe
   // Trust the protected main dispatch; a tag cannot run scripts before ancestry validation.
   assert.match(workflow, /ref: \$\{\{ github\.sha \}\}/);
   assert.match(workflow, /git merge-base --is-ancestor "\$SOURCE_SHA" "\$DISPATCH_SHA"/);
-  const trustedPublisher = workflow.split('\n  publish:\n')[1] || '';
-  const mainCheckout = trustedPublisher.indexOf('ref: ${{ github.sha }}');
-  const ancestryLatch = trustedPublisher.indexOf(
+  const stageHelper = fs.readFileSync('scripts/ci/stage-release-artifacts.sh', 'utf8');
+  const trustedStager = workflow.split('\n  stage:\n')[1]?.split('\n  attest:\n')[0] || '';
+  const mainCheckout = trustedStager.indexOf('ref: ${{ github.sha }}');
+  const ancestryLatch = trustedStager.indexOf(
     'git merge-base --is-ancestor "$SOURCE_SHA" "$DISPATCH_SHA"'
   );
-  const tagCheckout = trustedPublisher.indexOf('git checkout --detach "$SOURCE_SHA"');
+  const tagCheckout = trustedStager.indexOf('git checkout --detach "$SOURCE_SHA"');
   assert.ok(mainCheckout >= 0 && mainCheckout < ancestryLatch && ancestryLatch < tagCheckout);
-  assert.match(workflow, /check-release-publish-gates\.mjs/);
+  assert.match(stageHelper, /check-release-publish-gates\.mjs/);
   // Main and tag pushes have no duplicate release build. The explicit
   // dispatch validates the immutable source before either target is queued.
   assert.doesNotMatch(workflow, /^  push:/m);
@@ -232,7 +233,7 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(preflight, /bash scripts\/check-release-readiness\.sh/);
   assert.match(preflight, /rev-parse --verify "refs\/tags\/\$\{RELEASE_TAG\}\^\{commit\}"/);
   assert.match(preflight, /echo "source_sha=\$SOURCE_SHA" >> "\$GITHUB_OUTPUT"/);
-  const build = workflow.split('\n  build:\n')[1]?.split('\n  publish:\n')[0];
+  const build = workflow.split('\n  build:\n')[1]?.split('\n  stage:\n')[0];
   assert.match(build, /needs: \[preflight\]/);
   assert.match(build, /ref: \$\{\{ needs\.preflight\.outputs\.source_sha \}\}/);
   assert.match(build, /test "\$\(git rev-parse 'HEAD\^\{commit\}'\)" = "\$SOURCE_SHA"/);
@@ -243,11 +244,11 @@ test('artifact workflow is locked to exact-head native build and strict installe
   assert.match(workflow, /SOURCE_SHA: \$\{\{ needs\.preflight\.outputs\.source_sha \}\}/);
   assert.doesNotMatch(workflow, /rev-parse "[^"\n]*\$\{\{/);
   assert.match(workflow, /rev-parse "refs\/tags\/\$\{RELEASE_TAG\}\^\{commit\}"/);
-  assert.match(workflow, /--commit="\$SOURCE_SHA"/);
+  assert.match(stageHelper, /--commit="\$SOURCE_SHA"/);
   assert.match(workflow, /--main-ref="\$MAIN_SHA"/);
   assert.doesNotMatch(workflow, /if ! git rev-parse --verify origin\/main/);
   assert.doesNotMatch(workflow, /http\.extraheader=AUTHORIZATION: bearer/);
-  assert.match(workflow, /write-release-notes\.mjs/);
+  assert.match(stageHelper, /write-release-notes\.mjs/);
   assert.equal(workflow.includes('SOURCE_REF'), false);
   assert.equal(workflow.includes('COMMIT='), false);
   assert.equal(workflow.includes('Reject non-semver tags before native build'), false);
