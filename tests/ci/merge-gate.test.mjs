@@ -418,7 +418,8 @@ test('CI runs canonical quality, full test and Rust verification commands', () =
   assert.match(ciLocal, /'node', 'scripts\/ci\/check-wrangler-hardening\.mjs', '--check'/);
   assert.match(ciLocal, /'node', 'scripts\/ci\/check-codeql-upload-gate\.mjs'/);
   assert.match(ciLocal, /'gitleaks', 'dir', '\.', '--no-banner', '--redact', '--exit-code', '1'/);
-  assert.match(ciLocal, /'zizmor', '--no-online-audits'/);
+  assert.match(ciLocal, /'zizmor', '--offline', '--no-progress'/);
+  assert.match(ciLocal, /'python3', 'scripts\/lint_workflow_policy\.py', '--check'/);
   assert.match(ciLocal, /'cargo-audit', 'audit'/);
   assert.match(ciLocal, /'node', 'scripts\/ci\/npm-audit-check\.mjs'/);
   assert.match(ciLocal, /'node', 'scripts\/ci\/npm-audit-check\.mjs', 'packages\/mcp-cloudflare'/);

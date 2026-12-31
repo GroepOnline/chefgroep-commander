@@ -63,7 +63,8 @@ cat > "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh" <<'GH'
 echo 'gh version 2.100.0 (test fixture)'
 GH
 chmod 755 "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh"
-printf '#!/bin/sh\\necho 1.7.11\\n' > "$dest/actionlint"
+printf '#!/bin/sh\\necho 1.7.12\\n' > "$dest/actionlint"
+printf '#!/bin/sh\\necho "zizmor 1.33.1"\\n' > "$dest/zizmor"
 printf '#!/bin/sh\\necho 8.24.2\\n' > "$dest/gitleaks"
 for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
   mkdir -p "$dest/cargo-audit-$target-v0.23.0"
@@ -121,9 +122,33 @@ test('pinned GitHub assets use their official API fallback after a transport fai
       'actionlint',
       'x86_64',
       'amd64',
-      '900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a',
+      '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8',
       'rhysd/actionlint',
-      '355827683',
+      '384924896',
+    ],
+    [
+      'actionlint',
+      'aarch64',
+      'arm64',
+      '325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6',
+      'rhysd/actionlint',
+      '384924897',
+    ],
+    [
+      'zizmor',
+      'x86_64',
+      'amd64',
+      '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43',
+      'zizmorcore/zizmor',
+      '780655958',
+    ],
+    [
+      'zizmor',
+      'aarch64',
+      'arm64',
+      'aa487c792a7cbbe86e4f8dccd3b66de33b3b51813c090aaa0842d7ea08a3fc35',
+      'zizmorcore/zizmor',
+      '780655950',
     ],
     [
       'gitleaks',
