@@ -1,9 +1,6 @@
 name: Immutable runtime artifact
 
 on:
-  # CI already builds/installs/probes the exact-head native artifact. Building
-  # both targets twice on every main/tag push only repeated that work without
-  # publishing. One explicit dispatch owns the full release build and publish.
   workflow_dispatch:
     inputs:
       release_tag:
@@ -72,9 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every target must be listed in publish.env.RELEASE_TARGETS. aarch64 is
-        # cross-built with the pinned Zig backend on X64 and probed under qemu
-        # (ADR-0019); `arch` is the runner label, not the artifact architecture.
+        # Every target must be listed in stage.env.RELEASE_TARGETS (ADR-0019).
         include:
           - arch: X64
             target: x86_64-unknown-linux-gnu
@@ -82,15 +77,6 @@ jobs:
           - arch: X64
             target: aarch64-unknown-linux-gnu
             cross: true
-    # All artifact builds ride the repo-scoped OCI commander
-    # pool with the pinned Zig backend; the trusted publisher host no longer
-    # builds (it has no rustup and its container bind-mount build fails), and
-    # untrusted code must never reach it anyway. Keep this job on the Commander
-    # pool: the shared generic OCI image does not ship the pinned
-    # Rust/Zig/cargo-zigbuild versions. Integrity does not depend on the
-    # builder: each artifact is built twice and digests compared, the installer
-    # dry-run verifies the manifest, and the explicitly dispatched publish job
-    # re-verifies manifest/source/digest identity on the trusted runner.
     runs-on:
       group: commander-ci-ephemeral
       labels: commander-ci-oci
@@ -98,8 +84,6 @@ jobs:
     env:
       COMMANDER_NATIVE_GLIBC_MAX: '2.36'
     steps:
-      # v5.1.0 writes http.extraheader directly. Checkout v6+ includeIf.gitdir
-      # skips credentials when runner _work is a symlink (actions/checkout#2393).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ needs.preflight.outputs.source_sha }}
@@ -126,63 +110,14 @@ jobs:
           # Keep compiled targets and preinstalled build tools out of caches.
           cache-targets: false
           cache-bin: false
-      # The OCI commander pool image ships zig/cargo-zigbuild but not every
-      # cross-compile tool; ephemeral runners are disposable so add per-job.
-      # The runner container is non-root with no-new-privileges (no apt/sudo);
-      # llvm-tools' llvm-objdump provides the same -T dynamic-symbol output
-      # (GLIBC_* versions) that build-native-release-artifact.sh verifies.
       - name: Ensure cross-compile toolchain present
         if: matrix.cross
         shell: bash
-        run: |
-          set -euo pipefail
-          rustup target add "${{ matrix.target }}"
-          # The pool image ships no llvm-tools component; install it per job
-          # (rustup is user-writable) and resolve the archive through the
-          # active toolchain instead of a guessed RUSTUP_HOME.
-          rustup component add llvm-tools-preview
-          toolchain_root="$(rustc --print sysroot)"
-          llvm_objdump="$(find "$toolchain_root" -type f -name llvm-objdump -print -quit)"
-          [[ -n "$llvm_objdump" ]] || { echo "llvm-objdump not found under $toolchain_root" >&2; exit 1; }
-          shim_dir="$RUNNER_TEMP/crossbin"; mkdir -p "$shim_dir"
-          printf '#!/bin/sh\nexec "%s" "$@"\n' "$llvm_objdump" > "$shim_dir/aarch64-linux-gnu-objdump"
-          chmod +x "$shim_dir/aarch64-linux-gnu-objdump"
-          echo "$shim_dir" >> "$GITHUB_PATH"
-          "$shim_dir/aarch64-linux-gnu-objdump" --version | head -1
-      # ADR-0019 keeps the foreign-arch runtime probe fail-closed. The OCI pool
-      # image ships neither qemu-user nor an arm64 sysroot and the ephemeral
-      # runner is non-root with no-new-privileges (no apt), so provision both
-      # rootless from sha256-pinned Debian bookworm packages into RUNNER_TEMP.
-      # The sysroot is glibc 2.36, matching COMMANDER_NATIVE_GLIBC_MAX.
+        run: bash scripts/ci/setup-cross-build.sh toolchain "${{ matrix.target }}"
       - name: Ensure foreign-arch probe toolchain present
         if: matrix.cross
         shell: bash
-        run: |
-          set -euo pipefail
-          prefix="$RUNNER_TEMP/cross-probe"
-          mkdir -p "$prefix/bin" "$prefix/sysroot"
-          fetch_deb() {
-            local url="$1" expected_sha="$2" file
-            file="$prefix/$(basename "$url")"
-            curl -fsSL --retry 3 -o "$file" "$url"
-            echo "$expected_sha  $file" | sha256sum -c -
-            dpkg -x "$file" "$prefix/sysroot"
-            rm -f "$file"
-          }
-          base="https://deb.debian.org/debian"
-          fetch_deb "$base/pool/main/q/qemu/qemu-user-static_7.2+dfsg-7+deb12u18+b3_amd64.deb" \
-            c3e3ba2bd87f8c5b9a5da5ef21b5a3b82d7c63b89dd448d9ddaa4eabc5b6e402
-          fetch_deb "$base/pool/main/c/cross-toolchain-base/libc6-arm64-cross_2.36-8cross1_all.deb" \
-            91936cbbee75771c360ed16513f6e734a25ca5517fe7c3e13dfd7835d7553186
-          fetch_deb "$base/pool/main/g/gcc-12-cross/libgcc-s1-arm64-cross_12.2.0-14cross1_all.deb" \
-            af1e686fc6a416228222e7bfb68317dd2fa2685236301ae29141fc6108a66cac
-          ln -s "$prefix/sysroot/usr/bin/qemu-aarch64-static" "$prefix/bin/qemu-aarch64"
-          "$prefix/bin/qemu-aarch64" --version | head -1
-          [[ -f "$prefix/sysroot/usr/aarch64-linux-gnu/lib/ld-linux-aarch64.so.1" ]] || {
-            echo "arm64 loader missing from extracted sysroot" >&2; exit 1;
-          }
-          echo "$prefix/bin" >> "$GITHUB_PATH"
-          echo "COMMANDER_NATIVE_CROSS_SYSROOT=$prefix/sysroot/usr/aarch64-linux-gnu" >> "$GITHUB_ENV"
+        run: bash scripts/ci/setup-cross-build.sh probe
       - name: Build exact-head native runtime artifact twice
         shell: bash
         env:
@@ -223,34 +158,34 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  publish:
-    # Never route release credentials or publishing to the ephemeral build
-    # pool. Publishing is an explicit main-workflow dispatch for an existing
-    # semver tag, so the trusted runner group can remain pinned to this workflow
-    # on refs/heads/main instead of requiring per-tag runner-group mutations.
+  stage:
+    name: Stage release artifacts and draft
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
     needs: build
     runs-on:
       group: commander-release-publisher
       labels: [self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless]
-    # Rootless edge is CPU-capped and validates AMD64 through QEMU as well as
-    # native ARM64 before pushing; allow bounded cold image downloads/probes.
     timeout-minutes: 20
     permissions:
       contents: write
       packages: write
-      id-token: write
-      attestations: write
+    outputs:
+      tag: ${{ steps.identity.outputs.tag }}
+      source_sha: ${{ steps.identity.outputs.source_sha }}
+      main_sha: ${{ steps.identity.outputs.main_sha }}
+      release_id: ${{ steps.stage_release.outputs.release_id }}
+      was_draft: ${{ steps.stage_release.outputs.was_draft }}
+      assets_manifest: ${{ steps.stage_release.outputs.assets_manifest }}
+      release_image: ${{ steps.gate_stage.outputs.release_image }}
+      release_image_digest: ${{ steps.gate_stage.outputs.release_image_digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 0
-          # The trusted publisher starts from the exact protected-main dispatch
-          # commit. Do not execute repository code from the requested tag until
-          # the inline ancestry latch below has accepted it.
           ref: ${{ github.sha }}
       - name: Bind release tag to the exact main dispatch commit
+        id: identity
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
           DISPATCH_SHA: ${{ github.sha }}
@@ -272,6 +207,11 @@ jobs:
             echo "SOURCE_SHA=$SOURCE_SHA"
             echo "MAIN_SHA=$DISPATCH_SHA"
           } >> "$GITHUB_ENV"
+          {
+            echo "tag=$RELEASE_TAG"
+            echo "source_sha=$SOURCE_SHA"
+            echo "main_sha=$DISPATCH_SHA"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22.23.2'
@@ -282,6 +222,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/check-release-readiness.sh
+          cp scripts/ci/stage-release-artifacts.sh scripts/ci/stage-release-draft.mjs "$RUNNER_TEMP/"
           git checkout --detach "$SOURCE_SHA"
       - name: Verify release versions after the main-history latch
         run: node scripts/check-version-sync.mjs
@@ -362,7 +303,8 @@ jobs:
             echo "RELEASE_REGISTRY_HOME=$registry_home"
             echo "DOCKER_CONFIG=$registry_home/.docker"
           } >> "$GITHUB_ENV"
-      - name: Gate and publish GitHub Release
+      - name: Gate and stage GitHub Release
+        id: gate_stage
         env:
           GH_TOKEN: ${{ github.token }}
           COMMANDER_RELEASE_MCP_URL: ${{ vars.COMMANDER_RELEASE_MCP_URL }}
@@ -371,66 +313,119 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # These identities were established before any tag-owned script ran.
-          : "${TAG:?release tag verification did not export TAG}"
-          : "${SOURCE_SHA:?release tag verification did not export SOURCE_SHA}"
-          : "${MAIN_SHA:?main dispatch verification did not export MAIN_SHA}"
-          # Endpoint configuration is deployment-owned, never guessed or baked
-          # into source. A full release must include the configured skill plugin.
-          : "${COMMANDER_RELEASE_MCP_URL:?configure the approved authenticated HTTPS MCP endpoint}"
-          if [[ -z "$COMMANDER_OPENAI_APP_ID" ]]; then unset COMMANDER_OPENAI_APP_ID; fi
-          RELEASES="$(gh release list --limit 1000 --json tagName,isDraft,createdAt)"
-          node scripts/check-release-publish-gates.mjs --verify-monotonic --tag="$TAG" --releases-json="$RELEASES"
-          ROLLBACK="$(node scripts/check-release-publish-gates.mjs --print-rollback --tag="$TAG" --releases-json="$RELEASES")"
-          notes="$(mktemp)"
-          assets=()
-          read -ra targets <<< "$RELEASE_TARGETS"
-          # Every configured target is required, verified against one tag.
-          # Never publish a partial set or select an arbitrary first tarball.
-          for target in "${targets[@]}"; do
-            mapfile -t candidates < <(find dist -maxdepth 1 -type f -name "chefgroep-commander-*-${target}.tar.gz")
-            [[ ${#candidates[@]} -eq 1 ]] || { echo "expected exactly one artifact for $target" >&2; exit 1; }
-            artifact="${candidates[0]}"
-            manifest_dir="$RUNNER_TEMP/manifest-$target"
-            mkdir -p "$manifest_dir"
-            tar -xzf "$artifact" -C "$manifest_dir" ./release-manifest.json ./SHA256SUMS
-            node scripts/check-release-publish-gates.mjs \
-              --tag="$TAG" --commit="$SOURCE_SHA" --main-ref="$MAIN_SHA" \
-              --manifest="$manifest_dir/release-manifest.json" --native-target="$target" \
-              --artifact="$artifact" --sha256-file="$artifact.sha256"
-            sums="dist/$(basename "$artifact").SHA256SUMS"
-            cp "$manifest_dir/SHA256SUMS" "$sums"
-            node scripts/write-release-notes.mjs "$manifest_dir/release-manifest.json" "$manifest_dir/notes.md" "$TAG" "$ROLLBACK"
-            cat "$manifest_dir/notes.md" >> "$notes"
-            assets+=("$artifact" "$artifact.sha256" "$sums")
-          done
-          [[ $(find dist -maxdepth 1 -name '*.tar.gz' | wc -l) -eq ${#targets[@]} ]] || { echo 'unexpected release artifact' >&2; exit 1; }
-          plugin_root="$RUNNER_TEMP/commander-plugin-$SOURCE_SHA"
-          COMMANDER_RELEASE_SOURCE_SHA="$SOURCE_SHA" node scripts/package-chatgpt-plugin.mjs --mcp-url "$COMMANDER_RELEASE_MCP_URL" --out "$plugin_root"
-          plugin="dist/chefgroep-commander-plugin-${TAG}.tar.gz"
-          epoch="$(git show -s --format=%ct "$SOURCE_SHA")"
-          tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$plugin_root" -cf - . | gzip -n > "$plugin"
-          (cd dist && sha256sum "$(basename "$plugin")" > "$(basename "$plugin").sha256")
-          assets+=("$plugin" "$plugin.sha256")
-          # Count the packaged manifest skills, never a hardcoded note: a catalog
-          # change must not silently fork the release text from the artifact.
-          skill_count="$(node -e '
-            const m = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
-            process.stdout.write(String(m.skills.length));
-          ' "$plugin_root/release-manifest.json")"
-          # Keep this private client config through image attestation. The pinned
-          # OCI reader uses HOME/.docker/config.json rather than DOCKER_CONFIG.
+          bash "$RUNNER_TEMP/stage-release-artifacts.sh" prepare --main-ref="$MAIN_SHA"
           printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          # Publication repairs belong to the reviewed main dispatch. The
-          # verified runtime, Dockerfile and gateway probe remain tag-owned.
-          # pipefail also rejects a missing publication script before release creation.
-          git show "$MAIN_SHA:scripts/publish-release-images.sh" |
-            bash -s -- "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
-          assets+=(dist/release-image.json)
-          printf '\nPlugin skills: %s first-party workflows. Both container architectures were probed before registry writes; see release-image.json for host architecture and emulation. Real ChatGPT acceptance remains a separate gate.\n' "$skill_count" >> "$notes"
-          gh release create "$TAG" "${assets[@]}" \
-            --draft \
-            --title "ChefGroep Commander ${TAG}" --notes-file "$notes"
+          if ! bash "$RUNNER_TEMP/stage-release-artifacts.sh" try-reuse-image; then
+            git show "$MAIN_SHA:scripts/publish-release-images.sh" |
+              bash -s -- "$TAG" "$SOURCE_SHA" dist "ghcr.io/${GITHUB_REPOSITORY,,}"
+          fi
+          bash "$RUNNER_TEMP/stage-release-artifacts.sh" finalize
+      - name: Stage draft GitHub Release
+        id: stage_release
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          TAG: ${{ steps.identity.outputs.tag }}
+          SOURCE_SHA: ${{ steps.identity.outputs.source_sha }}
+          MAIN_SHA: ${{ steps.identity.outputs.main_sha }}
+        with:
+          script: |
+            const path = require('node:path');
+            const { stageDraftRelease } = await import(path.join(process.env.RUNNER_TEMP, 'stage-release-draft.mjs'));
+            await stageDraftRelease({ github, context, core, env: process.env });
+      - name: Remove staging registry authentication
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          rh="${RELEASE_REGISTRY_HOME:-}"
+          [[ -n "$rh" ]] || exit 0
+          [[ "$(dirname -- "$rh")" == "$RUNNER_TEMP" && "$(basename -- "$rh")" == commander-registry-home.* && ! -L "$rh" ]] || exit 1
+          [[ ! -e "$rh" || -d "$rh" ]] || exit 1
+          rm -rf -- "$rh"
+
+  attest:
+    name: Attest release artifacts and image
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
+    needs: stage
+    runs-on:
+      group: commander-release-publisher
+      labels: [self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Install pinned GitHub CLI without checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin_dir="${RUNNER_TEMP}/commander-ci-tools"; mkdir -p "$bin_dir"
+          v=2.100.0; tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+          case "$(uname -m)" in
+            x86_64) arch=amd64; sha=e4d4bb4498e8d007abe545b6568926793ace1b6447da598294a610018cb164be; aid=542974264 ;;
+            aarch64) arch=arm64; sha=ea4e7a581a32ccad6cc7923cb1576ac5859ba4b9a16ab22eb8f8a96e78e2e961; aid=542974279 ;;
+            *) echo 'unsupported arch' >&2; exit 1 ;;
+          esac
+          arc="gh_${v}_linux_${arch}.tar.gz"
+          curl --retry 4 --connect-timeout 15 --max-time 180 -fsSL "https://github.com/cli/cli/releases/download/v${v}/${arc}" -o "$tmp/$arc" \
+            || curl --retry 2 --connect-timeout 15 --max-time 180 -fsSL -H 'Accept: application/octet-stream' "https://api.github.com/repos/cli/cli/releases/assets/${aid}" -o "$tmp/$arc"
+          printf '%s  %s\n' "$sha" "$tmp/$arc" | sha256sum --check --status
+          tar -xzf "$tmp/$arc" -C "$tmp" && install -m 0755 "$tmp/gh_${v}_linux_${arch}/bin/gh" "$bin_dir/gh"
+          echo "$bin_dir" >> "$GITHUB_PATH"
+      - name: Download and verify staged tarballs for attestation
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_ID: ${{ needs.stage.outputs.release_id }}
+          ASSETS_MANIFEST: ${{ needs.stage.outputs.assets_manifest }}
+          TAG: ${{ needs.stage.outputs.tag }}
+          SOURCE_SHA: ${{ needs.stage.outputs.source_sha }}
+          MAIN_SHA: ${{ needs.stage.outputs.main_sha }}
+        with:
+          script: |
+            const fs = require('node:fs'), crypto = require('node:crypto'), path = require('node:path');
+            const { owner, repo } = context.repo, repos = github.rest.repos;
+            const { TAG: tag = '', SOURCE_SHA: sourceSha = '', MAIN_SHA: mainSha = '' } = process.env;
+            if (!/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag) || !/^[a-f0-9]{40}$/.test(sourceSha) || context.sha !== mainSha) throw new Error('Invalid release identity');
+            const manifest = JSON.parse(process.env.ASSETS_MANIFEST || '[]');
+            const releaseId = Number(process.env.RELEASE_ID);
+            if (!Array.isArray(manifest) || !manifest.length || !Number.isSafeInteger(releaseId) || releaseId <= 0) throw new Error('Invalid manifest or release_id');
+            const rel = (await repos.getRelease({ owner, repo, release_id: releaseId })).data;
+            if (!rel.draft || rel.prerelease || rel.tag_name !== tag || rel.name !== `ChefGroep Commander ${tag}` || rel.target_commitish !== sourceSha || rel.author?.login !== 'github-actions[bot]') throw new Error('Unverified draft release');
+            const assets = new Map(manifest.map((e) => [e.name, e]));
+            const distDir = path.resolve('dist');
+            fs.rmSync(distDir, { recursive: true, force: true });
+            fs.mkdirSync(distDir, { recursive: true });
+            const rows = await github.paginate(repos.listReleaseAssets, { owner, repo, release_id: releaseId, per_page: 100 });
+            const pending = new Set(assets.keys());
+            let count = 0;
+            for (const a of rows) {
+              const exp = assets.get(a.name);
+              if (!pending.delete(a.name)) throw new Error('Unexpected or duplicate asset');
+              if (a.state !== 'uploaded') throw new Error(`Unfinished asset ${a.name}`);
+              if (a.digest !== exp.digest || a.size !== exp.size) throw new Error('Asset mismatch');
+              if (!a.name.endsWith('.tar.gz')) continue;
+              if (!/^chefgroep-commander-[A-Za-z0-9._-]+\.tar\.gz$/.test(a.name)) throw new Error(`Invalid artifact name: ${a.name}`);
+              const res = await repos.getReleaseAsset({ owner, repo, asset_id: a.id, headers: { accept: 'application/octet-stream' } });
+              const data = Buffer.from(res.data);
+              if (`sha256:${crypto.createHash('sha256').update(data).digest('hex')}` !== exp.digest || data.length !== exp.size) throw new Error(`Downloaded archive digest mismatch for ${a.name}`);
+              fs.writeFileSync(path.join(distDir, a.name), data);
+              count += 1;
+            }
+            if (pending.size || count < 1 || count !== manifest.filter((e) => e.name.endsWith('.tar.gz')).length) throw new Error('Incomplete readback');
+      - name: Prepare isolated registry authentication for attestation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          registry_home="$(mktemp -d "$RUNNER_TEMP/commander-registry-home.XXXXXX")"
+          mkdir -m 700 "$registry_home/.docker"
+          DOCKER_CONFIG="$registry_home/.docker"; export DOCKER_CONFIG
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          { echo "RELEASE_REGISTRY_HOME=$registry_home"; echo "DOCKER_CONFIG=$registry_home/.docker"; } >> "$GITHUB_ENV"
       - name: Attest build provenance of the published tarballs
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
@@ -440,72 +435,37 @@ jobs:
         env:
           HOME: ${{ env.RELEASE_REGISTRY_HOME }}
         with:
-          subject-name: ${{ env.RELEASE_IMAGE }}
-          subject-digest: ${{ env.RELEASE_IMAGE_DIGEST }}
+          subject-name: ${{ needs.stage.outputs.release_image }}
+          subject-digest: ${{ needs.stage.outputs.release_image_digest }}
           push-to-registry: true
       - name: Verify published artifact and image provenance
         env:
           GH_TOKEN: ${{ github.token }}
           HOME: ${{ env.RELEASE_REGISTRY_HOME }}
+          MAIN_SHA: ${{ needs.stage.outputs.main_sha }}
+          RELEASE_IMAGE: ${{ needs.stage.outputs.release_image }}
+          RELEASE_IMAGE_DIGEST: ${{ needs.stage.outputs.release_image_digest }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p dist/provenance-verification
-          policy=(--repo "$GITHUB_REPOSITORY"
-            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-artifact.yml"
-            --signer-digest "$MAIN_SHA" --source-digest "$MAIN_SHA"
-            --source-ref refs/heads/main
-            # The GroepOnline enterprise issues scoped OIDC certificates; the
-            # default token.actions.githubusercontent.com issuer rejects them.
-            --cert-oidc-issuer https://token.actions.githubusercontent.com/groepteam
-            --format json)
-          # Certificates bind the protected-main workflow commit; the already
-          # checked manifests bind the unchanged release-tag source commit.
-          # Failures name the subject and whether the attestation or the image
-          # digest is missing. Verifier stderr is not copied: it can carry tokens.
+          policy=(--repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release-artifact.yml" --signer-digest "$MAIN_SHA" --source-digest "$MAIN_SHA" --source-ref refs/heads/main --cert-oidc-issuer https://token.actions.githubusercontent.com/groepteam --format json)
           verify_provenance() {
-            local subject="$1" out="$2" err issuer
-            err="$(mktemp)"
-            if gh attestation verify "$subject" "${policy[@]}" >"$out" 2>"$err"; then
-              rm -f "$err"
-              return 0
-            fi
-            echo "provenance verification failed" >&2
-            echo "subject: ${subject}" >&2
-            if [[ "${RELEASE_IMAGE_DIGEST:-}" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "digest: present ${RELEASE_IMAGE_DIGEST}" >&2
-            else
-              echo "digest: missing" >&2
-            fi
+            local subject="$1" out="$2" err issuer; err="$(mktemp)"
+            if gh attestation verify "$subject" "${policy[@]}" >"$out" 2>"$err"; then rm -f "$err"; return 0; fi
+            echo "provenance verification failed" >&2; echo "subject: ${subject}" >&2
+            [[ "${RELEASE_IMAGE_DIGEST:-}" =~ ^sha256:[0-9a-f]{64}$ ]] && echo "digest: present ${RELEASE_IMAGE_DIGEST}" >&2 || echo "digest: missing" >&2
             issuer="$(grep -m1 -oE 'expected Issuer to be https://[^ ,]+, got https://[^ ,]+' "$err" || true)"
-            if [[ -n "$issuer" ]]; then
-              echo "missing: attestation ${issuer}" >&2
-            elif grep -qiE 'no attestations found|failed to find any attestations' "$err"; then
-              echo "missing: attestation" >&2
-            else
-              echo "missing: attestation verification failed" >&2
-            fi
-            rm -f "$err"
-            return 1
+            if [[ -n "$issuer" ]]; then echo "missing: attestation ${issuer}" >&2
+            elif grep -qiE 'no attestations found|failed to find any attestations' "$err"; then echo "missing: attestation" >&2
+            else echo "missing: attestation verification failed" >&2; fi
+            rm -f "$err"; return 1
           }
-          for artifact in dist/chefgroep-commander-*.tar.gz; do
-            verify_provenance "$artifact" "dist/provenance-verification/$(basename "$artifact").json"
-          done
+          for artifact in dist/chefgroep-commander-*.tar.gz; do verify_provenance "$artifact" "dist/provenance-verification/$(basename "$artifact").json"; done
           verify_provenance "oci://$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" dist/provenance-verification/image.json
           if ! docker manifest inspect "$RELEASE_IMAGE@$RELEASE_IMAGE_DIGEST" > dist/provenance-verification/image-index.json; then
-            echo "provenance verification failed" >&2
-            echo "subject: ${RELEASE_IMAGE}@${RELEASE_IMAGE_DIGEST:-missing}" >&2
-            echo "missing: image digest manifest" >&2
-            exit 1
+            echo "provenance verification failed" >&2; echo "subject: ${RELEASE_IMAGE}@${RELEASE_IMAGE_DIGEST:-missing}" >&2; echo "missing: image digest manifest" >&2; exit 1
           fi
-      - name: Publish verified GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          : "${TAG:?release tag verification did not export TAG}"
-          gh release edit "$TAG" --draft=false
       - name: Save publication verification
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -532,21 +492,65 @@ jobs:
         shell: bash
         run: |
           set -uo pipefail
-          # The published digests live in the registry; local copies only fill
-          # the publisher disk and accumulate one pair per release, which is
-          # what shrinks headroom below the next cold-publication gate.
-          # Same endpoint gate as the headroom check: never prune a foreign daemon.
-          # Do not require free space here — low-space failures still need reclaim.
           uid="$(id -u)"
           [[ -z "${DOCKER_CONTEXT:-}" && "${DOCKER_HOST:-}" = "unix:///run/user/${uid}/docker.sock" ]] || {
             echo 'publisher cleanup: unexpected Docker endpoint; skipping reclaim' >&2
             exit 0
           }
-          # Publication already succeeded when we reach here after a green verify.
-          # A prune failure must warn, not flip the job to failed and invite a
-          # second publish of the same tag.
           docker --host "$DOCKER_HOST" image prune --all --force \
             || echo '::warning::Publisher image prune failed after publication.'
           docker --host "$DOCKER_HOST" builder prune --force --keep-storage=256MB \
             || echo '::warning::Publisher build-cache prune failed after publication.'
           exit 0
+
+  publish:
+    name: Publish verified release
+    if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
+    needs: [stage, attest]
+    runs-on:
+      group: commander-release-publisher
+      labels: [self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless]
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish verified GitHub Release
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_ID: ${{ needs.stage.outputs.release_id }}
+          WAS_DRAFT: ${{ needs.stage.outputs.was_draft }}
+          TAG: ${{ needs.stage.outputs.tag }}
+          SOURCE_SHA: ${{ needs.stage.outputs.source_sha }}
+          MAIN_SHA: ${{ needs.stage.outputs.main_sha }}
+          ASSETS_MANIFEST: ${{ needs.stage.outputs.assets_manifest }}
+        with:
+          script: |
+            const { owner, repo } = context.repo, repos = github.rest.repos;
+            const { TAG: tag = '', SOURCE_SHA: sourceSha = '', MAIN_SHA: mainSha = '', WAS_DRAFT: wasDraft = '' } = process.env;
+            if (!/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag) || !/^[a-f0-9]{40}$/.test(sourceSha) || context.sha !== mainSha || wasDraft !== 'true') throw new Error('Invalid release promotion state');
+            const manifest = JSON.parse(process.env.ASSETS_MANIFEST || '[]');
+            const releaseId = Number(process.env.RELEASE_ID);
+            if (!Array.isArray(manifest) || !manifest.length || !Number.isSafeInteger(releaseId) || releaseId <= 0) throw new Error('Invalid manifest or release_id');
+            const assets = new Map(manifest.map((e) => [e.name, e]));
+            const id = { owner, repo, release_id: releaseId }, title = `ChefGroep Commander ${tag}`;
+            const checkTag = async () => { if ((await repos.getCommit({ owner, repo, ref: `refs/tags/${tag}` })).data.sha !== sourceSha) throw new Error('Tag moved'); };
+            const missing = async () => {
+              const rows = await github.paginate(repos.listReleaseAssets, { ...id, per_page: 100 });
+              const pending = new Set(assets.keys());
+              for (const a of rows) {
+                const exp = assets.get(a.name);
+                if (!pending.delete(a.name)) throw new Error('Unexpected or duplicate asset');
+                if (a.state !== 'uploaded') throw new Error(`Unfinished asset ${a.name}`);
+                if (a.digest !== exp.digest || a.size !== exp.size) throw new Error('Asset mismatch');
+              }
+              return pending;
+            };
+            const draft = (await repos.getRelease(id)).data;
+            if (!draft.draft || draft.prerelease || draft.tag_name !== tag || draft.name !== title || draft.target_commitish !== sourceSha || draft.author?.login !== 'github-actions[bot]') throw new Error('Unverified draft release');
+            if ((await missing()).size) throw new Error('Incomplete readback');
+            await checkTag();
+            await repos.updateRelease({ ...id, draft: false });
+            const live = (await repos.getReleaseByTag({ owner, repo, tag })).data;
+            if (live.id !== releaseId || live.tag_name !== tag || live.name !== title || live.target_commitish !== sourceSha || live.author?.login !== 'github-actions[bot]' || live.draft || live.prerelease || !live.published_at || (await missing()).size) throw new Error('Published readback failed');
+            await checkTag();
+            core.info(`Release assets verified: ${assets.size}`);
