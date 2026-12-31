@@ -492,7 +492,7 @@ export function buildChecks(
     },
     {
       cls: 'security/workflow-policy',
-      cmd: ['python3', 'scripts/lint-workflow-policy.py'],
+      cmd: ['python3', 'scripts/lint_workflow_policy.py', '--check'],
     },
   ];
 

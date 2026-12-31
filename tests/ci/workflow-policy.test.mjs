@@ -7,11 +7,10 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const LINTER = path.join(REPO_ROOT, 'scripts/lint-workflow-policy.py');
 const KIT_LINTER = path.join(REPO_ROOT, 'scripts/lint_workflow_policy.py');
 
 function runLinter(workflowsDir) {
-  const res = spawnSync('python3', [LINTER, '--workflows-dir', workflowsDir, '--json'], {
+  const res = spawnSync('python3', [KIT_LINTER, '--workflows-dir', workflowsDir, '--check', '--json'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
   });
@@ -23,8 +22,8 @@ function runLinter(workflowsDir) {
   };
 }
 
-test('repo workflows pass scripts/lint-workflow-policy.py', () => {
-  const res = spawnSync('python3', [LINTER, '--json'], {
+test('repo workflows pass scripts/lint_workflow_policy.py --check', () => {
+  const res = spawnSync('python3', [KIT_LINTER, '--check', '--json'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
   });
