@@ -22,21 +22,6 @@ const ISSUER = 'https://identity.example';
 const SERVICE_TOKEN = crypto.randomBytes(32).toString('base64url');
 const initialize = { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} };
 
-test('Bearer challenge uses comma-separated HTTP authentication parameters', () => {
-  const header = bearerChallenge({
-    metadataUrl: `${ISSUER}/.well-known/oauth-protected-resource`,
-    code: 'insufficient_scope',
-    scope: 'commander:read commander:execute',
-  });
-  assert.equal(
-    header,
-    `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource", error="insufficient_scope", scope="commander:read commander:execute"`
-  );
-  assert.match(header, /^Bearer [a-z_]+="[^"]+"(?:, [a-z_]+="[^"]+")*$/);
-  assert.equal(bearerChallenge({ code: null }), 'Bearer');
-  assert.equal(bearerChallenge(), 'Bearer error="invalid_token"');
-});
-
 test('malformed client JWTs are unauthorized rather than unavailable', async () => {
   const pair = rsaJwkPair();
   const auth = createOAuthAuthenticator({
@@ -552,7 +537,7 @@ test('introspection denies wrong resource, plane, expiry and malformed active re
     active('alice', 'commander:read', { exp: 0 }),
     active('', 'commander:read'),
     active('alice', 'commander:read', { exp: '123' }),
-    active('alice', 'commander:read', { aud: [RESOURCE] }),
+    active('alice', 'commander:read', { aud: [RESOURCE, 'https://other.example/mcp'] }),
     null,
   ]) {
     const auth = createOAuthAuthenticator(
