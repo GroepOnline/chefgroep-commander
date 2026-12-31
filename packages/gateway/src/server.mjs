@@ -9,6 +9,7 @@ import { requireDeviceAddress } from './address.mjs';
 import { createGraphRuntime } from '../../graph/src/index.js';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp-version.mjs';
+import { executeMcpBatch, normalizeBatchConcurrency } from './mcp-batch.mjs';
 import { createMcpSessionStore } from './mcp-session-store.mjs';
 import {
   createOAuthAuthenticator,
@@ -1061,6 +1062,7 @@ export function createGateway(options) {
     Number.isInteger(options.maxMcpSessions) && options.maxMcpSessions > 0
       ? options.maxMcpSessions
       : DEFAULT_MAX_MCP_SESSIONS;
+  const batchConcurrency = normalizeBatchConcurrency(options.batchConcurrency);
   const sessionNow = typeof options.now === 'function' ? options.now : Date.now;
   const sessionStore = createMcpSessionStore({
     ttlMs: mcpSessionTtlMs,
@@ -2627,16 +2629,16 @@ export function createGateway(options) {
       }
     }
 
-    // JSON-RPC batches are unordered. Process initialize first when present so
-    // the rest of the batch can use the freshly allocated MCP session.
-    const ordered = initializeMessage
-      ? [initializeMessage, ...batch.filter((item) => item !== initializeMessage)]
-      : batch;
-    const replies = [];
-    for (const item of ordered) {
-      const reply = await processRpc(item);
-      if (reply && !reply.notification) replies.push(reply);
-    }
+    const replies = await executeMcpBatch({
+      items: batch,
+      initializeMessage,
+      concurrency: batchConcurrency,
+      processItem: processRpc,
+      onUnexpectedError: (item) => {
+        observability.captureError('gateway_rpc');
+        return jsonRpcError(validRequestId(item?.id) ? item.id : null, -32603, 'Internal error');
+      },
+    });
 
     if (replies.length === 0) {
       res.writeHead(202, { ...headers, 'Mcp-Session-Id': sessionId });
