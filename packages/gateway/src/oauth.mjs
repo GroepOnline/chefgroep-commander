@@ -356,7 +356,7 @@ export function createOAuthAuthenticator(options) {
       );
     }
     if (
-      result?.aud !== resource.href ||
+      !audienceMatches(result?.aud, resource.href) ||
       !Number.isSafeInteger(result.exp) ||
       result.exp <= Math.floor(now() / 1000)
     ) {
@@ -511,6 +511,9 @@ export function requiredOAuthScopes(message, catalog) {
     [
       'initialize',
       'notifications/initialized',
+      'notifications/cancelled',
+      'notifications/progress',
+      'notifications/roots/list_changed',
       'initialized',
       'ping',
       'tools/list',
