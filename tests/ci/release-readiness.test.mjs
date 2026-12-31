@@ -23,7 +23,7 @@ test('release readiness cannot tag, publish or obtain write permissions', () => 
     path.join(root, '.github/workflows/release-artifact.yml'),
     'utf8'
   );
-  assert.match(publisher, /Gate and publish GitHub Release/);
+  assert.match(publisher, /Gate and stage GitHub Release/);
 });
 
 test('release readiness triggers for every version and preflight input', () => {
@@ -216,13 +216,13 @@ test('publisher checks requested version on protected main before tagged checkou
     path.join(root, '.github/workflows/release-artifact.yml'),
     'utf8'
   );
-  const publish = publisher.split('\n  publish:\n')[1];
-  assert.ok(publish);
-  const guard = publish.indexOf('bash scripts/check-release-readiness.sh');
-  const checkout = publish.indexOf('git checkout --detach "$SOURCE_SHA"');
-  const release = publish.indexOf('git show "$MAIN_SHA:scripts/publish-release-images.sh"');
+  const stage = publisher.split('\n  stage:\n')[1].split('\n  attest:\n')[0];
+  assert.ok(stage);
+  const guard = stage.indexOf('bash scripts/check-release-readiness.sh');
+  const checkout = stage.indexOf('git checkout --detach "$SOURCE_SHA"');
+  const release = stage.indexOf('git show "$MAIN_SHA:scripts/publish-release-images.sh"');
   assert.ok(guard > 0 && guard < checkout && checkout < release);
-  assert.ok(publish.includes('RELEASE_TAG: ${{ inputs.release_tag }}'));
+  assert.ok(stage.includes('RELEASE_TAG: ${{ inputs.release_tag }}'));
 });
 
 test('publication dispatch tag mismatch is refused even when requested tag is absent', (t) => {
