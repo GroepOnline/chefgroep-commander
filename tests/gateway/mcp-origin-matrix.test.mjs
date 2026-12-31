@@ -291,3 +291,97 @@ test('CORS echoes allowed same-origin hosts, omits empty Origin, and excludes /h
     await authed.close();
   }
 });
+
+test('Host validation accepts explicit default ports (:80 on HTTP, :443 on HTTPS) and rejects mismatched ports', async () => {
+  const anon = createGateway({ deviceId: 'default-port-anon', cwd: os.tmpdir(), host: '127.0.0.1' });
+  const anonAddr = await anon.listen();
+  try {
+    const httpDefaultPort = await request(anonAddr.url, {
+      method: 'POST',
+      host: '127.0.0.1:80',
+      origin: 'http://127.0.0.1',
+    });
+    assert.equal(httpDefaultPort.status, 200);
+
+    const httpMismatchedPort = await request(anonAddr.url, {
+      method: 'POST',
+      host: '127.0.0.1:443',
+      origin: 'http://127.0.0.1',
+    });
+    assert.equal(httpMismatchedPort.status, 403);
+
+    const httpLeadingZeroPort = await request(anonAddr.url, {
+      method: 'POST',
+      host: '127.0.0.1:080',
+    });
+    assert.equal(httpLeadingZeroPort.status, 403);
+  } finally {
+    await anon.close();
+  }
+
+  const bearer = 'fixture-default-port-bearer-token-123456';
+  const authed = createGateway({
+    deviceId: 'default-port-authed',
+    cwd: os.tmpdir(),
+    host: '127.0.0.1',
+    bearerToken: bearer,
+    oauthAuthorizationServer: 'https://identity.example',
+  });
+  const addr = await authed.listen();
+  try {
+    const httpsDefaultPort = await request(addr.url, {
+      method: 'POST',
+      host: 'commander.chefgroep.online:443',
+      origin: 'https://commander.chefgroep.online',
+      token: bearer,
+    });
+    assert.equal(httpsDefaultPort.status, 200);
+
+    const httpsMismatchedPort80 = await request(addr.url, {
+      method: 'POST',
+      host: 'commander.chefgroep.online:80',
+      origin: 'https://commander.chefgroep.online',
+      token: bearer,
+    });
+    assert.equal(httpsMismatchedPort80.status, 403);
+
+    const httpsMismatchedPort8443 = await request(addr.url, {
+      method: 'POST',
+      host: 'commander.chefgroep.online:8443',
+      origin: 'https://commander.chefgroep.online',
+      token: bearer,
+    });
+    assert.equal(httpsMismatchedPort8443.status, 403);
+
+    const metadata = await new Promise((resolve, reject) => {
+      const endpoint = new URL(addr.url);
+      const req = http.request(
+        {
+          hostname: endpoint.hostname,
+          port: endpoint.port,
+          path: '/.well-known/oauth-protected-resource',
+          method: 'GET',
+          headers: {
+            Host: 'commander.chefgroep.online:443',
+            'X-Forwarded-Proto': 'https',
+          },
+        },
+        (res) => {
+          const chunks = [];
+          res.on('data', (part) => chunks.push(part));
+          res.on('end', () =>
+            resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') })
+          );
+          res.on('error', reject);
+        }
+      );
+      req.on('error', reject);
+      req.end();
+    });
+    assert.equal(metadata.status, 200);
+    assert.equal(JSON.parse(metadata.body).resource, 'https://commander.chefgroep.online/mcp');
+  } finally {
+    await authed.close();
+  }
+});
+

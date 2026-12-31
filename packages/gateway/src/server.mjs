@@ -267,7 +267,11 @@ function protectedResourceUrl(req) {
   }
   if (url.username || url.password || url.pathname !== '/mcp' || url.search || url.hash)
     return null;
-  if (url.host.toLowerCase() !== host.toLowerCase()) return null;
+  const defaultPortSuffix = proto === 'https' ? ':443' : ':80';
+  const normalizedHost = host.endsWith(defaultPortSuffix)
+    ? host.slice(0, -defaultPortSuffix.length)
+    : host;
+  if (url.host.toLowerCase() !== normalizedHost.toLowerCase()) return null;
   return url.href;
 }
 
@@ -421,17 +425,22 @@ const FORWARD_SANITIZERS = Object.freeze({
   'machine.screenshot': sanitizeForwardedScreenshot,
 });
 
-function parseMcpHost(hostHeader) {
+function parseMcpHost(hostHeader, protocol = 'http:') {
   if (typeof hostHeader !== 'string' || !hostHeader) return null;
+  if (protocol !== 'http:' && protocol !== 'https:') return null;
   try {
-    const url = new URL(`http://${hostHeader}/`);
+    const url = new URL(`${protocol}//${hostHeader}/`);
+    const defaultPortSuffix = protocol === 'https:' ? ':443' : ':80';
+    const normalizedHost = hostHeader.endsWith(defaultPortSuffix)
+      ? hostHeader.slice(0, -defaultPortSuffix.length)
+      : hostHeader;
     if (
       url.username ||
       url.password ||
       url.pathname !== '/' ||
       url.search ||
       url.hash ||
-      url.host.toLowerCase() !== hostHeader.toLowerCase()
+      url.host.toLowerCase() !== normalizedHost.toLowerCase()
     )
       return null;
     return url;
@@ -493,7 +502,12 @@ export function mcpBrowserOriginAllowed(
   if (!requestHost) return false;
   try {
     const browser = new URL(origin);
-    if (browser.origin !== origin || browser.host.toLowerCase() !== requestHost.host.toLowerCase())
+    const protocolRequestHost = parseMcpHost(hostHeader, browser.protocol);
+    if (
+      !protocolRequestHost ||
+      browser.origin !== origin ||
+      browser.host.toLowerCase() !== protocolRequestHost.host.toLowerCase()
+    )
       return false;
     const local = isLoopback(browser.hostname.replace(/^\[|\]$/g, ''));
     return (

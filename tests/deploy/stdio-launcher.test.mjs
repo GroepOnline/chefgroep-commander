@@ -9,6 +9,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import { HttpMcpClient, MAX_TIMEOUT_MS } from '../../packages/mcp-compat/src/loopback-client.mjs';
+import { toolTimeoutMs } from '../../packages/mcp-compat/bin/commander-stdio.mjs';
 
 const executable = fileURLToPath(
   new URL('../../packages/mcp-compat/bin/commander-stdio.mjs', import.meta.url)
@@ -529,3 +530,112 @@ test(
     assert.equal(pkg.bin['commander-stdio'], 'bin/commander-stdio.mjs');
   }
 );
+
+test(
+  'HttpMcpClient sends MCP-Protocol-Version and Accept, parses SSE, resets sessionId on 404, and sends DELETE on close',
+  { timeout: 5000 },
+  async (t) => {
+    const requests = [];
+    let failWith404 = false;
+    const url = await server(t, (req, res) => {
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        requests.push({ method: req.method, headers: req.headers, body });
+        if (req.method === 'DELETE') {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+        if (failWith404) {
+          res.writeHead(404);
+          res.end();
+          return;
+        }
+        const message = JSON.parse(body);
+        if (message.method === 'initialize') {
+          res.writeHead(200, {
+            'content-type': 'text/event-stream',
+            'mcp-session-id': 'sess-sse-1',
+          });
+          res.end(
+            `event: message\ndata: ${JSON.stringify({
+              jsonrpc: '2.0',
+              id: message.id,
+              result: { protocolVersion: '2025-11-25', capabilities: {} },
+            })}\n\n`
+          );
+          return;
+        }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { ok: true } }));
+      });
+    });
+
+    const client = new HttpMcpClient(url, { token: '' });
+    const initResult = await client.initialize();
+    assert.equal(initResult.protocolVersion, '2025-11-25');
+    assert.equal(client.sessionId, 'sess-sse-1');
+    assert.equal(requests[0].headers['mcp-protocol-version'], '2025-06-18');
+    assert.equal(requests[0].headers.accept, 'application/json, text/event-stream');
+
+    await client.call('ping');
+    assert.equal(requests[1].headers['mcp-protocol-version'], '2025-11-25');
+    assert.equal(requests[1].headers['mcp-session-id'], 'sess-sse-1');
+
+    failWith404 = true;
+    await assert.rejects(client.call('ping'), /http_404/);
+    assert.equal(client.sessionId, null);
+
+    failWith404 = false;
+    await client.initialize();
+    assert.equal(client.sessionId, 'sess-sse-1');
+    await client.close();
+    const deleteReq = requests.find((entry) => entry.method === 'DELETE');
+    assert.ok(deleteReq, 'close() must send DELETE for active session');
+    assert.equal(deleteReq.headers['mcp-session-id'], 'sess-sse-1');
+    assert.equal(deleteReq.headers['mcp-protocol-version'], '2025-11-25');
+  }
+);
+
+test('commander-stdio permits 40s+ timeout budgets for machine.screenshot and machine.run', () => {
+  assert.equal(
+    toolTimeoutMs({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'machine.screenshot', arguments: {} },
+    }),
+    45_000
+  );
+  assert.equal(
+    toolTimeoutMs({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'machine.run', arguments: { command: 'sleep 1' } },
+    }),
+    45_000
+  );
+  assert.equal(
+    toolTimeoutMs({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: { name: 'machine.run', arguments: { command: 'sleep 1', timeout_ms: 90_000 } },
+    }),
+    95_000
+  );
+  assert.equal(
+    toolTimeoutMs({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'machine.devices', arguments: {} },
+    }),
+    10_000
+  );
+});
+

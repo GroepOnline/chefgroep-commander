@@ -310,12 +310,16 @@ function isLocalActionCall(entry) {
 }
 
 async function localActionResponse(request, rpc, env) {
+  const isNotification = !Object.hasOwn(rpc, 'id');
   const id = rpc.id ?? null;
   try {
     await requireExecuteIdentity(request.headers.get('authorization'), env);
     await executeLocalCommand();
   } catch (error) {
     if (error instanceof LocalActionRejection) {
+      if (isNotification) {
+        return new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } });
+      }
       return jsonRpc(200, {
         jsonrpc: '2.0',
         id,
@@ -326,7 +330,16 @@ async function localActionResponse(request, rpc, env) {
       });
     }
     if (error instanceof ChefAuthError) {
+      if (isNotification) {
+        return new Response(null, {
+          status: error.status,
+          headers: { 'cache-control': 'no-store', ...chefAuthHeaders(error) },
+        });
+      }
       return chefAuthErrorResponse(error, id);
+    }
+    if (isNotification) {
+      return new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } });
     }
     return jsonRpc(200, {
       jsonrpc: '2.0',
@@ -336,6 +349,9 @@ async function localActionResponse(request, rpc, env) {
         content: [{ type: 'text', text: 'local_action failed' }],
       },
     });
+  }
+  if (isNotification) {
+    return new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } });
   }
 }
 
@@ -365,6 +381,12 @@ export async function workerFetch(request, env, ctx) {
     }
     const bounded = await boundedRequest(request);
     if (!bounded) return new Response('Payload Too Large', { status: 413 });
+    if (pendoMcpAnalyticsReadiness(env).requested) {
+      return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
+        status: 503,
+        headers: { 'cache-control': 'no-store' },
+      });
+    }
     const raw = await bounded.text();
     const replay = new Request(bounded, { method: 'POST', body: raw });
     let rpc = null;
@@ -385,12 +407,6 @@ export async function workerFetch(request, env, ctx) {
           const otherEntries = rpc.filter((entry) => !isLocalActionCall(entry));
           let otherResponses = [];
           if (otherEntries.length > 0) {
-            if (pendoMcpAnalyticsReadiness(env).requested) {
-              return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
-                status: 503,
-                headers: { 'cache-control': 'no-store' },
-              });
-            }
             const forwardHeaders = new Headers(bounded.headers);
             forwardHeaders.delete('content-length');
             const forwardRequest = new Request(bounded.url, {
@@ -432,12 +448,6 @@ export async function workerFetch(request, env, ctx) {
           return jsonRpc(200, payload);
         }
       }
-    }
-    if (pendoMcpAnalyticsReadiness(env).requested) {
-      return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
-        status: 503,
-        headers: { 'cache-control': 'no-store' },
-      });
     }
     return mcpHandler(replay, env, ctx);
   }

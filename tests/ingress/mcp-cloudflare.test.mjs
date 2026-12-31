@@ -910,3 +910,88 @@ test('POST /mcp validates Origin header against the loopback request origin', as
     assert.equal(response.status, 403, `expected 403 for Origin: ${JSON.stringify(badOrigin)}`);
   }
 });
+
+test('single and batched local_action calls return HTTP 503 when Pendo analytics is unverified', async () => {
+  const pendoEnv = authEnv({ PENDO_MCP_ANALYTICS_ENABLED: 'true' });
+  const sendRaw = (body, authorization) =>
+    workerFetch(
+      new Request('http://127.0.0.1:8788/mcp', {
+        method: 'POST',
+        headers: {
+          host: HOST,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          ...(authorization ? { authorization } : {}),
+        },
+        body: JSON.stringify(body),
+      }),
+      pendoEnv,
+      {}
+    );
+
+  const single = await sendRaw(
+    {
+      jsonrpc: '2.0',
+      id: 71,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    bearer()
+  );
+  assert.equal(single.status, 503);
+  assert.equal(single.headers.get('cache-control'), 'no-store');
+
+  const localOnlyBatch = await sendRaw(
+    [
+      {
+        jsonrpc: '2.0',
+        id: 72,
+        method: 'tools/call',
+        params: { name: 'local_action', arguments: {} },
+      },
+    ],
+    bearer()
+  );
+  assert.equal(localOnlyBatch.status, 503);
+
+  const mixedBatch = await sendRaw([
+    { jsonrpc: '2.0', id: 73, method: 'tools/list', params: {} },
+    {
+      jsonrpc: '2.0',
+      id: 74,
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+  ]);
+  assert.equal(mixedBatch.status, 503);
+});
+
+test('local_action notifications omit JSON-RPC response body and return HTTP 202 when authorized', async () => {
+  const authorized = await postMcp(
+    {
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    'application/json',
+    { authorization: bearer(), env: authEnv() }
+  );
+  assert.equal(authorized.response.status, 202);
+  assert.equal(authorized.text, '');
+  assert.equal(authorized.message, null);
+
+  const unauthorized = await postMcp(
+    {
+      jsonrpc: '2.0',
+      method: 'tools/call',
+      params: { name: 'local_action', arguments: {} },
+    },
+    'application/json',
+    { env: authEnv() }
+  );
+  assert.equal(unauthorized.response.status, 401);
+  assert.equal(unauthorized.text, '');
+  assert.equal(unauthorized.message, null);
+  assert.match(unauthorized.response.headers.get('www-authenticate') || '', /invalid_token/);
+});
+

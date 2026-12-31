@@ -552,7 +552,7 @@ test('introspection denies wrong resource, plane, expiry and malformed active re
     active('alice', 'commander:read', { exp: 0 }),
     active('', 'commander:read'),
     active('alice', 'commander:read', { exp: '123' }),
-    active('alice', 'commander:read', { aud: [RESOURCE] }),
+    active('alice', 'commander:read', { aud: [RESOURCE, 'https://other.example/mcp'] }),
     null,
   ]) {
     const auth = createOAuthAuthenticator(
@@ -1268,3 +1268,58 @@ test('unexpected handler errors return a generic JSON-RPC error, never err.messa
   assert.equal(reply.error.message, 'Internal error');
   assert.equal(reply.error.message.includes('INTERNAL-DETAIL'), false);
 });
+
+test('requiredOAuthScopes allows standard MCP notifications under commander:read and gateway returns HTTP 202', async (t) => {
+  const notifications = [
+    'notifications/cancelled',
+    'notifications/progress',
+    'notifications/roots/list_changed',
+  ];
+  for (const method of notifications) {
+    assert.deepEqual(requiredOAuthScopes({ jsonrpc: '2.0', method }, []), ['commander:read']);
+  }
+  assert.equal(requiredOAuthScopes({ jsonrpc: '2.0', method: 'notifications/unknown' }, []), null);
+
+  const fx = await fixture(t, {
+    response: () => active('alice', 'commander:read'),
+  });
+  const session = await fx.start();
+  for (const method of notifications) {
+    const res = await request(fx.url, {
+      token: 'alice',
+      session,
+      body: { jsonrpc: '2.0', method, params: {} },
+    });
+    assert.equal(res.status, 202, `${method} should succeed with HTTP 202`);
+  }
+  const unknown = await request(fx.url, {
+    token: 'alice',
+    session,
+    body: { jsonrpc: '2.0', method: 'notifications/unknown', params: {} },
+  });
+  assert.equal(unknown.status, 403);
+});
+
+test('introspectRemote accepts single-element array aud claims and rejects mismatched or multi-element audiences', async () => {
+  let audClaim = [RESOURCE];
+  const auth = createOAuthAuthenticator(
+    oauthOptions({
+      fetchImpl: async () => Response.json(active('alice', 'commander:read', { aud: audClaim })),
+    })
+  );
+  const ok = await auth.authenticate('Bearer single-array-aud-token');
+  assert.equal(ok.sub, 'alice');
+  assert.deepEqual(ok.scopes, ['commander:read']);
+
+  for (const badAud of [
+    ['https://other.example/mcp'],
+    [RESOURCE, 'https://other.example/mcp'],
+    [],
+    null,
+    'https://other.example/mcp',
+  ]) {
+    audClaim = badAud;
+    await assert.rejects(auth.authenticate('Bearer bad-aud-token'), { status: 401 });
+  }
+});
+

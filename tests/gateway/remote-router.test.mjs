@@ -216,6 +216,7 @@ test('remote router forwards only when registry lifecycle, host and adapter stat
           { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
           { sessionId: 's1' }
         );
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 2, result: { routed: true } });
     },
   });
@@ -225,7 +226,7 @@ test('remote router forwards only when registry lifecycle, host and adapter stat
     method: 'tools/list',
   });
   assert.equal(result.result.routed, true);
-  assert.equal(call, 2);
+  assert.equal(call, 3);
 });
 
 test('remote router requires the device capability implied by the requested tool', async () => {
@@ -362,11 +363,12 @@ test('remote router maps read/control forwarded actions to their minimum device 
       deviceRegistry: registry,
       fetchImpl: async () => {
         call += 1;
-        if (call == 1)
+        if (call === 1)
           return jsonResponse(
             { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
             { sessionId: 's1' }
           );
+        if (call === 2) return new Response(null, { status: 202 });
         return jsonResponse({ jsonrpc: '2.0', id: 31, result: { routed: true } });
       },
     });
@@ -377,7 +379,7 @@ test('remote router maps read/control forwarded actions to their minimum device 
       params: { name, arguments: { device_id: 'dev_remote', ...args } },
     });
     assert.equal(result.result.routed, true, name);
-    assert.equal(call, 2, name);
+    assert.equal(call, 3, name);
   }
 });
 
@@ -536,6 +538,7 @@ test('remote router accepts wildcard service inventory grants for matching actio
           { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
           { sessionId: 's1' }
         );
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 33, result: { routed: true } });
     },
   });
@@ -555,7 +558,7 @@ test('remote router accepts wildcard service inventory grants for matching actio
     },
   });
   assert.equal(result.result.routed, true);
-  assert.equal(call, 2);
+  assert.equal(call, 3);
 });
 
 test('forward abort uses constructor timeoutMs by default', async () => {
@@ -570,6 +573,7 @@ test('forward abort uses constructor timeoutMs by default', async () => {
           { sessionId: 'remote-session-1' }
         );
       }
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 42, result: { routed: true } });
     };
     const router = new RemoteDeviceRouter({
@@ -583,7 +587,7 @@ test('forward abort uses constructor timeoutMs by default', async () => {
       method: 'tools/call',
       params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
     });
-    assert.deepEqual(delays, [15_000, 15_000]);
+    assert.deepEqual(delays, [15_000, 15_000, 15_000]);
   } finally {
     restore();
   }
@@ -601,6 +605,7 @@ test('forward accepts per-call timeoutMs override for screenshot tool posts', as
           { sessionId: 'remote-session-1' }
         );
       }
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 99, result: { routed: true } });
     };
     const router = new RemoteDeviceRouter({
@@ -618,7 +623,7 @@ test('forward accepts per-call timeoutMs override for screenshot tool posts', as
       },
       { timeoutMs: 40_000 }
     );
-    assert.deepEqual(delays, [15_000, 40_000]);
+    assert.deepEqual(delays, [15_000, 15_000, 40_000]);
   } finally {
     restore();
   }
@@ -636,6 +641,7 @@ test('initialize hop keeps constructor timeout when forward override is set', as
           { sessionId: 'remote-session-1' }
         );
       }
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 1, result: { routed: true } });
     };
     const router = new RemoteDeviceRouter({
@@ -653,7 +659,7 @@ test('initialize hop keeps constructor timeout when forward override is set', as
       },
       { timeoutMs: 40_000 }
     );
-    assert.deepEqual(delays, [15_000, 40_000]);
+    assert.deepEqual(delays, [15_000, 15_000, 40_000]);
   } finally {
     restore();
   }
@@ -672,16 +678,22 @@ test('404 retry tools/call post keeps per-call timeoutMs and re-initialize stays
         );
       }
       if (call === 2) {
+        return new Response(null, { status: 202 });
+      }
+      if (call === 3) {
         return jsonResponse(
           { jsonrpc: '2.0', id: 7, error: { code: -32001, message: 'gone' } },
           { status: 404 }
         );
       }
-      if (call === 3) {
+      if (call === 4) {
         return jsonResponse(
           { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
           { sessionId: 'fresh-session' }
         );
+      }
+      if (call === 5) {
+        return new Response(null, { status: 202 });
       }
       return jsonResponse({ jsonrpc: '2.0', id: 7, result: { routed: true } });
     };
@@ -700,7 +712,7 @@ test('404 retry tools/call post keeps per-call timeoutMs and re-initialize stays
       },
       { timeoutMs: 40_000 }
     );
-    assert.deepEqual(delays, [15_000, 40_000, 15_000, 40_000]);
+    assert.deepEqual(delays, [15_000, 15_000, 40_000, 15_000, 15_000, 40_000]);
   } finally {
     restore();
   }
@@ -715,6 +727,9 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
         status: 200,
         headers: { 'mcp-session-id': 'remote-session-1', 'content-type': 'application/json' },
       });
+    }
+    if (calls.length === 2) {
+      return new Response(null, { status: 202 });
     }
     return new Response(
       JSON.stringify({ jsonrpc: '2.0', id: calls.at(-1).body.id, result: { routed: true } }),
@@ -738,14 +753,16 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
 
   assert.equal(first.result.routed, true);
   assert.equal(second.id, 43);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.equal(calls[0].body.method, 'initialize');
-  assert.equal(calls[1].body.id, 42);
+  assert.equal(calls[1].body.method, 'notifications/initialized');
+  assert.equal(calls[2].body.id, 42);
   assert.equal(calls[0].headers.authorization, 'Bearer route-token-0123456789abcdef');
   assert.equal(calls[1].headers.authorization, 'Bearer route-token-0123456789abcdef');
   assert.equal(calls[1].headers['mcp-session-id'], 'remote-session-1');
   assert.equal(calls[2].headers['mcp-session-id'], 'remote-session-1');
-  assert.equal(calls[1].url, 'https://remote.tailnet.example/mcp');
+  assert.equal(calls[3].headers['mcp-session-id'], 'remote-session-1');
+  assert.equal(calls[2].url, 'https://remote.tailnet.example/mcp');
 });
 
 test('remote hop independently follows negotiated protocol version on subsequent calls', async () => {
@@ -761,6 +778,9 @@ test('remote hop independently follows negotiated protocol version on subsequent
           result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'remote', version: '1' } },
         }, { sessionId: 'remote-negotiated-session' });
       }
+      if (request.method === 'notifications/initialized') {
+        return new Response(null, { status: 202 });
+      }
       return jsonResponse({ jsonrpc: '2.0', id: request.id, result: { routed: true } });
     },
   });
@@ -771,8 +791,9 @@ test('remote hop independently follows negotiated protocol version on subsequent
     });
     assert.equal(result.result.routed, true);
   }
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.equal(calls[0].headers['mcp-protocol-version'], '2025-06-18');
+  assert.equal(calls[1].request.method, 'notifications/initialized');
   for (const call of calls.slice(1)) {
     assert.equal(call.headers['mcp-protocol-version'], '2025-11-25');
     assert.equal(call.headers['mcp-session-id'], 'remote-negotiated-session');
@@ -1006,3 +1027,95 @@ test('device routes accept HTTP on IPv6 loopback [::1] and still reject non-loop
     (err) => err instanceof RemoteRouteError && err.code === 'INVALID_ROUTE',
   );
 });
+
+test('remote router parses bounded text/event-stream responses and completes notifications/initialized', async () => {
+  const seen = [];
+  const router = new RemoteDeviceRouter({
+    routes: { dev_sse: 'https://sse.remote.example' },
+    fetchImpl: async (_url, options) => {
+      const body = JSON.parse(options.body);
+      seen.push({ method: body.method, headers: options.headers });
+      if (body.method === 'initialize') {
+        const sseInit = [
+          ': keep-alive comment',
+          'event: message',
+          `data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-06-18', capabilities: {} } })}`,
+          '',
+          '',
+        ].join('\r\n');
+        return new Response(sseInit, {
+          status: 200,
+          headers: {
+            'content-type': 'text/event-stream; charset=utf-8',
+            'mcp-session-id': 'sse-session-1',
+          },
+        });
+      }
+      if (body.method === 'notifications/initialized') {
+        return new Response(null, { status: 202 });
+      }
+      const sseReply = [
+        'event: message',
+        `data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/progress', params: { progress: 1 } })}`,
+        '',
+        'event: message',
+        `data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { streamed: true } })}`,
+        '',
+      ].join('\n');
+      return new Response(sseReply, {
+        status: 200,
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    },
+  });
+  const reply = await router.forward('dev_sse', {
+    jsonrpc: '2.0',
+    id: 88,
+    method: 'tools/call',
+    params: { name: 'machine.run', arguments: { device_id: 'dev_sse', command: 'true' } },
+  });
+  assert.deepEqual(reply, { jsonrpc: '2.0', id: 88, result: { streamed: true } });
+  assert.deepEqual(
+    seen.map((entry) => entry.method),
+    ['initialize', 'notifications/initialized', 'tools/call']
+  );
+  assert.equal(seen[1].headers['mcp-session-id'], 'sse-session-1');
+});
+
+test('remote router rejects empty, malformed, and oversized text/event-stream responses', async () => {
+  for (const [name, payload, maxResponseBytes, pattern] of [
+    ['empty SSE', ': just a comment\n\n', 1024, /empty SSE/i],
+    ['malformed SSE JSON', 'data: {not-json}\n\n', 1024, /invalid JSON/i],
+    ['oversized SSE', `data: ${'x'.repeat(200)}\n\n`, 64, /maximum size/i],
+  ]) {
+    const router = new RemoteDeviceRouter({
+      routes: { dev_sse: 'https://sse.remote.example' },
+      maxResponseBytes,
+      fetchImpl: async (_url, options) => {
+        const body = JSON.parse(options.body);
+        if (body.method === 'initialize') {
+          return jsonResponse(
+            { jsonrpc: '2.0', id: body.id, result: {} },
+            { sessionId: 'sse-err-session' }
+          );
+        }
+        if (body.method === 'notifications/initialized') {
+          return new Response(null, { status: 202 });
+        }
+        return new Response(payload, {
+          status: 200,
+          headers: { 'content-type': 'text/event-stream' },
+        });
+      },
+    });
+    await assert.rejects(
+      () => router.forward('dev_sse', { jsonrpc: '2.0', id: 90, method: 'ping' }),
+      (err) =>
+        err instanceof RemoteRouteError &&
+        err.code === 'REMOTE_PROTOCOL_ERROR' &&
+        pattern.test(err.message),
+      name
+    );
+  }
+});
+
