@@ -252,6 +252,48 @@ test('ci-local.sh --tracked uses CHEF_COMMIT_INDEX_FILE and ignores unrelated ov
   assert.doesNotMatch(combined, /token-limit: BLOCK/);
 });
 
+test('ci-local.sh with CHEF_COMMIT_INDEX_FILE rejects violating staged workflow blob masked by clean worktree', (t) => {
+  const { dir, env } = setupPreCommitFixture(t);
+
+  const wfRel = '.github/workflows/codeql.yml';
+  const wfPath = path.join(dir, wfRel);
+  writeFile(
+    wfPath,
+    'name: codeql\non: push\njobs:\n  analyze:\n    "continue-on-error": true\n    steps:\n      - run: echo scan\n'
+  );
+
+  // Stage violating workflow blob into a temporary commit index, then overwrite worktree with a clean version.
+  const tempIndex = path.join(dir, '.git', 'index.wf-staged-test');
+  const tempEnv = { ...env, GIT_INDEX_FILE: tempIndex };
+  execFileSync('git', ['read-tree', 'HEAD'], { cwd: dir, env: tempEnv });
+  execFileSync('git', ['add', wfRel], { cwd: dir, env: tempEnv });
+  writeFile(
+    wfPath,
+    'name: codeql\non: push\njobs:\n  analyze:\n    steps:\n      - run: echo clean\n'
+  );
+
+  // Worktree-only run passes because worktree file is clean.
+  const worktreeRes = spawnSync('bash', ['scripts/ci-local.sh'], {
+    cwd: dir,
+    env,
+    encoding: 'utf8',
+  });
+  assert.equal(worktreeRes.status, 0, `${worktreeRes.stdout}\n${worktreeRes.stderr}`);
+
+  // Pre-commit index run must fail closed on the violating staged blob.
+  const stagedRes = spawnSync('bash', ['scripts/ci-local.sh'], {
+    cwd: dir,
+    env: { ...env, CHEF_COMMIT_INDEX_FILE: tempIndex },
+    encoding: 'utf8',
+  });
+  assert.equal(
+    stagedRes.status,
+    1,
+    `ci-local.sh with CHEF_COMMIT_INDEX_FILE must reject violating staged workflow:\n${stagedRes.stdout}\n${stagedRes.stderr}`
+  );
+  assert.match(stagedRes.stderr, /continue-on-error/);
+});
+
 test('git commit -a forwards the temporary commit index to ci-local.mjs and stamps the verified tree', (t) => {
   const { dir, git, env, traceFile } = setupPreCommitFixture(t);
 

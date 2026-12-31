@@ -19,12 +19,13 @@ fi
 
 node scripts/ci-local.mjs "${ci_local_args[@]}"
 "$PY" scripts/scan_secrets.py
-"$PY" scripts/lint_workflow_policy.py --check
 "$PY" scripts/verify_gate.py self-test
 if [[ -n "$commit_index_file" ]]; then
+  GIT_INDEX_FILE="$commit_index_file" "$PY" scripts/lint_workflow_policy.py --check --staged
   GIT_INDEX_FILE="$commit_index_file" "$PY" scripts/check_staged_token_limits.py --tracked
   GIT_INDEX_FILE="$commit_index_file" "$PY" scripts/check_ci_parity_hygiene.py --tracked
 else
+  "$PY" scripts/lint_workflow_policy.py --check
   "$PY" scripts/check_staged_token_limits.py --tracked
   "$PY" scripts/check_ci_parity_hygiene.py --tracked
 fi

@@ -10,7 +10,7 @@
     "scripts/check_ci_parity_hygiene.py": "af5c6c3bb69653cba4a4c64e63814b2f57838ebf03e2a147e440bf275b0d72e5",
     "scripts/check_staged_token_limits.py": "878c5ca70b57f5cfa6f0c7a3192f285b693ac30fcaf8105f2aeaacf07a250a0e",
     "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
-    "scripts/lint_workflow_policy.py": "03981517893748c0d231155ce08570a0fa4f5e97202b3607c49a9f0d5d8564b3",
+    "scripts/lint_workflow_policy.py": "1acd96370cbdb99c781e950b31d436171f6f218dd8cc7401d41c4798aad013cb",
     "scripts/scan-staged-secrets.sh": "f71bf5fd23ddef89168ab9b9d8cf77932ad5b6669e693fbc9c07f9768c6f619d",
     "scripts/scan_secrets.py": "561a988968d897f83cdad50a988ee1f62b0fc1a1115cef507c9ec186b828a074",
     "scripts/verify_gate.py": "042e5e0e80523738afff794e16ef927d759a90641e223cb5b45c776cdc8041e5",

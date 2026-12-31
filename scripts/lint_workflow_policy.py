@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -46,11 +48,12 @@ TEST_STEP_RE = re.compile(
     r")"
 )
 CONTINUE_ON_ERROR_RE = re.compile(
-    r"^\s*(?:-\s+)?continue-on-error:\s*(?P<value>.+?)\s*$",
+    r"^\s*(?:-\s+)?['\"]?continue-on-error['\"]?:\s*(?P<value>.+?)\s*$",
     re.IGNORECASE,
 )
 JOB_KEY_RE = re.compile(r"^(\s+)([A-Za-z0-9_-]+):\s*$")
 INLINE_ENV_RE = re.compile(r"^env:\s*\{")
+RUN_BLOCK_RE = re.compile(r"^(\s*(?:-\s+)?)['\"]?run['\"]?:\s*[|>][+-]?\d*\s*$")
 
 
 def _is_disallowed_continue_on_error(cleaned: str) -> bool:
@@ -96,9 +99,11 @@ def _strip_comment(line: str) -> str:
     in_double = False
     for idx, ch in enumerate(line):
         if ch == "'" and not in_double:
-            in_single = not in_single
+            if in_single or idx == 0 or line[idx - 1] in " \t:,[{-":
+                in_single = not in_single
         elif ch == '"' and not in_single:
-            in_double = not in_double
+            if in_double or idx == 0 or line[idx - 1] in " \t:,[{-":
+                in_double = not in_double
         elif ch == "#" and not in_single and not in_double:
             if idx == 0 or line[idx - 1].isspace():
                 return line[:idx]
@@ -161,6 +166,7 @@ def _lint_job(
     section = ""
     section_indent = 0
     prop_indent: int | None = None
+    run_block_indent: int | None = None
     for idx in range(start, end):
         raw = lines[idx]
         cleaned = _strip_comment(raw).rstrip()
@@ -170,6 +176,13 @@ def _lint_job(
         indent = _indent_of(raw)
         if prop_indent is None:
             prop_indent = indent
+
+        if run_block_indent is not None and indent <= run_block_indent:
+            run_block_indent = None
+        if run_block_indent is not None:
+            if section == "steps" and (CHECKOUT_RE.search(cleaned) or TEST_STEP_RE.search(cleaned)):
+                has_checkout_or_test = True
+            continue
 
         if is_security_gate and _is_disallowed_continue_on_error(cleaned):
             in_steps = section == "steps" and (indent > prop_indent or stripped.startswith("- "))
@@ -198,6 +211,9 @@ def _lint_job(
             elif section == "steps" and (stripped.startswith("- ") or stripped == "-"):
                 if CHECKOUT_RE.search(cleaned) or TEST_STEP_RE.search(cleaned):
                     has_checkout_or_test = True
+                run_match = RUN_BLOCK_RE.match(cleaned)
+                if run_match:
+                    run_block_indent = len(run_match.group(1))
             else:
                 section = ""
             continue
@@ -209,6 +225,9 @@ def _lint_job(
         elif section == "steps" and indent > section_indent:
             if CHECKOUT_RE.search(cleaned) or TEST_STEP_RE.search(cleaned):
                 has_checkout_or_test = True
+            run_match = RUN_BLOCK_RE.match(cleaned)
+            if run_match:
+                run_block_indent = len(run_match.group(1))
 
     if job_env_bindings and has_checkout_or_test:
         for line_no, env_key in job_env_bindings:
@@ -226,22 +245,96 @@ def _lint_job(
     return findings
 
 
-def lint_workflow_file(
-    path: Path,
+def lint_workflow_text(
+    workflow_name: str,
+    text: str,
     security_gates: frozenset[str] = DEFAULT_SECURITY_GATE_WORKFLOWS,
 ) -> list[dict[str, object]]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    is_security_gate = path.name in security_gates
+    lines = text.splitlines()
+    is_security_gate = workflow_name in security_gates
     findings: list[dict[str, object]] = []
     for job in _parse_jobs(lines):
         findings.extend(
             _lint_job(
-                workflow_name=path.name,
+                workflow_name=workflow_name,
                 job_name=str(job["name"]),
                 lines=lines,
                 start=int(job["start"]),  # type: ignore[arg-type]
                 end=int(job["end"]),  # type: ignore[arg-type]
                 is_security_gate=is_security_gate,
+            )
+        )
+    return findings
+
+
+def lint_workflow_file(
+    path: Path,
+    security_gates: frozenset[str] = DEFAULT_SECURITY_GATE_WORKFLOWS,
+) -> list[dict[str, object]]:
+    return lint_workflow_text(
+        path.name,
+        path.read_text(encoding="utf-8"),
+        security_gates=security_gates,
+    )
+
+
+def _resolve_git_root(workflows_dir: Path) -> Path:
+    probe = workflows_dir.resolve()
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    out = subprocess.check_output(
+        ["git", "-C", str(probe), "rev-parse", "--show-toplevel"],
+        stderr=subprocess.PIPE,
+    )
+    return Path(out.decode("utf-8").strip()).resolve()
+
+
+def _iter_staged_workflow_entries(repo_root: Path, rel_dir: str) -> list[tuple[str, str]]:
+    raw = subprocess.check_output(
+        ["git", "-C", str(repo_root), "-c", "core.quotePath=false", "ls-files", "-s", "-z", "--", rel_dir],
+        stderr=subprocess.PIPE,
+    )
+    target_parent = PurePosixPath(rel_dir)
+    selected: dict[str, tuple[int, str]] = {}
+    for entry in raw.decode("utf-8", errors="surrogateescape").split("\0"):
+        if not entry or "\t" not in entry:
+            continue
+        meta, rel_path = entry.split("\t", 1)
+        parts = meta.split()
+        if len(parts) != 3:
+            continue
+        mode, oid, stage_str = parts
+        if not mode.startswith("100"):
+            continue
+        posix_path = PurePosixPath(rel_path)
+        if posix_path.parent != target_parent or posix_path.suffix not in {".yml", ".yaml"}:
+            continue
+        stage = int(stage_str)
+        prev = selected.get(rel_path)
+        if prev is None or stage == 0 or (prev[0] != 0 and stage > prev[0]):
+            selected[rel_path] = (stage, oid)
+    return [(rel_path, selected[rel_path][1]) for rel_path in sorted(selected)]
+
+
+def lint_staged_workflows(
+    workflows_dir: Path,
+    security_gates: frozenset[str] = DEFAULT_SECURITY_GATE_WORKFLOWS,
+) -> list[dict[str, object]]:
+    repo_root = _resolve_git_root(workflows_dir)
+    rel_dir = workflows_dir.resolve().relative_to(repo_root).as_posix()
+    entries = _iter_staged_workflow_entries(repo_root, rel_dir)
+    findings: list[dict[str, object]] = []
+    for rel_path, oid in entries:
+        blob = subprocess.check_output(
+            ["git", "-C", str(repo_root), "cat-file", "blob", oid],
+            stderr=subprocess.PIPE,
+        )
+        text = blob.decode("utf-8")
+        findings.extend(
+            lint_workflow_text(
+                PurePosixPath(rel_path).name,
+                text,
+                security_gates=security_gates,
             )
         )
     return findings
@@ -268,8 +361,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--workflows-dir",
         type=Path,
-        default=ROOT / ".github" / "workflows",
+        default=None,
         help="Directory containing GitHub Actions workflow files",
+    )
+    parser.add_argument(
+        "--staged",
+        action="store_true",
+        help="Lint workflow blobs from the Git index (honors GIT_INDEX_FILE) instead of worktree files",
     )
     parser.add_argument(
         "--security-gate",
@@ -295,7 +393,12 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     security_gates = DEFAULT_SECURITY_GATE_WORKFLOWS | frozenset(args.security_gate)
-    findings = lint_workflows_dir(args.workflows_dir, security_gates=security_gates)
+    use_staged = args.staged or (args.workflows_dir is None and bool(os.environ.get("GIT_INDEX_FILE")))
+    workflows_dir = args.workflows_dir if args.workflows_dir is not None else ROOT / ".github" / "workflows"
+    if use_staged:
+        findings = lint_staged_workflows(workflows_dir, security_gates=security_gates)
+    else:
+        findings = lint_workflows_dir(workflows_dir, security_gates=security_gates)
 
     if args.json:
         print(json.dumps({"ok": len(findings) == 0, "report_only": args.report_only, "findings": findings}, indent=2))
@@ -305,11 +408,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::{level} title=Workflow policy violation::{item['message']}", file=sys.stderr)
         mode = "report-only" if args.report_only else "enforcing"
         print(
-            f"workflow-policy ({mode}): {len(findings)} violation(s) found in {args.workflows_dir}",
+            f"workflow-policy ({mode}): {len(findings)} violation(s) found in {workflows_dir}",
             file=sys.stderr,
         )
     else:
-        print(f"workflow-policy: OK ({args.workflows_dir})")
+        print(f"workflow-policy: OK ({workflows_dir})")
 
     if findings and not args.report_only:
         return 1
