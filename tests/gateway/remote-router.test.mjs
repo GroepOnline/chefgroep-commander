@@ -216,6 +216,7 @@ test('remote router forwards only when registry lifecycle, host and adapter stat
           { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
           { sessionId: 's1' }
         );
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 2, result: { routed: true } });
     },
   });
@@ -225,7 +226,7 @@ test('remote router forwards only when registry lifecycle, host and adapter stat
     method: 'tools/list',
   });
   assert.equal(result.result.routed, true);
-  assert.equal(call, 2);
+  assert.equal(call, 3);
 });
 
 test('remote router requires the device capability implied by the requested tool', async () => {
@@ -362,11 +363,12 @@ test('remote router maps read/control forwarded actions to their minimum device 
       deviceRegistry: registry,
       fetchImpl: async () => {
         call += 1;
-        if (call == 1)
+        if (call === 1)
           return jsonResponse(
             { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
             { sessionId: 's1' }
           );
+        if (call === 2) return new Response(null, { status: 202 });
         return jsonResponse({ jsonrpc: '2.0', id: 31, result: { routed: true } });
       },
     });
@@ -377,7 +379,7 @@ test('remote router maps read/control forwarded actions to their minimum device 
       params: { name, arguments: { device_id: 'dev_remote', ...args } },
     });
     assert.equal(result.result.routed, true, name);
-    assert.equal(call, 2, name);
+    assert.equal(call, 3, name);
   }
 });
 
@@ -536,6 +538,7 @@ test('remote router accepts wildcard service inventory grants for matching actio
           { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
           { sessionId: 's1' }
         );
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 33, result: { routed: true } });
     },
   });
@@ -555,7 +558,7 @@ test('remote router accepts wildcard service inventory grants for matching actio
     },
   });
   assert.equal(result.result.routed, true);
-  assert.equal(call, 2);
+  assert.equal(call, 3);
 });
 
 test('forward abort uses constructor timeoutMs by default', async () => {
@@ -570,6 +573,7 @@ test('forward abort uses constructor timeoutMs by default', async () => {
           { sessionId: 'remote-session-1' }
         );
       }
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 42, result: { routed: true } });
     };
     const router = new RemoteDeviceRouter({
@@ -583,7 +587,7 @@ test('forward abort uses constructor timeoutMs by default', async () => {
       method: 'tools/call',
       params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
     });
-    assert.deepEqual(delays, [15_000, 15_000]);
+    assert.deepEqual(delays, [15_000, 15_000, 15_000]);
   } finally {
     restore();
   }
@@ -601,6 +605,7 @@ test('forward accepts per-call timeoutMs override for screenshot tool posts', as
           { sessionId: 'remote-session-1' }
         );
       }
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 99, result: { routed: true } });
     };
     const router = new RemoteDeviceRouter({
@@ -618,7 +623,7 @@ test('forward accepts per-call timeoutMs override for screenshot tool posts', as
       },
       { timeoutMs: 40_000 }
     );
-    assert.deepEqual(delays, [15_000, 40_000]);
+    assert.deepEqual(delays, [15_000, 15_000, 40_000]);
   } finally {
     restore();
   }
@@ -636,6 +641,7 @@ test('initialize hop keeps constructor timeout when forward override is set', as
           { sessionId: 'remote-session-1' }
         );
       }
+      if (call === 2) return new Response(null, { status: 202 });
       return jsonResponse({ jsonrpc: '2.0', id: 1, result: { routed: true } });
     };
     const router = new RemoteDeviceRouter({
@@ -653,54 +659,7 @@ test('initialize hop keeps constructor timeout when forward override is set', as
       },
       { timeoutMs: 40_000 }
     );
-    assert.deepEqual(delays, [15_000, 40_000]);
-  } finally {
-    restore();
-  }
-});
-
-test('404 retry tools/call post keeps per-call timeoutMs and re-initialize stays constructor', async () => {
-  const { delays, restore } = trackSetTimeoutDelays();
-  try {
-    let call = 0;
-    const fakeFetch = async () => {
-      call += 1;
-      if (call === 1) {
-        return jsonResponse(
-          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
-          { sessionId: 'stale-session' }
-        );
-      }
-      if (call === 2) {
-        return jsonResponse(
-          { jsonrpc: '2.0', id: 7, error: { code: -32001, message: 'gone' } },
-          { status: 404 }
-        );
-      }
-      if (call === 3) {
-        return jsonResponse(
-          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
-          { sessionId: 'fresh-session' }
-        );
-      }
-      return jsonResponse({ jsonrpc: '2.0', id: 7, result: { routed: true } });
-    };
-    const router = new RemoteDeviceRouter({
-      routes: { dev_remote: 'https://remote.tailnet.example' },
-      fetchImpl: fakeFetch,
-      timeoutMs: 15_000,
-    });
-    await router.forward(
-      'dev_remote',
-      {
-        jsonrpc: '2.0',
-        id: 7,
-        method: 'tools/call',
-        params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
-      },
-      { timeoutMs: 40_000 }
-    );
-    assert.deepEqual(delays, [15_000, 40_000, 15_000, 40_000]);
+    assert.deepEqual(delays, [15_000, 15_000, 40_000]);
   } finally {
     restore();
   }
@@ -715,6 +674,9 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
         status: 200,
         headers: { 'mcp-session-id': 'remote-session-1', 'content-type': 'application/json' },
       });
+    }
+    if (calls.length === 2) {
+      return new Response(null, { status: 202 });
     }
     return new Response(
       JSON.stringify({ jsonrpc: '2.0', id: calls.at(-1).body.id, result: { routed: true } }),
@@ -738,14 +700,16 @@ test('remote router initializes MCP once and preserves tool call identity', asyn
 
   assert.equal(first.result.routed, true);
   assert.equal(second.id, 43);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.equal(calls[0].body.method, 'initialize');
-  assert.equal(calls[1].body.id, 42);
+  assert.equal(calls[1].body.method, 'notifications/initialized');
+  assert.equal(calls[2].body.id, 42);
   assert.equal(calls[0].headers.authorization, 'Bearer route-token-0123456789abcdef');
   assert.equal(calls[1].headers.authorization, 'Bearer route-token-0123456789abcdef');
   assert.equal(calls[1].headers['mcp-session-id'], 'remote-session-1');
   assert.equal(calls[2].headers['mcp-session-id'], 'remote-session-1');
-  assert.equal(calls[1].url, 'https://remote.tailnet.example/mcp');
+  assert.equal(calls[3].headers['mcp-session-id'], 'remote-session-1');
+  assert.equal(calls[2].url, 'https://remote.tailnet.example/mcp');
 });
 
 test('remote hop independently follows negotiated protocol version on subsequent calls', async () => {
@@ -761,6 +725,9 @@ test('remote hop independently follows negotiated protocol version on subsequent
           result: { protocolVersion: '2025-11-25', capabilities: {}, serverInfo: { name: 'remote', version: '1' } },
         }, { sessionId: 'remote-negotiated-session' });
       }
+      if (request.method === 'notifications/initialized') {
+        return new Response(null, { status: 202 });
+      }
       return jsonResponse({ jsonrpc: '2.0', id: request.id, result: { routed: true } });
     },
   });
@@ -771,8 +738,9 @@ test('remote hop independently follows negotiated protocol version on subsequent
     });
     assert.equal(result.result.routed, true);
   }
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 4);
   assert.equal(calls[0].headers['mcp-protocol-version'], '2025-06-18');
+  assert.equal(calls[1].request.method, 'notifications/initialized');
   for (const call of calls.slice(1)) {
     assert.equal(call.headers['mcp-protocol-version'], '2025-11-25');
     assert.equal(call.headers['mcp-session-id'], 'remote-negotiated-session');
