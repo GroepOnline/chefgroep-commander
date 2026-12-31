@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http';
 import {
   DEFAULT_MCP_BATCH_CONCURRENCY,
   executeMcpBatch,
@@ -163,59 +162,58 @@ test('POST /mcp runs 16 remote batch calls within batchConcurrency cap in determ
   let inFlight = 0;
   let peakInFlight = 0;
 
-  const peer = http.createServer(async (req, res) => {
-    const chunks = [];
-    for await (const chunk of req) chunks.push(chunk);
-    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-    if (body.method === 'initialize') {
-      remoteInits += 1;
-      await sleep(20);
-      res.writeHead(200, {
-        'content-type': 'application/json',
-        'mcp-session-id': 'peer-sid-1',
-        'mcp-protocol-version': '2025-06-18',
-      });
-      res.end(
+  const router = new RemoteDeviceRouter({
+    routes: { 'peer-a': 'https://peer-a.private.example' },
+    fetchImpl: async (_url, init) => {
+      const body = JSON.parse(String(init?.body || '{}'));
+      if (body.method === 'initialize') {
+        remoteInits += 1;
+        await sleep(20);
+        return new Response(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: body.id,
+            result: {
+              protocolVersion: '2025-06-18',
+              capabilities: { tools: {} },
+              serverInfo: { name: 'mock-peer', version: '1.0.0' },
+            },
+          }),
+          {
+            status: 200,
+            headers: {
+              'content-type': 'application/json',
+              'mcp-session-id': 'peer-sid-1',
+              'mcp-protocol-version': '2025-06-18',
+            },
+          }
+        );
+      }
+
+      inFlight += 1;
+      if (inFlight > peakInFlight) peakInFlight = inFlight;
+      const idx = Number(String(body.id).replace('call-', '')) || 0;
+      await sleep(30 - (idx % 4) * 5);
+      inFlight -= 1;
+
+      return new Response(
         JSON.stringify({
           jsonrpc: '2.0',
           id: body.id,
           result: {
-            protocolVersion: '2025-06-18',
-            capabilities: { tools: {} },
-            serverInfo: { name: 'mock-peer', version: '1.0.0' },
+            content: [{ type: 'text', text: `done:${body.id}` }],
+            structuredContent: { ok: true, id: body.id },
           },
-        })
+        }),
+        {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'mcp-session-id': 'peer-sid-1',
+          },
+        }
       );
-      return;
-    }
-
-    inFlight += 1;
-    if (inFlight > peakInFlight) peakInFlight = inFlight;
-    const idx = Number(String(body.id).replace('call-', '')) || 0;
-    await sleep(30 - (idx % 4) * 5);
-    inFlight -= 1;
-
-    res.writeHead(200, {
-      'content-type': 'application/json',
-      'mcp-session-id': 'peer-sid-1',
-    });
-    res.end(
-      JSON.stringify({
-        jsonrpc: '2.0',
-        id: body.id,
-        result: {
-          content: [{ type: 'text', text: `done:${body.id}` }],
-          structuredContent: { ok: true, id: body.id },
-        },
-      })
-    );
-  });
-
-  await new Promise((resolve) => peer.listen(0, '127.0.0.1', resolve));
-  t.after(() => new Promise((resolve) => peer.close(resolve)));
-
-  const router = new RemoteDeviceRouter({
-    routes: { 'peer-a': `http://127.0.0.1:${peer.address().port}` },
+    },
   });
   const gw = createGateway({
     deviceId: 'gw-local',
