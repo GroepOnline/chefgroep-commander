@@ -4,22 +4,12 @@ on:
   # Trusted base-branch workflow; checks out base.sha only and never runs PR head code.
   pull_request_target: # zizmor: ignore[dangerous-triggers]
     types: [opened, edited, reopened, synchronize, ready_for_review]
-  workflow_dispatch:
-    inputs:
-      runner_group:
-        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
-        required: true
-        default: commander-ci-ephemeral
-        type: choice
-        options:
-          - commander-ci-ephemeral
-          - chefgroep-ci-ephemeral
 
 permissions:
   contents: read
 
 concurrency:
-  group: conventional-commit-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  group: conventional-commit-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -27,16 +17,15 @@ jobs:
     name: conventional-commit
     if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on:
-      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
-      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+      group: commander-ci-ephemeral
+      labels: commander-ci-oci
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
       - name: Validate pull request title
-        if: github.event_name == 'pull_request_target'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: bash scripts/check-conventional-commit.sh --subject "$PR_TITLE"
