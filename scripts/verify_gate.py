@@ -1206,10 +1206,15 @@ def _check_ci_parity(
     ci_workflows: list[Path],
     failures: list[str],
 ) -> None:
+    hygiene_script = ROOT / "scripts" / "check_ci_parity_hygiene.py"
+    hygiene_exists = hygiene_script.exists()
+    hygiene_ci_scripts: list[str] = []
     for script_path in ci_scripts:
         script_text = script_path.read_text(encoding="utf-8")
         if not _mentions(script_text, "verify_gate.py self-test"):
             failures.append(f"{script_path.relative_to(ROOT)} must run the gate wiring self-test")
+        if hygiene_exists and _mentions(script_text, "check_ci_parity_hygiene.py --tracked"):
+            hygiene_ci_scripts.append(script_path.relative_to(ROOT).as_posix())
 
     reusable_wf = ROOT / ".github" / "workflows" / "verify-githooks-kit.yml"
     reusable_text = reusable_wf.read_text(encoding="utf-8") if reusable_wf.exists() else ""
@@ -1221,6 +1226,37 @@ def _check_ci_parity(
         )
         if not wf_has_self_test:
             failures.append(f"{workflow_path.relative_to(ROOT)} must run the same wiring self-test")
+        if hygiene_exists:
+            wf_has_hygiene = _mentions(
+                workflow_text, "check_ci_parity_hygiene.py --tracked"
+            ) or any(_mentions(workflow_text, rel_script) for rel_script in hygiene_ci_scripts)
+            if not wf_has_hygiene:
+                failures.append(
+                    f"{workflow_path.relative_to(ROOT)} must run scripts/check_ci_parity_hygiene.py --tracked "
+                    "(directly or via a declared ci_script)"
+                )
+
+
+def _workflow_invokes_cc_script(lines: list[str], title_expr: str) -> bool:
+    pr_t = rf"['\"]?\$\{{\{{\s*{title_expr}\s*\}}\}}['\"]?"
+    tvars = {
+        m.group(1)
+        for ln in lines
+        if (m := re.match(rf"^([A-Za-z_]\w*)\s*:\s*{pr_t}$", ln))
+    }
+    return any(
+        (
+            m := re.match(
+                r"^(?:-\s+)?(?:run:\s*)?(?:(?:ba)?sh\s+|\./)?scripts/check-conventional-commit\.sh\s+--subject\s+(.+)$",
+                ln,
+            )
+        )
+        and (
+            re.fullmatch(pr_t, m.group(1))
+            or ((vm := re.fullmatch(r'"?\$\{?([A-Za-z_]\w*)\}?"?', m.group(1))) and vm.group(1) in tvars)
+        )
+        for ln in lines
+    )
 
 
 def _check_conventional_commit_workflow(failures: list[str]) -> None:
@@ -1230,22 +1266,43 @@ def _check_conventional_commit_workflow(failures: list[str]) -> None:
         failures.append("missing required workflow: .github/workflows/conventional-commit.yml")
     cc_lines = [_strip_shell_comment(ln).strip() for ln in cc_text.splitlines()]
     pr_t = r"['\"]?\$\{\{\s*github\.event\.pull_request\.title\s*\}\}['\"]?"
-    tvars = {
-        m.group(1)
-        for ln in cc_lines
-        if (m := re.match(rf"^([A-Za-z_]\w*)\s*:\s*{pr_t}$", ln))
-    }
-    cc_ok = any(
-        (m := re.match(r"^(?:-\s+)?(?:run:\s*)?(?:(?:ba)?sh\s+|\./)?scripts/check-conventional-commit\.sh\s+--subject\s+(.+)$", ln))
-        and (
-            re.fullmatch(pr_t, m.group(1))
-            or ((vm := re.fullmatch(r'"?\$\{?([A-Za-z_]\w*)\}?"?', m.group(1))) and vm.group(1) in tvars)
+    base_sha_expr = r"['\"]?\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}['\"]?"
+    cc_has_inputs = (
+        any(re.fullmatch(rf"base_sha\s*:\s*{base_sha_expr}", ln) for ln in cc_lines)
+        and any(re.fullmatch(rf"pr_title\s*:\s*{pr_t}", ln) for ln in cc_lines)
+    )
+    reusable_cc_wf = ROOT / ".github" / "workflows" / "reusable-conventional-commit.yml"
+    reusable_cc_lines = (
+        [_strip_shell_comment(ln).strip() for ln in reusable_cc_wf.read_text(encoding="utf-8").splitlines()]
+        if reusable_cc_wf.exists()
+        else []
+    )
+    cc_local_reusable = (
+        any(
+            re.fullmatch(r"uses\s*:\s*\./\.github/workflows/reusable-conventional-commit\.yml", ln)
+            for ln in cc_lines
         )
-        for ln in cc_lines
+        and cc_has_inputs
+        and _workflow_invokes_cc_script(reusable_cc_lines, r"inputs\.pr_title")
+    )
+    cc_pinned_reusable = (
+        any(
+            re.fullmatch(
+                r"uses\s*:\s*GroepOnline/chefgroep-os/\.github/workflows/reusable-conventional-commit\.yml@[0-9a-f]{40}",
+                ln,
+            )
+            for ln in cc_lines
+        )
+        and cc_has_inputs
+    )
+    cc_ok = (
+        _workflow_invokes_cc_script(cc_lines, r"github\.event\.pull_request\.title")
+        or cc_local_reusable
+        or cc_pinned_reusable
     )
     if not cc_ok:
         failures.append(
-            ".github/workflows/conventional-commit.yml must invoke scripts/check-conventional-commit.sh --subject with github.event.pull_request.title"
+            ".github/workflows/conventional-commit.yml must invoke scripts/check-conventional-commit.sh --subject with github.event.pull_request.title (directly or via reusable-conventional-commit.yml)"
         )
 
 
