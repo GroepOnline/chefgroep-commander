@@ -560,8 +560,18 @@ test('POST /mcp concurrent batch with repeated machine.run idempotency keys exec
   const sessionId = initRes.headers.get('mcp-session-id');
   assert.ok(sessionId);
 
-  const slowCmd = (file, out) =>
-    `${JSON.stringify(process.execPath)} -e "const fs=require('node:fs'); setTimeout(()=>{ fs.appendFileSync(process.argv[1],'x'); process.stdout.write(process.argv[2]); }, 60);" -- ${JSON.stringify(file)} ${JSON.stringify(out)}`;
+  await fs.writeFile(
+    path.join(cwd, 'slow-marker.cjs'),
+    [
+      "const fs = require('node:fs');",
+      'setTimeout(() => {',
+      "  fs.appendFileSync(process.argv[2], 'x');",
+      '  process.stdout.write(process.argv[3]);',
+      '}, 60);',
+      '',
+    ].join('\n'),
+    'utf8'
+  );
 
   const batchHeaders = {
     'content-type': 'application/json',
@@ -571,8 +581,8 @@ test('POST /mcp concurrent batch with repeated machine.run idempotency keys exec
     'mcp-protocol-version': '2025-03-26',
   };
 
-  const idemCmd = slowCmd(marker, 'ok-idem');
-  const reqIdCmd = slowCmd(reqIdMarker, 'ok-reqid');
+  const idemCmd = 'node slow-marker.cjs idem-count.txt ok-idem';
+  const reqIdCmd = 'node slow-marker.cjs reqid-count.txt ok-reqid';
 
   const batchRes = await fetch(url, {
     method: 'POST',
@@ -678,7 +688,7 @@ test('POST /mcp concurrent batch with repeated machine.run idempotency keys exec
   assert.equal(replies[4].result._meta.request_identity.from_cache, true);
 
   // Separate concurrent POST /mcp requests sharing an idempotency_key must also execute once.
-  const crossCmd = slowCmd(crossReqMarker, 'ok-cross');
+  const crossCmd = 'node slow-marker.cjs cross-req-count.txt ok-cross';
   const [resA, resB] = await Promise.all([
     fetch(url, {
       method: 'POST',
