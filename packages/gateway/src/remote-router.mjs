@@ -69,6 +69,80 @@ export function parseDeviceRoutes(raw) {
   return out;
 }
 
+function parseSseJsonRpc(raw, deviceId, expectedId = undefined) {
+  const messages = [];
+  let dataLines = [];
+  const flush = () => {
+    if (dataLines.length === 0) return;
+    const payload = dataLines.join('\n').trim();
+    dataLines = [];
+    if (!payload) return;
+    try {
+      const parsed = JSON.parse(payload);
+      if (Array.isArray(parsed)) {
+        for (const message of parsed) messages.push(message);
+      } else {
+        messages.push(parsed);
+      }
+    } catch {
+      throw new RemoteRouteError(
+        `remote device ${deviceId} returned invalid JSON`,
+        'REMOTE_PROTOCOL_ERROR'
+      );
+    }
+  };
+  for (const line of raw.split(/\r\n|\n|\r/)) {
+    if (line === '') {
+      flush();
+      continue;
+    }
+    if (line.startsWith(':')) continue;
+    if (line.startsWith('data:')) {
+      const value = line.slice(5);
+      dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
+    }
+  }
+  flush();
+  if (messages.length === 0) {
+    throw new RemoteRouteError(
+      `remote device ${deviceId} returned empty SSE stream`,
+      'REMOTE_PROTOCOL_ERROR'
+    );
+  }
+  if (expectedId !== undefined) {
+    const matched = messages.find(
+      (msg) => msg && typeof msg === 'object' && Object.hasOwn(msg, 'id') && msg.id === expectedId
+    );
+    if (matched) return matched;
+    throw new RemoteRouteError(
+      `remote device ${deviceId} returned SSE response with unexpected id`,
+      'REMOTE_PROTOCOL_ERROR'
+    );
+  }
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const msg = messages[index];
+    if (msg && typeof msg === 'object' && ('result' in msg || 'error' in msg)) {
+      return msg;
+    }
+  }
+  return messages[messages.length - 1];
+}
+
+function parseRemoteResponseBody(raw, contentType, deviceId, expectedId = undefined) {
+  const mediaType = (contentType || '').split(';', 1)[0].trim().toLowerCase();
+  if (mediaType === 'text/event-stream') {
+    return parseSseJsonRpc(raw, deviceId, expectedId);
+  }
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new RemoteRouteError(
+      `remote device ${deviceId} returned invalid JSON`,
+      'REMOTE_PROTOCOL_ERROR'
+    );
+  }
+}
+
 function requiredCapabilitiesForRequest(request) {
   if (request?.method !== 'tools/call') return [];
   const tool = request?.params?.name;
@@ -193,7 +267,7 @@ export class RemoteDeviceRouter {
           'REMOTE_DEVICE_UNAVAILABLE'
         );
       }
-      return await this.#readJson(post.response, deviceId);
+      return await this.#readJson(post.response, deviceId, request?.id);
     } catch (error) {
       if (error?.name === 'AbortError') {
         throw new RemoteRouteError(`remote device ${deviceId} timed out`, 'REMOTE_TIMEOUT');
@@ -204,7 +278,8 @@ export class RemoteDeviceRouter {
     }
   }
 
-  async #readJson(response, deviceId) {
+  async #readJson(response, deviceId, expectedId = undefined) {
+    const contentType = response.headers?.get?.('content-type') || '';
     const contentLength = response.headers?.get?.('content-length');
     if (contentLength !== null && contentLength !== undefined) {
       const declared = Number(contentLength);
@@ -237,14 +312,7 @@ export class RemoteDeviceRouter {
         reader.releaseLock?.();
       }
       const raw = Buffer.concat(chunks.map((c) => Buffer.from(c))).toString('utf8');
-      try {
-        return JSON.parse(raw);
-      } catch {
-        throw new RemoteRouteError(
-          `remote device ${deviceId} returned invalid JSON`,
-          'REMOTE_PROTOCOL_ERROR'
-        );
-      }
+      return parseRemoteResponseBody(raw, contentType, deviceId, expectedId);
     }
     if (typeof response.text === 'function') {
       const raw = await response.text();
@@ -254,14 +322,7 @@ export class RemoteDeviceRouter {
           'REMOTE_PROTOCOL_ERROR'
         );
       }
-      try {
-        return JSON.parse(raw);
-      } catch {
-        throw new RemoteRouteError(
-          `remote device ${deviceId} returned invalid JSON`,
-          'REMOTE_PROTOCOL_ERROR'
-        );
-      }
+      return parseRemoteResponseBody(raw, contentType, deviceId, expectedId);
     }
     return response.json();
   }
@@ -318,7 +379,7 @@ export class RemoteDeviceRouter {
           'REMOTE_PROTOCOL_ERROR'
         );
       }
-      const initialized = await this.#readJson(post.response, deviceId);
+      const initialized = await this.#readJson(post.response, deviceId, init.id);
       if (initialized.error) {
         throw new RemoteRouteError(
           'remote device rejected MCP initialize',
@@ -331,6 +392,23 @@ export class RemoteDeviceRouter {
           'remote device returned unsupported MCP protocol version',
           'REMOTE_PROTOCOL_ERROR'
         );
+      }
+      const notifyPost = await this.#post(
+        baseUrl,
+        { jsonrpc: '2.0', method: 'notifications/initialized' },
+        deviceId,
+        { sessionId, timeoutMs, protocolVersion: negotiatedVersion }
+      );
+      try {
+        await notifyPost.response.body?.cancel?.().catch(() => {});
+        if (!notifyPost.response.ok) {
+          throw new RemoteRouteError(
+            `cannot complete initialize handshake for remote device ${deviceId}: HTTP ${notifyPost.response.status}`,
+            'REMOTE_DEVICE_UNAVAILABLE'
+          );
+        }
+      } finally {
+        notifyPost.cleanup();
       }
       // Each downstream MCP session negotiates independently from ChatGPT.
       this.sessionVersions.set(deviceId, negotiatedVersion);

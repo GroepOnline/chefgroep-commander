@@ -20,6 +20,9 @@ test('a delayed 404 reuses the replacement already installed by another call', a
           { headers: { 'mcp-session-id': 'session-' + ++initialized } }
         );
       }
+      if (method === 'notifications/initialized') {
+        return new Response(null, { status: 202 });
+      }
       const session = options.headers['mcp-session-id'];
       if (session === 'session-1') {
         if (id === 1) {

@@ -1,11 +1,35 @@
 #!/usr/bin/env node
 // New first-party stdio facade for an existing Commander machine.* HTTP gateway.
 // This does not implement donor tools, own execution state, or start a service.
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { HttpMcpClient } from '../src/loopback-client.mjs';
 
 const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_QUEUED_MESSAGES = 32;
+const DEFAULT_HTTP_TIMEOUT_MS = 10_000;
+const TOOL_TIMEOUT_HEADROOM_MS = 5_000;
+const MAX_TOOL_REQUEST_TIMEOUT_MS = 300_000;
+const TOOL_DEFAULT_TIMEOUTS_MS = Object.freeze({
+  'machine.task': 60_000,
+  'machine.run': 40_000,
+  'machine.screenshot': 40_000,
+});
+
+export function toolTimeoutMs(message) {
+  if (message?.method !== 'tools/call') return DEFAULT_HTTP_TIMEOUT_MS;
+  const toolName = message.params?.name;
+  if (!Object.hasOwn(TOOL_DEFAULT_TIMEOUTS_MS, toolName)) return DEFAULT_HTTP_TIMEOUT_MS;
+  if (toolName === 'machine.screenshot') {
+    return TOOL_DEFAULT_TIMEOUTS_MS[toolName] + TOOL_TIMEOUT_HEADROOM_MS;
+  }
+  const requested = message.params?.arguments?.timeout_ms ?? TOOL_DEFAULT_TIMEOUTS_MS[toolName];
+  // Transport allowance does not expand the gateway's task/policy budget.
+  return Number.isFinite(requested) && requested > 0 && requested <= MAX_TOOL_REQUEST_TIMEOUT_MS
+    ? Math.ceil(requested) + TOOL_TIMEOUT_HEADROOM_MS
+    : MAX_TOOL_REQUEST_TIMEOUT_MS + TOOL_TIMEOUT_HEADROOM_MS;
+}
 let client;
 let ending = false;
 let failed = false;
@@ -54,13 +78,7 @@ async function forward(line) {
     (!Object.hasOwn(message, 'params') || (message.params !== null && typeof message.params === 'object'));
   if (!valid) { await output(rpcError(null, -32600, 'stdio_invalid_request')); return; }
   const notification = !Object.hasOwn(message, 'id');
-  let timeoutMs = 10_000;
-  if (message.method === 'tools/call' && message.params?.name === 'machine.task') {
-    const requested = message.params.arguments?.timeout_ms ?? 60_000;
-    // Transport allowance does not expand the gateway's task/policy budget.
-    timeoutMs = Number.isInteger(requested) && requested > 0 && requested <= 300_000
-      ? requested + 5000 : 305_000;
-  }
+  const timeoutMs = toolTimeoutMs(message);
   try {
     // Shared transport retains the numeric RPC error but strips untrusted error
     // text/data, including configured-token reflection, before stdout forwarding.
@@ -81,7 +99,7 @@ async function pump() {
   finally {
     pumping = false;
     if (ending && !queue.length) {
-      client?.close();
+      await client?.close();
       clearTimeout(exitTimer);
     }
   }
@@ -122,4 +140,15 @@ async function main() {
     process.once(signal, () => fail('stdio_interrupted'));
 }
 
-main().catch(() => fail('stdio_startup_failed'));
+function isEntrypoint() {
+  if (!process.argv[1]) return false;
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntrypoint()) {
+  main().catch(() => fail('stdio_startup_failed'));
+}

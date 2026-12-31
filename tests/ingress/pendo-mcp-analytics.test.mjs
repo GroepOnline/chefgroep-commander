@@ -76,12 +76,12 @@ test('explicit Pendo opt-in fails closed: no fake analytics or credential reflec
   assert.doesNotMatch(body, /secret-probe-value/, 'inbound bearer material is never reflected');
 });
 
-test('loopback restriction precedes Pendo check, authenticated local_action remains unchanged', async () => {
+test('loopback restriction precedes Pendo check, and Pendo 503 guard precedes local_action', async () => {
   const env = { PENDO_MCP_ANALYTICS_ENABLED: 'true' };
   const remote = await workerFetch(request('https://commander.example/mcp'), env, {});
   assert.equal(remote.status, 403);
   const localAction = await workerFetch(request('http://127.0.0.1:8788/mcp', 'tools/call'), env, {});
-  assert.equal(localAction.status, 401);
+  assert.equal(localAction.status, 503);
   const health = await workerFetch(new Request('http://127.0.0.1:8788/healthz'), env, {});
   assert.equal(health.status, 200);
 });
