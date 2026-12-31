@@ -142,25 +142,39 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
     /if \[\[ -n "\$COMMANDER_NATIVE_ZIG_TARGET" \]\]; then\n\s+\[\[ "\$\(rustc -V/
   );
   assert.match(workflow, /--require-native --verify-target="\$NATIVE_TARGET"/);
+  const stageHelper = fs.readFileSync('scripts/ci/stage-release-artifacts.sh', 'utf8');
   assert.match(workflow, /RELEASE_TARGETS: x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu/);
-  assert.match(workflow, /-eq \$\{#targets\[@\]\}/);
-  const publish = workflow.slice(workflow.indexOf('\n  publish:'));
-  assert.match(publish, /id-token: write\n\s+attestations: write/);
+  assert.match(stageHelper, /-eq \$\{#targets\[@\]\}/);
+  const stageStart = workflow.indexOf('\n  stage:');
+  const attestStart = workflow.indexOf('\n  attest:');
+  const publishStart = workflow.indexOf('\n  publish:');
+  assert.notEqual(stageStart, -1, 'stage job header must exist');
+  assert.notEqual(attestStart, -1, 'attest job header must exist');
+  assert.notEqual(publishStart, -1, 'publish job header must exist');
+  assert.ok(
+    stageStart < attestStart && attestStart < publishStart,
+    'stage, attest, and publish jobs must appear in order'
+  );
+  const stage = workflow.slice(stageStart, attestStart);
+  const attest = workflow.slice(attestStart, publishStart);
+  const publish = workflow.slice(publishStart);
+  assert.match(attest, /id-token: write\n\s+attestations: write/);
   assert.match(
-    publish,
+    stage,
     /Install pinned GitHub CLI\n\s+run: scripts\/ci\/install-ci-tool\.sh gh/,
-    'the trusted publisher installs the repository-pinned gh CLI before release commands'
+    'the trusted stager installs the repository-pinned gh CLI before release commands'
   );
   assert.match(
-    publish,
-    /gh release create "\$TAG" "\$\{assets\[@\]\}" \\\n\s+--draft[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*gh attestation verify[\s\S]*gh release edit "\$TAG" --draft=false/,
+    workflow.slice(stageStart),
+    /stage-release-draft\.mjs[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*gh attestation verify[\s\S]*updateRelease\(\{ \.\.\.id, draft: false \}\)/,
     'release stays a draft until both tarball and image attestations are generated and verified'
   );
   assert.doesNotMatch(
-    workflow.slice(0, workflow.indexOf('\n  publish:')),
+    workflow.slice(0, attestStart),
     /id-token: write/,
-    'build jobs never mint OIDC tokens'
+    'build and stage jobs never mint OIDC tokens'
   );
+  assert.doesNotMatch(publish, /id-token: write/, 'publish job never mints OIDC tokens');
 });
 
 test('runner toolchain bootstrap provisions and verifies the aarch64 cross lane', () => {
