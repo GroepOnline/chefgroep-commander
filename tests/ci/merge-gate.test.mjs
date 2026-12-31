@@ -634,20 +634,34 @@ test('release artifacts build isolated after admission and publish only from the
     build,
     /COMMANDER_NATIVE_ZIG_TARGET: \$\{\{ format\('\{0\}\.2\.36', matrix\.target\) \}\}/
   );
-  const publish = jobBlock(artifactWorkflow, 'publish');
+  const stage = jobBlock(artifactWorkflow, 'stage');
   assert.match(
-    publish,
+    stage,
     /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/
   );
-  assert.match(publish, /ref: \$\{\{ github\.sha \}\}/);
-  assert.match(publish, /RELEASE_TAG: \$\{\{ inputs\.release_tag \}\}/);
-  assert.match(publish, /release_tag is not v<semver>/);
-  assert.doesNotMatch(publish, /github\.event_name == 'push'/);
+  assert.match(stage, /ref: \$\{\{ github\.sha \}\}/);
+  assert.match(stage, /RELEASE_TAG: \$\{\{ inputs\.release_tag \}\}/);
+  assert.match(stage, /release_tag is not v<semver>/);
+  assert.doesNotMatch(stage, /github\.event_name == 'push'/);
   assert.match(
-    publish,
+    stage,
     /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless\]\s*$/m
   );
-  assert.doesNotMatch(publish, /commander-ci-ephemeral/);
+  assert.doesNotMatch(stage, /commander-ci-ephemeral/);
+  for (const isolated of ['attest', 'publish']) {
+    const block = jobBlock(artifactWorkflow, isolated);
+    assert.match(
+      block,
+      /if: github\.event_name == 'workflow_dispatch' && inputs\.release_tag != ''/
+    );
+    assert.doesNotMatch(block, /actions\/checkout/);
+    assert.doesNotMatch(block, /github\.event_name == 'push'/);
+    assert.match(
+      block,
+      /^    runs-on:\n      group: commander-release-publisher\n      labels: \[self-hosted, Linux, ARM64, artifact-builder, commander-publisher-rootless\]\s*$/m
+    );
+    assert.doesNotMatch(block, /commander-ci-ephemeral/);
+  }
 });
 
 test('version ownership and cheap gates run before expensive CI work', () => {
@@ -741,23 +755,23 @@ test('ignored PR title edits cannot replace a pending or running UI evidence che
 });
 
 test('trusted publisher accepts tag code only after binding it to the exact main dispatch history', () => {
-  const publish = jobBlock(artifactWorkflow, 'publish');
-  const mainCheckout = publish.indexOf('ref: ${{ github.sha }}');
-  const ancestryLatch = publish.indexOf(
+  const stage = jobBlock(artifactWorkflow, 'stage');
+  const mainCheckout = stage.indexOf('ref: ${{ github.sha }}');
+  const ancestryLatch = stage.indexOf(
     'git merge-base --is-ancestor "$SOURCE_SHA" "$DISPATCH_SHA"'
   );
-  const tagCheckout = publish.indexOf('git checkout --detach "$SOURCE_SHA"');
+  const tagCheckout = stage.indexOf('git checkout --detach "$SOURCE_SHA"');
   const firstTagScript = Math.min(
     ...['node scripts/check-version-sync.mjs', 'scripts/ci/install-ci-tool.sh gh'].map((needle) =>
-      publish.indexOf(needle)
+      stage.indexOf(needle)
     )
   );
   assert.ok(mainCheckout >= 0);
   assert.ok(mainCheckout < ancestryLatch && ancestryLatch < tagCheckout);
   assert.ok(tagCheckout < firstTagScript);
-  assert.match(publish, /test "\$\(git rev-parse 'HEAD\^\{commit\}'\)" = "\$DISPATCH_SHA"/);
-  assert.match(publish, /--main-ref="\$MAIN_SHA"/);
-  assert.doesNotMatch(publish, /http\.extraheader|ref: \$\{\{ inputs\.release_tag \}\}/);
+  assert.match(stage, /test "\$\(git rev-parse 'HEAD\^\{commit\}'\)" = "\$DISPATCH_SHA"/);
+  assert.match(stage, /--main-ref="\$MAIN_SHA"/);
+  assert.doesNotMatch(stage, /http\.extraheader|ref: \$\{\{ inputs\.release_tag \}\}/);
 });
 
 test('trusted publisher smoke never checks out code or carries release credentials', () => {
