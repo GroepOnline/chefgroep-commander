@@ -5,6 +5,6 @@
     }
   },
   "enabledPlugins": {
-    "chef-identity-plane@chefgroep": true
+    "chefgroep-identity@chefgroep-operators": true
   }
 }
