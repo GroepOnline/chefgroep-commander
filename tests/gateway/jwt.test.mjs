@@ -15,18 +15,12 @@ const encoded = (value) => Buffer.from(JSON.stringify(value)).toString('base64ur
 const header = encoded({ alg: 'RS256', typ: 'JWT' });
 const payload = encoded({ sub: 'alice' });
 
-const ALLOWED_TYPES = [
-  undefined,
-  'JWT',
-  'jwt',
-  'application/jwt',
-  'at+jwt',
-  'application/at+jwt',
-  'AT+JWT',
-  'Application/At+Jwt',
-];
+const DEFAULT_ALLOWED_TYPES = [undefined, 'JWT', 'jwt', 'application/jwt', 'Application/JWT'];
+
+const ACCESS_TOKEN_TYPES = ['at+jwt', 'application/at+jwt', 'AT+JWT', 'Application/At+Jwt'];
 
 const DISALLOWED_TYPES = [
+  ...ACCESS_TOKEN_TYPES,
   'secevent+jwt',
   'dpop+jwt',
   'logout+jwt',
@@ -67,9 +61,9 @@ test('parseJwt rejects malformed or empty compact JWT segments', () => {
   }
 });
 
-test('verifyRs256 accepts omitted, RFC 7515, and RFC 9068 typ headers case-insensitively', () => {
+test('verifyRs256 accepts omitted and generic RFC 7515 typ headers case-insensitively by default', () => {
   const pair = rsaJwkPair();
-  for (const typ of ALLOWED_TYPES) {
+  for (const typ of DEFAULT_ALLOWED_TYPES) {
     const token = signRs256({ sub: 'alice' }, pair.privateKey, {
       kid: pair.kid,
       header: { typ },
@@ -78,7 +72,7 @@ test('verifyRs256 accepts omitted, RFC 7515, and RFC 9068 typ headers case-insen
   }
 });
 
-test('verifyRs256 rejects disallowed, padded, empty, and non-string typ headers', () => {
+test('verifyRs256 rejects access-token, disallowed, padded, empty, and non-string typ headers by default', () => {
   const pair = rsaJwkPair();
   for (const typ of DISALLOWED_TYPES) {
     const token = signRs256({ sub: 'alice' }, pair.privateKey, {
@@ -93,17 +87,17 @@ test('verifyRs256 rejects disallowed, padded, empty, and non-string typ headers'
   }
 });
 
-test('verifyEs256 accepts omitted, RFC 7515, and RFC 9068 typ headers case-insensitively', () => {
+test('verifyEs256 accepts omitted and generic RFC 7515 typ headers case-insensitively by default', () => {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', {
     namedCurve: 'prime256v1',
   });
-  for (const typ of ALLOWED_TYPES) {
+  for (const typ of DEFAULT_ALLOWED_TYPES) {
     const token = signEs256({ sub: 'alice' }, privateKey, { typ });
     assert.equal(verifyEs256(token, publicKey), true, `expected typ=${String(typ)} to pass`);
   }
 });
 
-test('verifyEs256 rejects disallowed, padded, empty, and non-string typ headers', () => {
+test('verifyEs256 rejects access-token, disallowed, padded, empty, and non-string typ headers by default', () => {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', {
     namedCurve: 'prime256v1',
   });
@@ -122,9 +116,11 @@ test('verifyRs256 and verifyEs256 enforce explicit allowedTypes and allowMissing
   const ecPair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const strictOptions = { allowedTypes: ACCESS_TOKEN_JWT_TYPES, allowMissingType: false };
 
-  for (const typ of ['at+jwt', 'application/at+jwt', 'AT+JWT', 'Application/At+Jwt']) {
+  for (const typ of ACCESS_TOKEN_TYPES) {
     const rsToken = signRs256({ sub: 'alice' }, rsPair.privateKey, { kid: rsPair.kid, header: { typ } });
     const esToken = signEs256({ sub: 'alice' }, ecPair.privateKey, { typ });
+    assert.equal(verifyRs256(rsToken, rsPair.publicKey), false);
+    assert.equal(verifyEs256(esToken, ecPair.publicKey), false);
     assert.equal(verifyRs256(rsToken, rsPair.publicKey, strictOptions), true);
     assert.equal(verifyEs256(esToken, ecPair.publicKey, strictOptions), true);
   }

@@ -18,6 +18,8 @@ export const OAUTH_SCOPES = Object.freeze(['commander:read', 'commander:execute'
 // RFC 9068-only IdPs can pass `allowedJwtTypes: ACCESS_TOKEN_JWT_TYPES` to enforce
 // access-token-only `typ` headers.
 const DEFAULT_OAUTH_JWT_TYPES = Object.freeze([...ACCESS_TOKEN_JWT_TYPES, 'jwt']);
+// Reject OIDC Core 1.0 ID-token-only claims on the access-token path so legacy
+// `typ: "JWT"` compatibility cannot admit an ID token replayed as a bearer token.
 const OIDC_ID_TOKEN_ONLY_CLAIMS = Object.freeze(['nonce', 'at_hash', 'c_hash', 's_hash']);
 
 function normalizeAllowedJwtTypes(allowedJwtTypes) {

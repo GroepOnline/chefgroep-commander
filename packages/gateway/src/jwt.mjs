@@ -45,12 +45,7 @@ export function publicKeyFromJwk(jwk) {
 }
 
 export const ACCESS_TOKEN_JWT_TYPES = Object.freeze(['at+jwt', 'application/at+jwt']);
-export const DEFAULT_JWT_TYPES = Object.freeze([
-  'jwt',
-  'application/jwt',
-  'at+jwt',
-  'application/at+jwt',
-]);
+export const DEFAULT_JWT_TYPES = Object.freeze(['jwt', 'application/jwt']);
 
 const ACCESS_TOKEN_JWT_TYPE_SET = new Set(ACCESS_TOKEN_JWT_TYPES);
 const DEFAULT_JWT_TYPE_SET = new Set(DEFAULT_JWT_TYPES);
