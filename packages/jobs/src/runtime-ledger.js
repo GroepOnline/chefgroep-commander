@@ -12,6 +12,8 @@ const DEFAULT_RETRY_BASE_DELAY_MS = 50;
 const DEFAULT_RETRY_MAX_DELAY_MS = 5000;
 const DEFAULT_MAX_RETRY_ATTEMPTS = 5;
 const FILE_WRITE_LOCKS = new Map();
+const FILE_COORDINATION = new Map();
+let mutationSeq = 0;
 const ALLOWED_STATES = new Set([
   'open',
   'running',
@@ -57,6 +59,66 @@ function normalizePositiveInt(value, fallback) {
 
 function normalizeNonNegativeInt(value, fallback) {
   return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+function nextMutationSeq() {
+  mutationSeq += 1;
+  return mutationSeq;
+}
+
+function getFileCoordination(filePath) {
+  const key = path.resolve(filePath);
+  let entry = FILE_COORDINATION.get(key);
+  if (!entry) {
+    entry = { generation: 0, lastWrittenSeq: new Map() };
+    FILE_COORDINATION.set(key, entry);
+  }
+  return entry;
+}
+
+function getFileGeneration(filePath) {
+  return FILE_COORDINATION.get(path.resolve(filePath))?.generation ?? 0;
+}
+
+function bumpFileGeneration(filePath) {
+  const entry = getFileCoordination(filePath);
+  entry.generation += 1;
+  return entry.generation;
+}
+
+function getLastWrittenSeq(filePath, kind, id) {
+  if (!filePath) return 0;
+  return FILE_COORDINATION.get(path.resolve(filePath))?.lastWrittenSeq.get(`${kind}:${id}`) ?? 0;
+}
+
+function recordCommittedBatch(filePath, sessionsMap, jobsMap, tasksMap, merged) {
+  if (!filePath) return;
+  const { lastWrittenSeq } = getFileCoordination(filePath);
+  for (const [id, entry] of sessionsMap.entries()) {
+    const key = `session:${id}`;
+    if (entry.seq > (lastWrittenSeq.get(key) ?? 0)) {
+      lastWrittenSeq.set(key, entry.seq);
+    }
+  }
+  for (const [id, patch] of jobsMap.entries()) {
+    const key = `job:${id}`;
+    if (patch.seq > (lastWrittenSeq.get(key) ?? 0)) {
+      lastWrittenSeq.set(key, patch.seq);
+    }
+  }
+  for (const [id, entry] of tasksMap.entries()) {
+    const key = `task:${id}`;
+    if (entry.seq > (lastWrittenSeq.get(key) ?? 0)) {
+      lastWrittenSeq.set(key, entry.seq);
+    }
+  }
+  const liveKeys = new Set();
+  for (const session of merged.sessions) liveKeys.add(`session:${session.session_id}`);
+  for (const job of merged.jobs) liveKeys.add(`job:${job.job_id}`);
+  for (const task of merged.tasks) liveKeys.add(`task:${task.task_id}`);
+  for (const key of lastWrittenSeq.keys()) {
+    if (!liveKeys.has(key)) lastWrittenSeq.delete(key);
+  }
 }
 
 async function withFileLock(filePath, fn) {
@@ -247,17 +309,29 @@ export class RuntimeLedgerAdapter {
     const jobIdx = indexCollection(jobs, 'job_id');
     const taskIdx = indexCollection(tasks, 'task_id');
 
-    for (const record of sessionsMap.values()) {
-      upsertWithIndex(sessions, sessionIdx, 'session_id', record);
+    for (const [sessionId, entry] of sessionsMap.entries()) {
+      if (
+        sessionIdx.has(sessionId) &&
+        getLastWrittenSeq(this.file, 'session', sessionId) > entry.seq
+      ) {
+        continue;
+      }
+      upsertWithIndex(sessions, sessionIdx, 'session_id', entry.record);
     }
     for (const [jobId, patch] of jobsMap.entries()) {
       const existingIdx = jobIdx.get(jobId);
+      if (existingIdx !== undefined && getLastWrittenSeq(this.file, 'job', jobId) > patch.seq) {
+        continue;
+      }
       const diskJob = existingIdx === undefined ? null : jobs[existingIdx];
       const merged = mergeJobPatch(diskJob, patch);
       upsertWithIndex(jobs, jobIdx, 'job_id', merged);
     }
-    for (const record of tasksMap.values()) {
-      upsertWithIndex(tasks, taskIdx, 'task_id', record);
+    for (const [taskId, entry] of tasksMap.entries()) {
+      if (taskIdx.has(taskId) && getLastWrittenSeq(this.file, 'task', taskId) > entry.seq) {
+        continue;
+      }
+      upsertWithIndex(tasks, taskIdx, 'task_id', entry.record);
     }
 
     return {
@@ -365,45 +439,66 @@ export class RuntimeLedgerAdapter {
   async _flushBatchAsync(batchSessions, batchJobs, batchTasks, gen = this._generation) {
     if (!this.file || this._disposed || this._generation !== gen) return;
     await withFileLock(this.file, async () => {
-      if (this._disposed || this._generation !== gen) return;
-      const diskState = await this._loadAsync();
-      if (this._disposed || this._generation !== gen) return;
+      while (!this._disposed && this._generation === gen) {
+        const fileGen = getFileGeneration(this.file);
+        const diskState = await this._loadAsync();
+        if (this._disposed || this._generation !== gen) return;
+        if (getFileGeneration(this.file) !== fileGen) continue;
 
-      const merged = this._applyBatch(diskState, batchSessions, batchJobs, batchTasks);
-      const payload = this._serialize(merged);
-      await this._writeAtomicAsync(payload, gen);
-      if (this._disposed || this._generation !== gen) return;
+        const merged = this._applyBatch(diskState, batchSessions, batchJobs, batchTasks);
+        const payload = this._serialize(merged);
+        const committed = await this._writeAtomicAsync(
+          payload,
+          gen,
+          fileGen,
+          batchSessions,
+          batchJobs,
+          batchTasks,
+          merged
+        );
+        if (this._disposed || this._generation !== gen) return;
+        if (!committed) continue;
 
-      // Preserve any newer patches queued while awaiting disk I/O in this.state.
-      this.state = this._hasPending()
-        ? this._applyBatch(merged, this._pendingSessions, this._pendingJobs, this._pendingTasks)
-        : merged;
-      this._rebuildIndexes();
+        // Preserve any newer patches queued while awaiting disk I/O in this.state.
+        this.state = this._hasPending()
+          ? this._applyBatch(merged, this._pendingSessions, this._pendingJobs, this._pendingTasks)
+          : merged;
+        this._rebuildIndexes();
+        return;
+      }
     });
   }
 
-  async _writeAtomicAsync(payload, gen) {
-    if (!this.file || this._disposed || this._generation !== gen) return;
+  async _writeAtomicAsync(payload, gen, fileGen, batchSessions, batchJobs, batchTasks, merged) {
+    if (!this.file || this._disposed || this._generation !== gen) return false;
+    if (getFileGeneration(this.file) !== fileGen) return false;
     const tmp = this._nextTempPath();
     try {
       await fsp.writeFile(tmp, payload, { mode: 0o600, flag: 'wx' });
-      if (this._disposed || this._generation !== gen) {
+      if (
+        this._disposed ||
+        this._generation !== gen ||
+        getFileGeneration(this.file) !== fileGen
+      ) {
         await fsp.unlink(tmp).catch(() => {
           // Best-effort cleanup of superseded temp file.
         });
-        return;
+        return false;
       }
       // Synchronous rename serializes atomically with flushSync()/dispose()
-      // so an in-flight async flush cannot overwrite a newer sync snapshot.
+      // across all adapters sharing this ledger file.
       fs.renameSync(tmp, this.file);
+      bumpFileGeneration(this.file);
+      recordCommittedBatch(this.file, batchSessions, batchJobs, batchTasks, merged);
     } catch (err) {
       await fsp.unlink(tmp).catch(() => {
         // Best-effort cleanup on failed write/rename.
       });
-      if (this._disposed || this._generation !== gen) return;
+      if (this._disposed || this._generation !== gen) return false;
+      if (getFileGeneration(this.file) !== fileGen) return false;
       throw err;
     }
-    if (this._disposed || this._generation !== gen) return;
+    if (this._disposed || this._generation !== gen) return true;
     try {
       const dirHandle = await fsp.open(this.persistDir, 'r');
       try {
@@ -414,6 +509,7 @@ export class RuntimeLedgerAdapter {
     } catch {
       // Best effort on filesystems that cannot fsync directories.
     }
+    return true;
   }
 
   _writeAtomicSync(payload) {
@@ -479,6 +575,8 @@ export class RuntimeLedgerAdapter {
         const diskState = this._load();
         const merged = this._applyBatch(diskState, batchSessions, batchJobs, batchTasks);
         this._writeAtomicSync(this._serialize(merged));
+        bumpFileGeneration(this.file);
+        recordCommittedBatch(this.file, batchSessions, batchJobs, batchTasks, merged);
         this.state = merged;
         this._rebuildIndexes();
         this._lastFlushError = null;
@@ -508,8 +606,7 @@ export class RuntimeLedgerAdapter {
       updated_at_ms: nowMs(),
     };
     upsertWithIndex(this.state.sessions, this._sessionIndex, 'session_id', record);
-    this._pendingSessions.set(record.session_id, record);
-    this._retryAttempts = 0;
+    this._pendingSessions.set(record.session_id, { record, seq: nextMutationSeq() });
     this._scheduleFlush();
   }
 
@@ -534,9 +631,8 @@ export class RuntimeLedgerAdapter {
       updated_at_ms: nowMs(),
     };
     upsertWithIndex(this.state.jobs, this._jobIndex, 'job_id', record);
-    this._pendingJobs.set(record.job_id, { record, explicitReason: reason });
+    this._pendingJobs.set(record.job_id, { record, explicitReason: reason, seq: nextMutationSeq() });
     this.receiptEmitter?.({ kind: 'job', id: job.job_id, state, reason: resolvedReason });
-    this._retryAttempts = 0;
     this._scheduleFlush();
   }
 
@@ -558,14 +654,13 @@ export class RuntimeLedgerAdapter {
       updated_at_ms: nowMs(),
     };
     upsertWithIndex(this.state.tasks, this._taskIndex, 'task_id', record);
-    this._pendingTasks.set(record.task_id, record);
+    this._pendingTasks.set(record.task_id, { record, seq: nextMutationSeq() });
     this.receiptEmitter?.({
       kind: 'task',
       id: task.task_id,
       state: status,
       reason: task.error || null,
     });
-    this._retryAttempts = 0;
     this._scheduleFlush();
   }
 }

@@ -673,3 +673,120 @@ test('concurrent RuntimeLedgerAdapter instances sharing a persistDir serialize w
     await fs.rm(persistDir, { recursive: true, force: true });
   }
 });
+
+test('in-flight async write on one adapter never overwrites another adapter dispose/flushSync state', async (t) => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-cross-sync-'));
+  const ledgerA = new RuntimeLedgerAdapter({ device_id: 'dev_cross', persistDir });
+  const ledgerB = new RuntimeLedgerAdapter({ device_id: 'dev_cross', persistDir });
+  try {
+    const originalWriteFile = fs.writeFile;
+    let signalWritePaused;
+    const writePaused = new Promise((resolve) => {
+      signalWritePaused = resolve;
+    });
+    let releaseWrite;
+    const writeReleased = new Promise((resolve) => {
+      releaseWrite = resolve;
+    });
+    let pausedOnce = false;
+
+    t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
+      const target = String(filePath);
+      if (!pausedOnce && target.startsWith(persistDir) && target.includes('runtime.json.tmp-')) {
+        pausedOnce = true;
+        signalWritePaused();
+        await writeReleased;
+      }
+      return originalWriteFile.call(fs, filePath, data, options);
+    });
+
+    ledgerA.recordJob({ job_id: 'job_shared', session_id: 'ses_cross', state: 'running' });
+    ledgerA.recordJob({ job_id: 'job_a_only', session_id: 'ses_cross', state: 'running' });
+    await writePaused;
+
+    // Adapter B synchronously flushes a newer state for job_shared plus its own record.
+    ledgerB.recordJob(
+      { job_id: 'job_shared', session_id: 'ses_cross', state: 'cancelled' },
+      'supervisor_dispose'
+    );
+    ledgerB.recordJob({ job_id: 'job_b_only', session_id: 'ses_cross', state: 'exited' });
+    ledgerB.dispose();
+
+    releaseWrite();
+    await ledgerA.flush();
+
+    const saved = parseRuntimeLedger(
+      await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'),
+      'dev_cross'
+    );
+    const sharedJob = saved.jobs.find((entry) => entry.job_id === 'job_shared');
+    assert.equal(sharedJob?.state, 'cancelled');
+    assert.equal(sharedJob?.reason, 'supervisor_dispose');
+    assert.equal(saved.jobs.find((entry) => entry.job_id === 'job_b_only')?.state, 'exited');
+    assert.equal(saved.jobs.find((entry) => entry.job_id === 'job_a_only')?.state, 'running');
+    assert.deepEqual(await fs.readdir(persistDir), ['runtime.json']);
+  } finally {
+    ledgerA.dispose();
+    ledgerB.dispose();
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('new record calls do not reset retry attempts when background flushes keep failing', async (t) => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-retry-cap-'));
+  const ledger = new RuntimeLedgerAdapter({
+    device_id: 'dev_retry_cap',
+    persistDir,
+    retryBaseDelayMs: 10,
+    retryMaxDelayMs: 15,
+    maxRetryAttempts: 2,
+    onError: () => {
+      // Expected persistent failure in this test.
+    },
+  });
+  try {
+    const originalWriteFile = fs.writeFile;
+    let shouldFail = true;
+    let attempts = 0;
+
+    t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
+      const target = String(filePath);
+      if (target.startsWith(persistDir) && target.includes('runtime.json.tmp-')) {
+        attempts += 1;
+        if (shouldFail) {
+          const err = new Error('persistent disk write failure');
+          err.code = 'EAGAIN';
+          throw err;
+        }
+      }
+      return originalWriteFile.call(fs, filePath, data, options);
+    });
+
+    ledger.recordJob({ job_id: 'job_cap_1', session_id: 'ses_cap', state: 'running' });
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    assert.equal(attempts, 3);
+
+    // Subsequent record calls while still failing must not reset the retry cap.
+    ledger.recordSession({ session_id: 'ses_cap', cwd: '/tmp', status: 'open' });
+    ledger.recordTask({ task_id: 'task_cap_1', session_id: 'ses_cap', status: 'running' });
+    await new Promise((resolve) => setTimeout(resolve, 90));
+    assert.equal(attempts, 4);
+
+    // Once persistence recovers, a successful flush persists all pending records.
+    shouldFail = false;
+    await ledger.flush();
+    const saved = parseRuntimeLedger(
+      await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'),
+      'dev_retry_cap'
+    );
+    assert.equal(saved.jobs.find((entry) => entry.job_id === 'job_cap_1')?.state, 'running');
+    assert.equal(saved.tasks.find((entry) => entry.task_id === 'task_cap_1')?.state, 'running');
+  } finally {
+    try {
+      ledger.dispose();
+    } catch {
+      // Best-effort teardown.
+    }
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
