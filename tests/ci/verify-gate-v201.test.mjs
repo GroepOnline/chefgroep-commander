@@ -107,7 +107,7 @@ with tempfile.TemporaryDirectory() as tmp:
         res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
         assert res.returncode == 1 and needle in res.stderr, (needle, res.stderr)
 
-    # 2b. Echoed, non-executing, or conditional staged hygiene mentions must fail while real invocations pass
+    # 2b. Echoed, non-executing, conditional, or uncalled-function staged hygiene mentions must fail while real invocations pass
     for bogus in (
         'echo "check_ci_parity_hygiene.py --staged"',
         "python3 scripts/check_ci_parity_hygiene.py --staged || true",
@@ -115,6 +115,10 @@ with tempfile.TemporaryDirectory() as tmp:
         "if false; then python3 scripts/check_ci_parity_hygiene.py --staged; fi",
         "if true; then\\n  echo ok\\nelif false; then\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nelse\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nfi",
         'case "\${SKIP:-}" in\\n  "")\\n    python3 scripts/check_ci_parity_hygiene.py --staged\\n    ;;\\nesac',
+        "run_hygiene() { python3 scripts/check_ci_parity_hygiene.py --staged; }",
+        "run_hygiene() {\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\n}",
+        "function run_hygiene {\\n  {\\n    echo nested\\n  }\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\n}",
+        "run_hygiene() (\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\n)",
     ):
         (repo2 / ".githooks" / "pre-commit").write_text(
             orig.replace("python3 scripts/check_ci_parity_hygiene.py --staged", bogus),
@@ -126,10 +130,11 @@ with tempfile.TemporaryDirectory() as tmp:
         res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
         assert res.returncode == 1 and "check_ci_parity_hygiene.py --staged" in res.stderr, (bogus, res.stderr)
 
-    # Unconditional staged hygiene invocation after closed if/case blocks must still pass
+    # Unconditional staged hygiene invocation after closed if/case/function blocks must still pass
     after_cond = (
         'if false; then\\n  echo skip\\nfi\\n'
         'case "\${MODE:-}" in\\n  x) echo x ;;\\nesac\\n'
+        'helper_fn() {\\n  echo helper\\n}\\n'
         "python3 scripts/check_ci_parity_hygiene.py --staged"
     )
     (repo2 / ".githooks" / "pre-commit").write_text(

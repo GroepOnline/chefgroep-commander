@@ -1547,11 +1547,92 @@ def _consume_cond_keywords(
     return cmd[idx:], if_depth, case_depth, is_cond
 
 
+_FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]*$")
+
+
+def _strip_func_header(cmd: list[str]) -> tuple[bool, list[str]]:
+    """If cmd begins a shell function definition, return (True, remaining_tokens)."""
+    if not cmd:
+        return False, cmd
+    if cmd[0] == "function" and len(cmd) >= 2:
+        name_tok = cmd[1]
+        rest = cmd[2:]
+        if name_tok.endswith("(){"):
+            return True, ["{", *rest]
+        if name_tok.endswith("()("):
+            return True, ["(", *rest]
+        if name_tok.endswith("()"):
+            return True, rest
+        if rest and rest[0] == "()":
+            return True, rest[1:]
+        if rest and rest[0] == "(){":
+            return True, ["{", *rest[1:]]
+        if rest and rest[0] == "()(":
+            return True, ["(", *rest[1:]]
+        return True, rest
+    first = cmd[0]
+    for suffix, opener in (("(){", "{"), ("()(", "("), ("()", "")):
+        if first.endswith(suffix) and _FUNC_NAME_RE.match(first[: -len(suffix)]):
+            rest = [opener, *cmd[1:]] if opener else cmd[1:]
+            return True, rest
+    if len(cmd) >= 2 and _FUNC_NAME_RE.match(first):
+        second = cmd[1]
+        if second == "()":
+            return True, cmd[2:]
+        if second == "(){":
+            return True, ["{", *cmd[2:]]
+        if second == "()(":
+            return True, ["(", *cmd[2:]]
+    return False, cmd
+
+
+def _update_func_scope(
+    cmd: list[str],
+    pending_func: bool,
+    brace_depth: int,
+    paren_depth: int,
+) -> tuple[list[str], bool, int, int, bool]:
+    """Track shell function bodies and return (rest, pending, brace_depth, paren_depth, in_func)."""
+    is_hdr, rest = _strip_func_header(cmd)
+    in_func = is_hdr or pending_func or brace_depth > 0 or paren_depth > 0
+    if is_hdr:
+        pending_func = True
+    if not rest:
+        return rest, pending_func, brace_depth, paren_depth, in_func
+    if pending_func:
+        if rest[0] == "{":
+            brace_depth += 1
+            pending_func = False
+            rest = rest[1:]
+        elif rest[0].startswith("("):
+            delta = sum(tok.count("(") - tok.count(")") for tok in rest)
+            paren_depth = max(0, paren_depth + delta)
+            pending_func = False
+            first_tok = rest[0].lstrip("(")
+            rest = [first_tok, *rest[1:]] if first_tok else rest[1:]
+        else:
+            pending_func = False
+    elif brace_depth > 0:
+        if rest[0] == "{":
+            brace_depth += 1
+            rest = rest[1:]
+        elif rest[0] == "}":
+            brace_depth = max(0, brace_depth - 1)
+            rest = rest[1:]
+    elif paren_depth > 0:
+        delta = sum(tok.count("(") - tok.count(")") for tok in rest)
+        paren_depth = max(0, paren_depth + delta)
+    return rest, pending_func, brace_depth, paren_depth, in_func
+
+
 def _invokes_enforced_cmd(text: str, matcher: Callable[[list[str]], bool]) -> bool:
     lines = text.splitlines()
     errexit = _shebang_sets_errexit(lines[0]) if lines else False
     if_depth = 0
     case_depth = 0
+    pending_func = False
+    func_brace_depth = 0
+    func_paren_depth = 0
     for line in lines:
         active = _strip_shell_comment(line).strip()
         if not active:
@@ -1559,7 +1640,15 @@ def _invokes_enforced_cmd(text: str, matcher: Callable[[list[str]], bool]) -> bo
         items = _split_shell_commands_with_ops(active)
         for idx, (cmd, _prev_op, _next_op) in enumerate(items):
             rest, if_depth, case_depth, is_cond = _consume_cond_keywords(cmd, if_depth, case_depth)
-            if is_cond:
+            rest, pending_func, func_brace_depth, func_paren_depth, in_func = _update_func_scope(
+                rest, pending_func, func_brace_depth, func_paren_depth
+            )
+            if in_func and rest:
+                rest, if_depth, case_depth, cond_after = _consume_cond_keywords(
+                    rest, if_depth, case_depth
+                )
+                is_cond = is_cond or cond_after
+            if is_cond or in_func:
                 errexit = errexit and _update_errexit(rest, errexit)
                 continue
             errexit = _update_errexit(rest, errexit)
