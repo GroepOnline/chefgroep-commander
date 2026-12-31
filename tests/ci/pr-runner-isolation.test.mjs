@@ -114,7 +114,7 @@ test('PR workflows never mount docker socket or request elevated host permission
 
 test('release artifact workflow strictly separates build from trusted publish', () => {
   const content = readWorkflow('release-artifact.yml');
-  const buildBlock = content.slice(content.indexOf('  build:'), content.indexOf('  publish:'));
+  const buildBlock = content.slice(content.indexOf('  build:'), content.indexOf('  stage:'));
   assert.doesNotMatch(buildBlock, /docker\.sock/);
   assert.doesNotMatch(buildBlock, /sudo\s+/);
   assert.doesNotMatch(buildBlock, /commander-release-publisher/);
