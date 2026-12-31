@@ -467,7 +467,26 @@ test('interactive viewer restores focus on selection, falls back to #detail, and
   assert.ok(Number.isInteger(labelMaxLen) && labelMaxLen > 1, 'labelMaxLen is a positive integer');
 
   const { document, byId, state } = createViewerDomHarness();
-  vm.runInNewContext(scriptSource, { document });
+  const context = { document };
+  vm.runInNewContext(scriptSource, context);
+
+  // Verify wrapLabel ignores a leading separator at index 0 instead of emitting a 1-character line.
+  assert.equal(typeof context.wrapLabel, 'function', 'viewer exposes wrapLabel helper');
+  for (const sep of ['.', '/', '-', ' ']) {
+    const leadingSepLabel = `${sep}githubworkflowsconfigurationfile.yml`;
+    const wrapped = Array.from(context.wrapLabel(leadingSepLabel));
+    assert.deepEqual(
+      wrapped,
+      [leadingSepLabel.slice(0, labelMaxLen), leadingSepLabel.slice(labelMaxLen)],
+      `leading separator ${JSON.stringify(sep)} does not produce a 1-character first line`
+    );
+    assert.equal(wrapped.join(''), leadingSepLabel);
+  }
+  assert.deepEqual(
+    Array.from(context.wrapLabel('.github/workflows/release.yml')),
+    ['.github/workflows/', 'release.yml'],
+    'leading separator still wraps at a later in-range separator'
+  );
 
   const svg = byId.get('graphSvg');
   const detail = byId.get('detail');
