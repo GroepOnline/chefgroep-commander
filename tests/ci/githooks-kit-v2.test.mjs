@@ -103,6 +103,8 @@ test('check-linear-linkage-local.sh enforces 1GR-* branch/commit linkage and blo
   const zeroKeyRef = `refs/heads/feat/1GR-0-zero ${headSha} refs/heads/feat/1GR-0-zero ${zeros}\n`;
   const zeroRes = spawnSync('bash', [script], { cwd: dir, env, input: zeroKeyRef, encoding: 'utf8' });
   assert.equal(zeroRes.status, 1);
+  assert.match(zeroRes.stderr, /missing Linear issue reference for pushed branch 'feat\/1GR-0-zero'/);
+  assert.match(zeroRes.stderr, /1GR-0 is rejected/);
 
   // Remote deletions and tag pushes must pass even while checked out on an unlinked branch.
   const deleteRef = `(delete) ${zeros} refs/heads/old ${'a'.repeat(40)}\n`;
