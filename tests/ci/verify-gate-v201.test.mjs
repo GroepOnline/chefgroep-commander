@@ -107,6 +107,46 @@ with tempfile.TemporaryDirectory() as tmp:
         res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
         assert res.returncode == 1 and needle in res.stderr, (needle, res.stderr)
 
+    # 2b. Echoed / non-executing staged hygiene mentions must fail while real invocations pass
+    for bogus in (
+        'echo "check_ci_parity_hygiene.py --staged"',
+        "python3 scripts/check_ci_parity_hygiene.py --staged || true",
+    ):
+        (repo2 / ".githooks" / "pre-commit").write_text(
+            orig.replace("python3 scripts/check_ci_parity_hygiene.py --staged", bogus),
+            encoding="utf-8",
+        )
+        kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
+        kit["managed_files"][".githooks/pre-commit"] = sha256_lf(repo2 / ".githooks" / "pre-commit")
+        (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
+        res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
+        assert res.returncode == 1 and "check_ci_parity_hygiene.py --staged" in res.stderr, (bogus, res.stderr)
+
+    # 2c. check_ci_parity_hygiene.py --tracked still reads working-tree files when GIT_INDEX_FILE is set
+    import os
+    hyg_repo = pathlib.Path(tmp) / "hyg_repo"
+    hyg_repo.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=hyg_repo, check=True)
+    subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=hyg_repo, check=True)
+    subprocess.run(["git", "config", "user.name", "T"], cwd=hyg_repo, check=True)
+    (hyg_repo / "scripts").mkdir()
+    demo_sh = hyg_repo / "scripts" / "demo.sh"
+    demo_sh.write_text("#!/usr/bin/env bash\\ntrap 'echo ok' EXIT\\n", encoding="utf-8")
+    subprocess.run(["git", "add", "scripts/demo.sh"], cwd=hyg_repo, check=True)
+    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=hyg_repo, check=True)
+    temp_idx = pathlib.Path(tmp) / "hyg.index"
+    hyg_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    hyg_env["GIT_INDEX_FILE"] = str(temp_idx)
+    subprocess.run(["git", "read-tree", "HEAD"], cwd=hyg_repo, env=hyg_env, check=True)
+    demo_sh.write_text('#!/usr/bin/env bash\\ntrap "echo bad" EXIT\\n', encoding="utf-8")
+    res_hyg = subprocess.run(
+        ["python3", str(pathlib.Path("scripts/check_ci_parity_hygiene.py").resolve()), "--tracked", "--repo-root", str(hyg_repo)],
+        env=hyg_env,
+        capture_output=True,
+        text=True,
+    )
+    assert res_hyg.returncode == 1 and "shell-double-quoted-trap" in res_hyg.stderr, res_hyg.stderr
+
     # 3. Commenting out chefgroep-staged-gates must fail
     repo3 = make_repo(pathlib.Path(tmp), "repo3", "chefgroep-staged-gates")
     ok3 = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo3, capture_output=True, text=True)

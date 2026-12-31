@@ -165,7 +165,7 @@ def _staged_blob_ids(root: Path, paths: list[str]) -> dict[str, str]:
 
 
 def _use_index_blobs(mode: str) -> bool:
-    return mode == "staged" or bool(os.environ.get("GIT_INDEX_FILE"))
+    return mode == "staged"
 
 
 def read_file_text(root: Path, path: str, mode: str, blob_ids: dict[str, str]) -> str | None:
