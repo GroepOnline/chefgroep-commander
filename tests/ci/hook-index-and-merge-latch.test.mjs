@@ -80,6 +80,7 @@ function setupPreCommitFixture(t) {
   copyRel('scripts/check_staged_token_limits.py');
   copyRel('scripts/check_ci_parity_hygiene.py', true);
   copyRel('scripts/check-linear-linkage-local.sh', true);
+  copyRel('scripts/lint_workflow_policy.py');
   copyRel('scripts/ci-local.sh', true);
   copyRel('scripts/check-merge-integrity.mjs', true);
 
