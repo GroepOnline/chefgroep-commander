@@ -72,6 +72,11 @@ test('app UI requires bearer authentication before gateway runtime construction'
 test('authenticated app discovery returns a versioned self-contained MCP resource', async (t) => {
   const { rpc, initialized } = await setup(t);
   assert.deepEqual(initialized.body.result.capabilities.resources, { listChanged: false });
+  assert.deepEqual(initialized.body.result.capabilities.extensions, {
+    'io.modelcontextprotocol/ui': {
+      mimeTypes: ['text/html;profile=mcp-app'],
+    },
+  });
   assert.equal((await rpc('resources/list', {}, null)).status, 401);
   const listed = await rpc('resources/list');
   assert.equal(listed.body.result.resources[0].uri, URI);
@@ -139,6 +144,7 @@ test('read-only UI annotations do not mislabel existing mutating tools', async (
 test('disabled app keeps the existing catalog and rejects resource methods', async (t) => {
   const { rpc, initialized } = await setup(t, { appUi: false });
   assert.equal(initialized.body.result.capabilities.resources, undefined);
+  assert.equal(initialized.body.result.capabilities.extensions, undefined);
   assert.equal(
     (await rpc('tools/list')).body.result.tools.some((x) => x.name === 'machine.workspace.inspect'),
     false
