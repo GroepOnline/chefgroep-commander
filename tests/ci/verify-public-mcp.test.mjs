@@ -9,6 +9,58 @@ const RESOURCE = 'https://commander.example/mcp';
 const ISSUER = 'https://auth.example';
 const META = 'https://commander.example/.well-known/oauth-protected-resource/mcp';
 const TOKEN = 'example-read-only-test-token-123456789';
+const DEFAULT_TRUSTED_ORIGINS = [
+  'https://chatgpt.com',
+  'https://claude.ai',
+  'https://gemini.google.com',
+  'https://aistudio.google.com',
+];
+
+function corsResponse({
+  origin,
+  sameOrigin,
+  trustedOrigins = DEFAULT_TRUSTED_ORIGINS,
+  untrustedStatus = 403,
+  includeVary = true,
+  fallbackAcao = null,
+  wrongAcao = null,
+  allowMethods = 'GET, POST, DELETE, OPTIONS',
+  allowHeaders = 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
+}) {
+  const vary = includeVary ? { Vary: 'Origin' } : {};
+  const preflightAllow = {
+    ...(allowMethods !== null ? { 'Access-Control-Allow-Methods': allowMethods } : {}),
+    ...(allowHeaders !== null ? { 'Access-Control-Allow-Headers': allowHeaders } : {}),
+  };
+  if (origin === null) {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        ...vary,
+        ...preflightAllow,
+        ...(fallbackAcao ? { 'Access-Control-Allow-Origin': fallbackAcao } : {}),
+      },
+    });
+  }
+  const allowed = origin === sameOrigin || trustedOrigins.includes(origin);
+  if (!allowed) {
+    return new Response(
+      untrustedStatus === 204 ? null : JSON.stringify({ error: 'forbidden MCP origin or host' }),
+      {
+        status: untrustedStatus,
+        headers: untrustedStatus === 204 ? {} : { 'Content-Type': 'application/json' },
+      }
+    );
+  }
+  return new Response(null, {
+    status: 204,
+    headers: {
+      ...vary,
+      ...preflightAllow,
+      'Access-Control-Allow-Origin': wrongAcao ?? origin,
+    },
+  });
+}
 
 function fakeFetch({
   resource = RESOURCE,
@@ -17,14 +69,33 @@ function fakeFetch({
   badChallenge = false,
   authenticatedStatus = 200,
   missingSession = false,
+  trustedOrigins = DEFAULT_TRUSTED_ORIGINS,
+  untrustedStatus = 403,
+  includeVary = true,
+  fallbackAcao = null,
+  wrongAcao = null,
+  allowMethods = 'GET, POST, DELETE, OPTIONS',
+  allowHeaders = 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
+  anonymousAcao = null,
+  anonymousVary = true,
 } = {}) {
   const requests = [];
   const respond = (value, status = 200, headers = {}) => Response.json(value, { status, headers });
   async function fetchImpl(request, init = {}) {
     const url = new URL(request);
     const route = url.pathname;
-    const auth = new Headers(init.headers).get('Authorization') === `Bearer ${TOKEN}`;
-    requests.push({ host: url.host, route, method: init.method ?? 'GET', auth });
+    const headers = new Headers(init.headers);
+    const auth = headers.get('Authorization') === `Bearer ${TOKEN}`;
+    const method = init.method ?? 'GET';
+    requests.push({
+      host: url.host,
+      route,
+      method,
+      auth,
+      origin: headers.get('Origin'),
+      requestMethod: headers.get('Access-Control-Request-Method'),
+      requestHeaders: headers.get('Access-Control-Request-Headers'),
+    });
     if (url.host === 'commander.example' && route === '/healthz') {
       return respond({
         ok: true,
@@ -53,11 +124,26 @@ function fakeFetch({
         code_challenge_methods_supported: ['S256'],
       });
     }
+    if (url.host === 'commander.example' && route === '/mcp' && method === 'OPTIONS') {
+      return corsResponse({
+        origin: headers.get('Origin'),
+        sameOrigin: 'https://commander.example',
+        trustedOrigins,
+        untrustedStatus,
+        includeVary,
+        fallbackAcao,
+        wrongAcao,
+        allowMethods,
+        allowHeaders,
+      });
+    }
     if (url.host === 'commander.example' && route === '/mcp' && !auth) {
       return respond({ error: 'unauthorized' }, anonymousStatus, {
         'WWW-Authenticate': badChallenge
           ? 'Bearer'
           : `Bearer resource_metadata="${META}", error="invalid_token"`,
+        ...(anonymousVary ? { Vary: 'Origin' } : {}),
+        ...(anonymousAcao ? { 'Access-Control-Allow-Origin': anonymousAcao } : {}),
       });
     }
     if (url.host === 'commander.example' && route === '/mcp' && auth) {
@@ -84,15 +170,46 @@ function fakeFetch({
   return { fetchImpl, requests };
 }
 
-test('remote gateway advertises correct OAuth metadata, PKCE and anonymous 401', async () => {
+test('remote gateway advertises correct OAuth metadata, PKCE, CORS and anonymous 401', async () => {
   const server = fakeFetch();
   const result = await verifyPublicMcp({ url: RESOURCE, fetchImpl: server.fetchImpl });
+  assert.equal(result.health_probe, 'verified');
   assert.equal(result.oauth_discovery, 'verified');
   assert.equal(result.anonymous_denial, 'verified');
+  assert.equal(result.cors_preflight, 'verified');
   assert.equal(result.authorization_server, ISSUER);
   assert.equal(result.device_id, 'dev_fixture');
   assert.equal(result.remote_routes, 0);
-  assert.equal(server.requests.length, 5);
+  // 4 GETs (healthz, 2 protected-resource docs, auth-server doc) + POST/GET /mcp + 7 OPTIONS /mcp
+  assert.equal(server.requests.length, 13);
+  const preflightRequests = server.requests.filter(
+    (entry) => entry.method === 'OPTIONS' && entry.origin !== null
+  );
+  assert.equal(preflightRequests.length, 6);
+  for (const preflight of preflightRequests) {
+    assert.equal(preflight.requestMethod, 'POST');
+    assert.equal(preflight.requestHeaders, 'authorization, content-type');
+  }
+});
+
+test('CORS preflight and Vary: Origin regressions fail closed', async () => {
+  for (const [options, expected] of [
+    [{ trustedOrigins: ['https://chatgpt.com'] }, /OPTIONS \/mcp must return 204 for https:\/\/claude\.ai/],
+    [{ untrustedStatus: 204 }, /OPTIONS \/mcp must return 403 for untrusted origin/],
+    [{ includeVary: false }, /OPTIONS \/mcp must include Vary: Origin/],
+    [{ allowMethods: null }, /OPTIONS \/mcp must allow POST in Access-Control-Allow-Methods/],
+    [{ allowMethods: 'GET, OPTIONS' }, /OPTIONS \/mcp must allow POST in Access-Control-Allow-Methods/],
+    [{ allowHeaders: null }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
+    [{ allowHeaders: 'Content-Type' }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
+    [{ allowHeaders: 'Authorization' }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
+    [{ fallbackAcao: 'https://chatgpt.com' }, /OPTIONS \/mcp without Origin must omit Access-Control-Allow-Origin/],
+    [{ wrongAcao: 'https://chatgpt.com' }, /OPTIONS \/mcp must echo Access-Control-Allow-Origin/],
+    [{ anonymousVary: false }, /Vary: Origin missing on anonymous POST \/mcp/],
+    [{ anonymousAcao: 'https://chatgpt.com' }, /Access-Control-Allow-Origin must be omitted on POST \/mcp/],
+  ]) {
+    const server = fakeFetch(options);
+    await assert.rejects(verifyPublicMcp({ url: RESOURCE, fetchImpl: server.fetchImpl }), expected);
+  }
 });
 
 test('authenticated initialize and tools/list use the returned MCP session', async () => {
@@ -181,16 +298,26 @@ function internalFixture({
   resourceScopes = ['commander:read'],
   authorityScopes = ['commander:read'],
   tokenEndpoint = INTERNAL + '/oauth/token',
+  healthStatus = 200,
 } = {}) {
   const calls = [];
   const fetchImpl = async (input, init = {}) => {
     const url = new URL(input);
-    calls.push({ host: url.hostname, path: url.pathname, method: init.method ?? 'GET' });
-    assert.ok(!new Headers(init.headers).has('Authorization'));
+    const method = init.method ?? 'GET';
+    const headers = new Headers(init.headers);
+    calls.push({ host: url.hostname, path: url.pathname, method, origin: headers.get('Origin') });
+    assert.ok(!headers.has('Authorization'));
     assert.equal(init.redirect, 'error');
     if (url.origin === new URL(STABLE).origin) {
-      if (url.pathname === '/healthz')
-        return Response.json({ ok: true, auth_required: true, service });
+      if (url.pathname === '/healthz') {
+        if (healthStatus === 403) {
+          return new Response('Your request was blocked.', {
+            status: 403,
+            headers: { 'content-type': 'text/plain', server: 'cloudflare' },
+          });
+        }
+        return Response.json({ ok: true, auth_required: true, service }, { status: healthStatus });
+      }
       if (url.pathname.startsWith('/.well-known/oauth-protected-resource')) {
         return Response.json({
           resource: STABLE,
@@ -199,14 +326,21 @@ function internalFixture({
           bearer_methods_supported: ['header'],
         });
       }
-      if (url.href === STABLE && init.method === 'POST') {
+      if (url.href === STABLE && method === 'OPTIONS') {
+        return corsResponse({
+          origin: headers.get('Origin'),
+          sameOrigin: new URL(STABLE).origin,
+        });
+      }
+      if (url.href === STABLE && (method === 'POST' || method === 'GET')) {
         return Response.json(
           {},
           {
             status: 401,
             headers: {
               'www-authenticate':
-                'Bearer resource_metadata="https://commander.chefgroep.online/.well-known/oauth-protected-resource/mcp"',
+                'Bearer resource_metadata="https://commander.chefgroep.online/.well-known/oauth-protected-resource/mcp", error="invalid_token"',
+              vary: 'Origin',
             },
           }
         );
@@ -236,13 +370,27 @@ const internalRead = (fixture, extra = {}) =>
 test('internal cutover can verify a read-only resource without registration or credentials', async () => {
   const f = internalFixture();
   const result = await internalRead(f);
+  assert.equal(result.health_probe, 'verified');
+  assert.equal(result.cors_preflight, 'verified');
   assert.equal(result.authorization_server, INTERNAL);
   assert.equal(result.advertised_scope, 'commander:read');
   assert.equal(result.client_consent, 'not_tested');
   assert.deepEqual(
     f.calls.map((c) => c.method),
-    ['GET', 'GET', 'GET', 'GET', 'POST']
+    ['GET', 'GET', 'GET', 'GET', 'POST', 'GET', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS']
   );
+});
+
+test('internal cutover tolerates edge-restricted HTTP 403 on /healthz without false-failing', async () => {
+  const f = internalFixture({ healthStatus: 403 });
+  const result = await internalRead(f);
+  assert.equal(result.health_probe, 'edge_restricted');
+  assert.equal(result.gateway, null);
+  assert.equal(result.oauth_discovery, 'verified');
+  assert.equal(result.cors_preflight, 'verified');
+
+  const unhealthy = internalFixture({ healthStatus: 503 });
+  await assert.rejects(internalRead(unhealthy), /gateway health must be HTTP 200/);
 });
 
 test('internal cutover does not consult the dev issuer or accept a dev resource', async () => {

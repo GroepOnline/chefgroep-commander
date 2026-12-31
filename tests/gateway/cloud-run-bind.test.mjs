@@ -146,6 +146,15 @@ test('deploy/gcp/cloud-run-service.yaml is valid, fail-closed, and secret-free',
   assert.equal(envMap.COMMANDER_MANAGED_CONTAINER_BIND, '1');
   assert.equal(envMap.COMMANDER_APP_UI, '1');
   assert.equal(envMap.COMMANDER_BEARER_TOKEN_FILE, '/run/secrets/commander-bearer/token');
+  assert.equal(envMap.COMMANDER_OAUTH_RESOURCE, 'https://commander.chefgroep.online/mcp');
+  assert.equal(envMap.COMMANDER_OAUTH_AUTHORIZATION_SERVER, 'https://auth.chefgroep.online');
+  assert.equal(envMap.COMMANDER_OAUTH_PLANE, 'internal');
+  assert.equal(
+    envMap.COMMANDER_OAUTH_JWKS_URL,
+    'https://auth.chefgroep.online/.well-known/jwks.json'
+  );
+  assert.equal(envMap.COMMANDER_OAUTH_INTROSPECTION_URL, undefined);
+  assert.equal(envMap.COMMANDER_OAUTH_SERVICE_TOKEN_FILE, undefined);
   assert.equal(container.startupProbe.httpGet.path, '/healthz');
   assert.equal(container.livenessProbe.httpGet.path, '/healthz');
   assert.equal(doc.spec.template.spec.volumes[0].secret.secretName, 'commander-gateway-bearer');

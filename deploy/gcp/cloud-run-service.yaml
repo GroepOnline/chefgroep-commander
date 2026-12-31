@@ -29,6 +29,14 @@ spec:
               value: '1'
             - name: COMMANDER_BEARER_TOKEN_FILE
               value: /run/secrets/commander-bearer/token
+            - name: COMMANDER_OAUTH_RESOURCE
+              value: https://commander.chefgroep.online/mcp
+            - name: COMMANDER_OAUTH_AUTHORIZATION_SERVER
+              value: https://auth.chefgroep.online
+            - name: COMMANDER_OAUTH_PLANE
+              value: internal
+            - name: COMMANDER_OAUTH_JWKS_URL
+              value: https://auth.chefgroep.online/.well-known/jwks.json
             - name: COMMANDER_CWD
               value: /tmp/commander-workspace
             - name: COMMANDER_ALLOWED_DIRS
