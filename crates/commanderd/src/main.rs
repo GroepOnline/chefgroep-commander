@@ -132,15 +132,15 @@ fn execute_run_json(
         },
         DEFAULT_DEFERRED_SPAWN_PERSIST_GRACE,
     )?;
-    if let Some(stdin) = input.stdin.as_deref() {
-        if let Err(error) = supervisor.write_stdin(&input.job_id, stdin) {
-            let _ = supervisor.flush_deferred_spawn_persist(&input.job_id);
-            return Err(error.into());
-        }
+    if let Err(error) = input
+        .stdin
+        .as_deref()
+        .map_or(Ok(()), |stdin| supervisor.write_stdin(&input.job_id, stdin))
+    {
+        return Err(handle_run_json_error(&mut supervisor, &input.job_id, error));
     }
     if let Err(error) = supervisor.close_stdin(&input.job_id) {
-        let _ = supervisor.flush_deferred_spawn_persist(&input.job_id);
-        return Err(error.into());
+        return Err(handle_run_json_error(&mut supervisor, &input.job_id, error));
     }
     let result = match supervisor.wait_for(
         &input.job_id,
@@ -151,8 +151,7 @@ fn execute_run_json(
     ) {
         Ok(result) => result,
         Err(error) => {
-            let _ = supervisor.flush_deferred_spawn_persist(&input.job_id);
-            return Err(error.into());
+            return Err(handle_run_json_error(&mut supervisor, &input.job_id, error));
         }
     };
     let output = RunJsonOutput {
@@ -161,6 +160,25 @@ fn execute_run_json(
         duration_ms: started.elapsed().as_millis() as u64,
     };
     Ok((output, supervisor))
+}
+
+#[cfg(unix)]
+fn handle_run_json_error(
+    supervisor: &mut NativeProcessSupervisor,
+    job_id: &str,
+    error: io::Error,
+) -> Box<dyn Error> {
+    if let Err(flush_error) = supervisor.flush_deferred_spawn_persist(job_id) {
+        let cleanup_note = match supervisor.terminate_unpersisted_job(job_id) {
+            Ok(()) => "unpersisted child terminated".to_string(),
+            Err(cleanup_error) => format!("unpersisted child cleanup failed: {cleanup_error}"),
+        };
+        return format!(
+            "{error}; failed to persist deferred spawn record: {flush_error} ({cleanup_note})"
+        )
+        .into();
+    }
+    error.into()
 }
 
 #[cfg(unix)]
@@ -354,5 +372,66 @@ mod tests {
 
         let _ = fs::write(&sentinel, b"done");
         let _ = fs::remove_file(state_path);
+    }
+
+    #[test]
+    fn run_json_stdin_error_kills_child_and_surfaces_error_when_flush_fails() {
+        let test_dir = unique_temp_path("run-json-flush-fail-dir");
+        fs::create_dir_all(&test_dir).unwrap();
+        let state_path = test_dir.join("runtime.json");
+        let pid_path = test_dir.join("child.pid");
+
+        let input = RunJsonInput {
+            state_path: state_path.display().to_string(),
+            device_id: "dev_run_json_flush_fail".into(),
+            session_id: "ses_flush_fail".into(),
+            job_id: "job_run_json_flush_fail".into(),
+            command: format!(
+                "printf '%s' \"$$\" > '{pid}'; mkdir -p '{state}'; exec 0<&-; i=0; while [ $i -lt 200 ]; do /bin/sleep 0.05; i=$((i+1)); done",
+                pid = pid_path.display(),
+                state = state_path.display(),
+            ),
+            executable: None,
+            args: Vec::new(),
+            stdin: Some("x".repeat(256 * 1024)),
+            cwd: "/tmp".into(),
+            env: HashMap::new(),
+            timeout_ms: Some(5_000),
+            wait: Some("exit".into()),
+        };
+
+        let error = match execute_run_json(input) {
+            Ok(_) => panic!(
+                "writing 256 KiB to a child that closed stdin and blocked ledger persistence must fail"
+            ),
+            Err(error) => error,
+        };
+        let message = error.to_string();
+        assert!(
+            message.contains("failed to persist deferred spawn record"),
+            "flush persistence error must not be discarded, got: {message}"
+        );
+        assert!(
+            message.contains("unpersisted child terminated"),
+            "unpersisted child must be explicitly terminated on flush failure, got: {message}"
+        );
+
+        let pid: i32 = fs::read_to_string(&pid_path)
+            .expect("child should have written its pid before closing stdin")
+            .trim()
+            .parse()
+            .expect("child pid should be a valid integer");
+        let rc = unsafe { libc::kill(pid, 0) };
+        assert_eq!(
+            rc, -1,
+            "unpersisted child (pid {pid}) must be terminated and reaped before execute_run_json returns"
+        );
+        assert_eq!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::ESRCH),
+            "terminated child pid {pid} must no longer exist"
+        );
+
+        let _ = fs::remove_dir_all(&test_dir);
     }
 }

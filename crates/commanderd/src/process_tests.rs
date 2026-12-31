@@ -706,3 +706,34 @@ fn default_spawn_persists_running_immediately_before_wait() {
     assert_eq!(supervisor.ledger_persist_count(), 2);
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn terminate_unpersisted_job_kills_and_reaps_running_child_without_ledger_write() {
+    let (mut supervisor, path) = supervisor("terminate-unpersisted");
+    let spawned = supervisor
+        .spawn_deferred(
+            request("job_terminate_unpersisted", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert!(supervisor.is_running("job_terminate_unpersisted"));
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    assert!(!path.exists());
+
+    supervisor
+        .terminate_unpersisted_job("job_terminate_unpersisted")
+        .unwrap();
+    assert!(!supervisor.is_running("job_terminate_unpersisted"));
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    assert!(!path.exists());
+
+    let snapshot = supervisor
+        .snapshot("job_terminate_unpersisted")
+        .expect("terminated job should be archived as terminal");
+    assert_eq!(snapshot.state, RuntimeState::Cancelled);
+
+    let rc = unsafe { libc::kill(spawned.pid, 0) };
+    assert_eq!(rc, -1, "terminated child must no longer be alive");
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    let _ = fs::remove_file(path);
+}

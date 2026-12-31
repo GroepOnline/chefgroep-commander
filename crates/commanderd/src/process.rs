@@ -906,6 +906,61 @@ impl NativeProcessSupervisor {
         Ok(())
     }
 
+    /// Terminate and reap a running job without requiring ledger persistence.
+    ///
+    /// Used when deferred spawn persistence fails on an error path so a
+    /// still-running child is not left alive without a durable ledger record.
+    /// Process-group signaling remains guarded by `owned_child_exited`; direct
+    /// child signaling is only attempted when `waitid` proves the child is
+    /// still our unreaped direct child.
+    pub fn terminate_unpersisted_job(&mut self, job_id: &str) -> io::Result<()> {
+        let mut group_kill_error = None;
+        let mut reap_error = None;
+        if let Some(job) = self.jobs.get_mut(job_id) {
+            if job.state != RuntimeState::Running {
+                return Ok(());
+            }
+            match owned_child_exited(&job.child, job.pgid) {
+                Ok(_) => {
+                    if let Err(error) = kill_group(job.pgid, libc::SIGKILL) {
+                        group_kill_error = Some(error);
+                    }
+                }
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                    // `waitid` succeeded (child is still our unreaped direct
+                    // child), so it moved out of its recorded process group.
+                    // Refuse to signal the unowned PGID, but still kill and
+                    // reap our direct child below.
+                    group_kill_error = Some(error);
+                }
+                Err(error) => {
+                    // Ownership could not be verified (e.g. ECHILD): refuse to
+                    // signal either the PGID or PID.
+                    return Err(error);
+                }
+            }
+            match job.child.kill().and_then(|()| job.child.wait()) {
+                Ok(exit) => {
+                    job.drain_readers();
+                    apply_exit_status(job, exit);
+                    job.state = RuntimeState::Cancelled;
+                    job.spawn_persist_deadline = None;
+                }
+                Err(error) => reap_error = Some(error),
+            }
+        } else {
+            return Ok(());
+        }
+        if let Some(error) = reap_error {
+            return Err(error);
+        }
+        self.archive_terminal(job_id);
+        if let Some(error) = group_kill_error {
+            return Err(error);
+        }
+        Ok(())
+    }
+
     fn flush_deferred_spawn_persist_if_due(&mut self, job_id: &str) -> io::Result<()> {
         if self
             .jobs
