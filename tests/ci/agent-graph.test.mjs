@@ -315,6 +315,13 @@ function createViewerDomHarness() {
   const byId = new Map();
   const state = { activeElement: null, focusCalls: [] };
 
+  class StubTextNode {
+    constructor(text) {
+      this.nodeType = 3;
+      this.textContent = String(text);
+    }
+  }
+
   class StubElement {
     constructor(tag, id = '') {
       this.tagName = tag.toLowerCase();
@@ -323,11 +330,21 @@ function createViewerDomHarness() {
       this.dataset = {};
       this.style = {};
       this.children = [];
+      this.childNodes = [];
       this.listeners = new Map();
-      this.textContent = '';
+      this._text = '';
       this.value = '';
       this.selectedOptions = [{ textContent: 'Agent routes' }];
       if (id) byId.set(id, this);
+    }
+    get textContent() {
+      if (this.childNodes.length === 0) return this._text;
+      return this.childNodes.map((n) => n.textContent).join('');
+    }
+    set textContent(val) {
+      this.children = [];
+      this.childNodes = [];
+      this._text = String(val);
     }
     setAttribute(k, v) {
       const str = String(v);
@@ -344,13 +361,21 @@ function createViewerDomHarness() {
       for (const node of nodes) {
         if (node?.tagName === '#fragment') {
           this.children.push(...node.children);
+          this.childNodes.push(...node.childNodes);
+        } else if (typeof node === 'string' || typeof node === 'number') {
+          this.childNodes.push(new StubTextNode(node));
+        } else if (node instanceof StubTextNode) {
+          this.childNodes.push(node);
         } else if (node && typeof node === 'object') {
           this.children.push(node);
+          this.childNodes.push(node);
         }
       }
     }
     replaceChildren(...nodes) {
       this.children = [];
+      this.childNodes = [];
+      this._text = '';
       this.append(...nodes);
     }
     addEventListener(type, fn) {
@@ -425,6 +450,7 @@ function createViewerDomHarness() {
     getElementById: (id) => byId.get(id) ?? null,
     createElement: (tag) => new StubElement(tag),
     createElementNS: (_ns, tag) => new StubElement(tag),
+    createTextNode: (text) => new StubTextNode(text),
     createDocumentFragment: () => new StubElement('#fragment'),
   };
   return { document, byId, state };
@@ -436,7 +462,7 @@ test('interactive viewer restores focus on selection, falls back to #detail, and
   assert.ok(scriptSource, 'inline script present');
 
   const maxLenMatch = scriptSource.match(/\bconst labelMaxLen=(\d+)\b/);
-  assert.ok(maxLenMatch, 'viewer defines labelMaxLen truncation cutoff');
+  assert.ok(maxLenMatch, 'viewer defines labelMaxLen wrap width');
   const labelMaxLen = Number(maxLenMatch[1]);
   assert.ok(Number.isInteger(labelMaxLen) && labelMaxLen > 1, 'labelMaxLen is a positive integer');
 
@@ -447,18 +473,20 @@ test('interactive viewer restores focus on selection, falls back to #detail, and
   const detail = byId.get('detail');
   const results = byId.get('results');
 
-  // Verify SVG node buttons expose full untruncated name + kind in aria-label and <desc> when truncated.
+  // Verify SVG node buttons match WCAG 2.5.3 Label in Name: full wrapped visible text matches aria-label without parentheses.
   const initialNodes = svg.querySelectorAll('g[data-node]');
   assert.ok(initialNodes.length > 0, 'rendered SVG nodes');
-  let truncatedCount = 0;
+  const normalizeWs = (s) => s.replace(/\s+/g, ' ').trim();
+  let wrappedCount = 0;
   for (const nodeEl of initialNodes) {
     assert.equal(nodeEl.getAttribute('role'), 'button');
     const id = nodeEl.getAttribute('data-node');
     const record = graph.nodes.find((n) => n.id === id);
     assert.ok(record, id);
+    const expectedSub = record.kind + (record.status === 'documented-only' ? ' · declared' : '');
     const ariaLabel = nodeEl.getAttribute('aria-label');
-    assert.ok(ariaLabel, `node ${id} exposes aria-label`);
-    assert.ok(ariaLabel.includes(record.label), `aria-label contains full label for ${id}`);
+    assert.equal(ariaLabel, `${record.label} ${expectedSub}`, `aria-label matches unparenthesized label + metadata for ${id}`);
+    assert.ok(!ariaLabel.includes(`(${expectedSub})`), `aria-label omits added parentheses for ${id}`);
     assert.ok(ariaLabel.includes(record.kind), `aria-label contains kind for ${id}`);
     if (record.status === 'documented-only') {
       assert.ok(ariaLabel.includes('declared'), `aria-label includes declared status for ${id}`);
@@ -467,17 +495,32 @@ test('interactive viewer restores focus on selection, falls back to #detail, and
       (c) => c.tagName === 'text' && c.getAttribute('class') !== 'small'
     );
     assert.ok(primaryText, `node ${id} renders primary <text>`);
-    const descEl = nodeEl.children.find((c) => c.tagName === 'desc');
+    assert.equal(primaryText.textContent, record.label, `primary <text> preserves full label without ellipsis for ${id}`);
+    assert.ok(!primaryText.textContent.includes('…'), `primary <text> does not truncate with ellipsis for ${id}`);
+    const visibleText = normalizeWs(nodeEl.textContent);
+    assert.equal(normalizeWs(ariaLabel), visibleText, `aria-label matches normalized visible DOM text for ${id}`);
+    assert.ok(
+      normalizeWs(ariaLabel).startsWith(normalizeWs(primaryText.textContent)),
+      `aria-label starts with normalized visible label for ${id}`
+    );
+    const rectEl = nodeEl.children.find((c) => c.tagName === 'rect');
+    assert.ok(rectEl, `node ${id} renders card <rect>`);
+    const tspans = primaryText.children.filter((c) => c.tagName === 'tspan');
     if (record.label.length > labelMaxLen) {
-      truncatedCount += 1;
-      assert.equal(primaryText.textContent, `${record.label.slice(0, labelMaxLen - 1)}…`);
-      assert.ok(descEl, `truncated node ${id} exposes <desc>`);
-      assert.ok(descEl.textContent.includes(record.label), `<desc> contains full label for ${id}`);
+      wrappedCount += 1;
+      assert.ok(tspans.length > 1, `long label ${id} wraps across multiple <tspan> children`);
+      assert.equal(
+        tspans.map((t) => t.textContent).join(''),
+        record.label,
+        `<tspan> children concatenate to exact full label for ${id}`
+      );
+      assert.ok(Number(rectEl.getAttribute('height')) > 47, `wrapped node ${id} expands card height`);
     } else {
-      assert.equal(primaryText.textContent, record.label);
+      assert.equal(tspans.length, 0, `short label ${id} stays single-line`);
+      assert.equal(Number(rectEl.getAttribute('height')), 47, `single-line node ${id} keeps base card height`);
     }
   }
-  assert.ok(truncatedCount > 0, 'at least one truncated node exercised truncation and <desc>');
+  assert.ok(wrappedCount > 0, 'at least one long label exercised <tspan> wrapping');
 
   // Selecting an SVG node via keyboard Enter keeps focus on the re-rendered SVG node.
   const targetId = initialNodes[0].getAttribute('data-node');
