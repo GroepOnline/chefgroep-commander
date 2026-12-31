@@ -48,6 +48,15 @@ test('githooks-kit v2.0.0 manifest wires parity hygiene and Linear linkage scrip
     /GIT_INDEX_FILE="\$commit_index_file"\s+"\$PY"\s+scripts\/check_ci_parity_hygiene\.py --tracked/,
     'ci-local.sh must pass GIT_INDEX_FILE to check_ci_parity_hygiene.py when commit_index_file is set'
   );
+
+  const ciWorkflow = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+  const wfTokenIdx = ciWorkflow.indexOf('python3 scripts/check_staged_token_limits.py --tracked');
+  const wfHygieneIdx = ciWorkflow.indexOf('python3 scripts/check_ci_parity_hygiene.py --tracked');
+  assert.ok(wfTokenIdx >= 0, 'ci.yml must run check_staged_token_limits.py --tracked');
+  assert.ok(
+    wfHygieneIdx > wfTokenIdx,
+    'ci.yml must run check_ci_parity_hygiene.py --tracked after token limits'
+  );
 });
 
 test('check_ci_parity_hygiene.py --tracked passes clean on the repository', () => {

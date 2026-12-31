@@ -199,6 +199,8 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 scripts/check_staged_token_limits.py --tracked
+      - name: CI parity hygiene gate
+        run: python3 scripts/check_ci_parity_hygiene.py --tracked
 
   githooks-kit:
     needs: [pr-policy]
