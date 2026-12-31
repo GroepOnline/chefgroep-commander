@@ -2035,10 +2035,7 @@ export class JobSupervisor {
 
   dispose() {
     this.forgetLiveJobs({ kill: true });
-    // forgetLiveJobs records the terminal supervisor_dispose state before
-    // killing children. Drain queued ledger writes synchronously and close the
-    // adapter so late close/error events or background flushes never touch
-    // persistDir after disposal.
+    // Drain queued ledger writes synchronously and close before teardown.
     try {
       this.runtimeLedger?.flushSync?.({ close: true });
     } finally {
