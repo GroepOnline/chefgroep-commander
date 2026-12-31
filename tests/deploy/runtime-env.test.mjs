@@ -235,6 +235,76 @@ test('runtime env rejects mixed JWKS + introspection and invalid JWKS OAuth conf
   }
 });
 
+test('runtime env validates resource, plane, and JWKS cache settings in introspection mode', () => {
+  const valid = fixture();
+  try {
+    const original = [
+      'COMMANDER_HOST=127.0.0.1',
+      'COMMANDER_DEVICE_ID=bc-scan-arm',
+      `COMMANDER_JOBS_DIR=${valid.jobs}`,
+      'COMMANDER_OAUTH_RESOURCE=https://commander.chefgroep.online/mcp',
+      'COMMANDER_OAUTH_AUTHORIZATION_SERVER=https://auth.chefgroep.online',
+      'COMMANDER_OAUTH_PLANE=internal',
+      'COMMANDER_OAUTH_INTROSPECTION_URL=https://auth.chefgroep.online/oauth/introspect',
+      'COMMANDER_OAUTH_SERVICE_TOKEN_FILE=/run/secrets/oauth-service-token',
+      '',
+    ].join('\n');
+    fs.writeFileSync(valid.file, original);
+    const result = run(valid.file, valid.jobs, valid.home);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(valid.file, 'utf8'), original);
+    assert.match(result.stdout, /oauth_jwks_configured=false/);
+  } finally {
+    fs.rmSync(valid.home, { recursive: true, force: true });
+  }
+
+  const invalidCases = [
+    [
+      [
+        'COMMANDER_OAUTH_RESOURCE=http://commander.chefgroep.online/mcp',
+        'COMMANDER_OAUTH_AUTHORIZATION_SERVER=https://auth.chefgroep.online',
+        'COMMANDER_OAUTH_PLANE=internal',
+        'COMMANDER_OAUTH_INTROSPECTION_URL=https://auth.chefgroep.online/oauth/introspect',
+      ],
+      /COMMANDER_OAUTH_RESOURCE must be an HTTPS URL/,
+    ],
+    [
+      [
+        'COMMANDER_OAUTH_RESOURCE=https://commander.chefgroep.online/mcp',
+        'COMMANDER_OAUTH_AUTHORIZATION_SERVER=https://auth.chefgroep.online',
+        'COMMANDER_OAUTH_PLANE=bad plane!',
+        'COMMANDER_OAUTH_INTROSPECTION_URL=https://auth.chefgroep.online/oauth/introspect',
+      ],
+      /configured COMMANDER_OAUTH_PLANE is invalid/,
+    ],
+    [
+      [
+        'COMMANDER_OAUTH_RESOURCE=https://commander.chefgroep.online/mcp',
+        'COMMANDER_OAUTH_AUTHORIZATION_SERVER=https://auth.chefgroep.online',
+        'COMMANDER_OAUTH_PLANE=internal',
+        'COMMANDER_OAUTH_INTROSPECTION_URL=https://auth.chefgroep.online/oauth/introspect',
+        'COMMANDER_OAUTH_JWKS_CACHE_MS=not-a-number',
+      ],
+      /COMMANDER_OAUTH_JWKS_CACHE_MS must be an integer/,
+    ],
+    [
+      ['COMMANDER_OAUTH_JWKS_CACHE_MS=9999999'],
+      /COMMANDER_OAUTH_JWKS_CACHE_MS must be an integer/,
+    ],
+  ];
+  for (const [lines, pattern] of invalidCases) {
+    const f = fixture();
+    try {
+      fs.writeFileSync(f.file, `COMMANDER_JOBS_DIR=${f.jobs}\n${lines.join('\n')}\n`);
+      const result = run(f.file, f.jobs, f.home);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, pattern);
+    } finally {
+      fs.rmSync(f.home, { recursive: true, force: true });
+    }
+  }
+});
+
 test('both Linux installers enforce runtime identity persistence', () => {
   const source = fs.readFileSync('deploy/linux/install-user-service.sh', 'utf8');
   const artifact = fs.readFileSync('deploy/linux/install-artifact.sh', 'utf8');

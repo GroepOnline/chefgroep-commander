@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const [file, fallbackJobsDirArg] = process.argv.slice(2);
 if (!file) {
-  console.error('usage: ensure-runtime-env.mjs FILE [fallback-jobs-dir]');
+  process.stderr.write('usage: ensure-runtime-env.mjs FILE [fallback-jobs-dir]\n');
   process.exit(2);
 }
 const home = process.env.HOME || '';
@@ -41,6 +41,14 @@ function validateHttpsUrl(raw, name) {
     throw new Error(`${name} must be an HTTPS URL without credentials, query or fragment`);
   }
 }
+function validateJwksCacheMs() {
+  if (!hasKey('COMMANDER_OAUTH_JWKS_CACHE_MS')) return;
+  const rawCacheMs = valueFor('COMMANDER_OAUTH_JWKS_CACHE_MS');
+  const cacheMs = /^\d+$/.test(rawCacheMs) ? Number.parseInt(rawCacheMs, 10) : Number.NaN;
+  if (!Number.isInteger(cacheMs) || cacheMs < 0 || cacheMs > 3600000) {
+    throw new Error('COMMANDER_OAUTH_JWKS_CACHE_MS must be an integer between 0 and 3600000');
+  }
+}
 function validateOAuthEnv() {
   const oauthPlanePattern = /^[A-Za-z0-9:_-]{1,64}$/;
   const jwksPresent = hasKey('COMMANDER_OAUTH_JWKS_URL');
@@ -67,13 +75,7 @@ function validateOAuthEnv() {
     if (!oauthPlanePattern.test(plane)) {
       throw new Error('configured COMMANDER_OAUTH_PLANE is invalid');
     }
-    if (hasKey('COMMANDER_OAUTH_JWKS_CACHE_MS')) {
-      const rawCacheMs = valueFor('COMMANDER_OAUTH_JWKS_CACHE_MS');
-      const cacheMs = /^\d+$/.test(rawCacheMs) ? Number.parseInt(rawCacheMs, 10) : Number.NaN;
-      if (!Number.isInteger(cacheMs) || cacheMs < 0 || cacheMs > 3600000) {
-        throw new Error('COMMANDER_OAUTH_JWKS_CACHE_MS must be an integer between 0 and 3600000');
-      }
-    }
+    validateJwksCacheMs();
     return true;
   }
 
@@ -88,6 +90,13 @@ function validateOAuthEnv() {
   if (hasKey('COMMANDER_OAUTH_AUTHORIZATION_SERVER')) {
     validateHttpsUrl(authorizationServer, 'COMMANDER_OAUTH_AUTHORIZATION_SERVER');
   }
+  if (hasKey('COMMANDER_OAUTH_RESOURCE')) {
+    validateHttpsUrl(resource, 'COMMANDER_OAUTH_RESOURCE');
+  }
+  if (hasKey('COMMANDER_OAUTH_PLANE') && !oauthPlanePattern.test(plane)) {
+    throw new Error('configured COMMANDER_OAUTH_PLANE is invalid');
+  }
+  validateJwksCacheMs();
   return false;
 }
 function expandHome(value) {
@@ -153,6 +162,6 @@ if (body !== original) {
   fs.renameSync(tmp, file);
   fs.chmodSync(file, 0o600);
 }
-console.log(`device_identity_source=${source}`);
-console.log(`jobs_dir_added=${jobsAdded}`);
-console.log(`oauth_jwks_configured=${oauthJwksConfigured}`);
+process.stdout.write(`device_identity_source=${source}\n`);
+process.stdout.write(`jobs_dir_added=${jobsAdded}\n`);
+process.stdout.write(`oauth_jwks_configured=${oauthJwksConfigured}\n`);

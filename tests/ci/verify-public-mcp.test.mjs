@@ -24,13 +24,20 @@ function corsResponse({
   includeVary = true,
   fallbackAcao = null,
   wrongAcao = null,
+  allowMethods = 'GET, POST, DELETE, OPTIONS',
+  allowHeaders = 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
 }) {
   const vary = includeVary ? { Vary: 'Origin' } : {};
+  const preflightAllow = {
+    ...(allowMethods !== null ? { 'Access-Control-Allow-Methods': allowMethods } : {}),
+    ...(allowHeaders !== null ? { 'Access-Control-Allow-Headers': allowHeaders } : {}),
+  };
   if (origin === null) {
     return new Response(null, {
       status: 204,
       headers: {
         ...vary,
+        ...preflightAllow,
         ...(fallbackAcao ? { 'Access-Control-Allow-Origin': fallbackAcao } : {}),
       },
     });
@@ -49,6 +56,7 @@ function corsResponse({
     status: 204,
     headers: {
       ...vary,
+      ...preflightAllow,
       'Access-Control-Allow-Origin': wrongAcao ?? origin,
     },
   });
@@ -66,6 +74,8 @@ function fakeFetch({
   includeVary = true,
   fallbackAcao = null,
   wrongAcao = null,
+  allowMethods = 'GET, POST, DELETE, OPTIONS',
+  allowHeaders = 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
   anonymousAcao = null,
   anonymousVary = true,
 } = {}) {
@@ -77,7 +87,15 @@ function fakeFetch({
     const headers = new Headers(init.headers);
     const auth = headers.get('Authorization') === `Bearer ${TOKEN}`;
     const method = init.method ?? 'GET';
-    requests.push({ host: url.host, route, method, auth, origin: headers.get('Origin') });
+    requests.push({
+      host: url.host,
+      route,
+      method,
+      auth,
+      origin: headers.get('Origin'),
+      requestMethod: headers.get('Access-Control-Request-Method'),
+      requestHeaders: headers.get('Access-Control-Request-Headers'),
+    });
     if (url.host === 'commander.example' && route === '/healthz') {
       return respond({
         ok: true,
@@ -115,6 +133,8 @@ function fakeFetch({
         includeVary,
         fallbackAcao,
         wrongAcao,
+        allowMethods,
+        allowHeaders,
       });
     }
     if (url.host === 'commander.example' && route === '/mcp' && !auth) {
@@ -162,6 +182,14 @@ test('remote gateway advertises correct OAuth metadata, PKCE, CORS and anonymous
   assert.equal(result.remote_routes, 0);
   // 4 GETs (healthz, 2 protected-resource docs, auth-server doc) + POST/GET /mcp + 7 OPTIONS /mcp
   assert.equal(server.requests.length, 13);
+  const preflightRequests = server.requests.filter(
+    (entry) => entry.method === 'OPTIONS' && entry.origin !== null
+  );
+  assert.equal(preflightRequests.length, 6);
+  for (const preflight of preflightRequests) {
+    assert.equal(preflight.requestMethod, 'POST');
+    assert.equal(preflight.requestHeaders, 'authorization, content-type');
+  }
 });
 
 test('CORS preflight and Vary: Origin regressions fail closed', async () => {
@@ -169,6 +197,11 @@ test('CORS preflight and Vary: Origin regressions fail closed', async () => {
     [{ trustedOrigins: ['https://chatgpt.com'] }, /OPTIONS \/mcp must return 204 for https:\/\/claude\.ai/],
     [{ untrustedStatus: 204 }, /OPTIONS \/mcp must return 403 for untrusted origin/],
     [{ includeVary: false }, /OPTIONS \/mcp must include Vary: Origin/],
+    [{ allowMethods: null }, /OPTIONS \/mcp must allow POST in Access-Control-Allow-Methods/],
+    [{ allowMethods: 'GET, OPTIONS' }, /OPTIONS \/mcp must allow POST in Access-Control-Allow-Methods/],
+    [{ allowHeaders: null }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
+    [{ allowHeaders: 'Content-Type' }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
+    [{ allowHeaders: 'Authorization' }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
     [{ fallbackAcao: 'https://chatgpt.com' }, /OPTIONS \/mcp without Origin must omit Access-Control-Allow-Origin/],
     [{ wrongAcao: 'https://chatgpt.com' }, /OPTIONS \/mcp must echo Access-Control-Allow-Origin/],
     [{ anonymousVary: false }, /Vary: Origin missing on anonymous POST \/mcp/],

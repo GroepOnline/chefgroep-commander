@@ -54,12 +54,17 @@ function hasScope(data, scope) {
   return Array.isArray(data?.scopes_supported) && data.scopes_supported.includes(scope);
 }
 
-function hasVaryOrigin(varyHeader) {
-  if (typeof varyHeader !== 'string' || !varyHeader.trim()) return false;
-  return varyHeader
+function hasHeaderToken(headerValue, token) {
+  if (typeof headerValue !== 'string' || !headerValue.trim()) return false;
+  const expected = token.toLowerCase();
+  return headerValue
     .split(',')
-    .map((token) => token.trim().toLowerCase())
-    .includes('origin');
+    .map((entry) => entry.trim().toLowerCase())
+    .includes(expected);
+}
+
+function hasVaryOrigin(varyHeader) {
+  return hasHeaderToken(varyHeader, 'origin');
 }
 
 function expectMetadata(data, resource, authorizationServer, requireExecute) {
@@ -90,19 +95,32 @@ function expectAnonymousChallenge(response, discoveryHref, method) {
 }
 
 async function verifyCorsPreflight(fetchImpl, resource, origin) {
+  const preflightHeaders = {
+    'Access-Control-Request-Method': 'POST',
+    'Access-Control-Request-Headers': 'authorization, content-type',
+  };
   const allowedOrigins = [...new Set([...TRUSTED_CORS_ORIGINS, origin])];
   for (const allowedOrigin of allowedOrigins) {
     const response = await fetchImpl(resource, {
       method: 'OPTIONS',
       redirect: 'error',
       signal: AbortSignal.timeout(10_000),
-      headers: { Origin: allowedOrigin },
+      headers: { Origin: allowedOrigin, ...preflightHeaders },
     });
     assert.equal(response.status, 204, `OPTIONS /mcp must return 204 for ${allowedOrigin}`);
     assert.equal(
       response.headers.get('access-control-allow-origin'),
       allowedOrigin,
       `OPTIONS /mcp must echo Access-Control-Allow-Origin for ${allowedOrigin}`
+    );
+    assert.ok(
+      hasHeaderToken(response.headers.get('access-control-allow-methods'), 'post'),
+      `OPTIONS /mcp must allow POST in Access-Control-Allow-Methods for ${allowedOrigin}`
+    );
+    assert.ok(
+      hasHeaderToken(response.headers.get('access-control-allow-headers'), 'authorization') &&
+        hasHeaderToken(response.headers.get('access-control-allow-headers'), 'content-type'),
+      `OPTIONS /mcp must allow authorization and content-type in Access-Control-Allow-Headers for ${allowedOrigin}`
     );
     assert.ok(
       hasVaryOrigin(response.headers.get('vary')),
@@ -114,7 +132,7 @@ async function verifyCorsPreflight(fetchImpl, resource, origin) {
     method: 'OPTIONS',
     redirect: 'error',
     signal: AbortSignal.timeout(10_000),
-    headers: { Origin: UNTRUSTED_CORS_ORIGIN },
+    headers: { Origin: UNTRUSTED_CORS_ORIGIN, ...preflightHeaders },
   });
   assert.equal(
     untrusted.status,
