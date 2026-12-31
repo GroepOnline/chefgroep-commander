@@ -44,22 +44,51 @@ export function publicKeyFromJwk(jwk) {
   throw new Error('unsupported JWK');
 }
 
-const ALLOWED_JWT_TYPES = new Set([
+export const ACCESS_TOKEN_JWT_TYPES = Object.freeze(['at+jwt', 'application/at+jwt']);
+export const DEFAULT_JWT_TYPES = Object.freeze([
   'jwt',
   'application/jwt',
   'at+jwt',
   'application/at+jwt',
 ]);
 
-function isAllowedJwtType(typ) {
-  if (typ === undefined) return true;
-  if (typeof typ !== 'string') return false;
-  return ALLOWED_JWT_TYPES.has(typ.toLowerCase());
+const ACCESS_TOKEN_JWT_TYPE_SET = new Set(ACCESS_TOKEN_JWT_TYPES);
+const DEFAULT_JWT_TYPE_SET = new Set(DEFAULT_JWT_TYPES);
+
+function resolveAllowedTypeSet(allowedTypes) {
+  if (allowedTypes === undefined || allowedTypes === DEFAULT_JWT_TYPES) {
+    return DEFAULT_JWT_TYPE_SET;
+  }
+  if (allowedTypes === ACCESS_TOKEN_JWT_TYPES) {
+    return ACCESS_TOKEN_JWT_TYPE_SET;
+  }
+  if (!Array.isArray(allowedTypes) && !(allowedTypes instanceof Set)) {
+    throw new TypeError('allowedTypes must be an array or Set of non-empty strings');
+  }
+  const normalized = new Set();
+  for (const entry of allowedTypes) {
+    if (typeof entry !== 'string' || !entry || entry !== entry.trim()) {
+      throw new TypeError('allowedTypes entries must be non-empty trimmed strings');
+    }
+    normalized.add(entry.toLowerCase());
+  }
+  if (normalized.size === 0) {
+    throw new TypeError('allowedTypes must not be empty');
+  }
+  return normalized;
 }
 
-export function verifyRs256(token, key) {
+function isAllowedJwtType(typ, options) {
+  const allowMissingType = options?.allowMissingType ?? true;
+  const allowed = resolveAllowedTypeSet(options?.allowedTypes);
+  if (typ === undefined) return allowMissingType === true;
+  if (typeof typ !== 'string') return false;
+  return allowed.has(typ.toLowerCase());
+}
+
+export function verifyRs256(token, key, options) {
   const parsed = parseJwt(token);
-  if (parsed.header.alg !== 'RS256' || !isAllowedJwtType(parsed.header.typ)) {
+  if (parsed.header.alg !== 'RS256' || !isAllowedJwtType(parsed.header.typ, options)) {
     return false;
   }
   const verifier = crypto.createVerify('RSA-SHA256');
@@ -68,11 +97,11 @@ export function verifyRs256(token, key) {
   return verifier.verify(key, parsed.signature);
 }
 
-export function verifyEs256(token, key) {
+export function verifyEs256(token, key, options) {
   const parsed = parseJwt(token);
   if (
     parsed.header.alg !== 'ES256' ||
-    !isAllowedJwtType(parsed.header.typ) ||
+    !isAllowedJwtType(parsed.header.typ, options) ||
     parsed.signature.length !== 64
   ) {
     return false;

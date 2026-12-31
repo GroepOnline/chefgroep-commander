@@ -155,12 +155,14 @@ test('JWKS mode admits RS256 and ES256 RFC 9068 typ headers and rejects dpop+jwt
     assert.equal(identityMayExecute(esIdentity), true);
   }
 
-  const rsDpop = signRs256(jwtClaims, rsPair.privateKey, {
-    kid: rsPair.kid,
-    header: { typ: 'dpop+jwt' },
-  });
-  await assert.rejects(requireExecuteIdentity(`Bearer ${rsDpop}`, source), { status: 401 });
-  await assert.rejects(requireExecuteIdentity(`Bearer ${signEs256('dpop+jwt')}`, source), {
-    status: 401,
-  });
+  for (const disallowedTyp of [undefined, 'application/jwt', 'dpop+jwt']) {
+    const rsDisallowed = signRs256(jwtClaims, rsPair.privateKey, {
+      kid: rsPair.kid,
+      header: { typ: disallowedTyp },
+    });
+    await assert.rejects(requireExecuteIdentity(`Bearer ${rsDisallowed}`, source), { status: 401 });
+    await assert.rejects(requireExecuteIdentity(`Bearer ${signEs256(disallowedTyp)}`, source), {
+      status: 401,
+    });
+  }
 });

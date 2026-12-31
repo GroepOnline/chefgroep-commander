@@ -1,9 +1,39 @@
 import { createHash } from 'node:crypto';
 
 import { GatewayAuthError, normalizeBearerToken } from './auth.mjs';
-import { parseJwt, publicKeyFromJwk, verifyEs256, verifyRs256 } from './jwt.mjs';
+import {
+  ACCESS_TOKEN_JWT_TYPES,
+  parseJwt,
+  publicKeyFromJwk,
+  verifyEs256,
+  verifyRs256,
+} from './jwt.mjs';
 
 export const OAUTH_SCOPES = Object.freeze(['commander:read', 'commander:execute']);
+
+// RFC 9068 §2.1 defines `at+jwt` and `application/at+jwt` for JWT access tokens.
+// Legacy OAuth2/OIDC providers (including Authentik, Keycloak, and older Auth0/Entra ID
+// setups) emit `typ: "JWT"` on JWT access tokens, so `jwt` is retained in the default
+// allowlist while omitted `typ` and `application/jwt` are rejected. Deployments on
+// RFC 9068-only IdPs can pass `allowedJwtTypes: ACCESS_TOKEN_JWT_TYPES` to enforce
+// access-token-only `typ` headers.
+const DEFAULT_OAUTH_JWT_TYPES = Object.freeze([...ACCESS_TOKEN_JWT_TYPES, 'jwt']);
+const OIDC_ID_TOKEN_ONLY_CLAIMS = Object.freeze(['nonce', 'at_hash', 'c_hash', 's_hash']);
+
+function normalizeAllowedJwtTypes(allowedJwtTypes) {
+  if (allowedJwtTypes === undefined) return DEFAULT_OAUTH_JWT_TYPES;
+  if (!Array.isArray(allowedJwtTypes) || allowedJwtTypes.length === 0) {
+    throw new GatewayAuthError('OAuth allowedJwtTypes must be a non-empty array of strings');
+  }
+  const normalized = [];
+  for (const entry of allowedJwtTypes) {
+    if (typeof entry !== 'string' || !entry || entry !== entry.trim()) {
+      throw new GatewayAuthError('OAuth allowedJwtTypes entries must be non-empty trimmed strings');
+    }
+    normalized.push(entry.toLowerCase());
+  }
+  return Object.freeze([...new Set(normalized)]);
+}
 
 export class GatewayAuthenticationError extends Error {
   constructor(message, status = 401, code = 'invalid_token') {
@@ -117,7 +147,7 @@ async function loadJwks(options) {
   return readBoundedOAuthJson(response);
 }
 
-function parseOAuthJwt(token) {
+function parseOAuthJwt(token, allowedJwtTypes = DEFAULT_OAUTH_JWT_TYPES) {
   let parsed;
   try {
     parsed = parseJwt(token);
@@ -126,13 +156,15 @@ function parseOAuthJwt(token) {
   }
   if (
     !['RS256', 'ES256'].includes(parsed.header.alg) ||
+    typeof parsed.header.typ !== 'string' ||
+    !allowedJwtTypes.includes(parsed.header.typ.toLowerCase()) ||
     parsed.header.crit !== undefined ||
     parsed.header.b64 === false ||
     (parsed.header.kid !== undefined &&
       (typeof parsed.header.kid !== 'string' || !parsed.header.kid))
   ) {
-    // No critical JOSE extensions or unencoded JWT payloads are supported.
-    // Reject these locally, before any request to the configured key endpoint.
+    // No critical JOSE extensions, disallowed typ headers, or unencoded JWT payloads
+    // are supported. Reject these locally, before any request to the configured key endpoint.
     throw new GatewayAuthenticationError('unauthorized');
   }
   return parsed;
@@ -165,12 +197,21 @@ function verificationKey(parsed, jwks) {
   return candidates[0];
 }
 
-function claimsFromJwt(token, parsed, jwks, { resourceHref, issuer, plane, now }) {
+function claimsFromJwt(
+  token,
+  parsed,
+  jwks,
+  { resourceHref, issuer, plane, now, allowedJwtTypes = DEFAULT_OAUTH_JWT_TYPES }
+) {
   const jwk = verificationKey(parsed, jwks);
+  const verifyOptions = { allowedTypes: allowedJwtTypes, allowMissingType: false };
   let verified = false;
   try {
     const key = publicKeyFromJwk(jwk);
-    verified = parsed.header.alg === 'ES256' ? verifyEs256(token, key) : verifyRs256(token, key);
+    verified =
+      parsed.header.alg === 'ES256'
+        ? verifyEs256(token, key, verifyOptions)
+        : verifyRs256(token, key, verifyOptions);
   } catch {
     throw new GatewayAuthenticationError('unauthorized');
   }
@@ -192,17 +233,17 @@ function claimsFromJwt(token, parsed, jwks, { resourceHref, issuer, plane, now }
       (!Number.isSafeInteger(payload.nbf) || payload.nbf > nowSeconds)) ||
     (payload.iat !== undefined &&
       (!Number.isSafeInteger(payload.iat) || payload.iat > nowSeconds)) ||
-    (payload.scope !== undefined && typeof payload.scope !== 'string')
+    typeof payload.scope !== 'string' ||
+    OIDC_ID_TOKEN_ONLY_CLAIMS.some((claim) => payload[claim] !== undefined)
   ) {
     throw new GatewayAuthenticationError('unauthorized');
   }
-  const scope = payload.scope ?? '';
   return identityFromClaims(
     {
       active: true,
       sub: payload.sub,
       plane: payload.plane,
-      scope,
+      scope: payload.scope,
       aud: resourceHref,
       exp,
     },
@@ -261,6 +302,7 @@ export function createOAuthAuthenticator(options) {
   if (!Number.isInteger(jwksCacheTtlMs) || jwksCacheTtlMs < 0 || jwksCacheTtlMs > 3600000) {
     throw new GatewayAuthError('OAuth JWKS cache TTL must be between 0 and 3600000 ms');
   }
+  const allowedJwtTypes = normalizeAllowedJwtTypes(options.allowedJwtTypes);
   let jwksCache = null;
   let jwksInflight = null;
   let nextEarlyJwksRefresh = 0;
@@ -403,7 +445,7 @@ export function createOAuthAuthenticator(options) {
         return introspect(token);
       }
       try {
-        const parsed = parseOAuthJwt(token);
+        const parsed = parseOAuthJwt(token, allowedJwtTypes);
         const cached = jwksCache && jwksCache.expiresAt > now() ? jwksCache : null;
         const jwks = cached ? cached.jwks : await refreshJwks();
         const verify = (keys) =>
@@ -412,6 +454,7 @@ export function createOAuthAuthenticator(options) {
             issuer: options.authorizationServer,
             plane: options.plane,
             now,
+            allowedJwtTypes,
           });
         try {
           return verify(jwks);

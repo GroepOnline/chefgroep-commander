@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import test from 'node:test';
 
 import {
+  ACCESS_TOKEN_JWT_TYPES,
   parseJwt,
   signRs256,
   rsaJwkPair,
@@ -112,6 +113,37 @@ test('verifyEs256 rejects disallowed, padded, empty, and non-string typ headers'
       verifyEs256(token, publicKey),
       false,
       `expected typ=${JSON.stringify(typ)} to fail`
+    );
+  }
+});
+
+test('verifyRs256 and verifyEs256 enforce explicit allowedTypes and allowMissingType options', () => {
+  const rsPair = rsaJwkPair();
+  const ecPair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const strictOptions = { allowedTypes: ACCESS_TOKEN_JWT_TYPES, allowMissingType: false };
+
+  for (const typ of ['at+jwt', 'application/at+jwt', 'AT+JWT', 'Application/At+Jwt']) {
+    const rsToken = signRs256({ sub: 'alice' }, rsPair.privateKey, { kid: rsPair.kid, header: { typ } });
+    const esToken = signEs256({ sub: 'alice' }, ecPair.privateKey, { typ });
+    assert.equal(verifyRs256(rsToken, rsPair.publicKey, strictOptions), true);
+    assert.equal(verifyEs256(esToken, ecPair.publicKey, strictOptions), true);
+  }
+
+  for (const typ of [undefined, 'JWT', 'jwt', 'application/jwt']) {
+    const rsToken = signRs256({ sub: 'alice' }, rsPair.privateKey, { kid: rsPair.kid, header: { typ } });
+    const esToken = signEs256({ sub: 'alice' }, ecPair.privateKey, { typ });
+    assert.equal(verifyRs256(rsToken, rsPair.publicKey, strictOptions), false);
+    assert.equal(verifyEs256(esToken, ecPair.publicKey, strictOptions), false);
+  }
+
+  const validToken = signRs256({ sub: 'alice' }, rsPair.privateKey, {
+    kid: rsPair.kid,
+    header: { typ: 'at+jwt' },
+  });
+  for (const invalidAllowedTypes of [[], 'at+jwt', [''], [' at+jwt '], [123]]) {
+    assert.throws(
+      () => verifyRs256(validToken, rsPair.publicKey, { allowedTypes: invalidAllowedTypes }),
+      TypeError
     );
   }
 });
