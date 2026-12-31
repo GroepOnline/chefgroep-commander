@@ -134,9 +134,43 @@ test('check-linear-linkage-local.sh enforces 1GR-* branch/commit linkage and blo
   });
   assert.equal(localBypass.status, 0, localBypass.stderr);
 
-  // Branch with 1GR-* key passes.
+  // Branch with 1GR-* key passes silently.
   git('checkout', '-q', '-b', 'feat/1GR-2836-test');
   const linkedRef = `refs/heads/feat/1GR-2836-test ${headSha} refs/heads/feat/1GR-2836-test ${zeros}\n`;
   const okRes = spawnSync('bash', [script], { cwd: dir, env, input: linkedRef, encoding: 'utf8' });
   assert.equal(okRes.status, 0, okRes.stderr);
+  assert.equal(okRes.stderr, '');
+
+  // Commit-message-only Linear key is intentionally accepted at pre-push with a stderr WARNING.
+  git('update-ref', 'refs/remotes/origin/main', headSha);
+  git('checkout', '-q', '-b', 'feat/commit-only-key', 'origin/main');
+  fs.writeFileSync(path.join(dir, 'a.txt'), '1\n');
+  git('add', 'a.txt');
+  git('commit', '-q', '-m', 'feat: linked to 1GR-2836 in commit only');
+  const commitKeySha = git('rev-parse', 'HEAD');
+  const commitKeyRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `refs/heads/feat/commit-only-key ${commitKeySha} refs/heads/feat/commit-only-key ${zeros}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(commitKeyRes.status, 0, commitKeyRes.stderr);
+  assert.match(commitKeyRes.stderr, /WARNING:/);
+  assert.match(commitKeyRes.stderr, /PR title, head branch, and PR body/);
+
+  // Commit-message-only LINEAR-EXEMPT is intentionally accepted at pre-push with a dual-exemption WARNING.
+  git('checkout', '-q', '-b', 'chore/commit-only-exempt', 'origin/main');
+  fs.writeFileSync(path.join(dir, 'b.txt'), '2\n');
+  git('add', 'b.txt');
+  git('commit', '-q', '-m', 'chore: maintenance\n\nLINEAR-EXEMPT: routine maintenance');
+  const exemptSha = git('rev-parse', 'HEAD');
+  const exemptRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `refs/heads/chore/commit-only-exempt ${exemptSha} refs/heads/chore/commit-only-exempt ${zeros}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(exemptRes.status, 0, exemptRes.stderr);
+  assert.match(exemptRes.stderr, /WARNING:/);
+  assert.match(exemptRes.stderr, /ci:no-linear-issue/);
 });

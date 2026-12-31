@@ -3,6 +3,12 @@
 # Parses Git pre-push stdin ref lines (<local_ref> <local_sha> <remote_ref> <remote_sha>)
 # and verifies every pushed non-default branch ref against the CI Linear key regex
 # (?<![A-Za-z0-9])1GR-[1-9][0-9]*(?![0-9]) (rejecting 1GR-0).
+#
+# Note on pre-push vs. CI scope: CI checks PR title, head branch, and PR body (plus
+# label `ci:no-linear-issue` + PR body `LINEAR-EXEMPT: <reason>` for exemptions). Because
+# PR metadata does not exist yet at `git push` time, commit messages are intentionally
+# accepted as a local pre-PR proxy with an explicit stderr WARNING reminding the author
+# to mirror the key or dual exemption on the PR so CI passes.
 set -euo pipefail
 
 if [[ "${CHEF_SKIP_LINEAR_CHECK:-0}" == "1" ]]; then
@@ -86,6 +92,10 @@ while IFS=$' \t' read -r local_ref local_sha remote_ref remote_sha _extra || [[ 
   commit_text=""
   commit_text="$(collect_commit_text "$local_sha" "${remote_sha:-}")"
 
+  # Intentional pre-PR ergonomics: PR title, PR body, and labels do not exist yet
+  # during `git push`. If the branch name lacks a key, allow commit-message matches
+  # or `LINEAR-EXEMPT:` lines with an explicit stderr warning so authors who plan to
+  # put the key or dual exemption in the PR title/body are not blocked from pushing.
   if [[ -n "$commit_text" ]]; then
     if printf '%s\n' "$commit_text" | grep -qiE "$key_pattern"; then
       echo "check-linear-linkage-local: WARNING: branch '$branch' has no Linear key; matched 1GR-<number> in commit message only. CI (.github/workflows/linear-linkage.yml) only checks PR title, head branch, and PR body—ensure the PR title or body includes the 1GR-<number> key." >&2

@@ -6,7 +6,7 @@
     ".githooks/pre-commit": "5c9b0a6b2a78a4020f658daa053e5e15c1ca7258ba71ebe52b09a2f90951257f",
     ".githooks/pre-push": "ca79f75fd53d495de1ceba13a180a74aec3dab2b58f42e2c1c12cd4e8e34b57a",
     "scripts/check-conventional-commit.sh": "9e9e47638a0c5baad971c1659708faaa28eb7afb348d04b3790035464b1b73cd",
-    "scripts/check-linear-linkage-local.sh": "b624d4d8da90ca35313acb8cb2bf305db7c1ba16ef8c4c8fc663bc0d3c69db6c",
+    "scripts/check-linear-linkage-local.sh": "58c5d7a451190de0f344cb319239766697967945d5a3d1e7e08765892f1f8ce1",
     "scripts/check_ci_parity_hygiene.py": "af5c6c3bb69653cba4a4c64e63814b2f57838ebf03e2a147e440bf275b0d72e5",
     "scripts/check_staged_token_limits.py": "878c5ca70b57f5cfa6f0c7a3192f285b693ac30fcaf8105f2aeaacf07a250a0e",
     "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
