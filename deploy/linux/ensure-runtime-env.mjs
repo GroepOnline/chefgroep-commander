@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const [file, fallbackJobsDirArg] = process.argv.slice(2);
 if (!file) {
-  console.error('usage: ensure-runtime-env.mjs FILE [fallback-jobs-dir]');
+  process.stderr.write('usage: ensure-runtime-env.mjs FILE [fallback-jobs-dir]\n');
   process.exit(2);
 }
 const home = process.env.HOME || '';
@@ -15,10 +15,89 @@ const original = fs.readFileSync(file, 'utf8');
 let lines = original.split(/\r?\n/);
 if (lines.at(-1) === '') lines = lines.slice(0, -1);
 
+function hasKey(key) {
+  const prefix = `${key}=`;
+  return lines.some((entry) => entry.startsWith(prefix));
+}
 function valueFor(key) {
   const prefix = `${key}=`;
   const line = lines.find((entry) => entry.startsWith(prefix));
   return line ? line.slice(prefix.length).trim() : '';
+}
+function validateHttpsUrl(raw, name) {
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new Error(`${name} must be an HTTPS URL`);
+  }
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.username ||
+    parsed.password ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error(`${name} must be an HTTPS URL without credentials, query or fragment`);
+  }
+}
+function validateJwksCacheMs() {
+  if (!hasKey('COMMANDER_OAUTH_JWKS_CACHE_MS')) return;
+  const rawCacheMs = valueFor('COMMANDER_OAUTH_JWKS_CACHE_MS');
+  const cacheMs = /^\d+$/.test(rawCacheMs) ? Number.parseInt(rawCacheMs, 10) : Number.NaN;
+  if (!Number.isInteger(cacheMs) || cacheMs < 0 || cacheMs > 3600000) {
+    throw new Error('COMMANDER_OAUTH_JWKS_CACHE_MS must be an integer between 0 and 3600000');
+  }
+}
+function validateOAuthEnv() {
+  const oauthPlanePattern = /^[A-Za-z0-9:_-]{1,64}$/;
+  const jwksPresent = hasKey('COMMANDER_OAUTH_JWKS_URL');
+  const introspectionPresent =
+    hasKey('COMMANDER_OAUTH_INTROSPECTION_URL') || hasKey('COMMANDER_OAUTH_SERVICE_TOKEN_FILE');
+  if (jwksPresent && introspectionPresent) {
+    throw new Error('OAuth cannot combine introspection and JWKS; configure one validation path');
+  }
+
+  const resource = valueFor('COMMANDER_OAUTH_RESOURCE');
+  const authorizationServer = valueFor('COMMANDER_OAUTH_AUTHORIZATION_SERVER');
+  const plane = valueFor('COMMANDER_OAUTH_PLANE');
+  const jwksUrl = valueFor('COMMANDER_OAUTH_JWKS_URL');
+
+  if (jwksPresent) {
+    if (!jwksUrl || !resource || !authorizationServer || !plane) {
+      throw new Error(
+        'OAuth JWKS requires an explicit URL, resource, authorization server and plane'
+      );
+    }
+    validateHttpsUrl(jwksUrl, 'COMMANDER_OAUTH_JWKS_URL');
+    validateHttpsUrl(resource, 'COMMANDER_OAUTH_RESOURCE');
+    validateHttpsUrl(authorizationServer, 'COMMANDER_OAUTH_AUTHORIZATION_SERVER');
+    if (!oauthPlanePattern.test(plane)) {
+      throw new Error('configured COMMANDER_OAUTH_PLANE is invalid');
+    }
+    validateJwksCacheMs();
+    return true;
+  }
+
+  if (
+    !introspectionPresent &&
+    (hasKey('COMMANDER_OAUTH_RESOURCE') || hasKey('COMMANDER_OAUTH_PLANE'))
+  ) {
+    throw new Error(
+      'OAuth requires COMMANDER_OAUTH_JWKS_URL or introspection credentials alongside resource and plane'
+    );
+  }
+  if (hasKey('COMMANDER_OAUTH_AUTHORIZATION_SERVER')) {
+    validateHttpsUrl(authorizationServer, 'COMMANDER_OAUTH_AUTHORIZATION_SERVER');
+  }
+  if (hasKey('COMMANDER_OAUTH_RESOURCE')) {
+    validateHttpsUrl(resource, 'COMMANDER_OAUTH_RESOURCE');
+  }
+  if (hasKey('COMMANDER_OAUTH_PLANE') && !oauthPlanePattern.test(plane)) {
+    throw new Error('configured COMMANDER_OAUTH_PLANE is invalid');
+  }
+  validateJwksCacheMs();
+  return false;
 }
 function expandHome(value) {
   if (value === '$HOME') return home;
@@ -67,6 +146,8 @@ if (!existing) {
   source = ledgerId ? 'ledger' : 'generated';
 }
 
+const oauthJwksConfigured = validateOAuthEnv();
+
 const body = `${lines.join('\n')}\n`;
 if (body !== original) {
   const dir = path.dirname(file);
@@ -81,5 +162,6 @@ if (body !== original) {
   fs.renameSync(tmp, file);
   fs.chmodSync(file, 0o600);
 }
-console.log(`device_identity_source=${source}`);
-console.log(`jobs_dir_added=${jobsAdded}`);
+process.stdout.write(`device_identity_source=${source}\n`);
+process.stdout.write(`jobs_dir_added=${jobsAdded}\n`);
+process.stdout.write(`oauth_jwks_configured=${oauthJwksConfigured}\n`);
