@@ -145,9 +145,19 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
   const stageHelper = fs.readFileSync('scripts/ci/stage-release-artifacts.sh', 'utf8');
   assert.match(workflow, /RELEASE_TARGETS: x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu/);
   assert.match(stageHelper, /-eq \$\{#targets\[@\]\}/);
-  const stage = workflow.slice(workflow.indexOf('\n  stage:'), workflow.indexOf('\n  attest:'));
-  const attest = workflow.slice(workflow.indexOf('\n  attest:'), workflow.indexOf('\n  publish:'));
-  const publish = workflow.slice(workflow.indexOf('\n  publish:'));
+  const stageStart = workflow.indexOf('\n  stage:');
+  const attestStart = workflow.indexOf('\n  attest:');
+  const publishStart = workflow.indexOf('\n  publish:');
+  assert.notEqual(stageStart, -1, 'stage job header must exist');
+  assert.notEqual(attestStart, -1, 'attest job header must exist');
+  assert.notEqual(publishStart, -1, 'publish job header must exist');
+  assert.ok(
+    stageStart < attestStart && attestStart < publishStart,
+    'stage, attest, and publish jobs must appear in order'
+  );
+  const stage = workflow.slice(stageStart, attestStart);
+  const attest = workflow.slice(attestStart, publishStart);
+  const publish = workflow.slice(publishStart);
   assert.match(attest, /id-token: write\n\s+attestations: write/);
   assert.match(
     stage,
@@ -155,12 +165,12 @@ test('release workflow cross-builds aarch64 with pinned zig and publishes every 
     'the trusted stager installs the repository-pinned gh CLI before release commands'
   );
   assert.match(
-    workflow.slice(workflow.indexOf('\n  stage:')),
+    workflow.slice(stageStart),
     /stage-release-draft\.mjs[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*actions\/attest-build-provenance@[0-9a-f]{40} # v\d[\s\S]*gh attestation verify[\s\S]*updateRelease\(\{ \.\.\.id, draft: false \}\)/,
     'release stays a draft until both tarball and image attestations are generated and verified'
   );
   assert.doesNotMatch(
-    workflow.slice(0, workflow.indexOf('\n  attest:')),
+    workflow.slice(0, attestStart),
     /id-token: write/,
     'build and stage jobs never mint OIDC tokens'
   );

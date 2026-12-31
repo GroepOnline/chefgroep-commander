@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -405,5 +406,85 @@ test('stage draft reuse creates once, retries idempotently, and fails closed on 
         cwd: traversalRoot,
       }),
     /Artifact path escapes dist directory/
+  );
+});
+
+test('try-reuse-image slurps paginated gh api output across >100 releases', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-reuse-paginated-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const binDir = path.join(root, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
+
+  const tag = 'v0.3.11';
+  const sourceSha = '1'.repeat(40);
+  const digest = 'sha256:' + 'a'.repeat(64);
+  const repo = 'GroepOnline/chefgroep-commander';
+  const imageMeta = JSON.stringify({
+    image: `ghcr.io/${repo.toLowerCase()}`,
+    tag,
+    source_sha: sourceSha,
+    digest,
+  });
+
+  const page1 = JSON.stringify([{ id: 1, tag_name: 'v0.1.0', draft: false }]);
+  const page2 = JSON.stringify([
+    {
+      id: 101,
+      tag_name: tag,
+      draft: true,
+      prerelease: false,
+      target_commitish: sourceSha,
+      author: { login: 'github-actions[bot]' },
+      assets: [{ id: 555, name: 'release-image.json', state: 'uploaded' }],
+    },
+  ]);
+
+  fs.writeFileSync(
+    path.join(binDir, 'gh'),
+    `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$*" == *"releases/assets/555"* ]]; then
+  printf '%s' '${imageMeta}'
+  exit 0
+fi
+if [[ "$*" == *"--paginate"* ]]; then
+  if [[ "$*" == *"--slurp"* ]]; then
+    printf '[%s,%s]' '${page1}' '${page2}'
+  else
+    printf '%s%s' '${page1}' '${page2}'
+  fi
+  exit 0
+fi
+exit 1
+`,
+    { mode: 0o755 }
+  );
+  fs.writeFileSync(
+    path.join(binDir, 'docker'),
+    `#!/usr/bin/env bash
+set -euo pipefail
+[[ "$1" == "manifest" && "$2" == "inspect" && "$3" == "ghcr.io/${repo.toLowerCase()}@${digest}" ]]
+`,
+    { mode: 0o755 }
+  );
+
+  const scriptPath = path.resolve('scripts/ci/stage-release-artifacts.sh');
+  const res = spawnSync('bash', [scriptPath, 'try-reuse-image'], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 5000,
+    env: {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH || ''}`,
+      GITHUB_REPOSITORY: repo,
+      TAG: tag,
+      SOURCE_SHA: sourceSha,
+    },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.deepEqual(
+    JSON.parse(fs.readFileSync(path.join(root, 'dist/release-image.json'), 'utf8')),
+    JSON.parse(imageMeta)
   );
 });

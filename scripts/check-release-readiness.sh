@@ -62,7 +62,7 @@ if git show-ref --verify --quiet "refs/tags/$TAG"; then
         .github/workflows/release-publication-probe.yml|.github/scripts/probe-release-publication.mjs|\
         .github/ISSUE_TEMPLATE/*|.github/pull_request_template.md|.gitignore|README.md|\
         STRATEGY.md|deploy/ci-runners/README.md|.compound-engineering/artifacts/*|\
-        .devin/*|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/ci/release-tag-ownership.mjs|scripts/ci/setup-cross-build.sh|scripts/ci/stage-release-artifacts.sh|scripts/ci/stage-release-draft.mjs|scripts/publish-release-images.sh) ;;
+        .devin/*|docs/*|tests/*|wiki/*|scripts/check-release-readiness.sh|scripts/ci/release-tag-ownership.mjs|scripts/publish-release-images.sh) ;;
         *)
           echo "${TAG} belongs to ${TAG_SHA}; changed product source requires a version bump before cutting" >&2
           exit 1

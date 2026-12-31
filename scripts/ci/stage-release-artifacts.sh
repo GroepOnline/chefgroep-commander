@@ -49,10 +49,10 @@ case "$mode" in
     ;;
   try-reuse-image)
     expected_image="ghcr.io/${GITHUB_REPOSITORY,,}"
-    existing_id="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | node -e '
+    existing_id="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" | node -e '
       const fs = require("node:fs");
       const [tag, sha] = process.argv.slice(1);
-      const matches = JSON.parse(fs.readFileSync(0, "utf8")).filter((r) => r.tag_name === tag);
+      const matches = JSON.parse(fs.readFileSync(0, "utf8")).flat().filter((r) => r.tag_name === tag);
       if (matches.length !== 1) process.exit(0);
       const rel = matches[0];
       if (!rel.draft || rel.prerelease || rel.target_commitish !== sha || rel.author?.login !== "github-actions[bot]") process.exit(0);

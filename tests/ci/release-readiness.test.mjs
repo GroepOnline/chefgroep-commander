@@ -23,7 +23,9 @@ test('release readiness cannot tag, publish or obtain write permissions', () => 
     path.join(root, '.github/workflows/release-artifact.yml'),
     'utf8'
   );
-  assert.match(publisher, /Gate and stage GitHub Release/);
+  const stageSection = publisher.split('\n  stage:\n')[1]?.split(/\n  [\w-]+:\n/)[0];
+  assert.ok(stageSection, 'stage job must exist in release-artifact.yml');
+  assert.match(stageSection, /Gate and stage GitHub Release/);
 });
 
 test('release readiness triggers for every version and preflight input', () => {
@@ -288,4 +290,22 @@ test('publication probe exception does not allow unrelated GitHub scripts', (t) 
   const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
   assert.equal(r.status, 1);
   assert.match(r.stderr, /version bump before cutting/);
+});
+
+test('edits to release build and staging scripts require a version bump when reusing an existing tag', (t) => {
+  for (const scriptPath of [
+    'scripts/ci/setup-cross-build.sh',
+    'scripts/ci/stage-release-artifacts.sh',
+    'scripts/ci/stage-release-draft.mjs',
+  ]) {
+    const { dir } = fixture(t);
+    git(dir, 'tag', '-a', 'v0.2.5', '-m', 'immutable source');
+    fs.mkdirSync(path.join(dir, 'scripts/ci'), { recursive: true });
+    fs.writeFileSync(path.join(dir, scriptPath), '# modified release script\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-qm', `change ${scriptPath}`);
+    const r = preflight(dir, git(dir, 'rev-parse', 'HEAD'));
+    assert.equal(r.status, 1, `${scriptPath} must trigger version-bump check`);
+    assert.match(r.stderr, /version bump before cutting/, scriptPath);
+  }
 });
