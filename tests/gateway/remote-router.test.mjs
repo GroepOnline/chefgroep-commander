@@ -139,6 +139,21 @@ test('remote router rejects unsupported configured MCP protocol versions', () =>
   );
 });
 
+function trackSetTimeoutDelays() {
+  const delays = [];
+  const original = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, delay, ...args) => {
+    delays.push(delay);
+    return original(fn, delay, ...args);
+  };
+  return {
+    delays,
+    restore: () => {
+      globalThis.setTimeout = original;
+    },
+  };
+}
+
 function jsonResponse(body, { status = 200, sessionId = null } = {}) {
   const headers = { 'content-type': 'application/json' };
   if (sessionId) headers['mcp-session-id'] = sessionId;
@@ -544,6 +559,110 @@ test('remote router accepts wildcard service inventory grants for matching actio
   });
   assert.equal(result.result.routed, true);
   assert.equal(call, 3);
+});
+
+test('forward abort uses constructor timeoutMs by default', async () => {
+  const { delays, restore } = trackSetTimeoutDelays();
+  try {
+    let call = 0;
+    const fakeFetch = async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'remote-session-1' }
+        );
+      }
+      if (call === 2) return new Response(null, { status: 202 });
+      return jsonResponse({ jsonrpc: '2.0', id: 42, result: { routed: true } });
+    };
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: fakeFetch,
+      timeoutMs: 15_000,
+    });
+    await router.forward('dev_remote', {
+      jsonrpc: '2.0',
+      id: 42,
+      method: 'tools/call',
+      params: { name: 'machine.run', arguments: { device_id: 'dev_remote', command: 'true' } },
+    });
+    assert.deepEqual(delays, [15_000, 15_000, 15_000]);
+  } finally {
+    restore();
+  }
+});
+
+test('forward accepts per-call timeoutMs override for screenshot tool posts', async () => {
+  const { delays, restore } = trackSetTimeoutDelays();
+  try {
+    let call = 0;
+    const fakeFetch = async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'remote-session-1' }
+        );
+      }
+      if (call === 2) return new Response(null, { status: 202 });
+      return jsonResponse({ jsonrpc: '2.0', id: 99, result: { routed: true } });
+    };
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: fakeFetch,
+      timeoutMs: 15_000,
+    });
+    await router.forward(
+      'dev_remote',
+      {
+        jsonrpc: '2.0',
+        id: 99,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: { device_id: 'dev_remote' } },
+      },
+      { timeoutMs: 40_000 }
+    );
+    assert.deepEqual(delays, [15_000, 15_000, 40_000]);
+  } finally {
+    restore();
+  }
+});
+
+test('initialize hop keeps constructor timeout when forward override is set', async () => {
+  const { delays, restore } = trackSetTimeoutDelays();
+  try {
+    let call = 0;
+    const fakeFetch = async () => {
+      call += 1;
+      if (call === 1) {
+        return jsonResponse(
+          { jsonrpc: '2.0', id: 'route-init-dev_remote', result: {} },
+          { sessionId: 'remote-session-1' }
+        );
+      }
+      if (call === 2) return new Response(null, { status: 202 });
+      return jsonResponse({ jsonrpc: '2.0', id: 1, result: { routed: true } });
+    };
+    const router = new RemoteDeviceRouter({
+      routes: { dev_remote: 'https://remote.tailnet.example' },
+      fetchImpl: fakeFetch,
+      timeoutMs: 15_000,
+    });
+    await router.forward(
+      'dev_remote',
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'machine.screenshot', arguments: {} },
+      },
+      { timeoutMs: 40_000 }
+    );
+    assert.deepEqual(delays, [15_000, 15_000, 40_000]);
+  } finally {
+    restore();
+  }
 });
 
 test('remote router initializes MCP once and preserves tool call identity', async () => {
