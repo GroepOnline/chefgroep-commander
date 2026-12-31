@@ -2036,16 +2036,21 @@ export class JobSupervisor {
   dispose() {
     this.forgetLiveJobs({ kill: true });
     // forgetLiveJobs records the terminal supervisor_dispose state before
-    // killing children. Late close/error events must not write persistence
-    // after disposal, because the owner may immediately tear down persistDir.
-    this.runtimeLedger = null;
-    if (this._ownsAuditStore && this.auditStore) {
-      try {
-        this.auditStore.close();
-      } catch {
-        // already closed
+    // killing children. Drain queued ledger writes synchronously and close the
+    // adapter so late close/error events or background flushes never touch
+    // persistDir after disposal.
+    try {
+      this.runtimeLedger?.flushSync?.({ close: true });
+    } finally {
+      this.runtimeLedger = null;
+      if (this._ownsAuditStore && this.auditStore) {
+        try {
+          this.auditStore.close();
+        } catch {
+          // already closed
+        }
+        this.auditStore = null;
       }
-      this.auditStore = null;
     }
   }
 }

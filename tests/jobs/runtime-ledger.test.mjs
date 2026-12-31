@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { Policy } from '../../packages/policy/src/index.js';
 import { JobSupervisor, RuntimeLedgerAdapter } from '../../packages/jobs/src/index.js';
+import { parseRuntimeLedger } from '../../packages/jobs/src/runtime-ledger-schema.js';
 import { newId } from '../../packages/protocol/src/index.js';
 
 test('job supervisor persists native-compatible session/job runtime state', async () => {
@@ -27,6 +29,7 @@ test('job supervisor persists native-compatible session/job runtime state', asyn
       timeoutMs: 5000,
     });
     assert.equal(result.status, 'exited');
+    await supervisor.runtimeLedger.flush();
     const raw = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
     assert.equal(raw.schema_version, 1);
     assert.equal(raw.device_id, device_id);
@@ -76,6 +79,7 @@ test('cancelling a completed job preserves its terminal ledger record without pr
       false
     );
 
+    await supervisor.runtimeLedger.flush();
     const raw = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
     assert.equal(raw.jobs.find((entry) => entry.job_id === job.job_id)?.state, 'exited');
   } finally {
@@ -90,6 +94,7 @@ test('runtime ledger refuses state from another device', async () => {
   try {
     const first = new RuntimeLedgerAdapter({ device_id: 'dev_one', persistDir });
     first.recordTask({ task_id: 'task_one', status: 'running', session_id: 'ses_one' });
+    await first.flush();
     assert.throws(
       () => new RuntimeLedgerAdapter({ device_id: 'dev_two', persistDir }),
       /runtime state belongs to dev_one, not dev_two/
@@ -147,6 +152,7 @@ test('ordinary ledger writers preserve cleanup quarantine added after adapter st
           state: 'running',
           runtime_owner: 'commanderd',
         });
+        await ledger.flush();
         const file = path.join(persistDir, 'runtime.json');
         const native = JSON.parse(await fs.readFile(file, 'utf8'));
         native.jobs[0].state = 'lost';
@@ -171,8 +177,13 @@ test('ordinary ledger writers preserve cleanup quarantine added after adapter st
 
         // The caller intentionally does not reload before this ordinary write.
         mutate(ledger);
+        await ledger.flush();
         const saved = JSON.parse(await fs.readFile(file, 'utf8'));
         assert.equal(saved.jobs.find((job) => job.job_id === 'job_pending')?.cleanup_pending, true);
+        assert.equal(
+          saved.jobs.find((job) => job.job_id === 'job_pending')?.reason,
+          'native_owner_restart_cleanup_unverified'
+        );
         assert.deepEqual(
           saved.jobs.find((job) => job.job_id === 'job_added_by_native'),
           native.jobs[1]
@@ -197,6 +208,7 @@ test('cleanup_pending is an optional boolean compatible with legacy records', as
   try {
     const ledger = new RuntimeLedgerAdapter({ device_id: 'dev_marker', persistDir });
     ledger.recordJob({ job_id: 'job_marker', session_id: 'ses_marker', state: 'lost' });
+    await ledger.flush();
     const file = path.join(persistDir, 'runtime.json');
     const value = JSON.parse(await fs.readFile(file, 'utf8'));
     assert.equal(Object.hasOwn(value.jobs[0], 'cleanup_pending'), false);
@@ -228,13 +240,12 @@ test('a stale ledger writer cannot overwrite newly corrupt persistence', async (
   try {
     const ledger = new RuntimeLedgerAdapter({ device_id: 'dev_stale', persistDir });
     ledger.recordSession({ session_id: 'ses_before', cwd: '/tmp', status: 'open' });
+    await ledger.flush();
     const file = path.join(persistDir, 'runtime.json');
     const invalid = '{incomplete native ledger';
     await fs.writeFile(file, invalid);
-    assert.throws(
-      () => ledger.recordSession({ session_id: 'ses_after', cwd: '/tmp', status: 'open' }),
-      /runtime ledger is corrupt/
-    );
+    ledger.recordSession({ session_id: 'ses_after', cwd: '/tmp', status: 'open' });
+    await assert.rejects(() => ledger.flush(), /runtime ledger is corrupt/);
     assert.equal(await fs.readFile(file, 'utf8'), invalid);
   } finally {
     await fs.rm(persistDir, { recursive: true, force: true });
@@ -249,7 +260,142 @@ test('recordTask fails closed without session_id instead of writing schema-inval
       () => ledger.recordTask({ task_id: 'task_missing_session', status: 'running' }),
       /session_id/
     );
+    await ledger.flush();
     assert.doesNotThrow(() => new RuntimeLedgerAdapter({ device_id: 'dev_task', persistDir }));
+  } finally {
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('coalesced async flushes prune oldest terminal records while retaining running and cleanup_pending entries', async () => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-prune-'));
+  try {
+    const ledger = new RuntimeLedgerAdapter({
+      device_id: 'dev_prune',
+      persistDir,
+      maxTerminalPerCollection: 3,
+    });
+
+    // Protected records recorded first (oldest timestamps)
+    ledger.recordSession({ session_id: 'ses_open', cwd: '/tmp', status: 'open' });
+    ledger.recordJob({ job_id: 'job_running', session_id: 'ses_open', state: 'running' });
+    ledger.recordJob({
+      job_id: 'job_quarantined',
+      session_id: 'ses_open',
+      state: 'lost',
+      cleanup_pending: true,
+    });
+    ledger.recordTask({ task_id: 'task_running', session_id: 'ses_open', status: 'running' });
+
+    // Terminal records exceeding the retention cap of 3
+    for (let i = 0; i < 6; i += 1) {
+      ledger.recordSession({ session_id: `ses_term_${i}`, cwd: '/tmp', status: 'exited' });
+      ledger.recordJob({
+        job_id: `job_term_${i}`,
+        session_id: 'ses_open',
+        state: i % 2 === 0 ? 'exited' : 'failed',
+      });
+      ledger.recordTask({
+        task_id: `task_term_${i}`,
+        session_id: 'ses_open',
+        status: i % 2 === 0 ? 'done' : 'rejected',
+      });
+    }
+
+    await ledger.flush();
+    const raw = await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8');
+    const saved = parseRuntimeLedger(raw, 'dev_prune');
+
+    assert.deepEqual(
+      saved.sessions.map((s) => s.session_id),
+      ['ses_open', 'ses_term_3', 'ses_term_4', 'ses_term_5']
+    );
+    assert.deepEqual(
+      saved.jobs.map((j) => j.job_id),
+      ['job_running', 'job_quarantined', 'job_term_3', 'job_term_4', 'job_term_5']
+    );
+    assert.equal(
+      saved.jobs.find((j) => j.job_id === 'job_quarantined')?.cleanup_pending,
+      true
+    );
+    assert.deepEqual(
+      saved.tasks.map((t) => t.task_id),
+      ['task_running', 'task_term_3', 'task_term_4', 'task_term_5']
+    );
+  } finally {
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('JobSupervisor.dispose() synchronously flushes pending supervisor_dispose state and leaves no background writes', async () => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-dispose-'));
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-dispose-cwd-'));
+  const device_id = newId('dev');
+  const ledgerErrors = [];
+  const runtimeLedger = new RuntimeLedgerAdapter({
+    device_id,
+    persistDir,
+    onError: (err) => ledgerErrors.push(err),
+  });
+  const supervisor = new JobSupervisor({
+    device_id,
+    host: 'test',
+    persistDir,
+    runtimeLedger,
+    policy: Policy.trusted({ capabilities: ['process.shell'] }),
+  });
+  try {
+    const session = supervisor.openSession({ device_id, cwd });
+    const job = supervisor.spawnSync({
+      device_id,
+      session_id: session.session_id,
+      command: 'sleep 8',
+      wait: 'timeout',
+      timeoutMs: 5000,
+    });
+    const closed = new Promise((resolve) => job.child.once('close', resolve));
+
+    supervisor.dispose();
+
+    // Immediately persisted on disk synchronously without needing await flush()
+    const raw = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
+    const persisted = raw.jobs.find((entry) => entry.job_id === job.job_id);
+    assert.equal(persisted?.state, 'cancelled');
+    assert.equal(persisted?.reason, 'supervisor_dispose');
+
+    // Immediately tear down persistDir; no late background flush should error
+    await fs.rm(persistDir, { recursive: true, force: true });
+    await closed;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    assert.deepEqual(ledgerErrors, []);
+  } finally {
+    await fs.rm(persistDir, { recursive: true, force: true });
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('recordJob does not call synchronous fs.fsyncSync on the hot path', async (t) => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-nofsync-'));
+  try {
+    const ledger = new RuntimeLedgerAdapter({ device_id: 'dev_hotpath', persistDir });
+    const fsyncSpy = t.mock.method(fsSync, 'fsyncSync', () => {
+      throw new Error('fs.fsyncSync must not run synchronously during recordJob');
+    });
+
+    for (let i = 0; i < 20; i += 1) {
+      ledger.recordJob({
+        job_id: `job_hot_${i}`,
+        session_id: 'ses_hot',
+        state: i % 2 === 0 ? 'running' : 'exited',
+      });
+    }
+    assert.equal(fsyncSpy.mock.callCount(), 0);
+
+    await ledger.flush();
+    assert.equal(fsyncSpy.mock.callCount(), 0);
+
+    const saved = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
+    assert.equal(saved.jobs.length, 20);
   } finally {
     await fs.rm(persistDir, { recursive: true, force: true });
   }
