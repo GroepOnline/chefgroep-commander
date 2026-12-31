@@ -107,10 +107,14 @@ with tempfile.TemporaryDirectory() as tmp:
         res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
         assert res.returncode == 1 and needle in res.stderr, (needle, res.stderr)
 
-    # 2b. Echoed / non-executing staged hygiene mentions must fail while real invocations pass
+    # 2b. Echoed, non-executing, or conditional staged hygiene mentions must fail while real invocations pass
     for bogus in (
         'echo "check_ci_parity_hygiene.py --staged"',
         "python3 scripts/check_ci_parity_hygiene.py --staged || true",
+        "if false; then\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nfi",
+        "if false; then python3 scripts/check_ci_parity_hygiene.py --staged; fi",
+        "if true; then\\n  echo ok\\nelif false; then\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nelse\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nfi",
+        'case "\${SKIP:-}" in\\n  "")\\n    python3 scripts/check_ci_parity_hygiene.py --staged\\n    ;;\\nesac',
     ):
         (repo2 / ".githooks" / "pre-commit").write_text(
             orig.replace("python3 scripts/check_ci_parity_hygiene.py --staged", bogus),
@@ -121,6 +125,22 @@ with tempfile.TemporaryDirectory() as tmp:
         (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
         res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
         assert res.returncode == 1 and "check_ci_parity_hygiene.py --staged" in res.stderr, (bogus, res.stderr)
+
+    # Unconditional staged hygiene invocation after closed if/case blocks must still pass
+    after_cond = (
+        'if false; then\\n  echo skip\\nfi\\n'
+        'case "\${MODE:-}" in\\n  x) echo x ;;\\nesac\\n'
+        "python3 scripts/check_ci_parity_hygiene.py --staged"
+    )
+    (repo2 / ".githooks" / "pre-commit").write_text(
+        orig.replace("python3 scripts/check_ci_parity_hygiene.py --staged", after_cond),
+        encoding="utf-8",
+    )
+    kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
+    kit["managed_files"][".githooks/pre-commit"] = sha256_lf(repo2 / ".githooks" / "pre-commit")
+    (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
+    res_ok = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
+    assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
 
     # 2c. check_ci_parity_hygiene.py --tracked still reads working-tree files when GIT_INDEX_FILE is set
     import os

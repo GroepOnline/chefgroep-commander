@@ -1355,7 +1355,7 @@ def _split_shell_commands_with_ops(line: str) -> list[tuple[list[str], str | Non
     ops: list[str] = []
     current: list[str] = []
     for tok in raw_tokens:
-        if tok not in (";", "&&", "||", "&", "|"):
+        if tok not in (";", ";;", ";&", ";;&", "&&", "||", "&", "|"):
             current.append(tok)
             continue
         if current:
@@ -1513,16 +1513,56 @@ def _cmd_enforced(
     return errexit
 
 
+def _consume_cond_keywords(
+    cmd: list[str],
+    if_depth: int,
+    case_depth: int,
+) -> tuple[list[str], int, int, bool]:
+    """Update if/case nesting depths for leading shell keywords and return (rest, if_depth, case_depth, is_cond)."""
+    idx = 0
+    is_cond = if_depth > 0 or case_depth > 0
+    while idx < len(cmd):
+        tok = cmd[idx]
+        if tok == "if":
+            if_depth += 1
+            is_cond = True
+            idx += 1
+        elif tok == "case":
+            case_depth += 1
+            is_cond = True
+            idx += 1
+        elif tok in ("then", "elif", "else"):
+            is_cond = True
+            idx += 1
+        elif tok == "fi":
+            if_depth = max(0, if_depth - 1)
+            is_cond = True
+            idx += 1
+        elif tok == "esac":
+            case_depth = max(0, case_depth - 1)
+            is_cond = True
+            idx += 1
+        else:
+            break
+    return cmd[idx:], if_depth, case_depth, is_cond
+
+
 def _invokes_enforced_cmd(text: str, matcher: Callable[[list[str]], bool]) -> bool:
     lines = text.splitlines()
     errexit = _shebang_sets_errexit(lines[0]) if lines else False
+    if_depth = 0
+    case_depth = 0
     for line in lines:
         active = _strip_shell_comment(line).strip()
         if not active:
             continue
         items = _split_shell_commands_with_ops(active)
         for idx, (cmd, _prev_op, _next_op) in enumerate(items):
-            errexit = _update_errexit(cmd, errexit)
+            rest, if_depth, case_depth, is_cond = _consume_cond_keywords(cmd, if_depth, case_depth)
+            if is_cond:
+                errexit = errexit and _update_errexit(rest, errexit)
+                continue
+            errexit = _update_errexit(rest, errexit)
             if _cmd_enforced(items, idx, errexit, matcher):
                 return True
     return False
