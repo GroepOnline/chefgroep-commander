@@ -9,7 +9,7 @@ import { requireDeviceAddress } from './address.mjs';
 import { createGraphRuntime } from '../../graph/src/index.js';
 import { bearerAuthorized, configuredBearerToken } from './auth.mjs';
 import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp-version.mjs';
-import { executeMcpBatch, normalizeBatchConcurrency } from './mcp-batch.mjs';
+import { createKeyedSerializer, executeMcpBatch, normalizeBatchConcurrency } from './mcp-batch.mjs';
 import { createMcpSessionStore } from './mcp-session-store.mjs';
 import {
   createOAuthAuthenticator,
@@ -1063,6 +1063,7 @@ export function createGateway(options) {
       ? options.maxMcpSessions
       : DEFAULT_MAX_MCP_SESSIONS;
   const batchConcurrency = normalizeBatchConcurrency(options.batchConcurrency);
+  const idempotencyLock = createKeyedSerializer();
   const sessionNow = typeof options.now === 'function' ? options.now : Date.now;
   const sessionStore = createMcpSessionStore({
     ttlMs: mcpSessionTtlMs,
@@ -2634,9 +2635,10 @@ export function createGateway(options) {
       initializeMessage,
       concurrency: batchConcurrency,
       processItem: processRpc,
-      onUnexpectedError: (item) => {
+      keySerializer: idempotencyLock,
+      identity,
+      onUnexpectedError: () => {
         observability.captureError('gateway_rpc');
-        return jsonRpcError(validRequestId(item?.id) ? item.id : null, -32603, 'Internal error');
       },
     });
 
