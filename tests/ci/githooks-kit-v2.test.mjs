@@ -24,11 +24,12 @@ function cleanGitEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
-test('githooks-kit v2.0.0 manifest wires parity hygiene and Linear linkage scripts', () => {
+test('githooks-kit v2.1.0 manifest wires parity hygiene, Linear linkage, and workflow policy scripts', () => {
   const kit = JSON.parse(fs.readFileSync(path.join(ROOT, '.githooks/kit.json'), 'utf8'));
-  assert.equal(kit.version, '2.0.0');
+  assert.equal(kit.version, '2.1.0');
   assert.ok(kit.managed_files['scripts/check_ci_parity_hygiene.py']);
   assert.ok(kit.managed_files['scripts/check-linear-linkage-local.sh']);
+  assert.ok(kit.managed_files['scripts/lint_workflow_policy.py']);
 
   const prePush = fs.readFileSync(path.join(ROOT, '.githooks/pre-push'), 'utf8');
   const linearIdx = prePush.indexOf('scripts/check-linear-linkage-local.sh');
@@ -39,6 +40,10 @@ test('githooks-kit v2.0.0 manifest wires parity hygiene and Linear linkage scrip
   const ciLocal = fs.readFileSync(path.join(ROOT, 'scripts/ci-local.sh'), 'utf8');
   const tokenIdx = ciLocal.indexOf('check_staged_token_limits.py --tracked');
   const hygieneIdx = ciLocal.indexOf('check_ci_parity_hygiene.py --tracked');
+  assert.ok(
+    ciLocal.includes('lint_workflow_policy.py --check'),
+    'ci-local.sh must run scripts/lint_workflow_policy.py --check'
+  );
   assert.ok(
     hygieneIdx > tokenIdx,
     'ci-local.sh must run check_ci_parity_hygiene.py --tracked after token limits'
@@ -56,6 +61,10 @@ test('githooks-kit v2.0.0 manifest wires parity hygiene and Linear linkage scrip
   assert.ok(
     wfHygieneIdx > wfTokenIdx,
     'ci.yml must run check_ci_parity_hygiene.py --tracked after token limits'
+  );
+  assert.ok(
+    ciWorkflow.includes('python3 scripts/lint_workflow_policy.py --check'),
+    'ci.yml must run python3 scripts/lint_workflow_policy.py --check'
   );
 });
 
