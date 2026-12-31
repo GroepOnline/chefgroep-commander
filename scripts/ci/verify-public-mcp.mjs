@@ -42,9 +42,24 @@ async function getJson(fetchImpl, url, init = {}) {
 const INTERNAL_READ = 'internal-read-discovery';
 const INTERNAL_RESOURCE = 'https://commander.chefgroep.online/mcp';
 const INTERNAL_ISSUER = 'https://auth.chefgroep.online';
+export const TRUSTED_CORS_ORIGINS = Object.freeze([
+  'https://chatgpt.com',
+  'https://claude.ai',
+  'https://gemini.google.com',
+  'https://aistudio.google.com',
+]);
+const UNTRUSTED_CORS_ORIGIN = 'https://evil.example';
 
 function hasScope(data, scope) {
   return Array.isArray(data?.scopes_supported) && data.scopes_supported.includes(scope);
+}
+
+function hasVaryOrigin(varyHeader) {
+  if (typeof varyHeader !== 'string' || !varyHeader.trim()) return false;
+  return varyHeader
+    .split(',')
+    .map((token) => token.trim().toLowerCase())
+    .includes('origin');
 }
 
 function expectMetadata(data, resource, authorizationServer, requireExecute) {
@@ -55,14 +70,90 @@ function expectMetadata(data, resource, authorizationServer, requireExecute) {
   assert.ok(data.bearer_methods_supported.includes('header'), 'bearer header method missing');
 }
 
+function expectAnonymousChallenge(response, discoveryHref, method) {
+  assert.equal(response.status, 401, `anonymous ${method} /mcp must be rejected`);
+  const challenge = response.headers.get('www-authenticate') ?? '';
+  assert.ok(challenge.startsWith('Bearer '), `WWW-Authenticate Bearer missing on ${method} /mcp`);
+  assert.ok(
+    challenge.includes(`resource_metadata="${discoveryHref}"`),
+    `Bearer challenge on ${method} /mcp must advertise exact protected resource metadata`
+  );
+  assert.ok(
+    hasVaryOrigin(response.headers.get('vary')),
+    `Vary: Origin missing on anonymous ${method} /mcp`
+  );
+  assert.equal(
+    response.headers.get('access-control-allow-origin'),
+    null,
+    `Access-Control-Allow-Origin must be omitted on ${method} /mcp without Origin`
+  );
+}
+
+async function verifyCorsPreflight(fetchImpl, resource, origin) {
+  const allowedOrigins = [...new Set([...TRUSTED_CORS_ORIGINS, origin])];
+  for (const allowedOrigin of allowedOrigins) {
+    const response = await fetchImpl(resource, {
+      method: 'OPTIONS',
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      headers: { Origin: allowedOrigin },
+    });
+    assert.equal(response.status, 204, `OPTIONS /mcp must return 204 for ${allowedOrigin}`);
+    assert.equal(
+      response.headers.get('access-control-allow-origin'),
+      allowedOrigin,
+      `OPTIONS /mcp must echo Access-Control-Allow-Origin for ${allowedOrigin}`
+    );
+    assert.ok(
+      hasVaryOrigin(response.headers.get('vary')),
+      `OPTIONS /mcp must include Vary: Origin for ${allowedOrigin}`
+    );
+  }
+
+  const untrusted = await fetchImpl(resource, {
+    method: 'OPTIONS',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+    headers: { Origin: UNTRUSTED_CORS_ORIGIN },
+  });
+  assert.equal(
+    untrusted.status,
+    403,
+    `OPTIONS /mcp must return 403 for untrusted origin ${UNTRUSTED_CORS_ORIGIN}`
+  );
+  assert.equal(
+    untrusted.headers.get('access-control-allow-origin'),
+    null,
+    'OPTIONS /mcp must not emit Access-Control-Allow-Origin for untrusted origin'
+  );
+
+  const withoutOrigin = await fetchImpl(resource, {
+    method: 'OPTIONS',
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+  });
+  assert.equal(withoutOrigin.status, 204, 'OPTIONS /mcp without Origin must return 204');
+  assert.equal(
+    withoutOrigin.headers.get('access-control-allow-origin'),
+    null,
+    'OPTIONS /mcp without Origin must omit Access-Control-Allow-Origin'
+  );
+  assert.ok(
+    hasVaryOrigin(withoutOrigin.headers.get('vary')),
+    'OPTIONS /mcp without Origin must include Vary: Origin'
+  );
+}
+
 export async function verifyPublicMcp({
   url,
   fetchImpl = fetch,
   bearer = null,
   profile = 'default',
+  allowEdgeRestrictedHealthz = undefined,
 }) {
   assert.ok(['default', INTERNAL_READ].includes(profile), 'unknown verification profile');
   const internalRead = profile === INTERNAL_READ;
+  const tolerateEdgeHealthz403 = allowEdgeRestrictedHealthz ?? internalRead;
   if (internalRead) {
     assert.equal(url, INTERNAL_RESOURCE, 'expected exact internal Commander resource');
     assert.equal(bearer, null, 'internal discovery does not accept credentials');
@@ -75,15 +166,18 @@ export async function verifyPublicMcp({
     fetchImpl,
     new URL('/healthz', origin)
   );
-  assert.equal(healthResponse.status, 200, 'gateway health must be HTTP 200');
-  assert.equal(health?.ok, true, 'gateway unhealthy');
-  assert.equal(health?.auth_required, true, 'public MCP must require authentication');
-  if (internalRead)
-    assert.equal(
-      health.service,
-      'chefgroep-commander-gateway',
-      'expected Commander gateway identity'
-    );
+  const healthEdgeRestricted = tolerateEdgeHealthz403 && healthResponse.status === 403;
+  if (!healthEdgeRestricted) {
+    assert.equal(healthResponse.status, 200, 'gateway health must be HTTP 200');
+    assert.equal(health?.ok, true, 'gateway unhealthy');
+    assert.equal(health?.auth_required, true, 'public MCP must require authentication');
+    if (internalRead)
+      assert.equal(
+        health.service,
+        'chefgroep-commander-gateway',
+        'expected Commander gateway identity'
+      );
+  }
 
   const { response: metaResponse, data: metadata } = await getJson(fetchImpl, discovery);
   assert.equal(metaResponse.status, 200, 'OAuth resource discovery must be HTTP 200');
@@ -115,19 +209,19 @@ export async function verifyPublicMcp({
   if (internalRead) {
     assert.ok(hasScope(serverMeta, 'commander:read'), 'issuer read scope missing');
     for (const raw of [serverMeta.authorization_endpoint, serverMeta.token_endpoint]) {
-      const endpoint = new URL(raw);
+      const oauthEndpoint = new URL(raw);
       assert.ok(
-        endpoint.origin === INTERNAL_ISSUER &&
-          !endpoint.username &&
-          !endpoint.password &&
-          !endpoint.hash,
+        oauthEndpoint.origin === INTERNAL_ISSUER &&
+          !oauthEndpoint.username &&
+          !oauthEndpoint.password &&
+          !oauthEndpoint.hash,
         'expected internal OAuth endpoints'
       );
     }
   }
   assert.ok(serverMeta.code_challenge_methods_supported?.includes('S256'), 'PKCE S256 required');
 
-  const { response: unauthorized } = await getJson(fetchImpl, resource, {
+  const { response: unauthorizedPost } = await getJson(fetchImpl, resource, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -135,22 +229,28 @@ export async function verifyPublicMcp({
     },
     body: JSON.stringify(INIT),
   });
-  assert.equal(unauthorized.status, 401, 'anonymous initialize must be rejected');
-  const challenge = unauthorized.headers.get('www-authenticate') ?? '';
-  assert.ok(challenge.startsWith('Bearer '), 'WWW-Authenticate Bearer missing');
-  assert.ok(
-    challenge.includes(`resource_metadata="${discovery.href}"`),
-    'Bearer challenge must advertise exact protected resource metadata'
-  );
+  expectAnonymousChallenge(unauthorizedPost, discovery.href, 'POST');
+
+  const { response: unauthorizedGet } = await getJson(fetchImpl, resource, {
+    method: 'GET',
+    headers: {
+      Accept: 'text/event-stream',
+    },
+  });
+  expectAnonymousChallenge(unauthorizedGet, discovery.href, 'GET');
+
+  await verifyCorsPreflight(fetchImpl, resource, origin);
 
   const result = {
     url: resource.href,
-    gateway: health.service ?? null,
-    device_id: health.device_id ?? null,
-    remote_routes: health.remote_routes ?? null,
+    health_probe: healthEdgeRestricted ? 'edge_restricted' : 'verified',
+    gateway: healthEdgeRestricted ? null : (health.service ?? null),
+    device_id: healthEdgeRestricted ? null : (health.device_id ?? null),
+    remote_routes: healthEdgeRestricted ? null : (health.remote_routes ?? null),
     authorization_server: issuer.href.replace(/\/$/, ''),
     oauth_discovery: 'verified',
     anonymous_denial: 'verified',
+    cors_preflight: 'verified',
     ...(internalRead ? { advertised_scope: 'commander:read', client_consent: 'not_tested' } : {}),
     ...(bearer ? { authenticated_mcp: 'not_run' } : {}),
   };
