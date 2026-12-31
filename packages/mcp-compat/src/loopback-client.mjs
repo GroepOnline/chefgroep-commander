@@ -48,13 +48,63 @@ function loopbackUrl(value) {
   return url;
 }
 
+export const DEFAULT_MCP_PROTOCOL_VERSION = '2025-06-18';
+const CLOSE_DELETE_TIMEOUT_MS = 1000;
+
+function parseBoundedSse(raw, expectedId) {
+  const messages = [];
+  let dataLines = [];
+  const flush = () => {
+    if (dataLines.length === 0) return;
+    const payload = dataLines.join('\n').trim();
+    dataLines = [];
+    if (!payload) return;
+    const parsed = JSON.parse(payload);
+    if (Array.isArray(parsed)) {
+      for (const message of parsed) messages.push(message);
+    } else {
+      messages.push(parsed);
+    }
+  };
+  for (const line of raw.split(/\r\n|\n|\r/)) {
+    if (line === '') {
+      flush();
+      continue;
+    }
+    if (line.startsWith(':')) continue;
+    if (line.startsWith('data:')) {
+      const value = line.slice(5);
+      dataLines.push(value.startsWith(' ') ? value.slice(1) : value);
+    }
+  }
+  flush();
+  if (messages.length === 0) throw new SyntaxError('empty SSE stream');
+  const matched = messages.find(
+    (msg) => msg && typeof msg === 'object' && Object.hasOwn(msg, 'id') && msg.id === expectedId
+  );
+  if (matched) return matched;
+  return messages[messages.length - 1];
+}
+
 export class HttpMcpClient {
-  constructor(url, { timeoutMs = 10_000, token = process.env.COMMANDER_MCP_TOKEN } = {}) {
+  constructor(
+    url,
+    {
+      timeoutMs = 10_000,
+      token = process.env.COMMANDER_MCP_TOKEN,
+      protocolVersion = DEFAULT_MCP_PROTOCOL_VERSION,
+    } = {}
+  ) {
     this.url = loopbackUrl(url);
     this.timeoutMs = timeout(timeoutMs);
     if (token !== undefined && (typeof token !== 'string' || /[\r\n]/.test(token)))
       throw new McpClientError('http_invalid_token');
     this.token = token || null;
+    this.defaultProtocolVersion =
+      typeof protocolVersion === 'string' && /^[\x21-\x7e]{1,64}$/.test(protocolVersion)
+        ? protocolVersion
+        : DEFAULT_MCP_PROTOCOL_VERSION;
+    this.protocolVersion = this.defaultProtocolVersion;
     this.sessionId = null;
     this.id = 0;
     this.controllers = new Set();
@@ -64,7 +114,11 @@ export class HttpMcpClient {
   async request(message, { timeoutMs = this.timeoutMs } = {}) {
     if (this.closed) throw new McpClientError('http_client_closed');
     timeout(timeoutMs);
-    const headers = { 'content-type': 'application/json', accept: 'application/json' };
+    const headers = {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      'mcp-protocol-version': this.protocolVersion,
+    };
     if (this.sessionId) headers['mcp-session-id'] = this.sessionId;
     if (this.token) headers.authorization = `Bearer ${this.token}`;
     const controller = new AbortController();
@@ -89,12 +143,26 @@ export class HttpMcpClient {
           chunks.push(Buffer.from(value));
         }
       }
-      if (!response.ok) throw new McpClientError(`http_${response.status}`);
+      if (!response.ok) {
+        if (response.status === 404) this.sessionId = null;
+        throw new McpClientError(`http_${response.status}`);
+      }
       const notification = !Object.hasOwn(message, 'id');
       if (notification) return null;
+      const raw = Buffer.concat(chunks, size).toString('utf8');
+      const mediaType = (response.headers.get('content-type') || '')
+        .split(';', 1)[0]
+        .trim()
+        .toLowerCase();
       let json;
-      try { json = JSON.parse(Buffer.concat(chunks, size).toString('utf8')); }
-      catch { throw new McpClientError('http_invalid_json'); }
+      try {
+        json =
+          mediaType === 'text/event-stream'
+            ? parseBoundedSse(raw, message.id)
+            : JSON.parse(raw);
+      } catch {
+        throw new McpClientError('http_invalid_json');
+      }
       if (!json || json.jsonrpc !== '2.0' || json.id !== message.id ||
           Object.hasOwn(json, 'error') === Object.hasOwn(json, 'result'))
         throw new McpClientError('http_invalid_rpc_response');
@@ -107,7 +175,13 @@ export class HttpMcpClient {
       const session = response.headers.get('mcp-session-id');
       if (session && (session.length > 256 || !/^[\x21-\x7e]+$/.test(session)))
         throw new McpClientError('http_invalid_session');
-      if (message.method === 'initialize') this.sessionId = session;
+      if (message.method === 'initialize') {
+        this.sessionId = session;
+        const negotiated = json.result?.protocolVersion;
+        if (typeof negotiated === 'string' && /^[\x21-\x7e]{1,64}$/.test(negotiated)) {
+          this.protocolVersion = negotiated;
+        }
+      }
       return json;
     } catch (error) {
       if (controller.signal.aborted)
@@ -133,6 +207,7 @@ export class HttpMcpClient {
 
   resetSession() {
     this.sessionId = null;
+    this.protocolVersion = this.defaultProtocolVersion;
   }
 
   async reconnect() {
@@ -142,13 +217,33 @@ export class HttpMcpClient {
 
   initialize() {
     return this.call('initialize', {
-      protocolVersion: '2025-06-18', capabilities: {},
+      protocolVersion: this.defaultProtocolVersion, capabilities: {},
       clientInfo: { name: 'commander-canary-http', version: '1' },
     });
   }
 
   close() {
+    const sessionId = this.sessionId;
+    this.sessionId = null;
     this.closed = true;
     for (const controller of this.controllers) controller.abort();
+    if (!sessionId) return Promise.resolve();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), CLOSE_DELETE_TIMEOUT_MS);
+    timer.unref?.();
+    const headers = {
+      'mcp-session-id': sessionId,
+      'mcp-protocol-version': this.protocolVersion,
+    };
+    if (this.token) headers.authorization = `Bearer ${this.token}`;
+    return fetch(this.url, {
+      method: 'DELETE',
+      headers,
+      redirect: 'error',
+      signal: controller.signal,
+    })
+      .then((response) => response.body?.cancel?.())
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
   }
 }
