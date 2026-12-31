@@ -103,7 +103,7 @@ function setupPreCommitFixture(t) {
   );
   writeFile(
     path.join(dir, '.github/workflows/ci.yml'),
-    'name: CI\non: push\njobs:\n  gate:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 scripts/verify_gate.py self-test\n'
+    'name: CI\non: push\njobs:\n  gate:\n    runs-on: ubuntu-latest\n    steps:\n      - run: python3 scripts/verify_gate.py self-test\n      - run: python3 scripts/check_ci_parity_hygiene.py --tracked\n'
   );
   for (const stub of [
     '.github/scripts/pr-policy.test.mjs',
