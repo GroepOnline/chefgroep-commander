@@ -33,7 +33,7 @@ const RESOLVED = Object.freeze({
   tinypool: '2.1.2',
   undici: '7.30.1',
   vite: '8.4.5',
-  ws: '8.23.1',
+  ws: '8.23.4',
 });
 
 const bare = (version) => String(version).replace(/^(?:>=|[~^])/, '');
