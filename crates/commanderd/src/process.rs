@@ -14,6 +14,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 const DEFAULT_RING_BYTES: usize = 1024 * 1024;
 const DEFAULT_TERMINAL_HISTORY: usize = 256;
 const OUTPUT_REFRESH_CADENCE: Duration = Duration::from_millis(20);
+pub const DEFAULT_DEFERRED_SPAWN_PERSIST_GRACE: Duration = Duration::from_millis(15);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -166,6 +167,7 @@ struct NativeJob {
     notify: Arc<(Mutex<WaitState>, Condvar)>,
     exit_watcher_started: bool,
     started: Instant,
+    spawn_persist_deadline: Option<Instant>,
     state: RuntimeState,
     exit_code: Option<i32>,
     signal: Option<String>,
@@ -229,6 +231,26 @@ impl NativeProcessSupervisor {
     }
 
     pub fn spawn(&mut self, request: SpawnRequest) -> io::Result<ProcessSnapshot> {
+        self.spawn_internal(request, None)
+    }
+
+    pub fn spawn_deferred(
+        &mut self,
+        request: SpawnRequest,
+        grace_window: Duration,
+    ) -> io::Result<ProcessSnapshot> {
+        self.spawn_internal(request, Some(grace_window))
+    }
+
+    pub fn ledger_persist_count(&self) -> u64 {
+        self.ledger.persist_count()
+    }
+
+    fn spawn_internal(
+        &mut self,
+        request: SpawnRequest,
+        deferred_persist_grace: Option<Duration>,
+    ) -> io::Result<ProcessSnapshot> {
         self.ensure_fresh_work_allowed()?;
         if self.jobs.contains_key(&request.job_id)
             || self.terminal.contains_key(&request.job_id)
@@ -306,6 +328,10 @@ impl NativeProcessSupervisor {
             ));
         }
 
+        let started = Instant::now();
+        let spawn_persist_deadline = deferred_persist_grace
+            .filter(|window| !window.is_zero())
+            .and_then(|window| started.checked_add(window));
         let job = NativeJob {
             session_id: request.session_id,
             job_id: request.job_id.clone(),
@@ -316,13 +342,16 @@ impl NativeProcessSupervisor {
             readers,
             notify,
             exit_watcher_started: false,
-            started: Instant::now(),
+            started,
+            spawn_persist_deadline,
             state: RuntimeState::Running,
             exit_code: None,
             signal: None,
         };
         self.jobs.insert(request.job_id.clone(), job);
-        self.persist_job(&request.job_id, None)?;
+        if spawn_persist_deadline.is_none() {
+            self.persist_job(&request.job_id, None)?;
+        }
         self.snapshot(&request.job_id)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "spawned job missing"))
     }
@@ -398,6 +427,7 @@ impl NativeProcessSupervisor {
                     Ok(status) => {
                         job.drain_readers();
                         apply_exit_status(job, status);
+                        job.spawn_persist_deadline = None;
                         changed = true;
                     }
                     Err(error) => cleanup_error = Some(error),
@@ -582,6 +612,7 @@ impl NativeProcessSupervisor {
             if let Some(matcher) = &matcher {
                 let combined = format!("{}{}", snapshot.stdout, snapshot.stderr);
                 if matcher.is_match(&combined) {
+                    self.flush_deferred_spawn_persist(job_id)?;
                     return Ok(WaitResult {
                         snapshot,
                         wait_reason: "regex".into(),
@@ -592,6 +623,7 @@ impl NativeProcessSupervisor {
             let idle_elapsed = if policy == WaitPolicy::Idle {
                 let elapsed_idle = self.idle_for(job_id)?;
                 if elapsed_idle >= idle {
+                    self.flush_deferred_spawn_persist(job_id)?;
                     return Ok(WaitResult {
                         snapshot,
                         wait_reason: "idle".into(),
@@ -611,13 +643,23 @@ impl NativeProcessSupervisor {
                         wait_reason: "timeout".into(),
                     });
                 }
+                self.flush_deferred_spawn_persist(job_id)?;
                 return Ok(WaitResult {
                     snapshot,
                     wait_reason: "timeout".into(),
                 });
             }
 
-            let (notify, deadline) = {
+            if self
+                .jobs
+                .get(job_id)
+                .and_then(|job| job.spawn_persist_deadline)
+                .is_some_and(|persist_deadline| Instant::now() >= persist_deadline)
+            {
+                self.flush_deferred_spawn_persist(job_id)?;
+            }
+
+            let (notify, deadline, persist_deadline) = {
                 let job = self
                     .jobs
                     .get_mut(job_id)
@@ -636,12 +678,20 @@ impl NativeProcessSupervisor {
                         }
                     });
                 }
-                (Arc::clone(&job.notify), job.started.checked_add(timeout))
+                (
+                    Arc::clone(&job.notify),
+                    job.started.checked_add(timeout),
+                    job.spawn_persist_deadline,
+                )
             };
 
             let mut wait_duration = timeout.saturating_sub(elapsed);
             if let Some(elapsed_idle) = idle_elapsed {
                 wait_duration = wait_duration.min(idle.saturating_sub(elapsed_idle));
+            }
+            if let Some(persist_deadline) = persist_deadline {
+                wait_duration =
+                    wait_duration.min(persist_deadline.saturating_duration_since(Instant::now()));
             }
             if wait_duration.is_zero() {
                 continue;
@@ -847,17 +897,50 @@ impl NativeProcessSupervisor {
     // same marker path as observe_job_exit before the original error returns:
     // a caller that only sees the error must not find the job still `running`
     // with `cleanup_pending: false` and therefore treat new work as allowed.
-    fn mark_cleanup_unverified(&mut self, job_id: &str, reason: &str) -> io::Result<()> {
-        if let Some(record) = self
-            .ledger
-            .snapshot_mut()
+    fn flush_deferred_spawn_persist(&mut self, job_id: &str) -> io::Result<()> {
+        let needs_persist = self
             .jobs
-            .iter_mut()
-            .find(|record| record.job_id == job_id)
-        {
+            .get(job_id)
+            .is_some_and(|job| job.spawn_persist_deadline.is_some());
+        if needs_persist {
+            self.persist_job(job_id, None)?;
+            if let Some(job) = self.jobs.get_mut(job_id) {
+                job.spawn_persist_deadline = None;
+            }
+        }
+        Ok(())
+    }
+
+    fn mark_cleanup_unverified(&mut self, job_id: &str, reason: &str) -> io::Result<()> {
+        let existing_index = self
+            .ledger
+            .snapshot()
+            .jobs
+            .iter()
+            .position(|record| record.job_id == job_id);
+        if let Some(index) = existing_index {
+            let record = &mut self.ledger.snapshot_mut().jobs[index];
             record.cleanup_pending = true;
             record.reason = Some(reason.to_string());
             record.updated_at_ms = now_ms();
+        } else if let Some(job) = self.jobs.get(job_id) {
+            let record = JobRecord {
+                job_id: job.job_id.clone(),
+                session_id: job.session_id.clone(),
+                pid: Some(job.child.id() as i32),
+                pgid: Some(job.pgid),
+                state: job.state.clone(),
+                exit_code: job.exit_code,
+                signal: job.signal.clone(),
+                runtime_owner: Some("commanderd".to_string()),
+                cleanup_pending: true,
+                reason: Some(reason.to_string()),
+                updated_at_ms: now_ms(),
+            };
+            self.ledger.snapshot_mut().jobs.push(record);
+        }
+        if let Some(job) = self.jobs.get_mut(job_id) {
+            job.spawn_persist_deadline = None;
         }
         self.ledger.persist()
     }

@@ -444,3 +444,198 @@ fn wait_for_handles_unrepresentable_timeout_without_panicking() {
     assert_eq!(cancelled.state, RuntimeState::Cancelled);
     let _ = fs::remove_file(path);
 }
+
+#[test]
+fn deferred_spawn_fast_exit_persists_once_with_exited_state() {
+    let (mut supervisor, path) = supervisor("deferred-fast-exit");
+    let mut req = request("job_deferred_fast", "");
+    req.executable = Some("/bin/true".into());
+    supervisor
+        .spawn_deferred(req, Duration::from_millis(200))
+        .unwrap();
+    assert_eq!(
+        supervisor.ledger_persist_count(),
+        0,
+        "deferred spawn must not persist before grace window expires"
+    );
+    assert!(
+        !path.exists(),
+        "ledger file must not exist before fast exit completes"
+    );
+    supervisor.close_stdin("job_deferred_fast").unwrap();
+    let result = supervisor
+        .wait_for(
+            "job_deferred_fast",
+            WaitPolicy::Exit,
+            Duration::from_secs(2),
+            None,
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    assert_eq!(result.wait_reason, "exit");
+    assert_eq!(result.snapshot.state, RuntimeState::Exited);
+    assert_eq!(result.snapshot.exit_code, Some(0));
+    assert_eq!(
+        supervisor.ledger_persist_count(),
+        1,
+        "fast exit within grace window must persist exactly once"
+    );
+    let ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    let job = ledger
+        .snapshot()
+        .jobs
+        .iter()
+        .find(|job| job.job_id == "job_deferred_fast")
+        .unwrap();
+    assert_eq!(job.state, RuntimeState::Exited);
+    assert_eq!(job.runtime_owner.as_deref(), Some("commanderd"));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn deferred_spawn_slow_job_persists_running_after_grace_window_then_exited() {
+    let (mut supervisor, path) = supervisor("deferred-slow-exit");
+    let sentinel = env::temp_dir().join(format!(
+        "commanderd-deferred-sentinel-{}-{}",
+        std::process::id(),
+        now_ms()
+    ));
+    let _ = fs::remove_file(&sentinel);
+
+    let command = format!(
+        "while [ ! -f '{}' ]; do /bin/sleep 0.01; done",
+        sentinel.display()
+    );
+    supervisor
+        .spawn_deferred(
+            request("job_deferred_slow", &command),
+            Duration::from_millis(15),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    supervisor.close_stdin("job_deferred_slow").unwrap();
+
+    let watch_path = path.clone();
+    let watch_sentinel = sentinel.clone();
+    let watcher = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            if let Ok(ledger) = RuntimeLedger::load_or_new(&watch_path, "dev_native") {
+                if let Some(job) = ledger
+                    .snapshot()
+                    .jobs
+                    .iter()
+                    .find(|job| job.job_id == "job_deferred_slow")
+                {
+                    if job.state == RuntimeState::Running
+                        && job.runtime_owner.as_deref() == Some("commanderd")
+                    {
+                        fs::write(&watch_sentinel, b"go").unwrap();
+                        return true;
+                    }
+                }
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let _ = fs::write(&watch_sentinel, b"timeout");
+        false
+    });
+
+    let result = supervisor
+        .wait_for(
+            "job_deferred_slow",
+            WaitPolicy::Exit,
+            Duration::from_secs(5),
+            None,
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    let saw_running_on_disk = watcher.join().unwrap();
+    assert!(
+        saw_running_on_disk,
+        "slow job must persist Running record with runtime_owner=commanderd after grace window"
+    );
+    assert_eq!(result.wait_reason, "exit");
+    assert_eq!(result.snapshot.state, RuntimeState::Exited);
+    assert_eq!(result.snapshot.exit_code, Some(0));
+    assert_eq!(
+        supervisor.ledger_persist_count(),
+        2,
+        "slow job must persist Running after grace window and Exited on completion"
+    );
+    let ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    let job = ledger
+        .snapshot()
+        .jobs
+        .iter()
+        .find(|job| job.job_id == "job_deferred_slow")
+        .unwrap();
+    assert_eq!(job.state, RuntimeState::Exited);
+    let _ = fs::remove_file(sentinel);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn deferred_spawn_cleanup_failure_during_grace_window_persists_quarantine() {
+    let (mut supervisor, path) = supervisor("deferred-quarantine");
+    supervisor
+        .spawn_deferred(
+            request("job_deferred_reaped", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    let job = supervisor.jobs.get_mut("job_deferred_reaped").unwrap();
+    kill_group(job.pgid, libc::SIGKILL).unwrap();
+    job.child.wait().unwrap();
+
+    assert_eq!(
+        supervisor
+            .refresh("job_deferred_reaped")
+            .unwrap_err()
+            .raw_os_error(),
+        Some(libc::ECHILD)
+    );
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+    let reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    assert_eq!(reloaded.native_cleanup_pending_count(), 1);
+    let record = &reloaded.snapshot().jobs[0];
+    assert_eq!(record.job_id, "job_deferred_reaped");
+    assert_eq!(record.runtime_owner.as_deref(), Some("commanderd"));
+    assert!(record.cleanup_pending);
+    assert_eq!(
+        record.reason.as_deref(),
+        Some("native_child_ownership_unverified")
+    );
+    let error = supervisor
+        .spawn(request("job_after_quarantine", "true"))
+        .unwrap_err();
+    assert!(error.to_string().starts_with("native_cleanup_pending:"));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn default_spawn_persists_running_immediately_before_wait() {
+    let (mut supervisor, path) = supervisor("default-immediate-persist");
+    supervisor
+        .spawn(request("job_immediate", "/bin/sleep 30"))
+        .unwrap();
+    assert_eq!(
+        supervisor.ledger_persist_count(),
+        1,
+        "default spawn must keep immediate durable Running persistence"
+    );
+    let reloaded = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    let record = reloaded
+        .snapshot()
+        .jobs
+        .iter()
+        .find(|job| job.job_id == "job_immediate")
+        .unwrap();
+    assert_eq!(record.state, RuntimeState::Running);
+    assert_eq!(record.runtime_owner.as_deref(), Some("commanderd"));
+    let cancelled = supervisor.cancel("job_immediate").unwrap();
+    assert_eq!(cancelled.state, RuntimeState::Cancelled);
+    assert_eq!(supervisor.ledger_persist_count(), 2);
+    let _ = fs::remove_file(path);
+}
