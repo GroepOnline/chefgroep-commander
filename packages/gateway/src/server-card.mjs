@@ -1,8 +1,17 @@
 import { SUPPORTED_MCP_PROTOCOL_VERSIONS } from './mcp-version.mjs';
-import { OAUTH_SCOPES, protectedResourceMetadataPaths } from './oauth.mjs';
+import { OAUTH_SCOPES } from './oauth.mjs';
 
 export const MCP_APP_MIME_TYPE = 'text/html;profile=mcp-app';
 export const SERVER_CARD_PATH = '/.well-known/mcp/server-card.json';
+
+function stripTrailingSlashes(value) {
+  const text = String(value);
+  let end = text.length;
+  while (end > 0 && text.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === text.length ? text : text.slice(0, end);
+}
 
 export function gatewayCapabilities(appSurface) {
   return {
@@ -20,16 +29,10 @@ export function gatewayCapabilities(appSurface) {
   };
 }
 
-function buildServerCardAuthentication({
-  endpoint,
-  oauth,
-  authorizationServer,
-  bearerToken,
-  authConfigured,
-}) {
+function buildServerCardAuthentication({ oauth, bearerToken, authConfigured }) {
   if (oauth) {
     const issuer =
-      oauth.metadata?.authorization_servers?.[0] ?? oauth.authorizationServer.replace(/\/+$/, '');
+      oauth.metadata?.authorization_servers?.[0] ?? stripTrailingSlashes(oauth.authorizationServer);
     return {
       required: true,
       type: 'oauth2',
@@ -37,23 +40,7 @@ function buildServerCardAuthentication({
       issuer,
       resource: oauth.resource,
       protectedResourceMetadata: oauth.metadataUrl,
-      authorizationServerMetadata: `${issuer.replace(/\/+$/, '')}/.well-known/oauth-authorization-server`,
-      scopesSupported: [...OAUTH_SCOPES],
-      bearerMethodsSupported: ['header'],
-    };
-  }
-  if (authorizationServer) {
-    const origin = new URL(endpoint).origin;
-    const metadataPaths = protectedResourceMetadataPaths(endpoint);
-    const metadataPath = metadataPaths[metadataPaths.length - 1];
-    return {
-      required: Boolean(authConfigured),
-      type: 'oauth2',
-      protocol: 'oauth2.1',
-      issuer: authorizationServer,
-      resource: endpoint,
-      protectedResourceMetadata: `${origin}${metadataPath}`,
-      authorizationServerMetadata: `${authorizationServer.replace(/\/+$/, '')}/.well-known/oauth-authorization-server`,
+      authorizationServerMetadata: `${stripTrailingSlashes(issuer)}/.well-known/oauth-authorization-server`,
       scopesSupported: [...OAUTH_SCOPES],
       bearerMethodsSupported: ['header'],
     };
@@ -76,7 +63,6 @@ export function buildGatewayServerCard({
   releaseIdentity,
   appSurface,
   oauth,
-  authorizationServer,
   bearerToken,
   authConfigured,
 }) {
@@ -94,9 +80,7 @@ export function buildGatewayServerCard({
     supportedProtocolVersions: [...SUPPORTED_MCP_PROTOCOL_VERSIONS],
     capabilities: gatewayCapabilities(appSurface),
     authentication: buildServerCardAuthentication({
-      endpoint,
       oauth,
-      authorizationServer,
       bearerToken,
       authConfigured,
     }),
@@ -106,23 +90,14 @@ export function buildGatewayServerCard({
 export function handleServerCardRequest(
   req,
   res,
-  {
-    headers,
-    resolveEndpoint,
-    releaseIdentity,
-    appSurface,
-    oauth,
-    authorizationServer,
-    bearerToken,
-    authConfigured,
-  }
+  { headers, resolveEndpoint, releaseIdentity, appSurface, oauth, bearerToken, authConfigured }
 ) {
   if (req.method !== 'GET') {
     res.writeHead(405, {
       ...headers,
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
-      Allow: 'GET, OPTIONS',
+      Allow: 'GET',
     });
     res.end(JSON.stringify({ error: 'method not allowed' }));
     return;
@@ -149,7 +124,6 @@ export function handleServerCardRequest(
         releaseIdentity,
         appSurface,
         oauth,
-        authorizationServer,
         bearerToken,
         authConfigured,
       })

@@ -11,6 +11,7 @@ import {
   SERVER_CARD_PATH,
   buildGatewayServerCard,
   gatewayCapabilities,
+  handleServerCardRequest,
 } from '../../packages/gateway/src/server-card.mjs';
 
 const BEARER_TOKEN = 'server-card-secret-token-value';
@@ -83,7 +84,7 @@ test('buildGatewayServerCard reflects live capabilities and authentication modes
   assert.deepEqual(anonymous.capabilities, { tools: { listChanged: false } });
   assert.deepEqual(anonymous.authentication, { required: false, type: 'none' });
 
-  const withAuthServerOnly = buildGatewayServerCard({
+  const bearerWithoutOauth = buildGatewayServerCard({
     endpoint,
     releaseIdentity: { version: '1.2.3' },
     appSurface: {},
@@ -92,22 +93,87 @@ test('buildGatewayServerCard reflects live capabilities and authentication modes
     bearerToken: BEARER_TOKEN,
     authConfigured: true,
   });
-  assert.deepEqual(withAuthServerOnly.capabilities.extensions, {
+  assert.deepEqual(bearerWithoutOauth.capabilities.extensions, {
     'io.modelcontextprotocol/ui': {
       mimeTypes: ['text/html;profile=mcp-app'],
     },
   });
-  assert.deepEqual(withAuthServerOnly.authentication, {
+  assert.deepEqual(bearerWithoutOauth.authentication, {
+    required: true,
+    type: 'bearer',
+    bearerMethodsSupported: ['header'],
+  });
+
+  const authServerOnlyAnonymous = buildGatewayServerCard({
+    endpoint,
+    releaseIdentity: { version: '1.2.3' },
+    appSurface: null,
+    oauth: null,
+    authorizationServer: OAUTH_ISSUER,
+    bearerToken: null,
+    authConfigured: false,
+  });
+  assert.deepEqual(authServerOnlyAnonymous.authentication, {
+    required: false,
+    type: 'none',
+  });
+
+  const oauthWithTrailingSlashes = buildGatewayServerCard({
+    endpoint,
+    releaseIdentity: { version: '1.2.3' },
+    appSurface: {},
+    oauth: {
+      authorizationServer: `${OAUTH_ISSUER}///`,
+      resource: OAUTH_RESOURCE,
+      metadataUrl: 'https://commander.example/.well-known/oauth-protected-resource/mcp',
+    },
+    bearerToken: null,
+    authConfigured: true,
+  });
+  assert.deepEqual(oauthWithTrailingSlashes.authentication, {
     required: true,
     type: 'oauth2',
     protocol: 'oauth2.1',
     issuer: OAUTH_ISSUER,
-    resource: endpoint,
+    resource: OAUTH_RESOURCE,
     protectedResourceMetadata: 'https://commander.example/.well-known/oauth-protected-resource/mcp',
     authorizationServerMetadata: `${OAUTH_ISSUER}/.well-known/oauth-authorization-server`,
     scopesSupported: [...OAUTH_SCOPES],
     bearerMethodsSupported: ['header'],
   });
+});
+
+test('handleServerCardRequest returns 405 with Allow: GET for non-GET methods including OPTIONS', () => {
+  for (const method of ['OPTIONS', 'POST', 'HEAD']) {
+    let statusCode = null;
+    let responseHeaders = null;
+    let body = '';
+    handleServerCardRequest(
+      { method },
+      {
+        writeHead(status, headers) {
+          statusCode = status;
+          responseHeaders = headers;
+        },
+        end(chunk) {
+          body = chunk;
+        },
+      },
+      {
+        headers: { Vary: 'Origin' },
+        resolveEndpoint: () => OAUTH_RESOURCE,
+        releaseIdentity: { version: '1.2.3' },
+        appSurface: null,
+        oauth: null,
+        bearerToken: null,
+        authConfigured: false,
+      }
+    );
+    assert.equal(statusCode, 405, method);
+    assert.equal(responseHeaders.Allow, 'GET', method);
+    assert.equal(responseHeaders['Cache-Control'], 'no-store', method);
+    assert.deepEqual(JSON.parse(body), { error: 'method not allowed' });
+  }
 });
 
 test('GET /.well-known/mcp/server-card.json serves unauthenticated metadata with appUi enabled and bearer auth', async (t) => {
@@ -214,6 +280,27 @@ test('GET /.well-known/mcp/server-card.json advertises OAuth metadata without le
   });
 });
 
+test('GET /.well-known/mcp/server-card.json advertises bearer auth when authorizationServer is set without an OAuth authenticator', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-bearer-auth-server',
+    cwd: os.tmpdir(),
+    bearerToken: BEARER_TOKEN,
+    oauthAuthorizationServer: OAUTH_ISSUER,
+    appUi: true,
+  });
+  const addr = await gw.listen();
+  t.after(() => gw.close());
+
+  const res = await fetch(new URL(SERVER_CARD_PATH, addr.url));
+  assert.equal(res.status, 200);
+  const card = await res.json();
+  assert.deepEqual(card.authentication, {
+    required: true,
+    type: 'bearer',
+    bearerMethodsSupported: ['header'],
+  });
+});
+
 test('OPTIONS /.well-known/mcp/server-card.json returns 204 with CORS headers and unsupported methods return 405', async (t) => {
   const gw = createGateway({
     deviceId: 'dev-cors-card',
@@ -237,7 +324,7 @@ test('OPTIONS /.well-known/mcp/server-card.json returns 204 with CORS headers an
   for (const method of ['POST', 'PUT', 'DELETE']) {
     const res = await fetch(new URL(SERVER_CARD_PATH, addr.url), { method });
     assert.equal(res.status, 405, method);
-    assert.equal(res.headers.get('allow'), 'GET, OPTIONS', method);
+    assert.equal(res.headers.get('allow'), 'GET', method);
     assert.deepEqual(await res.json(), { error: 'method not allowed' });
   }
 });

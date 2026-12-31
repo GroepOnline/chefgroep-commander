@@ -2254,7 +2254,6 @@ export function createGateway(options) {
         releaseIdentity,
         appSurface,
         oauth,
-        authorizationServer,
         bearerToken,
         authConfigured,
       });
