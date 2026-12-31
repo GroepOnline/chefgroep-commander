@@ -89,17 +89,35 @@ test('check-linear-linkage-local.sh enforces 1GR-* branch/commit linkage and blo
   git('commit', '-q', '-m', 'chore: init');
 
   const script = path.join(ROOT, 'scripts/check-linear-linkage-local.sh');
+  const zeros = '0'.repeat(40);
+  const headSha = git('rev-parse', 'HEAD');
 
   // Branch without 1GR-* key or LINEAR-EXEMPT must fail.
   git('checkout', '-q', '-b', 'feat/no-ticket');
-  const failRes = spawnSync('bash', [script], { cwd: dir, env, encoding: 'utf8' });
+  const unlinkedRef = `refs/heads/feat/no-ticket ${headSha} refs/heads/feat/no-ticket ${zeros}\n`;
+  const failRes = spawnSync('bash', [script], { cwd: dir, env, input: unlinkedRef, encoding: 'utf8' });
   assert.equal(failRes.status, 1);
   assert.match(failRes.stderr, /missing Linear issue reference/);
+
+  // 1GR-0 must be rejected to match CI regex 1GR-[1-9][0-9]*.
+  const zeroKeyRef = `refs/heads/feat/1GR-0-zero ${headSha} refs/heads/feat/1GR-0-zero ${zeros}\n`;
+  const zeroRes = spawnSync('bash', [script], { cwd: dir, env, input: zeroKeyRef, encoding: 'utf8' });
+  assert.equal(zeroRes.status, 1);
+
+  // Remote deletions and tag pushes must pass even while checked out on an unlinked branch.
+  const deleteRef = `(delete) ${zeros} refs/heads/old ${'a'.repeat(40)}\n`;
+  const deleteRes = spawnSync('bash', [script], { cwd: dir, env, input: deleteRef, encoding: 'utf8' });
+  assert.equal(deleteRes.status, 0, deleteRes.stderr);
+
+  const tagRef = `refs/tags/v1.0.0 ${headSha} refs/tags/v1.0.0 ${zeros}\n`;
+  const tagRes = spawnSync('bash', [script], { cwd: dir, env, input: tagRef, encoding: 'utf8' });
+  assert.equal(tagRes.status, 0, tagRes.stderr);
 
   // CHEF_SKIP_LINEAR_CHECK=1 is forbidden when CI=true.
   const ciBypass = spawnSync('bash', [script], {
     cwd: dir,
     env: cleanGitEnv({ CHEF_SKIP_LINEAR_CHECK: '1', CI: 'true' }),
+    input: unlinkedRef,
     encoding: 'utf8',
   });
   assert.equal(ciBypass.status, 1);
@@ -109,12 +127,14 @@ test('check-linear-linkage-local.sh enforces 1GR-* branch/commit linkage and blo
   const localBypass = spawnSync('bash', [script], {
     cwd: dir,
     env: cleanGitEnv({ CHEF_SKIP_LINEAR_CHECK: '1' }),
+    input: unlinkedRef,
     encoding: 'utf8',
   });
   assert.equal(localBypass.status, 0, localBypass.stderr);
 
   // Branch with 1GR-* key passes.
   git('checkout', '-q', '-b', 'feat/1GR-2836-test');
-  const okRes = spawnSync('bash', [script], { cwd: dir, env, encoding: 'utf8' });
+  const linkedRef = `refs/heads/feat/1GR-2836-test ${headSha} refs/heads/feat/1GR-2836-test ${zeros}\n`;
+  const okRes = spawnSync('bash', [script], { cwd: dir, env, input: linkedRef, encoding: 'utf8' });
   assert.equal(okRes.status, 0, okRes.stderr);
 });

@@ -364,13 +364,13 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
   const { localDir, git, env, stampCurrentTree } = setupPrePushFixture(t);
 
   // Create and push a feature branch carrying a change to app.txt.
-  git('checkout', '-q', '-b', 'feat/1GR-0-latch');
+  git('checkout', '-q', '-b', 'feat/1GR-1-latch');
   writeFile(path.join(localDir, 'app.txt'), 'feature-change\n');
   git('add', 'app.txt');
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: change app');
 
-  const firstPush = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-0-latch'], {
+  const firstPush = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-1-latch'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
@@ -388,7 +388,7 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: unrelated rewrite');
 
-  const secondPush = spawnSync('git', ['push', '--force', 'origin', 'feat/1GR-0-latch'], {
+  const secondPush = spawnSync('git', ['push', '--force', 'origin', 'feat/1GR-1-latch'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
@@ -400,20 +400,20 @@ test('pre-push blocks a rewritten commit that silently drops a change from the l
 test('pre-push allows branch deletion without failing merge-integrity on all-zero local SHA', (t) => {
   const { localDir, git, env, stampCurrentTree } = setupPrePushFixture(t);
 
-  git('checkout', '-q', '-b', 'feat/1GR-0-delete-me');
+  git('checkout', '-q', '-b', 'feat/1GR-1-delete-me');
   writeFile(path.join(localDir, 'note.txt'), 'hello\n');
   git('add', 'note.txt');
   stampCurrentTree();
   git('commit', '-q', '-m', 'feat: temp branch');
 
-  const pushNew = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-0-delete-me'], {
+  const pushNew = spawnSync('git', ['push', '-u', 'origin', 'feat/1GR-1-delete-me'], {
     cwd: localDir,
     env,
     encoding: 'utf8',
   });
   assert.equal(pushNew.status, 0, `${pushNew.stdout}\n${pushNew.stderr}`);
 
-  const deletePush = spawnSync('git', ['push', 'origin', ':feat/1GR-0-delete-me'], {
+  const deletePush = spawnSync('git', ['push', 'origin', ':feat/1GR-1-delete-me'], {
     cwd: localDir,
     env,
     encoding: 'utf8',

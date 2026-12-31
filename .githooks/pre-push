@@ -26,10 +26,15 @@ PY="${CHEF_VERIFY_PYTHON:-python3}"
 }
 ref_lines="$(cat)"
 
-bash "$ROOT/scripts/check-linear-linkage-local.sh"
-printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
+if [[ -n "$ref_lines" ]]; then
+  printf '%s\n' "$ref_lines" | bash "$ROOT/scripts/check-linear-linkage-local.sh"
+  printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
+else
+  bash "$ROOT/scripts/check-linear-linkage-local.sh" </dev/null
+  "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2" </dev/null
+fi
 
-while read -r _local_ref local_sha _remote_ref remote_sha _extra; do
+while IFS=$' \t' read -r _local_ref local_sha _remote_ref remote_sha _extra; do
   [[ -n "${local_sha:-}" && -n "${remote_sha:-}" ]] || continue
   if [[ "$local_sha" =~ ^0+$ || "$remote_sha" =~ ^0+$ ]]; then
     continue
