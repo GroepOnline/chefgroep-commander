@@ -477,20 +477,31 @@ test('async flush serializes atomic rename synchronously so dispose() cannot rac
       onError: (err) => ledgerErrors.push(err),
     });
 
-    const originalRename = fs.rename;
-    const renameSpy = t.mock.method(fs, 'rename', async (src, dest) => {
-      // If _writeAtomicAsync used await fsp.rename, a synchronous dispose()
-      // interleaved here would be overwritten when originalRename completes.
-      ledger.recordJob(
-        {
-          job_id: 'job_rename_race',
-          session_id: 'ses_rename_race',
-          state: 'cancelled',
-        },
-        'supervisor_dispose'
-      );
-      ledger.dispose();
-      return originalRename.call(fs, src, dest);
+    const originalWriteFile = fs.writeFile;
+    const originalRenameSync = fsSync.renameSync;
+    const asyncRenameSpy = t.mock.method(fs, 'rename');
+    const syncRenameSpy = t.mock.method(fsSync, 'renameSync', (src, dest) =>
+      originalRenameSync.call(fsSync, src, dest)
+    );
+    let interleaved = false;
+
+    t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
+      const result = await originalWriteFile.call(fs, filePath, data, options);
+      if (!interleaved && String(filePath).includes('runtime.json.tmp-')) {
+        interleaved = true;
+        // Temp file is now written on disk; interleave dispose() right before
+        // _writeAtomicAsync reaches the generation check and fs.renameSync().
+        ledger.recordJob(
+          {
+            job_id: 'job_rename_race',
+            session_id: 'ses_rename_race',
+            state: 'cancelled',
+          },
+          'supervisor_dispose'
+        );
+        ledger.dispose();
+      }
+      return result;
     });
 
     ledger.recordJob({
@@ -500,25 +511,156 @@ test('async flush serializes atomic rename synchronously so dispose() cannot rac
     });
     await ledger.flush();
 
-    assert.equal(renameSpy.mock.callCount(), 0);
-
-    // Subsequent dispose() after the serialized rename persists the newest state cleanly.
-    ledger.recordJob(
-      {
-        job_id: 'job_rename_race',
-        session_id: 'ses_rename_race',
-        state: 'cancelled',
-      },
-      'supervisor_dispose'
-    );
-    ledger.dispose();
+    assert.equal(interleaved, true);
+    assert.equal(asyncRenameSpy.mock.callCount(), 0);
+    assert.equal(syncRenameSpy.mock.callCount(), 1);
 
     const saved = JSON.parse(await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'));
     const job = saved.jobs.find((entry) => entry.job_id === 'job_rename_race');
     assert.equal(job?.state, 'cancelled');
     assert.equal(job?.reason, 'supervisor_dispose');
     assert.deepEqual(ledgerErrors, []);
+
+    const remainingFiles = await fs.readdir(persistDir);
+    assert.deepEqual(remainingFiles, ['runtime.json']);
   } finally {
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('failed background flush automatically retries and persists restored batch without another record call', async (t) => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-retry-'));
+  const ledgerErrors = [];
+  const ledger = new RuntimeLedgerAdapter({
+    device_id: 'dev_retry',
+    persistDir,
+    retryBaseDelayMs: 15,
+    retryMaxDelayMs: 60,
+    onError: (err) => ledgerErrors.push(err),
+  });
+  try {
+    const originalWriteFile = fs.writeFile;
+    let writeAttempts = 0;
+    let resolveRetryWrite;
+    const retryWriteCompleted = new Promise((resolve) => {
+      resolveRetryWrite = resolve;
+    });
+
+    t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
+      if (String(filePath).includes('runtime.json.tmp-')) {
+        writeAttempts += 1;
+        if (writeAttempts === 1) {
+          const err = new Error('transient disk write failure');
+          err.code = 'EAGAIN';
+          throw err;
+        }
+        const result = await originalWriteFile.call(fs, filePath, data, options);
+        resolveRetryWrite();
+        return result;
+      }
+      return originalWriteFile.call(fs, filePath, data, options);
+    });
+
+    ledger.recordJob({
+      job_id: 'job_retry',
+      session_id: 'ses_retry',
+      state: 'running',
+    });
+
+    let timeoutId;
+    try {
+      await Promise.race([
+        retryWriteCompleted,
+        new Promise((_, reject) => {
+          timeoutId = setTimeout(() => reject(new Error('timed out waiting for retry flush')), 2000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeoutId);
+    }
+    // Wait for the retry flush to finish its rename and clear pending state.
+    const deadline = Date.now() + 1000;
+    let raw = null;
+    while (Date.now() < deadline) {
+      try {
+        raw = await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8');
+        break;
+      } catch (err) {
+        if (err?.code !== 'ENOENT') throw err;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    }
+
+    assert.equal(writeAttempts, 2);
+    assert.equal(ledgerErrors.length, 1);
+    assert.match(ledgerErrors[0].message, /transient disk write failure/);
+    assert.ok(raw, 'expected retried background flush to persist runtime.json');
+    const saved = parseRuntimeLedger(raw, 'dev_retry');
+    assert.equal(saved.jobs.find((entry) => entry.job_id === 'job_retry')?.state, 'running');
+  } finally {
+    ledger.dispose();
+    await fs.rm(persistDir, { recursive: true, force: true });
+  }
+});
+
+test('concurrent RuntimeLedgerAdapter instances sharing a persistDir serialize writes without clobbering records', async (t) => {
+  const persistDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-runtime-concurrent-'));
+  const ledgerA = new RuntimeLedgerAdapter({ device_id: 'dev_shared', persistDir });
+  const ledgerB = new RuntimeLedgerAdapter({ device_id: 'dev_shared', persistDir });
+  try {
+    const originalWriteFile = fs.writeFile;
+    let writeCount = 0;
+    let signalFirstWriteStarted;
+    const firstWriteStarted = new Promise((resolve) => {
+      signalFirstWriteStarted = resolve;
+    });
+    let releaseFirstWrite;
+    const firstWriteReleased = new Promise((resolve) => {
+      releaseFirstWrite = resolve;
+    });
+
+    t.mock.method(fs, 'writeFile', async (filePath, data, options) => {
+      if (String(filePath).includes('runtime.json.tmp-')) {
+        writeCount += 1;
+        if (writeCount === 1) {
+          signalFirstWriteStarted();
+          await firstWriteReleased;
+        }
+      }
+      return originalWriteFile.call(fs, filePath, data, options);
+    });
+
+    ledgerA.recordSession({ session_id: 'ses_a', cwd: '/tmp', status: 'open' });
+    ledgerA.recordJob({ job_id: 'job_a', session_id: 'ses_a', state: 'running' });
+    await firstWriteStarted;
+
+    ledgerB.recordSession({ session_id: 'ses_b', cwd: '/tmp', status: 'open' });
+    ledgerB.recordJob({ job_id: 'job_b', session_id: 'ses_b', state: 'running' });
+    const flushB = ledgerB.flush();
+
+    // Give ledgerB a chance to attempt a concurrent write; the per-file lock must hold it.
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    assert.equal(writeCount, 1);
+
+    releaseFirstWrite();
+    await Promise.all([ledgerA.flush(), flushB]);
+
+    assert.equal(writeCount, 2);
+    const saved = parseRuntimeLedger(
+      await fs.readFile(path.join(persistDir, 'runtime.json'), 'utf8'),
+      'dev_shared'
+    );
+    assert.deepEqual(
+      saved.sessions.map((entry) => entry.session_id).sort(),
+      ['ses_a', 'ses_b']
+    );
+    assert.deepEqual(
+      saved.jobs.map((entry) => entry.job_id).sort(),
+      ['job_a', 'job_b']
+    );
+  } finally {
+    ledgerA.dispose();
+    ledgerB.dispose();
     await fs.rm(persistDir, { recursive: true, force: true });
   }
 });

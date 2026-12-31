@@ -8,6 +8,10 @@ import { emitNotionBridgeReceipt } from './notion-bridge-receipt.js';
 
 const STATE_FILE = 'runtime.json';
 const DEFAULT_MAX_TERMINAL_PER_COLLECTION = 500;
+const DEFAULT_RETRY_BASE_DELAY_MS = 50;
+const DEFAULT_RETRY_MAX_DELAY_MS = 5000;
+const DEFAULT_MAX_RETRY_ATTEMPTS = 5;
+const FILE_WRITE_LOCKS = new Map();
 const ALLOWED_STATES = new Set([
   'open',
   'running',
@@ -45,6 +49,34 @@ function normalizeRetentionCap(value) {
   if (value === null || value === Infinity) return null;
   if (Number.isInteger(value) && value >= 0) return value;
   return DEFAULT_MAX_TERMINAL_PER_COLLECTION;
+}
+
+function normalizePositiveInt(value, fallback) {
+  return Number.isInteger(value) && value > 0 ? value : fallback;
+}
+
+function normalizeNonNegativeInt(value, fallback) {
+  return Number.isInteger(value) && value >= 0 ? value : fallback;
+}
+
+async function withFileLock(filePath, fn) {
+  const key = path.resolve(filePath);
+  const previous = FILE_WRITE_LOCKS.get(key) ?? Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => {
+    release = resolve;
+  });
+  const tail = previous.then(() => current);
+  FILE_WRITE_LOCKS.set(key, tail);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (FILE_WRITE_LOCKS.get(key) === tail) {
+      FILE_WRITE_LOCKS.delete(key);
+    }
+  }
 }
 
 function isProtectedRecord(entry) {
@@ -110,6 +142,9 @@ export class RuntimeLedgerAdapter {
     maxTerminalPerCollection = DEFAULT_MAX_TERMINAL_PER_COLLECTION,
     pretty = false,
     onError = null,
+    retryBaseDelayMs = DEFAULT_RETRY_BASE_DELAY_MS,
+    retryMaxDelayMs = DEFAULT_RETRY_MAX_DELAY_MS,
+    maxRetryAttempts = DEFAULT_MAX_RETRY_ATTEMPTS,
   } = {}) {
     this.device_id = device_id;
     this.persistDir = persistDir ? ensureStateDir(persistDir) : null;
@@ -118,6 +153,12 @@ export class RuntimeLedgerAdapter {
     this.maxTerminalPerCollection = normalizeRetentionCap(maxTerminalPerCollection);
     this.pretty = pretty === true;
     this.onError = typeof onError === 'function' ? onError : null;
+    this.retryBaseDelayMs = normalizePositiveInt(retryBaseDelayMs, DEFAULT_RETRY_BASE_DELAY_MS);
+    this.retryMaxDelayMs = Math.max(
+      this.retryBaseDelayMs,
+      normalizePositiveInt(retryMaxDelayMs, DEFAULT_RETRY_MAX_DELAY_MS)
+    );
+    this.maxRetryAttempts = normalizeNonNegativeInt(maxRetryAttempts, DEFAULT_MAX_RETRY_ATTEMPTS);
     this._pendingSessions = new Map();
     this._pendingJobs = new Map();
     this._pendingTasks = new Map();
@@ -125,6 +166,8 @@ export class RuntimeLedgerAdapter {
     this._scheduled = false;
     this._flushPromise = null;
     this._lastFlushError = null;
+    this._retryTimer = null;
+    this._retryAttempts = 0;
     this._generation = 0;
     this._writeSeq = 0;
     this._disposed = false;
@@ -238,8 +281,32 @@ export class RuntimeLedgerAdapter {
     }
   }
 
+  _clearRetryTimer() {
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+  }
+
+  _scheduleRetry() {
+    if (!this.file || this._disposed || !this._hasPending() || this._retryTimer) return;
+    if (this._retryAttempts >= this.maxRetryAttempts) return;
+    const delay = Math.min(
+      this.retryBaseDelayMs * 2 ** this._retryAttempts,
+      this.retryMaxDelayMs
+    );
+    this._retryAttempts += 1;
+    this._retryTimer = setTimeout(() => {
+      this._retryTimer = null;
+      if (this._disposed || !this._hasPending()) return;
+      this._scheduleFlush();
+    }, delay);
+    this._retryTimer.unref?.();
+  }
+
   _scheduleFlush() {
     if (!this.file || this._disposed || this._scheduled || this._flushPromise) return;
+    this._clearRetryTimer();
     this._scheduled = true;
     queueMicrotask(() => {
       this._scheduled = false;
@@ -278,10 +345,13 @@ export class RuntimeLedgerAdapter {
         await this._flushBatchAsync(batchSessions, batchJobs, batchTasks, gen);
         if (!this._disposed && this._generation === gen) {
           this._lastFlushError = null;
+          this._retryAttempts = 0;
+          this._clearRetryTimer();
         }
       } catch (err) {
         if (!this._disposed && this._generation === gen) {
           this._restoreBatch(batchSessions, batchJobs, batchTasks);
+          this._scheduleRetry();
           throw err;
         }
       } finally {
@@ -293,19 +363,23 @@ export class RuntimeLedgerAdapter {
   }
 
   async _flushBatchAsync(batchSessions, batchJobs, batchTasks, gen = this._generation) {
-    const diskState = await this._loadAsync();
-    if (this._disposed || this._generation !== gen) return;
+    if (!this.file || this._disposed || this._generation !== gen) return;
+    await withFileLock(this.file, async () => {
+      if (this._disposed || this._generation !== gen) return;
+      const diskState = await this._loadAsync();
+      if (this._disposed || this._generation !== gen) return;
 
-    const merged = this._applyBatch(diskState, batchSessions, batchJobs, batchTasks);
-    const payload = this._serialize(merged);
-    await this._writeAtomicAsync(payload, gen);
-    if (this._disposed || this._generation !== gen) return;
+      const merged = this._applyBatch(diskState, batchSessions, batchJobs, batchTasks);
+      const payload = this._serialize(merged);
+      await this._writeAtomicAsync(payload, gen);
+      if (this._disposed || this._generation !== gen) return;
 
-    // Preserve any newer patches queued while awaiting disk I/O in this.state.
-    this.state = this._hasPending()
-      ? this._applyBatch(merged, this._pendingSessions, this._pendingJobs, this._pendingTasks)
-      : merged;
-    this._rebuildIndexes();
+      // Preserve any newer patches queued while awaiting disk I/O in this.state.
+      this.state = this._hasPending()
+        ? this._applyBatch(merged, this._pendingSessions, this._pendingJobs, this._pendingTasks)
+        : merged;
+      this._rebuildIndexes();
+    });
   }
 
   async _writeAtomicAsync(payload, gen) {
@@ -371,6 +445,7 @@ export class RuntimeLedgerAdapter {
   async flush() {
     if (!this.file) return;
     this._scheduled = false;
+    this._clearRetryTimer();
     while (this._flushPromise || (this._hasPending() && !this._disposed)) {
       if (this._flushPromise) {
         await this._flushPromise;
@@ -383,6 +458,7 @@ export class RuntimeLedgerAdapter {
   flushSync({ close = false } = {}) {
     this._generation += 1;
     this._scheduled = false;
+    this._clearRetryTimer();
     if (this._inFlightBatch) {
       this._restoreBatch(
         this._inFlightBatch.sessions,
@@ -406,6 +482,7 @@ export class RuntimeLedgerAdapter {
         this.state = merged;
         this._rebuildIndexes();
         this._lastFlushError = null;
+        this._retryAttempts = 0;
       } catch (err) {
         this._restoreBatch(batchSessions, batchJobs, batchTasks);
         throw err;
@@ -413,6 +490,7 @@ export class RuntimeLedgerAdapter {
     } finally {
       if (close) {
         this._disposed = true;
+        this._clearRetryTimer();
       }
     }
   }
@@ -431,6 +509,7 @@ export class RuntimeLedgerAdapter {
     };
     upsertWithIndex(this.state.sessions, this._sessionIndex, 'session_id', record);
     this._pendingSessions.set(record.session_id, record);
+    this._retryAttempts = 0;
     this._scheduleFlush();
   }
 
@@ -457,6 +536,7 @@ export class RuntimeLedgerAdapter {
     upsertWithIndex(this.state.jobs, this._jobIndex, 'job_id', record);
     this._pendingJobs.set(record.job_id, { record, explicitReason: reason });
     this.receiptEmitter?.({ kind: 'job', id: job.job_id, state, reason: resolvedReason });
+    this._retryAttempts = 0;
     this._scheduleFlush();
   }
 
@@ -485,6 +565,7 @@ export class RuntimeLedgerAdapter {
       state: status,
       reason: task.error || null,
     });
+    this._retryAttempts = 0;
     this._scheduleFlush();
   }
 }
