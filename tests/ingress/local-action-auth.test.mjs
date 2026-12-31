@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import test from 'node:test';
+import { rsaJwkPair, signRs256 } from '../../packages/gateway/src/jwt.mjs';
 import {
   createChefGroepAuthenticator,
   identityMayExecute,
@@ -113,4 +115,52 @@ test('unexpected verifier errors fail with 503 instead of 401 invalid_token', as
       return true;
     }
   );
+});
+
+test('JWKS mode admits RS256 and ES256 RFC 9068 typ headers and rejects dpop+jwt', async () => {
+  const rsPair = rsaJwkPair('worker-rs256');
+  const ecPair = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const ecJwk = {
+    ...ecPair.publicKey.export({ format: 'jwk' }),
+    alg: 'ES256',
+    use: 'sig',
+    kid: 'worker-es256',
+  };
+  const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const jwtClaims = {
+    iss: issuer,
+    aud: resource,
+    plane: 'internal',
+    sub: 'test-operator',
+    scope: 'commander:read commander:execute',
+    exp: Math.floor(Date.now() / 1000) + 600,
+  };
+  const signEs256 = (typ) => {
+    const input = `${encode({ alg: 'ES256', kid: ecJwk.kid, typ })}.${encode(jwtClaims)}`;
+    const sig = crypto
+      .sign('sha256', Buffer.from(input), { key: ecPair.privateKey, dsaEncoding: 'ieee-p1363' })
+      .toString('base64url');
+    return `${input}.${sig}`;
+  };
+  const source = { ...base, COMMANDER_OAUTH_JWKS: { keys: [rsPair.jwk, ecJwk] } };
+
+  for (const typ of ['at+jwt', 'application/at+jwt', 'jwt']) {
+    const rsToken = signRs256(jwtClaims, rsPair.privateKey, { kid: rsPair.kid, header: { typ } });
+    const rsIdentity = await requireExecuteIdentity(`Bearer ${rsToken}`, source);
+    assert.equal(rsIdentity.sub, 'test-operator');
+    assert.equal(identityMayExecute(rsIdentity), true);
+
+    const esIdentity = await requireExecuteIdentity(`Bearer ${signEs256(typ)}`, source);
+    assert.equal(esIdentity.sub, 'test-operator');
+    assert.equal(identityMayExecute(esIdentity), true);
+  }
+
+  const rsDpop = signRs256(jwtClaims, rsPair.privateKey, {
+    kid: rsPair.kid,
+    header: { typ: 'dpop+jwt' },
+  });
+  await assert.rejects(requireExecuteIdentity(`Bearer ${rsDpop}`, source), { status: 401 });
+  await assert.rejects(requireExecuteIdentity(`Bearer ${signEs256('dpop+jwt')}`, source), {
+    status: 401,
+  });
 });

@@ -81,3 +81,27 @@ test('ES256 JWKS rejects altered signatures and RSA algorithm confusion', async 
   await assert.rejects(() => auth.authenticate('Bearer ' + tampered), { status: 401 });
   await assert.rejects(() => auth.authenticate('Bearer ' + sign({}, { alg: 'RS256' })), { status: 401 });
 });
+
+test('ES256 JWKS admits RFC 9068 and case-insensitive typ headers and rejects disallowed typ values', async () => {
+  const auth = makeAuth();
+  for (const typ of [
+    undefined,
+    'JWT',
+    'jwt',
+    'application/jwt',
+    'at+jwt',
+    'application/at+jwt',
+    'AT+JWT',
+    'Application/At+Jwt',
+  ]) {
+    const identity = await auth.authenticate('Bearer ' + sign({}, { typ }));
+    assert.equal(identity.kind, 'oauth');
+    assert.equal(identity.sub, 'alice');
+  }
+  for (const typ of ['secevent+jwt', 'dpop+jwt', 'logout+jwt', '', ' at+jwt ', 123, {}]) {
+    await assert.rejects(() => auth.authenticate('Bearer ' + sign({}, { typ })), {
+      status: 401,
+      code: 'invalid_token',
+    });
+  }
+});

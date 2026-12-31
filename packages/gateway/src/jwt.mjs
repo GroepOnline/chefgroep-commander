@@ -44,9 +44,22 @@ export function publicKeyFromJwk(jwk) {
   throw new Error('unsupported JWK');
 }
 
+const ALLOWED_JWT_TYPES = new Set([
+  'jwt',
+  'application/jwt',
+  'at+jwt',
+  'application/at+jwt',
+]);
+
+function isAllowedJwtType(typ) {
+  if (typ === undefined) return true;
+  if (typeof typ !== 'string') return false;
+  return ALLOWED_JWT_TYPES.has(typ.toLowerCase());
+}
+
 export function verifyRs256(token, key) {
   const parsed = parseJwt(token);
-  if (parsed.header.alg !== 'RS256' || parsed.header.typ && parsed.header.typ !== 'JWT') {
+  if (parsed.header.alg !== 'RS256' || !isAllowedJwtType(parsed.header.typ)) {
     return false;
   }
   const verifier = crypto.createVerify('RSA-SHA256');
@@ -59,7 +72,7 @@ export function verifyEs256(token, key) {
   const parsed = parseJwt(token);
   if (
     parsed.header.alg !== 'ES256' ||
-    (parsed.header.typ && parsed.header.typ !== 'JWT') ||
+    !isAllowedJwtType(parsed.header.typ) ||
     parsed.signature.length !== 64
   ) {
     return false;

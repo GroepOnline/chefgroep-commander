@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "7e2b698fbacee7a6310503682f2c31e94ece72b63675a90daa9f540e4d2bdb48",
+  "input_sha256": "b4f4f16e151c3bf87377fcac5fad929e36fb232d30f4c04a409b046be2e513f3",
   "source_files": 183,
-  "test_files": 246,
+  "test_files": 247,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1515,6 +1515,14 @@
       "label": "gateway/oauth-es256.test.mjs",
       "kind": "test",
       "source": "tests/gateway/oauth-es256.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/oauth-typ.test.mjs",
+      "label": "gateway/oauth-typ.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-typ.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4552,7 +4560,7 @@
       "evidence": [
         {
           "path": "tests/gateway/jwt.test.mjs",
-          "line": 4
+          "line": 5
         }
       ]
     },
@@ -4636,6 +4644,22 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth-es256.test.mjs",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/oauth-typ.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/oauth-typ.test.mjs",
+          "line": 4
+        },
+        {
+          "path": "tests/gateway/oauth-typ.test.mjs",
           "line": 5
         }
       ]
@@ -5178,13 +5202,25 @@
     },
     {
       "from": "test:tests/ingress/local-action-auth.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/ingress/local-action-auth.test.mjs",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "from": "test:tests/ingress/local-action-auth.test.mjs",
       "to": "module:packages/mcp-cloudflare",
       "kind": "direct-test-import",
       "status": "source-verified",
       "evidence": [
         {
           "path": "tests/ingress/local-action-auth.test.mjs",
-          "line": 3
+          "line": 5
         }
       ]
     },
