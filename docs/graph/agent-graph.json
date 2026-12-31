@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "2d78104ad8efe0e4edd0fc67ab0d85503c1e293f776ec3047baf98664565e5bc",
+  "input_sha256": "5b48ec7498c0a1ea73bd6e2804f62397b73b44db8ac3081f57c3028e05835495",
   "source_files": 184,
   "test_files": 251,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -4669,6 +4669,10 @@
         {
           "path": "tests/gateway/mcp-origin-matrix.test.mjs",
           "line": 5
+        },
+        {
+          "path": "tests/gateway/mcp-origin-matrix.test.mjs",
+          "line": 6
         }
       ]
     },

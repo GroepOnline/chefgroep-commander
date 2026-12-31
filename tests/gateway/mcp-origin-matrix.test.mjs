@@ -3,6 +3,11 @@ import http from 'node:http';
 import os from 'node:os';
 import test from 'node:test';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
+import {
+  isLoopback,
+  mcpBrowserOriginAllowed,
+  protectedResourceUrl,
+} from '../../packages/gateway/src/mcp-host.mjs';
 
 const INITIALIZE = JSON.stringify({
   jsonrpc: '2.0', id: 1, method: 'initialize',
@@ -383,4 +388,85 @@ test('Host validation accepts explicit default ports (:80 on HTTP, :443 on HTTPS
   } finally {
     await authed.close();
   }
+});
+
+test('mcpBrowserOriginAllowed rejects trusted or allowed Origin when Host header is missing or malformed', () => {
+  for (const badHost of [
+    undefined,
+    '',
+    'bad host',
+    'user@commander.chefgroep.online',
+    'commander.chefgroep.online/path',
+    '127.0.0.1:99999',
+    '127.0.0.1:080',
+  ]) {
+    assert.equal(
+      mcpBrowserOriginAllowed('https://chatgpt.com', badHost),
+      false,
+      `trusted origin must reject host=${JSON.stringify(badHost)}`
+    );
+    assert.equal(
+      mcpBrowserOriginAllowed('https://custom.example', badHost, {
+        allowedOrigins: ['https://custom.example'],
+      }),
+      false,
+      `allowed origin must reject host=${JSON.stringify(badHost)}`
+    );
+  }
+  assert.equal(mcpBrowserOriginAllowed('https://chatgpt.com', 'commander.chefgroep.online'), true);
+  assert.equal(
+    mcpBrowserOriginAllowed('https://custom.example', 'commander.chefgroep.online:443', {
+      allowedOrigins: ['https://custom.example'],
+    }),
+    true
+  );
+});
+
+test('isLoopback recognizes all valid 127.0.0.0/8 and IPv4-mapped loopback peers for X-Forwarded-Proto', () => {
+  for (const valid of [
+    '127.0.0.1',
+    '127.0.0.2',
+    '127.0.0.0',
+    '127.255.255.254',
+    '::1',
+    'localhost',
+    '::ffff:127.0.0.1',
+    '::ffff:127.0.0.2',
+  ]) {
+    assert.equal(isLoopback(valid), true, `expected loopback for ${valid}`);
+  }
+  for (const invalid of [
+    '',
+    null,
+    undefined,
+    '127.0.0.256',
+    '127.0.0.01',
+    '127.1',
+    '128.0.0.1',
+    '10.0.0.1',
+    '::ffff:10.0.0.1',
+    '::ffff:127.0.0.256',
+  ]) {
+    assert.equal(isLoopback(invalid), false, `expected non-loopback for ${JSON.stringify(invalid)}`);
+  }
+
+  for (const peer of ['127.0.0.2', '::ffff:127.0.0.2']) {
+    const resource = protectedResourceUrl({
+      headers: {
+        host: 'commander.chefgroep.online',
+        'x-forwarded-proto': 'https',
+      },
+      socket: { encrypted: false, remoteAddress: peer },
+    });
+    assert.equal(resource, 'https://commander.chefgroep.online/mcp', `peer=${peer}`);
+  }
+
+  const untrustedPeerResource = protectedResourceUrl({
+    headers: {
+      host: 'commander.chefgroep.online',
+      'x-forwarded-proto': 'https',
+    },
+    socket: { encrypted: false, remoteAddress: '10.0.0.2' },
+  });
+  assert.equal(untrustedPeerResource, 'http://commander.chefgroep.online/mcp');
 });

@@ -6,14 +6,27 @@ export const TRUSTED_WEB_CLIENT_ORIGINS = Object.freeze([
   'https://claude.ai',
 ]);
 
-export function isLoopback(host) {
-  return host === '127.0.0.1' || host === '::1' || host === 'localhost';
-}
-
 export function normalizePeer(address) {
   const value = String(address || '').trim();
   const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value);
   return mapped ? mapped[1] : value;
+}
+
+function isLoopbackIpv4(host) {
+  if (typeof host !== 'string') return false;
+  const octets = host.split('.');
+  if (octets.length !== 4 || octets[0] !== '127') return false;
+  return octets.every((octet) => /^(?:0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255);
+}
+
+function isCanonicalLoopbackHost(host) {
+  return host === '127.0.0.1' || host === '::1' || host === 'localhost';
+}
+
+export function isLoopback(host) {
+  if (typeof host !== 'string') return false;
+  const normalized = normalizePeer(host);
+  return normalized === '::1' || normalized === 'localhost' || isLoopbackIpv4(normalized);
 }
 
 const RESOURCE_HOST_RE =
@@ -116,13 +129,13 @@ export function mcpBrowserOriginAllowed(
   const requestHost = parseMcpHost(hostHeader);
   if (
     anonymousLoopback &&
-    (!requestHost || !isLoopback(requestHost.hostname.replace(/^\[|\]$/g, '')))
+    (!requestHost || !isCanonicalLoopbackHost(requestHost.hostname.replace(/^\[|\]$/g, '')))
   )
     return false;
   if (origin === undefined) return true;
   if (typeof origin !== 'string') return false;
-  if (TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)) return true;
   if (!requestHost) return false;
+  if (TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)) return true;
   try {
     const browser = new URL(origin);
     const protocolRequestHost = parseMcpHost(hostHeader, browser.protocol);
@@ -132,7 +145,7 @@ export function mcpBrowserOriginAllowed(
       browser.host.toLowerCase() !== protocolRequestHost.host.toLowerCase()
     )
       return false;
-    const local = isLoopback(browser.hostname.replace(/^\[|\]$/g, ''));
+    const local = isCanonicalLoopbackHost(browser.hostname.replace(/^\[|\]$/g, ''));
     return (
       (browser.protocol === 'http:' && local) ||
       (!anonymousLoopback && browser.protocol === 'https:')
