@@ -104,6 +104,7 @@ files = (
     "scripts/scan-staged-secrets.sh", "scripts/scan_secrets.py",
     "scripts/check-conventional-commit.sh", "scripts/check_staged_token_limits.py",
     "scripts/check_ci_parity_hygiene.py", "scripts/check-linear-linkage-local.sh",
+    "scripts/lint_workflow_policy.py",
     "scripts/ci-local.sh", ".github/workflows/ci.yml",
     ".github/workflows/verify-githooks-kit.yml", ".github/workflows/conventional-commit.yml",
 )

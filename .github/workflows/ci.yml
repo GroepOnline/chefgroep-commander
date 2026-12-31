@@ -201,6 +201,8 @@ jobs:
         run: python3 scripts/check_staged_token_limits.py --tracked
       - name: CI parity hygiene gate
         run: python3 scripts/check_ci_parity_hygiene.py --tracked
+      - name: Workflow policy gate
+        run: python3 scripts/lint_workflow_policy.py --check
 
   githooks-kit:
     needs: [pr-policy]
