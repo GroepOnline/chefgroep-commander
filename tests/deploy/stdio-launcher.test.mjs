@@ -604,6 +604,12 @@ test(
   'HttpMcpClient handles large SSE JSON batch arrays and chunk-split SSE frames without RangeError',
   { timeout: 5000 },
   async (t) => {
+    let releaseSecondChunk;
+    const firstChunkRead = new Promise((resolve) => {
+      releaseSecondChunk = resolve;
+    });
+    t.after(() => releaseSecondChunk?.());
+
     const url = await server(t, (req, res) => {
       let body = '';
       req.on('data', (chunk) => {
@@ -611,7 +617,9 @@ test(
       });
       req.on('end', () => {
         const message = JSON.parse(body);
+        req.socket?.setNoDelay?.(true);
         res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.flushHeaders();
         // 200_000 items exceed V8 Function.prototype.apply/spread argument limits
         // while remaining well under MAX_RESPONSE_BYTES (16 MiB).
         const filler = Array.from({ length: 200_000 }, () => 0);
@@ -619,14 +627,45 @@ test(
         const frame = `event: message\ndata: ${JSON.stringify(batch)}\n\n`;
         const splitAt = Math.floor(frame.length / 2);
         res.write(frame.slice(0, splitAt));
-        res.end(frame.slice(splitAt));
+        firstChunkRead.then(() => {
+          if (!res.destroyed) res.end(frame.slice(splitAt));
+        });
       });
     });
 
+    let chunkCount = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (...args) => {
+      const response = await originalFetch(...args);
+      const body = response.body;
+      if (body) {
+        const originalGetReader = body.getReader.bind(body);
+        body.getReader = (...readerArgs) => {
+          const reader = originalGetReader(...readerArgs);
+          const originalRead = reader.read.bind(reader);
+          reader.read = async () => {
+            const chunk = await originalRead();
+            if (!chunk.done && chunk.value?.byteLength > 0) {
+              chunkCount += 1;
+              releaseSecondChunk?.();
+            }
+            return chunk;
+          };
+          return reader;
+        };
+      }
+      return response;
+    };
+
     const client = new HttpMcpClient(url, { token: '' });
-    const result = await client.call('ping');
-    assert.deepEqual(result, { largeBatch: true });
-    await client.close();
+    try {
+      const result = await client.call('ping');
+      assert.ok(chunkCount >= 2, `expected >= 2 response chunks, got ${chunkCount}`);
+      assert.deepEqual(result, { largeBatch: true });
+    } finally {
+      globalThis.fetch = originalFetch;
+      await client.close();
+    }
   }
 );
 
