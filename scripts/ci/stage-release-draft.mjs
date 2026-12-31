@@ -13,15 +13,30 @@ export async function stageDraftRelease({ github, context, core, env = process.e
     throw new Error('Workflow commit does not match main dispatch commit');
   }
 
-  const assetPaths = JSON.parse(fs.readFileSync('dist/staged-assets.json', 'utf8'));
+  const distDir = path.resolve('dist');
+  const distPrefix = `${distDir}${path.sep}`;
+  const assetPaths = JSON.parse(fs.readFileSync(path.join(distDir, 'staged-assets.json'), 'utf8'));
   if (!Array.isArray(assetPaths) || !assetPaths.length) {
     throw new Error('Missing staged asset list');
   }
-  const notes = fs.readFileSync('dist/release-notes.md', 'utf8');
+  const notes = fs.readFileSync(path.join(distDir, 'release-notes.md'), 'utf8');
+  const realDistDir = fs.realpathSync(distDir);
+  const realDistPrefix = `${realDistDir}${path.sep}`;
   const assets = new Map();
   for (const filePath of assetPaths) {
-    const name = path.basename(filePath);
-    const data = fs.readFileSync(filePath);
+    if (typeof filePath !== 'string' || !filePath.trim()) {
+      throw new Error('Invalid staged artifact path');
+    }
+    const resolvedPath = path.resolve(filePath);
+    if (!resolvedPath.startsWith(distPrefix)) {
+      throw new Error(`Artifact path escapes dist directory: ${filePath}`);
+    }
+    const realPath = fs.realpathSync(resolvedPath);
+    if (!realPath.startsWith(realDistPrefix)) {
+      throw new Error(`Artifact symlink escapes dist directory: ${filePath}`);
+    }
+    const name = path.basename(realPath);
+    const data = fs.readFileSync(realPath);
     if (!data.length || assets.has(name)) throw new Error('Empty or duplicate artifact');
     const digest = `sha256:${crypto.createHash('sha256').update(data).digest('hex')}`;
     assets.set(name, { data, digest });

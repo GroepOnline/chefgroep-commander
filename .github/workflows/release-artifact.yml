@@ -159,6 +159,7 @@ jobs:
           compression-level: 0
 
   stage:
+    name: Stage release artifacts and draft
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
     needs: build
     runs-on:
@@ -343,6 +344,7 @@ jobs:
           rm -rf -- "$rh"
 
   attest:
+    name: Attest release artifacts and image
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
     needs: stage
     runs-on:
@@ -502,6 +504,7 @@ jobs:
           exit 0
 
   publish:
+    name: Publish verified release
     if: github.event_name == 'workflow_dispatch' && inputs.release_tag != '' && github.ref == 'refs/heads/main'
     needs: [stage, attest]
     runs-on:

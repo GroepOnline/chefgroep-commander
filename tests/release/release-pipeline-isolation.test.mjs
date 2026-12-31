@@ -27,7 +27,9 @@ async function runGithubScript(script, { github, context, core, env, cwd }) {
     if (v === undefined) delete process.env[k];
     else process.env[k] = v;
   }
-  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const AsyncFunction = Object.getPrototypeOf(async function emptyAsync() {
+    return undefined;
+  }).constructor;
   const fn = new AsyncFunction('github', 'context', 'core', 'require', script);
   const { createRequire } = await import('node:module');
   const req = createRequire(import.meta.url);
@@ -170,7 +172,7 @@ test('stage draft reuse creates once, retries idempotently, and fails closed on 
       setOutput: (k, v) => {
         outputs[k] = v;
       },
-      info: () => {},
+      info: () => undefined,
     };
     return { github, core, calls, outputs };
   }
@@ -340,7 +342,7 @@ test('stage draft reuse creates once, retries idempotently, and fails closed on 
     },
     paginate: async (fn, params) => fn(params),
   };
-  const sharedCore = { setOutput: () => {}, info: () => {} };
+  const sharedCore = { setOutput: () => undefined, info: () => undefined };
   const sharedEnv = {
     RELEASE_ID: String(existingDraft.id),
     WAS_DRAFT: 'true',
@@ -381,4 +383,27 @@ test('stage draft reuse creates once, retries idempotently, and fails closed on 
     cwd: attestDir,
   });
   assert.equal(releaseState.draft, false);
+
+  // 8. Path traversal in staged-assets.json fails closed.
+  const traversalRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-stage-traversal-'));
+  t.after(() => fs.rmSync(traversalRoot, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(traversalRoot, 'dist'), { recursive: true });
+  fs.writeFileSync(path.join(traversalRoot, 'outside.txt'), 'secret\n');
+  fs.writeFileSync(path.join(traversalRoot, 'dist/release-notes.md'), 'Release notes\n');
+  fs.writeFileSync(
+    path.join(traversalRoot, 'dist/staged-assets.json'),
+    JSON.stringify(['dist/../outside.txt'])
+  );
+  const traversalHarness = makeHarness();
+  await assert.rejects(
+    () =>
+      runGithubScript(stageScript, {
+        github: traversalHarness.github,
+        context: baseContext,
+        core: traversalHarness.core,
+        env: baseEnv,
+        cwd: traversalRoot,
+      }),
+    /Artifact path escapes dist directory/
+  );
 });
