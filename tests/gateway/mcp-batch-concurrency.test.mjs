@@ -561,9 +561,7 @@ test('POST /mcp concurrent batch with repeated machine.run idempotency keys exec
   assert.ok(sessionId);
 
   const slowCmd = (file, out) =>
-    `${JSON.stringify(process.execPath)} -e ${JSON.stringify(
-      `const fs=require('node:fs'); setTimeout(()=>{ fs.appendFileSync(${JSON.stringify(file)},'x'); process.stdout.write(${JSON.stringify(out)}); }, 60);`
-    )}`;
+    `${JSON.stringify(process.execPath)} -e "const fs=require('node:fs'); setTimeout(()=>{ fs.appendFileSync(process.argv[1],'x'); process.stdout.write(process.argv[2]); }, 60);" -- ${JSON.stringify(file)} ${JSON.stringify(out)}`;
 
   const batchHeaders = {
     'content-type': 'application/json',
