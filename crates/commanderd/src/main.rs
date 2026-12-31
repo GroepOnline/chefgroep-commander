@@ -133,16 +133,28 @@ fn execute_run_json(
         DEFAULT_DEFERRED_SPAWN_PERSIST_GRACE,
     )?;
     if let Some(stdin) = input.stdin.as_deref() {
-        supervisor.write_stdin(&input.job_id, stdin)?;
+        if let Err(error) = supervisor.write_stdin(&input.job_id, stdin) {
+            let _ = supervisor.flush_deferred_spawn_persist(&input.job_id);
+            return Err(error.into());
+        }
     }
-    supervisor.close_stdin(&input.job_id)?;
-    let result = supervisor.wait_for(
+    if let Err(error) = supervisor.close_stdin(&input.job_id) {
+        let _ = supervisor.flush_deferred_spawn_persist(&input.job_id);
+        return Err(error.into());
+    }
+    let result = match supervisor.wait_for(
         &input.job_id,
         wait,
         Duration::from_millis(input.timeout_ms.unwrap_or(10_000)),
         None,
         Duration::from_millis(200),
-    )?;
+    ) {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = supervisor.flush_deferred_spawn_persist(&input.job_id);
+            return Err(error.into());
+        }
+    };
     let output = RunJsonOutput {
         snapshot: result.snapshot,
         wait_reason: result.wait_reason,
@@ -240,20 +252,18 @@ mod tests {
         let watcher = thread::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(2);
             while Instant::now() < deadline {
-                if let Ok(ledger) = RuntimeLedger::load_or_new(&watch_path, "dev_run_json_slow") {
-                    if let Some(job) = ledger
-                        .snapshot()
-                        .jobs
-                        .iter()
-                        .find(|job| job.job_id == "job_run_json_slow")
-                    {
-                        if job.state == RuntimeState::Running
-                            && job.runtime_owner.as_deref() == Some("commanderd")
-                        {
-                            fs::write(&watch_sentinel, b"go").unwrap();
-                            return true;
-                        }
-                    }
+                let saw_running = RuntimeLedger::load_or_new(&watch_path, "dev_run_json_slow")
+                    .ok()
+                    .is_some_and(|ledger| {
+                        ledger.snapshot().jobs.iter().any(|job| {
+                            job.job_id == "job_run_json_slow"
+                                && job.state == RuntimeState::Running
+                                && job.runtime_owner.as_deref() == Some("commanderd")
+                        })
+                    });
+                if saw_running {
+                    fs::write(&watch_sentinel, b"go").unwrap();
+                    return true;
                 }
                 thread::sleep(Duration::from_millis(5));
             }
@@ -299,6 +309,50 @@ mod tests {
             .unwrap();
         assert_eq!(record.state, RuntimeState::Exited);
         let _ = fs::remove_file(sentinel);
+        let _ = fs::remove_file(state_path);
+    }
+
+    #[test]
+    fn run_json_stdin_error_flushes_deferred_spawn_persistence() {
+        let state_path = unique_temp_path("run-json-stdin-err");
+        let sentinel = unique_temp_path("run-json-stdin-err-sentinel");
+        let _ = fs::remove_file(&sentinel);
+
+        let input = RunJsonInput {
+            state_path: state_path.display().to_string(),
+            device_id: "dev_run_json_stdin_err".into(),
+            session_id: "ses_stdin_err".into(),
+            job_id: "job_run_json_stdin_err".into(),
+            command: format!(
+                "exec 0<&-; i=0; while [ ! -f '{0}' ] && [ $i -lt 200 ]; do /bin/sleep 0.01; i=$((i+1)); done; rm -f '{0}'",
+                sentinel.display()
+            ),
+            executable: None,
+            args: Vec::new(),
+            stdin: Some("x".repeat(256 * 1024)),
+            cwd: "/tmp".into(),
+            env: HashMap::new(),
+            timeout_ms: Some(5_000),
+            wait: Some("exit".into()),
+        };
+
+        let result = execute_run_json(input);
+        assert!(
+            result.is_err(),
+            "writing 256 KiB to a child that closed stdin must return an error"
+        );
+
+        let ledger = RuntimeLedger::load_or_new(&state_path, "dev_run_json_stdin_err").unwrap();
+        let record = ledger
+            .snapshot()
+            .jobs
+            .iter()
+            .find(|job| job.job_id == "job_run_json_stdin_err")
+            .expect("stdin error path must flush deferred Running record to runtime ledger");
+        assert_eq!(record.state, RuntimeState::Running);
+        assert_eq!(record.runtime_owner.as_deref(), Some("commanderd"));
+
+        let _ = fs::write(&sentinel, b"done");
         let _ = fs::remove_file(state_path);
     }
 }

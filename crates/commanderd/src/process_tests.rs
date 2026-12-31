@@ -520,20 +520,18 @@ fn deferred_spawn_slow_job_persists_running_after_grace_window_then_exited() {
     let watcher = thread::spawn(move || {
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
-            if let Ok(ledger) = RuntimeLedger::load_or_new(&watch_path, "dev_native") {
-                if let Some(job) = ledger
-                    .snapshot()
-                    .jobs
-                    .iter()
-                    .find(|job| job.job_id == "job_deferred_slow")
-                {
-                    if job.state == RuntimeState::Running
-                        && job.runtime_owner.as_deref() == Some("commanderd")
-                    {
-                        fs::write(&watch_sentinel, b"go").unwrap();
-                        return true;
-                    }
-                }
+            let saw_running = RuntimeLedger::load_or_new(&watch_path, "dev_native")
+                .ok()
+                .is_some_and(|ledger| {
+                    ledger.snapshot().jobs.iter().any(|job| {
+                        job.job_id == "job_deferred_slow"
+                            && job.state == RuntimeState::Running
+                            && job.runtime_owner.as_deref() == Some("commanderd")
+                    })
+                });
+            if saw_running {
+                fs::write(&watch_sentinel, b"go").unwrap();
+                return true;
             }
             thread::sleep(Duration::from_millis(5));
         }
@@ -571,6 +569,75 @@ fn deferred_spawn_slow_job_persists_running_after_grace_window_then_exited() {
         .find(|job| job.job_id == "job_deferred_slow")
         .unwrap();
     assert_eq!(job.state, RuntimeState::Exited);
+    let _ = fs::remove_file(sentinel);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn deferred_spawn_poll_without_wait_for_flushes_after_grace_window() {
+    let (mut supervisor, path) = supervisor("deferred-poll-flush");
+    let sentinel = env::temp_dir().join(format!(
+        "commanderd-deferred-poll-sentinel-{}-{}",
+        std::process::id(),
+        now_ms()
+    ));
+    let _ = fs::remove_file(&sentinel);
+
+    let command = format!(
+        "while [ ! -f '{}' ]; do /bin/sleep 0.01; done",
+        sentinel.display()
+    );
+    supervisor
+        .spawn_deferred(
+            request("job_deferred_poll", &command),
+            Duration::from_millis(30),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    supervisor.close_stdin("job_deferred_poll").unwrap();
+
+    // Poll before grace window expires: must not persist yet.
+    let initial = supervisor.refresh("job_deferred_poll").unwrap();
+    assert_eq!(initial.state, RuntimeState::Running);
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+
+    // Once the grace window elapses, polling via refresh() without wait_for()
+    // must flush the deferred Running record exactly once.
+    thread::sleep(Duration::from_millis(45));
+    let after_grace = supervisor.refresh("job_deferred_poll").unwrap();
+    assert_eq!(after_grace.state, RuntimeState::Running);
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+
+    let ledger = RuntimeLedger::load_or_new(&path, "dev_native").unwrap();
+    let job = ledger
+        .snapshot()
+        .jobs
+        .iter()
+        .find(|job| job.job_id == "job_deferred_poll")
+        .expect("polling after grace window must flush Running record to ledger");
+    assert_eq!(job.state, RuntimeState::Running);
+    assert_eq!(job.runtime_owner.as_deref(), Some("commanderd"));
+
+    // Subsequent polls while still running must not re-persist.
+    let second_poll = supervisor.refresh("job_deferred_poll").unwrap();
+    assert_eq!(second_poll.state, RuntimeState::Running);
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+
+    // Let child exit and confirm final terminal persist via polling.
+    fs::write(&sentinel, b"go").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut final_state = RuntimeState::Running;
+    while Instant::now() < deadline {
+        let snap = supervisor.refresh("job_deferred_poll").unwrap();
+        if snap.state != RuntimeState::Running {
+            final_state = snap.state;
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(final_state, RuntimeState::Exited);
+    assert_eq!(supervisor.ledger_persist_count(), 2);
+
     let _ = fs::remove_file(sentinel);
     let _ = fs::remove_file(path);
 }
