@@ -160,3 +160,63 @@ test('workflow policy linter flags quoted continue-on-error keys on security gat
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('workflow policy linter handles doubled apostrophes, quotes after =, and quoted secrets literals', () => {
+  const tmp = mkdtempSync(path.join(os.tmpdir(), 'commander-wf-quote-edge-'));
+  try {
+    writeFileSync(
+      path.join(tmp, 'doubled-apostrophe.yml'),
+      [
+        'name: doubled-apostrophe',
+        'on: workflow_dispatch',
+        'jobs:',
+        '  notify:',
+        '    runs-on: ubuntu-latest',
+        '    env:',
+        '      API_TOKEN: ${{ secrets.API_TOKEN }}',
+        '    steps:',
+        "      - name: 'Don''t trigger test detection' # pytest",
+        "      - run: 'it''s safe # not a comment' && echo ok",
+        '',
+      ].join('\n')
+    );
+    writeFileSync(
+      path.join(tmp, 'equals-quote-and-literal.yml'),
+      [
+        'name: equals-quote-and-literal',
+        'on: workflow_dispatch',
+        'jobs:',
+        '  doubled-quote-hidden-test:',
+        '    runs-on: ubuntu-latest',
+        '    env:',
+        '      API_TOKEN: ${{ secrets.API_TOKEN }}',
+        '    steps:',
+        "      - run: 'it''s # not a comment' && pytest",
+        '  hidden-test:',
+        '    runs-on: ubuntu-latest',
+        '    env:',
+        '      API_TOKEN: ${{ secrets.API_TOKEN }}',
+        '    steps:',
+        "      - run: X='1 #' && pytest",
+        '  literal-secrets:',
+        '    runs-on: ubuntu-latest',
+        '    env:',
+        "      SAFE_LIT: ${{ 'secrets' }}",
+        "      SAFE_PROP_LIT: ${{ 'secrets.API_TOKEN' }}",
+        "      SAFE_ESCAPED_LIT: ${{ 'it''s secrets' }}",
+        '    steps:',
+        '      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+        '',
+      ].join('\n')
+    );
+
+    const { status, payload } = runLinter(tmp);
+    assert.equal(status, 1);
+    assert.equal(payload.findings.length, 2, JSON.stringify(payload.findings));
+    const jobs = payload.findings.map((f) => f.job).sort();
+    assert.deepEqual(jobs, ['doubled-quote-hidden-test', 'hidden-test']);
+    assert.ok(payload.findings.every((f) => f.rule === 'no-job-level-secrets-with-checkout-or-test'));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
