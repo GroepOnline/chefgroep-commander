@@ -31,8 +31,15 @@ DEFAULT_SECURITY_GATE_WORKFLOWS = frozenset({
     "verify-githooks-kit.yml",
 })
 
-SECRETS_EXPR_RE = re.compile(r"\bsecrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\s*\[)")
-CHECKOUT_RE = re.compile(r"\buses:\s*['\"]?actions/checkout@")
+SECRETS_EXPR_RE = re.compile(
+    r"(?:"
+    r"(?<![.\-])\bsecrets(?:\.[A-Za-z_][A-Za-z0-9_]*|\s*\[)"
+    r"|\btojson\s*\(\s*secrets(?![-])\b"
+    r")",
+    re.IGNORECASE,
+)
+BARE_SECRETS_RE = re.compile(r"(?<![.\-])\bsecrets(?![-])\b", re.IGNORECASE)
+CHECKOUT_RE = re.compile(r"\buses:\s*['\"]?actions/checkout@", re.IGNORECASE)
 TEST_STEP_RE = re.compile(
     r"(?:"
     r"\bpytest\b|"
@@ -48,7 +55,7 @@ TEST_STEP_RE = re.compile(
     r")"
 )
 CONTINUE_ON_ERROR_RE = re.compile(
-    r"^\s*(?:-\s+)?['\"]?continue-on-error['\"]?:\s*(?P<value>.+?)\s*$",
+    r"^\s*(?:-\s+)?['\"]?continue-on-error['\"]?\s*:\s*(?P<value>.+?)\s*$",
     re.IGNORECASE,
 )
 JOB_KEY_RE = re.compile(r"^(\s+)([A-Za-z0-9_-]+):\s*$")
@@ -71,6 +78,75 @@ def _is_disallowed_continue_on_error(cleaned: str) -> bool:
     return False
 
 
+def _scan_actions_expression(text: str, start: int) -> tuple[str, int]:
+    """Scan one ${{ ... }} body from `start`, returning (unquoted_body, next_pos)."""
+    chars: list[str] = []
+    in_single = False
+    idx = start
+    length = len(text)
+    while idx < length:
+        ch = text[idx]
+        if ch == "'":
+            if in_single and idx + 1 < length and text[idx + 1] == "'":
+                idx += 2
+                continue
+            in_single = not in_single
+            idx += 1
+            continue
+        if not in_single and ch == "}" and idx + 1 < length and text[idx + 1] == "}":
+            return "".join(chars), idx + 2
+        if not in_single:
+            chars.append(ch)
+        idx += 1
+    return "".join(chars), length
+
+
+def _has_secrets_expr(text: str) -> bool:
+    """Return True if text references the GitHub Actions `secrets` context."""
+    pos = 0
+    while pos < len(text):
+        start = text.find("${{", pos)
+        if start < 0:
+            return False
+        expr_body, pos = _scan_actions_expression(text, start + 3)
+        if SECRETS_EXPR_RE.search(expr_body) or BARE_SECRETS_RE.search(expr_body):
+            return True
+    return False
+
+
+def _split_flow_entries(body: str) -> list[str]:
+    """Split a YAML flow mapping body on top-level commas."""
+    entries: list[str] = []
+    start = 0
+    in_single = False
+    in_double = False
+    skip_next = False
+    depth = 0
+    for idx, ch in enumerate(body):
+        if skip_next:
+            skip_next = False
+            continue
+        if ch == "'" and not in_double:
+            if in_single and idx + 1 < len(body) and body[idx + 1] == "'":
+                skip_next = True
+            elif in_single:
+                in_single = False
+            elif idx == 0 or body[idx - 1] in " \t:,[{=(-":
+                in_single = True
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif not in_single and not in_double:
+            if ch in "({[":
+                depth += 1
+            elif ch in ")}]" and depth > 0:
+                depth -= 1
+            elif ch == "," and depth == 0:
+                entries.append(body[start:idx])
+                start = idx + 1
+    entries.append(body[start:])
+    return entries
+
+
 def _extract_inline_env_binding_keys(cleaned: str) -> list[str]:
     """Extract env key names bound to secrets in a flow-style `env: { ... }` line."""
     brace_idx = cleaned.find("{")
@@ -81,14 +157,14 @@ def _extract_inline_env_binding_keys(cleaned: str) -> list[str]:
         body = body.rsplit("}", 1)[0]
     keys: list[str] = []
     current_key = "env"
-    for part in body.split(","):
+    for part in _split_flow_entries(body):
         if ":" in part:
             candidate = part.split(":", 1)[0].strip().strip("'\"")
             if candidate:
                 current_key = candidate
-        if SECRETS_EXPR_RE.search(part) and current_key not in keys:
+        if _has_secrets_expr(part) and current_key not in keys:
             keys.append(current_key)
-    if not keys and SECRETS_EXPR_RE.search(cleaned):
+    if not keys and _has_secrets_expr(cleaned):
         keys.append("env")
     return keys
 
@@ -97,12 +173,20 @@ def _strip_comment(line: str) -> str:
     """Strip trailing YAML comments outside quotes (best-effort)."""
     in_single = False
     in_double = False
+    skip_next = False
     for idx, ch in enumerate(line):
+        if skip_next:
+            skip_next = False
+            continue
         if ch == "'" and not in_double:
-            if in_single or idx == 0 or line[idx - 1] in " \t:,[{-":
-                in_single = not in_single
+            if in_single and idx + 1 < len(line) and line[idx + 1] == "'":
+                skip_next = True
+            elif in_single:
+                in_single = False
+            elif idx == 0 or line[idx - 1] in " \t:,[{=(-":
+                in_single = True
         elif ch == '"' and not in_single:
-            if in_double or idx == 0 or line[idx - 1] in " \t:,[{-":
+            if in_double or idx == 0 or line[idx - 1] in " \t:,[{=(-":
                 in_double = not in_double
         elif ch == "#" and not in_single and not in_double:
             if idx == 0 or line[idx - 1].isspace():
@@ -219,7 +303,7 @@ def _lint_job(
             continue
 
         if section == "job-env" and indent > section_indent:
-            if SECRETS_EXPR_RE.search(cleaned):
+            if _has_secrets_expr(cleaned):
                 key = stripped.split(":", 1)[0].strip().strip("'\"")
                 job_env_bindings.append((idx + 1, key))
         elif section == "steps" and indent > section_indent:
