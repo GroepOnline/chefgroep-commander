@@ -178,7 +178,7 @@ jobs:
         run: scripts/ci/install-ci-tool.sh actionlint
       - name: Verify quality toolchain
         run: |
-          test "$(actionlint -version | head -n1)" = "1.7.11"
+          test "$(actionlint -version | head -n1)" = "1.7.12"
           command -v shellcheck >/dev/null
           shellcheck --version
       - name: Install locked Node dependencies
@@ -207,7 +207,7 @@ jobs:
   githooks-kit:
     needs: [pr-policy]
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-    uses: ./.github/workflows/verify-githooks-kit.yml
+    uses: ./.github/workflows/verify-githooks-kit.yml # zizmor: ignore[self-repository] -- actionlint 1.7.12 requires ./ syntax
 
   node-tests:
     # Cheap quality/security failures should stop the long suites and builds.
@@ -415,7 +415,7 @@ jobs:
       - name: Verify security scanner versions
         run: |
           test "$(gitleaks version)" = "8.24.2"
-          test "$(zizmor --version)" = "zizmor 0.10.0"
+          test "$(zizmor --version)" = "zizmor 1.33.1"
           test "$(cargo-audit --version)" = "cargo-audit 0.23.0"
       - name: Install pinned bulk-only dependency auditor
         # Node 22 bundles npm 10, whose Quick Audit fallback sends the whole
