@@ -309,13 +309,23 @@ function isLocalActionCall(entry) {
   );
 }
 
-async function localActionResponse(request, rpc, env) {
+export async function localActionResponse(
+  request,
+  rpc,
+  env,
+  { execute = executeLocalCommand } = {}
+) {
+  const isNotification = !Object.hasOwn(rpc, 'id');
   const id = rpc.id ?? null;
+  let result;
   try {
     await requireExecuteIdentity(request.headers.get('authorization'), env);
-    await executeLocalCommand();
+    result = await execute();
   } catch (error) {
     if (error instanceof LocalActionRejection) {
+      if (isNotification) {
+        return new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } });
+      }
       return jsonRpc(200, {
         jsonrpc: '2.0',
         id,
@@ -326,7 +336,16 @@ async function localActionResponse(request, rpc, env) {
       });
     }
     if (error instanceof ChefAuthError) {
+      if (isNotification) {
+        return new Response(null, {
+          status: error.status,
+          headers: { 'cache-control': 'no-store', ...chefAuthHeaders(error) },
+        });
+      }
       return chefAuthErrorResponse(error, id);
+    }
+    if (isNotification) {
+      return new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } });
     }
     return jsonRpc(200, {
       jsonrpc: '2.0',
@@ -337,6 +356,18 @@ async function localActionResponse(request, rpc, env) {
       },
     });
   }
+  if (isNotification) {
+    return new Response(null, { status: 202, headers: { 'cache-control': 'no-store' } });
+  }
+  const formattedResult =
+    result && typeof result === 'object' && Array.isArray(result.content)
+      ? result
+      : textResult(result ?? { ok: true });
+  return jsonRpc(200, {
+    jsonrpc: '2.0',
+    id,
+    result: formattedResult,
+  });
 }
 
 export async function workerFetch(request, env, ctx) {
@@ -365,6 +396,12 @@ export async function workerFetch(request, env, ctx) {
     }
     const bounded = await boundedRequest(request);
     if (!bounded) return new Response('Payload Too Large', { status: 413 });
+    if (pendoMcpAnalyticsReadiness(env).requested) {
+      return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
+        status: 503,
+        headers: { 'cache-control': 'no-store' },
+      });
+    }
     const raw = await bounded.text();
     const replay = new Request(bounded, { method: 'POST', body: raw });
     let rpc = null;
@@ -385,12 +422,6 @@ export async function workerFetch(request, env, ctx) {
           const otherEntries = rpc.filter((entry) => !isLocalActionCall(entry));
           let otherResponses = [];
           if (otherEntries.length > 0) {
-            if (pendoMcpAnalyticsReadiness(env).requested) {
-              return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
-                status: 503,
-                headers: { 'cache-control': 'no-store' },
-              });
-            }
             const forwardHeaders = new Headers(bounded.headers);
             forwardHeaders.delete('content-length');
             const forwardRequest = new Request(bounded.url, {
@@ -432,12 +463,6 @@ export async function workerFetch(request, env, ctx) {
           return jsonRpc(200, payload);
         }
       }
-    }
-    if (pendoMcpAnalyticsReadiness(env).requested) {
-      return new Response(PENDO_MCP_ANALYTICS_UNVERIFIED, {
-        status: 503,
-        headers: { 'cache-control': 'no-store' },
-      });
     }
     return mcpHandler(replay, env, ctx);
   }

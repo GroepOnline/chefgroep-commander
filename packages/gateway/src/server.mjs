@@ -12,6 +12,15 @@ import { DEFAULT_MCP_PROTOCOL_VERSION, negotiateMcpProtocolVersion } from './mcp
 import { createKeyedSerializer, executeMcpBatch, normalizeBatchConcurrency } from './mcp-batch.mjs';
 import { createMcpSessionStore } from './mcp-session-store.mjs';
 import {
+  TRUSTED_WEB_CLIENT_ORIGINS,
+  isLoopback,
+  normalizePeer,
+  protectedResourceUrl,
+  parseAllowedOrigins,
+  mcpBrowserOriginAllowed,
+} from './mcp-host.mjs';
+export { TRUSTED_WEB_CLIENT_ORIGINS, parseAllowedOrigins, mcpBrowserOriginAllowed };
+import {
   createOAuthAuthenticator,
   GatewayAuthenticationError,
   OAUTH_SCOPES,
@@ -86,13 +95,6 @@ const DEFAULT_SCREEN_RETENTION_MS = 15 * 60_000;
 const MAX_SCREEN_RETENTION_MS = 24 * 60 * 60_000;
 const DEFAULT_MCP_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const DEFAULT_MAX_MCP_SESSIONS = 512;
-export const TRUSTED_WEB_CLIENT_ORIGINS = Object.freeze([
-  'https://chatgpt.com',
-  'https://chat.openai.com',
-  'https://gemini.google.com',
-  'https://aistudio.google.com',
-  'https://claude.ai',
-]);
 const SCREENSHOT_ERROR_MESSAGES = Object.freeze({
   PORTAL_DENIED: 'desktop portal denied screen capture',
   CANCELLED: 'screen capture was cancelled',
@@ -121,10 +123,6 @@ const TAILNET = new net.BlockList();
 TAILNET.addSubnet('100.64.0.0', 10, 'ipv4');
 TAILNET.addSubnet('fd7a:115c:a1e0::', 48, 'ipv6');
 
-function isLoopback(host) {
-  return host === '127.0.0.1' || host === '::1' || host === 'localhost';
-}
-
 function isPublicWildcard(host) {
   return host === '0.0.0.0' || host === '::' || host === '*';
 }
@@ -144,12 +142,6 @@ export function isTailnetAddress(host) {
     return TAILNET.check(host, 'ipv6');
   }
   return false;
-}
-
-function normalizePeer(address) {
-  const value = String(address || '').trim();
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i.exec(value);
-  return mapped ? mapped[1] : value;
 }
 
 /** `loopback` or `remote`. A tailnet address is remote: it is reachability, not a caller. */
@@ -239,37 +231,6 @@ export function resolveAuthorizationServer(options = {}, env = {}) {
     return absoluteIssuer(options.oauth.authorizationServer);
   }
   return absoluteIssuer(env.COMMANDER_OAUTH_AUTHORIZATION_SERVER);
-}
-
-const RESOURCE_HOST_RE =
-  /^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*|\d{1,3}(?:\.\d{1,3}){3}|\[[0-9A-Fa-f:]+\])(?::([0-9]{1,5}))?$/;
-
-function protectedResourceUrl(req) {
-  const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
-  const match = RESOURCE_HOST_RE.exec(host);
-  if (!match) return null;
-  if (match[1] != null) {
-    const port = Number(match[1]);
-    if (port < 1 || port > 65535) return null;
-  }
-  let proto = req.socket?.encrypted ? 'https' : 'http';
-  if (isLoopback(normalizePeer(req.socket?.remoteAddress))) {
-    const forwarded = req.headers['x-forwarded-proto'];
-    if (typeof forwarded === 'string') {
-      const first = forwarded.split(',')[0].trim().toLowerCase();
-      if (first === 'http' || first === 'https') proto = first;
-    }
-  }
-  let url;
-  try {
-    url = new URL(`${proto}://${host}/mcp`);
-  } catch {
-    return null;
-  }
-  if (url.username || url.password || url.pathname !== '/mcp' || url.search || url.hash)
-    return null;
-  if (url.host.toLowerCase() !== host.toLowerCase()) return null;
-  return url.href;
 }
 
 function normalizeScreenRetentionMs(raw) {
@@ -421,90 +382,6 @@ function sanitizeForwardedScreenshot(id, body, args) {
 const FORWARD_SANITIZERS = Object.freeze({
   'machine.screenshot': sanitizeForwardedScreenshot,
 });
-
-function parseMcpHost(hostHeader) {
-  if (typeof hostHeader !== 'string' || !hostHeader) return null;
-  try {
-    const url = new URL(`http://${hostHeader}/`);
-    if (
-      url.username ||
-      url.password ||
-      url.pathname !== '/' ||
-      url.search ||
-      url.hash ||
-      url.host.toLowerCase() !== hostHeader.toLowerCase()
-    )
-      return null;
-    return url;
-  } catch {
-    return null;
-  }
-}
-
-export function parseAllowedOrigins(raw) {
-  if (raw == null) return [];
-  const items = Array.isArray(raw) ? raw : String(raw).split(',');
-  const out = [];
-  for (const item of items) {
-    const trimmed = String(item ?? '').trim();
-    if (!trimmed) continue;
-    let url;
-    try {
-      url = new URL(trimmed);
-    } catch {
-      throw new Error(`Invalid allowed origin: ${trimmed}`);
-    }
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      url.pathname !== '/' ||
-      url.search ||
-      url.hash ||
-      url.origin !== trimmed
-    ) {
-      throw new Error(
-        `Allowed origin must be a bare HTTPS origin without credentials, path, query or fragment: ${trimmed}`
-      );
-    }
-    if (!out.includes(url.origin)) out.push(url.origin);
-  }
-  return out;
-}
-
-/**
- * Browser Origin is an extra CSRF/DNS-rebinding boundary, not a substitute for MCP
- * authentication. Non-browser clients can omit Origin. An anonymous loopback
- * gateway must also reject non-loopback Host authorities even without Origin.
- */
-export function mcpBrowserOriginAllowed(
-  origin,
-  hostHeader,
-  { anonymousLoopback = false, allowedOrigins = [] } = {}
-) {
-  const requestHost = parseMcpHost(hostHeader);
-  if (
-    anonymousLoopback &&
-    (!requestHost || !isLoopback(requestHost.hostname.replace(/^\[|\]$/g, '')))
-  )
-    return false;
-  if (origin === undefined) return true;
-  if (typeof origin !== 'string') return false;
-  if (TRUSTED_WEB_CLIENT_ORIGINS.includes(origin) || allowedOrigins.includes(origin)) return true;
-  if (!requestHost) return false;
-  try {
-    const browser = new URL(origin);
-    if (browser.origin !== origin || browser.host.toLowerCase() !== requestHost.host.toLowerCase())
-      return false;
-    const local = isLoopback(browser.hostname.replace(/^\[|\]$/g, ''));
-    return (
-      (browser.protocol === 'http:' && local) ||
-      (!anonymousLoopback && browser.protocol === 'https:')
-    );
-  } catch {
-    return false;
-  }
-}
 
 function corsHeaders(origin, hostHeader, { anonymousLoopback = false, allowedOrigins = [] } = {}) {
   const base = {
