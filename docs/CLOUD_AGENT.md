@@ -32,7 +32,7 @@ Cursor's environment-info tool may report `environmentJsonPath: null` even when 
 
 Commander-local skill seeds live in `.cursor/skills/` (`chefgroep-arena`, `verify-chefgroep-commander`, plus the Compound Engineering satellite). `chefgroep-arena` is the copy source for the meta-skills plugin; see `.cursor/skills/chefgroep-arena/PROMOTION.md`. `verify-chefgroep-commander` stays repo-local (loopback `/healthz` + `POST /mcp`).
 
-Project plugin SSOT: native CE plugin off; `chef-identity-plane@chefgroep` enabled. Team marketplace plugins beyond that are account-level, not committed.
+Project plugin SSOT: native CE plugin off; `chefgroep-identity@chefgroep-operators` enabled. Team marketplace plugins beyond that are account-level, not committed.
 
 ## Commands
 
