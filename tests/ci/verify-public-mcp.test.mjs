@@ -82,11 +82,13 @@ function fakeFetch({
   serverCardEndpoint = resource,
   serverCardAuthResource = resource,
   serverCardAuthProtocol = 'oauth2.1',
+  serverCardAuthType = 'oauth2',
+  serverCardAuthRequired = true,
   serverCardAuthIssuer = issuer,
-  serverCardProtectedResourceMetadata = META,
-  serverCardAuthorizationServerMetadata = `${issuer}/.well-known/oauth-authorization-server`,
-  serverCardScopesSupported = ['commander:read', 'commander:execute'],
-  serverCardBearerMethodsSupported = ['header'],
+  serverCardAuthProtectedResource = META,
+  serverCardAuthServerMeta = `${issuer}/.well-known/oauth-authorization-server`,
+  serverCardAuthScopes = ['commander:read', 'commander:execute'],
+  serverCardAuthBearerMethods = ['header'],
   serverCardUiExtension = true,
 } = {}) {
   const requests = [];
@@ -154,15 +156,15 @@ function fakeFetch({
               : {}),
           },
           authentication: {
-            required: true,
-            type: 'oauth2',
+            required: serverCardAuthRequired,
+            type: serverCardAuthType,
             protocol: serverCardAuthProtocol,
             issuer: serverCardAuthIssuer,
             resource: serverCardAuthResource,
-            protectedResourceMetadata: serverCardProtectedResourceMetadata,
-            authorizationServerMetadata: serverCardAuthorizationServerMetadata,
-            scopesSupported: serverCardScopesSupported,
-            bearerMethodsSupported: serverCardBearerMethodsSupported,
+            protectedResourceMetadata: serverCardAuthProtectedResource,
+            authorizationServerMetadata: serverCardAuthServerMeta,
+            scopesSupported: serverCardAuthScopes,
+            bearerMethodsSupported: serverCardAuthBearerMethods,
           },
         },
         serverCardStatus
@@ -330,32 +332,40 @@ test('server card availability, HTTPS endpoint parity, auth resource and UI exte
       /server card authentication\.resource must equal MCP resource URL/,
     ],
     [
+      { serverCardAuthRequired: false },
+      /server card authentication\.required must be true/,
+    ],
+    [
+      { serverCardAuthType: 'bearer' },
+      /server card authentication\.type must be oauth2/,
+    ],
+    [
       { serverCardAuthProtocol: 'oauth2.0' },
       /server card authentication\.protocol must be oauth2\.1/,
     ],
     [
-      { serverCardAuthIssuer: 'https://other-auth.example' },
+      { serverCardAuthIssuer: 'https://other-issuer.example' },
       /server card authentication\.issuer must match authorization server/,
     ],
     [
-      { serverCardProtectedResourceMetadata: 'https://commander.example/.well-known/other' },
-      /server card authentication\.protectedResourceMetadata must match OAuth resource discovery URL/,
+      { serverCardAuthProtectedResource: 'https://commander.example/.well-known/wrong' },
+      /server card authentication\.protectedResourceMetadata must equal discovery URL/,
     ],
     [
-      { serverCardAuthorizationServerMetadata: 'https://auth.example/.well-known/other' },
-      /server card authentication\.authorizationServerMetadata must match authorization server metadata URL/,
+      { serverCardAuthServerMeta: 'https://auth.example/.well-known/wrong' },
+      /server card authentication\.authorizationServerMetadata must equal issuer metadata URL/,
     ],
     [
-      { serverCardScopesSupported: ['commander:execute'] },
+      { serverCardAuthScopes: ['commander:execute'] },
       /server card authentication\.scopesSupported missing commander:read/,
     ],
     [
-      { serverCardScopesSupported: ['commander:read'] },
+      { serverCardAuthScopes: ['commander:read'] },
       /server card authentication\.scopesSupported missing commander:execute/,
     ],
     [
-      { serverCardBearerMethodsSupported: ['body'] },
-      /server card authentication\.bearerMethodsSupported must include header/,
+      { serverCardAuthBearerMethods: ['body'] },
+      /server card authentication\.bearerMethodsSupported missing header/,
     ],
     [
       { serverCardUiExtension: false },
@@ -415,6 +425,7 @@ function internalFixture({
   authorityScopes = ['commander:read'],
   tokenEndpoint = INTERNAL + '/oauth/token',
   healthStatus = 200,
+  serverCardStatus = 200,
   serverCardAuthOverrides = {},
 } = {}) {
   const calls = [];
@@ -444,33 +455,36 @@ function internalFixture({
         });
       }
       if (url.pathname === '/.well-known/mcp/server-card.json') {
-        return Response.json({
-          schemaVersion: '1.0',
-          endpoint: STABLE,
-          transport: 'streamable-http',
-          capabilities: {
-            tools: { listChanged: false },
-            resources: { listChanged: false },
-            extensions: {
-              'io.modelcontextprotocol/ui': {
-                mimeTypes: ['text/html;profile=mcp-app'],
+        return Response.json(
+          {
+            schemaVersion: '1.0',
+            endpoint: STABLE,
+            transport: 'streamable-http',
+            capabilities: {
+              tools: { listChanged: false },
+              resources: { listChanged: false },
+              extensions: {
+                'io.modelcontextprotocol/ui': {
+                  mimeTypes: ['text/html;profile=mcp-app'],
+                },
               },
             },
+            authentication: {
+              required: true,
+              type: 'oauth2',
+              protocol: 'oauth2.1',
+              issuer: advertisedIssuer,
+              resource: STABLE,
+              protectedResourceMetadata:
+                'https://commander.chefgroep.online/.well-known/oauth-protected-resource/mcp',
+              authorizationServerMetadata: `${advertisedIssuer}/.well-known/oauth-authorization-server`,
+              scopesSupported: resourceScopes,
+              bearerMethodsSupported: ['header'],
+              ...serverCardAuthOverrides,
+            },
           },
-          authentication: {
-            required: true,
-            type: 'oauth2',
-            protocol: 'oauth2.1',
-            issuer: advertisedIssuer,
-            resource: STABLE,
-            protectedResourceMetadata:
-              'https://commander.chefgroep.online/.well-known/oauth-protected-resource/mcp',
-            authorizationServerMetadata: `${advertisedIssuer}/.well-known/oauth-authorization-server`,
-            scopesSupported: resourceScopes,
-            bearerMethodsSupported: ['header'],
-            ...serverCardAuthOverrides,
-          },
-        });
+          { status: serverCardStatus }
+        );
       }
       if (url.href === STABLE && method === 'OPTIONS') {
         return corsResponse({
@@ -577,11 +591,11 @@ test('internal cutover requires OAuth 2.1 metadata on /.well-known/mcp/server-ca
     ],
     [
       { protectedResourceMetadata: 'https://commander.chefgroep.online/.well-known/wrong' },
-      /server card authentication\.protectedResourceMetadata must match OAuth resource discovery URL/,
+      /server card authentication\.protectedResourceMetadata must equal discovery URL/,
     ],
     [
       { authorizationServerMetadata: 'https://auth-dev.chefgroep.online/.well-known/oauth-authorization-server' },
-      /server card authentication\.authorizationServerMetadata must match authorization server metadata URL/,
+      /server card authentication\.authorizationServerMetadata must equal issuer metadata URL/,
     ],
     [
       { scopesSupported: ['commander:execute'] },
@@ -589,7 +603,7 @@ test('internal cutover requires OAuth 2.1 metadata on /.well-known/mcp/server-ca
     ],
     [
       { bearerMethodsSupported: [] },
-      /server card authentication\.bearerMethodsSupported must include header/,
+      /server card authentication\.bearerMethodsSupported missing header/,
     ],
   ]) {
     const f = internalFixture({ serverCardAuthOverrides });
@@ -606,6 +620,19 @@ test('internal cutover requires read on both metadata documents and internal OAu
     [
       { tokenEndpoint: 'https://auth-dev.chefgroep.online/oauth/token' },
       /internal OAuth endpoints/,
+    ],
+    [{ serverCardStatus: 404 }, /MCP server card must be HTTP 200/],
+    [
+      { serverCardAuthOverrides: { protocol: 'oauth2.0' } },
+      /server card authentication\.protocol must be oauth2\.1/,
+    ],
+    [
+      { serverCardAuthOverrides: { issuer: 'https://auth-dev.chefgroep.online' } },
+      /server card authentication\.issuer must match authorization server/,
+    ],
+    [
+      { serverCardAuthOverrides: { scopesSupported: ['commander:execute'] } },
+      /server card authentication\.scopesSupported missing commander:read/,
     ],
   ]) {
     const f = internalFixture(options);

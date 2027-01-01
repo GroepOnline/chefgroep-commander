@@ -66,6 +66,7 @@ chmod 755 "$dest/gh_2.100.0_linux_$TEST_GH_ARCH/bin/gh"
 printf '#!/bin/sh\\necho 1.7.12\\n' > "$dest/actionlint"
 printf '#!/bin/sh\\necho "zizmor 1.33.1"\\n' > "$dest/zizmor"
 printf '#!/bin/sh\\necho 8.24.2\\n' > "$dest/gitleaks"
+printf '#!/bin/sh\\necho 0.22.1\\n' > "$dest/crane"
 for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu; do
   mkdir -p "$dest/cargo-audit-$target-v0.23.0"
   printf '#!/bin/sh\\necho "cargo-audit 0.23.0"\\n' > "$dest/cargo-audit-$target-v0.23.0/cargo-audit"
@@ -173,6 +174,22 @@ test('pinned GitHub assets use their official API fallback after a transport fai
       '00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8',
       'rustsec/rustsec',
       '731640864',
+    ],
+    [
+      'crane',
+      'x86_64',
+      'x86_64',
+      '0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0',
+      'google/go-containerregistry',
+      '543544389',
+    ],
+    [
+      'crane',
+      'aarch64',
+      'arm64',
+      '898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110',
+      'google/go-containerregistry',
+      '543544372',
     ],
   ];
   for (const [tool, hostArch, releaseArch, checksum, repo, asset] of cases) {

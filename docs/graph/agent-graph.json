@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "ca1f11ad814ab1c4c5232116e60e6f1dd2d966e75f13c0af242ad410b1576602",
+  "input_sha256": "7c85aa3ea85935f8eb2bed4568b1f2bee4ed35af7bef480457914757351df80d",
   "source_files": 186,
-  "test_files": 255,
+  "test_files": 256,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1059,6 +1059,14 @@
       "label": "deploy/canary-runtime-collector.test.mjs",
       "kind": "test",
       "source": "tests/deploy/canary-runtime-collector.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/deploy/cloud-run-rollout.test.mjs",
+      "label": "deploy/cloud-run-rollout.test.mjs",
+      "kind": "test",
+      "source": "tests/deploy/cloud-run-rollout.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },

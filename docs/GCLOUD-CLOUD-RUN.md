@@ -113,6 +113,37 @@ gcloud run services update-traffic chefgroep-commander-gateway \
 npm run verify:remote-mcp -- --internal-read-discovery
 ```
 
+## Automated Release Rollout & Post-Deploy Smoke Gate
+
+`.github/workflows/deploy-cloud-run.yml` automates Steps 2–4 and post-deploy verification for any verified `v<semver>` release published by `.github/workflows/release-artifact.yml` on `main` (via `workflow_dispatch` or reusable `workflow_call` with an explicit `release_tag`).
+
+### Required `production` Environment Variables
+
+Configure the following non-secret variables on the GitHub `production` environment (using Workload Identity Federation—never static JSON keys):
+
+- `GCP_WORKLOAD_IDENTITY_PROVIDER`: full WIF provider resource name (`projects/.../locations/global/workloadIdentityPools/.../providers/...`)
+- `GCP_DEPLOYER_SERVICE_ACCOUNT`: least-privilege deployer service account (`roles/run.developer`, `roles/artifactregistry.writer`, and `roles/iam.serviceAccountUser` on the runtime service account)
+- `GCP_PROJECT_ID`: target Google Cloud project ID
+- `GCP_REGION`: target Cloud Run / Artifact Registry region (e.g. `europe-west4`)
+- `GCP_ARTIFACT_REGISTRY_REPO`: Artifact Registry repository name (e.g. `commander`)
+- `GCP_CLOUD_RUN_SERVICE_ACCOUNT`: runtime service account substituted for `COMMANDER_RUN_SERVICE_ACCOUNT` (`roles/secretmanager.secretAccessor` on `commander-gateway-bearer` only)
+
+### Rollout & Automatic Rollback Contract
+
+1. Resolves the published `release-image.json` receipt from the verified bot release (preview builds without a published release are skipped before entering `production`).
+2. Syncs the exact immutable multi-platform digest (`@sha256:...`) from GHCR to Artifact Registry via SHA-pinned `crane` without rebuilding the container.
+3. Renders `deploy/gcp/cloud-run-service.yaml` via `scripts/ci/cloud-run-rollout.mjs render-manifest`, preserving all four `COMMANDER_OAUTH_*` JWKS variables and the Secret Manager volume mount.
+4. Captures the currently serving revision, validates with `gcloud run services replace --dry-run`, applies `gcloud run services replace`, and runs `node scripts/ci/verify-public-mcp.mjs --internal-read-discovery` (covering OAuth discovery, `/.well-known/mcp/server-card.json` OAuth 2.1 metadata, anonymous 401 challenges, and multi-origin CORS).
+5. If the smoke gate fails, `scripts/ci/cloud-run-rollout.mjs rollout` shifts 100% traffic back to the prior ready revision via `gcloud run services update-traffic`, verifies traffic restoration, uploads `cloud-run-rollout-receipt.json`, and fails the job.
+
+### Rolling Out `v0.3.11`
+
+After merging to `main` and confirming the `production` environment variables above:
+
+1. Create and push annotated tag `v0.3.11` on the merged `main` commit.
+2. Dispatch `.github/workflows/release-artifact.yml` from `main` with `release_tag=v0.3.11`.
+3. Once `release-artifact.yml` publishes `v0.3.11`, dispatch `.github/workflows/deploy-cloud-run.yml` from `main` with `release_tag=v0.3.11` (or invoke it via `workflow_call`) to roll out the pinned digest and verify `https://commander.chefgroep.online/mcp`.
+
 ## Verify the intended remote MCP ingress
 
 A Cloud Run service URL is not the public MCP resource unless its exact URL was
