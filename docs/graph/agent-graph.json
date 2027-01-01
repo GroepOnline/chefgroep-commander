@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "22aebed0bb5fb68d7cb9c03f8a1a1d2c5d062e74ab679dc2e4168edbd9091d79",
+  "input_sha256": "5de9adb322d7665f5d53a84896676257888079a52b93b02b4ee68e0752c5e2d8",
   "source_files": 186,
   "test_files": 254,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",

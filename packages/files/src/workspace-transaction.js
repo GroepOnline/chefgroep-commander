@@ -39,6 +39,21 @@ function relativeName(root, target) {
   return path.relative(root, target) || '.';
 }
 
+function touchesGitPath(root, candidates) {
+  for (const candidate of candidates) {
+    if (typeof candidate !== 'string' || !candidate) continue;
+    const abs = path.resolve(root, candidate);
+    const rel = path.relative(root, abs);
+    if (
+      rel === '.git' ||
+      rel.split(path.sep).some((segment) => segment.toLowerCase() === '.git')
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 async function resolveSafe(root, input = '.', { kind = 'any', allowMissingFinal = false } = {}) {
   if (typeof input !== 'string' || !input || path.isAbsolute(input)) {
     throw new WorkspaceTransactionError(
@@ -366,18 +381,35 @@ export class WorkspaceTransactionEngine {
       truncated: matches.length > maxResults,
     };
   }
+  async _postMutationWorkspace(workspace, { dryRun, touchedPaths }) {
+    if (dryRun) return workspace;
+    if (
+      touchesGitPath(workspace.root, touchedPaths) ||
+      typeof this.guard.refreshStatus !== 'function'
+    ) {
+      return this.guard.identify(workspace.root);
+    }
+    return this.guard.refreshStatus(workspace);
+  }
+
   async patch(input = {}) {
     const { workspace } = await this.guard.assertMutation(input);
     const abs = await resolveSafe(workspace.root, input.path, { kind: 'file' });
+    const dryRun = input.dry_run === true;
     const result = await this.files.edit(abs, {
       oldString: input.old_string,
       newString: input.new_string,
       expectedCount: input.expected_count ?? 1,
       expectedHash: input.expected_hash,
-      dryRun: input.dry_run === true,
+      dryRun,
     });
+    const touchedPaths = [
+      abs,
+      result?.path,
+      ...(result?.files_changed || []).map((item) => item?.path),
+    ];
     return {
-      workspace: await this.guard.identify(workspace.root),
+      workspace: await this._postMutationWorkspace(workspace, { dryRun, touchedPaths }),
       mutation: sanitizeMutation(workspace.root, result),
     };
   }
@@ -461,13 +493,19 @@ export class WorkspaceTransactionEngine {
         paths.push(await resolveSafe(workspace.root, rel, { allowMissingFinal: true }));
       }
     }
+    const dryRun = input.dry_run === true;
     const result = await this.files.revert(input.snapshot_id, {
       paths,
       expectedHashes,
-      dryRun: input.dry_run === true,
+      dryRun,
     });
+    const targetPaths = paths ?? (snap.files || []).map((file) => path.resolve(file.path));
+    const touchedPaths = [
+      ...targetPaths,
+      ...(result?.files_changed || []).map((item) => item?.path),
+    ];
     return {
-      workspace: await this.guard.identify(workspace.root),
+      workspace: await this._postMutationWorkspace(workspace, { dryRun, touchedPaths }),
       mutation: sanitizeMutation(workspace.root, result),
     };
   }

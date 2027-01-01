@@ -20,5 +20,12 @@ export {
   pathTouchesBannedHomeState,
   resolvePath,
 } from './paths.js';
-export { WorkspaceGuard, WorkspaceError, WorkspaceChangedError, inspectWorkspace, assertWorkspaceFingerprint } from './workspace-guard.js';
+export {
+  WorkspaceGuard,
+  WorkspaceError,
+  WorkspaceChangedError,
+  inspectWorkspace,
+  refreshWorkspaceStatus,
+  assertWorkspaceFingerprint,
+} from './workspace-guard.js';
 export { WorkspaceTransactionEngine, WorkspaceTransactionError } from './workspace-transaction.js';
