@@ -639,8 +639,8 @@ export class RuntimeLedgerAdapter {
     };
     upsertWithIndex(this.state.jobs, this._jobIndex, 'job_id', record);
     this._pendingJobs.set(record.job_id, { record, explicitReason: reason, seq: nextMutationSeq() });
-    this.receiptEmitter?.({ kind: 'job', id: job.job_id, state, reason: resolvedReason });
     this._scheduleFlush();
+    this.receiptEmitter?.({ kind: 'job', id: job.job_id, state, reason: resolvedReason });
   }
 
   recordTask(task) {
@@ -662,12 +662,12 @@ export class RuntimeLedgerAdapter {
     };
     upsertWithIndex(this.state.tasks, this._taskIndex, 'task_id', record);
     this._pendingTasks.set(record.task_id, { record, seq: nextMutationSeq() });
+    this._scheduleFlush();
     this.receiptEmitter?.({
       kind: 'task',
       id: task.task_id,
       state: status,
       reason: task.error || null,
     });
-    this._scheduleFlush();
   }
 }
