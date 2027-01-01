@@ -557,4 +557,3 @@ exec git "$@"
   assert.equal(out.gitRevertCalls.length, 10);
   assert.equal(out.gitRevertedWorkspace.dirty, false);
 });
-

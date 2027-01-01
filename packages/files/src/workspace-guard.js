@@ -187,8 +187,8 @@ function assertNoSubmodules(indexOutput) {
 
 function buildWorkspaceState({ root, workspace_id, head_sha, status }) {
   const statusBuffer = Buffer.isBuffer(status) ? status : Buffer.from(status || '');
-  const status_sha256 = sha256(statusBuffer);
-  const fingerprint = sha256(JSON.stringify({ workspace_id, head_sha, status_sha256 }));
+  const statusSha256 = sha256(statusBuffer);
+  const fingerprint = sha256(JSON.stringify({ workspace_id, head_sha, status_sha256: statusSha256 }));
   return {
     workspace_id,
     root,

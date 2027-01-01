@@ -362,4 +362,3 @@ exit "$rc"
   assert.equal(calls.includes('end status'), false, 'git status must not run after pre-status failure');
   assert.deepEqual(calls.slice(1).sort(), ['end config', 'end ls-files', 'end rev-parse']);
 });
-
