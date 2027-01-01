@@ -444,3 +444,343 @@ fn wait_for_handles_unrepresentable_timeout_without_panicking() {
     assert_eq!(cancelled.state, RuntimeState::Cancelled);
     let _ = fs::remove_file(path);
 }
+
+fn ledger_job(path: &std::path::Path, job_id: &str) -> JobRecord {
+    RuntimeLedger::load_or_new(path, "dev_native")
+        .unwrap()
+        .snapshot()
+        .jobs
+        .iter()
+        .find(|job| job.job_id == job_id)
+        .cloned()
+        .unwrap_or_else(|| panic!("expected job {job_id} in runtime ledger"))
+}
+
+fn assert_quarantined(
+    supervisor: &mut NativeProcessSupervisor,
+    path: &std::path::Path,
+    job_id: &str,
+    expected_reason: &str,
+) {
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+    let reloaded = RuntimeLedger::load_or_new(path, "dev_native").unwrap();
+    assert_eq!(reloaded.native_cleanup_pending_count(), 1);
+    let record = ledger_job(path, job_id);
+    assert!(record.cleanup_pending);
+    assert_eq!(record.runtime_owner.as_deref(), Some("commanderd"));
+    assert_eq!(record.reason.as_deref(), Some(expected_reason));
+    let blocked = supervisor
+        .spawn(request("job_after_quarantine", "true"))
+        .unwrap_err();
+    assert!(blocked.to_string().starts_with("native_cleanup_pending:"));
+}
+
+fn sentinel_path(label: &str) -> PathBuf {
+    let sentinel = env::temp_dir().join(format!(
+        "commanderd-{label}-{}-{}",
+        std::process::id(),
+        now_ms()
+    ));
+    let _ = fs::remove_file(&sentinel);
+    sentinel
+}
+
+#[test]
+fn deferred_spawn_fast_exit_persists_once_with_exited_state() {
+    let (mut supervisor, path) = supervisor("deferred-fast-exit");
+    let mut req = request("job_deferred_fast", "");
+    req.executable = Some("/bin/true".into());
+    supervisor
+        .spawn_deferred(req, Duration::from_millis(200))
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    assert!(!path.exists());
+    supervisor.close_stdin("job_deferred_fast").unwrap();
+    let result = supervisor
+        .wait_for(
+            "job_deferred_fast",
+            WaitPolicy::Exit,
+            Duration::from_secs(2),
+            None,
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    assert_eq!(result.wait_reason, "exit");
+    assert_eq!(result.snapshot.state, RuntimeState::Exited);
+    assert_eq!(result.snapshot.exit_code, Some(0));
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+    let job = ledger_job(&path, "job_deferred_fast");
+    assert_eq!(job.state, RuntimeState::Exited);
+    assert_eq!(job.runtime_owner.as_deref(), Some("commanderd"));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn deferred_spawn_slow_job_persists_running_after_grace_window_then_exited() {
+    let (mut supervisor, path) = supervisor("deferred-slow-exit");
+    let sentinel = sentinel_path("deferred-sentinel");
+    let command = format!(
+        "while [ ! -f '{}' ]; do /bin/sleep 0.01; done",
+        sentinel.display()
+    );
+    supervisor
+        .spawn_deferred(
+            request("job_deferred_slow", &command),
+            Duration::from_millis(15),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    supervisor.close_stdin("job_deferred_slow").unwrap();
+
+    let watch_path = path.clone();
+    let watch_sentinel = sentinel.clone();
+    let watcher = thread::spawn(move || {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let saw_running = RuntimeLedger::load_or_new(&watch_path, "dev_native")
+                .ok()
+                .is_some_and(|ledger| {
+                    ledger.snapshot().jobs.iter().any(|job| {
+                        job.job_id == "job_deferred_slow"
+                            && job.state == RuntimeState::Running
+                            && job.runtime_owner.as_deref() == Some("commanderd")
+                    })
+                });
+            if saw_running {
+                fs::write(&watch_sentinel, b"go").unwrap();
+                return true;
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        let _ = fs::write(&watch_sentinel, b"timeout");
+        false
+    });
+
+    let result = supervisor
+        .wait_for(
+            "job_deferred_slow",
+            WaitPolicy::Exit,
+            Duration::from_secs(5),
+            None,
+            Duration::from_millis(50),
+        )
+        .unwrap();
+    assert!(
+        watcher.join().unwrap(),
+        "slow job must persist Running record with runtime_owner=commanderd after grace window"
+    );
+    assert_eq!(result.wait_reason, "exit");
+    assert_eq!(result.snapshot.state, RuntimeState::Exited);
+    assert_eq!(result.snapshot.exit_code, Some(0));
+    assert_eq!(supervisor.ledger_persist_count(), 2);
+    assert_eq!(
+        ledger_job(&path, "job_deferred_slow").state,
+        RuntimeState::Exited
+    );
+    let _ = fs::remove_file(sentinel);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn deferred_spawn_poll_without_wait_for_flushes_after_grace_window() {
+    let (mut supervisor, path) = supervisor("deferred-poll-flush");
+    let sentinel = sentinel_path("deferred-poll-sentinel");
+    let command = format!(
+        "while [ ! -f '{}' ]; do /bin/sleep 0.01; done",
+        sentinel.display()
+    );
+    supervisor
+        .spawn_deferred(
+            request("job_deferred_poll", &command),
+            Duration::from_millis(30),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    supervisor.close_stdin("job_deferred_poll").unwrap();
+
+    // Poll before grace window expires: must not persist yet.
+    assert_eq!(
+        supervisor.refresh("job_deferred_poll").unwrap().state,
+        RuntimeState::Running
+    );
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+
+    // Once grace window elapses, polling via refresh() must flush Running once.
+    thread::sleep(Duration::from_millis(45));
+    assert_eq!(
+        supervisor.refresh("job_deferred_poll").unwrap().state,
+        RuntimeState::Running
+    );
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+    let job = ledger_job(&path, "job_deferred_poll");
+    assert_eq!(job.state, RuntimeState::Running);
+    assert_eq!(job.runtime_owner.as_deref(), Some("commanderd"));
+
+    // Subsequent polls while still running must not re-persist.
+    assert_eq!(
+        supervisor.refresh("job_deferred_poll").unwrap().state,
+        RuntimeState::Running
+    );
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+
+    // Let child exit and confirm final terminal persist via polling.
+    fs::write(&sentinel, b"go").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    let mut final_state = RuntimeState::Running;
+    while Instant::now() < deadline {
+        let snap = supervisor.refresh("job_deferred_poll").unwrap();
+        if snap.state != RuntimeState::Running {
+            final_state = snap.state;
+            break;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(final_state, RuntimeState::Exited);
+    assert_eq!(supervisor.ledger_persist_count(), 2);
+    let _ = fs::remove_file(sentinel);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn deferred_spawn_cleanup_failure_during_grace_window_persists_quarantine() {
+    let (mut supervisor, path) = supervisor("deferred-quarantine");
+    supervisor
+        .spawn_deferred(
+            request("job_deferred_reaped", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    let job = supervisor.jobs.get_mut("job_deferred_reaped").unwrap();
+    kill_group(job.pgid, libc::SIGKILL).unwrap();
+    job.child.wait().unwrap();
+
+    assert_eq!(
+        supervisor
+            .refresh("job_deferred_reaped")
+            .unwrap_err()
+            .raw_os_error(),
+        Some(libc::ECHILD)
+    );
+    assert_quarantined(
+        &mut supervisor,
+        &path,
+        "job_deferred_reaped",
+        "native_child_ownership_unverified",
+    );
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn default_spawn_persists_running_immediately_before_wait() {
+    let (mut supervisor, path) = supervisor("default-immediate-persist");
+    supervisor
+        .spawn(request("job_immediate", "/bin/sleep 30"))
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 1);
+    let record = ledger_job(&path, "job_immediate");
+    assert_eq!(record.state, RuntimeState::Running);
+    assert_eq!(record.runtime_owner.as_deref(), Some("commanderd"));
+    assert_eq!(
+        supervisor.cancel("job_immediate").unwrap().state,
+        RuntimeState::Cancelled
+    );
+    assert_eq!(supervisor.ledger_persist_count(), 2);
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn terminate_unpersisted_job_kills_and_reaps_running_child_without_ledger_write() {
+    let (mut supervisor, path) = supervisor("terminate-unpersisted");
+    let spawned = supervisor
+        .spawn_deferred(
+            request("job_terminate_unpersisted", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert!(supervisor.is_running("job_terminate_unpersisted"));
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    assert!(!path.exists());
+
+    supervisor
+        .terminate_unpersisted_job("job_terminate_unpersisted")
+        .unwrap();
+    assert!(!supervisor.is_running("job_terminate_unpersisted"));
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    assert!(!path.exists());
+    assert_eq!(
+        supervisor
+            .snapshot("job_terminate_unpersisted")
+            .unwrap()
+            .state,
+        RuntimeState::Cancelled
+    );
+    assert_eq!(unsafe { libc::kill(spawned.pid, 0) }, -1);
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn terminate_unpersisted_job_marks_cleanup_unverified_on_group_kill_failure() {
+    let (mut supervisor, path) = supervisor("terminate-unpersisted-group-fail");
+    let spawned = supervisor
+        .spawn_deferred(
+            request("job_group_kill_fail", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+    let pgid = supervisor.jobs.get("job_group_kill_fail").unwrap().pgid;
+    assert_eq!(pgid, spawned.pid);
+
+    let mut observed_kill = None;
+    let error = supervisor
+        .terminate_unpersisted_job_with_group_killer(
+            "job_group_kill_fail",
+            |target_pgid, signal| {
+                observed_kill = Some((target_pgid, signal));
+                Err(io::Error::from_raw_os_error(libc::EPERM))
+            },
+        )
+        .unwrap_err();
+    assert_eq!(observed_kill, Some((pgid, libc::SIGKILL)));
+    assert_eq!(error.raw_os_error(), Some(libc::EPERM));
+    assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+    assert_eq!(unsafe { libc::kill(spawned.pid, 0) }, -1);
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    assert_quarantined(
+        &mut supervisor,
+        &path,
+        "job_group_kill_fail",
+        "native_group_cleanup_failed",
+    );
+    let _ = fs::remove_file(path);
+}
+
+#[test]
+fn terminate_unpersisted_job_marks_cleanup_unverified_on_ownership_failure() {
+    let (mut supervisor, path) = supervisor("terminate-unpersisted-echild");
+    supervisor
+        .spawn_deferred(
+            request("job_unowned_echild", "/bin/sleep 30"),
+            Duration::from_millis(500),
+        )
+        .unwrap();
+    assert_eq!(supervisor.ledger_persist_count(), 0);
+
+    let job = supervisor.jobs.get_mut("job_unowned_echild").unwrap();
+    kill_group(job.pgid, libc::SIGKILL).unwrap();
+    job.child.wait().unwrap();
+
+    let error = supervisor
+        .terminate_unpersisted_job("job_unowned_echild")
+        .unwrap_err();
+    assert_eq!(error.raw_os_error(), Some(libc::ECHILD));
+    assert_quarantined(
+        &mut supervisor,
+        &path,
+        "job_unowned_echild",
+        "native_child_ownership_unverified",
+    );
+    let _ = fs::remove_file(path);
+}
