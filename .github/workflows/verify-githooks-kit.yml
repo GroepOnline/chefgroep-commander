@@ -24,8 +24,48 @@ jobs:
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
     timeout-minutes: 5
     steps:
+      - name: Reject fork PRs before privileged runner checkout
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "Fork PR payloads cannot execute on ChefGroep OCI runners" >&2
+          false
+      - name: Refuse root execution on ephemeral runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$(id -u)" = "0" ]; then
+            echo "Refusing to run verify-githooks-kit workflow as root" >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Verify shared .githooks kit wiring and checksums
-        run: python3 scripts/verify_gate.py self-test
+      # Public chefgroep-commander cannot call reusable workflows in private GroepOnline/chefgroep-os,
+      # so this native workflow enforces the canonical chefgroep-os/tools/githooks-kit/manifest.json directly.
+      - name: Verify shared .githooks kit wiring and canonical SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          canonical_manifest="${RUNNER_TEMP}/githooks-kit-canonical-manifest.json"
+          cat <<'EOF' > "$canonical_manifest"
+          {
+            "kit": "groeponline/githooks-kit",
+            "version": "2.1.0",
+            "managed_files": {
+              ".githooks/commit-msg": "e125ffd96712f07402e3a77eac5cc2822f3c49bd2d07d804b45a0fb09e6a9c59",
+              ".githooks/pre-commit": "6af1ad8f119e8cf3143e33472a80587bf7347bbd57d03194e88c5afc4420918f",
+              ".githooks/pre-push": "9d1e3eea588819d08f18675e426ded1b510a866965fd7c75c14974370f9f29e5",
+              "scripts/check-conventional-commit.sh": "9e9e47638a0c5baad971c1659708faaa28eb7afb348d04b3790035464b1b73cd",
+              "scripts/check-linear-linkage-local.sh": "8ee18a3da9366b3846d00d7de835782aef9c7ed303ec6176d688117439023994",
+              "scripts/check_ci_parity_hygiene.py": "af5c6c3bb69653cba4a4c64e63814b2f57838ebf03e2a147e440bf275b0d72e5",
+              "scripts/check_staged_token_limits.py": "878c5ca70b57f5cfa6f0c7a3192f285b693ac30fcaf8105f2aeaacf07a250a0e",
+              "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
+              "scripts/lint_workflow_policy.py": "59691219620119322d1fb1d746579a0578e120f8d95dd40afdadabfabcfb7383",
+              "scripts/scan-staged-secrets.sh": "f71bf5fd23ddef89168ab9b9d8cf77932ad5b6669e693fbc9c07f9768c6f619d",
+              "scripts/scan_secrets.py": "561a988968d897f83cdad50a988ee1f62b0fc1a1115cef507c9ec186b828a074",
+              "scripts/verify_gate.py": "0a16aa3f9b0947a63c20f309f1e28da20758a6f2f70644c076c88a246638e064",
+              "scripts/verify_gate.sh": "f63bfba7337a20d49cee47774100a5afd35a7e8d267e2f7c66302e06b5d1637f"
+            }
+          }
+          EOF
+          python3 scripts/verify_gate.py self-test --canonical-manifest "$canonical_manifest"
