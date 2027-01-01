@@ -1,7 +1,7 @@
 {
   "version": 1,
   "verifier_version": "2.0.1",
-  "verifier_sha256": "5e89c12b46d1f6cb3f6d5ef217d9d06ec532657b18231eb258b1ac5a07f2a329",
+  "verifier_sha256": "983d28ea6dfd3bbeb8a55c91ef89cb8c76eef9b619e49e1f487f3550a977d27f",
   "canonical_gate": "bash scripts/ci-local.sh",
   "hook_dir": ".githooks",
   "stamp_mode": "pre-commit",

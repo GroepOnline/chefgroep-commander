@@ -13,7 +13,7 @@
     "scripts/lint_workflow_policy.py": "2543b0611c358506ee31e8db2e9d4344abf19033218cac46faffd339e8c89544",
     "scripts/scan-staged-secrets.sh": "f71bf5fd23ddef89168ab9b9d8cf77932ad5b6669e693fbc9c07f9768c6f619d",
     "scripts/scan_secrets.py": "561a988968d897f83cdad50a988ee1f62b0fc1a1115cef507c9ec186b828a074",
-    "scripts/verify_gate.py": "5e89c12b46d1f6cb3f6d5ef217d9d06ec532657b18231eb258b1ac5a07f2a329",
+    "scripts/verify_gate.py": "983d28ea6dfd3bbeb8a55c91ef89cb8c76eef9b619e49e1f487f3550a977d27f",
     "scripts/verify_gate.sh": "88aff9215feeb31975b6bd67c1dc3aeeb1337dbd174821842e175124466717f8"
   }
 }
