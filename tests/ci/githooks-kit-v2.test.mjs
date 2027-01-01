@@ -76,7 +76,7 @@ test('check_ci_parity_hygiene.py --tracked passes clean on the repository', () =
   assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`);
 });
 
-test('check-linear-linkage-local.sh enforces 1GR-* branch/commit linkage and blocks CI bypass', (t) => {
+test('check-linear-linkage-local.sh parses stdin refs, rejects 1GR-0, warns on commit-only, and blocks CI bypass', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'linear-linkage-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = cleanGitEnv();
@@ -96,19 +96,74 @@ test('check-linear-linkage-local.sh enforces 1GR-* branch/commit linkage and blo
   fs.writeFileSync(path.join(dir, 'README.md'), 'init\n');
   git('add', 'README.md');
   git('commit', '-q', '-m', 'chore: init');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
 
   const script = path.join(ROOT, 'scripts/check-linear-linkage-local.sh');
+  const zeros = '0'.repeat(40);
+  const baseSha = git('rev-parse', 'HEAD');
 
-  // Branch without 1GR-* key or LINEAR-EXEMPT must fail.
-  git('checkout', '-q', '-b', 'feat/no-ticket');
-  const failRes = spawnSync('bash', [script], { cwd: dir, env, encoding: 'utf8' });
+  // Unlinked branch with no key in commits must fail even while HEAD is on main.
+  const unlinkedRef = `refs/heads/feat/no-ticket ${baseSha} refs/heads/feat/no-ticket ${zeros}\n`;
+  const failRes = spawnSync('bash', [script], { cwd: dir, env, input: unlinkedRef, encoding: 'utf8' });
   assert.equal(failRes.status, 1);
   assert.match(failRes.stderr, /missing Linear issue reference/);
+
+  // 1GR-0 must be rejected to match CI regex 1GR-[1-9][0-9]*.
+  const zeroRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `refs/heads/feat/1GR-0-zero ${baseSha} refs/heads/feat/1GR-0-zero ${zeros}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(zeroRes.status, 1);
+  assert.match(zeroRes.stderr, /1GR-0 is rejected/);
+
+  // Detached HEAD pushed to an unlinked remote branch must fail.
+  const detachedRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `HEAD ${baseSha} refs/heads/feat/detached-unlinked ${zeros}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(detachedRes.status, 1);
+
+  // Remote deletions and tag pushes pass even when checked out on an unlinked branch.
+  git('checkout', '-q', '-b', 'feat/no-ticket');
+  const deleteRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `(delete) ${zeros} refs/heads/old ${'a'.repeat(40)}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(deleteRes.status, 0, deleteRes.stderr);
+
+  const tagRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `refs/tags/v1.0.0 ${baseSha} refs/tags/v1.0.0 ${zeros}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(tagRes.status, 0, tagRes.stderr);
+
+  // Commit-only Linear key passes with explicit stderr WARNING.
+  fs.writeFileSync(path.join(dir, 'a.txt'), '1\n');
+  git('add', 'a.txt');
+  git('commit', '-q', '-m', 'feat: reference 1GR-2836 in commit only');
+  const commitKeySha = git('rev-parse', 'HEAD');
+  const commitKeyRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `refs/heads/feat/no-ticket ${commitKeySha} refs/heads/feat/no-ticket ${zeros}\n`,
+    encoding: 'utf8',
+  });
+  assert.equal(commitKeyRes.status, 0, commitKeyRes.stderr);
+  assert.match(commitKeyRes.stderr, /WARNING:/);
 
   // CHEF_SKIP_LINEAR_CHECK=1 is forbidden when CI=true.
   const ciBypass = spawnSync('bash', [script], {
     cwd: dir,
     env: cleanGitEnv({ CHEF_SKIP_LINEAR_CHECK: '1', CI: 'true' }),
+    input: unlinkedRef,
     encoding: 'utf8',
   });
   assert.equal(ciBypass.status, 1);
@@ -118,12 +173,18 @@ test('check-linear-linkage-local.sh enforces 1GR-* branch/commit linkage and blo
   const localBypass = spawnSync('bash', [script], {
     cwd: dir,
     env: cleanGitEnv({ CHEF_SKIP_LINEAR_CHECK: '1' }),
+    input: unlinkedRef,
     encoding: 'utf8',
   });
   assert.equal(localBypass.status, 0, localBypass.stderr);
 
-  // Branch with 1GR-* key passes.
-  git('checkout', '-q', '-b', 'feat/1GR-2836-test');
-  const okRes = spawnSync('bash', [script], { cwd: dir, env, encoding: 'utf8' });
+  // Linked branch passes silently without warning.
+  const okRes = spawnSync('bash', [script], {
+    cwd: dir,
+    env,
+    input: `refs/heads/feat/1GR-2836-test ${baseSha} refs/heads/feat/1GR-2836-test ${zeros}\n`,
+    encoding: 'utf8',
+  });
   assert.equal(okRes.status, 0, okRes.stderr);
+  assert.equal(okRes.stderr, '');
 });

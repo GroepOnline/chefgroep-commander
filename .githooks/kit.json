@@ -4,9 +4,9 @@
   "managed_files": {
     ".githooks/commit-msg": "e125ffd96712f07402e3a77eac5cc2822f3c49bd2d07d804b45a0fb09e6a9c59",
     ".githooks/pre-commit": "5c9b0a6b2a78a4020f658daa053e5e15c1ca7258ba71ebe52b09a2f90951257f",
-    ".githooks/pre-push": "41341507659921da94499aa0070ec011de8d2126eb64eae99a1f5be344b4ec0d",
+    ".githooks/pre-push": "d6f2367e93a71e0ec243ad02802b72081cadf5b40f38dec921b29aceb691fd4b",
     "scripts/check-conventional-commit.sh": "9e9e47638a0c5baad971c1659708faaa28eb7afb348d04b3790035464b1b73cd",
-    "scripts/check-linear-linkage-local.sh": "e8cc540081af4363c1efe602d8723e59595a20fbde882e40e2c9d952c68da60f",
+    "scripts/check-linear-linkage-local.sh": "58c5d7a451190de0f344cb319239766697967945d5a3d1e7e08765892f1f8ce1",
     "scripts/check_ci_parity_hygiene.py": "af5c6c3bb69653cba4a4c64e63814b2f57838ebf03e2a147e440bf275b0d72e5",
     "scripts/check_staged_token_limits.py": "878c5ca70b57f5cfa6f0c7a3192f285b693ac30fcaf8105f2aeaacf07a250a0e",
     "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
