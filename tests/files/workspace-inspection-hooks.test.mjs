@@ -183,3 +183,182 @@ exec git "$@"
   assert.equal(observed.root, root);
   assert.equal(observed.dirty, false);
 });
+
+test('workspace inspection runs pre-status checks concurrently after top-level check and before status', async (t) => {
+  const root = await repository(t);
+  const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-git-parallel-'));
+  const stateDir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-git-barrier-'));
+  const logFile = path.join(stateDir, 'events.log');
+  t.after(async () => {
+    await fs.rm(bin, { recursive: true, force: true });
+    await fs.rm(stateDir, { recursive: true, force: true });
+  });
+  const originalPath = process.env.PATH;
+  const quotedPath = originalPath.replaceAll("'", "'\\''");
+  const quotedState = stateDir.replaceAll("'", "'\\''");
+  const quotedLog = logFile.replaceAll("'", "'\\''");
+  await fs.writeFile(
+    path.join(bin, 'git'),
+    `#!/bin/sh
+set -eu
+cmd=""
+sub=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-c" ] || [ "$prev" = "-C" ]; then
+    prev=""
+    continue
+  fi
+  case "$arg" in
+    --no-optional-locks) ;;
+    -c|-C) prev="$arg" ;;
+    *)
+      if [ -z "$cmd" ]; then
+        cmd="$arg"
+      elif [ -z "$sub" ]; then
+        sub="$arg"
+      fi
+      ;;
+  esac
+done
+tag="$cmd:$sub"
+printf 'start %s\\n' "$tag" >> '${quotedLog}'
+case "$tag" in
+  config:--null|ls-files:--stage|rev-parse:--verify)
+    : > '${quotedState}'/"$cmd".arrived
+    i=0
+    while [ "$i" -lt 200 ]; do
+      if [ -f '${quotedState}/config.arrived' ] && [ -f '${quotedState}/ls-files.arrived' ] && [ -f '${quotedState}/rev-parse.arrived' ]; then
+        break
+      fi
+      sleep 0.01
+      i=$((i + 1))
+    done
+    if [ "$i" -ge 200 ]; then
+      printf 'barrier-timeout %s\\n' "$tag" >> '${quotedLog}'
+      exit 98
+    fi
+    ;;
+esac
+export PATH='${quotedPath}'
+git "$@"
+rc=$?
+printf 'end %s\\n' "$tag" >> '${quotedLog}'
+exit "$rc"
+`,
+    { mode: 0o700 }
+  );
+  const moduleUrl = new URL('../../packages/files/src/workspace-guard.js', import.meta.url).href;
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    const { inspectWorkspace } = await import(${JSON.stringify(moduleUrl)});
+    console.log(JSON.stringify(await inspectWorkspace(process.argv[1])));
+  `,
+      root,
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${originalPath}` },
+    }
+  );
+  assert.equal(child.status, 0, child.stderr);
+  const observed = JSON.parse(child.stdout);
+  assert.equal(observed.dirty, false);
+
+  const events = (await fs.readFile(logFile, 'utf8')).trim().split('\n');
+  assert.equal(events[0], 'start rev-parse:--show-toplevel');
+  assert.equal(events[1], 'end rev-parse:--show-toplevel');
+  const middle = events.slice(2, 8);
+  assert.deepEqual(
+    middle.filter((line) => line.startsWith('start ')).sort(),
+    ['start config:--null', 'start ls-files:--stage', 'start rev-parse:--verify']
+  );
+  assert.deepEqual(
+    middle.filter((line) => line.startsWith('end ')).sort(),
+    ['end config:--null', 'end ls-files:--stage', 'end rev-parse:--verify']
+  );
+  assert.equal(events[8], 'start status:--porcelain=v2');
+  assert.equal(events[9], 'end status:--porcelain=v2');
+  assert.equal(events.length, 10);
+});
+
+test('workspace inspection enforces unsafe config precedence over submodules and blocks git status', async (t) => {
+  const root = await repository(t);
+  const marker = path.join(root, '.git', 'filter-executed');
+  const head = git(root, 'rev-parse', 'HEAD');
+  git(root, 'update-index', '--add', '--cacheinfo', `160000,${head},child`);
+  git(root, 'config', 'filter.probe.clean', 'printf executed > .git/filter-executed; cat');
+
+  const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-git-precedence-'));
+  const logFile = path.join(bin, 'calls.log');
+  t.after(() => fs.rm(bin, { recursive: true, force: true }));
+  const originalPath = process.env.PATH;
+  const quotedPath = originalPath.replaceAll("'", "'\\''");
+  const quotedLog = logFile.replaceAll("'", "'\\''");
+  await fs.writeFile(
+    path.join(bin, 'git'),
+    `#!/bin/sh
+set -eu
+cmd=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-c" ] || [ "$prev" = "-C" ]; then
+    prev=""
+    continue
+  fi
+  case "$arg" in
+    --no-optional-locks) ;;
+    -c|-C) prev="$arg" ;;
+    *)
+      if [ -z "$cmd" ]; then cmd="$arg"; fi
+      ;;
+  esac
+done
+export PATH='${quotedPath}'
+git "$@"
+rc=$?
+printf 'end %s\\n' "$cmd" >> '${quotedLog}'
+exit "$rc"
+`,
+    { mode: 0o700 }
+  );
+  const moduleUrl = new URL('../../packages/files/src/workspace-guard.js', import.meta.url).href;
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    const { inspectWorkspace } = await import(${JSON.stringify(moduleUrl)});
+    try {
+      await inspectWorkspace(process.argv[1]);
+      console.log(JSON.stringify({ ok: true }));
+    } catch (err) {
+      console.log(JSON.stringify({ ok: false, code: err.code }));
+    }
+  `,
+      root,
+    ],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${originalPath}` },
+    }
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout), { ok: false, code: 'WORKSPACE_UNSAFE_GIT_CONFIG' });
+  assert.equal(
+    await fs.stat(marker).then(
+      () => true,
+      () => false
+    ),
+    false,
+    'clean filter must not execute'
+  );
+  const calls = (await fs.readFile(logFile, 'utf8')).trim().split('\n');
+  assert.equal(calls.includes('end status'), false, 'git status must not run after pre-status failure');
+  assert.deepEqual(calls.slice(1).sort(), ['end config', 'end ls-files', 'end rev-parse']);
+});
