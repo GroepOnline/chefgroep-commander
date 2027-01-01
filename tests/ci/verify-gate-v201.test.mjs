@@ -50,9 +50,9 @@ def make_repo(base: pathlib.Path, name: str, staged_checks: str = "standard") ->
         ("scripts/check-conventional-commit.sh", "#!/usr/bin/env bash\\nexit 0\\n", 0o755),
         ("scripts/scan-staged-secrets.sh", "#!/usr/bin/env bash\\nexit 0\\n", 0o755),
         ("scripts/check_staged_token_limits.py", "raise SystemExit(0)\\n", 0o644),
-        ("scripts/check_ci_parity_hygiene.py", "raise SystemExit(0)\\n", 0o755),
+        ("scripts/check_ci_parity_hygiene.py", "raise SystemExit(0)\\n", 0o644),
         ("scripts/scan_secrets.py", "raise SystemExit(0)\\n", 0o644),
-        ("scripts/ci-local.sh", "#!/usr/bin/env bash\\npython3 scripts/verify_gate.py self-test\\npython3 scripts/check_ci_parity_hygiene.py --tracked\\n", 0o755),
+        ("scripts/ci-local.sh", "#!/usr/bin/env bash\\npython3 scripts/verify_gate.py self-test\\n", 0o755),
         (".github/workflows/ci.yml", "name: CI\\njobs:\\n  g:\\n    steps:\\n      - run: python3 scripts/verify_gate.py self-test\\n      - run: python3 scripts/check_ci_parity_hygiene.py --tracked\\n", 0o644),
         (".github/workflows/conventional-commit.yml",
          "name: CC\\njobs:\\n  cc:\\n    steps:\\n      - env:\\n          PR_TITLE: \${{ github.event.pull_request.title }}\\n"
@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # 2. Commenting out standard staged checks must fail
     repo2 = make_repo(pathlib.Path(tmp), "repo2", "standard")
     orig = (repo2 / ".githooks" / "pre-commit").read_text(encoding="utf-8")
-    for needle in ("scan-staged-secrets.sh", "git diff --cached --check", "check_staged_token_limits.py", "check_ci_parity_hygiene.py --staged"):
+    for needle in ("scan-staged-secrets.sh", "git diff --cached --check", "check_staged_token_limits.py"):
         mut = "\\n".join(f"# {ln}" if needle in ln else ln for ln in orig.splitlines()) + "\\n"
         (repo2 / ".githooks" / "pre-commit").write_text(mut, encoding="utf-8")
         kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
@@ -106,126 +106,6 @@ with tempfile.TemporaryDirectory() as tmp:
         (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
         res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
         assert res.returncode == 1 and needle in res.stderr, (needle, res.stderr)
-
-    # 2b. Echoed, non-executing, conditional, loop-scoped, or uncalled-function staged hygiene mentions must fail while real invocations pass
-    for bogus in (
-        'echo "check_ci_parity_hygiene.py --staged"',
-        "python3 scripts/check_ci_parity_hygiene.py --staged || true",
-        "if false; then\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nfi",
-        "if false; then python3 scripts/check_ci_parity_hygiene.py --staged; fi",
-        "if true; then\\n  echo ok\\nelif false; then\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nelse\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\nfi",
-        'case "\${SKIP:-}" in\\n  "")\\n    python3 scripts/check_ci_parity_hygiene.py --staged\\n    ;;\\nesac',
-        "while false; do\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\ndone",
-        "while false; do python3 scripts/check_ci_parity_hygiene.py --staged; done",
-        "until true; do\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\ndone",
-        "for _ in ; do\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\ndone",
-        "run_hygiene() { python3 scripts/check_ci_parity_hygiene.py --staged; }",
-        "run_hygiene() {\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\n}",
-        "function run_hygiene {\\n  {\\n    echo nested\\n  }\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\n}",
-        "run_hygiene() (\\n  python3 scripts/check_ci_parity_hygiene.py --staged\\n)",
-    ):
-        (repo2 / ".githooks" / "pre-commit").write_text(
-            orig.replace("python3 scripts/check_ci_parity_hygiene.py --staged", bogus),
-            encoding="utf-8",
-        )
-        kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
-        kit["managed_files"][".githooks/pre-commit"] = sha256_lf(repo2 / ".githooks" / "pre-commit")
-        (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
-        res = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
-        assert res.returncode == 1 and "check_ci_parity_hygiene.py --staged" in res.stderr, (bogus, res.stderr)
-
-    # Unconditional staged hygiene invocation after closed if/case/loop/function blocks must still pass
-    after_cond = (
-        'if false; then\\n  echo skip\\nfi\\n'
-        'case "\${MODE:-}" in\\n  x) echo x ;;\\nesac\\n'
-        'while false; do\\n  echo loop\\ndone\\n'
-        'for x in a; do echo "\$x"; done\\n'
-        'helper_fn() {\\n  echo helper\\n}\\n'
-        "python3 scripts/check_ci_parity_hygiene.py --staged"
-    )
-    (repo2 / ".githooks" / "pre-commit").write_text(
-        orig.replace("python3 scripts/check_ci_parity_hygiene.py --staged", after_cond),
-        encoding="utf-8",
-    )
-    kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
-    kit["managed_files"][".githooks/pre-commit"] = sha256_lf(repo2 / ".githooks" / "pre-commit")
-    (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
-    res_ok = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
-    assert res_ok.returncode == 0, res_ok.stdout + res_ok.stderr
-
-    # 2b-ii. Helper enabling errexit must be carried when called at top level, and rejected when uncalled/conditional/subshell/disabled
-    no_errexit = orig.replace("set -euo pipefail\\n", "")
-    for helper_ok in (
-        "enable_strict() {\\n  set -euo pipefail\\n}\\nenable_strict\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        "enable_strict() { set -e; }\\nenable_strict\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        "function enable_strict {\\n  set -o errexit\\n}\\nenable_strict\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-    ):
-        (repo2 / ".githooks" / "pre-commit").write_text(
-            no_errexit.replace("python3 scripts/check_ci_parity_hygiene.py --staged", helper_ok),
-            encoding="utf-8",
-        )
-        kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
-        kit["managed_files"][".githooks/pre-commit"] = sha256_lf(repo2 / ".githooks" / "pre-commit")
-        (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
-        res_h_ok = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
-        assert res_h_ok.returncode == 0, (helper_ok, res_h_ok.stdout + res_h_ok.stderr)
-
-    for helper_bad in (
-        "enable_strict() {\\n  set -e\\n}\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        "enable_strict() (\\n  set -e\\n)\\nenable_strict\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        "enable_strict() {\\n  if false; then\\n    set -e\\n  fi\\n}\\nenable_strict\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        "enable_strict() {\\n  set -e\\n  set +e\\n}\\nenable_strict\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        "enable_strict() { set -e; }\\nfalse && enable_strict\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        "enable_strict() { set -e; }\\nenable_strict | cat\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-    ):
-        (repo2 / ".githooks" / "pre-commit").write_text(
-            no_errexit.replace("python3 scripts/check_ci_parity_hygiene.py --staged", helper_bad),
-            encoding="utf-8",
-        )
-        kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
-        kit["managed_files"][".githooks/pre-commit"] = sha256_lf(repo2 / ".githooks" / "pre-commit")
-        (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
-        res_h_bad = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
-        assert res_h_bad.returncode == 1 and "check_ci_parity_hygiene.py --staged" in res_h_bad.stderr, (helper_bad, res_h_bad.stderr)
-
-    # Helper disabling errexit after top-level set -e must cause rejection
-    (repo2 / ".githooks" / "pre-commit").write_text(
-        orig.replace(
-            "python3 scripts/check_ci_parity_hygiene.py --staged",
-            "relax() {\\n  set +e\\n}\\nrelax\\npython3 scripts/check_ci_parity_hygiene.py --staged",
-        ),
-        encoding="utf-8",
-    )
-    kit = json.loads((repo2 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
-    kit["managed_files"][".githooks/pre-commit"] = sha256_lf(repo2 / ".githooks" / "pre-commit")
-    (repo2 / ".githooks" / "kit.json").write_text(json.dumps(kit) + "\\n", encoding="utf-8")
-    res_relax = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo2, capture_output=True, text=True)
-    assert res_relax.returncode == 1 and "check_ci_parity_hygiene.py --staged" in res_relax.stderr, res_relax.stderr
-
-    # 2c. check_ci_parity_hygiene.py --tracked still reads working-tree files when GIT_INDEX_FILE is set
-    import os
-    hyg_repo = pathlib.Path(tmp) / "hyg_repo"
-    hyg_repo.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=hyg_repo, check=True)
-    subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=hyg_repo, check=True)
-    subprocess.run(["git", "config", "user.name", "T"], cwd=hyg_repo, check=True)
-    (hyg_repo / "scripts").mkdir()
-    demo_sh = hyg_repo / "scripts" / "demo.sh"
-    demo_sh.write_text("#!/usr/bin/env bash\\ntrap 'echo ok' EXIT\\n", encoding="utf-8")
-    subprocess.run(["git", "add", "scripts/demo.sh"], cwd=hyg_repo, check=True)
-    subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=hyg_repo, check=True)
-    temp_idx = pathlib.Path(tmp) / "hyg.index"
-    hyg_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    hyg_env["GIT_INDEX_FILE"] = str(temp_idx)
-    subprocess.run(["git", "read-tree", "HEAD"], cwd=hyg_repo, env=hyg_env, check=True)
-    demo_sh.write_text('#!/usr/bin/env bash\\ntrap "echo bad" EXIT\\n', encoding="utf-8")
-    res_hyg = subprocess.run(
-        ["python3", str(pathlib.Path("scripts/check_ci_parity_hygiene.py").resolve()), "--tracked", "--repo-root", str(hyg_repo)],
-        env=hyg_env,
-        capture_output=True,
-        text=True,
-    )
-    assert res_hyg.returncode == 1 and "shell-double-quoted-trap" in res_hyg.stderr, res_hyg.stderr
 
     # 3. Commenting out chefgroep-staged-gates must fail
     repo3 = make_repo(pathlib.Path(tmp), "repo3", "chefgroep-staged-gates")

@@ -375,6 +375,7 @@ function setupPrePushFixture(t) {
 
   for (const [rel, exec] of [
     ['.githooks/pre-push', true],
+    ['.githooks/pre-push-repo', true],
     ['.verify-gate.json', false],
     ['scripts/verify_gate.py', true],
     ['scripts/check-linear-linkage-local.sh', true],

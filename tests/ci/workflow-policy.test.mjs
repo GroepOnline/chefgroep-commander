@@ -40,7 +40,7 @@ test('workflow policy linter flags toJSON(secrets) and bare secrets bindings in 
       path.join(tmp, 'whole-secrets.yml'),
       [
         'name: whole-secrets',
-        'on: workflow_dispatch',
+        'on: push',
         'jobs:',
         '  block-env:',
         '    runs-on: ubuntu-latest',
@@ -81,7 +81,7 @@ test('workflow policy linter strips comments after plain-text apostrophes', () =
       path.join(tmp, 'apostrophe-comment.yml'),
       [
         'name: apostrophe-comment',
-        'on: workflow_dispatch',
+        'on: push',
         'jobs:',
         '  notify:',
         '    runs-on: ubuntu-latest',
@@ -109,7 +109,7 @@ test('workflow policy linter detects actions/checkout case-insensitively', () =>
       path.join(tmp, 'mixed-case-checkout.yml'),
       [
         'name: mixed-case-checkout',
-        'on: workflow_dispatch',
+        'on: push',
         'jobs:',
         '  build:',
         '    runs-on: ubuntu-latest',
@@ -168,7 +168,7 @@ test('workflow policy linter handles doubled apostrophes, quotes after =, and qu
       path.join(tmp, 'doubled-apostrophe.yml'),
       [
         'name: doubled-apostrophe',
-        'on: workflow_dispatch',
+        'on: push',
         'jobs:',
         '  notify:',
         '    runs-on: ubuntu-latest',
@@ -184,7 +184,7 @@ test('workflow policy linter handles doubled apostrophes, quotes after =, and qu
       path.join(tmp, 'equals-quote-and-literal.yml'),
       [
         'name: equals-quote-and-literal',
-        'on: workflow_dispatch',
+        'on: push',
         'jobs:',
         '  doubled-quote-hidden-test:',
         '    runs-on: ubuntu-latest',

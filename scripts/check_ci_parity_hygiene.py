@@ -164,12 +164,8 @@ def _staged_blob_ids(root: Path, paths: list[str]) -> dict[str, str]:
     return result
 
 
-def _use_index_blobs(mode: str) -> bool:
-    return mode == "staged"
-
-
 def read_file_text(root: Path, path: str, mode: str, blob_ids: dict[str, str]) -> str | None:
-    if _use_index_blobs(mode):
+    if mode == "staged":
         oid = blob_ids.get(path)
         if not oid:
             return None
@@ -472,7 +468,7 @@ def run_scan(root: Path, mode: str) -> list[Finding]:
         path for path in raw_paths
         if _is_relevant_path(path) and not is_excluded(path, excludes)
     ]
-    blob_ids = _staged_blob_ids(root, candidates) if _use_index_blobs(mode) else {}
+    blob_ids = _staged_blob_ids(root, candidates) if mode == "staged" else {}
     findings: list[Finding] = []
     for path in candidates:
         text = read_file_text(root, path, mode, blob_ids)

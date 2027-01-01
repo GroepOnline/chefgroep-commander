@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Repo-specific pre-push hook for chefgroep-commander.
+# Invoked by canonical .githooks/pre-push with Git's ref lines on stdin.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+while read -r _local_ref local_sha _remote_ref remote_sha _extra; do
+  [[ -n "${local_sha:-}" && -n "${remote_sha:-}" ]] || continue
+  if [[ "$local_sha" =~ ^0+$ || "$remote_sha" =~ ^0+$ ]]; then
+    continue
+  fi
+  node "$ROOT/scripts/check-merge-integrity.mjs" --head "$local_sha" --pre "$remote_sha"
+done
