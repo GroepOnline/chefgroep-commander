@@ -57,7 +57,8 @@ targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu)
 for index in 0 1; do
   arch="${arches[$index]}"
   require_headroom 4194304 "before $arch image build"
-  cp "${artifacts[$index]}" "$CONTEXT/runtime.tar.gz"
+  # Preserve artifact isolation; copy-on-write where supported, normal copy otherwise.
+  cp --reflink=auto -- "${artifacts[$index]}" "$CONTEXT/runtime.tar.gz"
   ref="$IMAGE:$TAG-$arch"
   # No RUN, npm install, compilation, host paths or credentials in the context.
   # --load and disabled provenance force a single-platform manifest per arch.
@@ -67,6 +68,8 @@ for index in 0 1; do
     --label "org.opencontainers.image.revision=$SHA" \
     --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY:?}" \
     --tag "$ref" "$CONTEXT"
+  # The loaded image owns the archive contents now; reclaim only our private staging copy.
+  rm -f -- "$CONTEXT/runtime.tar.gz"
   docker run --rm --platform="linux/$arch" --network none --read-only --entrypoint node "$ref" -e '
       const fs = require("node:fs"), crypto = require("node:crypto"), cp = require("node:child_process");
       const manifest = JSON.parse(fs.readFileSync("release-manifest.json"));
