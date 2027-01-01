@@ -72,13 +72,18 @@ test('check-conventional-commit.sh commit-msg file mode still allows fixup!, squ
   }
 });
 
-test('conventional-commit.yml runs via pull_request_target on static OCI runner pool using base.sha checkout', () => {
+test('conventional-commit.yml runs via pull_request on static OCI runner pool using base.sha checkout', () => {
   const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/conventional-commit.yml'), 'utf8');
-  assert.match(wf, /^\s*pull_request_target:\s*#\s*zizmor:\s*ignore\[dangerous-triggers\]/m);
+  assert.match(wf, /^\s*pull_request:\s*$/m);
+  assert.doesNotMatch(wf, /\bpull_request_target\b/);
+  assert.doesNotMatch(wf, /dangerous-triggers/);
   assert.doesNotMatch(wf, /\bubuntu-latest\b/);
   assert.doesNotMatch(wf, /^\s*workflow_dispatch:/m);
   assert.doesNotMatch(wf, /vars\.COMMANDER_CI_RUNNER_GROUP/);
-  assert.match(wf, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
+  assert.match(
+    wf,
+    /if:\s*github\.event_name != 'pull_request' \|\| github\.event\.pull_request\.head\.repo\.full_name == github\.repository/
+  );
   assert.match(wf, /^\s*group:\s*chefgroep-ci-ephemeral\s*$/m);
   assert.match(wf, /^\s*labels:\s*chefgroep-ci-oci\s*$/m);
   assert.match(wf, /ref:\s*\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}/);
