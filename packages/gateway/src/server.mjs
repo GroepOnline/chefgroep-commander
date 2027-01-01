@@ -55,7 +55,11 @@ import {
   WorkspaceTransactionError,
 } from '../../files/src/workspace-transaction.js';
 import { ServiceControlError, SystemdServiceController } from './service-control.mjs';
-import { probeNativeCommanderd, runtimeHealthSnapshot } from '../../jobs/src/runtime-health.js';
+import {
+  createRuntimeHealthCache,
+  probeNativeCommanderd,
+  runtimeHealthSnapshotAsync,
+} from '../../jobs/src/runtime-health.js';
 import { readGatewayReleaseIdentity } from './release-identity.mjs';
 import { SERVER_CARD_PATH, gatewayCapabilities, handleServerCardRequest } from './server-card.mjs';
 import { runWithCommanderdClient } from '../../jobs/src/native-runner.js';
@@ -813,6 +817,7 @@ export function createGateway(options) {
   const nativeCommanderdProbe = nativeCommanderdPath
     ? probeNativeCommanderd(nativeCommanderdPath)
     : null;
+  const runtimeHealthCache = createRuntimeHealthCache();
   const nativeTaskStatePath =
     options.nativeTaskStatePath ||
     (options.persistDir ? path.join(options.persistDir, 'native-tasks-runtime.json') : null);
@@ -1272,12 +1277,13 @@ export function createGateway(options) {
         if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
           return jsonRpcError(id, -32602, 'machine.devices does not accept arguments');
         }
-        const runtime = runtimeHealthSnapshot({
+        const runtime = await runtimeHealthSnapshotAsync({
           deviceId,
           persistDir: options.persistDir || null,
           nativeCommanderdPath,
           startupError: runtimeStartupError,
           nativeProbe: nativeCommanderdProbe,
+          cache: runtimeHealthCache,
         });
         const snapshot = operatorSnapshot({
           deviceId,
@@ -2036,12 +2042,13 @@ export function createGateway(options) {
     if (url.pathname === '/healthz' && req.method === 'GET') {
       let runtime;
       try {
-        runtime = runtimeHealthSnapshot({
+        runtime = await runtimeHealthSnapshotAsync({
           deviceId,
           persistDir: options.persistDir || null,
           nativeCommanderdPath,
           startupError: runtimeStartupError,
           nativeProbe: nativeCommanderdProbe,
+          cache: runtimeHealthCache,
         });
       } catch {
         runtime = {
@@ -2152,13 +2159,14 @@ export function createGateway(options) {
       const handled = await operatorWeb.handle(req, res, url, {
         host,
         readBody,
-        snapshot: () => {
-          const runtime = runtimeHealthSnapshot({
+        snapshot: async () => {
+          const runtime = await runtimeHealthSnapshotAsync({
             deviceId,
             persistDir: options.persistDir || null,
             nativeCommanderdPath,
             startupError: runtimeStartupError,
             nativeProbe: nativeCommanderdProbe,
+            cache: runtimeHealthCache,
           });
           return operatorSnapshot({
             deviceId,
