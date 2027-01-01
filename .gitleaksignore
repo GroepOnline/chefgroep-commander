@@ -15,3 +15,6 @@ a12b08d821c6bd44b80cbeb879d29721d93478e3:deploy/linux/check-update.mjs:generic-a
 .githooks/kit.json:generic-api-key:11
 .githooks/kit.json:generic-api-key:14
 .githooks/kit.json:generic-api-key:15
+.github/workflows/verify-githooks-kit.yml:generic-api-key:61
+.github/workflows/verify-githooks-kit.yml:generic-api-key:64
+.github/workflows/verify-githooks-kit.yml:generic-api-key:65

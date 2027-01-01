@@ -76,9 +76,7 @@ test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks con
   assert.equal(manifest.canonical_gate, 'bash scripts/ci-local.sh');
   assert.equal(manifest.hook_dir, '.githooks');
   assert.equal(manifest.wrapper, 'scripts/verify_gate.sh');
-  assert.match(wrapper, /^GATE_CMD=\(bash scripts\/ci-local\.sh\)$/m);
-  assert.match(wrapper, /^"\$\{GATE_CMD\[@\]\}"$/m);
-  assert.match(wrapper, /verify_gate\.py"\s+record\s+--gate\s+"\$GATE_LABEL"/);
+  assert.match(wrapper, /exec\s+"\$PY"\s+"\$ROOT\/scripts\/verify_gate\.py"\s+run/);
   assert.match(ciLocalSh, /^ci_local_args=\(--profile full\)\s*$/m);
   assert.match(ciLocalSh, /^node scripts\/ci-local\.mjs "\$\{ci_local_args\[@\]\}"\s*$/m);
   assert.doesNotMatch(ciLocalSh, /scripts\/prepush\.mjs/);
@@ -92,7 +90,7 @@ test('pre-push verifies tree stamps via verify_gate.py and commit-msg checks con
 });
 
 test('githooks are executable and ci-local/prepare scripts are wired in package.json', () => {
-  for (const hookPath of [HOOK, LOCAL_HOOK, POST_HOOK, PREPUSH, COMMIT_MSG]) {
+  for (const hookPath of [HOOK, LOCAL_HOOK, POST_HOOK, PREPUSH, path.join(ROOT, '.githooks/pre-push-repo'), COMMIT_MSG]) {
     const mode = fs.statSync(hookPath).mode;
     assert.ok((mode & 0o111) !== 0, `${path.relative(ROOT, hookPath)} must be executable`);
   }
@@ -103,19 +101,14 @@ test('githooks are executable and ci-local/prepare scripts are wired in package.
   assert.equal(pkg.scripts.prepush, 'bash scripts/ci-local.sh');
 });
 
-test('verify_gate.sh clears repository-local Git environment before the mirrored CI classes and stamps', () => {
+test('verify_gate.sh delegates to canonical verify_gate.py run and stamps after green gate', () => {
   const wrapper = fs.readFileSync(path.join(ROOT, 'scripts/verify_gate.sh'), 'utf8');
-  const gateCmd = wrapper.indexOf('\nGATE_CMD=(bash scripts/ci-local.sh)\n');
-  const gateLabel = wrapper.indexOf('\nGATE_LABEL="${GATE_CMD[*]}"\n');
-  const clearGitEnv = wrapper.indexOf('\nunset GIT_DIR');
-  const runGate = wrapper.indexOf('\n"${GATE_CMD[@]}"\n');
-  const record = wrapper.indexOf('verify_gate.py" record --gate "$GATE_LABEL"');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, '.verify-gate.json'), 'utf8'));
 
-  assert.ok(gateCmd >= 0, 'verify_gate.sh defines canonical GATE_CMD=(bash scripts/ci-local.sh)');
-  assert.ok(gateLabel > gateCmd, 'verify_gate.sh derives GATE_LABEL from GATE_CMD');
-  assert.ok(clearGitEnv >= 0, 'verify_gate.sh clears Git hook-local env before checks');
-  assert.ok(runGate > clearGitEnv, 'canonical gate runs only after Git env isolation');
-  assert.ok(record > runGate, 'verify_gate.py record runs only after canonical gate succeeds');
+  assert.equal(manifest.canonical_gate, 'bash scripts/ci-local.sh');
+  assert.equal(manifest.wrapper_gate_needle, 'verify_gate.py run');
+  assert.match(wrapper, /exec\s+"\$PY"\s+"\$ROOT\/scripts\/verify_gate\.py"\s+run/);
+  assert.doesNotMatch(wrapper, /--no-record/);
 });
 
 const PY_HELPERS = `

@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 """Static GitHub Actions workflow security policy linter (stdlib-only).
 
-Enforces two security invariants across .github/workflows/*.{yml,yaml}:
+Enforces four security invariants across .github/workflows/*.{yml,yaml}:
 1. No job-level `secrets.*` bindings in `env:` on jobs that contain checkout
    (`actions/checkout`) or test steps.
 2. No `continue-on-error: true` (job-level or step-level) on designated
    security gate workflows.
+3. Secret-bearing `workflow_dispatch` jobs must bind a protected GitHub
+   `environment:` (or pass `with.environment` to a reusable workflow).
+4. Secret-bearing `workflow_dispatch` jobs must guard execution with a
+   `refs/heads/main` check before `actions/checkout` (directly or via a
+   `needs:` ancestor job).
 """
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -25,9 +31,12 @@ DEFAULT_SECURITY_GATE_WORKFLOWS = frozenset({
     "cloudflare-workers-drift.yml",
     "codeql.yml",
     "dependency-review.yml",
+    "github-branch-rulesets-audit.yml",
+    "githooks-kit-parity-audit.yml",
     "reusable-secret-contract.yml",
     "reusable-staged-gates.yml",
     "secret-contract-preflight.yml",
+    "tailscale-fleet-status.yml",
     "verify-githooks-kit.yml",
 })
 
@@ -39,7 +48,18 @@ SECRETS_EXPR_RE = re.compile(
     re.IGNORECASE,
 )
 BARE_SECRETS_RE = re.compile(r"(?<![.\-])\bsecrets(?![-])\b", re.IGNORECASE)
+GITHUB_TOKEN_REF_RE = re.compile(
+    r"\bsecrets(?:\.GITHUB_TOKEN\b|\s*\[\s*['\"]GITHUB_TOKEN['\"]\s*\])",
+    re.IGNORECASE,
+)
 CHECKOUT_RE = re.compile(r"\buses:\s*['\"]?actions/checkout@", re.IGNORECASE)
+MAIN_REF_GUARD_RE = re.compile(r"refs/heads/main")
+NON_DISPATCH_EVENT_RE = re.compile(
+    r"github\.event_name\s*==\s*['\"](?:pull_request|pull_request_target|push|schedule|release)['\"]"
+)
+FORK_ONLY_REPO_RE = re.compile(
+    r"github\.repository\s*!=\s*['\"]GroepOnline/chefgroep-os['\"]"
+)
 TEST_STEP_RE = re.compile(
     r"(?:"
     r"\bpytest\b|"
@@ -131,7 +151,7 @@ def _split_flow_entries(body: str) -> list[str]:
                 skip_next = True
             elif in_single:
                 in_single = False
-            elif idx == 0 or body[idx - 1] in " \t:,[{=(-":
+            elif idx == 0 or body[idx - 1].isspace() or body[idx - 1] in ":,[{(":
                 in_single = True
         elif ch == '"' and not in_single:
             in_double = not in_double
@@ -329,6 +349,193 @@ def _lint_job(
     return findings
 
 
+def _has_workflow_dispatch(lines: list[str]) -> bool:
+    """Return True if the workflow declares a workflow_dispatch trigger."""
+    in_on = False
+    for raw in lines:
+        cleaned = _strip_comment(raw).rstrip()
+        stripped = cleaned.strip()
+        if not stripped:
+            continue
+        indent = _indent_of(raw)
+        if indent == 0:
+            if re.match(r"^on:\s*workflow_dispatch\s*$", stripped):
+                return True
+            if stripped.startswith("on:") and "workflow_dispatch" in stripped:
+                return True
+            in_on = stripped == "on:"
+            continue
+        if in_on and re.match(r"^(?:-\s+)?workflow_dispatch(?::\s*.*)?$", stripped):
+            return True
+    return False
+
+
+def _parse_inline_needs(value: str) -> list[str]:
+    text = value.strip()
+    if text.startswith("[") and text.endswith("]"):
+        items = [part.strip().strip("'\"") for part in text[1:-1].split(",")]
+        return [item for item in items if item]
+    cleaned = text.strip("'\"")
+    return [cleaned] if cleaned else []
+
+
+def _parse_job_metadata(lines: list[str], start: int, end: int) -> dict[str, object]:
+    """Extract dispatch-guard and environment metadata for a single job."""
+    uses_reusable = False
+    has_environment = False
+    uses_credential_binding = False
+    job_if = ""
+    needs: list[str] = []
+    first_checkout_line: int | None = None
+    first_main_guard_line: int | None = None
+
+    section = ""
+    prop_indent: int | None = None
+    for idx in range(start, end):
+        raw = lines[idx]
+        cleaned = _strip_comment(raw).rstrip()
+        stripped = cleaned.strip()
+        if not stripped:
+            continue
+        indent = _indent_of(raw)
+        if prop_indent is None:
+            prop_indent = indent
+
+        without_gh_token = GITHUB_TOKEN_REF_RE.sub("", cleaned)
+        if _has_secrets_expr(without_gh_token):
+            uses_credential_binding = True
+
+        if indent == prop_indent:
+            if section == "steps" and (stripped.startswith("- ") or stripped == "-"):
+                if first_checkout_line is None and CHECKOUT_RE.search(cleaned):
+                    first_checkout_line = idx + 1
+                if first_main_guard_line is None and MAIN_REF_GUARD_RE.search(cleaned):
+                    first_main_guard_line = idx + 1
+                continue
+            section = ""
+            if stripped.startswith("uses:"):
+                uses_reusable = True
+            elif stripped.startswith("environment:"):
+                env_val = stripped.split(":", 1)[1].strip()
+                if env_val:
+                    has_environment = True
+                else:
+                    section = "environment"
+            elif stripped.startswith("if:"):
+                job_if = stripped.split(":", 1)[1].strip()
+            elif stripped == "needs:":
+                section = "needs"
+            elif stripped.startswith("needs:"):
+                needs.extend(_parse_inline_needs(stripped.split(":", 1)[1]))
+            elif stripped == "with:":
+                section = "with"
+            elif stripped == "steps:":
+                section = "steps"
+            continue
+
+        if (
+            section in ("environment", "with")
+            and indent == prop_indent + 2
+            and stripped.startswith(
+                "name:" if section == "environment" else "environment:"
+            )
+            and stripped.split(":", 1)[1].strip()
+        ):
+            has_environment = True
+        elif section == "needs" and indent > prop_indent and stripped.startswith("- "):
+            item = stripped[2:].strip().strip("'\"")
+            if item:
+                needs.append(item)
+        elif section == "steps" and indent > prop_indent:
+            if first_checkout_line is None and CHECKOUT_RE.search(cleaned):
+                first_checkout_line = idx + 1
+            if first_main_guard_line is None and MAIN_REF_GUARD_RE.search(cleaned):
+                first_main_guard_line = idx + 1
+
+    has_main_ref_guard = first_main_guard_line is not None and (
+        first_checkout_line is None or first_main_guard_line < first_checkout_line
+    )
+    return {
+        "uses_reusable": uses_reusable,
+        "has_environment": has_environment,
+        "uses_credential_binding": uses_credential_binding,
+        "job_if": job_if,
+        "needs": needs,
+        "has_main_ref_guard": has_main_ref_guard,
+    }
+
+
+def _job_can_run_on_dispatch(job_if: str) -> bool:
+    if not job_if:
+        return True
+    if FORK_ONLY_REPO_RE.search(job_if):
+        return False
+    if NON_DISPATCH_EVENT_RE.search(job_if) and "workflow_dispatch" not in job_if:
+        return False
+    return True
+
+
+def _has_guarded_ancestor(
+    job_name: str,
+    jobs_meta: dict[str, dict[str, object]],
+) -> bool:
+    visited: set[str] = set()
+    stack = [job_name]
+    while stack:
+        current = stack.pop()
+        if current in visited:
+            continue
+        visited.add(current)
+        meta = jobs_meta.get(current)
+        if meta is None:
+            continue
+        if bool(meta["has_main_ref_guard"]):
+            return True
+        deps = meta["needs"]
+        if isinstance(deps, list):
+            for dep in deps:
+                if isinstance(dep, str) and dep not in visited:
+                    stack.append(dep)
+    return False
+
+
+def _lint_dispatch_job(
+    workflow_name: str,
+    job_name: str,
+    start: int,
+    jobs_meta: dict[str, dict[str, object]],
+) -> list[dict[str, object]]:
+    meta = jobs_meta[job_name]
+    if not bool(meta["uses_credential_binding"]):
+        return []
+    if not _job_can_run_on_dispatch(str(meta["job_if"])):
+        return []
+    findings: list[dict[str, object]] = []
+    if not bool(meta["has_environment"]):
+        findings.append({
+            "rule": "require-environment-on-secret-dispatch",
+            "workflow": workflow_name,
+            "job": job_name,
+            "line": start,
+            "message": (
+                f"{workflow_name}:{start} ({job_name}): "
+                "secret-bearing workflow_dispatch job must bind a protected GitHub `environment:`."
+            ),
+        })
+    if not bool(meta["uses_reusable"]) and not _has_guarded_ancestor(job_name, jobs_meta):
+        findings.append({
+            "rule": "require-main-ref-guard-on-secret-dispatch",
+            "workflow": workflow_name,
+            "job": job_name,
+            "line": start,
+            "message": (
+                f"{workflow_name}:{start} ({job_name}): "
+                "secret-bearing workflow_dispatch job must guard execution with a `refs/heads/main` check before checkout."
+            ),
+        })
+    return findings
+
+
 def lint_workflow_text(
     workflow_name: str,
     text: str,
@@ -336,19 +543,68 @@ def lint_workflow_text(
 ) -> list[dict[str, object]]:
     lines = text.splitlines()
     is_security_gate = workflow_name in security_gates
+    has_dispatch = _has_workflow_dispatch(lines)
+    parsed_jobs = _parse_jobs(lines)
+    jobs_meta: dict[str, dict[str, object]] = {}
+    for job in parsed_jobs:
+        name = str(job["name"])
+        jobs_meta[name] = _parse_job_metadata(
+            lines,
+            int(job["start"]),  # type: ignore[arg-type]
+            int(job["end"]),  # type: ignore[arg-type]
+        )
+
     findings: list[dict[str, object]] = []
-    for job in _parse_jobs(lines):
+    for job in parsed_jobs:
+        name = str(job["name"])
+        start = int(job["start"])  # type: ignore[arg-type]
+        end = int(job["end"])  # type: ignore[arg-type]
         findings.extend(
             _lint_job(
                 workflow_name=workflow_name,
-                job_name=str(job["name"]),
+                job_name=name,
                 lines=lines,
-                start=int(job["start"]),  # type: ignore[arg-type]
-                end=int(job["end"]),  # type: ignore[arg-type]
+                start=start,
+                end=end,
                 is_security_gate=is_security_gate,
             )
         )
+        if has_dispatch:
+            findings.extend(_lint_dispatch_job(workflow_name, name, start, jobs_meta))
+    findings.extend(_lint_local_extension(workflow_name, text))
     return findings
+
+
+_LOCAL_EXTENSION_UNSET = object()
+_LOCAL_EXTENSION_MOD: object = _LOCAL_EXTENSION_UNSET
+
+
+def _load_local_extension() -> object | None:
+    global _LOCAL_EXTENSION_MOD
+    if _LOCAL_EXTENSION_MOD is not _LOCAL_EXTENSION_UNSET:
+        return _LOCAL_EXTENSION_MOD
+    local_path = Path(__file__).resolve().with_name("lint_workflow_policy_local.py")
+    if not local_path.is_file():
+        _LOCAL_EXTENSION_MOD = None
+        return None
+    spec = importlib.util.spec_from_file_location("lint_workflow_policy_local", local_path)
+    if spec is None or spec.loader is None:
+        _LOCAL_EXTENSION_MOD = None
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _LOCAL_EXTENSION_MOD = mod
+    return mod
+
+
+def _lint_local_extension(workflow_name: str, text: str) -> list[dict[str, object]]:
+    mod = _load_local_extension()
+    if mod is None:
+        return []
+    fn = getattr(mod, "lint_workflow_text", None)
+    if callable(fn):
+        return list(fn(workflow_name, text))
+    return []
 
 
 def lint_workflow_file(
