@@ -60,7 +60,7 @@ jobs:
               "scripts/check_ci_parity_hygiene.py": "af5c6c3bb69653cba4a4c64e63814b2f57838ebf03e2a147e440bf275b0d72e5",
               "scripts/check_staged_token_limits.py": "878c5ca70b57f5cfa6f0c7a3192f285b693ac30fcaf8105f2aeaacf07a250a0e",
               "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
-              "scripts/lint_workflow_policy.py": "708c0c0e7263c787315907c9936e552ba4351a7387deb15e37b2ec3bff2f41ed",
+              "scripts/lint_workflow_policy.py": "59691219620119322d1fb1d746579a0578e120f8d95dd40afdadabfabcfb7383",
               "scripts/scan-staged-secrets.sh": "f71bf5fd23ddef89168ab9b9d8cf77932ad5b6669e693fbc9c07f9768c6f619d",
               "scripts/scan_secrets.py": "561a988968d897f83cdad50a988ee1f62b0fc1a1115cef507c9ec186b828a074",
               "scripts/verify_gate.py": "0a16aa3f9b0947a63c20f309f1e28da20758a6f2f70644c076c88a246638e064",

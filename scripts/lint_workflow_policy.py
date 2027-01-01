@@ -134,6 +134,39 @@ def _has_secrets_expr(text: str) -> bool:
     return False
 
 
+def _split_flow_entries(body: str) -> list[str]:
+    """Split a YAML flow mapping body on top-level commas."""
+    entries: list[str] = []
+    start = 0
+    in_single = False
+    in_double = False
+    skip_next = False
+    depth = 0
+    for idx, ch in enumerate(body):
+        if skip_next:
+            skip_next = False
+            continue
+        if ch == "'" and not in_double:
+            if in_single and idx + 1 < len(body) and body[idx + 1] == "'":
+                skip_next = True
+            elif in_single:
+                in_single = False
+            elif idx == 0 or body[idx - 1].isspace() or body[idx - 1] in ":,[{(":
+                in_single = True
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif not in_single and not in_double:
+            if ch in "({[":
+                depth += 1
+            elif ch in ")}]" and depth > 0:
+                depth -= 1
+            elif ch == "," and depth == 0:
+                entries.append(body[start:idx])
+                start = idx + 1
+    entries.append(body[start:])
+    return entries
+
+
 def _extract_inline_env_binding_keys(cleaned: str) -> list[str]:
     """Extract env key names bound to secrets in a flow-style `env: { ... }` line."""
     brace_idx = cleaned.find("{")
@@ -144,7 +177,7 @@ def _extract_inline_env_binding_keys(cleaned: str) -> list[str]:
         body = body.rsplit("}", 1)[0]
     keys: list[str] = []
     current_key = "env"
-    for part in body.split(","):
+    for part in _split_flow_entries(body):
         if ":" in part:
             candidate = part.split(":", 1)[0].strip().strip("'\"")
             if candidate:
