@@ -914,6 +914,14 @@ impl NativeProcessSupervisor {
     /// child signaling is only attempted when `waitid` proves the child is
     /// still our unreaped direct child.
     pub fn terminate_unpersisted_job(&mut self, job_id: &str) -> io::Result<()> {
+        self.terminate_unpersisted_job_with_group_killer(job_id, kill_group)
+    }
+
+    fn terminate_unpersisted_job_with_group_killer(
+        &mut self,
+        job_id: &str,
+        group_killer: impl FnOnce(i32, i32) -> io::Result<()>,
+    ) -> io::Result<()> {
         let mut ownership_error = None;
         let mut group_kill_error = None;
         let mut reap_error = None;
@@ -923,7 +931,7 @@ impl NativeProcessSupervisor {
             }
             match owned_child_exited(&job.child, job.pgid) {
                 Ok(_) => {
-                    if let Err(error) = kill_group(job.pgid, libc::SIGKILL) {
+                    if let Err(error) = group_killer(job.pgid, libc::SIGKILL) {
                         group_kill_error = Some(error);
                     }
                 }

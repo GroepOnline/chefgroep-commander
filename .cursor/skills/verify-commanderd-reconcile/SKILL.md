@@ -48,7 +48,7 @@ any unexpected result. `--write-evidence` updates the source fingerprint only
 after every check passes and the sources are unchanged during verification.
 Without that flag the helper reports the fingerprint without modifying files.
 
-`source_sha256: b7918b39256131c98e32ab44955b075d86a687cf965ebe9a1a77fb39f0ce1e03`
+`source_sha256: 3135bff213ff7b988bfc243ab286ee8ca9a642ce92e54fa9c612f8fbd6b2f69e`
 
 This fingerprint binds all tracked/native worktree inputs in `crates/commanderd`
 and `crates/protocol`, Cargo manifests/lock/config, the model and configurations,

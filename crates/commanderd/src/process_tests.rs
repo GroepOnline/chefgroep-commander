@@ -722,66 +722,36 @@ fn terminate_unpersisted_job_kills_and_reaps_running_child_without_ledger_write(
 
 #[test]
 fn terminate_unpersisted_job_marks_cleanup_unverified_on_group_kill_failure() {
-    struct AnchorChild(Child);
-    impl Drop for AnchorChild {
-        fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
-        }
-    }
-
     let (mut supervisor, path) = supervisor("terminate-unpersisted-group-fail");
-    supervisor
+    let spawned = supervisor
         .spawn_deferred(
-            request("job_group_moved", "/bin/sleep 30"),
+            request("job_group_kill_fail", "/bin/sleep 30"),
             Duration::from_millis(500),
         )
         .unwrap();
     assert_eq!(supervisor.ledger_persist_count(), 0);
+    let pgid = supervisor.jobs.get("job_group_kill_fail").unwrap().pgid;
+    assert_eq!(pgid, spawned.pid);
 
-    let mut anchor_cmd = Command::new("/bin/sleep");
-    anchor_cmd.arg("30");
-    unsafe {
-        anchor_cmd.pre_exec(|| {
-            if libc::setpgid(0, 0) == -1 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let anchor = AnchorChild(anchor_cmd.spawn().unwrap());
-    let anchor_pgid = i32::try_from(anchor.0.id()).unwrap();
-
-    let mut moved_cmd = Command::new("/bin/sleep");
-    moved_cmd.arg("30");
-    unsafe {
-        moved_cmd.pre_exec(move || {
-            if libc::setpgid(0, anchor_pgid) == -1 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
-    let moved_child = moved_cmd.spawn().unwrap();
-    let moved_pid = i32::try_from(moved_child.id()).unwrap();
-
-    let job = supervisor.jobs.get_mut("job_group_moved").unwrap();
-    let _ = kill_group(job.pgid, libc::SIGKILL);
-    let _ = job.child.wait();
-    job.child = moved_child;
-    job.pgid = moved_pid;
-
+    let mut observed_kill = None;
     let error = supervisor
-        .terminate_unpersisted_job("job_group_moved")
+        .terminate_unpersisted_job_with_group_killer(
+            "job_group_kill_fail",
+            |target_pgid, signal| {
+                observed_kill = Some((target_pgid, signal));
+                Err(io::Error::from_raw_os_error(libc::EPERM))
+            },
+        )
         .unwrap_err();
+    assert_eq!(observed_kill, Some((pgid, libc::SIGKILL)));
+    assert_eq!(error.raw_os_error(), Some(libc::EPERM));
     assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
-    assert_eq!(unsafe { libc::kill(moved_pid, 0) }, -1);
+    assert_eq!(unsafe { libc::kill(spawned.pid, 0) }, -1);
     assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
-    assert_eq!(unsafe { libc::kill(anchor_pgid, 0) }, 0);
     assert_quarantined(
         &mut supervisor,
         &path,
-        "job_group_moved",
+        "job_group_kill_fail",
         "native_group_cleanup_failed",
     );
     let _ = fs::remove_file(path);
