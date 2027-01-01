@@ -31,6 +31,12 @@ test('githooks-kit v2.1.0 manifest wires parity hygiene, Linear linkage, and wor
   assert.ok(kit.managed_files['scripts/check-linear-linkage-local.sh']);
   assert.ok(kit.managed_files['scripts/lint_workflow_policy.py']);
 
+  const preCommit = fs.readFileSync(path.join(ROOT, '.githooks/pre-commit'), 'utf8');
+  const pcHygieneIdx = preCommit.indexOf('check_ci_parity_hygiene.py" --staged');
+  const pcUnsetIdx = preCommit.indexOf('unset GIT_DIR');
+  assert.ok(pcHygieneIdx >= 0, 'pre-commit must invoke check_ci_parity_hygiene.py --staged');
+  assert.ok(pcUnsetIdx > pcHygieneIdx, 'pre-commit must run staged hygiene before unsetting GIT_INDEX_FILE');
+
   const prePush = fs.readFileSync(path.join(ROOT, '.githooks/pre-push'), 'utf8');
   const linearIdx = prePush.indexOf('scripts/check-linear-linkage-local.sh');
   const verifyIdx = prePush.indexOf('scripts/verify_gate.py" check');

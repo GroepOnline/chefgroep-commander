@@ -33,6 +33,7 @@ if ! git diff --cached --check; then
 fi
 
 "$PY" "$ROOT/scripts/check_staged_token_limits.py"
+"$PY" "$ROOT/scripts/check_ci_parity_hygiene.py" --staged
 
 # 3. Preserve Git's repository-local hook variables and clear them before
 #    running repo-wide checks and test suites that may spawn disposable git repos.
