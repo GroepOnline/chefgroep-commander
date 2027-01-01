@@ -7,5 +7,6 @@ export {
   TamperError,
   assertIsolatedAuditPath,
   resolveAuditDbPath,
+  resolveAuditSynchronous,
   verifyAuditFile,
 } from './store.js';

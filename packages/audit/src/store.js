@@ -51,6 +51,60 @@ function initializeSchema(db) {
   }
 }
 
+const SYNCHRONOUS_PRAGMAS = Object.freeze({
+  NORMAL: 'PRAGMA synchronous = NORMAL',
+  FULL: 'PRAGMA synchronous = FULL',
+});
+
+const INSERT_EVENT_SQL = `INSERT INTO events (
+  seq, ts, type, action, status, audit_id,
+  device_id, session_id, job_id, principal, snapshot_id,
+  redacted_summary, canonical_json, previous_hash, event_hash
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+const HEAD_EVENT_SQL = 'SELECT * FROM events ORDER BY seq DESC LIMIT 1';
+
+/**
+ * Resolve SQLite synchronous durability mode for AuditStore.
+ * Defaults to NORMAL; supports FULL via constructor option or COMMANDER_AUDIT_SYNCHRONOUS.
+ * Fails closed with AuditConfigError on any other value.
+ */
+export function resolveAuditSynchronous({ synchronous, env = process.env } = {}) {
+  let raw;
+  if (synchronous !== undefined) {
+    raw = synchronous;
+  } else {
+    const envValue = env?.COMMANDER_AUDIT_SYNCHRONOUS;
+    if (envValue === undefined || envValue === '') return 'NORMAL';
+    raw = envValue;
+  }
+  if (typeof raw !== 'string') {
+    throw new AuditConfigError(
+      'audit synchronous mode must be NORMAL or FULL'
+    );
+  }
+  const normalized = raw.trim().toUpperCase();
+  if (!Object.hasOwn(SYNCHRONOUS_PRAGMAS, normalized)) {
+    throw new AuditConfigError(
+      `invalid audit synchronous mode ${JSON.stringify(raw)}; expected NORMAL or FULL`
+    );
+  }
+  return normalized;
+}
+
+function configureAuditPragmas(db, { isMemory, synchronous }) {
+  db.exec('PRAGMA busy_timeout = 15000');
+  db.exec('PRAGMA foreign_keys = ON');
+  if (isMemory) return;
+  // Check current journal mode first so reopening an already-initialized WAL
+  // database does not acquire a writer lock while another connection writes.
+  const current = db.prepare('PRAGMA journal_mode').get();
+  if (String(current?.journal_mode ?? '').toLowerCase() !== 'wal') {
+    db.exec('PRAGMA journal_mode = WAL');
+  }
+  db.exec(SYNCHRONOUS_PRAGMAS[synchronous]);
+}
+
 const BANNED_HOME_DIRS = ['.claude-server-commander', '.desktop-commander-device'];
 
 export class TamperError extends Error {
@@ -201,20 +255,27 @@ function executionFields(input) {
 
 export class AuditStore {
   /**
-   * @param {{ path?: string, dir?: string }} [opts]
+   * @param {{ path?: string, dir?: string, synchronous?: 'NORMAL' | 'FULL', env?: NodeJS.ProcessEnv }} [opts]
    *   `path` = sqlite file or ':memory:'. `dir` = isolated directory for `audit.sqlite`.
+   *   `synchronous` = SQLite durability mode ('NORMAL' default, or 'FULL').
    */
-  constructor({ path: dbPath, dir } = {}) {
+  constructor({ path: dbPath, dir, synchronous, env = process.env } = {}) {
+    const resolvedSynchronous = resolveAuditSynchronous({ synchronous, env });
     if (dir) dbPath = path.join(dir, 'audit.sqlite');
     if (!dbPath) dbPath = ':memory:';
     dbPath = assertIsolatedAuditPath(dbPath);
     if (dir) fs.mkdirSync(path.dirname(dbPath), { recursive: true, mode: 0o700 });
     this.path = dbPath;
+    this.synchronous = resolvedSynchronous;
     this.db = new DatabaseSync(dbPath);
     try {
-      this.db.exec('PRAGMA busy_timeout = 15000');
-      this.db.exec('PRAGMA foreign_keys = ON');
+      configureAuditPragmas(this.db, {
+        isMemory: dbPath === ':memory:',
+        synchronous: resolvedSynchronous,
+      });
       initializeSchema(this.db);
+      this._stmtHead = this.db.prepare(HEAD_EVENT_SQL);
+      this._stmtInsertEvent = this.db.prepare(INSERT_EVENT_SQL);
     } catch (error) {
       this.db.close();
       throw error;
@@ -222,7 +283,7 @@ export class AuditStore {
   }
 
   head() {
-    return row(this.db.prepare('SELECT * FROM events ORDER BY seq DESC LIMIT 1'));
+    return row(this._stmtHead);
   }
 
   append(input) {
@@ -260,31 +321,23 @@ export class AuditStore {
       const canonical_json = canonicalize(canonicalEvent);
       const event_hash = chainHash(previous_hash, canonical_json);
       const audit_id = `aud_${event_hash.slice(0, 32)}`;
-      this.db
-        .prepare(
-          `INSERT INTO events (
-            seq, ts, type, action, status, audit_id,
-            device_id, session_id, job_id, principal, snapshot_id,
-            redacted_summary, canonical_json, previous_hash, event_hash
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          seq,
-          ts,
-          canonicalEvent.type,
-          canonicalEvent.action,
-          canonicalEvent.status,
-          audit_id,
-          address.device_id,
-          address.session_id,
-          address.job_id,
-          canonicalEvent.principal,
-          canonicalEvent.snapshot_id,
-          redacted_summary,
-          canonical_json,
-          previous_hash,
-          event_hash
-        );
+      this._stmtInsertEvent.run(
+        seq,
+        ts,
+        canonicalEvent.type,
+        canonicalEvent.action,
+        canonicalEvent.status,
+        audit_id,
+        address.device_id,
+        address.session_id,
+        address.job_id,
+        canonicalEvent.principal,
+        canonicalEvent.snapshot_id,
+        redacted_summary,
+        canonical_json,
+        previous_hash,
+        event_hash
+      );
       this.db.exec('COMMIT');
       return { seq, audit_id, event_hash, previous_hash, ts };
     } catch (err) {

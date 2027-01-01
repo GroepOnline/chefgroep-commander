@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "d4a575ce48c854bbde3e3f3b85e1322a766dde7660832c072788db8eb9a09407",
+  "input_sha256": "22aebed0bb5fb68d7cb9c03f8a1a1d2c5d062e74ab679dc2e4168edbd9091d79",
   "source_files": 186,
-  "test_files": 253,
+  "test_files": 254,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -571,6 +571,14 @@
       "label": "audit/tamper.test.mjs",
       "kind": "test",
       "source": "tests/audit/tamper.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/audit/wal-and-cache.test.mjs",
+      "label": "audit/wal-and-cache.test.mjs",
+      "kind": "test",
+      "source": "tests/audit/wal-and-cache.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3965,6 +3973,30 @@
         {
           "path": "tests/audit/tamper.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/audit/wal-and-cache.test.mjs",
+      "to": "module:packages/audit",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/audit/wal-and-cache.test.mjs",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "from": "test:tests/audit/wal-and-cache.test.mjs",
+      "to": "module:packages/protocol",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/audit/wal-and-cache.test.mjs",
+          "line": 14
         }
       ]
     },
