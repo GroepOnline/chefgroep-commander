@@ -116,7 +116,29 @@ install_cargo_audit() {
   [[ "$("$BIN_DIR/cargo-audit" --version)" == "cargo-audit ${version}" ]]
 }
 
-[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|jq|gh|cargo-audit [...]" >&2; exit 2; }
+install_crane() {
+  local version=0.22.1 archive tmp arch checksum asset_id
+  case "$(uname -m)" in
+    x86_64) arch=x86_64; checksum=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0; asset_id=543544389 ;;
+    aarch64 | arm64) arch=arm64; checksum=898c0cff975f898a33e8c4580bdafb0e7c02c7faa33374e946762f97c4ab7110; asset_id=543544372 ;;
+    *) echo 'unsupported crane tool architecture' >&2; return 1 ;;
+  esac
+  archive="go-containerregistry_Linux_${arch}.tar.gz"
+  tmp="$(mktemp -d)"
+  fetch "https://github.com/google/go-containerregistry/releases/download/v${version}/${archive}" \
+    "$tmp/$archive" "$checksum" "https://api.github.com/repos/google/go-containerregistry/releases/assets/${asset_id}"
+  tar -xzf "$tmp/$archive" -C "$tmp" crane
+  install -m 0755 "$tmp/crane" "$BIN_DIR/crane"
+  rm -rf "$tmp"
+  local installed_version
+  installed_version="$("$BIN_DIR/crane" version)"
+  case "$installed_version" in
+    "${version}" | "${version}-"* | "${version}+"* | "${version} "*) ;;
+    *) echo "unexpected crane version: $installed_version" >&2; return 1 ;;
+  esac
+}
+
+[[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|jq|gh|cargo-audit|crane [...]" >&2; exit 2; }
 for tool in "$@"; do
   case "$tool" in
     actionlint) install_actionlint ;;
@@ -125,6 +147,7 @@ for tool in "$@"; do
     jq) install_jq ;;
     gh) install_gh ;;
     cargo-audit) install_cargo_audit ;;
+    crane) install_crane ;;
     *) echo "unsupported CI tool: $tool" >&2; exit 2 ;;
   esac
 done
