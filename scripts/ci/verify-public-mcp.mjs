@@ -75,16 +75,49 @@ function expectMetadata(data, resource, authorizationServer, requireExecute) {
   assert.ok(data.bearer_methods_supported.includes('header'), 'bearer header method missing');
 }
 
-function expectServerCard(response, data, resourceHref) {
+function expectServerCard({ response, data, resourceHref, issuerHref, discoveryHref, requireExecute }) {
   assert.equal(response.status, 200, 'MCP server card must be HTTP 200');
   assert.equal(typeof data?.endpoint, 'string', 'server card endpoint missing');
   const cardEndpoint = new URL(data.endpoint);
   assert.equal(cardEndpoint.protocol, 'https:', 'server card endpoint must use HTTPS');
   assert.equal(data.endpoint, resourceHref, 'server card endpoint must equal MCP resource URL');
+  const auth = data?.authentication;
+  assert.equal(auth?.required, true, 'server card authentication.required must be true');
+  assert.equal(auth?.type, 'oauth2', 'server card authentication.type must be oauth2');
+  assert.equal(auth?.protocol, 'oauth2.1', 'server card authentication.protocol must be oauth2.1');
   assert.equal(
-    data?.authentication?.resource,
+    auth?.issuer,
+    issuerHref,
+    'server card authentication.issuer must match authorization server'
+  );
+  assert.equal(
+    auth?.resource,
     resourceHref,
     'server card authentication.resource must equal MCP resource URL'
+  );
+  assert.equal(
+    auth?.protectedResourceMetadata,
+    discoveryHref,
+    'server card authentication.protectedResourceMetadata must equal discovery URL'
+  );
+  assert.equal(
+    auth?.authorizationServerMetadata,
+    `${issuerHref}/.well-known/oauth-authorization-server`,
+    'server card authentication.authorizationServerMetadata must equal issuer metadata URL'
+  );
+  assert.ok(
+    Array.isArray(auth?.scopesSupported) && auth.scopesSupported.includes('commander:read'),
+    'server card authentication.scopesSupported missing commander:read'
+  );
+  if (requireExecute) {
+    assert.ok(
+      auth.scopesSupported.includes('commander:execute'),
+      'server card authentication.scopesSupported missing commander:execute'
+    );
+  }
+  assert.ok(
+    Array.isArray(auth?.bearerMethodsSupported) && auth.bearerMethodsSupported.includes('header'),
+    'server card authentication.bearerMethodsSupported missing header'
   );
   const uiExtension = data?.capabilities?.extensions?.['io.modelcontextprotocol/ui'];
   assert.ok(
@@ -262,7 +295,14 @@ export async function verifyPublicMcp({
     fetchImpl,
     new URL('/.well-known/mcp/server-card.json', origin)
   );
-  expectServerCard(serverCardResponse, serverCard, resource.href);
+  expectServerCard({
+    response: serverCardResponse,
+    data: serverCard,
+    resourceHref: resource.href,
+    issuerHref: issuer.href.replace(/\/$/, ''),
+    discoveryHref: discovery.href,
+    requireExecute: !internalRead,
+  });
 
   const { response: unauthorizedPost } = await getJson(fetchImpl, resource, {
     method: 'POST',

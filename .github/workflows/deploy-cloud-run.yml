@@ -1,0 +1,238 @@
+name: Deploy Cloud Run gateway
+
+on:
+  # Triggered only after protected-main release-artifact.yml completes.
+  # Never checks out untrusted PR code or downloads untrusted workflow_run
+  # artifacts; all workflow_run fields are passed via env vars and verified
+  # against a published github-actions[bot] release receipt.
+  # zizmor: ignore[dangerous-triggers]
+  workflow_run:
+    workflows: ['Immutable runtime artifact']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Verified v<semver> release tag to deploy to Cloud Run'
+        required: true
+        type: string
+      runner_group:
+        description: 'OCI runner group (dedicated primary or admitted shared fallback)'
+        required: true
+        default: commander-ci-ephemeral
+        type: choice
+        options:
+          - commander-ci-ephemeral
+          - chefgroep-ci-ephemeral
+
+permissions: {}
+
+concurrency:
+  group: commander-deploy-cloud-run
+  cancel-in-progress: false
+
+jobs:
+  resolve:
+    name: Resolve immutable release image receipt
+    if: >-
+      github.repository == 'GroepOnline/chefgroep-commander' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'))
+    runs-on:
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      deploy_applicable: ${{ steps.resolve.outputs.deploy_applicable }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      source_sha: ${{ steps.resolve.outputs.source_sha }}
+      source_image: ${{ steps.resolve.outputs.source_image }}
+      image_digest: ${{ steps.resolve.outputs.image_digest }}
+    steps:
+      - name: Enforce protected main ref before checkout
+        shell: bash
+        run: test "$GITHUB_REF" = "refs/heads/main"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - name: Resolve verified release tag and release-image.json digest
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ inputs.release_tag || '' }}
+          WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id || '' }}
+          WORKFLOW_RUN_CREATED_AT: ${{ github.event.workflow_run.created_at || '' }}
+          WORKFLOW_RUN_UPDATED_AT: ${{ github.event.workflow_run.updated_at || '' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/ci/cloud-run-rollout.mjs resolve-release \
+            --event-name="$EVENT_NAME" \
+            --repo="$GITHUB_REPOSITORY" \
+            --release-tag="$RELEASE_TAG" \
+            --workflow-run-id="$WORKFLOW_RUN_ID" \
+            --workflow-run-created-at="$WORKFLOW_RUN_CREATED_AT" \
+            --workflow-run-updated-at="$WORKFLOW_RUN_UPDATED_AT"
+
+  deploy:
+    name: Deploy Cloud Run revision and verify live MCP smoke
+    needs: [resolve]
+    if: >-
+      github.repository == 'GroepOnline/chefgroep-commander' &&
+      github.ref == 'refs/heads/main' &&
+      needs.resolve.outputs.deploy_applicable == 'true'
+    environment: production
+    runs-on:
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    steps:
+      - name: Enforce protected main ref before checkout
+        shell: bash
+        run: test "$GITHUB_REF" = "refs/heads/main"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - name: Verify required GCP Workload Identity and Cloud Run configuration
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_DEPLOYER_SERVICE_ACCOUNT: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_ARTIFACT_REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY_REPO }}
+          GCP_CLOUD_RUN_SERVICE_ACCOUNT: ${{ vars.GCP_CLOUD_RUN_SERVICE_ACCOUNT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e /var/run/docker.sock
+          for key in \
+            GCP_WORKLOAD_IDENTITY_PROVIDER \
+            GCP_DEPLOYER_SERVICE_ACCOUNT \
+            GCP_PROJECT_ID \
+            GCP_REGION \
+            GCP_ARTIFACT_REGISTRY_REPO \
+            GCP_CLOUD_RUN_SERVICE_ACCOUNT; do
+            if [[ -z "${!key:-}" ]]; then
+              echo "missing required production environment variable: $key" >&2
+              exit 1
+            fi
+          done
+      - name: Authenticate to Google Cloud via Workload Identity Federation
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOYER_SERVICE_ACCOUNT }}
+      - name: Set up Google Cloud CLI
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+      - name: Install SHA-pinned crane CLI
+        shell: bash
+        run: bash scripts/ci/install-ci-tool.sh crane
+      - name: Sync exact immutable digest to Artifact Registry without rebuilding
+        id: sync_image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_IMAGE: ${{ needs.resolve.outputs.source_image }}
+          IMAGE_DIGEST: ${{ needs.resolve.outputs.image_digest }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+          GCP_ARTIFACT_REGISTRY_REPO: ${{ vars.GCP_ARTIFACT_REGISTRY_REPO }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          registry_dir="$(mktemp -d "${RUNNER_TEMP}/commander-ar-auth.XXXXXX")"
+          {
+            echo "DEPLOY_REGISTRY_DIR=$registry_dir"
+            echo "DOCKER_CONFIG=$registry_dir"
+          } >> "$GITHUB_ENV"
+          export DOCKER_CONFIG="$registry_dir"
+          ar_host="${GCP_REGION}-docker.pkg.dev"
+          ar_image="${ar_host}/${GCP_PROJECT_ID}/${GCP_ARTIFACT_REGISTRY_REPO}/chefgroep-commander"
+          gcp_token="$(gcloud auth print-access-token)"
+          GCP_ACCESS_TOKEN="$gcp_token" AR_HOST="$ar_host" node - "$registry_dir/config.json" <<'NODE'
+          const fs = require('node:fs');
+          const out = process.argv[2];
+          const ghAuth = Buffer.from(`x-access-token:${process.env.GH_TOKEN}`).toString('base64');
+          const arAuth = Buffer.from(`oauth2accesstoken:${process.env.GCP_ACCESS_TOKEN}`).toString('base64');
+          const cfg = {
+            auths: {
+              'ghcr.io': { auth: ghAuth },
+              [process.env.AR_HOST]: { auth: arAuth },
+            },
+          };
+          fs.writeFileSync(out, JSON.stringify(cfg), { mode: 0o600 });
+          NODE
+          target_digest_ref="${ar_image}@${IMAGE_DIGEST}"
+          if existing="$(crane digest "$target_digest_ref" 2>/dev/null)" && [[ "$existing" == "$IMAGE_DIGEST" ]]; then
+            echo "Artifact Registry already holds exact digest $target_digest_ref"
+          else
+            crane copy "${SOURCE_IMAGE}@${IMAGE_DIGEST}" "${ar_image}:${RELEASE_TAG}"
+            copied="$(crane digest "$target_digest_ref")"
+            if [[ "$copied" != "$IMAGE_DIGEST" ]]; then
+              echo "digest mismatch after Artifact Registry copy: expected $IMAGE_DIGEST, got $copied" >&2
+              exit 1
+            fi
+          fi
+          echo "image_ref=${target_digest_ref}" >> "$GITHUB_OUTPUT"
+      - name: Render Cloud Run manifest with pinned digest and OAuth JWKS contract
+        env:
+          GCP_CLOUD_RUN_SERVICE_ACCOUNT: ${{ vars.GCP_CLOUD_RUN_SERVICE_ACCOUNT }}
+          IMAGE_REF: ${{ steps.sync_image.outputs.image_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/ci/cloud-run-rollout.mjs render-manifest \
+            --template=deploy/gcp/cloud-run-service.yaml \
+            --service-account="$GCP_CLOUD_RUN_SERVICE_ACCOUNT" \
+            --image-ref="$IMAGE_REF" \
+            --output="${RUNNER_TEMP}/rendered-cloud-run-service.yaml"
+      - name: Dry-run, apply Cloud Run revision, and enforce post-deploy MCP smoke gate
+        env:
+          GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          GCP_REGION: ${{ vars.GCP_REGION }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/ci/cloud-run-rollout.mjs rollout \
+            --service=chefgroep-commander-gateway \
+            --project="$GCP_PROJECT_ID" \
+            --region="$GCP_REGION" \
+            --manifest="${RUNNER_TEMP}/rendered-cloud-run-service.yaml" \
+            --receipt-out="${RUNNER_TEMP}/cloud-run-rollout-receipt.json"
+      - name: Remove temporary registry credentials
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="${DEPLOY_REGISTRY_DIR:-}"
+          [[ -n "$dir" ]] || exit 0
+          [[ "$(dirname -- "$dir")" == "$RUNNER_TEMP" && "$(basename -- "$dir")" == commander-ar-auth.* && ! -L "$dir" ]] || exit 1
+          rm -rf -- "$dir"
+      - name: Upload Cloud Run rollout receipt
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: commander-cloud-run-rollout-${{ github.run_id }}
+          path: ${{ runner.temp }}/cloud-run-rollout-receipt.json
+          if-no-files-found: warn
+          retention-days: 7

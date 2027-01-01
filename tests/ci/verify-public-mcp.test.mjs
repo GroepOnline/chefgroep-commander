@@ -81,6 +81,14 @@ function fakeFetch({
   serverCardStatus = 200,
   serverCardEndpoint = resource,
   serverCardAuthResource = resource,
+  serverCardAuthProtocol = 'oauth2.1',
+  serverCardAuthType = 'oauth2',
+  serverCardAuthRequired = true,
+  serverCardAuthIssuer = issuer,
+  serverCardAuthProtectedResource = META,
+  serverCardAuthServerMeta = `${issuer}/.well-known/oauth-authorization-server`,
+  serverCardAuthScopes = ['commander:read', 'commander:execute'],
+  serverCardAuthBearerMethods = ['header'],
   serverCardUiExtension = true,
 } = {}) {
   const requests = [];
@@ -148,9 +156,15 @@ function fakeFetch({
               : {}),
           },
           authentication: {
-            required: true,
-            type: 'oauth2',
+            required: serverCardAuthRequired,
+            type: serverCardAuthType,
+            protocol: serverCardAuthProtocol,
+            issuer: serverCardAuthIssuer,
             resource: serverCardAuthResource,
+            protectedResourceMetadata: serverCardAuthProtectedResource,
+            authorizationServerMetadata: serverCardAuthServerMeta,
+            scopesSupported: serverCardAuthScopes,
+            bearerMethodsSupported: serverCardAuthBearerMethods,
           },
         },
         serverCardStatus
@@ -318,6 +332,42 @@ test('server card availability, HTTPS endpoint parity, auth resource and UI exte
       /server card authentication\.resource must equal MCP resource URL/,
     ],
     [
+      { serverCardAuthRequired: false },
+      /server card authentication\.required must be true/,
+    ],
+    [
+      { serverCardAuthType: 'bearer' },
+      /server card authentication\.type must be oauth2/,
+    ],
+    [
+      { serverCardAuthProtocol: 'oauth2.0' },
+      /server card authentication\.protocol must be oauth2\.1/,
+    ],
+    [
+      { serverCardAuthIssuer: 'https://other-issuer.example' },
+      /server card authentication\.issuer must match authorization server/,
+    ],
+    [
+      { serverCardAuthProtectedResource: 'https://commander.example/.well-known/wrong' },
+      /server card authentication\.protectedResourceMetadata must equal discovery URL/,
+    ],
+    [
+      { serverCardAuthServerMeta: 'https://auth.example/.well-known/wrong' },
+      /server card authentication\.authorizationServerMetadata must equal issuer metadata URL/,
+    ],
+    [
+      { serverCardAuthScopes: ['commander:execute'] },
+      /server card authentication\.scopesSupported missing commander:read/,
+    ],
+    [
+      { serverCardAuthScopes: ['commander:read'] },
+      /server card authentication\.scopesSupported missing commander:execute/,
+    ],
+    [
+      { serverCardAuthBearerMethods: ['body'] },
+      /server card authentication\.bearerMethodsSupported missing header/,
+    ],
+    [
       { serverCardUiExtension: false },
       /server card io\.modelcontextprotocol\/ui extension missing/,
     ],
@@ -375,6 +425,8 @@ function internalFixture({
   authorityScopes = ['commander:read'],
   tokenEndpoint = INTERNAL + '/oauth/token',
   healthStatus = 200,
+  serverCardStatus = 200,
+  serverCardAuthOverrides = {},
 } = {}) {
   const calls = [];
   const fetchImpl = async (input, init = {}) => {
@@ -403,25 +455,36 @@ function internalFixture({
         });
       }
       if (url.pathname === '/.well-known/mcp/server-card.json') {
-        return Response.json({
-          schemaVersion: '1.0',
-          endpoint: STABLE,
-          transport: 'streamable-http',
-          capabilities: {
-            tools: { listChanged: false },
-            resources: { listChanged: false },
-            extensions: {
-              'io.modelcontextprotocol/ui': {
-                mimeTypes: ['text/html;profile=mcp-app'],
+        return Response.json(
+          {
+            schemaVersion: '1.0',
+            endpoint: STABLE,
+            transport: 'streamable-http',
+            capabilities: {
+              tools: { listChanged: false },
+              resources: { listChanged: false },
+              extensions: {
+                'io.modelcontextprotocol/ui': {
+                  mimeTypes: ['text/html;profile=mcp-app'],
+                },
               },
             },
+            authentication: {
+              required: true,
+              type: 'oauth2',
+              protocol: 'oauth2.1',
+              issuer: INTERNAL,
+              resource: STABLE,
+              protectedResourceMetadata:
+                'https://commander.chefgroep.online/.well-known/oauth-protected-resource/mcp',
+              authorizationServerMetadata: `${INTERNAL}/.well-known/oauth-authorization-server`,
+              scopesSupported: ['commander:read'],
+              bearerMethodsSupported: ['header'],
+              ...serverCardAuthOverrides,
+            },
           },
-          authentication: {
-            required: true,
-            type: 'oauth2',
-            resource: STABLE,
-          },
-        });
+          { status: serverCardStatus }
+        );
       }
       if (url.href === STABLE && method === 'OPTIONS') {
         return corsResponse({
@@ -527,6 +590,19 @@ test('internal cutover requires read on both metadata documents and internal OAu
     [
       { tokenEndpoint: 'https://auth-dev.chefgroep.online/oauth/token' },
       /internal OAuth endpoints/,
+    ],
+    [{ serverCardStatus: 404 }, /MCP server card must be HTTP 200/],
+    [
+      { serverCardAuthOverrides: { protocol: 'oauth2.0' } },
+      /server card authentication\.protocol must be oauth2\.1/,
+    ],
+    [
+      { serverCardAuthOverrides: { issuer: 'https://auth-dev.chefgroep.online' } },
+      /server card authentication\.issuer must match authorization server/,
+    ],
+    [
+      { serverCardAuthOverrides: { scopesSupported: ['commander:execute'] } },
+      /server card authentication\.scopesSupported missing commander:read/,
     ],
   ]) {
     const f = internalFixture(options);
