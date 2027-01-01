@@ -97,6 +97,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'pr-policy',
     'quality',
     'githooks-kit',
+    'staged-gates',
     'node-tests',
     'node-compat',
     'native',
@@ -130,6 +131,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'pr-policy',
     'quality',
     'githooks-kit',
+    'staged-gates',
     'node-tests',
     'node-compat',
     'native',
@@ -141,6 +143,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'POLICY_LANE',
     'QUALITY_RESULT',
     'GITHOOKS_KIT_RESULT',
+    'STAGED_GATES_RESULT',
     'NODE_RESULT',
     'NODE_COMPAT_RESULT',
     'NATIVE_RESULT',
@@ -302,6 +305,7 @@ test('merge-gate blocks non-success dependencies without re-entering cancelled r
     'POLICY_RESULT',
     'QUALITY_RESULT',
     'GITHOOKS_KIT_RESULT',
+    'STAGED_GATES_RESULT',
     'NODE_RESULT',
     'NODE_COMPAT_RESULT',
     'NATIVE_RESULT',
@@ -343,6 +347,14 @@ test('merge-gate blocks non-success dependencies without re-entering cancelled r
   );
   assert.equal(
     run({ ...successful, POLICY_LANE: 'docs', NODE_COMPAT_RESULT: 'failure' }).status,
+    1
+  );
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', STAGED_GATES_RESULT: 'skipped' }).status,
+    1
+  );
+  assert.equal(
+    run({ ...successful, POLICY_LANE: 'docs', STAGED_GATES_RESULT: 'failure' }).status,
     1
   );
   // An unknown lane fails closed instead of skipping the matrix silently.
