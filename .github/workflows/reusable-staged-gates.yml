@@ -83,29 +83,24 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "${tmp:-}"' EXIT
 
-          cli_path=""
-          if [[ -f "packages/staged-gates/bin/chefgroep-staged-gates.mjs" ]]; then
-            cli_path="packages/staged-gates/bin/chefgroep-staged-gates.mjs"
-          else
-            if [[ ! -f "$PACKAGE_TARBALL" ]]; then
-              echo "staged-gates: missing pinned @groeponline/staged-gates package ($PACKAGE_TARBALL). Re-vendor tools/staged-gates/groeponline-staged-gates-1.1.0.tgz from chefgroep-os." >&2
-              exit 1
-            fi
-            actual_sha256=""
-            if command -v sha256sum >/dev/null 2>&1; then
-              actual_sha256="$(sha256sum "$PACKAGE_TARBALL" | awk '{print $1}')"
-            elif command -v shasum >/dev/null 2>&1; then
-              actual_sha256="$(shasum -a 256 "$PACKAGE_TARBALL" | awk '{print $1}')"
-            else
-              actual_sha256="$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"));' "$PACKAGE_TARBALL")"
-            fi
-            if [[ "$actual_sha256" != "$EXPECTED_TARBALL_SHA256" ]]; then
-              echo "staged-gates: tarball SHA-256 mismatch for $PACKAGE_TARBALL (expected $EXPECTED_TARBALL_SHA256, got ${actual_sha256:-missing}). Re-pack from chefgroep-os (node scripts/pack-staged-gates.mjs) and update the vendored tarball." >&2
-              exit 1
-            fi
-            tar -xzf "$PACKAGE_TARBALL" -C "$tmp"
-            cli_path="${tmp}/package/bin/chefgroep-staged-gates.mjs"
+          if [[ ! -f "$PACKAGE_TARBALL" ]]; then
+            echo "staged-gates: missing pinned @groeponline/staged-gates package ($PACKAGE_TARBALL). Re-vendor tools/staged-gates/groeponline-staged-gates-1.1.0.tgz from chefgroep-os." >&2
+            exit 1
           fi
+          actual_sha256=""
+          if command -v sha256sum >/dev/null 2>&1; then
+            actual_sha256="$(sha256sum "$PACKAGE_TARBALL" | awk '{print $1}')"
+          elif command -v shasum >/dev/null 2>&1; then
+            actual_sha256="$(shasum -a 256 "$PACKAGE_TARBALL" | awk '{print $1}')"
+          else
+            actual_sha256="$(node -e 'const fs=require("node:fs"),c=require("node:crypto");process.stdout.write(c.createHash("sha256").update(fs.readFileSync(process.argv[1])).digest("hex"));' "$PACKAGE_TARBALL")"
+          fi
+          if [[ "$actual_sha256" != "$EXPECTED_TARBALL_SHA256" ]]; then
+            echo "staged-gates: tarball SHA-256 mismatch for $PACKAGE_TARBALL (expected $EXPECTED_TARBALL_SHA256, got ${actual_sha256:-missing}). Re-pack from chefgroep-os (node scripts/pack-staged-gates.mjs) and update the vendored tarball." >&2
+            exit 1
+          fi
+          tar -xzf "$PACKAGE_TARBALL" -C "$tmp"
+          cli_path="${tmp}/package/bin/chefgroep-staged-gates.mjs"
 
           node "$cli_path" verify-hooks
 
