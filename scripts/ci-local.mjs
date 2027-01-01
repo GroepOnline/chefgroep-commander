@@ -585,6 +585,13 @@ export function runStagedGates(
       detail: `tarball SHA-256 mismatch for ${STAGED_GATES_TARBALL} (expected ${STAGED_GATES_SHA256}, got ${actualSha256})`,
     };
   }
+  let range = null;
+  if (subcommand === 'scan-ci') {
+    range = resolveDiffRange({ cwd, env, run });
+    if (!range.ok) {
+      return { status: 1, detail: range.detail };
+    }
+  }
   const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'commander-staged-gates-'));
   try {
     const extract = run('tar', ['-xzf', tarballPath, '-C', tmpDir], { cwd, env });
@@ -593,11 +600,8 @@ export function runStagedGates(
     }
     const cliPath = path.join(tmpDir, 'package', 'bin', 'chefgroep-staged-gates.mjs');
     const cliArgs = [cliPath, subcommand];
-    if (subcommand === 'scan-ci') {
-      const range = resolveDiffRange({ cwd, env, run });
-      if (range.ok && range.baseSha && range.headSha) {
-        cliArgs.push('--base', range.baseSha, '--head', range.headSha);
-      }
+    if (range?.baseSha && range?.headSha) {
+      cliArgs.push('--base', range.baseSha, '--head', range.headSha);
     }
     const res = run(process.execPath, cliArgs, { cwd, env, stdio });
     return { status: res.status ?? 1, detail: `chefgroep-staged-gates ${subcommand}` };
