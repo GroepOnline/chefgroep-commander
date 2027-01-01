@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const BANNED_STATE_COMPONENTS: &[&str] = &[".claude-server-commander", ".desktop-commander-device"];
@@ -119,6 +119,7 @@ pub struct RuntimeLedger {
     path: PathBuf,
     snapshot: RuntimeSnapshot,
     dirty: AtomicBool,
+    persist_count: AtomicU64,
 }
 
 impl RuntimeLedger {
@@ -130,6 +131,7 @@ impl RuntimeLedger {
                 path,
                 snapshot: RuntimeSnapshot::empty(device_id),
                 dirty: AtomicBool::new(false),
+                persist_count: AtomicU64::new(0),
             });
         }
         let bytes = fs::read(&path)?;
@@ -148,6 +150,7 @@ impl RuntimeLedger {
             path,
             snapshot,
             dirty: AtomicBool::new(false),
+            persist_count: AtomicU64::new(0),
         })
     }
 
@@ -162,6 +165,10 @@ impl RuntimeLedger {
 
     pub fn is_dirty(&self) -> bool {
         self.dirty.load(Ordering::Relaxed)
+    }
+
+    pub fn persist_count(&self) -> u64 {
+        self.persist_count.load(Ordering::Relaxed)
     }
 
     pub fn native_cleanup_pending_count(&self) -> usize {
@@ -191,6 +198,7 @@ impl RuntimeLedger {
         fs::rename(&tmp, &self.path)?;
         sync_parent(&self.path)?;
         self.dirty.store(false, Ordering::Relaxed);
+        self.persist_count.fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 
