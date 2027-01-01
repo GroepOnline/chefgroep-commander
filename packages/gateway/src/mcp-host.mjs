@@ -37,7 +37,7 @@ function stripDefaultPort(host, protocol) {
   return host.endsWith(suffix) ? host.slice(0, -suffix.length) : host;
 }
 
-export function protectedResourceUrl(req) {
+export function protectedResourceUrl(req, { allowLoopback = false, allowedHosts = null } = {}) {
   const host = typeof req.headers.host === 'string' ? req.headers.host.trim() : '';
   const match = RESOURCE_HOST_RE.exec(host);
   if (!match) return null;
@@ -62,6 +62,21 @@ export function protectedResourceUrl(req) {
   if (url.username || url.password || url.pathname !== '/mcp' || url.search || url.hash)
     return null;
   if (url.host.toLowerCase() !== stripDefaultPort(host, proto).toLowerCase()) return null;
+  if (allowLoopback || allowedHosts !== null) {
+    const hostname = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+    const loopbackOk = allowLoopback && isCanonicalLoopbackHost(hostname);
+    const configuredOk =
+      Array.isArray(allowedHosts) &&
+      allowedHosts.some((candidate) => {
+        if (typeof candidate !== 'string') return false;
+        const normalized = candidate
+          .trim()
+          .replace(/^\[|\]$/g, '')
+          .toLowerCase();
+        return Boolean(normalized) && normalized === hostname;
+      });
+    if (!loopbackOk && !configuredOk) return null;
+  }
   return url.href;
 }
 

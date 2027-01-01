@@ -75,6 +75,25 @@ function expectMetadata(data, resource, authorizationServer, requireExecute) {
   assert.ok(data.bearer_methods_supported.includes('header'), 'bearer header method missing');
 }
 
+function expectServerCard(response, data, resourceHref) {
+  assert.equal(response.status, 200, 'MCP server card must be HTTP 200');
+  assert.equal(typeof data?.endpoint, 'string', 'server card endpoint missing');
+  const cardEndpoint = new URL(data.endpoint);
+  assert.equal(cardEndpoint.protocol, 'https:', 'server card endpoint must use HTTPS');
+  assert.equal(data.endpoint, resourceHref, 'server card endpoint must equal MCP resource URL');
+  assert.equal(
+    data?.authentication?.resource,
+    resourceHref,
+    'server card authentication.resource must equal MCP resource URL'
+  );
+  const uiExtension = data?.capabilities?.extensions?.['io.modelcontextprotocol/ui'];
+  assert.ok(
+    Array.isArray(uiExtension?.mimeTypes) &&
+      uiExtension.mimeTypes.includes('text/html;profile=mcp-app'),
+    'server card io.modelcontextprotocol/ui extension missing'
+  );
+}
+
 function expectAnonymousChallenge(response, discoveryHref, method) {
   assert.equal(response.status, 401, `anonymous ${method} /mcp must be rejected`);
   const challenge = response.headers.get('www-authenticate') ?? '';
@@ -239,6 +258,12 @@ export async function verifyPublicMcp({
   }
   assert.ok(serverMeta.code_challenge_methods_supported?.includes('S256'), 'PKCE S256 required');
 
+  const { response: serverCardResponse, data: serverCard } = await getJson(
+    fetchImpl,
+    new URL('/.well-known/mcp/server-card.json', origin)
+  );
+  expectServerCard(serverCardResponse, serverCard, resource.href);
+
   const { response: unauthorizedPost } = await getJson(fetchImpl, resource, {
     method: 'POST',
     headers: {
@@ -267,6 +292,7 @@ export async function verifyPublicMcp({
     remote_routes: healthEdgeRestricted ? null : (health.remote_routes ?? null),
     authorization_server: issuer.href.replace(/\/$/, ''),
     oauth_discovery: 'verified',
+    server_card: 'verified',
     anonymous_denial: 'verified',
     cors_preflight: 'verified',
     ...(internalRead ? { advertised_scope: 'commander:read', client_consent: 'not_tested' } : {}),
