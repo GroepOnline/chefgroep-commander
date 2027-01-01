@@ -727,6 +727,9 @@ export function createGateway(options) {
   );
   const remoteBound = treatBindAsRemote || isRemoteGatewayBind({ host, fleetHost });
   const authConfigured = Boolean(bearerToken || oauth || remoteBound);
+  const configuredServerCardHosts = [host, fleetHost].filter(
+    (candidate) => candidate && !isPublicWildcard(candidate)
+  );
   const targetExecutionEnabled = options.targetExecutionEnabled === true;
   // SPACE command admission needs a per-caller identity. A shared bearer is one
   // secret for every holder, so it cannot carry sandbox ownership.
@@ -2130,7 +2133,12 @@ export function createGateway(options) {
     if (url.pathname === SERVER_CARD_PATH) {
       handleServerCardRequest(req, res, {
         headers,
-        resolveEndpoint: () => protectedResourceUrl(req),
+        resolveEndpoint: () =>
+          oauth?.resource ??
+          protectedResourceUrl(req, {
+            allowLoopback: true,
+            allowedHosts: authConfigured ? configuredServerCardHosts : [],
+          }),
         releaseIdentity,
         appSurface,
         oauth,
