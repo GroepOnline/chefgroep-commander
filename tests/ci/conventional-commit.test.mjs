@@ -79,8 +79,8 @@ test('conventional-commit.yml runs via pull_request_target on static OCI runner 
   assert.doesNotMatch(wf, /^\s*workflow_dispatch:/m);
   assert.doesNotMatch(wf, /vars\.COMMANDER_CI_RUNNER_GROUP/);
   assert.match(wf, /github\.event\.pull_request\.head\.repo\.full_name == github\.repository/);
-  assert.match(wf, /^\s*group:\s*commander-ci-ephemeral\s*$/m);
-  assert.match(wf, /^\s*labels:\s*commander-ci-oci\s*$/m);
+  assert.match(wf, /^\s*group:\s*chefgroep-ci-ephemeral\s*$/m);
+  assert.match(wf, /^\s*labels:\s*chefgroep-ci-oci\s*$/m);
   assert.match(wf, /ref:\s*\$\{\{\s*github\.event\.pull_request\.base\.sha\s*\}\}/);
   assert.match(wf, /persist-credentials:\s*false/);
   assert.match(wf, /PR_TITLE:\s*\$\{\{\s*github\.event\.pull_request\.title\s*\}\}/);

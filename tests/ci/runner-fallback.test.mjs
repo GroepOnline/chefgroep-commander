@@ -20,10 +20,6 @@ const DYNAMIC_LABELS_EXPR =
 // Explicit allowlist of jobs that MUST remain pinned to commander-ci-ephemeral / commander-ci-oci.
 const PINNED_EPHEMERAL_ALLOWLIST = new Map([
   [
-    'conventional-commit.yml:conventional-commit',
-    'pull_request_target workflow uses static OCI runner labels to avoid GitHub Actions startup_failure with dynamic vars expressions and workflow_dispatch inputs',
-  ],
-  [
     'oci-arc-admission-smoke.yml:admission-smoke',
     'Probes commander-ci-ephemeral specifically and asserts commander-ci-oci-* runner identity',
   ],
