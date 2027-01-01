@@ -832,7 +832,7 @@ export function createOperatorWeb({
             JSON.stringify(publicAccount(session))
           );
         }
-        const snapshot = ctx.snapshot();
+        const snapshot = await ctx.snapshot();
         return send(
           200,
           { 'Content-Type': 'application/json; charset=utf-8' },

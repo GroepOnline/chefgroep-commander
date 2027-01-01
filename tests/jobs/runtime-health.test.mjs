@@ -3,7 +3,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { runtimeHealthSnapshot } from '../../packages/jobs/src/runtime-health.js';
+import {
+  createRuntimeHealthCache,
+  runtimeHealthSnapshot,
+  runtimeHealthSnapshotAsync,
+} from '../../packages/jobs/src/index.js';
 
 async function fixture() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-health-'));
@@ -205,4 +209,234 @@ test('startup initialization failure is unhealthy and cannot claim native mode',
     assert.equal(health.execution_mode, 'compatibility');
     assert.ok(health.degraded_reasons.includes('runtime_initialization_failed'));
   } finally { await fs.rm(dir, { recursive: true, force: true }); }
+});
+
+test('runtimeHealthSnapshotAsync matches sync snapshot and caches unchanged ledgers by stat metadata', async () => {
+  const { dir, binary } = await fixture();
+  const cache = createRuntimeHealthCache();
+  const nativeProbe = { available: true, reason: null };
+  let statCalls = 0;
+  let readCalls = 0;
+  const fsOps = {
+    stat: async (file) => {
+      statCalls += 1;
+      return fs.stat(file);
+    },
+    readFile: async (file, encoding) => {
+      readCalls += 1;
+      return fs.readFile(file, encoding);
+    },
+  };
+  try {
+    await fs.writeFile(
+      path.join(dir, 'runtime.json'),
+      JSON.stringify(ledger('dev-health', { jobs: [job({ job_id: 'j1', state: 'running' })] }))
+    );
+    await fs.writeFile(
+      path.join(dir, 'native-run-runtime.json'),
+      JSON.stringify(ledger('dev-health', { jobs: [job({ job_id: 'j2', state: 'lost' })] }))
+    );
+    await fs.writeFile(
+      path.join(dir, 'native-tasks-runtime.json'),
+      JSON.stringify(ledger('dev-health', { tasks: [task({ task_id: 't1', state: 'running' })] }))
+    );
+
+    const syncHealth = runtimeHealthSnapshot({
+      deviceId: 'dev-health',
+      persistDir: dir,
+      nativeCommanderdPath: binary,
+      nativeProbe,
+    });
+    const first = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health',
+      persistDir: dir,
+      nativeCommanderdPath: binary,
+      nativeProbe,
+      cache,
+      fsOps,
+    });
+    assert.deepEqual(first, syncHealth);
+    assert.equal(statCalls, 3);
+    assert.equal(readCalls, 3);
+
+    const second = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health',
+      persistDir: dir,
+      nativeCommanderdPath: binary,
+      nativeProbe,
+      cache,
+      fsOps,
+    });
+    assert.deepEqual(second, syncHealth);
+    assert.equal(statCalls, 6);
+    assert.equal(readCalls, 3);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('runtimeHealthSnapshotAsync invalidates cache on rewrite, atomic rename with same mtime/size, and deletion', async () => {
+  const { dir, binary } = await fixture();
+  const cache = createRuntimeHealthCache();
+  const nativeProbe = { available: true, reason: null };
+  let readCalls = 0;
+  const fsOps = {
+    stat: (file) => fs.stat(file),
+    readFile: (file, encoding) => {
+      readCalls += 1;
+      return fs.readFile(file, encoding);
+    },
+  };
+  try {
+    const runtimePath = path.join(dir, 'runtime.json');
+    await fs.writeFile(
+      runtimePath,
+      JSON.stringify(ledger('dev-health', { jobs: [job({ job_id: 'j1', state: 'running' })] }))
+    );
+    let health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache, fsOps,
+    });
+    assert.equal(health.status, 'healthy');
+    assert.equal(health.runtime.jobs_running, 1);
+    assert.equal(readCalls, 1);
+
+    // Rewrite with different content invalidates immediately.
+    await fs.writeFile(
+      runtimePath,
+      JSON.stringify(ledger('dev-health', { jobs: [job({ job_id: 'j1', state: 'lost' })] }))
+    );
+    health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache, fsOps,
+    });
+    assert.equal(health.status, 'degraded');
+    assert.equal(health.runtime.jobs_lost, 1);
+    assert.equal(readCalls, 2);
+
+    // Atomic rename replacement with identical size and timestamp must still invalidate via ino.
+    const prevStat = await fs.stat(runtimePath);
+    const sameLengthPayload = JSON.stringify(
+      ledger('dev-health', { jobs: [job({ job_id: 'j1', state: 'open' })] })
+    );
+    assert.equal(sameLengthPayload.length, prevStat.size);
+    const tmpPath = path.join(dir, 'runtime.json.tmp');
+    await fs.writeFile(tmpPath, sameLengthPayload);
+    await fs.utimes(tmpPath, prevStat.atime, prevStat.mtime);
+    await fs.rename(tmpPath, runtimePath);
+    health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache, fsOps,
+    });
+    assert.equal(health.status, 'healthy');
+    assert.equal(health.runtime.jobs_lost, 0);
+    assert.equal(readCalls, 3);
+
+    // Deletion returns empty and evicts stale cache data.
+    await fs.unlink(runtimePath);
+    health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache, fsOps,
+    });
+    assert.equal(health.status, 'healthy');
+    assert.equal(health.persistence.runtime_ledger, 'empty');
+    assert.equal(cache.entries.size, 0);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('runtimeHealthSnapshotAsync coalesces concurrent cache-miss reads per ledger file', async () => {
+  const { dir, binary } = await fixture();
+  const cache = createRuntimeHealthCache();
+  const nativeProbe = { available: true, reason: null };
+  let readCalls = 0;
+  let releaseRead;
+  const gate = new Promise((resolve) => {
+    releaseRead = resolve;
+  });
+  const fsOps = {
+    stat: (file) => fs.stat(file),
+    readFile: async (file, encoding) => {
+      readCalls += 1;
+      await gate;
+      return fs.readFile(file, encoding);
+    },
+  };
+  try {
+    await fs.writeFile(
+      path.join(dir, 'runtime.json'),
+      JSON.stringify(ledger('dev-health', { jobs: [job({ job_id: 'j1', state: 'running' })] }))
+    );
+    const probes = Array.from({ length: 8 }, () =>
+      runtimeHealthSnapshotAsync({
+        deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache, fsOps,
+      })
+    );
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    releaseRead();
+    const results = await Promise.all(probes);
+    assert.equal(readCalls, 1);
+    for (const health of results) {
+      assert.equal(health.status, 'healthy');
+      assert.equal(health.runtime.jobs_running, 1);
+    }
+    assert.equal(cache.inFlight.size, 0);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('runtimeHealthSnapshotAsync fails closed immediately on corrupt, invalid, or wrong-device ledgers', async () => {
+  const { dir, binary } = await fixture();
+  const cache = createRuntimeHealthCache();
+  const nativeProbe = { available: true, reason: null };
+  try {
+    const runtimePath = path.join(dir, 'runtime.json');
+    await fs.writeFile(runtimePath, JSON.stringify(ledger('dev-health')));
+    let health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache,
+    });
+    assert.equal(health.status, 'healthy');
+
+    // Different deviceId against the same cached file must fail closed with wrong_device.
+    health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-other', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache,
+    });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.persistence.runtime_ledger, 'wrong_device');
+
+    // Corrupting the file on disk fails closed immediately on the next check.
+    await fs.writeFile(runtimePath, '{broken');
+    health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache,
+    });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.execution_mode, 'compatibility');
+    assert.equal(health.persistence.runtime_ledger, 'corrupt');
+
+    // Invalid schema fails closed immediately on the next check.
+    await fs.writeFile(runtimePath, JSON.stringify({ schema_version: 2, device_id: 'dev-health', sessions: [], jobs: [], tasks: [] }));
+    health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache,
+    });
+    assert.equal(health.status, 'unhealthy');
+    assert.equal(health.persistence.runtime_ledger, 'invalid');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('createRuntimeHealthCache enforces maxEntries bound', async () => {
+  const { dir, binary } = await fixture();
+  const cache = createRuntimeHealthCache({ maxEntries: 2 });
+  const nativeProbe = { available: true, reason: null };
+  try {
+    await fs.writeFile(path.join(dir, 'runtime.json'), JSON.stringify(ledger('dev-health')));
+    await fs.writeFile(path.join(dir, 'native-run-runtime.json'), JSON.stringify(ledger('dev-health')));
+    await fs.writeFile(path.join(dir, 'native-tasks-runtime.json'), JSON.stringify(ledger('dev-health')));
+    const health = await runtimeHealthSnapshotAsync({
+      deviceId: 'dev-health', persistDir: dir, nativeCommanderdPath: binary, nativeProbe, cache,
+    });
+    assert.equal(health.status, 'healthy');
+    assert.equal(cache.entries.size, 2);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });
