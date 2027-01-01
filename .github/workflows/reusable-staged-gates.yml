@@ -4,7 +4,7 @@ name: Reusable Staged Gates
 # GroepOnline/chefgroep-os is PRIVATE. GitHub Actions forbids public
 # repositories from calling reusable workflows in private repositories
 # (causing 0-job startup_failure). This workflow therefore mirrors
-# GroepOnline/chefgroep-os/.github/workflows/reusable-staged-gates.yml@d3686d734d2b6c0626cadb3dc6689fc61f170256
+# GroepOnline/chefgroep-os/.github/workflows/reusable-staged-gates.yml@c90659352f3800696d9557014e1517ab9af75045
 # natively on Commander's dynamic OCI runner pool while emitting the identical
 # `staged-gates / Staged gates (secret scan & hook wiring)` check context.
 on:
