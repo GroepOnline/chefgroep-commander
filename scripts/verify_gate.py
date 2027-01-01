@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 try:
@@ -1338,6 +1339,7 @@ def _resolve_staged_checks(
 
 
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_PYTHON_VAR_RE = re.compile(r"^\$(?:PY(?:THON3?)?|\{PY(?:THON3?)?(?::?-[^}]+)?\})$")
 _STAGED_GATES_BINS = frozenset({"chefgroep-staged-gates", "chefgroep-staged-gates.mjs"})
 
 
@@ -1353,7 +1355,7 @@ def _split_shell_commands_with_ops(line: str) -> list[tuple[list[str], str | Non
     ops: list[str] = []
     current: list[str] = []
     for tok in raw_tokens:
-        if tok not in (";", "&&", "||", "&", "|"):
+        if tok not in (";", ";;", ";&", ";;&", "&&", "||", "&", "|"):
             current.append(tok)
             continue
         if current:
@@ -1469,13 +1471,35 @@ def _cmd_invokes_staged_gates(tokens: list[str]) -> bool:
     return False
 
 
-def _staged_gates_cmd_enforced(
+def _cmd_invokes_staged_hygiene(tokens: list[str]) -> bool:
+    """Return True iff a tokenized simple command executes check_ci_parity_hygiene.py --staged."""
+    cmd_tokens = _strip_cmd_prefixes(tokens)
+    if len(cmd_tokens) < 2:
+        return False
+    exe = cmd_tokens[0].rsplit("/", 1)[-1]
+    args = cmd_tokens[1:]
+    if exe == "check_ci_parity_hygiene.py":
+        return "--staged" in args
+    if exe in ("python", "python3") or exe.startswith("python3.") or _PYTHON_VAR_RE.match(exe):
+        pos = _first_positional(args)
+        if pos is None or any(flag in ("-c", "-m") for flag in args[: pos[0]]):
+            return False
+        idx, script = pos
+        return (
+            script.rsplit("/", 1)[-1] == "check_ci_parity_hygiene.py"
+            and "--staged" in args[idx + 1 :]
+        )
+    return False
+
+
+def _cmd_enforced(
     items: list[tuple[list[str], str | None, str | None]],
     idx: int,
     errexit: bool,
+    matcher: Callable[[list[str]], bool],
 ) -> bool:
     cmd, prev_op, next_op = items[idx]
-    if (cmd and cmd[0] == "if") or not _cmd_invokes_staged_gates(cmd):
+    if (cmd and cmd[0] == "if") or not matcher(cmd):
         return False
     if prev_op in ("||", "&&"):
         return False
@@ -1489,20 +1513,245 @@ def _staged_gates_cmd_enforced(
     return errexit
 
 
-def _invokes_staged_gates(text: str) -> bool:
-    """Return True iff the hook script unconditionally runs `chefgroep-staged-gates staged` and propagates failure."""
+def _consume_cond_keywords(
+    cmd: list[str],
+    if_depth: int,
+    case_depth: int,
+    loop_depth: int,
+) -> tuple[list[str], int, int, int, bool]:
+    """Update if/case/loop nesting depths for leading shell keywords and return (rest, if_depth, case_depth, loop_depth, is_cond)."""
+    idx = 0
+    is_cond = if_depth > 0 or case_depth > 0 or loop_depth > 0
+    while idx < len(cmd):
+        tok = cmd[idx]
+        if tok == "if":
+            if_depth += 1
+            is_cond = True
+            idx += 1
+        elif tok == "case":
+            case_depth += 1
+            is_cond = True
+            idx += 1
+        elif tok in ("while", "until", "for", "select"):
+            loop_depth += 1
+            is_cond = True
+            idx += 1
+        elif tok in ("then", "elif", "else", "do"):
+            is_cond = True
+            idx += 1
+        elif tok == "fi":
+            if_depth = max(0, if_depth - 1)
+            is_cond = True
+            idx += 1
+        elif tok == "esac":
+            case_depth = max(0, case_depth - 1)
+            is_cond = True
+            idx += 1
+        elif tok == "done":
+            loop_depth = max(0, loop_depth - 1)
+            is_cond = True
+            idx += 1
+        else:
+            break
+    return cmd[idx:], if_depth, case_depth, loop_depth, is_cond
+
+
+_FUNC_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.:-]*$")
+
+
+def _strip_func_header(cmd: list[str]) -> tuple[str | None, list[str]]:
+    """If cmd begins a shell function definition, return (func_name, remaining_tokens)."""
+    if not cmd:
+        return None, cmd
+    if cmd[0] == "function" and len(cmd) >= 2:
+        name_tok = cmd[1]
+        rest = cmd[2:]
+        for suffix, opener in (("(){", "{"), ("()(", "("), ("()", "")):
+            if name_tok.endswith(suffix):
+                name = name_tok[: -len(suffix)]
+                return (name or None), ([opener, *rest] if opener else rest)
+        if rest and rest[0] == "()":
+            return name_tok, rest[1:]
+        if rest and rest[0] == "(){":
+            return name_tok, ["{", *rest[1:]]
+        if rest and rest[0] == "()(":
+            return name_tok, ["(", *rest[1:]]
+        return name_tok, rest
+    first = cmd[0]
+    for suffix, opener in (("(){", "{"), ("()(", "("), ("()", "")):
+        if first.endswith(suffix) and _FUNC_NAME_RE.match(first[: -len(suffix)]):
+            name = first[: -len(suffix)]
+            rest = [opener, *cmd[1:]] if opener else cmd[1:]
+            return name, rest
+    if len(cmd) >= 2 and _FUNC_NAME_RE.match(first):
+        second = cmd[1]
+        if second == "()":
+            return first, cmd[2:]
+        if second == "(){":
+            return first, ["{", *cmd[2:]]
+        if second == "()(":
+            return first, ["(", *cmd[2:]]
+    return None, cmd
+
+
+def _cmd_errexit_delta(cmd: list[str]) -> bool | None:
+    """Return True if cmd enables errexit, False if it disables errexit, else None."""
+    enables = _update_errexit(cmd, False)
+    disables = not _update_errexit(cmd, True)
+    if enables and not disables:
+        return True
+    if disables:
+        return False
+    return None
+
+
+def _called_func_name(cmd: list[str]) -> str | None:
+    """Return the invoked command name after stripping leading VAR=val assignments."""
+    for tok in cmd:
+        if _ENV_ASSIGN_RE.match(tok):
+            continue
+        return tok
+    return None
+
+
+def _resolve_errexit_effect(
+    cmd: list[str],
+    prev_op: str | None,
+    next_op: str | None,
+    is_cond: bool,
+    func_effects: dict[str, bool | None],
+) -> bool | None:
+    """Return True/False if cmd changes errexit in the current shell, else None."""
+    if not cmd:
+        return None
+    effect = _cmd_errexit_delta(cmd)
+    if effect is None:
+        fn_name = _called_func_name(cmd)
+        if fn_name is not None:
+            effect = func_effects.get(fn_name)
+    if effect is None:
+        return None
+    if prev_op == "|" or next_op in ("|", "&"):
+        return None
+    if is_cond or prev_op in ("&&", "||"):
+        return False if effect is False else None
+    return effect
+
+
+def _update_func_scope(
+    cmd: list[str],
+    pending_func: bool,
+    brace_depth: int,
+    paren_depth: int,
+) -> tuple[list[str], str | None, bool, int, int, bool, bool]:
+    """Track shell function bodies and return (rest, hdr_name, pending, brace_depth, paren_depth, in_func, opened_subshell)."""
+    hdr_name, rest = _strip_func_header(cmd)
+    is_hdr = hdr_name is not None
+    in_func = is_hdr or pending_func or brace_depth > 0 or paren_depth > 0
+    opened_subshell = False
+    if is_hdr:
+        pending_func = True
+    if not rest:
+        return rest, hdr_name, pending_func, brace_depth, paren_depth, in_func, opened_subshell
+    if pending_func:
+        if rest[0] == "{":
+            brace_depth += 1
+            pending_func = False
+            rest = rest[1:]
+        elif rest[0].startswith("("):
+            delta = sum(tok.count("(") - tok.count(")") for tok in rest)
+            paren_depth = max(0, paren_depth + delta)
+            pending_func = False
+            opened_subshell = True
+            first_tok = rest[0].lstrip("(")
+            rest = [first_tok, *rest[1:]] if first_tok else rest[1:]
+        else:
+            pending_func = False
+    elif brace_depth > 0:
+        if rest[0] == "{":
+            brace_depth += 1
+            rest = rest[1:]
+        elif rest[0] == "}":
+            brace_depth = max(0, brace_depth - 1)
+            rest = rest[1:]
+    elif paren_depth > 0:
+        delta = sum(tok.count("(") - tok.count(")") for tok in rest)
+        paren_depth = max(0, paren_depth + delta)
+    return rest, hdr_name, pending_func, brace_depth, paren_depth, in_func, opened_subshell
+
+
+def _invokes_enforced_cmd(text: str, matcher: Callable[[list[str]], bool]) -> bool:
     lines = text.splitlines()
     errexit = _shebang_sets_errexit(lines[0]) if lines else False
+    if_depth = 0
+    case_depth = 0
+    loop_depth = 0
+    pending_func = False
+    func_brace_depth = 0
+    func_paren_depth = 0
+    current_func: str | None = None
+    func_is_subshell = False
+    func_errexit_effect: bool | None = None
+    func_effects: dict[str, bool | None] = {}
     for line in lines:
         active = _strip_shell_comment(line).strip()
         if not active:
             continue
         items = _split_shell_commands_with_ops(active)
-        for idx, (cmd, _prev_op, _next_op) in enumerate(items):
-            errexit = _update_errexit(cmd, errexit)
-            if _staged_gates_cmd_enforced(items, idx, errexit):
+        for idx, (cmd, prev_op, next_op) in enumerate(items):
+            rest, if_depth, case_depth, loop_depth, is_cond = _consume_cond_keywords(
+                cmd, if_depth, case_depth, loop_depth
+            )
+            (
+                rest,
+                hdr_name,
+                pending_func,
+                func_brace_depth,
+                func_paren_depth,
+                in_func,
+                opened_subshell,
+            ) = _update_func_scope(rest, pending_func, func_brace_depth, func_paren_depth)
+            if hdr_name is not None and current_func is None:
+                current_func = hdr_name
+                func_is_subshell = False
+                func_errexit_effect = None
+            if opened_subshell:
+                func_is_subshell = True
+            if in_func and rest:
+                rest, if_depth, case_depth, loop_depth, cond_after = _consume_cond_keywords(
+                    rest, if_depth, case_depth, loop_depth
+                )
+                is_cond = is_cond or cond_after
+            if in_func:
+                if current_func is not None and not func_is_subshell and func_paren_depth == 0:
+                    eff = _resolve_errexit_effect(rest, prev_op, next_op, is_cond, func_effects)
+                    if eff is not None:
+                        func_errexit_effect = eff
+                if not pending_func and func_brace_depth == 0 and func_paren_depth == 0:
+                    if current_func is not None:
+                        func_effects[current_func] = None if func_is_subshell else func_errexit_effect
+                    current_func = None
+                    func_is_subshell = False
+                    func_errexit_effect = None
+                continue
+            eff = _resolve_errexit_effect(rest, prev_op, next_op, is_cond, func_effects)
+            if eff is not None:
+                errexit = eff
+            if is_cond:
+                continue
+            if _cmd_enforced(items, idx, errexit, matcher):
                 return True
     return False
+
+
+def _invokes_staged_gates(text: str) -> bool:
+    """Return True iff the hook script unconditionally runs `chefgroep-staged-gates staged` and propagates failure."""
+    return _invokes_enforced_cmd(text, _cmd_invokes_staged_gates)
+
+
+def _invokes_staged_hygiene(text: str) -> bool:
+    """Return True iff the hook script unconditionally runs `check_ci_parity_hygiene.py --staged` and propagates failure."""
+    return _invokes_enforced_cmd(text, _cmd_invokes_staged_hygiene)
 
 
 def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: list[str]) -> None:
@@ -1517,6 +1766,8 @@ def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: li
     ):
         if not _mentions(commit_text, needle):
             failures.append(f"pre-commit must run {label}")
+    if not _invokes_staged_hygiene(commit_text):
+        failures.append("pre-commit must run scripts/check_ci_parity_hygiene.py --staged")
 
 
 def _check_repo_gate_command(
@@ -1584,6 +1835,7 @@ def _check_githooks_kit(
     secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
     token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
     tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
+    hygiene_checker = ROOT / "scripts" / "check_ci_parity_hygiene.py"
     if staged_checks == "chefgroep-staged-gates":
         kit_required: tuple[Path, ...] = (commit_msg, repo_config, commit_checker)
     else:
@@ -1594,6 +1846,7 @@ def _check_githooks_kit(
             commit_checker,
             token_checker,
             tracked_secret_scanner,
+            hygiene_checker,
         )
     for path in kit_required:
         if not path.exists():
