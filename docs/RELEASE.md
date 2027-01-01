@@ -18,6 +18,7 @@ The read-only readiness check accepts an existing same-version tag on an ancesto
 2. Create an annotated tag on that same commit and push it. The tag name must be `v` plus the manifest version. A tag push does not start another build; the required source/native gates and exact-head artifact install/MCP smoke already ran in `CI`.
 3. After the tag exists, dispatch `release-artifact.yml` from `main` with `release_tag=<that v<semver> tag>`. A lightweight preflight verifies main, version, tag ownership and ancestry before either architecture is queued. Both builds receive the resolved immutable source SHA and independently build it twice on OCI. The trusted publisher separately checks out the exact protected-main dispatch SHA and proves the requested tag is its ancestor using inline workflow code; only then may it check out or execute tag-owned repository scripts. It downloads that same dispatch run's artifacts and does not cargo-rebuild. Keeping the trusted job on the `main` workflow ref lets `commander-release-publisher` remain workflow-restricted without per-tag runner-group policy edits.
 4. A blank manual dispatch remains a build-only preview. Main pushes run normal CI without an additional four native release builds. Same-ref previews supersede older previews; publication is serialized by release tag and is never canceled by a newer preview. Canary-to-stable promotion reuses the bytes from the explicit release dispatch. Do not rebuild between promotion stages.
+5. **Mandatory production rollout and live smoke gate (required to close every release):** Publication alone does not close a release. Using existing operator credentials (never GitHub Actions cloud/SSH secrets), execute the rollout helper against the live `commander.chefgroep.online` origin, confirm `scripts/ci/verify-public-mcp.mjs --internal-read-discovery` passes (including OAuth 2.1 metadata on `/.well-known/mcp/server-card.json` and multi-client CORS), and dispatch `.github/workflows/live-mcp-smoke.yml` to record a green live smoke receipt.
 
 Authoritative native builds force `COMMANDER_RUNTIME_DEPS_CACHE=0`. Each
 determinism leg performs its own locked `npm ci`; two copies of one mutable
@@ -122,6 +123,78 @@ Source-profile tarballs (`schema_version` 1) stay a development/compatibility bu
 Host rollback (`deploy/linux/rollback.sh --to=previous|vendor|<git-sha>`) is a different layer from the GitHub `Rollback target:` tag. The Release pointer names the previous published artifact. The host script moves `current` on a device.
 
 ## After publish
+
+### Mandatory production rollout and live smoke gate
+
+A release is **not complete** until the published `v<semver>` artifact/digest is active on the live `commander.chefgroep.online` origin and passes live smoke verification. All production mutations stay under explicit operator execution—do not add GCP or SSH credentials to GitHub Actions workflows.
+
+Use the repo-owned rollout helper `scripts/rollout-release.mjs`, which enforces pre-rollout validation and runs `scripts/ci/verify-public-mcp.mjs --internal-read-discovery` as a mandatory final step whenever `--apply` is used:
+
+- **Cloud Run origin** (downloads `release-image.json` from the published GitHub Release, pins the `@sha256:...` digest, validates the four `COMMANDER_OAUTH_*` JWKS variables, runs `gcloud run services replace --dry-run`, applies, and runs the live smoke gate):
+
+  ```bash
+  # Dry-run first (no mutation)
+  node scripts/rollout-release.mjs \
+    --target cloud-run \
+    --release-image /path/to/release-image.json \
+    --service-account <SERVICE_ACCOUNT> \
+    --project <PROJECT_ID> \
+    --region <REGION>
+
+  # Apply rollout and run mandatory live smoke gate
+  node scripts/rollout-release.mjs \
+    --target cloud-run \
+    --release-image /path/to/release-image.json \
+    --service-account <SERVICE_ACCOUNT> \
+    --project <PROJECT_ID> \
+    --region <REGION> \
+    --apply
+  ```
+
+- **Linux origin host** (validates `deploy/linux/ensure-runtime-env.mjs` passes with `oauth_jwks_configured=true` before invoking opt-in `deploy/linux/update.sh --apply --confirm`, then runs the live smoke gate):
+
+  ```bash
+  # Check env and available release first (read-only)
+  node scripts/rollout-release.mjs \
+    --target linux \
+    --env-file "${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander/env"
+
+  # Apply rollout (requires explicit --confirm) and run mandatory live smoke gate
+  node scripts/rollout-release.mjs \
+    --target linux \
+    --env-file "${XDG_CONFIG_HOME:-$HOME/.config}/chefgroep-commander/env" \
+    --apply --confirm
+  ```
+
+- **Record the live smoke receipt before closing the release:**
+
+  ```bash
+  gh workflow run live-mcp-smoke.yml --repo GroepOnline/chefgroep-commander --ref main
+  ```
+
+  Confirm the dispatched `.github/workflows/live-mcp-smoke.yml` run passes (verifying HTTP 200 on `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-protected-resource`, and `/.well-known/mcp/server-card.json` with OAuth 2.1 metadata, anonymous 401 Bearer challenge, and HTTP 204 CORS preflight with `Vary: Origin` for all four trusted origins).
+
+### Rollback commands
+
+If the post-rollout smoke gate fails or production regresses:
+
+- **Linux host rollback:**
+  ```bash
+  deploy/linux/rollback.sh --to=previous
+  node scripts/ci/verify-public-mcp.mjs --internal-read-discovery
+  ```
+- **Cloud Run rollback:**
+  ```bash
+  gcloud run services update-traffic chefgroep-commander-gateway \
+    --to-revisions=<PREVIOUS_READY_REVISION>=100 \
+    --project=<PROJECT_ID> \
+    --region=<REGION> \
+    --quiet
+  node scripts/ci/verify-public-mcp.mjs --internal-read-discovery
+  ```
+  Alternatively, re-run `scripts/rollout-release.mjs --target cloud-run --apply` with the previous release's `release-image.json`.
+
+### Vendor-off canary
 
 CHE-199 owns the vendor-off canary. Install the published tarball for the host architecture with `install-artifact.sh --require-native`; on ARM64 hosts this is the first native proof of the cross-built artifact. Do not retire vendor Desktop Commander until that canary and the rollback drill are green.
 
