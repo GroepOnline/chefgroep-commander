@@ -10,6 +10,7 @@ import {
   executeCloudRunRollout,
   extractServingRevision,
   renderCloudRunManifest,
+  resolveContainedPath,
   resolveRelease,
 } from '../../scripts/ci/cloud-run-rollout.mjs';
 
@@ -27,12 +28,14 @@ test('deploy-cloud-run.yml enforces WIF auth, SHA pins, minimal permissions, and
   const doc = parse(raw);
 
   assert.deepEqual(doc.permissions, {});
-  assert.deepEqual(doc.on.workflow_run.workflows, ['Immutable runtime artifact']);
-  assert.deepEqual(doc.on.workflow_run.types, ['completed']);
-  assert.deepEqual(doc.on.workflow_run.branches, ['main']);
+  assert.equal(doc.on.workflow_run, undefined, 'workflow_run trigger must not be used');
+  assert.equal(doc.on.pull_request_target, undefined, 'pull_request_target trigger must not be used');
+  assert.equal(doc.on.workflow_call.inputs.release_tag.required, true);
   assert.equal(doc.on.workflow_dispatch.inputs.release_tag.required, true);
   assert.equal(doc.on.workflow_dispatch.inputs.runner_group.default, 'commander-ci-ephemeral');
   assert.equal(doc.concurrency['cancel-in-progress'], false);
+  assert.doesNotMatch(raw, />>\s*"?\$GITHUB_(?:ENV|OUTPUT)"?/, 'shell steps must not write GITHUB_ENV/GITHUB_OUTPUT');
+  assert.match(raw, /trap 'rm -rf -- "\$\{registry_dir:-\}"' EXIT/);
 
   const { resolve, deploy } = doc.jobs;
   assert.ok(resolve && deploy, 'resolve and deploy jobs must exist');
@@ -115,6 +118,16 @@ test('resolveRelease resolves verified release-image.json on workflow_dispatch a
   assert.equal(dispatchRes.releaseTag, 'v0.3.11');
   assert.equal(dispatchRes.imageDigest, SAMPLE_DIGEST);
   assert.equal(dispatchRes.sourceSha, SAMPLE_SHA);
+
+  const callRes = await resolveRelease({
+    eventName: 'workflow_call',
+    repo: 'GroepOnline/chefgroep-commander',
+    releaseTag: 'v0.3.11',
+    fetchImpl: makeFetch(),
+  });
+  assert.equal(callRes.deployApplicable, true);
+  assert.equal(callRes.releaseTag, 'v0.3.11');
+  assert.equal(callRes.imageDigest, SAMPLE_DIGEST);
 
   const runRes = await resolveRelease({
     eventName: 'workflow_run',
@@ -364,4 +377,22 @@ test('executeCloudRunRollout dry-runs, applies, verifies smoke, and rolls back t
     ),
     'must shift 100% traffic back to previous revision'
   );
+});
+
+test('resolveContainedPath enforces base directory containment and rejects traversal', (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'commander-rollout-contain-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const safePath = path.join(tmp, 'nested', 'rendered.yaml');
+  assert.equal(resolveContainedPath(safePath, [tmp], '--output'), path.resolve(safePath));
+
+  assert.throws(
+    () => resolveContainedPath(path.join(tmp, '..', '..', 'etc', 'passwd'), [tmp], '--output'),
+    /escapes allowed base directories/
+  );
+  assert.throws(
+    () => resolveContainedPath(`${safePath}\0bad`, [tmp], '--output'),
+    /null bytes/
+  );
+  assert.throws(() => resolveContainedPath('', [tmp], '--output'), /is required/);
 });

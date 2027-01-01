@@ -70,7 +70,7 @@ gcloud run services list \
 
 ## Automated Release Rollout & Post-Deploy Smoke Gate
 
-`.github/workflows/deploy-cloud-run.yml` automates Steps 2–4 and post-deploy verification whenever `.github/workflows/release-artifact.yml` publishes a verified `v<semver>` release on `main` (or on manual `workflow_dispatch` with an explicit `release_tag`).
+`.github/workflows/deploy-cloud-run.yml` automates Steps 2–4 and post-deploy verification for any verified `v<semver>` release published by `.github/workflows/release-artifact.yml` on `main` (via `workflow_dispatch` or reusable `workflow_call` with an explicit `release_tag`).
 
 ### Required `production` Environment Variables
 
@@ -97,7 +97,7 @@ After merging to `main` and confirming the `production` environment variables ab
 
 1. Create and push annotated tag `v0.3.11` on the merged `main` commit.
 2. Dispatch `.github/workflows/release-artifact.yml` from `main` with `release_tag=v0.3.11`.
-3. Once `release-artifact.yml` publishes `v0.3.11`, `.github/workflows/deploy-cloud-run.yml` triggers automatically (or can be dispatched manually with `release_tag=v0.3.11`) to roll out the pinned digest and verify `https://commander.chefgroep.online/mcp`.
+3. Once `release-artifact.yml` publishes `v0.3.11`, dispatch `.github/workflows/deploy-cloud-run.yml` from `main` with `release_tag=v0.3.11` (or invoke it via `workflow_call`) to roll out the pinned digest and verify `https://commander.chefgroep.online/mcp`.
 
 ## Verify the intended remote MCP ingress
 

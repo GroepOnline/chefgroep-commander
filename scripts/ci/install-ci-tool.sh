@@ -130,7 +130,12 @@ install_crane() {
   tar -xzf "$tmp/$archive" -C "$tmp" crane
   install -m 0755 "$tmp/crane" "$BIN_DIR/crane"
   rm -rf "$tmp"
-  [[ "$("$BIN_DIR/crane" version)" == "${version}"* ]]
+  local installed_version
+  installed_version="$("$BIN_DIR/crane" version)"
+  case "$installed_version" in
+    "${version}" | "${version}-"* | "${version}+"* | "${version} "*) ;;
+    *) echo "unexpected crane version: $installed_version" >&2; return 1 ;;
+  esac
 }
 
 [[ $# -gt 0 ]] || { echo "usage: $0 actionlint|gitleaks|zizmor|jq|gh|cargo-audit|crane [...]" >&2; exit 2; }

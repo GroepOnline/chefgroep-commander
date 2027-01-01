@@ -2,8 +2,11 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const TAG_RE = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const SHA40_RE = /^[0-9a-f]{40}$/;
@@ -48,6 +51,27 @@ function parseFlags(argv) {
     }
   }
   return flags;
+}
+
+export function resolveContainedPath(rawPath, allowedBases, label) {
+  assert.ok(typeof rawPath === 'string' && rawPath.trim().length > 0, `${label} is required`);
+  assert.ok(!rawPath.includes('\0'), `${label} must not contain null bytes`);
+  const resolved = path.resolve(rawPath);
+  for (const base of allowedBases) {
+    if (!base) continue;
+    const resolvedBase = path.resolve(base);
+    const prefix = resolvedBase.endsWith(path.sep) ? resolvedBase : `${resolvedBase}${path.sep}`;
+    const rel = path.relative(resolvedBase, resolved);
+    if (
+      resolved.startsWith(prefix) &&
+      rel.length > 0 &&
+      !rel.startsWith('..') &&
+      !path.isAbsolute(rel)
+    ) {
+      return resolved;
+    }
+  }
+  throw new Error(`${label} escapes allowed base directories: ${rawPath}`);
 }
 
 function appendGithubOutput(outputPath, entries) {
@@ -156,7 +180,7 @@ export async function resolveRelease({
         `refusing deployment: publish job concluded with ${publishJob.conclusion ?? 'unknown'}`
       );
     }
-  } else if (eventName === 'workflow_dispatch') {
+  } else if (eventName === 'workflow_dispatch' || eventName === 'workflow_call') {
     assert.match(releaseTag, TAG_RE, `release_tag must match v<semver>: ${releaseTag}`);
   } else {
     throw new Error(`unsupported event_name: ${eventName}`);
@@ -164,7 +188,7 @@ export async function resolveRelease({
 
   const releases = await listAllReleases({ fetchImpl, apiBase, repo, token });
   let release;
-  if (eventName === 'workflow_dispatch') {
+  if (eventName === 'workflow_dispatch' || eventName === 'workflow_call') {
     const matches = releases.filter((rel) => rel?.tag_name === releaseTag);
     if (matches.length !== 1) {
       throw new Error(`expected exactly one GitHub Release for ${releaseTag}, found ${matches.length}`);
@@ -501,9 +525,14 @@ async function runCli(argv) {
   }
 
   if (command === 'render-manifest') {
-    const templatePath = flags.template || 'deploy/gcp/cloud-run-service.yaml';
-    const outputPath = flags.output;
-    assert.ok(outputPath, '--output is required');
+    const allowedTemplateBases = [REPO_ROOT, process.cwd(), os.tmpdir(), process.env.RUNNER_TEMP];
+    const allowedOutputBases = [process.env.RUNNER_TEMP, os.tmpdir(), process.cwd()];
+    const templatePath = resolveContainedPath(
+      flags.template || 'deploy/gcp/cloud-run-service.yaml',
+      allowedTemplateBases,
+      '--template'
+    );
+    const outputPath = resolveContainedPath(flags.output || '', allowedOutputBases, '--output');
     const templateText = fs.readFileSync(templatePath, 'utf8');
     const rendered = renderCloudRunManifest({
       templateText,
@@ -517,12 +546,16 @@ async function runCli(argv) {
   }
 
   if (command === 'rollout') {
-    const receiptPath = flags['receipt-out'] || '';
+    const allowedWorkBases = [process.env.RUNNER_TEMP, os.tmpdir(), process.cwd()];
+    const manifestPath = resolveContainedPath(flags.manifest || '', allowedWorkBases, '--manifest');
+    const receiptPath = flags['receipt-out']
+      ? resolveContainedPath(flags['receipt-out'], allowedWorkBases, '--receipt-out')
+      : '';
     const result = executeCloudRunRollout({
       service: flags.service || 'chefgroep-commander-gateway',
       project: flags.project || '',
       region: flags.region || '',
-      manifestPath: flags.manifest || '',
+      manifestPath,
       smokeRetries: flags['smoke-retries'] ? Number(flags['smoke-retries']) : 3,
       smokeDelayMs: flags['smoke-delay-ms'] ? Number(flags['smoke-delay-ms']) : 5000,
     });
