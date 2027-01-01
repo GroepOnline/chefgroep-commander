@@ -41,7 +41,7 @@ const calls = fs.existsSync(e.IMAGE_TEST_LOG) ? fs.readFileSync(e.IMAGE_TEST_LOG
 const stage = calls.filter(a => a[0] === 'buildx' && a[1] === 'build').length;
 const place = args.at(-1) === e.IMAGE_TEST_DIST ? 'dist' : args.at(-1) === e.IMAGE_TEST_DOCKER_ROOT ? 'docker' : 'context';
 const writes = calls.filter(a => a[0] === 'push' || (a[0] === 'manifest' && ['create', 'push'].includes(a[1]))).length;
-fs.appendFileSync(e.IMAGE_TEST_DF_LOG, JSON.stringify({ stage, place, args, writes }) + '\\n');
+fs.appendFileSync(e.IMAGE_TEST_DF_LOG, JSON.stringify({ stage, place, args, writes, archivePresent: place === 'context' && fs.existsSync(require('node:path').join(args.at(-1), 'runtime.tar.gz')) }) + '\\n');
 const observation = JSON.parse(e.IMAGE_TEST_CAPACITY)[stage]?.[place] ?? {};
 console.log('Filesystem 1024-blocks Used Available Capacity Mounted on\\nfixture 20000000 1000000 ' + (observation.free ?? '10000000') + ' 5% /');
 if (observation.fail) process.exit(94);
@@ -165,6 +165,10 @@ test('image publication checks all three filesystems at exact build and push thr
     const current = observations.filter((item) => item.stage === stage);
     assert.deepEqual(current.map((item) => item.place).sort(), ['context', 'dist', 'docker']);
     assert.ok(current.every((item) => item.writes === 0));
+    assert.ok(
+      current.every((item) => !item.archivePresent),
+      'staged archive must be reclaimed after each successful image build'
+    );
     assert.ok(current.every((item) => item.args[0] === '-Pk' && item.args[1] === '--'));
   }
   const calls = fs.readFileSync(f.log, 'utf8').trim().split('\n').map(JSON.parse);
