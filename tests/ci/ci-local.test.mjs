@@ -14,6 +14,7 @@ import {
   pushedRemoteSha,
   runBranchSecrets,
   runCiLocal,
+  runStagedGates,
   testEnv,
 } from '../../scripts/ci-local.mjs';
 
@@ -258,7 +259,7 @@ test('ci-local buildChecks keeps full parity between CI profiles and local full 
   const full = buildChecks('full', opts);
 
   assert.equal(quality.length, 12, 'quality profile must expose all 12 CI quality checks');
-  assert.equal(security.length, 8, 'security profile must expose all 8 CI security checks');
+  assert.equal(security.length, 10, 'security profile must expose all 10 CI security checks');
 
   const qualityClasses = quality.map((c) => c.cls);
   for (const cls of [
@@ -288,6 +289,8 @@ test('ci-local buildChecks keeps full parity between CI profiles and local full 
     'security/gitleaks',
     'security/zizmor',
     'security/workflow-policy',
+    'security/staged-gates-verify-hooks',
+    'security/staged-gates-scan-ci',
   ]) {
     assert.ok(securityClasses.includes(cls), `security profile missing ${cls}`);
   }
@@ -647,4 +650,57 @@ test('ci-local security/branch-secrets catches credentials removed in a later co
     1,
     'branch-secrets must reject a credential added in an earlier commit even after removal'
   );
+});
+
+test('ci-local runStagedGates scan-ci fails closed when diff range cannot be resolved', () => {
+  const invoked = [];
+  const failRes = runStagedGates('scan-ci', {
+    cwd: REPO_ROOT,
+    env: {},
+    run: (cmd, args) => {
+      invoked.push([cmd, ...args]);
+      if (cmd === 'git') {
+        return { status: 1, stdout: '', stderr: 'fatal: not a git repository' };
+      }
+      return { status: 0, stdout: '', stderr: '' };
+    },
+    stdio: 'pipe',
+  });
+
+  assert.equal(
+    failRes.status,
+    1,
+    'runStagedGates("scan-ci") must fail closed when resolveDiffRange fails'
+  );
+  assert.match(failRes.detail, /unable to resolve/i);
+  assert.equal(
+    invoked.some(([cmd]) => cmd === 'tar' || cmd === process.execPath),
+    false,
+    'runStagedGates("scan-ci") must not extract or invoke CLI when diff range resolution fails'
+  );
+
+  const baseSha = 'a'.repeat(40);
+  const headSha = 'b'.repeat(40);
+  const cliCalls = [];
+  const okRes = runStagedGates('scan-ci', {
+    cwd: REPO_ROOT,
+    env: {},
+    run: (cmd, args) => {
+      if (cmd === 'git' && args[0] === 'rev-parse' && args[1] === 'HEAD^{commit}') {
+        return { status: 0, stdout: `${headSha}\n`, stderr: '' };
+      }
+      if (cmd === 'git' && args[0] === 'merge-base') {
+        return { status: 0, stdout: `${baseSha}\n`, stderr: '' };
+      }
+      if (cmd === process.execPath) {
+        cliCalls.push(args);
+      }
+      return { status: 0, stdout: '', stderr: '' };
+    },
+    stdio: 'pipe',
+  });
+
+  assert.equal(okRes.status, 0);
+  assert.equal(cliCalls.length, 1);
+  assert.deepEqual(cliCalls[0].slice(1), ['scan-ci', '--base', baseSha, '--head', headSha]);
 });
