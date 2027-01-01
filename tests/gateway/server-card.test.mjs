@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import test from 'node:test';
 import { SUPPORTED_MCP_PROTOCOL_VERSIONS } from '../../packages/gateway/src/mcp-version.mjs';
+import { protectedResourceUrl } from '../../packages/gateway/src/mcp-host.mjs';
 import { OAUTH_SCOPES } from '../../packages/gateway/src/oauth.mjs';
 import { createGateway } from '../../packages/gateway/src/server.mjs';
 import {
@@ -266,7 +267,7 @@ test('GET /.well-known/mcp/server-card.json advertises OAuth metadata without le
   assert.equal(rawText.includes('/v1/introspect'), false);
 
   const card = JSON.parse(rawText);
-  assert.equal(card.endpoint, addr.url);
+  assert.equal(card.endpoint, OAUTH_RESOURCE);
   assert.deepEqual(card.authentication, {
     required: true,
     type: 'oauth2',
@@ -351,5 +352,148 @@ test('GET /.well-known/mcp/server-card.json rejects malformed Host headers with 
     assert.equal(res.headers['content-type'], 'application/json');
     assert.equal(res.headers['cache-control'], 'no-store');
     assert.deepEqual(JSON.parse(res.text), { error: 'invalid host' });
+  }
+});
+
+test('handleServerCardRequest pins endpoint to oauth.resource for direct callers', () => {
+  let statusCode = null;
+  let body = '';
+  handleServerCardRequest(
+    { method: 'GET' },
+    {
+      writeHead(status) {
+        statusCode = status;
+      },
+      end(chunk) {
+        body = chunk;
+      },
+    },
+    {
+      headers: { Vary: 'Origin' },
+      resolveEndpoint: () => 'http://127.0.0.1:8080/mcp',
+      releaseIdentity: { version: '1.2.3' },
+      appSurface: {},
+      oauth: {
+        authorizationServer: OAUTH_ISSUER,
+        resource: OAUTH_RESOURCE,
+        metadataUrl: 'https://commander.example/.well-known/oauth-protected-resource/mcp',
+      },
+      bearerToken: null,
+      authConfigured: true,
+    }
+  );
+  assert.equal(statusCode, 200);
+  const card = JSON.parse(body);
+  assert.equal(card.endpoint, OAUTH_RESOURCE);
+  assert.equal(card.authentication.resource, OAUTH_RESOURCE);
+});
+
+test('GET /.well-known/mcp/server-card.json stays pinned to oauth.resource under untrusted Host and proxy headers', async (t) => {
+  const gw = createGateway({
+    deviceId: 'dev-oauth-pinned',
+    cwd: os.tmpdir(),
+    appUi: true,
+    oauth: {
+      resource: OAUTH_RESOURCE,
+      authorizationServer: OAUTH_ISSUER,
+      introspectionUrl: `${OAUTH_ISSUER}/v1/introspect`,
+      serviceToken: SERVICE_TOKEN,
+      plane: 'internal',
+    },
+  });
+  const addr = await gw.listen();
+  t.after(() => gw.close());
+
+  const port = Number(new URL(addr.url).port);
+  for (const headers of [
+    { Host: 'evil.example' },
+    { Host: 'evil.example', 'X-Forwarded-Proto': 'http' },
+    { Host: `127.0.0.1:${port}`, 'X-Forwarded-Proto': 'http' },
+  ]) {
+    const res = await rawRequest({
+      port,
+      method: 'GET',
+      path: SERVER_CARD_PATH,
+      headers,
+    });
+    assert.equal(res.status, 200, JSON.stringify(headers));
+    const card = JSON.parse(res.text);
+    assert.equal(card.endpoint, OAUTH_RESOURCE, JSON.stringify(headers));
+    assert.equal(card.authentication.resource, OAUTH_RESOURCE, JSON.stringify(headers));
+  }
+
+  // Non-loopback proxy peers with X-Forwarded-Proto must not poison host-validated resolution either.
+  assert.equal(
+    protectedResourceUrl(
+      {
+        headers: { host: 'evil.example', 'x-forwarded-proto': 'https' },
+        socket: { encrypted: false, remoteAddress: '10.128.0.15' },
+      },
+      { allowLoopback: true, allowedHosts: [] }
+    ),
+    null
+  );
+  assert.equal(
+    protectedResourceUrl(
+      {
+        headers: { host: '100.64.1.2:8080', 'x-forwarded-proto': 'https' },
+        socket: { encrypted: false, remoteAddress: '10.128.0.15' },
+      },
+      { allowLoopback: true, allowedHosts: ['100.64.1.2'] }
+    ),
+    'http://100.64.1.2:8080/mcp'
+  );
+});
+
+test('GET /.well-known/mcp/server-card.json rejects untrusted Host headers when OAuth is unconfigured and allows loopback Hosts', async (t) => {
+  for (const [label, gwOptions] of [
+    ['anonymous-loopback', { deviceId: 'dev-anon-host', cwd: os.tmpdir(), appUi: false }],
+    [
+      'bearer-loopback',
+      { deviceId: 'dev-bearer-host', cwd: os.tmpdir(), bearerToken: BEARER_TOKEN, appUi: true },
+    ],
+  ]) {
+    const gw = createGateway(gwOptions);
+    const addr = await gw.listen();
+    t.after(() => gw.close());
+    const port = Number(new URL(addr.url).port);
+
+    for (const untrustedHost of [
+      'evil.example',
+      'evil.example:8080',
+      '10.0.0.1:8080',
+      '127.0.0.2:8080',
+    ]) {
+      const res = await rawRequest({
+        port,
+        method: 'GET',
+        path: SERVER_CARD_PATH,
+        headers: { Host: untrustedHost },
+      });
+      assert.equal(res.status, 400, `${label} Host=${untrustedHost}`);
+      assert.equal(
+        res.headers['content-type'],
+        'application/json',
+        `${label} Host=${untrustedHost}`
+      );
+      assert.equal(res.headers['cache-control'], 'no-store', `${label} Host=${untrustedHost}`);
+      assert.deepEqual(
+        JSON.parse(res.text),
+        { error: 'invalid host' },
+        `${label} Host=${untrustedHost}`
+      );
+    }
+
+    for (const loopbackHost of [`127.0.0.1:${port}`, `localhost:${port}`]) {
+      const res = await rawRequest({
+        port,
+        method: 'GET',
+        path: SERVER_CARD_PATH,
+        headers: { Host: loopbackHost },
+      });
+      assert.equal(res.status, 200, `${label} Host=${loopbackHost}`);
+      const card = JSON.parse(res.text);
+      assert.equal(card.endpoint, `http://${loopbackHost}/mcp`, `${label} Host=${loopbackHost}`);
+    }
   }
 });
