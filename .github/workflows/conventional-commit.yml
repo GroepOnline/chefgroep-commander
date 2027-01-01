@@ -1,8 +1,7 @@
 name: Conventional Commit
 
 on:
-  # Trusted base-branch workflow; checks out base.sha only and never runs PR head code.
-  pull_request_target: # zizmor: ignore[dangerous-triggers]
+  pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:
@@ -15,7 +14,7 @@ concurrency:
 jobs:
   conventional-commit:
     name: conventional-commit
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.head.repo.full_name == github.repository
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on:
       group: chefgroep-ci-ephemeral
       labels: chefgroep-ci-oci
