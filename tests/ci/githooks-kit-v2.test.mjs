@@ -24,9 +24,9 @@ function cleanGitEnv(extra = {}) {
   return { ...env, ...extra };
 }
 
-test('githooks-kit v2.2.0 manifest wires parity hygiene, Linear linkage, and workflow policy scripts', () => {
+test('githooks-kit v2.3.0 manifest wires parity hygiene, Linear linkage, and workflow policy scripts', () => {
   const kit = JSON.parse(fs.readFileSync(path.join(ROOT, '.githooks/kit.json'), 'utf8'));
-  assert.equal(kit.version, '2.2.0');
+  assert.equal(kit.version, '2.3.0');
   assert.ok(kit.managed_files['scripts/check_ci_parity_hygiene.py']);
   assert.ok(kit.managed_files['scripts/check-linear-linkage-local.sh']);
   assert.ok(kit.managed_files['scripts/lint_workflow_policy.py']);

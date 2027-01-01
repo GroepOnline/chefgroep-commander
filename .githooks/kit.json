@@ -1,9 +1,9 @@
 {
   "kit": "groeponline/githooks-kit",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "managed_files": {
     ".githooks/commit-msg": "e125ffd96712f07402e3a77eac5cc2822f3c49bd2d07d804b45a0fb09e6a9c59",
-    ".githooks/pre-commit": "6af1ad8f119e8cf3143e33472a80587bf7347bbd57d03194e88c5afc4420918f",
+    ".githooks/pre-commit": "20a568fc4fe17145ea2bf7715dc3581074805de2b94fb8173649b5f3331b7b1b",
     ".githooks/pre-push": "9d1e3eea588819d08f18675e426ded1b510a866965fd7c75c14974370f9f29e5",
     "scripts/check-conventional-commit.sh": "9e9e47638a0c5baad971c1659708faaa28eb7afb348d04b3790035464b1b73cd",
     "scripts/check-linear-linkage-local.sh": "8ee18a3da9366b3846d00d7de835782aef9c7ed303ec6176d688117439023994",
@@ -13,7 +13,7 @@
     "scripts/lint_workflow_policy.py": "9dc5eb5db6986d9162fa2156dced52d1c0fa2125313250ed75ba2eb7fcce8272",
     "scripts/scan-staged-secrets.sh": "f71bf5fd23ddef89168ab9b9d8cf77932ad5b6669e693fbc9c07f9768c6f619d",
     "scripts/scan_secrets.py": "6243b466d640f330226fdee08c5b684c3dee137f10194de590e9e9a49f32ff6f",
-    "scripts/verify_gate.py": "0a16aa3f9b0947a63c20f309f1e28da20758a6f2f70644c076c88a246638e064",
+    "scripts/verify_gate.py": "510c1383988daab8950ed29452e2acbd834e9a52bb8c6e933a2b952e14891b57",
     "scripts/verify_gate.sh": "f63bfba7337a20d49cee47774100a5afd35a7e8d267e2f7c66302e06b5d1637f"
   }
 }

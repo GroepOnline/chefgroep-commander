@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 try:
@@ -32,7 +32,9 @@ except ImportError:  # pragma: no cover - POSIX fallback
     msvcrt = None  # type: ignore[assignment]
 
 ROOT = Path(__file__).resolve().parents[1]
-VERIFY_GATE_VERSION = "2.0.1"
+VERIFY_GATE_VERSION = "2.1.0"
+CI_LOCAL_SKIP_PREFIX = "CI_LOCAL_SKIP_"
+_FALSY_SKIP_VALUES = frozenset({"", "0", "false", "no"})
 MANIFEST_NAME = ".verify-gate.json"
 MANIFEST_VERSION = 1
 LEDGER_NAME = "chef-verify-gate.json"
@@ -706,10 +708,44 @@ def utc_now() -> str:
     return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
 
 
+# --- preflight skip guard
+
+
+def active_ci_local_skip_vars(env: Mapping[str, str] | None = None) -> list[str]:
+    """Return sorted active `CI_LOCAL_SKIP_*` variable names from the environment.
+
+    Empty values and case-insensitive `0`, `false`, or `no` are treated as
+    inactive; any other non-empty value is active.
+    """
+    source = os.environ if env is None else env
+    active: list[str] = []
+    for key, value in source.items():
+        if not key.startswith(CI_LOCAL_SKIP_PREFIX):
+            continue
+        if value.strip().lower() not in _FALSY_SKIP_VALUES:
+            active.append(key)
+    return sorted(active)
+
+
+def require_no_ci_local_skip_vars(action: str, env: Mapping[str, str] | None = None) -> None:
+    """Fail closed when any `CI_LOCAL_SKIP_*` preflight skip variable is active."""
+    active = active_ci_local_skip_vars(env)
+    if not active:
+        return
+    names = ", ".join(active)
+    unset_cmd = " ".join(active)
+    raise GateError(
+        f"refusing to {action} while preflight skip variable(s) are active: {names}\n"
+        "  CI_LOCAL_SKIP_* flags are for direct laptop preflight only and cannot mint a green push stamp.\n"
+        f"  fix: unset {unset_cmd} and rerun the gate, or run scripts/ci-local.sh directly for preflight."
+    )
+
+
 # --- record
 
 
 def cmd_record(args: argparse.Namespace) -> int:
+    require_no_ci_local_skip_vars("record a green-gate stamp")
     require_git_repo()
     manifest_arg = getattr(args, "manifest", None)
     manifest_path = Path(manifest_arg) if manifest_arg else None
@@ -977,6 +1013,7 @@ def cmd_gate_command(args: argparse.Namespace) -> int:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    require_no_ci_local_skip_vars("run canonical gate")
     manifest_arg = getattr(args, "manifest", None)
     manifest_path = Path(manifest_arg) if manifest_arg else None
     gate = canonical_gate(manifest_path=manifest_path) if manifest_path is not None else canonical_gate()
@@ -1352,8 +1389,20 @@ def _resolve_staged_checks(
 
 
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_PYTHON_VAR_RE = re.compile(r"^\$(?:PY(?:THON3?)?|\{PY(?:THON3?)?(?::?-[^}]+)?\})$")
+_VAR_REF_RE = re.compile(
+    r"^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]+))?\})$"
+)
+_PYTHON_VALUE_FLAGS = frozenset({"-W", "-X", "-c", "-m", "--check-hash-based-pycs"})
+_PYTHON_NON_SCRIPT_FLAGS = frozenset(
+    {"-c", "-m", "-h", "--help", "--help-env", "--help-xoptions", "--help-all", "-V", "--version"}
+)
+_HYGIENE_HELP_FLAGS = frozenset({"-h", "--h", "--he", "--hel", "--help"})
+_SHELL_DECL_BUILTINS = frozenset({"export", "local", "readonly", "declare", "typeset"})
 _STAGED_GATES_BINS = frozenset({"chefgroep-staged-gates", "chefgroep-staged-gates.mjs"})
+_BLOCK_OPENERS = frozenset({"if", "case", "for", "while", "until", "select", "{"})
+_BLOCK_CLOSERS = frozenset({"fi", "esac", "done", "}"})
+_BLOCK_PREFIX_KEYWORDS = frozenset({"if", "elif", "then", "else", "do", "{"})
+_HEREDOC_RE = re.compile(r"(?<!<)<<(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 
 
 def _split_shell_commands_with_ops(line: str) -> list[tuple[list[str], str | None, str | None]]:
@@ -1444,14 +1493,115 @@ def _is_nonzero_exit_cmd(cmd: list[str]) -> bool:
     return code.isdigit() and int(code) != 0
 
 
-def _first_positional(args: list[str]) -> tuple[int, str] | None:
-    for idx, arg in enumerate(args):
-        if not arg.startswith("-"):
+def _first_positional(
+    args: list[str],
+    value_flags: frozenset[str] = frozenset(),
+) -> tuple[int, str] | None:
+    idx = 0
+    while idx < len(args):
+        arg = args[idx]
+        if arg == "--":
+            return (idx + 1, args[idx + 1]) if idx + 1 < len(args) else None
+        if arg == "-" or not arg.startswith("-"):
             return idx, arg
+        if arg in value_flags:
+            idx += 2
+            continue
+        idx += 1
     return None
 
 
-def _cmd_invokes_staged_gates(tokens: list[str]) -> bool:
+def _short_flag_stops_script(flag: str) -> bool:
+    for ch in flag[1:]:
+        if ch in ("W", "X"):
+            return False
+        if ch in ("c", "m", "h", "V"):
+            return True
+    return False
+
+
+def _has_python_non_script_flag(flags: list[str]) -> bool:
+    idx = 0
+    while idx < len(flags):
+        flag = flags[idx]
+        if flag == "--":
+            return False
+        if flag in _PYTHON_NON_SCRIPT_FLAGS:
+            return True
+        if flag in _PYTHON_VALUE_FLAGS:
+            idx += 2
+            continue
+        if flag.startswith("-") and not flag.startswith("--") and _short_flag_stops_script(flag):
+            return True
+        idx += 1
+    return False
+
+
+def _is_literal_python_exe(token: str) -> bool:
+    base = token.rsplit("/", 1)[-1]
+    return base in ("python", "python3") or (base.startswith("python3.") and base[8:].isdigit())
+
+
+def _is_python_exe(
+    token: str,
+    shell_vars: dict[str, str] | None = None,
+    seen: frozenset[str] = frozenset(),
+) -> bool:
+    if _is_literal_python_exe(token):
+        return True
+    match = _VAR_REF_RE.match(token)
+    if not match:
+        return False
+    var_name = match.group(1) or match.group(2)
+    default_op = match.group(3)
+    default_val = match.group(4)
+    vars_map = shell_vars or {}
+    if var_name in vars_map and var_name not in seen:
+        val = vars_map[var_name]
+        if val != "" or default_op != ":-":
+            return _is_python_exe(val, vars_map, seen | {var_name})
+    if default_val is not None:
+        return _is_python_exe(default_val, vars_map, seen | {var_name})
+    return False
+
+
+def _update_shell_vars(
+    cmd: list[str],
+    shell_vars: dict[str, str],
+    *,
+    conditional: bool = False,
+) -> None:
+    if not cmd:
+        return
+    if cmd[0] == "unset":
+        for name in cmd[1:]:
+            if not name.startswith("-"):
+                shell_vars.pop(name, None)
+        return
+    if cmd[0] in _SHELL_DECL_BUILTINS:
+        tokens = [tok for tok in cmd[1:] if not tok.startswith("-")]
+    elif all(_ENV_ASSIGN_RE.match(tok) for tok in cmd):
+        tokens = cmd
+    else:
+        return
+    for tok in tokens:
+        if _ENV_ASSIGN_RE.match(tok):
+            name, value = tok.split("=", 1)
+            if conditional:
+                if name in shell_vars and not _is_python_exe(value, shell_vars):
+                    shell_vars[name] = value
+            else:
+                shell_vars[name] = value
+
+
+def _has_staged_hygiene_args(script_args: list[str]) -> bool:
+    return "--staged" in script_args and not any(arg in _HYGIENE_HELP_FLAGS for arg in script_args)
+
+
+def _cmd_invokes_staged_gates(
+    tokens: list[str],
+    _shell_vars: dict[str, str] | None = None,
+) -> bool:
     """Return True iff a tokenized simple command invokes chefgroep-staged-gates staged."""
     cmd_tokens = _strip_cmd_prefixes(tokens)
     if len(cmd_tokens) < 2:
@@ -1484,23 +1634,27 @@ def _cmd_invokes_staged_gates(tokens: list[str]) -> bool:
     return False
 
 
-def _cmd_invokes_staged_hygiene(tokens: list[str]) -> bool:
+def _cmd_invokes_staged_hygiene(
+    tokens: list[str],
+    shell_vars: dict[str, str] | None = None,
+) -> bool:
     """Return True iff a tokenized simple command executes check_ci_parity_hygiene.py --staged."""
     cmd_tokens = _strip_cmd_prefixes(tokens)
     if len(cmd_tokens) < 2:
         return False
-    exe = cmd_tokens[0].rsplit("/", 1)[-1]
+    exe_token = cmd_tokens[0]
+    exe = exe_token.rsplit("/", 1)[-1]
     args = cmd_tokens[1:]
     if exe == "check_ci_parity_hygiene.py":
-        return "--staged" in args
-    if exe in ("python", "python3") or exe.startswith("python3.") or _PYTHON_VAR_RE.match(exe):
-        pos = _first_positional(args)
-        if pos is None or any(flag in ("-c", "-m") for flag in args[: pos[0]]):
+        return _has_staged_hygiene_args(args)
+    if _is_python_exe(exe_token, shell_vars):
+        pos = _first_positional(args, value_flags=_PYTHON_VALUE_FLAGS)
+        if pos is None or _has_python_non_script_flag(args[: pos[0]]):
             return False
         idx, script = pos
         return (
             script.rsplit("/", 1)[-1] == "check_ci_parity_hygiene.py"
-            and "--staged" in args[idx + 1 :]
+            and _has_staged_hygiene_args(args[idx + 1 :])
         )
     return False
 
@@ -1509,10 +1663,11 @@ def _cmd_enforced(
     items: list[tuple[list[str], str | None, str | None]],
     idx: int,
     errexit: bool,
-    matcher: Callable[[list[str]], bool],
+    matcher: Callable[[list[str], dict[str, str]], bool],
+    shell_vars: dict[str, str],
 ) -> bool:
     cmd, prev_op, next_op = items[idx]
-    if (cmd and cmd[0] == "if") or not matcher(cmd):
+    if (cmd and cmd[0] == "if") or not matcher(cmd, shell_vars):
         return False
     if prev_op in ("||", "&&"):
         return False
@@ -1526,17 +1681,67 @@ def _cmd_enforced(
     return errexit
 
 
-def _invokes_enforced_cmd(text: str, matcher: Callable[[list[str]], bool]) -> bool:
+def _strip_block_keywords(cmd: list[str]) -> list[str]:
+    idx = 0
+    while idx < len(cmd) and cmd[idx] in _BLOCK_PREFIX_KEYWORDS:
+        idx += 1
+    return cmd[idx:]
+
+
+def _update_block_depth(cmd: list[str], depth: int) -> int:
+    if not cmd:
+        return depth
+    opened = False
+    for tok in cmd:
+        if tok in _BLOCK_OPENERS:
+            depth += 1
+            opened = True
+        elif tok not in _BLOCK_PREFIX_KEYWORDS:
+            break
+    if not opened and (
+        (cmd[0] == "function" and "{" in cmd)
+        or (len(cmd) >= 2 and (cmd[-1] == "{" or (cmd[0].endswith("()") and cmd[1] == "{")))
+    ):
+        depth += 1
+    if cmd[0] in _BLOCK_CLOSERS or (cmd[-1] == "esac" and ";;" in cmd):
+        depth = max(0, depth - 1)
+    return depth
+
+
+def _invokes_enforced_cmd(
+    text: str,
+    matcher: Callable[[list[str], dict[str, str]], bool],
+) -> bool:
     lines = text.splitlines()
     errexit = _shebang_sets_errexit(lines[0]) if lines else False
+    shell_vars: dict[str, str] = {}
+    block_depth = 0
+    heredoc_end: str | None = None
+    heredoc_strip_tabs = False
     for line in lines:
+        if heredoc_end is not None:
+            candidate = line.lstrip("\t") if heredoc_strip_tabs else line
+            if candidate == heredoc_end:
+                heredoc_end = None
+            continue
         active = _strip_shell_comment(line).strip()
         if not active:
             continue
+        heredoc_match = _HEREDOC_RE.search(active)
+        if heredoc_match:
+            heredoc_strip_tabs = bool(heredoc_match.group(1))
+            heredoc_end = heredoc_match.group(3)
         items = _split_shell_commands_with_ops(active)
-        for idx, (cmd, _prev_op, _next_op) in enumerate(items):
-            errexit = _update_errexit(cmd, errexit)
-            if _cmd_enforced(items, idx, errexit, matcher):
+        for idx, (cmd, prev_op, next_op) in enumerate(items):
+            block_depth = _update_block_depth(cmd, block_depth)
+            in_conditional = block_depth > 0 or prev_op in ("&&", "||")
+            inner_cmd = _strip_block_keywords(cmd)
+            new_errexit = _update_errexit(inner_cmd, errexit)
+            if not in_conditional or not new_errexit:
+                errexit = new_errexit
+            if prev_op != "|" and next_op not in ("|", "&"):
+                _update_shell_vars(inner_cmd, shell_vars, conditional=in_conditional)
+            if block_depth == 0 and _cmd_enforced(items, idx, errexit, matcher, shell_vars):
                 return True
     return False
 
@@ -1717,6 +1922,10 @@ def _check_githooks_kit(
             "commit-msg must validate conventional commits via scripts/check-conventional-commit.sh"
         )
     _check_staged_hook_wiring(staged_checks, commit_text, failures)
+    if not _mentions(commit_text, CI_LOCAL_SKIP_PREFIX):
+        failures.append(
+            "pre-commit must reject active CI_LOCAL_SKIP_* preflight skip variables before running checks"
+        )
     _check_repo_gate_command(repo_config, manifest, failures)
 
     husky_tracked = git_optional("ls-files", "--", ".husky")
@@ -1729,6 +1938,38 @@ def _check_githooks_kit(
     if canonical_manifest_path is not None:
         _verify_canonical_manifest(canonical_manifest_path, kit_data, failures)
     return kit_version
+
+
+def _check_ci_local_skip_enforcement(failures: list[str]) -> None:
+    """Verify in-process that CI_LOCAL_SKIP_* detection and fail-closed guards work."""
+    falsy_env = {
+        "CI_LOCAL_SKIP_EMPTY": "",
+        "CI_LOCAL_SKIP_ZERO": "0",
+        "CI_LOCAL_SKIP_FALSE": "false",
+        "CI_LOCAL_SKIP_FALSE_UPPER": "FALSE",
+        "CI_LOCAL_SKIP_NO": "no",
+        "CI_LOCAL_SKIP_NO_UPPER": "NO",
+        "UNRELATED_VAR": "1",
+    }
+    falsy_found = active_ci_local_skip_vars(falsy_env)
+    if falsy_found:
+        failures.append(f"CI_LOCAL_SKIP_* self-check treated falsy values as active: {falsy_found}")
+    truthy_env = {
+        "CI_LOCAL_SKIP_NPM": "1",
+        "CI_LOCAL_SKIP_AUDIT": "true",
+        "CI_LOCAL_SKIP_ZERO": "0",
+    }
+    truthy_found = active_ci_local_skip_vars(truthy_env)
+    if truthy_found != ["CI_LOCAL_SKIP_AUDIT", "CI_LOCAL_SKIP_NPM"]:
+        failures.append(f"CI_LOCAL_SKIP_* self-check unexpected active vars: {truthy_found}")
+    try:
+        require_no_ci_local_skip_vars("run canonical gate", env=truthy_env)
+    except GateError as exc:
+        msg = str(exc)
+        if "CI_LOCAL_SKIP_NPM" not in msg or "CI_LOCAL_SKIP_AUDIT" not in msg or "unset" not in msg:
+            failures.append(f"CI_LOCAL_SKIP_* self-check error missing guidance: {msg}")
+    else:
+        failures.append("CI_LOCAL_SKIP_* self-check did not raise GateError for active skip vars")
 
 
 def cmd_self_test(args: argparse.Namespace) -> int:
@@ -1848,6 +2089,8 @@ def cmd_self_test(args: argparse.Namespace) -> int:
             LEDGER_NAME not in text,
             f"{label} must not hardcode the ledger name; scripts/verify_gate.py owns it",
         )
+
+    _check_ci_local_skip_enforcement(failures)
 
     if failures:
         for failure in failures:
