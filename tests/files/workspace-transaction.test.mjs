@@ -358,3 +358,203 @@ test('workspace search reuses worker buffers and bounds allocations on multi-hun
     await fs.rm(ctx.parent, { recursive: true, force: true });
   }
 });
+
+test('patch and revert reuse verified metadata, skip dry_run post-checks, and fall back for .git paths', async (t) => {
+  const ctx = await setup();
+  const bin = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-tx-git-count-'));
+  const logFile = path.join(bin, 'git-calls.log');
+  t.after(async () => {
+    await fs.rm(bin, { recursive: true, force: true });
+    await fs.rm(ctx.parent, { recursive: true, force: true });
+  });
+  const originalPath = process.env.PATH;
+  const quotedPath = originalPath.replaceAll("'", "'\\''");
+  const quotedLog = logFile.replaceAll("'", "'\\''");
+  await fs.writeFile(
+    path.join(bin, 'git'),
+    `#!/bin/sh
+set -eu
+cmd=""
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "-c" ] || [ "$prev" = "-C" ]; then
+    prev=""
+    continue
+  fi
+  case "$arg" in
+    --no-optional-locks) ;;
+    -c|-C) prev="$arg" ;;
+    *)
+      if [ -z "$cmd" ]; then cmd="$arg"; fi
+      ;;
+  esac
+done
+printf '%s\\n' "$cmd" >> '${quotedLog}'
+export PATH='${quotedPath}'
+exec git "$@"
+`,
+    { mode: 0o700 }
+  );
+
+  const filesModuleUrl = new URL('../../packages/files/src/index.js', import.meta.url).href;
+  const jobsModuleUrl = new URL('../../packages/jobs/src/index.js', import.meta.url).href;
+  const policyModuleUrl = new URL('../../packages/policy/src/index.js', import.meta.url).href;
+  const script = `
+    import fs from 'node:fs/promises';
+    import path from 'node:path';
+    const { FileEngine, WorkspaceGuard, WorkspaceTransactionEngine, inspectWorkspace } = await import(${JSON.stringify(filesModuleUrl)});
+    const { LeaseRegistry } = await import(${JSON.stringify(jobsModuleUrl)});
+    const { Policy } = await import(${JSON.stringify(policyModuleUrl)});
+
+    const [root, snapshots, logFile] = process.argv.slice(1);
+    const readCalls = async () => {
+      const raw = await fs.readFile(logFile, 'utf8').catch(() => '');
+      return raw ? raw.trim().split('\\n') : [];
+    };
+    const clearCalls = () => fs.writeFile(logFile, '');
+
+    const policy = Policy.sandboxed({ allowedDirectories: [root] });
+    const fileEngine = new FileEngine({ allowedDirectories: [root], snapshotDir: snapshots, cwd: root, policy });
+    const guard = new WorkspaceGuard({ leases: new LeaseRegistry({ defaultTtlMs: 60_000 }) });
+    const tx = new WorkspaceTransactionEngine({ fileEngine, workspaceGuard: guard });
+
+    const claim = await guard.claim({ root, owner_id: 'agent:a' });
+    const snap = await tx.snapshot({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: claim.workspace.fingerprint,
+      paths: ['tracked.txt'],
+    });
+
+    // 1. Dry-run patch: 5 pre-mutation git calls, 0 post-mutation calls
+    await clearCalls();
+    const dryPatch = await tx.patch({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: claim.workspace.fingerprint,
+      path: 'tracked.txt',
+      old_string: 'beta',
+      new_string: 'gamma',
+      dry_run: true,
+    });
+    const dryPatchCalls = await readCalls();
+
+    // 2. Real patch on regular tracked file: 5 pre + 1 post status = 6 calls
+    await clearCalls();
+    const patched = await tx.patch({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: claim.workspace.fingerprint,
+      path: 'tracked.txt',
+      old_string: 'beta',
+      new_string: 'gamma',
+    });
+    const patchCalls = await readCalls();
+    const fullAfterPatch = await inspectWorkspace(root);
+
+    // 3. Dry-run revert: 5 pre-mutation git calls, 0 post-mutation calls
+    await clearCalls();
+    const dryRevert = await tx.revert({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: patched.workspace.fingerprint,
+      snapshot_id: snap.snapshot_id,
+      dry_run: true,
+    });
+    const dryRevertCalls = await readCalls();
+
+    // 4. Real revert on regular tracked file: 5 pre + 1 post status = 6 calls
+    await clearCalls();
+    const reverted = await tx.revert({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: patched.workspace.fingerprint,
+      snapshot_id: snap.snapshot_id,
+    });
+    const revertCalls = await readCalls();
+    const fullAfterRevert = await inspectWorkspace(root);
+
+    // 5. Patch and revert touching .git/description fall back to full inspection (10 calls each)
+    await fs.writeFile(path.join(root, '.git', 'description'), 'original description\\n');
+    const beforeGitEdit = await inspectWorkspace(root);
+    const gitSnap = await tx.snapshot({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: beforeGitEdit.fingerprint,
+      paths: ['.git/description'],
+    });
+
+    await clearCalls();
+    const gitPatched = await tx.patch({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: beforeGitEdit.fingerprint,
+      path: '.git/description',
+      old_string: 'original',
+      new_string: 'updated',
+    });
+    const gitPatchCalls = await readCalls();
+
+    await clearCalls();
+    const gitReverted = await tx.revert({
+      root,
+      owner_id: 'agent:a',
+      lease_id: claim.lease.lease_id,
+      expected_fingerprint: gitPatched.workspace.fingerprint,
+      snapshot_id: gitSnap.snapshot_id,
+    });
+    const gitRevertCalls = await readCalls();
+
+    console.log(JSON.stringify({
+      claimWorkspace: claim.workspace,
+      dryPatchWorkspace: dryPatch.workspace,
+      dryPatchCalls,
+      patchedWorkspace: patched.workspace,
+      fullAfterPatch,
+      patchCalls,
+      dryRevertWorkspace: dryRevert.workspace,
+      dryRevertCalls,
+      revertedWorkspace: reverted.workspace,
+      fullAfterRevert,
+      revertCalls,
+      gitPatchCalls,
+      gitRevertCalls,
+      gitRevertedWorkspace: gitReverted.workspace,
+    }));
+  `;
+
+  const child = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', script, ctx.root, path.join(ctx.parent, 'snapshots'), logFile],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${bin}${path.delimiter}${originalPath}` },
+    }
+  );
+  assert.equal(child.status, 0, child.stderr);
+  const out = JSON.parse(child.stdout);
+
+  assert.deepEqual(out.dryPatchWorkspace, out.claimWorkspace);
+  assert.equal(out.dryPatchCalls.length, 5);
+  assert.deepEqual(out.patchedWorkspace, out.fullAfterPatch);
+  assert.equal(out.patchCalls.length, 6);
+  assert.equal(out.patchCalls[5], 'status');
+
+  assert.deepEqual(out.dryRevertWorkspace, out.patchedWorkspace);
+  assert.equal(out.dryRevertCalls.length, 5);
+  assert.deepEqual(out.revertedWorkspace, out.fullAfterRevert);
+  assert.equal(out.revertCalls.length, 6);
+  assert.equal(out.revertCalls[5], 'status');
+
+  assert.equal(out.gitPatchCalls.length, 10);
+  assert.equal(out.gitRevertCalls.length, 10);
+  assert.equal(out.gitRevertedWorkspace.dirty, false);
+});
+

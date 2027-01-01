@@ -135,8 +135,7 @@ export function runGit(
   });
 }
 
-async function git(root, args, { allowFailure = false } = {}) {
-  const result = await runGit(root, args);
+function unwrapGitResult(result, { allowFailure = false } = {}) {
   if (result.error)
     throw new WorkspaceError('git executable unavailable', 'WORKSPACE_GIT_UNAVAILABLE');
   if (result.status !== 0) {
@@ -146,16 +145,18 @@ async function git(root, args, { allowFailure = false } = {}) {
   return result.stdout;
 }
 
-async function assertSafeGitInspection(root) {
+async function git(root, args, { allowFailure = false } = {}) {
+  return unwrapGitResult(await runGit(root, args), { allowFailure });
+}
+
+function assertSafeGitConfig(configOutput) {
   // Read names only: effective configuration may contain credentials. Reject
   // filters rather than bypassing normalization and returning a false state.
   // Git administrative metadata must remain trusted/stable during inspection.
   // Only repository-configured filters (local and worktree scope) count. System
   // and global filters such as git-lfs are host configuration, so they must not
   // trip the guard. --show-scope tags each key so we can keep the repository ones.
-  const configEntries = String(
-    await git(root, ['config', '--null', '--show-scope', '--name-only', '--list'])
-  ).split('\0');
+  const configEntries = String(configOutput).split('\0');
   for (let i = 0; i + 1 < configEntries.length; i += 2) {
     const scope = configEntries[i];
     const key = configEntries[i + 1];
@@ -166,11 +167,13 @@ async function assertSafeGitInspection(root) {
       );
     }
   }
+}
+
+function assertNoSubmodules(indexOutput) {
   // Status otherwise descends into submodules whose configuration is separate.
   // Reject them explicitly; ignoring them would lose dirty-state semantics.
-  const index = await git(root, ['ls-files', '--stage', '-z']);
   if (
-    index
+    indexOutput
       .toString('utf8')
       .split('\0')
       .some((entry) => entry.startsWith('160000 '))
@@ -180,6 +183,29 @@ async function assertSafeGitInspection(root) {
       'WORKSPACE_UNSUPPORTED_SUBMODULES'
     );
   }
+}
+
+function buildWorkspaceState({ root, workspace_id, head_sha, status }) {
+  const statusBuffer = Buffer.isBuffer(status) ? status : Buffer.from(status || '');
+  const status_sha256 = sha256(statusBuffer);
+  const fingerprint = sha256(JSON.stringify({ workspace_id, head_sha, status_sha256 }));
+  return {
+    workspace_id,
+    root,
+    head_sha,
+    dirty: statusBuffer.length > 0,
+    fingerprint,
+  };
+}
+
+async function readWorkspaceStatus(root) {
+  return git(root, [
+    'status',
+    '--porcelain=v2',
+    '-z',
+    '--untracked-files=all',
+    '--ignore-submodules=none',
+  ]);
 }
 
 async function realExistingDirectory(root) {
@@ -210,30 +236,51 @@ export async function inspectWorkspace(root) {
       }
     );
   }
-  await assertSafeGitInspection(topLevel);
-  const headRaw = await git(topLevel, ['rev-parse', '--verify', 'HEAD'], { allowFailure: true });
+  // Run independent pre-status safety and HEAD checks concurrently. runGit
+  // always resolves without rejecting, so all child processes settle before any
+  // error is thrown and precedence stays deterministic.
+  const [configResult, indexResult, headResult] = await Promise.all([
+    runGit(topLevel, ['config', '--null', '--show-scope', '--name-only', '--list']),
+    runGit(topLevel, ['ls-files', '--stage', '-z']),
+    runGit(topLevel, ['rev-parse', '--verify', 'HEAD']),
+  ]);
+  assertSafeGitConfig(unwrapGitResult(configResult));
+  assertNoSubmodules(unwrapGitResult(indexResult));
+  const headRaw = unwrapGitResult(headResult, { allowFailure: true });
   const head_sha = headRaw == null ? null : String(headRaw).trim();
   if (head_sha != null && !SHA_RE.test(head_sha))
     throw new WorkspaceError('git HEAD is invalid', 'WORKSPACE_GIT_FAILED');
-  const status = await git(topLevel, [
-    'status',
-    '--porcelain=v2',
-    '-z',
-    '--untracked-files=all',
-    '--ignore-submodules=none',
-  ]);
-  const statusBuffer = Buffer.isBuffer(status) ? status : Buffer.from(status || '');
-  const status_sha256 = sha256(statusBuffer);
+  const status = await readWorkspaceStatus(topLevel);
   const identityDigest = sha256(topLevel);
   const workspace_id = `ws_${identityDigest.slice(0, 32)}`;
-  const fingerprint = sha256(JSON.stringify({ workspace_id, head_sha, status_sha256 }));
-  return {
-    workspace_id,
+  return buildWorkspaceState({
     root: topLevel,
+    workspace_id,
     head_sha,
-    dirty: statusBuffer.length > 0,
-    fingerprint,
-  };
+    status,
+  });
+}
+
+export async function refreshWorkspaceStatus(workspace) {
+  if (
+    !workspace ||
+    typeof workspace !== 'object' ||
+    typeof workspace.root !== 'string' ||
+    !workspace.root.trim() ||
+    typeof workspace.workspace_id !== 'string' ||
+    !workspace.workspace_id ||
+    (workspace.head_sha !== null &&
+      (typeof workspace.head_sha !== 'string' || !SHA_RE.test(workspace.head_sha)))
+  ) {
+    throw new WorkspaceError('verified workspace metadata is required', 'WORKSPACE_INVALID');
+  }
+  const status = await readWorkspaceStatus(workspace.root);
+  return buildWorkspaceState({
+    root: workspace.root,
+    workspace_id: workspace.workspace_id,
+    head_sha: workspace.head_sha,
+    status,
+  });
 }
 
 export async function assertWorkspaceFingerprint(root, expectedFingerprint) {
@@ -259,6 +306,10 @@ export class WorkspaceGuard {
 
   async identify(root) {
     return inspectWorkspace(root);
+  }
+
+  async refreshStatus(workspace) {
+    return refreshWorkspaceStatus(workspace);
   }
 
   async claim({ root, owner_id, ttl_ms } = {}) {
