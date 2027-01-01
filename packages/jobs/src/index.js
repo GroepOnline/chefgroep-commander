@@ -12,7 +12,11 @@ export {
   IDEMPOTENCY_DEFAULT_MAX_ENTRIES,
   IDEMPOTENCY_DEFAULT_TTL_MS,
 } from './idempotency-store.js';
-export { runtimeHealthSnapshot } from './runtime-health.js';
+export {
+  createRuntimeHealthCache,
+  runtimeHealthSnapshot,
+  runtimeHealthSnapshotAsync,
+} from './runtime-health.js';
 export { runWithCommanderd, runWithCommanderdClient } from './native-runner.js';
 export { searchWithCommanderd } from './native-search.js';
 export { searchInProcess } from './node-search-fallback.js';

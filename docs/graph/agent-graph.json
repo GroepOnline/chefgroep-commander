@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "ffa9ce6a432848f772d40b2c57d1c93008e1e7446ddb7d9f6095a548440b23ea",
+  "input_sha256": "22aebed0bb5fb68d7cb9c03f8a1a1d2c5d062e74ab679dc2e4168edbd9091d79",
   "source_files": 186,
   "test_files": 254,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -3048,7 +3048,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 64
+          "line": 68
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -3120,11 +3120,11 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 61
+          "line": 65
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 62
+          "line": 66
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -3156,7 +3156,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 63
+          "line": 67
         }
       ]
     },
@@ -3204,7 +3204,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 461
+          "line": 465
         }
       ]
     },
@@ -3216,7 +3216,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 515
+          "line": 519
         }
       ]
     },
@@ -3228,7 +3228,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 531
+          "line": 535
         }
       ]
     },
@@ -3240,7 +3240,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 467
+          "line": 471
         }
       ]
     },
@@ -3252,7 +3252,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 617
+          "line": 621
         }
       ]
     },
@@ -3264,7 +3264,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 597
+          "line": 601
         }
       ]
     },
@@ -3276,7 +3276,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 631
+          "line": 635
         }
       ]
     },
@@ -3288,11 +3288,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 549
+          "line": 553
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1127
+          "line": 1132
         }
       ]
     },
