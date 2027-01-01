@@ -258,7 +258,7 @@ test('ci-local buildChecks keeps full parity between CI profiles and local full 
   const full = buildChecks('full', opts);
 
   assert.equal(quality.length, 12, 'quality profile must expose all 12 CI quality checks');
-  assert.equal(security.length, 8, 'security profile must expose all 8 CI security checks');
+  assert.equal(security.length, 10, 'security profile must expose all 10 CI security checks');
 
   const qualityClasses = quality.map((c) => c.cls);
   for (const cls of [
@@ -288,6 +288,8 @@ test('ci-local buildChecks keeps full parity between CI profiles and local full 
     'security/gitleaks',
     'security/zizmor',
     'security/workflow-policy',
+    'security/staged-gates-verify-hooks',
+    'security/staged-gates-scan-ci',
   ]) {
     assert.ok(securityClasses.includes(cls), `security profile missing ${cls}`);
   }

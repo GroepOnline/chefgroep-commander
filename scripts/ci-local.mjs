@@ -4,19 +4,25 @@
 // npm run ci:local, and .github/workflows/ci.yml (quality and security jobs).
 // Fail-closed by design: no bypass or skip flags.
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   appendFileSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ZERO_SHA = '0'.repeat(40);
+export const STAGED_GATES_TARBALL = 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz';
+export const STAGED_GATES_SHA256 =
+  '6104a55c6625930da18da0956bec804f8015a81fbd1223169296291538cb4c76';
 export const VALID_PROFILES = Object.freeze(['full', 'all', 'prepush', 'quality', 'security']);
 export const PINNED_VERSIONS = Object.freeze({
   actionlint: '1.7.12',
@@ -494,6 +500,14 @@ export function buildChecks(
       cls: 'security/workflow-policy',
       cmd: ['python3', 'scripts/lint_workflow_policy.py', '--check'],
     },
+    {
+      cls: 'security/staged-gates-verify-hooks',
+      kind: 'staged-gates-verify-hooks',
+    },
+    {
+      cls: 'security/staged-gates-scan-ci',
+      kind: 'staged-gates-scan-ci',
+    },
   ];
 
   if (profile === 'quality') return qualityChecks;
@@ -551,6 +565,45 @@ function runDiffCheck({ cwd, env, run, stdio }) {
     : ['diff', '--check'];
   const res = run('git', args, { cwd, env, stdio });
   return { status: res.status ?? 1, detail: `git ${args.join(' ')}` };
+}
+
+export function runStagedGates(
+  subcommand,
+  { cwd = DEFAULT_ROOT, env = process.env, run = defaultRun, stdio = 'inherit' } = {}
+) {
+  const tarballPath = path.join(cwd, STAGED_GATES_TARBALL);
+  if (!existsSync(tarballPath)) {
+    return {
+      status: 1,
+      detail: `missing pinned staged-gates tarball (${STAGED_GATES_TARBALL})`,
+    };
+  }
+  const actualSha256 = createHash('sha256').update(readFileSync(tarballPath)).digest('hex');
+  if (actualSha256 !== STAGED_GATES_SHA256) {
+    return {
+      status: 1,
+      detail: `tarball SHA-256 mismatch for ${STAGED_GATES_TARBALL} (expected ${STAGED_GATES_SHA256}, got ${actualSha256})`,
+    };
+  }
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'commander-staged-gates-'));
+  try {
+    const extract = run('tar', ['-xzf', tarballPath, '-C', tmpDir], { cwd, env });
+    if (extract.status !== 0) {
+      return { status: extract.status ?? 1, detail: `tar -xzf ${STAGED_GATES_TARBALL}` };
+    }
+    const cliPath = path.join(tmpDir, 'package', 'bin', 'chefgroep-staged-gates.mjs');
+    const cliArgs = [cliPath, subcommand];
+    if (subcommand === 'scan-ci') {
+      const range = resolveDiffRange({ cwd, env, run });
+      if (range.ok && range.baseSha && range.headSha) {
+        cliArgs.push('--base', range.baseSha, '--head', range.headSha);
+      }
+    }
+    const res = run(process.execPath, cliArgs, { cwd, env, stdio });
+    return { status: res.status ?? 1, detail: `chefgroep-staged-gates ${subcommand}` };
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 export function runBranchSecrets({
@@ -640,6 +693,16 @@ export function runCiLocal({
     if (check.kind === 'branch-secrets') {
       log(`ci-local: ${check.cls} -> node scripts/ci/check-staged-secrets.mjs --range`);
       const res = runBranchSecrets({ cwd, env: isolatedGateEnv, run, stdio });
+      if (res.status !== 0) {
+        failed.push({ class: check.cls, detail: res.detail });
+      }
+      continue;
+    }
+
+    if (check.kind === 'staged-gates-verify-hooks' || check.kind === 'staged-gates-scan-ci') {
+      const subcommand = check.kind === 'staged-gates-verify-hooks' ? 'verify-hooks' : 'scan-ci';
+      log(`ci-local: ${check.cls} -> chefgroep-staged-gates ${subcommand}`);
+      const res = runStagedGates(subcommand, { cwd, env: isolatedGateEnv, run, stdio });
       if (res.status !== 0) {
         failed.push({ class: check.cls, detail: res.detail });
       }

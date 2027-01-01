@@ -209,6 +209,13 @@ jobs:
     if: needs.pr-policy.outputs.lane == 'code' && github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     uses: ./.github/workflows/verify-githooks-kit.yml # zizmor: ignore[self-repository] -- actionlint 1.7.12 requires ./ syntax
 
+  staged-gates:
+    if: github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    uses: ./.github/workflows/reusable-staged-gates.yml # zizmor: ignore[self-repository] -- actionlint 1.7.12 requires ./ syntax
+    with:
+      base_sha: ${{ github.event.pull_request.base.sha || '' }}
+      head_sha: ${{ github.event.pull_request.head.sha || '' }}
+
   node-tests:
     # Cheap quality/security failures should stop the long suites and builds.
     needs: [pr-policy, quality, security]
@@ -503,7 +510,17 @@ jobs:
     # terminal-red so a skipped required check is never merge admission.
     if: always() && !cancelled()
     needs:
-      [pr-policy, quality, githooks-kit, node-tests, node-compat, native, security, artifact-smoke]
+      [
+        pr-policy,
+        quality,
+        githooks-kit,
+        staged-gates,
+        node-tests,
+        node-compat,
+        native,
+        security,
+        artifact-smoke,
+      ]
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
       labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
@@ -582,6 +599,7 @@ jobs:
           POLICY_LANE: ${{ needs.pr-policy.outputs.lane }}
           QUALITY_RESULT: ${{ needs.quality.result }}
           GITHOOKS_KIT_RESULT: ${{ needs.githooks-kit.result }}
+          STAGED_GATES_RESULT: ${{ needs.staged-gates.result }}
           NODE_RESULT: ${{ needs.node-tests.result }}
           NODE_COMPAT_RESULT: ${{ needs.node-compat.result }}
           NATIVE_RESULT: ${{ needs.native.result }}
@@ -591,6 +609,10 @@ jobs:
           set -euo pipefail
           if [[ "$POLICY_RESULT" != "success" ]]; then
             echo "merge-gate: PR admission failed ($POLICY_RESULT)" >&2
+            exit 1
+          fi
+          if [[ "$STAGED_GATES_RESULT" != "success" ]]; then
+            echo "merge-gate: staged-gates did not pass ($STAGED_GATES_RESULT)" >&2
             exit 1
           fi
           if [[ "$POLICY_LANE" == "docs" ]]; then
@@ -605,7 +627,7 @@ jobs:
             echo "merge-gate: unexpected PR lane ($POLICY_LANE)" >&2
             exit 1
           fi
-          for result in "$QUALITY_RESULT" "$GITHOOKS_KIT_RESULT" "$NODE_RESULT" "$NODE_COMPAT_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
+          for result in "$QUALITY_RESULT" "$GITHOOKS_KIT_RESULT" "$STAGED_GATES_RESULT" "$NODE_RESULT" "$NODE_COMPAT_RESULT" "$NATIVE_RESULT" "$SECURITY_RESULT" "$ARTIFACT_RESULT"; do
             if [ "$result" != "success" ]; then
               echo "merge-gate blocked: mandatory job result was $result"
               exit 1
