@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "3ec331c218ec8de34c20b350483a58b3bdf33d8381bd17403eb4aea20ecf1712",
+  "input_sha256": "b8e38344b4014cb7adce63ebe8e7bff4402131046cdcd4b0047957e2c45b16d3",
   "source_files": 186,
   "test_files": 253,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -169,6 +169,14 @@
     {
       "id": "job:ci:security",
       "label": "security",
+      "kind": "job",
+      "source": ".github/workflows/ci.yml",
+      "detail": "Declared workflow job, not proof that a compatible runner exists.",
+      "status": "source-verified"
+    },
+    {
+      "id": "job:ci:staged-gates",
+      "label": "staged-gates",
       "kind": "job",
       "source": ".github/workflows/ci.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -6740,7 +6748,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 434
+          "line": 441
         }
       ]
     },
@@ -6764,7 +6772,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 497
+          "line": 504
         }
       ]
     },
@@ -6776,7 +6784,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 362
+          "line": 369
         }
       ]
     },
@@ -6788,7 +6796,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 290
+          "line": 297
         }
       ]
     },
@@ -6800,7 +6808,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 212
+          "line": 219
         }
       ]
     },
@@ -6836,7 +6844,19 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 397
+          "line": 404
+        }
+      ]
+    },
+    {
+      "from": "workflow:ci",
+      "to": "job:ci:staged-gates",
+      "kind": "declares-job",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 212
         }
       ]
     },
