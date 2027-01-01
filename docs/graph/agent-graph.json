@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "c1a5b7c764092213da6e7ed48c4193be9b33fc62d817566280ebcf43c95f5671",
-  "source_files": 184,
-  "test_files": 252,
+  "input_sha256": "88fb9effe4c2ec7879c2b52f6f8ff6518a8a140ad18241d6105a4f09393c6422",
+  "source_files": 185,
+  "test_files": 253,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1499,6 +1499,14 @@
       "label": "gateway/machine-task.test.mjs",
       "kind": "test",
       "source": "tests/gateway/machine-task.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/mcp-batch-concurrency.test.mjs",
+      "label": "gateway/mcp-batch-concurrency.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/mcp-batch-concurrency.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -3024,7 +3032,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 63
+          "line": 64
         },
         {
           "path": "packages/gateway/src/web-app.mjs",
@@ -3040,10 +3048,6 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 49
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 50
         },
         {
@@ -3053,6 +3057,10 @@
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 52
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 53
         }
       ]
     },
@@ -3080,10 +3088,6 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 46
-        },
-        {
-          "path": "packages/gateway/src/server.mjs",
           "line": 47
         },
         {
@@ -3092,15 +3096,19 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 57
+          "line": 49
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 60
+          "line": 58
         },
         {
           "path": "packages/gateway/src/server.mjs",
           "line": 61
+        },
+        {
+          "path": "packages/gateway/src/server.mjs",
+          "line": 62
         },
         {
           "path": "packages/gateway/src/service-control.mjs",
@@ -3132,7 +3140,7 @@
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 62
+          "line": 63
         }
       ]
     },
@@ -3168,7 +3176,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 45
+          "line": 46
         }
       ]
     },
@@ -3180,7 +3188,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 460
+          "line": 461
         }
       ]
     },
@@ -3192,7 +3200,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 514
+          "line": 515
         }
       ]
     },
@@ -3204,7 +3212,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 530
+          "line": 531
         }
       ]
     },
@@ -3216,7 +3224,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 466
+          "line": 467
         }
       ]
     },
@@ -3228,7 +3236,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 616
+          "line": 617
         }
       ]
     },
@@ -3240,7 +3248,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 596
+          "line": 597
         }
       ]
     },
@@ -3252,7 +3260,7 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 630
+          "line": 631
         }
       ]
     },
@@ -3264,11 +3272,11 @@
       "evidence": [
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 548
+          "line": 549
         },
         {
           "path": "packages/gateway/src/server.mjs",
-          "line": 1121
+          "line": 1124
         }
       ]
     },
@@ -4665,6 +4673,34 @@
         {
           "path": "tests/gateway/machine-task.test.mjs",
           "line": 6
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/mcp-batch-concurrency.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/mcp-batch-concurrency.test.mjs",
+          "line": 13
+        },
+        {
+          "path": "tests/gateway/mcp-batch-concurrency.test.mjs",
+          "line": 14
+        }
+      ]
+    },
+    {
+      "from": "test:tests/gateway/mcp-batch-concurrency.test.mjs",
+      "to": "module:packages/policy",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/mcp-batch-concurrency.test.mjs",
+          "line": 15
         }
       ]
     },
