@@ -37,6 +37,7 @@ def make_repo(base: pathlib.Path, name: str, staged_checks: str = "standard") ->
         if staged_checks == "chefgroep-staged-gates"
         else "#!/usr/bin/env bash\\nset -euo pipefail\\nbash scripts/scan-staged-secrets.sh\\n"
         "git diff --cached --check\\npython3 scripts/check_staged_token_limits.py\\n"
+        "python3 scripts/check_ci_parity_hygiene.py --staged\\n"
         "python3 scripts/verify_gate.py run --no-record\\nexec python3 scripts/verify_gate.py record\\n"
     )
     files = (
@@ -49,9 +50,10 @@ def make_repo(base: pathlib.Path, name: str, staged_checks: str = "standard") ->
         ("scripts/check-conventional-commit.sh", "#!/usr/bin/env bash\\nexit 0\\n", 0o755),
         ("scripts/scan-staged-secrets.sh", "#!/usr/bin/env bash\\nexit 0\\n", 0o755),
         ("scripts/check_staged_token_limits.py", "raise SystemExit(0)\\n", 0o644),
+        ("scripts/check_ci_parity_hygiene.py", "raise SystemExit(0)\\n", 0o644),
         ("scripts/scan_secrets.py", "raise SystemExit(0)\\n", 0o644),
         ("scripts/ci-local.sh", "#!/usr/bin/env bash\\npython3 scripts/verify_gate.py self-test\\n", 0o755),
-        (".github/workflows/ci.yml", "name: CI\\njobs:\\n  g:\\n    steps:\\n      - run: python3 scripts/verify_gate.py self-test\\n", 0o644),
+        (".github/workflows/ci.yml", "name: CI\\njobs:\\n  g:\\n    steps:\\n      - run: python3 scripts/verify_gate.py self-test\\n      - run: python3 scripts/check_ci_parity_hygiene.py --tracked\\n", 0o644),
         (".github/workflows/conventional-commit.yml",
          "name: CC\\njobs:\\n  cc:\\n    steps:\\n      - env:\\n          PR_TITLE: \${{ github.event.pull_request.title }}\\n"
          '        run: bash scripts/check-conventional-commit.sh --subject "$PR_TITLE"\\n', 0o644),
@@ -155,7 +157,7 @@ with tempfile.TemporaryDirectory() as tmp:
         encoding="utf-8",
     )
     ci5 = repo5 / ".github" / "workflows" / "ci.yml"
-    ci5.write_text("name: CI\\njobs:\\n  kit:\\n    uses: ./.github/workflows/verify-githooks-kit.yml\\n", encoding="utf-8")
+    ci5.write_text("name: CI\\njobs:\\n  kit:\\n    uses: ./.github/workflows/verify-githooks-kit.yml\\n  hygiene:\\n    steps:\\n      - run: python3 scripts/check_ci_parity_hygiene.py --tracked\\n", encoding="utf-8")
     ok5 = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo5, capture_output=True, text=True)
     assert ok5.returncode == 0, ok5.stdout + ok5.stderr
     ci5.write_text("name: CI\\njobs:\\n  kit:\\n    # uses: ./.github/workflows/verify-githooks-kit.yml\\n    steps:\\n      - run: echo ok\\n", encoding="utf-8")

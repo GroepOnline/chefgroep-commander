@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 try:
@@ -1218,11 +1219,24 @@ def _check_ci_parity(
 
     reusable_wf = ROOT / ".github" / "workflows" / "verify-githooks-kit.yml"
     reusable_text = reusable_wf.read_text(encoding="utf-8") if reusable_wf.exists() else ""
+    pinned_reusable_re = re.compile(
+        r"uses\s*:\s*GroepOnline/chefgroep-os/\.github/workflows/verify-githooks-kit\.yml@[0-9a-f]{40}\b"
+    )
+    reusable_delegates_pinned = any(
+        pinned_reusable_re.search(_strip_shell_comment(ln)) for ln in reusable_text.splitlines()
+    )
     for workflow_path in ci_workflows:
         workflow_text = workflow_path.read_text(encoding="utf-8")
-        wf_has_self_test = _mentions(workflow_text, "verify_gate.py self-test") or (
-            _mentions(workflow_text, "verify-githooks-kit.yml")
-            and _mentions(reusable_text, "verify_gate.py self-test")
+        wf_calls_pinned_reusable = any(
+            pinned_reusable_re.search(_strip_shell_comment(ln)) for ln in workflow_text.splitlines()
+        )
+        wf_has_self_test = (
+            _mentions(workflow_text, "verify_gate.py self-test")
+            or wf_calls_pinned_reusable
+            or (
+                _mentions(workflow_text, "verify-githooks-kit.yml")
+                and (_mentions(reusable_text, "verify_gate.py self-test") or reusable_delegates_pinned)
+            )
         )
         if not wf_has_self_test:
             failures.append(f"{workflow_path.relative_to(ROOT)} must run the same wiring self-test")
@@ -1338,6 +1352,7 @@ def _resolve_staged_checks(
 
 
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_PYTHON_VAR_RE = re.compile(r"^\$(?:PY(?:THON3?)?|\{PY(?:THON3?)?(?::?-[^}]+)?\})$")
 _STAGED_GATES_BINS = frozenset({"chefgroep-staged-gates", "chefgroep-staged-gates.mjs"})
 
 
@@ -1469,13 +1484,35 @@ def _cmd_invokes_staged_gates(tokens: list[str]) -> bool:
     return False
 
 
-def _staged_gates_cmd_enforced(
+def _cmd_invokes_staged_hygiene(tokens: list[str]) -> bool:
+    """Return True iff a tokenized simple command executes check_ci_parity_hygiene.py --staged."""
+    cmd_tokens = _strip_cmd_prefixes(tokens)
+    if len(cmd_tokens) < 2:
+        return False
+    exe = cmd_tokens[0].rsplit("/", 1)[-1]
+    args = cmd_tokens[1:]
+    if exe == "check_ci_parity_hygiene.py":
+        return "--staged" in args
+    if exe in ("python", "python3") or exe.startswith("python3.") or _PYTHON_VAR_RE.match(exe):
+        pos = _first_positional(args)
+        if pos is None or any(flag in ("-c", "-m") for flag in args[: pos[0]]):
+            return False
+        idx, script = pos
+        return (
+            script.rsplit("/", 1)[-1] == "check_ci_parity_hygiene.py"
+            and "--staged" in args[idx + 1 :]
+        )
+    return False
+
+
+def _cmd_enforced(
     items: list[tuple[list[str], str | None, str | None]],
     idx: int,
     errexit: bool,
+    matcher: Callable[[list[str]], bool],
 ) -> bool:
     cmd, prev_op, next_op = items[idx]
-    if (cmd and cmd[0] == "if") or not _cmd_invokes_staged_gates(cmd):
+    if (cmd and cmd[0] == "if") or not matcher(cmd):
         return False
     if prev_op in ("||", "&&"):
         return False
@@ -1489,8 +1526,7 @@ def _staged_gates_cmd_enforced(
     return errexit
 
 
-def _invokes_staged_gates(text: str) -> bool:
-    """Return True iff the hook script unconditionally runs `chefgroep-staged-gates staged` and propagates failure."""
+def _invokes_enforced_cmd(text: str, matcher: Callable[[list[str]], bool]) -> bool:
     lines = text.splitlines()
     errexit = _shebang_sets_errexit(lines[0]) if lines else False
     for line in lines:
@@ -1500,9 +1536,19 @@ def _invokes_staged_gates(text: str) -> bool:
         items = _split_shell_commands_with_ops(active)
         for idx, (cmd, _prev_op, _next_op) in enumerate(items):
             errexit = _update_errexit(cmd, errexit)
-            if _staged_gates_cmd_enforced(items, idx, errexit):
+            if _cmd_enforced(items, idx, errexit, matcher):
                 return True
     return False
+
+
+def _invokes_staged_gates(text: str) -> bool:
+    """Return True iff the hook script unconditionally runs `chefgroep-staged-gates staged` and propagates failure."""
+    return _invokes_enforced_cmd(text, _cmd_invokes_staged_gates)
+
+
+def _invokes_staged_hygiene(text: str) -> bool:
+    """Return True iff the hook script unconditionally runs `check_ci_parity_hygiene.py --staged` and propagates failure."""
+    return _invokes_enforced_cmd(text, _cmd_invokes_staged_hygiene)
 
 
 def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: list[str]) -> None:
@@ -1517,6 +1563,8 @@ def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: li
     ):
         if not _mentions(commit_text, needle):
             failures.append(f"pre-commit must run {label}")
+    if not _invokes_staged_hygiene(commit_text):
+        failures.append("pre-commit must run scripts/check_ci_parity_hygiene.py --staged")
 
 
 def _check_repo_gate_command(
@@ -1569,11 +1617,72 @@ def _verify_managed_files(
     return kit_version
 
 
+def _verify_canonical_manifest(
+    canonical_manifest_path: Path,
+    kit_data: dict[str, object] | None,
+    failures: list[str],
+) -> None:
+    if not canonical_manifest_path.exists():
+        failures.append(f"canonical manifest not found: {canonical_manifest_path}")
+        return
+    try:
+        canonical = json.loads(canonical_manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        failures.append(f"invalid canonical manifest {canonical_manifest_path}: {exc}")
+        return
+    if not isinstance(canonical, dict):
+        failures.append(f"canonical manifest {canonical_manifest_path} must be a JSON object")
+        return
+    canonical_ver = canonical.get("version")
+    canonical_managed = canonical.get("managed_files")
+    if not isinstance(canonical_ver, str) or not canonical_ver:
+        failures.append(f"canonical manifest {canonical_manifest_path} missing version")
+        return
+    if not isinstance(canonical_managed, dict) or not canonical_managed:
+        failures.append(f"canonical manifest {canonical_manifest_path} missing managed_files")
+        return
+
+    local_ver = kit_data.get("version") if isinstance(kit_data, dict) else None
+    if local_ver != canonical_ver:
+        failures.append(
+            f"canonical drift: .githooks/kit.json version={local_ver!r} "
+            f"does not match canonical manifest version={canonical_ver!r}"
+        )
+    local_managed = kit_data.get("managed_files") if isinstance(kit_data, dict) else None
+    if not isinstance(local_managed, dict):
+        failures.append("canonical drift: .githooks/kit.json missing managed_files map")
+        local_managed = {}
+
+    extra_local = sorted(set(local_managed) - set(canonical_managed))
+    for rel_path in extra_local:
+        failures.append(f"canonical drift: unexpected extra entry in .githooks/kit.json: {rel_path}")
+
+    for rel_path, expected_sha in sorted(canonical_managed.items()):
+        exp_str = str(expected_sha)
+        local_sha = local_managed.get(rel_path)
+        if local_sha != exp_str:
+            failures.append(
+                f"canonical drift: .githooks/kit.json {rel_path} "
+                f"(canonical {exp_str}, local {local_sha!r})"
+            )
+        target = ROOT / rel_path
+        if not target.exists():
+            failures.append(f"canonical drift: missing managed file {rel_path} (canonical {exp_str})")
+            continue
+        actual_sha = _sha256_lf(target)
+        if actual_sha != exp_str:
+            failures.append(
+                f"canonical drift: {rel_path} SHA-256 mismatch "
+                f"(canonical {exp_str}, got {actual_sha})"
+            )
+
+
 def _check_githooks_kit(
     manifest: dict[str, object],
     commit_text: str,
     executable_paths: list[Path],
     failures: list[str],
+    canonical_manifest_path: Path | None = None,
 ) -> str | None:
     kit_data = _load_kit_manifest(ROOT / ".githooks" / "kit.json", failures)
     staged_checks = _resolve_staged_checks(manifest, kit_data, failures)
@@ -1584,6 +1693,7 @@ def _check_githooks_kit(
     secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
     token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
     tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
+    hygiene_checker = ROOT / "scripts" / "check_ci_parity_hygiene.py"
     if staged_checks == "chefgroep-staged-gates":
         kit_required: tuple[Path, ...] = (commit_msg, repo_config, commit_checker)
     else:
@@ -1594,6 +1704,7 @@ def _check_githooks_kit(
             commit_checker,
             token_checker,
             tracked_secret_scanner,
+            hygiene_checker,
         )
     for path in kit_required:
         if not path.exists():
@@ -1614,7 +1725,10 @@ def _check_githooks_kit(
     executable_paths.extend(
         path for path in (commit_msg, secret_scanner, commit_checker) if path.exists()
     )
-    return _verify_managed_files(kit_data, staged_checks, failures)
+    kit_version = _verify_managed_files(kit_data, staged_checks, failures)
+    if canonical_manifest_path is not None:
+        _verify_canonical_manifest(canonical_manifest_path, kit_data, failures)
+    return kit_version
 
 
 def cmd_self_test(args: argparse.Namespace) -> int:
@@ -1691,8 +1805,16 @@ def cmd_self_test(args: argparse.Namespace) -> int:
     if commit_checker.exists() or is_githooks:
         _check_conventional_commit_workflow(failures)
 
+    canonical_manifest_arg = getattr(args, "canonical_manifest", None)
+    canonical_manifest_path = Path(canonical_manifest_arg) if canonical_manifest_arg else None
     kit_version = (
-        _check_githooks_kit(manifest, commit_text, executable_paths, failures)
+        _check_githooks_kit(
+            manifest,
+            commit_text,
+            executable_paths,
+            failures,
+            canonical_manifest_path=canonical_manifest_path,
+        )
         if is_githooks
         else None
     )
@@ -1776,6 +1898,11 @@ def build_parser() -> argparse.ArgumentParser:
     gate_cmd.set_defaults(func=cmd_gate_command)
 
     self_test = sub.add_parser("self-test", help="assert manifest, integrity, hook, wrapper and CI wiring")
+    self_test.add_argument(
+        "--canonical-manifest",
+        default=None,
+        help="optional path to canonical githooks-kit manifest.json to verify kit.json and managed files against",
+    )
     self_test.set_defaults(func=cmd_self_test)
 
     return parser

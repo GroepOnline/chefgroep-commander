@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pre-push gate (shared .githooks kit v2.0.0):
-# Refuse to transfer commits that no green merge-gate run covers.
+# Refuse to transfer commits that fail local Linear linkage parity or have no
+# green merge-gate run covering them.
 #
 # Enable once per clone:
 #   bash scripts/install-hooks.sh
@@ -24,15 +25,23 @@ PY="${CHEF_VERIFY_PYTHON:-python3}"
   echo "verify-gate: missing push destination from Git; refusing" >&2
   exit 1
 }
+
 ref_lines="$(cat)"
 
-bash "$ROOT/scripts/check-linear-linkage-local.sh"
-printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
-
-while read -r _local_ref local_sha _remote_ref remote_sha _extra; do
-  [[ -n "${local_sha:-}" && -n "${remote_sha:-}" ]] || continue
-  if [[ "$local_sha" =~ ^0+$ || "$remote_sha" =~ ^0+$ ]]; then
-    continue
+if [[ -n "$ref_lines" ]]; then
+  if [[ -f "$ROOT/scripts/check-linear-linkage-local.sh" ]]; then
+    printf '%s\n' "$ref_lines" | bash "$ROOT/scripts/check-linear-linkage-local.sh"
   fi
-  node "$ROOT/scripts/check-merge-integrity.mjs" --head "$local_sha" --pre "$remote_sha"
-done <<< "$ref_lines"
+  printf '%s\n' "$ref_lines" | "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2"
+  if [[ -x "$ROOT/.githooks/pre-push-repo" ]]; then
+    printf '%s\n' "$ref_lines" | "$ROOT/.githooks/pre-push-repo" "$@"
+  fi
+else
+  if [[ -f "$ROOT/scripts/check-linear-linkage-local.sh" ]]; then
+    bash "$ROOT/scripts/check-linear-linkage-local.sh" </dev/null
+  fi
+  "$PY" "$ROOT/scripts/verify_gate.py" check --remote-url "$2" </dev/null
+  if [[ -x "$ROOT/.githooks/pre-push-repo" ]]; then
+    "$ROOT/.githooks/pre-push-repo" "$@" </dev/null
+  fi
+fi
