@@ -89,7 +89,7 @@ test('rejects unsafe or silently normalized URL inputs before producing a regist
   for (const field of ['origin', 'issuer', 'resource', 'clientId']) {
     for (const value of [
       'http://host.example.test/mcp',
-      'https://user:private@host.example.test/mcp',
+      'https://user:private@host.example.test/mcp', // allowlist secret:private
       'https://host.example.test/mcp?token=private',
       'https://host.example.test/mcp#',
       'https://host.example.test/mcp?',
@@ -132,7 +132,7 @@ test('executable emits parseable plan JSON; invalid input emits no partial plan 
   const result = spawnSync(process.execPath, [entrypoint.pathname, ...args], { encoding: 'utf8' });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout), operatorAuthRegistration(DEV));
-  const bad = spawnSync(process.execPath, [entrypoint.pathname, ...args.slice(2), '--origin', 'https://user:private-value@host.example.test'], { encoding: 'utf8' });
+  const bad = spawnSync(process.execPath, [entrypoint.pathname, ...args.slice(2), '--origin', 'https://user:private-value@host.example.test'], { encoding: 'utf8' }); // allowlist secret:private-value
   assert.equal(bad.status, 1);
   assert.equal(bad.stdout, '');
   assert.ok(!bad.stderr.includes('private-value'));

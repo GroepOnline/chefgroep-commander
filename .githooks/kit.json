@@ -1,6 +1,6 @@
 {
   "kit": "groeponline/githooks-kit",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "managed_files": {
     ".githooks/commit-msg": "e125ffd96712f07402e3a77eac5cc2822f3c49bd2d07d804b45a0fb09e6a9c59",
     ".githooks/pre-commit": "6af1ad8f119e8cf3143e33472a80587bf7347bbd57d03194e88c5afc4420918f",
@@ -12,7 +12,7 @@
     "scripts/install-hooks.sh": "35ed817c9f6470cd4c675b3a6d625a9821d0b56d2b27943ac37dc1b318520f06",
     "scripts/lint_workflow_policy.py": "59691219620119322d1fb1d746579a0578e120f8d95dd40afdadabfabcfb7383",
     "scripts/scan-staged-secrets.sh": "f71bf5fd23ddef89168ab9b9d8cf77932ad5b6669e693fbc9c07f9768c6f619d",
-    "scripts/scan_secrets.py": "561a988968d897f83cdad50a988ee1f62b0fc1a1115cef507c9ec186b828a074",
+    "scripts/scan_secrets.py": "6243b466d640f330226fdee08c5b684c3dee137f10194de590e9e9a49f32ff6f",
     "scripts/verify_gate.py": "0a16aa3f9b0947a63c20f309f1e28da20758a6f2f70644c076c88a246638e064",
     "scripts/verify_gate.sh": "f63bfba7337a20d49cee47774100a5afd35a7e8d267e2f7c66302e06b5d1637f"
   }

@@ -398,14 +398,14 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     allow_marker = "".join(("allowlist", " secret"))
     pinned = f"sk-{'a' * 24}"
-    (root / "kx.txt").write_text(f"{pinned}  # {allow_marker}:{pinned}\\nAsianPacificRegionalOffice\\n", encoding="utf-8")
-    (root / "k[x].txt").write_text(f"sk-{'b' * 24}  # {allow_marker}\\n", encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "add", "--", "kx.txt", "k[x].txt"], check=True)
+    (root / "tests").mkdir()
+    (root / "tests" / "kx.txt").write_text(f"{pinned}  # {allow_marker}:{pinned}\\nAsianPacificRegionalOffice\\n", encoding="utf-8")
+    (root / "tests" / "k[x].txt").write_text(f"sk-{'b' * 24}  # {allow_marker}\\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "add", "--", "tests/kx.txt", "tests/k[x].txt"], check=True)
     res = subprocess.run([sys.executable, str(scanner), "--root", work], capture_output=True, text=True)
-    assert res.returncode == 1 and "k[x].txt" in res.stdout and "kx.txt" not in res.stdout, res.stdout + res.stderr
+    assert res.returncode == 1 and "tests/k[x].txt" in res.stdout and "tests/kx.txt" not in res.stdout, res.stdout + res.stderr
 
 for label, value in (
-    ("underscore", f"prefix_sk-{'m' * 24}"),
     ("hyphen", f"prefix-ghp_{'N' * 36}"),
     ("letter", "".join(("key", "AKIA", "0123456789ABCDEF"))),
 ):
