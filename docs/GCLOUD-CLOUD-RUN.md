@@ -25,17 +25,39 @@ gcloud help run services replace
 gcloud help run deploy
 ```
 
-### Step 2: Prepare Manifest & Verify Parameters
+### Step 2: Render Manifest from `release-image.json` & Verify Parameters
 
-Copy `deploy/gcp/cloud-run-service.yaml` to a working file and replace the placeholders:
+Use the repo-owned helper `scripts/rollout-release.mjs` to render `deploy/gcp/cloud-run-service.yaml` from the published `release-image.json` digest (`@sha256:...`), replace `COMMANDER_RUN_SERVICE_ACCOUNT`, and verify that all four `COMMANDER_OAUTH_*` JWKS variables (`COMMANDER_OAUTH_RESOURCE`, `COMMANDER_OAUTH_AUTHORIZATION_SERVER`, `COMMANDER_OAUTH_PLANE`, `COMMANDER_OAUTH_JWKS_URL`) are configured:
+
+```bash
+node scripts/rollout-release.mjs \
+  --target cloud-run \
+  --release-image /path/to/release-image.json \
+  --service-account <SERVICE_ACCOUNT> \
+  --out /path/to/rendered-cloud-run-service.yaml \
+  --render-only
+```
+
+Pass `--image-repo REGION-docker.pkg.dev/PROJECT_ID/commander/chefgroep-commander` when deploying from an Artifact Registry mirror while keeping the immutable `@sha256:...` digest from `release-image.json`.
 
 - `COMMANDER_RUN_SERVICE_ACCOUNT` → dedicated least-privilege service account with `roles/secretmanager.secretAccessor` on `commander-gateway-bearer` only
-- `REGION-docker.pkg.dev/PROJECT_ID/commander/chefgroep-commander:IMMUTABLE_TAG` → pinned Artifact Registry image digest (`@sha256:...`)
-- Optionally add `COMMANDER_OAUTH_AUTHORIZATION_SERVER`, `COMMANDER_OAUTH_RESOURCE`, `COMMANDER_OAUTH_JWKS_URL`, and `COMMANDER_ALLOWED_ORIGINS` (comma-separated bare HTTPS origins).
+- `REGION-docker.pkg.dev/PROJECT_ID/commander/chefgroep-commander:IMMUTABLE_TAG` → pinned image digest (`@sha256:...`) from `release-image.json`
+- Verify `COMMANDER_OAUTH_RESOURCE`, `COMMANDER_OAUTH_AUTHORIZATION_SERVER`, `COMMANDER_OAUTH_PLANE`, and `COMMANDER_OAUTH_JWKS_URL` remain set (and optionally `COMMANDER_ALLOWED_ORIGINS` as comma-separated bare HTTPS origins).
 
 ### Step 3: Mandatory Dry-Run Validation
 
-Always validate the manifest against Cloud Run before applying:
+Always validate the manifest against Cloud Run before applying (either directly or via `scripts/rollout-release.mjs` without `--apply`):
+
+```bash
+node scripts/rollout-release.mjs \
+  --target cloud-run \
+  --release-image /path/to/release-image.json \
+  --service-account <SERVICE_ACCOUNT> \
+  --project <PROJECT_ID> \
+  --region <REGION>
+```
+
+Equivalent direct `gcloud` command:
 
 ```bash
 gcloud run services replace /path/to/rendered-cloud-run-service.yaml \
@@ -45,18 +67,21 @@ gcloud run services replace /path/to/rendered-cloud-run-service.yaml \
   --quiet
 ```
 
-### Step 4: Apply & Verify
+### Step 4: Apply & Mandatory Post-Rollout Live Smoke Gate
 
-After the dry-run passes and deployment is explicitly authorized:
+After the dry-run passes and deployment is explicitly authorized, run `scripts/rollout-release.mjs --apply`. It runs `--dry-run`, applies the rendered manifest, and **mandatorily** executes `scripts/ci/verify-public-mcp.mjs --internal-read-discovery` before reporting success:
 
 ```bash
-gcloud run services replace /path/to/rendered-cloud-run-service.yaml \
-  --project=<PROJECT_ID> \
-  --region=<REGION> \
-  --quiet
+node scripts/rollout-release.mjs \
+  --target cloud-run \
+  --release-image /path/to/release-image.json \
+  --service-account <SERVICE_ACCOUNT> \
+  --project <PROJECT_ID> \
+  --region <REGION> \
+  --apply
 ```
 
-Verify the deployed service URL (with data reduction):
+Verify the deployed service URL and record the active revision (with data reduction):
 
 ```bash
 gcloud run services list \
@@ -66,6 +91,26 @@ gcloud run services list \
   --limit=1 \
   --format="json(metadata.name,status.url,status.latestReadyRevisionName)" \
   --quiet
+```
+
+Finally, dispatch `.github/workflows/live-mcp-smoke.yml` to record a green live smoke receipt before closing the release:
+
+```bash
+gh workflow run live-mcp-smoke.yml --repo GroepOnline/chefgroep-commander --ref main
+```
+
+### Rollback Procedure
+
+If `verify-public-mcp.mjs --internal-read-discovery` or `.github/workflows/live-mcp-smoke.yml` fails after rollout, shift 100% of traffic back to the previously known-good revision (or re-apply the prior `release-image.json` digest with `scripts/rollout-release.mjs --apply`):
+
+```bash
+gcloud run services update-traffic chefgroep-commander-gateway \
+  --to-revisions=<PREVIOUS_READY_REVISION>=100 \
+  --project=<PROJECT_ID> \
+  --region=<REGION> \
+  --quiet
+
+npm run verify:remote-mcp -- --internal-read-discovery
 ```
 
 ## Automated Release Rollout & Post-Deploy Smoke Gate
@@ -115,7 +160,9 @@ npm run verify:remote-mcp -- --internal-read-discovery
 
 This checks `https://commander.chefgroep.online/mcp` against
 `https://auth.chefgroep.online`; it does not contact a substituted Cloud Run
-hostname. It checks discovery and anonymous denial, not consent or a device
+hostname. It verifies OAuth 2.1 protected-resource discovery, SEP-2127 server-card
+OAuth 2.1 metadata at `/.well-known/mcp/server-card.json`, anonymous 401 Bearer
+challenges, and multi-client CORS preflight (`Vary: Origin`), not consent or a device
 operation. For the actual client, use the redirect shown by the existing app,
 grant only `commander:read`, perform one authorized read, revoke the grant, and
 verify the next read is denied. Record the service revision/image digest and

@@ -473,12 +473,12 @@ function internalFixture({
               required: true,
               type: 'oauth2',
               protocol: 'oauth2.1',
-              issuer: INTERNAL,
+              issuer: advertisedIssuer,
               resource: STABLE,
               protectedResourceMetadata:
                 'https://commander.chefgroep.online/.well-known/oauth-protected-resource/mcp',
-              authorizationServerMetadata: `${INTERNAL}/.well-known/oauth-authorization-server`,
-              scopesSupported: ['commander:read'],
+              authorizationServerMetadata: `${advertisedIssuer}/.well-known/oauth-authorization-server`,
+              scopesSupported: resourceScopes,
               bearerMethodsSupported: ['header'],
               ...serverCardAuthOverrides,
             },
@@ -580,6 +580,36 @@ test('internal cutover does not consult the dev issuer or accept a dev resource'
   );
   await assert.rejects(internalRead(other, { bearer: TOKEN }), /does not accept credentials/);
   assert.equal(other.calls.length, 0);
+});
+
+test('internal cutover requires OAuth 2.1 metadata on /.well-known/mcp/server-card.json', async () => {
+  for (const [serverCardAuthOverrides, error] of [
+    [{ protocol: 'bearer' }, /server card authentication\.protocol must be oauth2\.1/],
+    [
+      { issuer: 'https://auth-dev.chefgroep.online' },
+      /server card authentication\.issuer must match authorization server/,
+    ],
+    [
+      { protectedResourceMetadata: 'https://commander.chefgroep.online/.well-known/wrong' },
+      /server card authentication\.protectedResourceMetadata must equal discovery URL/,
+    ],
+    [
+      { authorizationServerMetadata: 'https://auth-dev.chefgroep.online/.well-known/oauth-authorization-server' },
+      /server card authentication\.authorizationServerMetadata must equal issuer metadata URL/,
+    ],
+    [
+      { scopesSupported: ['commander:execute'] },
+      /server card authentication\.scopesSupported missing commander:read/,
+    ],
+    [
+      { bearerMethodsSupported: [] },
+      /server card authentication\.bearerMethodsSupported missing header/,
+    ],
+  ]) {
+    const f = internalFixture({ serverCardAuthOverrides });
+    await assert.rejects(internalRead(f), error);
+    assert.ok(f.calls.every((c) => c.method === 'GET'));
+  }
 });
 
 test('internal cutover requires read on both metadata documents and internal OAuth endpoints', async () => {
