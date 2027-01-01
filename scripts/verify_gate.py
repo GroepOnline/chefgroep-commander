@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 try:
@@ -1338,6 +1339,7 @@ def _resolve_staged_checks(
 
 
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+_PYTHON_VAR_RE = re.compile(r"^\$(?:PY(?:THON3?)?|\{PY(?:THON3?)?(?::?-[^}]+)?\})$")
 _STAGED_GATES_BINS = frozenset({"chefgroep-staged-gates", "chefgroep-staged-gates.mjs"})
 
 
@@ -1469,13 +1471,35 @@ def _cmd_invokes_staged_gates(tokens: list[str]) -> bool:
     return False
 
 
-def _staged_gates_cmd_enforced(
+def _cmd_invokes_staged_hygiene(tokens: list[str]) -> bool:
+    """Return True iff a tokenized simple command executes check_ci_parity_hygiene.py --staged."""
+    cmd_tokens = _strip_cmd_prefixes(tokens)
+    if len(cmd_tokens) < 2:
+        return False
+    exe = cmd_tokens[0].rsplit("/", 1)[-1]
+    args = cmd_tokens[1:]
+    if exe == "check_ci_parity_hygiene.py":
+        return "--staged" in args
+    if exe in ("python", "python3") or exe.startswith("python3.") or _PYTHON_VAR_RE.match(exe):
+        pos = _first_positional(args)
+        if pos is None or any(flag in ("-c", "-m") for flag in args[: pos[0]]):
+            return False
+        idx, script = pos
+        return (
+            script.rsplit("/", 1)[-1] == "check_ci_parity_hygiene.py"
+            and "--staged" in args[idx + 1 :]
+        )
+    return False
+
+
+def _cmd_enforced(
     items: list[tuple[list[str], str | None, str | None]],
     idx: int,
     errexit: bool,
+    matcher: Callable[[list[str]], bool],
 ) -> bool:
     cmd, prev_op, next_op = items[idx]
-    if (cmd and cmd[0] == "if") or not _cmd_invokes_staged_gates(cmd):
+    if (cmd and cmd[0] == "if") or not matcher(cmd):
         return False
     if prev_op in ("||", "&&"):
         return False
@@ -1489,8 +1513,7 @@ def _staged_gates_cmd_enforced(
     return errexit
 
 
-def _invokes_staged_gates(text: str) -> bool:
-    """Return True iff the hook script unconditionally runs `chefgroep-staged-gates staged` and propagates failure."""
+def _invokes_enforced_cmd(text: str, matcher: Callable[[list[str]], bool]) -> bool:
     lines = text.splitlines()
     errexit = _shebang_sets_errexit(lines[0]) if lines else False
     for line in lines:
@@ -1500,9 +1523,19 @@ def _invokes_staged_gates(text: str) -> bool:
         items = _split_shell_commands_with_ops(active)
         for idx, (cmd, _prev_op, _next_op) in enumerate(items):
             errexit = _update_errexit(cmd, errexit)
-            if _staged_gates_cmd_enforced(items, idx, errexit):
+            if _cmd_enforced(items, idx, errexit, matcher):
                 return True
     return False
+
+
+def _invokes_staged_gates(text: str) -> bool:
+    """Return True iff the hook script unconditionally runs `chefgroep-staged-gates staged` and propagates failure."""
+    return _invokes_enforced_cmd(text, _cmd_invokes_staged_gates)
+
+
+def _invokes_staged_hygiene(text: str) -> bool:
+    """Return True iff the hook script unconditionally runs `check_ci_parity_hygiene.py --staged` and propagates failure."""
+    return _invokes_enforced_cmd(text, _cmd_invokes_staged_hygiene)
 
 
 def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: list[str]) -> None:
@@ -1517,6 +1550,8 @@ def _check_staged_hook_wiring(staged_checks: str, commit_text: str, failures: li
     ):
         if not _mentions(commit_text, needle):
             failures.append(f"pre-commit must run {label}")
+    if not _invokes_staged_hygiene(commit_text):
+        failures.append("pre-commit must run scripts/check_ci_parity_hygiene.py --staged")
 
 
 def _check_repo_gate_command(
@@ -1584,6 +1619,7 @@ def _check_githooks_kit(
     secret_scanner = ROOT / "scripts" / "scan-staged-secrets.sh"
     token_checker = ROOT / "scripts" / "check_staged_token_limits.py"
     tracked_secret_scanner = ROOT / "scripts" / "scan_secrets.py"
+    hygiene_checker = ROOT / "scripts" / "check_ci_parity_hygiene.py"
     if staged_checks == "chefgroep-staged-gates":
         kit_required: tuple[Path, ...] = (commit_msg, repo_config, commit_checker)
     else:
@@ -1594,6 +1630,7 @@ def _check_githooks_kit(
             commit_checker,
             token_checker,
             tracked_secret_scanner,
+            hygiene_checker,
         )
     for path in kit_required:
         if not path.exists():
