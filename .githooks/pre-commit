@@ -14,6 +14,35 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="${CHEF_VERIFY_PYTHON:-python3}"
 
+# 0. Fail closed when any CI_LOCAL_SKIP_* preflight skip variable is active.
+#    CI_LOCAL_SKIP_* flags are for direct scripts/ci-local.sh preflight runs only
+#    and must never mint a green pre-commit/pre-push stamp.
+chef_active_skip_vars=()
+while IFS= read -r chef_skip_name; do
+  [[ -n "$chef_skip_name" ]] || continue
+  chef_skip_val="${!chef_skip_name:-}"
+  chef_skip_norm="$(printf '%s' "$chef_skip_val" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+  case "$chef_skip_norm" in
+    ""|0|false|no) ;;
+    *) chef_active_skip_vars+=("$chef_skip_name") ;;
+  esac
+done < <({ compgen -v CI_LOCAL_SKIP_ || true; } | sort)
+
+if (( ${#chef_active_skip_vars[@]} > 0 )); then
+  chef_skip_list=""
+  for chef_skip_name in "${chef_active_skip_vars[@]}"; do
+    if [[ -n "$chef_skip_list" ]]; then
+      chef_skip_list="${chef_skip_list}, ${chef_skip_name}"
+    else
+      chef_skip_list="$chef_skip_name"
+    fi
+  done
+  printf 'pre-commit: refusing to run or stamp while preflight skip variable(s) are active: %s\n' "$chef_skip_list" >&2
+  printf '  CI_LOCAL_SKIP_* flags are for direct laptop preflight only and cannot mint a green push stamp.\n' >&2
+  printf '  fix: unset %s and retry git commit, or run scripts/ci-local.sh directly for preflight.\n' "${chef_active_skip_vars[*]}" >&2
+  exit 1
+fi
+
 # 1. Optional repo-specific pre-stage hook (e.g. branch guard, lint-staged,
 #    graph regeneration) while Git's commit index env vars are still active.
 if [[ -f "$ROOT/.githooks/pre-commit.local.sh" ]]; then

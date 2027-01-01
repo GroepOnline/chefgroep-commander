@@ -32,10 +32,12 @@ def make_repo(base: pathlib.Path, name: str, staged_checks: str = "standard") ->
     shutil.copy2(script, repo / "scripts" / "verify_gate.py")
     (repo / "scripts" / "verify_gate.py").chmod(0o755)
     pre_commit = (
-        "#!/usr/bin/env bash\\nset -euo pipefail\\nchefgroep-staged-gates staged\\n"
+        "#!/usr/bin/env bash\\nset -euo pipefail\\ncompgen -v CI_LOCAL_SKIP_ >/dev/null && exit 1 || true\\n"
+        "chefgroep-staged-gates staged\\n"
         "python3 scripts/verify_gate.py run --no-record\\nexec python3 scripts/verify_gate.py record\\n"
         if staged_checks == "chefgroep-staged-gates"
-        else "#!/usr/bin/env bash\\nset -euo pipefail\\nbash scripts/scan-staged-secrets.sh\\n"
+        else "#!/usr/bin/env bash\\nset -euo pipefail\\ncompgen -v CI_LOCAL_SKIP_ >/dev/null && exit 1 || true\\n"
+        "bash scripts/scan-staged-secrets.sh\\n"
         "git diff --cached --check\\npython3 scripts/check_staged_token_limits.py\\n"
         "python3 scripts/check_ci_parity_hygiene.py --staged\\n"
         "python3 scripts/verify_gate.py run --no-record\\nexec python3 scripts/verify_gate.py record\\n"
@@ -75,7 +77,7 @@ def make_repo(base: pathlib.Path, name: str, staged_checks: str = "standard") ->
         encoding="utf-8",
     )
     (repo / ".verify-gate.json").write_text(json.dumps({
-        "version": 1, "verifier_version": "2.0.1", "verifier_sha256": sha256_lf(repo / "scripts/verify_gate.py"),
+        "version": 1, "verifier_version": "2.1.0", "verifier_sha256": sha256_lf(repo / "scripts/verify_gate.py"),
         "canonical_gate": "bash scripts/ci-local.sh", "hook_dir": ".githooks", "stamp_mode": "pre-commit",
         "wrapper": "scripts/verify_gate.sh", "installer": "scripts/install-hooks.sh",
         "ci_scripts": ["scripts/ci-local.sh"], "ci_workflows": [".github/workflows/ci.yml"],
@@ -112,7 +114,8 @@ with tempfile.TemporaryDirectory() as tmp:
     ok3 = subprocess.run(["python3", "scripts/verify_gate.py", "self-test"], cwd=repo3, capture_output=True, text=True)
     assert ok3.returncode == 0, ok3.stdout + ok3.stderr
     pc3 = repo3 / ".githooks" / "pre-commit"
-    pc3.write_text(pc3.read_text(encoding="utf-8").replace("chefgroep-staged-gates staged", "# chefgroep-staged-gates staged"), encoding="utf-8")
+    orig3 = pc3.read_text(encoding="utf-8")
+    pc3.write_text(orig3.replace("chefgroep-staged-gates staged", "# chefgroep-staged-gates staged"), encoding="utf-8")
     kit3 = json.loads((repo3 / ".githooks" / "kit.json").read_text(encoding="utf-8"))
     kit3["managed_files"][".githooks/pre-commit"] = sha256_lf(pc3)
     (repo3 / ".githooks" / "kit.json").write_text(json.dumps(kit3) + "\\n", encoding="utf-8")
@@ -120,10 +123,6 @@ with tempfile.TemporaryDirectory() as tmp:
     assert bad3.returncode == 1 and "chefgroep-staged-gates" in bad3.stderr, bad3.stderr
 
     # 4. Non-executing chefgroep-staged-gates mentions must fail while real invocations pass
-    orig3 = (
-        "#!/usr/bin/env bash\\nset -euo pipefail\\nchefgroep-staged-gates staged\\n"
-        "python3 scripts/verify_gate.py run --no-record\\nexec python3 scripts/verify_gate.py record\\n"
-    )
     for bogus in (
         "echo chefgroep-staged-gates",
         "echo chefgroep-staged-gates staged",
