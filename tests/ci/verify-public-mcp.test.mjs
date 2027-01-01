@@ -78,6 +78,10 @@ function fakeFetch({
   allowHeaders = 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
   anonymousAcao = null,
   anonymousVary = true,
+  serverCardStatus = 200,
+  serverCardEndpoint = resource,
+  serverCardAuthResource = resource,
+  serverCardUiExtension = true,
 } = {}) {
   const requests = [];
   const respond = (value, status = 200, headers = {}) => Response.json(value, { status, headers });
@@ -123,6 +127,34 @@ function fakeFetch({
         token_endpoint: `${ISSUER}/oauth/token`,
         code_challenge_methods_supported: ['S256'],
       });
+    }
+    if (url.host === 'commander.example' && route === '/.well-known/mcp/server-card.json') {
+      return respond(
+        {
+          schemaVersion: '1.0',
+          endpoint: serverCardEndpoint,
+          transport: 'streamable-http',
+          capabilities: {
+            tools: { listChanged: false },
+            ...(serverCardUiExtension
+              ? {
+                  resources: { listChanged: false },
+                  extensions: {
+                    'io.modelcontextprotocol/ui': {
+                      mimeTypes: ['text/html;profile=mcp-app'],
+                    },
+                  },
+                }
+              : {}),
+          },
+          authentication: {
+            required: true,
+            type: 'oauth2',
+            resource: serverCardAuthResource,
+          },
+        },
+        serverCardStatus
+      );
     }
     if (url.host === 'commander.example' && route === '/mcp' && method === 'OPTIONS') {
       return corsResponse({
@@ -175,13 +207,14 @@ test('remote gateway advertises correct OAuth metadata, PKCE, CORS and anonymous
   const result = await verifyPublicMcp({ url: RESOURCE, fetchImpl: server.fetchImpl });
   assert.equal(result.health_probe, 'verified');
   assert.equal(result.oauth_discovery, 'verified');
+  assert.equal(result.server_card, 'verified');
   assert.equal(result.anonymous_denial, 'verified');
   assert.equal(result.cors_preflight, 'verified');
   assert.equal(result.authorization_server, ISSUER);
   assert.equal(result.device_id, 'dev_fixture');
   assert.equal(result.remote_routes, 0);
-  // 4 GETs (healthz, 2 protected-resource docs, auth-server doc) + POST/GET /mcp + 7 OPTIONS /mcp
-  assert.equal(server.requests.length, 13);
+  // 5 GETs (healthz, 2 protected-resource docs, auth-server doc, server-card) + POST/GET /mcp + 7 OPTIONS /mcp
+  assert.equal(server.requests.length, 14);
   const preflightRequests = server.requests.filter(
     (entry) => entry.method === 'OPTIONS' && entry.origin !== null
   );
@@ -194,18 +227,39 @@ test('remote gateway advertises correct OAuth metadata, PKCE, CORS and anonymous
 
 test('CORS preflight and Vary: Origin regressions fail closed', async () => {
   for (const [options, expected] of [
-    [{ trustedOrigins: ['https://chatgpt.com'] }, /OPTIONS \/mcp must return 204 for https:\/\/claude\.ai/],
+    [
+      { trustedOrigins: ['https://chatgpt.com'] },
+      /OPTIONS \/mcp must return 204 for https:\/\/claude\.ai/,
+    ],
     [{ untrustedStatus: 204 }, /OPTIONS \/mcp must return 403 for untrusted origin/],
     [{ includeVary: false }, /OPTIONS \/mcp must include Vary: Origin/],
     [{ allowMethods: null }, /OPTIONS \/mcp must allow POST in Access-Control-Allow-Methods/],
-    [{ allowMethods: 'GET, OPTIONS' }, /OPTIONS \/mcp must allow POST in Access-Control-Allow-Methods/],
-    [{ allowHeaders: null }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
-    [{ allowHeaders: 'Content-Type' }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
-    [{ allowHeaders: 'Authorization' }, /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/],
-    [{ fallbackAcao: 'https://chatgpt.com' }, /OPTIONS \/mcp without Origin must omit Access-Control-Allow-Origin/],
+    [
+      { allowMethods: 'GET, OPTIONS' },
+      /OPTIONS \/mcp must allow POST in Access-Control-Allow-Methods/,
+    ],
+    [
+      { allowHeaders: null },
+      /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/,
+    ],
+    [
+      { allowHeaders: 'Content-Type' },
+      /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/,
+    ],
+    [
+      { allowHeaders: 'Authorization' },
+      /OPTIONS \/mcp must allow authorization and content-type in Access-Control-Allow-Headers/,
+    ],
+    [
+      { fallbackAcao: 'https://chatgpt.com' },
+      /OPTIONS \/mcp without Origin must omit Access-Control-Allow-Origin/,
+    ],
     [{ wrongAcao: 'https://chatgpt.com' }, /OPTIONS \/mcp must echo Access-Control-Allow-Origin/],
     [{ anonymousVary: false }, /Vary: Origin missing on anonymous POST \/mcp/],
-    [{ anonymousAcao: 'https://chatgpt.com' }, /Access-Control-Allow-Origin must be omitted on POST \/mcp/],
+    [
+      { anonymousAcao: 'https://chatgpt.com' },
+      /Access-Control-Allow-Origin must be omitted on POST \/mcp/,
+    ],
   ]) {
     const server = fakeFetch(options);
     await assert.rejects(verifyPublicMcp({ url: RESOURCE, fetchImpl: server.fetchImpl }), expected);
@@ -248,6 +302,28 @@ test('resource mismatch, anonymous bypass and missing challenge all fail closed'
   ]) {
     const server = fakeFetch(options);
     await assert.rejects(verifyPublicMcp({ url: RESOURCE, fetchImpl: server.fetchImpl }));
+  }
+});
+
+test('server card availability, HTTPS endpoint parity, auth resource and UI extension fail closed', async () => {
+  for (const [options, expected] of [
+    [{ serverCardStatus: 404 }, /MCP server card must be HTTP 200/],
+    [{ serverCardEndpoint: 'http://commander.example/mcp' }, /server card endpoint must use HTTPS/],
+    [
+      { serverCardEndpoint: 'https://evil.example/mcp' },
+      /server card endpoint must equal MCP resource URL/,
+    ],
+    [
+      { serverCardAuthResource: 'https://different.example/mcp' },
+      /server card authentication\.resource must equal MCP resource URL/,
+    ],
+    [
+      { serverCardUiExtension: false },
+      /server card io\.modelcontextprotocol\/ui extension missing/,
+    ],
+  ]) {
+    const server = fakeFetch(options);
+    await assert.rejects(verifyPublicMcp({ url: RESOURCE, fetchImpl: server.fetchImpl }), expected);
   }
 });
 
@@ -326,6 +402,27 @@ function internalFixture({
           bearer_methods_supported: ['header'],
         });
       }
+      if (url.pathname === '/.well-known/mcp/server-card.json') {
+        return Response.json({
+          schemaVersion: '1.0',
+          endpoint: STABLE,
+          transport: 'streamable-http',
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { listChanged: false },
+            extensions: {
+              'io.modelcontextprotocol/ui': {
+                mimeTypes: ['text/html;profile=mcp-app'],
+              },
+            },
+          },
+          authentication: {
+            required: true,
+            type: 'oauth2',
+            resource: STABLE,
+          },
+        });
+      }
       if (url.href === STABLE && method === 'OPTIONS') {
         return corsResponse({
           origin: headers.get('Origin'),
@@ -371,13 +468,29 @@ test('internal cutover can verify a read-only resource without registration or c
   const f = internalFixture();
   const result = await internalRead(f);
   assert.equal(result.health_probe, 'verified');
+  assert.equal(result.server_card, 'verified');
   assert.equal(result.cors_preflight, 'verified');
   assert.equal(result.authorization_server, INTERNAL);
   assert.equal(result.advertised_scope, 'commander:read');
   assert.equal(result.client_consent, 'not_tested');
   assert.deepEqual(
     f.calls.map((c) => c.method),
-    ['GET', 'GET', 'GET', 'GET', 'POST', 'GET', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS', 'OPTIONS']
+    [
+      'GET',
+      'GET',
+      'GET',
+      'GET',
+      'GET',
+      'POST',
+      'GET',
+      'OPTIONS',
+      'OPTIONS',
+      'OPTIONS',
+      'OPTIONS',
+      'OPTIONS',
+      'OPTIONS',
+      'OPTIONS',
+    ]
   );
 });
 

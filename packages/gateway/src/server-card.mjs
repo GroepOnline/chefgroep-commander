@@ -102,7 +102,7 @@ export function handleServerCardRequest(
     res.end(JSON.stringify({ error: 'method not allowed' }));
     return;
   }
-  const endpoint = resolveEndpoint();
+  const endpoint = oauth?.resource || resolveEndpoint?.();
   if (!endpoint) {
     res.writeHead(400, {
       ...headers,
