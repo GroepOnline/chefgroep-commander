@@ -127,7 +127,7 @@ test('introspectRemote accepts single-element array aud claims and rejects misma
       fetchImpl: async () => Response.json(active('alice', 'commander:read', { aud: audClaim })),
     })
   );
-  const ok = await auth.authenticate('Bearer single-array-aud-token');
+  const ok = await auth.authenticate('Bearer single-array-aud-token'); // allowlist secret:Bearer single-array-aud-token
   assert.equal(ok.sub, 'alice');
   assert.deepEqual(ok.scopes, ['commander:read']);
 
