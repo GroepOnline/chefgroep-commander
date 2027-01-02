@@ -18,12 +18,13 @@ initialize:
   - name: Install jq >=1.7 (required by the repo test and prepush gates)
     run: |
       set -euo pipefail
+      cd "$(git rev-parse --show-toplevel)" || exit 1
       tools_bin="$HOME/.local/share/chefgroep-commander/tools-bin"
       mkdir -p "$tools_bin"
       export PATH="$tools_bin:$PATH"
-      if ! jq --version 2>/dev/null | grep -qE '^jq-1\.(7|8|9|[0-9]{2,})'; then
-        curl -fsSL --retry 3 --connect-timeout 15 https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64 -o "$tools_bin/jq"
-        chmod +x "$tools_bin/jq"
+      jq_version="$(jq --version 2>/dev/null || true)"
+      if ! printf '%s\n' "$jq_version" | grep -qE '^jq-(1\.([7-9]|[0-9]{2,})|[2-9]\.|[0-9]{2,}\.)'; then
+        COMMANDER_CI_BIN_DIR="$tools_bin" bash scripts/ci/install-ci-tool.sh jq
       fi
       jq --version
       if [ -n "${ENVRC:-}" ]; then printf '%s\n' 'export PATH="$HOME/.local/share/chefgroep-commander/tools-bin:$PATH"' >> "$ENVRC"; fi
@@ -54,20 +55,21 @@ initialize:
   - name: Validate the prepared cloud agent runtime
     run: |
       set -euo pipefail
-      cd "$(git rev-parse --show-toplevel)"
-      export PATH="$HOME/.local/share/chefgroep-commander/node22-bin:$PATH"
+      cd "$(git rev-parse --show-toplevel)" || exit 1
+      export PATH="$HOME/.local/share/chefgroep-commander/node22-bin:$HOME/.local/share/chefgroep-commander/tools-bin:$PATH"
       node scripts/cloud-agent-doctor.mjs --build
 maintenance:
   - name: Restore the repo-scoped Node lane and git filters without network
     run: |
       set -euo pipefail
-      cd "$(git rev-parse --show-toplevel)"
+      cd "$(git rev-parse --show-toplevel)" || exit 1
       lane="$HOME/.local/share/chefgroep-commander/node22-bin"
+      tools_bin="$HOME/.local/share/chefgroep-commander/tools-bin"
       if [ ! -x "$lane/node" ]; then
         echo "missing Commander Node 22 lane; rerun repository initialize" >&2
         exit 1
       fi
-      export PATH="$lane:$PATH"
+      export PATH="$lane:$tools_bin:$PATH"
       node -e 'const m=process.versions.node.split(".").map(Number); if (m[0]!==22||m[1]<22||(m[1]===22&&m[2]<1)) process.exit(2)'
       bash scripts/cloud-agent-install.sh --git-filters-only
       node -e 'const {DatabaseSync}=require("node:sqlite");new DatabaseSync(":memory:").exec("CREATE VIRTUAL TABLE t USING fts5(x)")'
