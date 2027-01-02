@@ -199,11 +199,11 @@ export class LeaseRegistry {
     this._compact();
   }
 
-  _getActiveLease(resource_id, now = this.now()) {
-    const lease = this.entries.get(resource_id);
+  _getActiveLease(resourceId, now = this.now()) {
+    const lease = this.entries.get(resourceId);
     if (!lease) return null;
     if (lease.expires_at_ms <= now) {
-      this.entries.delete(resource_id);
+      this.entries.delete(resourceId);
       return null;
     }
     return lease;
