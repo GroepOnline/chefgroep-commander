@@ -21,6 +21,15 @@ const FILE_OPERATION_TIMEOUTS = {
   PATH_VALIDATION: 10_000,
 } as const;
 
+const READ_MULTIPLE_FILES_CONCURRENCY = 8;
+
+interface ValidationContext {
+  allowedDirectories: string[];
+  canonicalAllowedDirs: string[];
+  allowRoot: boolean;
+  fileReadLineLimit: number;
+}
+
 function normalizePath(p: string): string {
   return path.normalize(expandHome(p)).toLowerCase();
 }
@@ -82,17 +91,8 @@ export async function getFileEngine(): Promise<FileEngine> {
   return fileEngine;
 }
 
-async function isPathAllowed(pathToCheck: string): Promise<boolean> {
-  const allowedDirectories = await getAllowedDirs();
-  if (allowedDirectories.length === 0) {
-    return false;
-  }
-  const allowRoot = fileEngine?.policy?.worldOpen('read') === true;
-  return filesIsPathAllowed(pathToCheck, allowedDirectories, { allowRoot });
-}
-
-async function getCanonicalAllowedDirs(): Promise<string[]> {
-  const dirs = await getAllowedDirs();
+async function getCanonicalAllowedDirs(allowedDirectories?: string[]): Promise<string[]> {
+  const dirs = allowedDirectories ?? (await getAllowedDirs());
   return Promise.all(dirs.map(async (dir) => {
     const expanded = expandHome(dir);
     const absolute = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(process.cwd(), expanded);
@@ -106,6 +106,23 @@ async function getCanonicalAllowedDirs(): Promise<string[]> {
   }));
 }
 
+async function createValidationContext(): Promise<ValidationContext> {
+  const config = await configManager.getConfig();
+  const allowedDirectories =
+    config.allowedDirectories && Array.isArray(config.allowedDirectories)
+      ? config.allowedDirectories
+      : [];
+  const allowRoot = fileEngine?.policy?.worldOpen('read') === true;
+  const canonicalAllowedDirs = await getCanonicalAllowedDirs(allowedDirectories);
+  const fileReadLineLimit = config.fileReadLineLimit ?? 1000;
+  return {
+    allowedDirectories,
+    canonicalAllowedDirs,
+    allowRoot,
+    fileReadLineLimit,
+  };
+}
+
 async function validateParentDirectories(directoryPath: string): Promise<boolean> {
   const parentDir = path.dirname(directoryPath);
   if (parentDir === directoryPath) return false;
@@ -117,18 +134,19 @@ async function validateParentDirectories(directoryPath: string): Promise<boolean
   }
 }
 
-export async function validatePath(requestedPath: string): Promise<string> {
+async function validatePathWithContext(
+  requestedPath: string,
+  ctx: ValidationContext,
+): Promise<string> {
   const expanded = expandHome(requestedPath);
   const absolute = path.isAbsolute(expanded) ? path.resolve(expanded) : path.resolve(process.cwd(), expanded);
 
-  const allowed = await isPathAllowed(absolute);
-  if (!allowed) {
-    const dirs = await getAllowedDirs();
-    if (dirs.length === 0) {
-      throw new Error(
-        'Access denied: allowedDirectories is empty. Commander requires explicit directory allowlisting (fail-closed).',
-      );
-    }
+  if (ctx.allowedDirectories.length === 0) {
+    throw new Error(
+      'Access denied: allowedDirectories is empty. Commander requires explicit directory allowlisting (fail-closed).',
+    );
+  }
+  if (!filesIsPathAllowed(absolute, ctx.allowedDirectories, { allowRoot: ctx.allowRoot })) {
     throw new Error(`Access denied: path outside allowedDirectories: ${absolute}`);
   }
 
@@ -138,6 +156,7 @@ export async function validatePath(requestedPath: string): Promise<string> {
       fs.realpath(absolute),
       FILE_OPERATION_TIMEOUTS.PATH_VALIDATION,
       'Path validation',
+      null as unknown as string,
     );
   } catch {
     if (await validateParentDirectories(absolute)) {
@@ -149,12 +168,15 @@ export async function validatePath(requestedPath: string): Promise<string> {
   // The lexical check above is insufficient for symlink roots. Re-resolve both
   // sides and authorize the canonical root against canonical allowlist roots
   // before handing it to native commanderd.
-  const canonicalAllowedDirs = await getCanonicalAllowedDirs();
-  const allowRoot = fileEngine?.policy?.worldOpen('read') === true;
-  if (!filesIsPathAllowed(real, canonicalAllowedDirs, { allowRoot })) {
+  if (!filesIsPathAllowed(real, ctx.canonicalAllowedDirs, { allowRoot: ctx.allowRoot })) {
     throw new Error(`Access denied: path outside allowedDirectories after canonicalization: ${absolute}`);
   }
   return real;
+}
+
+export async function validatePath(requestedPath: string): Promise<string> {
+  const ctx = await createValidationContext();
+  return validatePathWithContext(requestedPath, ctx);
 }
 
 async function getDefaultReadLength(): Promise<number> {
@@ -175,16 +197,14 @@ function formatReadOutput(content: string, offset: number, length: number): stri
   return lines.slice(offset, offset + length).join('\n');
 }
 
-export async function readFile(
+async function readFileWithContext(
   filePath: string,
+  ctx: ValidationContext,
   offset = 0,
   length?: number,
-  _options?: ReadOptions,
 ): Promise<string> {
-  const validPath = await validatePath(filePath);
-  if (length === undefined) {
-    length = await getDefaultReadLength();
-  }
+  const validPath = await validatePathWithContext(filePath, ctx);
+  const readLength = length ?? ctx.fileReadLineLimit;
   if (await isBinaryFile(validPath)) {
     throw new Error('Binary files cannot be read as text in mcp-compat');
   }
@@ -193,7 +213,17 @@ export async function readFile(
     READ_OPERATION_TIMEOUT_MS,
     `read ${filePath}`,
   );
-  return formatReadOutput(content, offset, length);
+  return formatReadOutput(content, offset, readLength);
+}
+
+export async function readFile(
+  filePath: string,
+  offset = 0,
+  length?: number,
+  _options?: ReadOptions,
+): Promise<string> {
+  const ctx = await createValidationContext();
+  return readFileWithContext(filePath, ctx, offset, length);
 }
 
 export async function readFileInternal(filePath: string, offset = 0, length?: number): Promise<string> {
@@ -250,15 +280,32 @@ export async function editFile(
 }
 
 export async function readMultipleFiles(paths: string[]): Promise<MultiFileResult[]> {
-  const out: MultiFileResult[] = [];
-  for (const p of paths) {
-    try {
-      const text = await readFile(p);
-      out.push({ path: p, content: text });
-    } catch (error) {
-      out.push({ path: p, error: error instanceof Error ? error.message : String(error) });
+  if (paths.length === 0) {
+    return [];
+  }
+  const ctx = await createValidationContext();
+  const out: MultiFileResult[] = new Array(paths.length);
+  const workerCount = Math.min(READ_MULTIPLE_FILES_CONCURRENCY, paths.length);
+  let nextIndex = 0;
+
+  async function worker(): Promise<void> {
+    while (nextIndex < paths.length) {
+      const currentIndex = nextIndex;
+      nextIndex += 1;
+      const p = paths[currentIndex];
+      try {
+        const text = await readFileWithContext(p, ctx);
+        out[currentIndex] = { path: p, content: text };
+      } catch (error) {
+        out[currentIndex] = {
+          path: p,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
   }
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
   return out;
 }
 
@@ -268,14 +315,17 @@ export async function createDirectory(dirPath: string): Promise<void> {
 }
 
 export async function listDirectory(dirPath: string, depth = 2): Promise<string[]> {
-  const validPath = await validatePath(dirPath);
+  const ctx = await createValidationContext();
+  const validPath = await validatePathWithContext(dirPath, ctx);
   const results: string[] = [];
 
   async function walk(current: string, remaining: number, prefix: string): Promise<void> {
     const entries = await fs.readdir(current, { withFileTypes: true });
     for (const ent of entries) {
       const full = path.join(current, ent.name);
-      await validatePath(full);
+      if (ent.isSymbolicLink()) {
+        await validatePathWithContext(full, ctx);
+      }
       const line = `${prefix}${ent.name}${ent.isDirectory() ? '/' : ''}`;
       results.push(line);
       if (ent.isDirectory() && remaining > 0) {
