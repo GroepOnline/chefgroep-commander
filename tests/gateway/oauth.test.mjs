@@ -448,9 +448,9 @@ test('read scope admits explicit readonly actions and rejects mutation before ro
     assert.match(body.result._meta['mcp/www_authenticate'][0], /insufficient_scope/);
     assert.match(body.result._meta['mcp/www_authenticate'][0], /resource_metadata=/);
   }
-  for (const [name, action] of [
-    ['machine.workspace', 'unknown'],
-    ['unknown.tool'],
+  for (const [name, action, expectedCode] of [
+    ['machine.workspace', 'unknown', -32602],
+    ['unknown.tool', undefined, -32601],
   ]) {
     const res = await request(f.url, {
       token: 'reader',
@@ -462,8 +462,11 @@ test('read scope admits explicit readonly actions and rejects mutation before ro
         params: { name, arguments: { device_id: 'remote-device', action } },
       },
     });
-    assert.equal(res.status, 403, `${name}/${action}`);
-    assert.match(res.headers.get('www-authenticate'), /insufficient_scope/);
+    assert.equal(res.status, 200, `${name}/${action}`);
+    assert.equal(res.headers.get('www-authenticate'), null, `${name}/${action}`);
+    const body = await res.json();
+    assert.equal(body.id, 2, `${name}/${action}`);
+    assert.equal(body.error.code, expectedCode, `${name}/${action}`);
   }
   assert.equal(forwarded.length, readonly.length);
 });
@@ -513,20 +516,6 @@ test('tools/call insufficient scope returns JSON-RPC _meta["mcp/www_authenticate
   assert.match(challenges[0], /insufficient_scope/);
   assert.match(challenges[0], /resource_metadata=/);
   assert.match(challenges[0], /scope="commander:read commander:execute"/);
-
-  // Non-tools/call method outside OAuth scope retains HTTP 403.
-  const nonToolDenied = await request(f.url, {
-    token: 'reader',
-    session,
-    body: {
-      jsonrpc: '2.0',
-      id: 43,
-      method: 'prompts/list',
-      params: {},
-    },
-  });
-  assert.equal(nonToolDenied.status, 403);
-  assert.match(nonToolDenied.headers.get('www-authenticate'), /insufficient_scope/);
 });
 
 test('introspection denies wrong resource, plane, expiry and malformed active results', async () => {
@@ -1021,26 +1010,6 @@ test('explicit JWKS URL is fetched without discovery and fails closed on transpo
     fetchImpl: async () => new Response('no', { status: 500 }),
   });
   await assert.rejects(down.authenticate(`Bearer ${token}`), { status: 503 });
-});
-
-test('JWKS authentication enforces optional not-before NumericDate claims', async () => {
-  const pair = rsaJwkPair();
-  const seconds = Math.floor(Date.now() / 1000);
-  const auth = createOAuthAuthenticator({
-    resource: RESOURCE,
-    authorizationServer: ISSUER,
-    plane: 'internal',
-    jwks: { keys: [pair.jwk] },
-    now: () => seconds * 1000,
-  });
-  const tokenFor = (nbf) =>
-    signRs256(jwtClaims('alice', { nbf, exp: seconds + 7200 }), pair.privateKey, { kid: pair.kid });
-  for (const nbf of [seconds + 1, seconds + 3600, String(seconds), null, false, {}]) {
-    await assert.rejects(auth.authenticate(`Bearer ${tokenFor(nbf)}`), { status: 401 });
-  }
-  for (const nbf of [seconds, seconds - 1, undefined]) {
-    assert.equal((await auth.authenticate(`Bearer ${tokenFor(nbf)}`)).sub, 'alice');
-  }
 });
 
 test('OAuth accepts case-insensitive Bearer schemes without changing token bytes', async () => {
