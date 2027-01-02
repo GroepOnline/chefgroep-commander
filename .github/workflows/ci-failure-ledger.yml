@@ -67,7 +67,7 @@ concurrency:
 
 jobs:
   record:
-    if: github.event_name != 'workflow_run' || contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)
+    if: (github.event_name != 'workflow_run' || contains(fromJSON('["failure","timed_out"]'), github.event.workflow_run.conclusion)) && (github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main')
     permissions:
       actions: read # required for GET /actions/runs/{id}/jobs
       contents: write

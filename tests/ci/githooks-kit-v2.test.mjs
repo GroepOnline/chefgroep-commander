@@ -31,6 +31,18 @@ test('githooks-kit v2.3.0 manifest wires parity hygiene, Linear linkage, and wor
   assert.ok(kit.managed_files['scripts/check-linear-linkage-local.sh']);
   assert.ok(kit.managed_files['scripts/lint_workflow_policy.py']);
 
+  const verifyKitWf = fs.readFileSync(
+    path.join(ROOT, '.github/workflows/verify-githooks-kit.yml'),
+    'utf8'
+  );
+  const manifestMatch = verifyKitWf.match(/cat <<'EOF' > "\$canonical_manifest"\n([\s\S]*?)\n\s+EOF/);
+  assert.ok(manifestMatch, 'verify-githooks-kit.yml must embed the canonical manifest JSON');
+  assert.deepEqual(
+    JSON.parse(manifestMatch[1]),
+    kit,
+    'verify-githooks-kit.yml canonical manifest must match .githooks/kit.json'
+  );
+
   const preCommit = fs.readFileSync(path.join(ROOT, '.githooks/pre-commit'), 'utf8');
   const pcHygieneIdx = preCommit.indexOf('check_ci_parity_hygiene.py" --staged');
   const pcUnsetIdx = preCommit.indexOf('unset GIT_DIR');

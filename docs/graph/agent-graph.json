@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "85f49405724da32e7fd1f1dfe50aee7e31487b95c83b3e409028b817385ffcc5",
+  "input_sha256": "dfb1d68f066d4bd4e2976852753fac32001f2f06a6c3bcd8fb6f26b69ab6b3dd",
   "source_files": 186,
   "test_files": 257,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -177,6 +177,14 @@
     {
       "id": "job:ci:staged-gates",
       "label": "staged-gates",
+      "kind": "job",
+      "source": ".github/workflows/ci.yml",
+      "detail": "Declared workflow job, not proof that a compatible runner exists.",
+      "status": "source-verified"
+    },
+    {
+      "id": "job:ci:workflow-lint",
+      "label": "workflow-lint",
       "kind": "job",
       "source": ".github/workflows/ci.yml",
       "detail": "Declared workflow job, not proof that a compatible runner exists.",
@@ -6856,7 +6864,7 @@
       "evidence": [
         {
           "path": ".github/workflows/ci.yml",
-          "line": 504
+          "line": 531
         }
       ]
     },
@@ -6941,6 +6949,18 @@
         {
           "path": ".github/workflows/ci.yml",
           "line": 212
+        }
+      ]
+    },
+    {
+      "from": "workflow:ci",
+      "to": "job:ci:workflow-lint",
+      "kind": "declares-job",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": ".github/workflows/ci.yml",
+          "line": 504
         }
       ]
     },
