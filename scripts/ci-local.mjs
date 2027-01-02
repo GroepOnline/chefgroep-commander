@@ -20,9 +20,9 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ZERO_SHA = '0'.repeat(40);
-export const STAGED_GATES_TARBALL = 'tools/staged-gates/groeponline-staged-gates-1.1.0.tgz';
+export const STAGED_GATES_TARBALL = 'tools/staged-gates/groeponline-staged-gates-1.2.0.tgz';
 export const STAGED_GATES_SHA256 =
-  '6104a55c6625930da18da0956bec804f8015a81fbd1223169296291538cb4c76';
+  '9efde7e4f57474934ebb23fdfc048ee489ec10ea16ebd4df79862ddcb887bc03';
 export const VALID_PROFILES = Object.freeze(['full', 'all', 'prepush', 'quality', 'security']);
 export const PINNED_VERSIONS = Object.freeze({
   actionlint: '1.7.12',

@@ -4,7 +4,7 @@ name: Reusable Staged Gates
 # GroepOnline/chefgroep-os is PRIVATE. GitHub Actions forbids public
 # repositories from calling reusable workflows in private repositories
 # (causing 0-job startup_failure). This workflow therefore mirrors
-# GroepOnline/chefgroep-os/.github/workflows/reusable-staged-gates.yml@c90659352f3800696d9557014e1517ab9af75045
+# GroepOnline/chefgroep-os/.github/workflows/reusable-staged-gates.yml@7e0108e6c536a349fd7a9ccfd45cbb3958ba065c
 # natively on Commander's dynamic OCI runner pool while emitting the identical
 # `staged-gates / Staged gates (secret scan & hook wiring)` check context.
 on:
@@ -24,7 +24,7 @@ on:
         description: Relative path to the pinned @groeponline/staged-gates tarball in the calling repository
         required: false
         type: string
-        default: tools/staged-gates/groeponline-staged-gates-1.1.0.tgz
+        default: tools/staged-gates/groeponline-staged-gates-1.2.0.tgz
   workflow_dispatch:
     inputs:
       runner_group:
@@ -77,14 +77,14 @@ jobs:
           BASE_SHA: ${{ inputs.base_sha }}
           HEAD_SHA: ${{ inputs.head_sha }}
           PACKAGE_TARBALL: ${{ inputs.package_tarball }}
-          EXPECTED_TARBALL_SHA256: 6104a55c6625930da18da0956bec804f8015a81fbd1223169296291538cb4c76
+          EXPECTED_TARBALL_SHA256: 9efde7e4f57474934ebb23fdfc048ee489ec10ea16ebd4df79862ddcb887bc03
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
           trap 'rm -rf "${tmp:-}"' EXIT
 
           if [[ ! -f "$PACKAGE_TARBALL" ]]; then
-            echo "staged-gates: missing pinned @groeponline/staged-gates package ($PACKAGE_TARBALL). Re-vendor tools/staged-gates/groeponline-staged-gates-1.1.0.tgz from chefgroep-os." >&2
+            echo "staged-gates: missing pinned @groeponline/staged-gates package ($PACKAGE_TARBALL). Re-vendor tools/staged-gates/groeponline-staged-gates-1.2.0.tgz from chefgroep-os." >&2
             exit 1
           fi
           actual_sha256=""
