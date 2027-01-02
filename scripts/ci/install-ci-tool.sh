@@ -71,7 +71,7 @@ install_jq() {
   local version=1.7.1 tmp arch checksum
   case "$(uname -m)" in
     x86_64) arch=amd64; checksum=5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5 ;;
-    aarch64) arch=arm64; checksum=4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5 ;;
+    aarch64 | arm64) arch=arm64; checksum=4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5 ;;
     *) echo 'unsupported jq tool architecture' >&2; return 1 ;;
   esac
   tmp="$(mktemp -d)"

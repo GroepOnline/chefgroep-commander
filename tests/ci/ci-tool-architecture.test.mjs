@@ -29,7 +29,9 @@ function fixture(t) {
     `printf '%s\\n' "$*" >> "$CURL_LOG"
 out=''
 via_api=0
+is_jq=0
 case "$*" in *https://api.github.com/repos/*/releases/assets/*) via_api=1 ;; esac
+case "$*" in *jq-linux-*) is_jq=1 ;; esac
 while [ "$#" -gt 0 ]; do
   if [ "$1" = -o ]; then shift; out="$1"; fi
   shift
@@ -40,7 +42,11 @@ if [ "\${FAIL_PRIMARY:-0}" = 1 ] && [ "$via_api" = 0 ]; then
   exit 22
 fi
 if [ "\${FAIL_FALLBACK:-0}" = 1 ] && [ "$via_api" = 1 ]; then exit 22; fi
-printf fixture > "$out"`
+if [ "$is_jq" = 1 ]; then
+  printf '#!/bin/sh\\necho jq-1.7.1\\n' > "$out"
+else
+  printf fixture > "$out"
+fi`
   );
   write(
     'sha256sum',
@@ -276,4 +282,28 @@ test('gh installer rejects an unsupported architecture before any download', (t)
   assert.match(result.stderr, /unsupported gh tool architecture/);
   assert.equal(fs.existsSync(env.CURL_LOG), false);
   assert.equal(fs.existsSync(env.CHECKSUM_LOG), false);
+});
+
+test('jq tool installer selects and verifies x86_64, aarch64, and arm64 binaries', (t) => {
+  const jqChecksums = {
+    x86_64: '5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5',
+    aarch64: '4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5',
+    arm64: '4dd2d8a0661df0b22f1bb9a1f9830f06b6f3b8f7d91211a1ef5d7c4f06a8b4a5',
+  };
+  for (const [hostArch, releaseArch] of [
+    ['x86_64', 'amd64'],
+    ['aarch64', 'arm64'],
+    ['arm64', 'arm64'],
+  ]) {
+    const { dir, env } = fixture(t);
+    env.TEST_UNAME = hostArch;
+    env.EXPECTED_CHECKSUM = jqChecksums[hostArch];
+    const result = spawnSync('bash', [installer, 'jq'], { encoding: 'utf8', env, timeout: 5000 });
+    assert.equal(result.status, 0, result.stderr);
+    const fetch = fs.readFileSync(env.CURL_LOG, 'utf8');
+    assert.ok(fetch.includes(`jq-1.7.1/jq-linux-${releaseArch}`));
+    const [checkedDigest] = fs.readFileSync(env.CHECKSUM_LOG, 'utf8').trim().split(/\s+/);
+    assert.equal(checkedDigest, jqChecksums[hostArch]);
+    assert.equal(fs.statSync(path.join(dir, 'installed/jq')).mode & 0o777, 0o755);
+  }
 });
