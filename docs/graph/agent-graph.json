@@ -1,7 +1,7 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "6755a8f19b6267a67d32128e114420bddf2fa52300ab886f614d3a5ed7c34bee",
+  "input_sha256": "9da20b164268d1adba1baea4149ec2a18f7c411d2bb3d247602e66c4dc137b90",
   "source_files": 186,
   "test_files": 257,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
@@ -5936,7 +5936,7 @@
       "evidence": [
         {
           "path": "tests/jobs/lease-registry.test.mjs",
-          "line": 6
+          "line": 7
         }
       ]
     },
