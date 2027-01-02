@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { jqSatisfies, parseJqVersion } from './ci-local.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const requireBuild = process.argv.includes('--build');
@@ -166,6 +167,25 @@ function checkDependencies() {
   pass('node-dependencies', 'npm ci state present');
 }
 
+function checkJq() {
+  const probe = run('jq', ['--version']);
+  if (probe.status !== 0) {
+    return fail(
+      'jq-version',
+      'jq >=1.7 required; install pinned tool via: scripts/ci/install-ci-tool.sh jq'
+    );
+  }
+  const raw = String(probe.stdout || '').trim();
+  const parsed = parseJqVersion(raw);
+  if (!jqSatisfies(parsed)) {
+    return fail(
+      'jq-version',
+      `expected jq >=1.7, got ${raw || 'unknown'}; install pinned tool via: scripts/ci/install-ci-tool.sh jq`
+    );
+  }
+  pass('jq-version', raw);
+}
+
 function checkBuild() {
   if (!requireBuild) return;
   const binary = path.join(ROOT, 'target/release/commanderd');
@@ -183,6 +203,7 @@ checkSanitizedNode();
 checkConfig();
 checkGitFilters();
 checkDependencies();
+checkJq();
 checkCargo();
 checkBuild();
 
