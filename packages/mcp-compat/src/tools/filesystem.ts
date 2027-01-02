@@ -279,6 +279,49 @@ export async function editFile(
   });
 }
 
+const SAFE_READ_ERROR_MESSAGES = {
+  EMPTY_ALLOWLIST:
+    'Access denied: allowedDirectories is empty. Commander requires explicit directory allowlisting (fail-closed).',
+  OUTSIDE_ALLOWLIST_CANONICAL:
+    'Access denied: path outside allowedDirectories after canonicalization',
+  OUTSIDE_ALLOWLIST: 'Access denied: path outside allowedDirectories',
+  PATH_VALIDATION_FAILED: 'Path validation failed',
+  BINARY_FILE: 'Binary files cannot be read as text in mcp-compat',
+  NOT_FOUND: 'File not found',
+  PERMISSION_DENIED: 'Permission denied',
+  IS_DIRECTORY: 'Path is a directory',
+  TIMED_OUT: 'File read timed out',
+  GENERIC: 'Failed to read file',
+} as const;
+
+function sanitizeReadFileError(error: unknown): string {
+  if (error instanceof Error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT') return SAFE_READ_ERROR_MESSAGES.NOT_FOUND;
+    if (code === 'EACCES' || code === 'EPERM') return SAFE_READ_ERROR_MESSAGES.PERMISSION_DENIED;
+    if (code === 'EISDIR') return SAFE_READ_ERROR_MESSAGES.IS_DIRECTORY;
+    if (code === 'ETIMEDOUT') return SAFE_READ_ERROR_MESSAGES.TIMED_OUT;
+
+    const message = error.message;
+    if (message.startsWith('Access denied: allowedDirectories is empty')) {
+      return SAFE_READ_ERROR_MESSAGES.EMPTY_ALLOWLIST;
+    }
+    if (message.startsWith('Access denied: path outside allowedDirectories after canonicalization')) {
+      return SAFE_READ_ERROR_MESSAGES.OUTSIDE_ALLOWLIST_CANONICAL;
+    }
+    if (message.startsWith('Access denied: path outside allowedDirectories')) {
+      return SAFE_READ_ERROR_MESSAGES.OUTSIDE_ALLOWLIST;
+    }
+    if (message.startsWith('Path validation failed')) {
+      return SAFE_READ_ERROR_MESSAGES.PATH_VALIDATION_FAILED;
+    }
+    if (message === SAFE_READ_ERROR_MESSAGES.BINARY_FILE) {
+      return SAFE_READ_ERROR_MESSAGES.BINARY_FILE;
+    }
+  }
+  return SAFE_READ_ERROR_MESSAGES.GENERIC;
+}
+
 export async function readMultipleFiles(paths: string[]): Promise<MultiFileResult[]> {
   if (paths.length === 0) {
     return [];
@@ -299,7 +342,7 @@ export async function readMultipleFiles(paths: string[]): Promise<MultiFileResul
       } catch (error) {
         out[currentIndex] = {
           path: p,
-          error: error instanceof Error ? error.message : String(error),
+          error: sanitizeReadFileError(error),
         };
       }
     }

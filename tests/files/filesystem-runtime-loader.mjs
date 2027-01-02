@@ -1,6 +1,8 @@
 const IS_BINARY_STUB_URL =
   'data:text/javascript,' +
-  encodeURIComponent('export async function isBinaryFile() { return false; }\n');
+  encodeURIComponent(
+    'export async function isBinaryFile(filePath) { return typeof filePath === "string" && filePath.endsWith(".bin"); }\n',
+  );
 
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === 'isbinaryfile') {

@@ -230,8 +230,70 @@ test('readMultipleFiles preserves order, isolates errors, rejects escaping symli
     );
     assert.match(results[2].error ?? '', /Access denied: path outside allowedDirectories/);
     assert.equal(results[3].content, 'content-1\nline-2');
-    assert.ok(results[12].error, 'missing file should return a per-file error');
+    assert.equal(results[12].error, 'File not found');
     assert.equal(results[results.length - 1].content, 'content-19\nline-2');
+  });
+});
+
+test('readMultipleFiles sanitizes OS/filesystem errors and omits internal paths while preserving policy/binary categories', async () => {
+  await withTempRoots(async (base) => {
+    const allowed = path.join(base, 'allowed');
+    const outside = path.join(base, 'outside');
+    const subDir = path.join(allowed, 'nested-dir');
+    await fs.mkdir(subDir, { recursive: true });
+    await fs.mkdir(outside, { recursive: true });
+
+    const binaryPath = path.join(allowed, 'blob.bin');
+    await fs.writeFile(binaryPath, Buffer.from([0, 1, 2, 3]));
+    const missingPath = path.join(allowed, 'missing-secret-name.txt');
+    const outsidePath = path.join(outside, 'private.txt');
+    await fs.writeFile(outsidePath, 'private\n');
+    const escapingLink = path.join(allowed, 'escape.txt');
+    await fs.symlink(outsidePath, escapingLink);
+    const unexpectedErrPath = path.join(allowed, 'unexpected-err.txt');
+    await fs.writeFile(unexpectedErrPath, 'ok\n');
+
+    setTestConfig({ allowedDirectories: [allowed], fileReadLineLimit: 1000 });
+
+    const originalReadFile = fs.readFile;
+    fs.readFile = async function readFile(target, ...rest) {
+      if (typeof target === 'string' && target.endsWith('unexpected-err.txt')) {
+        throw new Error(`EIO: internal kernel detail at ${target}`);
+      }
+      return originalReadFile.call(this, target, ...rest);
+    };
+
+    let results;
+    try {
+      results = await readMultipleFiles([
+        missingPath,
+        subDir,
+        binaryPath,
+        outsidePath,
+        escapingLink,
+        unexpectedErrPath,
+      ]);
+    } finally {
+      fs.readFile = originalReadFile;
+    }
+
+    assert.equal(results[0].error, 'File not found');
+    assert.equal(results[1].error, 'Path is a directory');
+    assert.equal(results[2].error, 'Binary files cannot be read as text in mcp-compat');
+    assert.equal(results[3].error, 'Access denied: path outside allowedDirectories');
+    assert.equal(
+      results[4].error,
+      'Access denied: path outside allowedDirectories after canonicalization',
+    );
+    assert.equal(results[5].error, 'Failed to read file');
+
+    for (const item of results) {
+      assert.ok(item.error, 'expected sanitized error message');
+      assert.ok(!item.error.includes(base), `error leaked internal path: ${item.error}`);
+      assert.ok(!item.error.includes('ENOENT'), `error leaked raw OS code: ${item.error}`);
+      assert.ok(!item.error.includes('EISDIR'), `error leaked raw OS code: ${item.error}`);
+      assert.ok(!item.error.includes('EIO'), `error leaked raw OS detail: ${item.error}`);
+    }
   });
 });
 
