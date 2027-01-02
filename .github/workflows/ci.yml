@@ -501,6 +501,33 @@ jobs:
           test -x "$COMMANDERD"
           node scripts/ci/native-gateway-smoke.mjs "$COMMANDERD"
 
+  workflow-lint:
+    name: Workflow lint (actionlint, zizmor)
+    if: github.event.pull_request.draft != true && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on:
+      group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
+      labels: ${{ (github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP) == 'chefgroep-ci-ephemeral' && 'chefgroep-ci-oci' || 'commander-ci-oci' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Install pinned workflow linters
+        run: scripts/ci/install-ci-tool.sh actionlint zizmor
+      - name: Verify workflow linter versions
+        run: |
+          test "$(actionlint -version | head -n1)" = "1.7.12"
+          test "$(zizmor --version)" = "zizmor 1.33.1"
+      - name: Lint GitHub Actions workflows
+        run: |
+          set -euo pipefail
+          actionlint -config-file .github/actionlint.yaml .github/workflows/*.yml
+          zizmor --offline --no-progress .github/workflows/*.yml
+          python3 scripts/lint_workflow_policy.py --check
+
   merge-gate:
     name: merge-gate
     # Failed dependencies must still produce a red gate. `pr-policy` rejects a
@@ -520,6 +547,7 @@ jobs:
         native,
         security,
         artifact-smoke,
+        workflow-lint,
       ]
     runs-on:
       group: ${{ github.event.inputs.runner_group || vars.COMMANDER_CI_RUNNER_GROUP || 'commander-ci-ephemeral' }}
@@ -605,6 +633,7 @@ jobs:
           NATIVE_RESULT: ${{ needs.native.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
           ARTIFACT_RESULT: ${{ needs.artifact-smoke.result }}
+          WORKFLOW_LINT_RESULT: ${{ needs.workflow-lint.result }}
         run: |
           set -euo pipefail
           if [[ "$POLICY_RESULT" != "success" ]]; then
@@ -613,6 +642,10 @@ jobs:
           fi
           if [[ "$STAGED_GATES_RESULT" != "success" ]]; then
             echo "merge-gate: staged-gates did not pass ($STAGED_GATES_RESULT)" >&2
+            exit 1
+          fi
+          if [[ "$WORKFLOW_LINT_RESULT" != "success" ]]; then
+            echo "merge-gate: workflow-lint did not pass ($WORKFLOW_LINT_RESULT)" >&2
             exit 1
           fi
           if [[ "$POLICY_LANE" == "docs" ]]; then
