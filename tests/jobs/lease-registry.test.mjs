@@ -233,8 +233,7 @@ test('automatic compaction triggers at compactThreshold and crash window stale W
     const renewed0 = reg.renew({ resource_id: l0.resource_id, lease_id: l0.lease_id, owner_id: l0.owner_id, ttl_ms: 6_000 });
     const staleWal = fsSync.readFileSync(walPath, 'utf8');
     reg.compact();
-    assert.equal(fsSync.existsSync(walPath), false);
-    fsSync.writeFileSync(walPath, staleWal, { mode: 0o600 });
+    fsSync.writeFileSync(walPath, staleWal, { mode: 0o600, flag: 'wx' });
 
     const restarted = new LeaseRegistry({ filePath, maxEntries: 8, compactThreshold: 4, now: () => now });
     assert.deepEqual(restarted.get('job:j0'), renewed0);
