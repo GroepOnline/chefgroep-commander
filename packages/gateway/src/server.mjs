@@ -2014,7 +2014,11 @@ export function createGateway(options) {
           isError: envelope.status !== 'exited' || envelope.exit_code !== 0,
         };
         try {
-          idempotencyStore.put(requestCacheKey, requestSemanticFingerprint, toolResult);
+          if (typeof idempotencyStore.putAsync === 'function') {
+            await idempotencyStore.putAsync(requestCacheKey, requestSemanticFingerprint, toolResult);
+          } else {
+            idempotencyStore.put(requestCacheKey, requestSemanticFingerprint, toolResult);
+          }
         } catch (err) {
           if (err instanceof IdempotencyConflictError) {
             return jsonRpcError(id, -32602, err.message, { code: err.code });
@@ -2614,7 +2618,7 @@ export function createGateway(options) {
         Promise.resolve().then(() => taskRunner.dispose?.()),
         Promise.resolve().then(() => nativeRunClient?.close?.()),
         Promise.resolve().then(() => taskSupervisor.dispose?.()),
-        Promise.resolve().then(() => idempotencyStore.compact?.()),
+        Promise.resolve().then(() => idempotencyStore.compactAsync?.() ?? idempotencyStore.compact?.()),
         Promise.resolve().then(() => leaseRegistry.compact?.()),
       ]);
       mcpSessions.clear();

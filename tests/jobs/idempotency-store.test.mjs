@@ -453,3 +453,235 @@ test('in-memory store without filePath accepts and caches cyclic results', () =>
   assert.equal(hit.result.self, hit.result);
   assert.notEqual(hit.result, cyclic);
 });
+
+test('putAsync returns undefined, clones once, updates memory synchronously, and replays across restart', async () => {
+  const { dir, file } = tempFile();
+  try {
+    const store = new IdempotencyStore({ filePath: file, maxEntries: 8, compactThreshold: 8 });
+    const origClone = globalThis.structuredClone;
+    let cloneCalls = 0;
+    globalThis.structuredClone = (...args) => {
+      cloneCalls += 1;
+      return origClone(...args);
+    };
+    let putPromise;
+    try {
+      putPromise = store.putAsync('request:async-1', 'a'.repeat(64), {
+        status: 'exited',
+        stdout: 'secret-async-stdout',
+        authorization: 'Bearer async_secret_token_1234',
+      });
+      // Immediately visible in memory before disk I/O settles.
+      const immediateHit = store.get('request:async-1', 'a'.repeat(64));
+      assert.equal(immediateHit.result.stdout, 'secret-async-stdout');
+      assert.equal(immediateHit.persisted_redacted, false);
+      assert.throws(() => store.get('request:async-1', 'b'.repeat(64)), IdempotencyConflictError);
+      // 1 clone in putAsync + 1 clone in get() above.
+      assert.equal(cloneCalls, 2);
+      const returned = await putPromise;
+      assert.equal(returned, undefined);
+      assert.equal(cloneCalls, 2);
+    } finally {
+      globalThis.structuredClone = origClone;
+    }
+
+    const walText = fs.readFileSync(`${file}.wal`, 'utf8');
+    assert.equal(walText.includes('secret-async-stdout'), false);
+    assert.equal(walText.includes('async_secret_token_1234'), false);
+
+    const restarted = new IdempotencyStore({ filePath: file, maxEntries: 8, compactThreshold: 8 });
+    const hit = restarted.get('request:async-1', 'a'.repeat(64));
+    assert.equal(hit.persisted_redacted, true);
+    assert.equal(hit.result.stdout, '[REDACTED_CACHED_OUTPUT]');
+    assert.equal(hit.result.authorization, '[REDACTED]');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('concurrent putAsync calls serialize WAL writes in strict FIFO order and flush waits for completion', async () => {
+  const { dir, file } = tempFile();
+  try {
+    const store = new IdempotencyStore({ filePath: file, maxEntries: 16, compactThreshold: 16 });
+    const origAppend = fs.promises.appendFile;
+    let activeAppends = 0;
+    let maxConcurrentAppends = 0;
+    const writtenOrder = [];
+    let callIndex = 0;
+    fs.promises.appendFile = async (p, data, opts) => {
+      const idx = callIndex;
+      callIndex += 1;
+      activeAppends += 1;
+      if (activeAppends > maxConcurrentAppends) maxConcurrentAppends = activeAppends;
+      // Delay earlier calls longer than later calls to verify strict serialization.
+      await new Promise((resolve) => setTimeout(resolve, idx === 0 ? 25 : 2));
+      const parsed = JSON.parse(String(data).trim());
+      writtenOrder.push(parsed.result.seq);
+      try {
+        return await origAppend.call(fs.promises, p, data, opts);
+      } finally {
+        activeAppends -= 1;
+      }
+    };
+    try {
+      const promises = [];
+      for (let i = 0; i < 6; i += 1) {
+        promises.push(store.putAsync(`request:fifo-${i}`, i.toString(16).padStart(64, '0'), { seq: i }));
+      }
+      await store.flush();
+      await Promise.all(promises);
+    } finally {
+      fs.promises.appendFile = origAppend;
+    }
+
+    assert.equal(maxConcurrentAppends, 1);
+    assert.deepEqual(writtenOrder, [0, 1, 2, 3, 4, 5]);
+    const walLines = fs.readFileSync(`${file}.wal`, 'utf8').trimEnd().split('\n');
+    assert.equal(walLines.length, 6);
+    assert.deepEqual(
+      walLines.map((line) => JSON.parse(line).result.seq),
+      [0, 1, 2, 3, 4, 5]
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('putAsync rolls back in-memory state on append failure without poisoning subsequent queued writes', async () => {
+  const { dir, file } = tempFile();
+  try {
+    const store = new IdempotencyStore({ filePath: file, maxEntries: 2, compactThreshold: 10 });
+    await store.putAsync('request:ok-1', '1'.repeat(64), { n: 1 });
+    await store.putAsync('request:ok-2', '2'.repeat(64), { n: 2 });
+
+    const origAppend = fs.promises.appendFile;
+    let failNext = true;
+    fs.promises.appendFile = async (...args) => {
+      if (failNext) {
+        failNext = false;
+        throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+      }
+      return origAppend.apply(fs.promises, args);
+    };
+    try {
+      await assert.rejects(
+        () => store.putAsync('request:fail-3', '3'.repeat(64), { n: 3 }),
+        /disk full/
+      );
+      // Failed entry is rolled back and evicted entry is restored.
+      assert.equal(store.get('request:fail-3', '3'.repeat(64)), null);
+      assert.equal(store.get('request:ok-1', '1'.repeat(64)).result.n, 1);
+      assert.equal(store.get('request:ok-2', '2'.repeat(64)).result.n, 2);
+
+      // Subsequent write succeeds cleanly.
+      await store.putAsync('request:ok-4', '4'.repeat(64), { n: 4 });
+      assert.equal(store.get('request:ok-4', '4'.repeat(64)).result.n, 4);
+    } finally {
+      fs.promises.appendFile = origAppend;
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('putAsync and compactAsync execute zero sync fs calls across steady-state and compaction boundaries', async () => {
+  const { dir, file } = tempFile();
+  const walPath = `${file}.wal`;
+  try {
+    const store = new IdempotencyStore({ filePath: file, maxEntries: 4, compactThreshold: 4 });
+
+    const syncMethods = ['mkdirSync', 'writeFileSync', 'appendFileSync', 'renameSync', 'rmSync', 'existsSync'];
+    const originals = Object.fromEntries(syncMethods.map((m) => [m, fs[m]]));
+    const syncCalls = [];
+    for (const method of syncMethods) {
+      fs[method] = (...args) => {
+        syncCalls.push(`${method}(${String(args[0])})`);
+        return originals[method].apply(fs, args);
+      };
+    }
+    try {
+      for (let i = 0; i < 6; i += 1) {
+        await store.putAsync(`request:nosync-${i}`, i.toString(16).padStart(64, '0'), {
+          status: 'exited',
+          stdout: `out-${i}`,
+        });
+      }
+      // 4th put compacted automatically; 5th and 6th are in WAL.
+      await store.compactAsync();
+    } finally {
+      for (const method of syncMethods) {
+        fs[method] = originals[method];
+      }
+    }
+
+    assert.deepEqual(syncCalls, []);
+    assert.equal(fs.existsSync(walPath), false);
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    }
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(parsed.entries.length, 4);
+
+    const restarted = new IdempotencyStore({ filePath: file, maxEntries: 4, compactThreshold: 4 });
+    assert.equal(restarted.size(), 4);
+    assert.equal(restarted.get('request:nosync-1', '1'.padStart(64, '0')), null);
+    for (let i = 2; i < 6; i += 1) {
+      const hit = restarted.get(`request:nosync-${i}`, i.toString(16).padStart(64, '0'));
+      assert.equal(hit.persisted_redacted, true);
+      assert.equal(hit.result.stdout, '[REDACTED_CACHED_OUTPUT]');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('steady-state get and putAsync perform O(1) eviction with zero full-map scans and handle non-monotonic clocks', async () => {
+  let now = 100_000;
+  const store = new IdempotencyStore({ ttlMs: 60_000, maxEntries: 8, now: () => now });
+  for (let i = 0; i < 8; i += 1) {
+    now += 1;
+    await store.putAsync(`request:fill-${i}`, i.toString(16).padStart(64, '0'), { n: i });
+  }
+
+  let mapIterCalls = 0;
+  const origIter = store.entries[Symbol.iterator].bind(store.entries);
+  const origValues = store.entries.values.bind(store.entries);
+  const origEntries = store.entries.entries.bind(store.entries);
+  store.entries[Symbol.iterator] = () => {
+    mapIterCalls += 1;
+    return origIter();
+  };
+  store.entries.values = () => {
+    mapIterCalls += 1;
+    return origValues();
+  };
+  store.entries.entries = () => {
+    mapIterCalls += 1;
+    return origEntries();
+  };
+  try {
+    for (let i = 8; i < 24; i += 1) {
+      now += 1;
+      const fp = i.toString(16).padStart(64, '0');
+      assert.equal(store.get(`request:fill-${i}`, fp), null);
+      await store.putAsync(`request:fill-${i}`, fp, { n: i });
+      assert.equal(store.get(`request:fill-${i}`, fp).result.n, i);
+    }
+    assert.equal(mapIterCalls, 0);
+  } finally {
+    delete store.entries[Symbol.iterator];
+    delete store.entries.values;
+    delete store.entries.entries;
+  }
+
+  assert.equal(store.size(), 8);
+  assert.equal(store.get('request:fill-15', (15).toString(16).padStart(64, '0')), null);
+  assert.equal(store.get('request:fill-16', (16).toString(16).padStart(64, '0')).result.n, 16);
+
+  // Non-monotonic clock step backwards still evicts the oldest created_at_ms entry.
+  now = 50_000;
+  await store.putAsync('request:backdated', 'e'.repeat(64), { n: -1 });
+  // Backdated entry has the smallest created_at_ms (50_000), so it is immediately evicted at maxEntries=8.
+  assert.equal(store.get('request:backdated', 'e'.repeat(64)), null);
+  assert.equal(store.size(), 8);
+});
