@@ -26,6 +26,7 @@ SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 APPROVED_REUSABLE_WORKFLOW_SHAS: dict[str, frozenset[str]] = {
     "groeponline/chefgroep-os/.github/workflows/reusable-staged-gates.yml": frozenset({
         "c90659352f3800696d9557014e1517ab9af75045",
+        "7e0108e6c536a349fd7a9ccfd45cbb3958ba065c",
     }),
 }
 
@@ -699,13 +700,14 @@ def lint_workflows_dir(workflows_dir: Path, security_gates: frozenset[str] = DEF
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--workflows-dir", type=Path, default=None)
-    ap.add_argument("--staged", action="store_true")
-    ap.add_argument("--security-gate", action="append", default=[])
-    ap.add_argument("--deploy-workflow", action="append", default=[])
-    ap.add_argument("--report-only", action="store_true")
-    ap.add_argument("--json", action="store_true")
-    ap.add_argument("--check", action="store_true")
+    add = ap.add_argument
+    add("--workflows-dir", type=Path, default=None)
+    add("--staged", action="store_true")
+    add("--security-gate", action="append", default=[])
+    add("--deploy-workflow", action="append", default=[])
+    add("--report-only", action="store_true")
+    add("--json", action="store_true")
+    add("--check", action="store_true")
     args = ap.parse_args(argv)
     gates, deps = DEFAULT_SECURITY_GATE_WORKFLOWS | frozenset(args.security_gate), frozenset(args.deploy_workflow)
     use_staged = args.staged or (args.workflows_dir is None and bool(os.environ.get("GIT_INDEX_FILE")))
