@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -132,6 +133,63 @@ test('persistent idempotency state prevents re-execution across gateway restart'
     assert.equal(await fs.readFile(marker, 'utf8'), 'x');
     const persisted = await fs.readFile(path.join(persistDir, 'idempotency.json'), 'utf8');
     assert.equal(persisted.includes('sensitive-output'), false);
+  } finally {
+    await gw.close().catch(() => {});
+    await fs.rm(cwd, { recursive: true, force: true });
+  }
+});
+
+test('gateway machine.run and close perform zero sync fs calls on idempotency persistence files', async () => {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'commander-idem-async-gw-'));
+  const persistDir = path.join(cwd, 'state');
+  const deviceId = 'dev-async-idem';
+  const gw = createGateway({
+    deviceId,
+    cwd,
+    persistDir,
+    idempotencyMaxEntries: 3,
+    allowedDirectories: [cwd],
+    taskPolicy: Policy.trusted({ allowedDirectories: [cwd], capabilities: ['process.shell'] }),
+  });
+  const { url } = await gw.listen();
+  const syncMethods = ['mkdirSync', 'writeFileSync', 'appendFileSync', 'renameSync', 'rmSync', 'existsSync'];
+  const originals = Object.fromEntries(syncMethods.map((m) => [m, fsSync[m]]));
+  const idemSyncCalls = [];
+  try {
+    const sid = await initialize(url);
+    for (const method of syncMethods) {
+      fsSync[method] = (...args) => {
+        const target = String(args[0] ?? '');
+        if (target.includes('idempotency.json')) {
+          idemSyncCalls.push(`${method}(${target})`);
+        }
+        return originals[method].apply(fsSync, args);
+      };
+    }
+    try {
+      // 4 distinct calls with maxEntries=3 (compactThreshold=3) exercise both steady-state WAL appends
+      // and the compaction boundary inside machine.run.
+      for (let i = 0; i < 4; i += 1) {
+        const res = await mcp(
+          url,
+          runCall(deviceId, `printf run-${i}`, {
+            request_id: `req-async-${i}`,
+            idempotency_key: `idem-async-${i}`,
+          }),
+          sid
+        );
+        assert.equal(res.json.result.structuredContent.stdout, `run-${i}`);
+      }
+      await gw.close();
+    } finally {
+      for (const method of syncMethods) {
+        fsSync[method] = originals[method];
+      }
+    }
+
+    assert.deepEqual(idemSyncCalls, []);
+    const snapshot = JSON.parse(await fs.readFile(path.join(persistDir, 'idempotency.json'), 'utf8'));
+    assert.equal(snapshot.entries.length, 3);
   } finally {
     await gw.close().catch(() => {});
     await fs.rm(cwd, { recursive: true, force: true });
