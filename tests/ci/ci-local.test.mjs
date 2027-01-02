@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import test from 'node:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   PINNED_VERSIONS,
+  STAGED_GATES_TARBALL,
   buildChecks,
   parseArgs,
   parseToolVersion,
@@ -703,4 +704,35 @@ test('ci-local runStagedGates scan-ci fails closed when diff range cannot be res
   assert.equal(okRes.status, 0);
   assert.equal(cliCalls.length, 1);
   assert.deepEqual(cliCalls[0].slice(1), ['scan-ci', '--base', baseSha, '--head', headSha]);
+});
+
+test('ci-local runStagedGates verify-hooks runs pinned tarball and fails closed on missing or mismatched tarball', (t) => {
+  const okRes = runStagedGates('verify-hooks', {
+    cwd: REPO_ROOT,
+    env: process.env,
+    stdio: 'pipe',
+  });
+  assert.equal(okRes.status, 0, `expected verify-hooks to succeed on repo: ${okRes.detail}`);
+
+  const tmpRepo = mkdtempSync(path.join(os.tmpdir(), 'commander-staged-gates-failclosed-'));
+  t.after(() => rmSync(tmpRepo, { recursive: true, force: true }));
+
+  const missingRes = runStagedGates('verify-hooks', {
+    cwd: tmpRepo,
+    env: {},
+    stdio: 'pipe',
+  });
+  assert.equal(missingRes.status, 1);
+  assert.match(missingRes.detail, /missing pinned staged-gates tarball/);
+
+  const tarballPath = path.join(tmpRepo, STAGED_GATES_TARBALL);
+  mkdirSync(path.dirname(tarballPath), { recursive: true });
+  writeFileSync(tarballPath, 'corrupted');
+  const mismatchRes = runStagedGates('verify-hooks', {
+    cwd: tmpRepo,
+    env: {},
+    stdio: 'pipe',
+  });
+  assert.equal(mismatchRes.status, 1);
+  assert.match(mismatchRes.detail, /tarball SHA-256 mismatch/);
 });
