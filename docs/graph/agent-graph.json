@@ -1,9 +1,9 @@
 {
   "schema": "chefgroep.agent-graph/v1",
   "generated_by": "scripts/generate-agent-graph.mjs",
-  "input_sha256": "771ac6a449e196009e218ced3a7f6762eee93040d68c819749f8b21331e53b88",
+  "input_sha256": "4a33a3b2a061d7e09ef232b5f21851213480943761e4428570aa67619171c132",
   "source_files": 186,
-  "test_files": 258,
+  "test_files": 259,
   "evidence_policy": "Static references only; documented/configured != deployed/healthy; imports != runtime calls.",
   "nodes": [
     {
@@ -1563,6 +1563,14 @@
       "label": "gateway/mcp-origin-matrix.test.mjs",
       "kind": "test",
       "source": "tests/gateway/mcp-origin-matrix.test.mjs",
+      "detail": "Direct-source imports only; no inferred coverage from filename.",
+      "status": "source-verified"
+    },
+    {
+      "id": "test:tests/gateway/oauth-classification-leeway.test.mjs",
+      "label": "gateway/oauth-classification-leeway.test.mjs",
+      "kind": "test",
+      "source": "tests/gateway/oauth-classification-leeway.test.mjs",
       "detail": "Direct-source imports only; no inferred coverage from filename.",
       "status": "source-verified"
     },
@@ -4813,6 +4821,26 @@
       ]
     },
     {
+      "from": "test:tests/gateway/oauth-classification-leeway.test.mjs",
+      "to": "module:packages/gateway",
+      "kind": "direct-test-import",
+      "status": "source-verified",
+      "evidence": [
+        {
+          "path": "tests/gateway/oauth-classification-leeway.test.mjs",
+          "line": 5
+        },
+        {
+          "path": "tests/gateway/oauth-classification-leeway.test.mjs",
+          "line": 6
+        },
+        {
+          "path": "tests/gateway/oauth-classification-leeway.test.mjs",
+          "line": 10
+        }
+      ]
+    },
+    {
       "from": "test:tests/gateway/oauth-es256.test.mjs",
       "to": "module:packages/gateway",
       "kind": "direct-test-import",
@@ -4872,7 +4900,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 18
+          "line": 17
         }
       ]
     },
@@ -4892,11 +4920,11 @@
         },
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 15
+          "line": 14
         },
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 19
+          "line": 18
         }
       ]
     },
@@ -4908,7 +4936,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 17
+          "line": 16
         }
       ]
     },
@@ -4920,7 +4948,7 @@
       "evidence": [
         {
           "path": "tests/gateway/oauth.test.mjs",
-          "line": 16
+          "line": 15
         }
       ]
     },
