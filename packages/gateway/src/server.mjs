@@ -393,7 +393,7 @@ function corsHeaders(origin, hostHeader, { anonymousLoopback = false, allowedOri
     'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
     'Access-Control-Allow-Headers':
       'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization',
-    'Access-Control-Expose-Headers': 'Mcp-Session-Id, MCP-Protocol-Version',
+    'Access-Control-Expose-Headers': 'WWW-Authenticate, Mcp-Session-Id, MCP-Protocol-Version',
   };
   if (
     typeof origin === 'string' &&
@@ -2034,6 +2034,7 @@ export function createGateway(options) {
       res.writeHead(403, {
         'Content-Type': 'application/json',
         'Cache-Control': 'no-store',
+        Vary: 'Origin',
       });
       res.end(JSON.stringify({ error: 'forbidden MCP origin or host' }));
       return;
