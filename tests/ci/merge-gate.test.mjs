@@ -103,6 +103,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'native',
     'security',
     'artifact-smoke',
+    'workflow-lint',
     'merge-gate',
   ]);
 
@@ -137,6 +138,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'native',
     'security',
     'artifact-smoke',
+    'workflow-lint',
   ]);
   for (const name of [
     'POLICY_RESULT',
@@ -149,6 +151,7 @@ test('CI exposes independent quality, Node and native gates behind one merge-gat
     'NATIVE_RESULT',
     'SECURITY_RESULT',
     'ARTIFACT_RESULT',
+    'WORKFLOW_LINT_RESULT',
   ]) {
     assert.match(gate, new RegExp(`${name}:`));
   }
@@ -311,6 +314,7 @@ test('merge-gate blocks non-success dependencies without re-entering cancelled r
     'NATIVE_RESULT',
     'SECURITY_RESULT',
     'ARTIFACT_RESULT',
+    'WORKFLOW_LINT_RESULT',
   ];
   const successful = {
     ...Object.fromEntries(names.map((name) => [name, 'success'])),

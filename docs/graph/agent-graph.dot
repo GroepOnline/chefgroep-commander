@@ -24,6 +24,7 @@ digraph ChefCommander {
   "job:ci:quality" [label="quality",group="job"];
   "job:ci:security" [label="security",group="job"];
   "job:ci:staged-gates" [label="staged-gates",group="job"];
+  "job:ci:workflow-lint" [label="workflow-lint",group="job"];
   "job:graph-refresh:refresh" [label="refresh",group="job"];
   "module:crates/commanderd" [label="crates/commanderd",group="rust"];
   "module:crates/protocol" [label="crates/protocol",group="rust"];
@@ -171,5 +172,6 @@ digraph ChefCommander {
   "workflow:ci" -> "job:ci:quality" [label="declares-job"];
   "workflow:ci" -> "job:ci:security" [label="declares-job"];
   "workflow:ci" -> "job:ci:staged-gates" [label="declares-job"];
+  "workflow:ci" -> "job:ci:workflow-lint" [label="declares-job"];
   "workflow:graph-refresh" -> "job:graph-refresh:refresh" [label="declares-job"];
 }
